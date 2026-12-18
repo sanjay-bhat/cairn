@@ -14,7 +14,8 @@ writes the project's notes into `AGENTS.md`, the file most agents read first: it
 
 - Cairn owns the block between the `<!-- cairn:begin ... -->` and `<!-- cairn:end -->` lines. Everything outside it is yours and is never changed. Run the command again after the code changes and only the block is replaced.
 - `cairn init --agent --check` fails when the block has fallen behind the code. Put it in CI. `--print` shows the block without writing a file.
-- Your own notes go in `agents/*.md` in the project, and are composed into the block by name. Nothing is read from a dependency: text a package ships would become instructions to your agent.
+- Your own notes go in `agents/*.md` in the project, and are composed into the block by name. A note is a plain file there: a link is refused, wherever it points. Nothing is read from a dependency: text a package ships would become instructions to your agent.
+- `AGENTS.md` is written only as a file of the project's own: one that is a link, or isn't UTF-8 text, is left as it is, with a message saying so.
 - It writes no configuration that starts a program. Connecting the server is the next section.
 
 ## Connecting
@@ -103,9 +104,10 @@ A hole needs its type written in three places: a top-level `let`, a pattern or a
 }
 ```
 
-- Up to ten candidates, each an expression as it would be written there. `line` says which hole when a file has several.
+- Up to ten candidates, each one expression as it would be written there, and nothing else: one that isn't (it closes a bracket it didn't open, or holds a statement) comes back `refused`, with why. `line` says which hole when a file has several, and `occurrence` which on that line.
+- `checks` is the file's and its project's: a candidate that breaks another file doesn't check, and its error names that `file`.
 - Leave `candidates` out and the hole's own suggestions are tried: the names in scope, what is one step from them, and each function that returns the type and whose arguments only one name in scope each fits.
-- `tests` runs the tests on each candidate that checks: an empty list for all of the file's or its project's, or the names of the ones to report. They run with nothing granted, whatever `cairn.toml` grants, so a test that needs a capability isn't run.
+- `tests` runs the tests on each candidate that checks: an empty list for all of the file's or its project's, or the names of the ones to report. They run with nothing granted, whatever `cairn.toml` grants, so a test that needs a capability isn't run, and only when the whole project is inside the folder the server was started in.
 - `holds` names what a candidate contains of `todo`, `panic` and `Unwrap`: one that checks only by putting the hole off, or that can stop the program.
 
 ### What rests on unfinished code

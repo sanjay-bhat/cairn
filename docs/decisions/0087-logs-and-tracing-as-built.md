@@ -55,3 +55,17 @@ The maintainer chose the recommended answer to each.
 
 - A failed test's report carrying the trail.
 - Spans of their own for requests out, and their export, with Phase 5's exporters.
+
+## After the review
+
+Milestone 7's independent review (18 December 2026) reproduced thirteen faults in this part. What changed, each held by a test (`tests/host/log-context.*`, `tests/host/serve-context.*`):
+
+- **A function lent to JavaScript runs under its lender's task.** Called after its binding's first run, it had run under whichever task ran last: in a server, another request's trace id and `Log.With` values. The loader now puts the lender's task globals back for the length of each such call.
+- **A panic is reported once, as the task that panicked.** One in a task's first run wrote no record, since whoever started the task had already marked the program over. One in a task an earlier request left running was written with the trace and request id of whichever request was in flight; it now carries its own, and the request that only lost its instance is answered `500` with `error.kind` `InstanceLost`. A served panic outside any request is one `FATAL` record, not two bare errors.
+- **The task that calls `Http.Serve` keeps its own context.** A request's trace sits over it while that request is answered and comes off after; what the task wrote with `Log.With` before serving is on every request's records, and still its own afterwards.
+- **A call the host makes is a root of its own,** a checked call that isn't `async` included; `[log] crumbs` holds in a program with no `Log` call; `Log.With` is one of a constructor's statements and ends with it; a value cut inside `Log.With` marks its records.
+- **Nothing the loader writes for a record reaches a prototype's setter:** `Log.With` values, crumbs, `trace_id`, `span_id` and `seq` are defined, or put into arrays that own their items.
+- **`seq` is counted once a process,** so a crumb's names one record in a server of several instances.
+- **The trail is under a panic's report wherever no record of it was written,** and a served panic drawn on a terminal shows its frames and its trail under its line.
+
+Left: a failed test's report carrying the trail, as above.

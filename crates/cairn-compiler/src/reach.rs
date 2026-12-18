@@ -74,7 +74,9 @@ impl<'a> Reader<'a> {
         let mut found: Option<(String, &'static str, Span)> = None;
         if let Some(top) = symbols.iter().find(|s| inside(s) && s.kind != "variable") {
             found = Some((top.name.clone(), top.kind, top.name_span));
-            if let Some(member) = top.children.iter().find(|c| inside(c)) {
+            // A field's initialiser runs when its class is made, so it is held by the class:
+            // what reaches it is whoever names the class, not whoever reads the field.
+            if let Some(member) = top.children.iter().find(|c| inside(c) && c.kind != "field") {
                 found = Some((
                     format!("{}.{}", top.name, member.name),
                     member.kind,
@@ -497,102 +499,135 @@ fn item_exprs<'a>(it: &'a Item, f: &mut dyn FnMut(&'a Expr)) {
 
 /// `Http.Get`: the member's name, when `callee` is `Http.<name>`.
 fn http_member(callee: &Expr) -> Option<&str> {
-    match &callee.kind {
-        ExprKind::Field { base, name } if matches!(&base.kind, ExprKind::Name(b) if b.name == "Http") => {
-            Some(name.name.as_str())
+    // `Http.Get`, and the same written with its namespace: `Std.Http.Http.Get`.
+    let ExprKind::Field { base, name } = &callee.kind else {
+        return None;
+    };
+    let last = match &base.kind {
+        ExprKind::Name(b) => &b.name,
+        ExprKind::Field { name: b, .. } => &b.name,
+        _ => return None,
+    };
+    (last == "Http").then_some(name.name.as_str())
+}
+
+/// Every `extern` a file declares, a class's and an `extend` block's members among them,
+/// each with the name a holder of it has (`Pic.Rotate`) and the module it binds.
+fn externs_in(file: &File) -> Vec<(String, &crate::syntax::ast::FnDecl, Option<String>)> {
+    let mut out = Vec::new();
+    for d in &file.decls {
+        let TopDecl::Item(it) = d else { continue };
+        if let ItemKind::Extern(f) = &it.kind {
+            let module =
+                crate::check::externs::read(&it.attrs, f, &mut Vec::new()).and_then(|e| e.module);
+            out.push((f.name.name.clone(), f, module));
         }
-        _ => None,
+        let (owner, members) = match &it.kind {
+            ItemKind::Record(d) => (d.name.name.clone(), &d.members),
+            ItemKind::Class(d) => (d.name.name.clone(), &d.members),
+            ItemKind::Enum(d) => (d.name.name.clone(), &d.members),
+            ItemKind::Interface(d) => (d.name.name.clone(), &d.members),
+            ItemKind::Extend(d) => (crate::syntax::outline::type_str(&d.target), &d.members),
+            _ => continue,
+        };
+        let host = match &it.kind {
+            ItemKind::Class(_) => {
+                crate::check::externs::read_host(&it.attrs, &mut Vec::new()).module
+            }
+            _ => None,
+        };
+        for m in members {
+            if let ItemKind::Extern(f) = &m.kind {
+                let own = crate::check::externs::read(&m.attrs, f, &mut Vec::new())
+                    .and_then(|e| e.module);
+                out.push((
+                    format!("{owner}.{}", f.name.name),
+                    f,
+                    own.or_else(|| host.clone()),
+                ));
+            }
+        }
     }
+    out
 }
 
-/// What one holder reads from a body (`x.Json<T>()`) and writes into one
-/// (`Body.Json(value)`, `Response.Json(value)`).
-#[derive(Default)]
-struct Shapes {
-    reads: Vec<String>,
-    writes: Vec<String>,
-}
+/// Where a declaration is: its file, and where its name is written.
+type Key = (String, u32);
 
-fn add(list: &mut Vec<String>, t: String) {
-    if !list.contains(&t) {
-        list.push(t);
-    }
+fn key_of(h: &Holder) -> Option<Key> {
+    h.name_span.map(|s| (h.path.clone(), s.start))
 }
 
 /// What crosses the program's edge, in and out, each with the chains of calls that reach it
-/// (decision 0087, `cairn check --emit wire`): requests out, with what a response is read as
-/// in the function that makes them; what a server takes and answers, read from its handler;
-/// and every `extern`. Tests aren't the program, and aren't read.
+/// (decision 0087, `cairn check --emit wire`): requests out, with what their bodies are
+/// written from and their responses read as in the function that makes them; what a server
+/// takes and answers, read from its handler and from what the handler calls; and every
+/// `extern`, a class's members among them. Tests aren't the program, and aren't read.
+///
+/// What a call is, is taken from what it resolves to, not from how it is spelled: a
+/// handler is found by its declaration (two handlers of one name in two namespaces are
+/// two), and a type is the checker's (milestone 7's review found each read from the text).
 pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
     let mut r = Reader::new(db);
     let mut budget = MOST;
-    // Each holder's reads and writes, by its file and name.
-    let mut shapes: HashMap<(String, String), Shapes> = HashMap::new();
+    // Each type read from a body (`x.Json<T>()`) or written into one (`Body.Json(value)`,
+    // `Response.Json(value)`), as a place code rests on: its kind, and the type as its code.
+    let mut shapes: Vec<Rest> = Vec::new();
     // (call, text of what it is sent to, where, its holder)
     let mut outs: Vec<(String, String, String, usize, Holder)> = Vec::new();
-    let mut serves: Vec<(String, String, usize, Holder)> = Vec::new();
+    // (the handler as written, its declaration if it names one, where, the holder of the call)
+    let mut serves: Vec<(String, Option<Key>, String, usize, Holder)> = Vec::new();
     let mut externs: Vec<Value> = Vec::new();
     for path in files.iter().filter(|p| !tests.contains(p)) {
         let text = db.text(path).to_string();
         let file = crate::syntax::parse_file(&text).0;
+        let view = db.view(path);
         let slice = |s: Span| {
             text.get(s.start as usize..s.end as usize)
                 .unwrap_or("")
                 .to_string()
         };
+        for (name, f, module) in externs_in(&file) {
+            let holder = Holder {
+                line: r.line(path, f.name.span.start),
+                name: name.clone(),
+                kind: "function",
+                path: path.clone(),
+                name_span: Some(f.name.span),
+            };
+            let mut seen = Vec::new();
+            let from = chains(&holder, &mut r, &mut seen, &mut budget);
+            let mut ends = Vec::new();
+            for c in &from {
+                roots(c, &mut ends);
+            }
+            let params: Vec<Value> = f
+                .params
+                .iter()
+                .map(|p| {
+                    p.ty.as_ref()
+                        .map_or("?".to_string(), crate::syntax::outline::type_str)
+                        .into()
+                })
+                .collect();
+            externs.push(obj([
+                ("name", name.as_str().into()),
+                ("module", module.map_or(Value::Null, Value::from)),
+                ("async", f.is_async.into()),
+                ("params", params.into()),
+                ("returns", crate::syntax::outline::type_str(&f.ret).into()),
+                ("file", path.as_str().into()),
+                ("line", holder.line.into()),
+                (
+                    "reachedFrom",
+                    ends.into_iter().map(Value::from).collect::<Vec<_>>().into(),
+                ),
+            ]));
+        }
         let mut found: Vec<&Expr> = Vec::new();
         for d in &file.decls {
             match d {
-                TopDecl::Item(it) => {
-                    item_exprs(it, &mut |e| found.push(e));
-                    if let ItemKind::Extern(f) = &it.kind {
-                        let bind = crate::check::externs::read(&it.attrs, f, &mut Vec::new());
-                        let holder = Holder {
-                            line: r.line(path, f.name.span.start),
-                            name: f.name.name.clone(),
-                            kind: "function",
-                            path: path.clone(),
-                            name_span: Some(f.name.span),
-                        };
-                        let mut seen = Vec::new();
-                        let from = chains(&holder, &mut r, &mut seen, &mut budget);
-                        let mut ends = Vec::new();
-                        for c in &from {
-                            roots(c, &mut ends);
-                        }
-                        let params: Vec<Value> = f
-                            .params
-                            .iter()
-                            .map(|p| {
-                                p.ty.as_ref()
-                                    .map_or("?".to_string(), crate::syntax::outline::type_str)
-                                    .into()
-                            })
-                            .collect();
-                        externs.push(obj([
-                            ("name", f.name.name.as_str().into()),
-                            (
-                                "module",
-                                bind.as_ref()
-                                    .and_then(|b| b.module.clone())
-                                    .map_or(Value::Null, Value::from),
-                            ),
-                            (
-                                "js",
-                                bind.as_ref().map_or(Value::Null, |b| b.js.as_str().into()),
-                            ),
-                            ("async", f.is_async.into()),
-                            ("params", params.into()),
-                            ("returns", crate::syntax::outline::type_str(&f.ret).into()),
-                            ("file", path.as_str().into()),
-                            ("line", holder.line.into()),
-                            (
-                                "reachedFrom",
-                                ends.into_iter().map(Value::from).collect::<Vec<_>>().into(),
-                            ),
-                        ]));
-                    }
-                }
+                TopDecl::Item(it) => item_exprs(it, &mut |e| found.push(e)),
                 TopDecl::Stmt(s) => {
                     walk::stmt_children(s, &mut |e| deep(e, &mut |x| found.push(x)))
                 }
@@ -604,6 +639,12 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
                 continue;
             };
             let first = args.iter().find(|a| a.name.is_none()).map(|a| &a.value);
+            let named = |n: &str| {
+                args.iter()
+                    .find(|a| a.name.as_ref().is_some_and(|x| x.name == n))
+                    .map(|a| &a.value)
+            };
+            let line = r.line(path, e.span.start);
             match &callee.kind {
                 // `response.Json<T>()`, `request.Json<T>()`: a type read from a body.
                 ExprKind::Generic { base, args: targs } => {
@@ -612,43 +653,63 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
                     };
                     let reader = matches!(&of.kind, ExprKind::Name(n) if n.name == "Json");
                     if name.name == "Json" && !reader && targs.len() == 1 {
-                        let h = r.holder(path, e.span);
-                        let entry = shapes.entry((path.clone(), h.name)).or_default();
-                        add(
-                            &mut entry.reads,
-                            crate::syntax::outline::type_str(&targs[0]),
-                        );
+                        shapes.push(Rest {
+                            kind: "reads",
+                            holder: r.holder(path, e.span),
+                            line,
+                            code: crate::syntax::outline::type_str(&targs[0]),
+                        });
                     }
                 }
-                // `Body.Json(value)`, `Response.Json(value)`: a type written into one.
+                // `Body.Json(value)`, `Response.Json(value)`: a type written into one, as
+                // the checker has it.
                 ExprKind::Field { base, name }
                     if name.name == "Json"
                         && matches!(&base.kind, ExprKind::Name(b) if b.name == "Body" || b.name == "Response") =>
                 {
                     let Some(v) = first else { continue };
-                    let t = match &v.kind {
-                        ExprKind::Call { callee, .. } => match &callee.kind {
-                            ExprKind::Name(n) => n.name.clone(),
-                            _ => "?".into(),
-                        },
-                        _ => db
-                            .hover(path, v.span.end.saturating_sub(1))
-                            .map(|h| h.code.rsplit(": ").next().unwrap_or(&h.code).to_string())
-                            .unwrap_or_else(|| "?".into()),
+                    let ty = view.analysis.types.at(v.span);
+                    let code = if ty == crate::check::ty::Ty::Unknown {
+                        "?".to_string()
+                    } else {
+                        ty.to_string()
                     };
-                    let h = r.holder(path, e.span);
-                    let entry = shapes.entry((path.clone(), h.name)).or_default();
-                    add(&mut entry.writes, t);
+                    shapes.push(Rest {
+                        kind: "writes",
+                        holder: r.holder(path, e.span),
+                        line,
+                        code,
+                    });
                 }
                 _ => match http_member(callee) {
                     Some("Serve") => {
-                        let handler = first.map_or(String::new(), |v| slice(v.span));
-                        let line = r.line(path, e.span.start);
-                        serves.push((handler, path.clone(), line, r.holder(path, e.span)));
+                        let handler = first.or(named("handler"));
+                        // Its declaration, when it is a name: found as a caller's is.
+                        let at = handler.and_then(|h| match &h.kind {
+                            ExprKind::Name(n) => Some(n.span.start),
+                            ExprKind::Field { name, .. } => Some(name.span.start),
+                            _ => None,
+                        });
+                        let declared = at.and_then(|at| {
+                            if db.in_project(path) {
+                                db.definition(path, at).map(|p| (p.path, p.span.start))
+                            } else {
+                                view.ide().definition(at).map(|s| (path.clone(), s.start))
+                            }
+                        });
+                        serves.push((
+                            handler.map_or(String::new(), |v| slice(v.span)),
+                            declared,
+                            path.clone(),
+                            line,
+                            r.holder(path, e.span),
+                        ));
                     }
                     Some(m) if OUT.contains(&m) => {
-                        let to = first.map_or(String::new(), |v| slice(v.span));
-                        let line = r.line(path, e.span.start);
+                        // The address by its name, or else the first thing given.
+                        let to = named("url")
+                            .or(first)
+                            .map_or(String::new(), |v| slice(v.span));
                         outs.push((
                             format!("Http.{m}"),
                             to,
@@ -662,6 +723,21 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
             }
         }
     }
+    // Which declarations each read and write is reached from: its own, and its callers'.
+    let reaches = resting(db, &shapes);
+    let types = |kind: &str, of: &mut dyn Iterator<Item = usize>| -> Value {
+        let mut out: Vec<String> = Vec::new();
+        for i in of {
+            if shapes[i].kind == kind && !out.contains(&shapes[i].code) {
+                out.push(shapes[i].code.clone());
+            }
+        }
+        out.sort();
+        out.iter()
+            .map(|s| Value::from(s.as_str()))
+            .collect::<Vec<_>>()
+            .into()
+    };
     let mut reached = |h: &Holder, r: &mut Reader| -> Value {
         if h.name_span.is_none() {
             return vec![Value::from(h.name.as_str())].into();
@@ -674,48 +750,45 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
         }
         ends.into_iter().map(Value::from).collect::<Vec<_>>().into()
     };
-    let list = |v: &[String]| -> Value {
-        v.iter()
-            .map(|s| Value::from(s.as_str()))
-            .collect::<Vec<_>>()
-            .into()
+    // What one holder itself reads and writes: a request's are those of the function that
+    // makes it.
+    let own = |h: &Holder| -> Vec<usize> {
+        (0..shapes.len())
+            .filter(|&i| shapes[i].holder == *h)
+            .collect()
     };
-    let empty = Shapes::default();
     let mut out = Vec::new();
     for (call, to, path, line, h) in &outs {
-        let s = shapes
-            .get(&(path.clone(), h.name.clone()))
-            .unwrap_or(&empty);
+        let mine = own(h);
         out.push(obj([
             ("call", call.as_str().into()),
             ("to", to.as_str().into()),
             ("file", path.as_str().into()),
             ("line", (*line).into()),
             ("in", h.name.as_str().into()),
-            ("reads", list(&s.reads)),
-            ("writes", list(&s.writes)),
+            ("reads", types("reads", &mut mine.iter().copied())),
+            ("writes", types("writes", &mut mine.iter().copied())),
             ("reachedFrom", reached(h, &mut r)),
         ]));
     }
     let mut served = Vec::new();
-    for (handler, path, line, h) in &serves {
-        // The handler's own reads and writes, found by its name in any file.
-        let mut reads = Vec::new();
-        let mut writes = Vec::new();
-        for ((_, name), s) in &shapes {
-            if name == handler || name.rsplit('.').next() == Some(handler.as_str()) {
-                s.reads.iter().for_each(|t| add(&mut reads, t.clone()));
-                s.writes.iter().for_each(|t| add(&mut writes, t.clone()));
-            }
-        }
-        reads.sort();
-        writes.sort();
+    for (handler, declared, path, line, h) in &serves {
+        // A handler that is a declaration: what it and everything it calls reads and
+        // writes. One written in place (a lambda): what the function it is written in does.
+        let its: Vec<usize> = match declared.as_ref().and_then(|k| reaches.get(k)) {
+            Some((_, on)) => on.clone(),
+            None if declared.is_some() => Vec::new(),
+            None => match key_of(h).and_then(|k| reaches.get(&k)) {
+                Some((_, on)) => on.clone(),
+                None => own(h),
+            },
+        };
         served.push(obj([
             ("handler", handler.as_str().into()),
             ("file", path.as_str().into()),
             ("line", (*line).into()),
-            ("reads", list(&reads)),
-            ("writes", list(&writes)),
+            ("reads", types("reads", &mut its.iter().copied())),
+            ("writes", types("writes", &mut its.iter().copied())),
             ("reachedFrom", reached(h, &mut r)),
         ]));
     }
@@ -753,27 +826,26 @@ pub fn rests(db: &Database, files: &[String], tests: &[String]) -> Vec<Rest> {
             continue;
         }
         let file = crate::syntax::parse_file(&text).0;
+        // Every binding, a class's and an `extend` block's members among them.
+        for (name, f, _) in externs_in(&file) {
+            let line = r.line(path, f.name.span.start);
+            out.push(Rest {
+                kind: "extern",
+                code: r.code(path, f.name.span.start),
+                line,
+                holder: Holder {
+                    line,
+                    name,
+                    kind: "function",
+                    path: path.clone(),
+                    name_span: Some(f.name.span),
+                },
+            });
+        }
         let mut found: Vec<&Expr> = Vec::new();
         for d in &file.decls {
             match d {
-                TopDecl::Item(it) => {
-                    item_exprs(it, &mut |e| found.push(e));
-                    if let ItemKind::Extern(f) = &it.kind {
-                        let line = r.line(path, f.name.span.start);
-                        out.push(Rest {
-                            kind: "extern",
-                            code: r.code(path, f.name.span.start),
-                            line,
-                            holder: Holder {
-                                line,
-                                name: f.name.name.clone(),
-                                kind: "function",
-                                path: path.clone(),
-                                name_span: Some(f.name.span),
-                            },
-                        });
-                    }
-                }
+                TopDecl::Item(it) => item_exprs(it, &mut |e| found.push(e)),
                 TopDecl::Stmt(s) => {
                     walk::stmt_children(s, &mut |e| deep(e, &mut |x| found.push(x)))
                 }
@@ -893,13 +965,15 @@ pub fn ledger(db: &Database, files: &[String], tests: &[String]) -> Vec<Value> {
                 ItemKind::Extend(d) => (crate::syntax::outline::type_str(&d.target), &d.members),
                 _ => continue,
             };
-            if !it.public {
-                continue;
-            }
-            for m in members {
-                if let (ItemKind::Function(f), false) = (&m.kind, m.private) {
-                    shown.push((format!("{owner}.{}", f.name.name), f.name.span, false));
-                }
+            // A member by its own `public`: a method, a binding or a property, of a type or
+            // of an `extend` block, which is never `public` itself.
+            for m in members.iter().filter(|m| m.public || tool(m)) {
+                let named = match &m.kind {
+                    ItemKind::Function(f) | ItemKind::Extern(f) => &f.name,
+                    ItemKind::Property(p) => &p.name,
+                    _ => continue,
+                };
+                shown.push((format!("{owner}.{}", named.name), named.span, tool(m)));
             }
         }
         for (name, at, is_tool) in shown {

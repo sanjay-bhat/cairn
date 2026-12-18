@@ -2764,6 +2764,109 @@ mod tests {
         );
     }
 
+    /// `--emit wire` and the ledger read what a call resolves to, not how it is spelled
+    /// (milestone 7's review): a handler is its declaration, with what it reads through a
+    /// helper, and never another namespace's handler of the same name; a request written
+    /// with its namespace is still a request; a type is the checker's; an `extern class`'s
+    /// members are bindings; and a field's `todo()` is laid to whoever makes the class.
+    #[test]
+    fn wire_and_the_ledger_read_what_code_resolves_to() {
+        let dir = temp_program(
+            "cairn.toml",
+            "[package]\nname = \"wire\"\n\n[modules]\n\"shapes\" = \"./js/shapes.mjs\"\n",
+        )
+        .parent()
+        .unwrap()
+        .to_path_buf();
+        let write = |rel: &str, text: &str| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write(
+            "js/shapes.mjs",
+            "export function area(w, h) { return w * h; }\nexport class Pic { rotate(d) {} }\n",
+        );
+        write("src/admin/handle.crn", "using Std.Http;\n\npublic record Wipe(string All);\npublic record Dump(string Everything);\n\npublic async Response Handle(Request request) {\n    return match request.Json<Wipe>() {\n        Ok(w) => Response.Json(Dump(w.All)),\n        Err(e) => Response.Invalid(e),\n    };\n}\n");
+        write("src/api/handle.crn", "using Std.Http;\n\npublic record Ask(string Q);\npublic record Reply(string A);\n\nReply Make(Ask ask) => Reply(ask.Q);\n\nResult<Ask, HttpError> ReadIt(Request request) => request.Json<Ask>();\n\npublic async Response Handle(Request request) {\n    return match ReadIt(request) {\n        Ok(ask) => Response.Json(Make(ask)),\n        Err(e) => Response.Invalid(e),\n    };\n}\n");
+        write("src/out.crn", "using Std.Http;\n\npublic record Push(string Ref);\n\npublic async Result<HttpResponse, HttpError> Full(string id) uses Net {\n    return await Std.Http.Http.Get($\"https://full.example/{id}\");\n}\n\npublic async Result<HttpResponse, HttpError> Named(Push push) uses Net {\n    return await Http.Post(body: Body.Json(push), url: \"https://named.example\");\n}\n\n[Js(\"area\", module: \"shapes\")]\nextern int Area(int w, int h) uses Ffi;\n\n[Js(\"Pic\", module: \"shapes\")]\npublic extern class Pic {\n    [Js(\"rotate\")]\n    extern void Rotate(double degrees) uses Ffi;\n}\n\npublic int Use() uses Ffi => Area(1, 2);\npublic void Turn(Pic p) uses Ffi { p.Rotate(90.0); }\n\npublic class Box {\n    int size = todo();\n    public Box() {}\n    public int Size() => size;\n}\n\npublic int Makes() => Box().Size();\n");
+        write("src/main.crn", "using Std.Http;\nusing Wire.Api;\nuses Serve, Net, Ffi;\n\nConsole.Print(Use());\nlet f = await Full(\"y\");\nawait Http.Serve(Handle);\n");
+        let d = dir.to_string_lossy().to_string();
+        let out = run(&args(&["check", "--emit", "wire", &d]));
+        assert!(out.success, "{}", out.stderr);
+        let w = crate::json::parse(out.stdout.trim()).unwrap();
+        let strings = |v: &crate::json::Value| -> Vec<String> {
+            v.as_array()
+                .iter()
+                .map(|x| x.as_str().unwrap_or("").to_string())
+                .collect()
+        };
+        // The handler served is `Wire.Api.Handle`: `Ask` through its helper, `Reply` as the
+        // checker types `Make(ask)`, and nothing of `Wire.Admin.Handle`.
+        let served = &w.get("serves").as_array()[0];
+        assert_eq!(strings(served.get("reads")), ["Ask"], "{}", out.stdout);
+        assert_eq!(strings(served.get("writes")), ["Reply"], "{}", out.stdout);
+        let to: Vec<String> = w
+            .get("out")
+            .as_array()
+            .iter()
+            .map(|o| o.get("to").as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            to,
+            [
+                "$\"https://full.example/{id}\"",
+                "\"https://named.example\""
+            ],
+            "{}",
+            out.stdout
+        );
+        assert_eq!(strings(w.get("out").as_array()[1].get("writes")), ["Push"]);
+        let bound: Vec<String> = w
+            .get("externs")
+            .as_array()
+            .iter()
+            .map(|x| x.get("name").as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(bound, ["Area", "Pic.Rotate"]);
+        let externs = run(&args(&["why", "extern", &d]));
+        assert!(
+            externs.stdout.starts_with("2 places here are an `extern`"),
+            "{}",
+            externs.stdout
+        );
+        assert!(
+            externs.stdout.contains("\nPic.Rotate (") && externs.stdout.contains("← Turn ("),
+            "{}",
+            externs.stdout
+        );
+        // The ledger: `Turn` rests on the class's binding, and `Makes`, which constructs a
+        // `Box`, on the hole in its field.
+        let reach = run(&args(&["check", "--emit", "reach", &d]));
+        let v = crate::json::parse(reach.stdout.trim()).unwrap();
+        let rests: Vec<(String, String)> = v
+            .get("restsOn")
+            .as_array()
+            .iter()
+            .flat_map(|e| {
+                let name = e.get("name").as_str().unwrap().to_string();
+                e.get("restsOn")
+                    .as_array()
+                    .iter()
+                    .map(move |on| (name.clone(), on.get("kind").as_str().unwrap().to_string()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(
+            rests.contains(&("Turn".to_string(), "extern".to_string())),
+            "{rests:?}"
+        );
+        assert!(
+            rests.contains(&("Makes".to_string(), "todo".to_string())),
+            "{rests:?}"
+        );
+    }
+
     /// The ledger (decision 0074, J-3): `cairn why` answers for unfinished code, the two
     /// ways a program stops itself and a binding as it does for a capability; `--emit reach`
     /// says what each public declaration rests on; and hovering one that reaches a hole
@@ -3041,13 +3144,102 @@ mod tests {
             std::os::unix::fs::symlink(&outside, dir.join("agents/link.md")).unwrap();
             let linked = init(&["--print"]);
             assert!(
-                !linked.success && linked.stderr.contains("outside the project"),
+                !linked.success && linked.stderr.contains("`agents/link.md` is a link"),
                 "{}",
                 linked.stderr
             );
             assert!(!linked.stdout.contains("a secret"));
+            std::fs::remove_file(dir.join("agents/link.md")).unwrap();
+            // And so is one to a file inside the project: a local file nobody commits.
+            write(".env", "API_KEY=not-for-agents\n");
+            std::os::unix::fs::symlink(dir.join(".env"), dir.join("agents/env.md")).unwrap();
+            let inside = init(&["--print"]);
+            assert!(
+                !inside.success && !inside.stdout.contains("API_KEY"),
+                "{}",
+                inside.stdout
+            );
+            std::fs::remove_file(dir.join("agents/env.md")).unwrap();
+            // `AGENTS.md` itself a link: nothing is written through it.
+            std::os::unix::fs::symlink(&outside, &agents).unwrap();
+            let through = init(&[]);
+            assert!(
+                !through.success && through.stderr.contains("is a link"),
+                "{}",
+                through.stderr
+            );
+            assert_eq!(std::fs::read_to_string(&outside).unwrap(), "a secret\n");
+            std::fs::remove_file(&agents).unwrap();
             std::fs::remove_file(&outside).unwrap();
+            // A note whose name would end a line in the block.
+            let odd = dir.join("agents/a\n<!-- cairn:end -->\nb.md");
+            std::fs::write(&odd, "x\n").unwrap();
+            let named = init(&["--print"]);
+            assert!(
+                !named.success && named.stderr.contains("isn't a name a note can have"),
+                "{}",
+                named.stderr
+            );
+            std::fs::remove_file(&odd).unwrap();
         }
+        // What milestone 7's review found. A file that isn't UTF-8 is left as it is.
+        let latin: &[u8] = b"# Team notes caf\xe9\n\nImportant team text.\n";
+        std::fs::write(&agents, latin).unwrap();
+        let unread = init(&[]);
+        assert!(
+            !unread.success && unread.stderr.contains("isn't UTF-8"),
+            "{}",
+            unread.stderr
+        );
+        assert_eq!(std::fs::read(&agents).unwrap(), latin);
+        // Everything outside the block is kept byte for byte: line endings, and a last
+        // line with no newline; and `--check` passes straight after a write.
+        let team = "# Team notes\r\n\r\nKeep this.\r\n";
+        std::fs::write(&agents, team).unwrap();
+        assert!(init(&[]).success);
+        assert!(init(&["--check"]).success, "stale straight after a write");
+        let crlf = std::fs::read_to_string(&agents).unwrap();
+        assert!(
+            crlf.starts_with(&format!("{team}\n<!-- cairn:begin")),
+            "{crlf:?}"
+        );
+        std::fs::write(&agents, format!("{crlf}team tail without a newline")).unwrap();
+        assert!(
+            init(&["--check"]).success,
+            "a line after the block made it stale"
+        );
+        write("src/more.crn", "public int More() => 1;\n");
+        assert!(init(&[]).success);
+        let tailed = std::fs::read_to_string(&agents).unwrap();
+        assert!(
+            tailed.starts_with(team)
+                && tailed.ends_with("<!-- cairn:end -->\nteam tail without a newline"),
+            "{tailed:?}"
+        );
+        // Markers shown as an example inside a fence aren't a block: one is added after.
+        let example = "# Notes\n\n```\n<!-- cairn:begin -->\nan example\n<!-- cairn:end -->\n```\n";
+        std::fs::write(&agents, example).unwrap();
+        assert!(init(&[]).success);
+        let fenced = std::fs::read_to_string(&agents).unwrap();
+        assert!(
+            fenced.starts_with(example) && fenced.matches("## Cairn project").count() == 1,
+            "{fenced}"
+        );
+        std::fs::remove_file(&agents).unwrap();
+        // A project of an entry file alone has a block that says it offers nothing yet.
+        std::fs::remove_file(dir.join("src/catalog.crn")).unwrap();
+        std::fs::remove_file(dir.join("src/more.crn")).unwrap();
+        write("src/main.crn", "Console.Print(\"hi\");\n");
+        let alone = init(&["--print"]);
+        assert!(
+            alone.success
+                && alone
+                    .stdout
+                    .contains("Nothing yet: no file under `src/` declares anything"),
+            "{}{}",
+            alone.stdout,
+            alone.stderr
+        );
         // Without `--agent` it says what it is for; outside a project it says so.
         assert!(run(&args(&["init", &d]))
             .stderr

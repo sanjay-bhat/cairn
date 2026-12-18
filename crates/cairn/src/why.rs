@@ -358,7 +358,7 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
 
 /// A descriptor from the module's tables as Cairn writes the type: `{"list":"int"}` is
 /// `List<int>`, `{"rec":"Acme.Order"}` is `Acme.Order`.
-fn type_of(d: &Value) -> String {
+fn type_of(d: &Value, shown: &Value) -> String {
     if let Some(s) = d.as_str() {
         return match s {
             "bytes" => "Bytes".into(),
@@ -366,17 +366,19 @@ fn type_of(d: &Value) -> String {
             other => other.into(),
         };
     }
-    let one = |k: &str| type_of(d.get(k));
+    let one = |k: &str| type_of(d.get(k), shown);
     let two = |k: &str| {
         let p = d.get(k).as_array();
         (
-            p.first().map_or("?".into(), type_of),
-            p.get(1).map_or("?".into(), type_of),
+            p.first().map_or("?".into(), |x| type_of(x, shown)),
+            p.get(1).map_or("?".into(), |x| type_of(x, shown)),
         )
     };
     for k in ["rec", "enum", "handle", "host"] {
         if let Some(n) = d.get(k).as_str() {
-            return n.to_string();
+            // As the program writes it, which the table of types has: a type's full name
+            // holds its file's path where it is an entry file's own.
+            return shown.get(n).get("name").as_str().unwrap_or(n).to_string();
         }
     }
     if d.has("opt") {
@@ -400,7 +402,12 @@ fn type_of(d: &Value) -> String {
         return format!("Result<{a}, {b}>");
     }
     if d.has("tuple") {
-        let parts: Vec<String> = d.get("tuple").as_array().iter().map(type_of).collect();
+        let parts: Vec<String> = d
+            .get("tuple")
+            .as_array()
+            .iter()
+            .map(|x| type_of(x, shown))
+            .collect();
         return format!("({})", parts.join(", "));
     }
     d.to_json()
@@ -418,6 +425,12 @@ fn logs_table(loaded: &Loaded) -> Option<Vec<Value>> {
     };
     let lines = cairn_compiler::codegen::logs_lines(&wasm);
     let events = &lines[..lines.len().saturating_sub(1)];
+    // The last line: the records and enums the events name, each with its name as written.
+    let shown = lines
+        .last()
+        .and_then(|l| cairn_compiler::json::parse(l).ok())
+        .map(|head| head.get("types").clone())
+        .unwrap_or(Value::Null);
     let mut out = Vec::new();
     for line in events {
         let e = cairn_compiler::json::parse(line).ok()?;
@@ -429,7 +442,12 @@ fn logs_table(loaded: &Loaded) -> Option<Vec<Value>> {
                 let p = a.as_array();
                 obj([
                     ("name", p.first().cloned().unwrap_or(Value::Null)),
-                    ("type", p.get(1).map_or("?".to_string(), type_of).into()),
+                    (
+                        "type",
+                        p.get(1)
+                            .map_or("?".to_string(), |x| type_of(x, &shown))
+                            .into(),
+                    ),
                 ])
             })
             .collect();
@@ -442,7 +460,7 @@ fn logs_table(loaded: &Loaded) -> Option<Vec<Value>> {
         }
         fields.push(("attributes", attrs.into()));
         if e.get("error") != &Value::Null {
-            fields.push(("error", type_of(e.get("error")).into()));
+            fields.push(("error", type_of(e.get("error"), &shown).into()));
         }
         fields.push(("logger", e.get("logger").clone()));
         fields.push(("file", e.get("file").clone()));
@@ -477,7 +495,7 @@ pub fn emit_logs(paths: &[String]) -> Outcome {
     match logs_table(&loaded) {
         Some(events) => Outcome::ok(events.iter().map(|e| e.to_json() + "\n").collect()),
         None => Outcome::fail(
-            "error: the program has to build for its log events to be listed: `cairn check` says why it doesn't\n".into(),
+            "error: the program has to build for its log events to be listed: `cairn build` says why it doesn't\n".into(),
         ),
     }
 }

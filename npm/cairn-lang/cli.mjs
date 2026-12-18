@@ -24,16 +24,44 @@ const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 let compiler;
 const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));
 
-// The program a path names, as a request: a project's files, or one file.
+// The program a path names, as a request, decided as the native command decides it: a
+// folder is the project there; a file is part of a project only when it is under that
+// project's `src` or `tests`, and is otherwise a file on its own, whatever folder it is in.
+// A file that isn't there is refused, never taken for the project around where it would
+// be. `only` is the file named, when it is one of a project's: what `check` reports on.
 function program(target) {
-  const root = projectAbove(target);
+  const isFile = target.endsWith(".crn") || (existsSync(target) && !statSync(target).isDirectory());
+  if (isFile && !existsSync(target)) throw new Error(`can't read ${target}: no such file`);
+  const above = projectAbove(target);
+  const member = above !== null && isFile && ["src", "tests"].some((d) => within(join(resolve(above), d), resolve(target)));
+  const root = above !== null && (!isFile || member) ? above : null;
   if (root === null) {
     if (!existsSync(target)) throw new Error(`can't read ${target}: no such file`);
     // As it was written, as the native command names it.
-    return { request: { file: { path: target, text: readFileSync(target, "utf8") } }, root: null };
+    return { request: { file: { path: target, text: readFileSync(target, "utf8") } }, root: null, only: null };
   }
-  return { request: { project: project(root, shown) }, root };
+  return { request: { project: project(root, shown) }, root, only: member ? shown(resolve(target)) : null };
 }
+
+// A command's arguments, read as the native command reads them: every path, each option
+// it has (those in `valued` with what follows them), and an error for one it doesn't.
+function read(command, args, { flags = [], valued = [] } = {}) {
+  const paths = [];
+  const given = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const [name, inline] = a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
+    if (valued.includes(name)) {
+      const value = inline ?? args[++i];
+      if (value === undefined) throw new Usage(`error: \`${name}\` needs a value\n`);
+      given.push([name, value]);
+    } else if (flags.includes(a)) given.push([a, true]);
+    else if (a.startsWith("-") && a !== "-") throw new Usage(`error: unknown option \`${a}\`${command === "check" || command === "build" ? ` (the npm command has fewer than the native one: ${RELEASES})` : ""}\n`);
+    else if (!paths.includes(a)) paths.push(a);
+  }
+  return { paths, given };
+}
+class Usage extends Error {}
 
 // The most files one `cairn test` collects, as the native command counts them.
 const MAX_TEST_FILES = 5000;
@@ -112,10 +140,10 @@ async function runTests(reply, limit) {
 // `pins`: the command needs the project's npm modules, so what npm installed is held to
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
 async function ask(command, target, pins = false) {
-  const { request, root } = program(target);
+  const { request, root, only } = program(target);
   const c = await compile();
   if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
-  return { reply: await c.request({ command, pins, ...request }), root };
+  return { reply: await c.request({ command, pins, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
 }
 
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
@@ -134,7 +162,23 @@ cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant 
 
 const commands = {
   async check(args) {
-    const { reply } = await ask("check", args.find((a) => !a.startsWith("-")) ?? ".", true);
+    const { paths } = read("check", args);
+    if (paths.length <= 1) {
+      const { reply } = await ask("check", paths[0] ?? ".", true);
+      err(reply.stderr);
+      return reply.ok ? 0 : 1;
+    }
+    // Several files, each on its own: checked together, and counted together.
+    const files = [];
+    for (const path of paths) {
+      const { request, root } = program(path);
+      if (root !== null) {
+        err("error: name one project, or files that aren't part of one, to check together\n");
+        return 1;
+      }
+      files.push(request.file);
+    }
+    const reply = await (await compile()).request({ command: "check", files });
     err(reply.stderr);
     return reply.ok ? 0 : 1;
   },
@@ -144,7 +188,12 @@ const commands = {
       err(`error: \`--release\` optimises with wasm-opt, which this package doesn't carry: use the native cairn (${RELEASES})\n`);
       return 2;
     }
-    const target = args.find((a) => !a.startsWith("-"));
+    const { paths } = read("build", args);
+    if (paths.length > 1) {
+      err("error: `cairn build` builds one program: name one file or project\n");
+      return 1;
+    }
+    const target = paths[0];
     if (!target) return usage();
     const { reply, root } = await ask("build", target);
     if (!reply.ok) {
@@ -165,17 +214,13 @@ const commands = {
   },
 
   async run(args) {
-    const flags = [];
-    let target;
-    for (let i = 0; i < args.length; i++) {
-      const a = args[i];
-      if (a === "--grant" || a === "--module" || a === "--listen") flags.push(a, args[++i]);
-      else if (/^--(grant|module|listen)=/.test(a)) flags.push(a);
-      else if (a.startsWith("-")) {
-        err(`error: \`cairn run\` from npm doesn't take \`${a}\`\n`);
-        return 2;
-      } else target ??= a;
+    const { paths, given } = read("run", args, { valued: ["--grant", "--module", "--listen"] });
+    if (paths.length > 1) {
+      err("error: `cairn run` runs one program: name one file or project\n");
+      return 1;
     }
+    const flags = given.flat();
+    const target = paths[0];
     if (!target) return usage();
     const { reply, root } = await ask("build", target, true);
     if (!reply.ok) {
@@ -256,8 +301,24 @@ const commands = {
       writeFileSync(join(dir, `${reply.name}.mjs`), reply.loader);
       // The engine's young generation capped, as the native `cairn run` starts Node.
       const cap = /max[-_]semi[-_]space[-_]size/.test(process.env.NODE_OPTIONS ?? "") ? [] : ["--max-semi-space-size=8"];
-      const r = spawnSync(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit" });
-      return r.status ?? (r.signal === "SIGINT" ? 130 : r.signal === "SIGTERM" ? 143 : 1);
+      // An interrupt or a request to stop sent to this command is the program's (decision
+      // 0084): it is handed on, and this command waits for the program to finish. A
+      // program that serves stops when this command is gone (`CAIRN_RUN_PARENT`).
+      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid) } });
+      const hand = (signal) => child.kill(signal);
+      process.on("SIGINT", hand);
+      process.on("SIGTERM", hand);
+      const ended = await new Promise((done) => {
+        child.on("error", (e) => done({ failed: e }));
+        child.on("exit", (status, signal) => done({ status, signal }));
+      });
+      process.off("SIGINT", hand);
+      process.off("SIGTERM", hand);
+      if (ended.failed) {
+        err(`error: couldn't start Node: ${ended.failed.message}\n`);
+        return 1;
+      }
+      return ended.status ?? (ended.signal === "SIGINT" ? 130 : ended.signal === "SIGTERM" ? 143 : 1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (npm) {
@@ -403,7 +464,9 @@ const commands = {
     let target = ".";
     for (let i = 0; i < args.length; i++) {
       if (args[i] === "--wait") {
-        const n = Number(args[++i]);
+        const given = args[++i];
+        // A number, written: `Number("")` is 0, which would have meant no wait at all.
+        const n = /^\d+(\.\d+)?$/.test(given ?? "") ? Number(given) : NaN;
         if (!(n >= 0 && n <= 365)) {
           err(`error: \`--wait\` takes a number of days, like \`--wait 7\`, not \`${args[i] ?? ""}\`\n`);
           return 2;
@@ -454,8 +517,12 @@ const commands = {
       for (const round of rounds) {
         const said = await ask(`${registry}/-/npm/v1/security/advisories/bulk`, round);
         for (const [name, list] of Object.entries(said)) {
+          // Only what was asked about: a registry's answer names the package, and one it
+          // wasn't asked for is nobody's here.
+          if (!Object.hasOwn(round, name)) continue;
           const p = tree.find((x) => x.name === name && x.version === round[name][0]);
-          for (const a of list ?? []) findings.push({ p, severity: String(a.severity), text: `${a.severity}: ${a.title}${a.url ? ` (${a.url})` : ""}` });
+          if (!p) continue;
+          for (const a of Array.isArray(list) ? list : []) findings.push({ p, severity: String(a?.severity).toLowerCase(), text: `${a?.severity}: ${a?.title}${a?.url ? ` (${a.url})` : ""}` });
         }
       }
       // The pins themselves: how long ago each version was published, and whether npm
@@ -474,7 +541,9 @@ const commands = {
     }
     const who = (p) => `${p.name} ${p.version} (${p.pinned ? `pinned as \`${p.key}\`` : `needed by \`${p.key}\``})`;
     for (const f of findings) out(`${who(f.p)}: ${f.text}\n`);
-    const failing = findings.filter((f) => f.severity === "high" || f.severity === "critical" || f.severity === "young");
+    // An advisory fails unless its severity is one known to be lower: one the registry
+    // names in a way this doesn't know is taken for the worst, not passed.
+    const failing = findings.filter((f) => !["note", "info", "low", "moderate"].includes(f.severity));
     const pinnedCount = tree.filter((p) => p.pinned).length;
     const counted = `${tree.length} package${tree.length === 1 ? "" : "s"} checked (${pinnedCount} pinned, ${tree.length - pinnedCount} they need)`;
     const advisories = findings.filter((f) => !["young", "note"].includes(f.severity)).length;
@@ -559,6 +628,9 @@ function usage() {
 const NATIVE = {
   lsp: "`cairn lsp` talks to an editor for as long as it runs, reading the project's files as they change",
   mcp: "`cairn mcp` reads files and runs tests for a coding agent",
+  why: "`cairn why` reads the whole project to find every chain of calls",
+  fix: "`cairn fix` rewrites the project's files",
+  init: "`cairn init --agent` reads the whole project to write its notes for coding agents",
 };
 
 // What the package needs, said plainly before anything fails in its own words: Node 22 or
@@ -583,7 +655,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   try {
     code = await commands[command](rest);
   } catch (e) {
-    err(`error: ${e.message}\n`);
+    err(e instanceof Usage ? e.message : `error: ${e.message}\n`);
     code = 1;
   }
 } else if (Object.hasOwn(NATIVE, command)) {

@@ -85,7 +85,9 @@ export function summary(path, base, head, check) {
   let changed = false;
 
   // Capabilities: what needs each, and where the chains of calls to it start.
-  const caps = (r) => r.capabilities ?? {};
+  // With nothing inherited: a capability's name is the program's, and `constructor` or
+  // `__proto__` found on a plain object would be `Object`'s own.
+  const caps = (r) => Object.assign(Object.create(null), r.capabilities ?? {});
   const before = caps(base);
   const after = caps(head);
   const capLines = [];

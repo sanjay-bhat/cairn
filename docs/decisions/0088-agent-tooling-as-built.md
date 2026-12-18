@@ -48,3 +48,14 @@ The maintainer chose the first of each, as recommended.
 - The npm package has no `init` and no `why`; both read a whole project through the native command's database.
 - Packages carrying guidance, and skills, with Phase 8.
 - `fill`'s suggestions take a function's arguments from names in scope only; a field one step away is offered as a candidate of its own, not as an argument.
+
+## After the review
+
+Milestone 7's independent review (18 December 2026) reproduced nineteen faults in this part. What changed, each held by a test:
+
+- **`cairn init --agent` writes only a file of the project's own.** An `AGENTS.md` that is a link is refused: the block, with the project's notes in it, had been written wherever the link pointed. One that can't be read as UTF-8 is left as it is: it had been taken for no file and written over. Everything outside the block is kept byte for byte (it had lost its line endings, and `--check` failed straight after a write). A marker inside a code fence is an example. A project of an entry file alone gets a block.
+- **A note is a file written in `agents/`:** a link is refused wherever it points, since one to a file nobody commits (`.env`) would copy it in; so is a name with anything but letters, digits, spaces, `.`, `_` and `-`.
+- **A candidate for `fill` is one expression.** It is read alone first: its brackets balance, and inside `let x = (...)` it is the whole of one statement. One that closed the bracket could add statements, a function or a test, and was said to check. What it holds of `todo`, `panic` and `Unwrap` is read from its syntax. A candidate that breaks another file of the project doesn't check. Tests run only when the whole project is inside the server's folder. `occurrence` tells two holes on a line apart.
+- **`--emit wire` and the ledger read what code resolves to.** A handler is its declaration, with what it reads through what it calls, never another namespace's of the same name; a request written with its namespace (`Std.Http.Http.Get`) is a request; a type is the checker's; an `extern class`'s members are bindings; members are listed by their own `public`. A `todo()` in a field's initialiser is laid to whoever names the class, which is wider than whoever constructs it and no longer misses them.
+
+Left, and said so: a hole in a parameter's default isn't listed by `cairn why todo` (such defaults don't build yet); `--emit logs` lists a debug build's events whatever `[log] release` says.

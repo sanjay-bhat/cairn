@@ -4724,3 +4724,33 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   Where no file holds the word `todo`, the note costs a scan of the texts and nothing more.
 - **Left.** The npm package has no `init` and no `why`. A function's arguments in `fill`'s
   own suggestions come from names in scope only.
+
+
+## 2026-12-18: milestone 7's independent review
+
+- **Attempt.** Three reviewers with no context from the work, each on a third of the
+  milestone (the npm side and its supply chain; the loader, logs and tracing; the agent tools
+  and the documents), told to reproduce what they suspected before reporting it, and to run
+  no build: the binary was already built, and the laptop runs hot.
+- **What happened.** Nine High, twenty Medium and about twenty Low, nearly all reproduced.
+  The worst were ways round things this milestone had promised. A lock file could keep the
+  pinned entry and add `node_modules/./x` after it, which npm installs over the first, or
+  give the pinned version and hash with a git address, for which npm checks no hash. A
+  function lent to JavaScript and called late logged under whichever task ran last, so one
+  request's record carried another's trace id and `Log.With` values. And `cairn init
+  --agent`, written the same day to touch nothing but its own block, wrote through a
+  linked `AGENTS.md` and wrote over one that wasn't UTF-8.
+- **Caught.** Two of the High findings were one fault: a record that can't cross left an
+  empty place in the module's table of types, and a second `public` function wrote it out.
+  A test of the fixes found one more: a constructor's `Log.With` was accepted and then
+  never taken off.
+- **Decided.** Every High and Medium is fixed with a test, and the cheap Low ones with them;
+  what is left is written under "After the review" in decisions 0086, 0087 and 0088. A
+  field's `todo()` is now laid to whoever names its class, which is wider than whoever
+  constructs it: said so there. Records are numbered once a process, so a crumb's `seq`
+  names one record across a server's instances.
+- **What happened.** One reviewer ran `npm pack` and `npm ci` on two packages of its own
+  making, offline, to prove the lock findings, though it had been told to run no install;
+  another wrote two stray files under `/tmp` and removed them. Neither touched the
+  repository or the network. CI's Safari job on the push before this was cancelled by
+  GitHub after fifteen minutes without starting; every job that ran passed.

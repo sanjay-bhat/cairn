@@ -305,6 +305,7 @@ const TOOLS: &[Tool] = &[
         at_position: false,
         extra: &[
             ("line", "integer", "The hole's line, when the file has more than one.", false),
+            ("occurrence", "integer", "With `line`: which hole on it, from 1, when the line has more than one.", false),
             ("candidates", "array", "Up to ten expressions to try, each as it would be written in the hole's place.", false),
             ("tests", "array", "Run tests on each candidate that checks: the names of the tests to report, or an empty list for all of the file's or its project's.", false),
             ("timeoutSeconds", "number", "Stop each run of the tests after this long (default 60, at most 600).", false),
@@ -1944,18 +1945,32 @@ impl Server {
             .iter()
             .filter(|d| d.code == "C0231" && d.hole.is_some())
             .collect();
+        let occurrence = whole(args, "occurrence")?;
         let hole = match (holes.as_slice(), line) {
             ([], _) => return Err(format!("{path} has no `todo()` to fill")),
-            (all, Some(l)) => match all.iter().find(|d| line_of(d) == l) {
-                Some(d) => *d,
-                None => {
-                    let lines: Vec<String> = all.iter().map(|d| line_of(d).to_string()).collect();
-                    return Err(format!(
-                        "there is no `todo()` on line {l} of {path}: its holes are on line {}",
-                        lines.join(", ")
-                    ));
+            (all, Some(l)) => {
+                let there: Vec<&Diagnostic> =
+                    all.iter().copied().filter(|d| line_of(d) == l).collect();
+                match (there.as_slice(), occurrence) {
+                    ([], _) => {
+                        let lines: Vec<String> =
+                            all.iter().map(|d| line_of(d).to_string()).collect();
+                        return Err(format!(
+                            "there is no `todo()` on line {l} of {path}: its holes are on line {}",
+                            lines.join(", ")
+                        ));
+                    }
+                    ([only], None | Some(1)) => *only,
+                    (several, Some(n)) if n <= several.len() => several[n - 1],
+                    (several, _) => {
+                        return Err(format!(
+                            "line {l} of {path} has {} holes: say which with `occurrence`, from 1 to {}",
+                            several.len(),
+                            several.len()
+                        ))
+                    }
                 }
-            },
+            }
             ([only], None) => *only,
             (all, None) => {
                 let lines: Vec<String> = all.iter().map(|d| line_of(d).to_string()).collect();
@@ -1976,22 +1991,89 @@ impl Server {
         let real = std::fs::canonicalize(&path)
             .ok()
             .filter(|real| inside(&self.root, real));
-        if tests.is_some() && real.is_none() {
-            return Err(format!(
-                "`{path}` is outside the folder this server was started in, and it only runs tests inside it (leave `tests` out to check the candidates alone)"
-            ));
+        let project = crate::project::root_of(std::path::Path::new(&path)).map(|(root, _)| root);
+        // The other files of its project, which a candidate can break without the file
+        // itself having an error (a constant too large for what another file does with it).
+        let others: Vec<String> = match (&self.project, self.db.in_project(&path)) {
+            (Some(found), true) => found
+                .layout
+                .members
+                .iter()
+                .map(|m| m.path.clone())
+                .filter(|p| *p != path)
+                .collect(),
+            _ => Vec::new(),
+        };
+        if tests.is_some() {
+            // The tests of a project are the whole project's: all of it has to be inside
+            // the folder this server was started in, as the `test` tool holds.
+            let all_inside = real.is_some()
+                && project.as_ref().is_none_or(|root| {
+                    std::fs::canonicalize(root).is_ok_and(|r| inside(&self.root, &r))
+                })
+                && others
+                    .iter()
+                    .all(|p| std::fs::canonicalize(p).is_ok_and(|r| inside(&self.root, &r)));
+            if !all_inside {
+                return Err(format!(
+                    "`{path}`, or the project it belongs to, is outside the folder this server was started in, and it only runs tests inside it (leave `tests` out to check the candidates alone)"
+                ));
+            }
         }
-        let tested = crate::project::root_of(std::path::Path::new(&path))
-            .map(|(root, _)| root.to_string_lossy().into_owned())
+        let tested = project
+            .map(|root| root.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.clone());
+        let errors_of = |db: &Database, file: &str| -> Vec<(String, String)> {
+            db.diagnostics(file)
+                .iter()
+                .filter(|d| d.is_error())
+                .map(|d| (d.code.to_string(), d.message.clone()))
+                .collect()
+        };
+        let elsewhere_before: Vec<(String, Vec<(String, String)>)> = others
+            .iter()
+            .map(|o| (o.clone(), errors_of(&self.db, o)))
+            .collect();
+        let hole_line = line_of(hole);
         let mut results = Vec::new();
         for candidate in &candidates {
-            // In brackets, so that it is one operand wherever the hole stood.
-            let text = format!("{}({}){}", &original[..start], candidate, &original[end..]);
+            // One expression and nothing else: a candidate that closed the bracket could
+            // add statements, a function or a test of its own, and be said to check.
+            let parsed = match candidate_expr(candidate) {
+                Ok(e) => e,
+                Err(why) => {
+                    results.push(obj([
+                        ("candidate", candidate.as_str().into()),
+                        ("checks", false.into()),
+                        ("refused", why.into()),
+                    ]));
+                    continue;
+                }
+            };
+            // In brackets, so that it is one operand wherever the hole stood; the closing
+            // one on a line of its own, so that a comment ending the candidate can't take it.
+            let text = format!(
+                "{}({}\n){}",
+                &original[..start],
+                candidate,
+                &original[end..]
+            );
             let there = SourceFile::new(path.clone(), text.clone());
+            // Lines as the file has them: the candidate's own lines are the hole's.
+            let added = candidate.matches('\n').count() + 1;
+            let line_in_file = |at: u32| {
+                let l = there.line_col(at).0;
+                if l <= hole_line {
+                    l
+                } else if l <= hole_line + added {
+                    hole_line
+                } else {
+                    l - added
+                }
+            };
             self.db.set_file(&path, text.clone());
             let after = self.db.diagnostics(&path);
-            let errors: Vec<Value> = after
+            let mut errors: Vec<Value> = after
                 .iter()
                 .filter(|d| d.is_error())
                 .take(3)
@@ -1999,11 +2081,28 @@ impl Server {
                     obj([
                         ("code", d.code.into()),
                         ("message", clip_message(&d.message).into()),
-                        ("line", there.line_col(d.span.start).0.into()),
+                        ("line", line_in_file(d.span.start).into()),
                     ])
                 })
                 .collect();
-            let checks = !after.iter().any(|d| d.is_error());
+            let mut checks = !after.iter().any(|d| d.is_error());
+            // What it breaks in another file of the project: an error that wasn't there.
+            if checks {
+                for (other, before) in &elsewhere_before {
+                    for (code, message) in errors_of(&self.db, other) {
+                        if !before.contains(&(code.clone(), message.clone())) && errors.len() < 3 {
+                            checks = false;
+                            errors.push(obj([
+                                ("code", code.as_str().into()),
+                                ("message", clip_message(&message).into()),
+                                ("file", other.as_str().into()),
+                            ]));
+                        } else if !before.contains(&(code, message)) {
+                            checks = false;
+                        }
+                    }
+                }
+            }
             let mut fields = vec![
                 ("candidate", Value::from(candidate.as_str())),
                 ("checks", checks.into()),
@@ -2011,7 +2110,7 @@ impl Server {
             if !errors.is_empty() {
                 fields.push(("errors", errors.into()));
             }
-            let labels = escape_hatches(candidate);
+            let labels = escape_hatches(&parsed);
             if !labels.is_empty() {
                 fields.push((
                     "holds",
@@ -2445,28 +2544,69 @@ fn suggestions(hole: &cairn_compiler::diag::Hole) -> Vec<String> {
     out
 }
 
-/// Which of `todo`, `panic` and `Unwrap` a candidate holds: one that checks only because it
-/// puts the hole off, or can stop the program, says so (decision 0074, J-6).
-fn escape_hatches(candidate: &str) -> Vec<&'static str> {
+/// A candidate read as what it has to be: one expression, with nothing before or after it.
+/// Its brackets balance on their own, so the pair `fill` puts round it encloses all of it,
+/// and inside `let x = (...);` it is the whole of one statement, so it holds no statement,
+/// declaration or test of its own (milestone 7's review: one that closed the bracket did).
+fn candidate_expr(candidate: &str) -> Result<cairn_compiler::syntax::ast::Expr, String> {
+    use cairn_compiler::syntax::ast::{StmtKind, TopDecl};
+    use cairn_compiler::syntax::lexer::{lex, TokenKind, P};
+    let (tokens, bad) = lex(candidate);
+    if !bad.is_empty() {
+        return Err(format!("it doesn't read as Cairn: {}", bad[0].message));
+    }
+    let mut depth = 0i32;
+    for t in &tokens {
+        match &t.kind {
+            TokenKind::Punct(P::LParen | P::LBracket | P::LBrace) => depth += 1,
+            TokenKind::Punct(P::RParen | P::RBracket | P::RBrace) => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return Err("it closes a bracket it didn't open: a candidate is one expression".into());
+        }
+    }
+    if depth != 0 {
+        return Err("it leaves a bracket open: a candidate is one expression".into());
+    }
+    let (file, diags) =
+        cairn_compiler::syntax::parse_file(&format!("let candidate = ({candidate}\n);\n"));
+    if let Some(d) = diags.iter().find(|d| d.is_error()) {
+        return Err(format!("it isn't one expression: {}", d.message));
+    }
+    match file.decls.as_slice() {
+        [TopDecl::Stmt(s)] => match &s.kind {
+            StmtKind::Let { init: Some(e), .. } => Ok(e.clone()),
+            _ => Err("it isn't one expression".into()),
+        },
+        _ => Err("it is more than one expression: a candidate adds no statement or declaration of its own".into()),
+    }
+}
+
+/// Which of `todo`, `panic` and `Unwrap` a candidate holds, read from its syntax: one that
+/// checks only because it puts the hole off, or can stop the program, says so (decision
+/// 0074, J-6).
+fn escape_hatches(candidate: &cairn_compiler::syntax::ast::Expr) -> Vec<&'static str> {
+    use cairn_compiler::syntax::ast::{Expr, ExprKind};
+    fn walk(e: &Expr, out: &mut Vec<&'static str>) {
+        if let ExprKind::Call { callee, .. } = &e.kind {
+            let label = match &callee.kind {
+                ExprKind::Name(n) if n.name == "todo" => Some("todo"),
+                ExprKind::Name(n) if n.name == "panic" => Some("panic"),
+                ExprKind::Field { name, .. } if name.name == "Unwrap" => Some("Unwrap"),
+                _ => None,
+            };
+            if let Some(l) = label {
+                if !out.contains(&l) {
+                    out.push(l);
+                }
+            }
+        }
+        cairn_compiler::syntax::walk::children(e, &mut |c| walk(c, out));
+    }
     let mut out = Vec::new();
-    let mut word = String::new();
-    let mut words: Vec<String> = Vec::new();
-    let mut quoted = false;
-    for c in candidate.chars().chain(std::iter::once(' ')) {
-        if c == '"' {
-            quoted = !quoted;
-        }
-        if !quoted && (c.is_alphanumeric() || c == '_') {
-            word.push(c);
-        } else if !word.is_empty() {
-            words.push(std::mem::take(&mut word));
-        }
-    }
-    for (name, label) in [("todo", "todo"), ("panic", "panic"), ("Unwrap", "Unwrap")] {
-        if words.iter().any(|w| w == name) {
-            out.push(label);
-        }
-    }
+    walk(candidate, &mut out);
+    out.sort_by_key(|l| ["todo", "panic", "Unwrap"].iter().position(|x| x == l));
     out
 }
 
@@ -4481,6 +4621,78 @@ mod tests {
         let e = call(&mut s, "fill", &on(two, "")).unwrap_err();
         assert!(e.contains("2 holes, on lines 1, 2"), "{e}");
         assert!(call(&mut s, "fill", &on(two, r#""line":2,"candidates":["1"]"#)).is_ok());
+
+        // What milestone 7's review found. A candidate is one expression: one that closes
+        // the bracket to add a statement, a function or a test of its own is refused, and
+        // so is one that leaves a bracket open; none is said to check.
+        let r = call(
+            &mut s,
+            "fill",
+            &on(
+                program,
+                r#""candidates":["queue); Console.Print(\"injected\"); let other: List<Cell> = (queue","queue); return queue; }\ntest \"sneaked in\" { Assert.Equal(1, 2); }\nList<Cell> Sneaked(Cell start) { let queue: List<Cell> = []; return (queue","Around(start","queue // a note","$\"{[1].First().Unwrap()}\".Length"]"#,
+            ),
+        )
+        .unwrap();
+        let results = r.get("results").as_array();
+        for refused in &results[..3] {
+            assert_eq!(
+                refused.get("checks").as_bool(),
+                Some(false),
+                "{}",
+                r.to_json()
+            );
+            assert!(refused.has("refused"), "{}", refused.to_json());
+        }
+        assert!(results[0]
+            .get("refused")
+            .as_str()
+            .unwrap()
+            .contains("closes a bracket"));
+        assert!(results[2]
+            .get("refused")
+            .as_str()
+            .unwrap()
+            .contains("leaves a bracket open"));
+        // A comment at its end doesn't take the closing bracket with it.
+        assert_eq!(
+            results[3].get("checks").as_bool(),
+            Some(true),
+            "{}",
+            results[3].to_json()
+        );
+        // What it holds is read from its syntax: inside an interpolated string too.
+        assert_eq!(
+            results[4].get("holds").as_array()[0].as_str(),
+            Some("Unwrap")
+        );
+        // Two holes on one line are told apart by `occurrence`.
+        let pair = "int Add(int a, int b) => a + b;\nint Both() => Add(todo(), todo());\n";
+        let e = call(&mut s, "fill", &on(pair, r#""line":2"#)).unwrap_err();
+        assert!(
+            e.contains("has 2 holes: say which with `occurrence`"),
+            "{e}"
+        );
+        assert!(call(
+            &mut s,
+            "fill",
+            &on(pair, r#""line":2,"occurrence":2,"candidates":["1"]"#)
+        )
+        .is_ok());
+        // An error after a candidate of several lines is on the file's own line.
+        let later = "int A() {\n    let x: int = todo();\n    return x;\n}\nint B() => \"no\";\n";
+        let r = call(
+            &mut s,
+            "fill",
+            &on(later, r#""candidates":["1 +\n2 +\n3"]"#),
+        )
+        .unwrap();
+        assert_eq!(
+            r.get("results").as_array()[0].get("errors").as_array()[0]
+                .get("line")
+                .as_u32(),
+            Some(5)
+        );
     }
 
     /// `fill` with `tests`: each candidate that checks has the project's tests run with its
@@ -4554,6 +4766,47 @@ mod tests {
         );
         assert_eq!(t.get("notFound").as_array()[0].as_str(), Some("nope"));
         assert_eq!(std::fs::read_to_string(&price).unwrap(), source);
+        // A server started in a folder of the project runs none of the project's tests:
+        // they are outside it (milestone 7's review), as the `test` tool holds.
+        let mut inner = Server::within(&root.join("proj/src"));
+        let refused = call(
+            &mut inner,
+            "fill",
+            &format!(r#"{{"file":{file},"candidates":["cents"],"tests":[]}}"#),
+        )
+        .unwrap_err();
+        assert!(refused.contains("outside the folder"), "{refused}");
+        // A candidate that checks in its own file and breaks another is said not to check.
+        let size = root.join("proj/src/orders/size.crn");
+        std::fs::write(&size, "public let Size: int = todo();\n").unwrap();
+        std::fs::write(
+            root.join("proj/src/orders/big.crn"),
+            "public let Big: int = Size * 1000000;\n",
+        )
+        .unwrap();
+        let sized = Value::from(size.to_string_lossy().as_ref()).to_json();
+        let r = call(
+            &mut s,
+            "fill",
+            &format!(r#"{{"file":{sized},"candidates":["2","2000000"]}}"#),
+        )
+        .unwrap();
+        let results = r.get("results").as_array();
+        assert_eq!(
+            results[0].get("checks").as_bool(),
+            Some(true),
+            "{}",
+            r.to_json()
+        );
+        assert_eq!(
+            results[1].get("checks").as_bool(),
+            Some(false),
+            "{}",
+            r.to_json()
+        );
+        let broke = &results[1].get("errors").as_array()[0];
+        assert_eq!(broke.get("code").as_str(), Some("C0244"));
+        assert!(broke.get("file").as_str().unwrap().ends_with("big.crn"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

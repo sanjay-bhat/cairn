@@ -1594,7 +1594,14 @@ function makeLogs(module, options, context = () => null) {
         const [text, plain] = error;
         const d = e.error;
         let kind = "Error";
-        if (d !== null && typeof d === "object" && hasOwn(d, "rec")) kind = String(d.rec).replace(/<.*$/, "").split(".").at(-1);
+        // The record's name as it is written, which its description has: its full name
+        // holds its file's path where it is an entry file's own (`Acme.<src/main.crn>.Order`),
+        // and cutting that at the first `<` left nothing (milestone 7's review).
+        if (d !== null && typeof d === "object" && hasOwn(d, "rec")) {
+            const described = hasOwn(cx.types, d.rec) ? cx.types[d.rec] : null;
+            const name = typeof described?.name === "string" ? described.name : String(d.rec).split(".").at(-1);
+            kind = name.replace(/<.*$/, "");
+        }
         else if (d !== null && typeof d === "object" && hasOwn(d, "enum")) {
           const v = toShape(d, plain, cx, false);
           kind = typeof v === "string" ? v : typeof v?.kind === "string" ? v.kind : kind;

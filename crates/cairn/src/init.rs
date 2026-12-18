@@ -77,7 +77,33 @@ pub fn init_command(args: &[String]) -> Outcome {
     }
     let file = found.root.join("AGENTS.md");
     let shown = file.display().to_string();
-    let had = std::fs::read_to_string(&file).ok();
+    // The file is the project's own, and is read before it is written. A link is followed
+    // by neither: writing through one would put the block, with the project's notes in it,
+    // wherever the link points. A file that can't be read, or isn't text, is left as it is:
+    // taking it for no file at all would write over it (both found by milestone 7's review).
+    let had = match std::fs::symlink_metadata(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Outcome::fail(format!("error: can't read {shown}: {e}")),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Outcome::fail(format!(
+                "error: {shown} is a link, and `cairn init --agent` writes only a file of the project's own: replace the link with the file"
+            ))
+        }
+        Ok(meta) if !meta.is_file() => {
+            return Outcome::fail(format!("error: {shown} isn't a file"))
+        }
+        Ok(_) => match std::fs::read(&file) {
+            Err(e) => return Outcome::fail(format!("error: can't read {shown}: {e}")),
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => Some(text),
+                Err(_) => {
+                    return Outcome::fail(format!(
+                        "error: {shown} isn't UTF-8 text, so it is left as it is: save it as UTF-8 and run this again"
+                    ))
+                }
+            },
+        },
+    };
     let wanted = match placed(had.as_deref(), &block) {
         Ok(w) => w,
         Err(why) => return Outcome::fail(format!("error: {shown}: {why}")),
@@ -105,22 +131,69 @@ pub fn init_command(args: &[String]) -> Outcome {
 }
 
 /// `AGENTS.md` with the block in it: in place of the one it has, at its end if it has none,
-/// or alone under a heading if there is no file. A file with one marker and not the other
-/// is refused: writing into it could take the team's own lines for the block's.
+/// or alone under a heading if there is no file. Everything outside the block is kept byte
+/// for byte, line endings and a missing last newline included (the review found both
+/// rewritten). A marker inside a code fence is an example, not a marker. A file with one
+/// marker and not the other, or two blocks, is refused: writing into it could take the
+/// team's lines for the block's.
 fn placed(had: Option<&str>, block: &str) -> Result<String, String> {
     let Some(had) = had else {
         return Ok(format!("# Notes for coding agents\n\n{block}"));
     };
-    let lines: Vec<&str> = had.lines().collect();
-    let begins: Vec<usize> = (0..lines.len())
-        .filter(|&i| lines[i].trim_start().starts_with(BEGIN))
-        .collect();
-    let ends: Vec<usize> = (0..lines.len())
-        .filter(|&i| lines[i].trim() == END_LINE)
-        .collect();
-    match (begins.as_slice(), ends.as_slice()) {
-        ([], []) => {
-            let gap = if had.is_empty() || had.ends_with("\n\n") {
+    // Each block found: from the start of its first line to the end of its last line's
+    // text, the line's own ending left where it is.
+    let mut blocks: Vec<(usize, usize)> = Vec::new();
+    let mut open: Option<usize> = None;
+    let mut stray = 0;
+    // The fence a line is inside, outside any block: its character and how many of it.
+    let mut fence: Option<(char, usize)> = None;
+    let mut at = 0;
+    for line in had.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let text = line.trim_end_matches(['\n', '\r']);
+        if let Some(from) = open {
+            if text.trim() == END_LINE {
+                blocks.push((from, start + text.len()));
+                open = None;
+            } else if text.trim_start().starts_with(BEGIN) {
+                stray += 1;
+            }
+            continue;
+        }
+        let trimmed = text.trim_start();
+        let run = |c: char| trimmed.chars().take_while(|x| *x == c).count();
+        match fence {
+            Some((c, n)) => {
+                if run(c) >= n && trimmed.trim_start_matches(c).trim().is_empty() {
+                    fence = None;
+                }
+                continue;
+            }
+            None => {
+                if let Some(c) = ['`', '~'].into_iter().find(|c| run(*c) >= 3) {
+                    fence = Some((c, run(c)));
+                    continue;
+                }
+            }
+        }
+        if trimmed.starts_with(BEGIN) {
+            open = Some(start);
+        } else if text.trim() == END_LINE {
+            stray += 1;
+        }
+    }
+    if open.is_some() || stray > 0 || blocks.len() > 1 {
+        return Err(
+            "its `cairn:begin` and `cairn:end` lines don't make one block: put one of each around what Cairn may rewrite, or remove them all".into(),
+        );
+    }
+    let body = block.trim_end_matches('\n');
+    match blocks.first() {
+        Some((from, to)) => Ok(format!("{}{body}{}", &had[..*from], &had[*to..])),
+        None => {
+            // Added at the end, after a blank line, with what is there left as it is.
+            let gap = if had.is_empty() || had.ends_with("\n\n") || had.ends_with("\n\r\n") {
                 ""
             } else if had.ends_with('\n') {
                 "\n"
@@ -129,24 +202,6 @@ fn placed(had: Option<&str>, block: &str) -> Result<String, String> {
             };
             Ok(format!("{had}{gap}{block}"))
         }
-        ([b], [e]) if b < e => {
-            let mut out = String::new();
-            for l in &lines[..*b] {
-                out.push_str(l);
-                out.push('\n');
-            }
-            out.push_str(block);
-            for l in &lines[e + 1..] {
-                out.push_str(l);
-                out.push('\n');
-            }
-            Ok(out)
-        }
-        _ => Err(format!(
-            "its `cairn:begin` and `cairn:end` lines don't make one block ({} and {} of them): put one of each around what Cairn may rewrite, or remove them all",
-            begins.len(),
-            ends.len()
-        )),
     }
 }
 
@@ -303,8 +358,12 @@ fn block(found: &Found) -> Result<String, String> {
             listed(&holes)
         ));
     }
-    let interface =
-        crate::project::interface_text(found, &[], false, &|p| std::fs::read_to_string(p).ok())?;
+    // A project of an entry file alone offers nothing yet, which the block says.
+    let interface = if members.iter().any(|m| m.role == Role::Source) {
+        crate::project::interface_text(found, &[], false, &|p| std::fs::read_to_string(p).ok())?
+    } else {
+        String::new()
+    };
     // A marker written in a doc comment must not end the block early.
     let interface = interface.replace("<!-- cairn:", "<!-- cairn :");
     let lines = interface.lines().count();
@@ -358,6 +417,16 @@ fn notes(root: &Path) -> Result<Vec<(String, String)>, String> {
         .filter(|n| n.ends_with(".md") && !n.starts_with('.'))
         .collect();
     names.sort();
+    // A note's name is written into the block: plain, so that it can't end a line there.
+    if let Some(odd) = names.iter().find(|n| {
+        !n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' '))
+    }) {
+        return Err(format!(
+            "`agents/{}` isn't a name a note can have: letters, digits, spaces, `.`, `_` and `-`",
+            odd.escape_default()
+        ));
+    }
     if names.len() > NOTES {
         return Err(format!(
             "`agents/` has {} notes, and the most `cairn init --agent` composes is {NOTES}",
@@ -368,10 +437,13 @@ fn notes(root: &Path) -> Result<Vec<(String, String)>, String> {
     for name in names {
         let path = dir.join(&name);
         let shown = format!("agents/{name}");
+        // A link is refused wherever it points: one to a file inside the project that
+        // isn't kept (`.env`) would copy it into a file people commit.
+        let linked = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
         let real = std::fs::canonicalize(&path).map_err(|e| format!("can't read {shown}: {e}"))?;
-        if !real.starts_with(&base) || !real.is_file() {
+        if linked || !real.starts_with(&base) || !real.is_file() {
             return Err(format!(
-                "`{shown}` is a link to something outside the project, or isn't a file: a note is a file of the project's own"
+                "`{shown}` is a link, or isn't a file: a note is a file of the project's own, written in `agents/`"
             ));
         }
         let text =

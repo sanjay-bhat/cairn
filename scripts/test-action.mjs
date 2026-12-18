@@ -160,4 +160,10 @@ assert.ok(rests.includes("- `Total` (`src/a.crn:4`) now rests on unfinished code
 assert.ok(rests.includes("- the tool `Refund` (`src/a.crn:4`) now rests on a `panic` in `Check` (`src/b.crn:9`)"), rests);
 assert.ok(!rests.includes("`First`"), rests);
 
+// A capability named as something `Object.prototype` has is a capability like any other
+// (milestone 7's review: the summary threw on `constructor`).
+const odd = JSON.parse('{"capabilities":{"constructor":[{"name":"F","file":"a.crn","line":1,"reachedFrom":[]}],"__proto__":[{"name":"G","file":"a.crn","line":2,"reachedFrom":[]}]}}');
+const named = summary(".", {}, odd, { diagnostics: [] });
+assert.ok(named.includes("**constructor**, new: needed by `F`") && named.includes("**__proto__**, new: needed by `G`"), named);
+
 console.log("action: annotations and summary ok");

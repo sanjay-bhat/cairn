@@ -268,16 +268,45 @@ pub fn request(input: &str) -> Reply {
             modules.join(",")
         );
         (paths, Some(manifest.name))
+    } else if req.has("files") {
+        // Several files, each a program of its own: `cairn check a.crn b.crn`.
+        let mut paths = Vec::new();
+        for f in req.get("files").as_array() {
+            let path = f.get("path").as_str().unwrap_or("program.crn").to_string();
+            db.set_file(&path, f.get("text").as_str().unwrap_or(""));
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        if paths.is_empty() {
+            return fail("error: no file to check\n".into());
+        }
+        (paths, None)
     } else {
         let f = req.get("file");
         let path = f.get("path").as_str().unwrap_or("program.crn").to_string();
         db.set_file(&path, f.get("text").as_str().unwrap_or(""));
         (vec![path], None)
     };
+    // `only`: the files of a project a check reports on, when one of them was named, as
+    // the native command reports on what it was given and checks it with the rest in view.
+    let only: Vec<String> = req
+        .get("only")
+        .as_array()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .filter(|p| paths.contains(p))
+        .collect();
+    let reported: &[String] = if command == "check" && !only.is_empty() {
+        &only
+    } else {
+        &paths
+    };
     // What checking says of each file, as `cairn check` prints it.
     let mut stderr = String::new();
     let (mut errors, mut warnings) = (0, 0);
-    for path in &paths {
+    for path in reported {
         let diags = db.diagnostics(path);
         let source = SourceFile::new(path.clone(), db.text(path).to_string());
         errors += diags.iter().filter(|d| d.is_error()).count();
@@ -288,7 +317,7 @@ pub fn request(input: &str) -> Reply {
         }
     }
     if command == "check" {
-        let files = count(paths.len(), "file");
+        let files = count(reported.len(), "file");
         stderr.push_str(&match (errors, warnings) {
             (0, 0) => format!("Checked {files}: no errors.\n"),
             (e, 0) => format!("Checked {files}: {}.\n", count(e, "error")),
@@ -314,28 +343,35 @@ pub fn request(input: &str) -> Reply {
         stderr.push_str(&format!("Couldn't build {shown}: {errors} {word}.\n"));
         return fail(stderr);
     }
+    // Each with the file it is about: a project's are sorted to their files.
     let built = match &name {
         Some(_) => db.build_project(false).map(|(w, _)| w).map_err(|files| {
             files
                 .into_iter()
-                .flat_map(|(_, d)| d.to_vec())
+                .flat_map(|(path, d)| {
+                    d.iter()
+                        .map(|d| (path.clone(), d.clone()))
+                        .collect::<Vec<_>>()
+                })
                 .collect::<Vec<_>>()
         }),
-        None => db
-            .build(&paths[0])
-            .map(|w| w.to_vec())
-            .map_err(|d| d.iter().cloned().collect::<Vec<_>>()),
+        None => db.build(&paths[0]).map(|w| w.to_vec()).map_err(|d| {
+            d.iter()
+                .map(|d| (paths[0].clone(), d.clone()))
+                .collect::<Vec<_>>()
+        }),
     };
     let wasm = match built {
         Ok(w) => w,
         Err(diags) => {
-            // What checks and doesn't compile yet: the build says why.
-            let source = SourceFile::new(paths[0].clone(), db.text(&paths[0]).to_string());
-            for d in &diags {
+            // What checks and doesn't compile yet: the build says why, in the file it is
+            // in (milestone 7's review: every one was shown against the first file).
+            for (path, d) in &diags {
+                let source = SourceFile::new(path.clone(), db.text(path).to_string());
                 stderr.push_str(&d.render(&source));
                 stderr.push('\n');
             }
-            let n = diags.iter().filter(|d| d.is_error()).count();
+            let n = diags.iter().filter(|(_, d)| d.is_error()).count();
             let shown = name.clone().unwrap_or_else(|| paths[0].clone());
             stderr.push_str(&format!(
                 "Couldn't build {shown}: {n} {}.\n",

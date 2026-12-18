@@ -222,3 +222,15 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   and only when run; the native `cairn audit` says it reaches no network and points to it.
   And an `audit` workflow runs `npm audit` on every lock file in the repository daily.
 
+## After the review
+
+Milestone 7's independent review (18 December 2026) reproduced seventeen faults in the npm part. What changed, each held by a test:
+
+- **A lock can't sidestep a pin** (decision 0068, item 10). `package-lock.json` is refused when it names a folder in a way npm doesn't write (`node_modules/./x`, which npm installs over `node_modules/x`), or twice but for case; when a pinned package or anything it needs comes from git, a folder or plain http, where npm checks no hash; and when anything a pinned package needs is linked. `cairn audit` asks about an aliased package by what it is.
+- **The copy that is bundled is the copy that was checked.** The plugin refuses to bundle a pinned package from any copy but the project's own (in a repository of several packages, Vite resolved it from its root). A module's file that is a link out of the project is refused by the npm command and the plugin, as the native command refused it.
+- **`[package] name` is a file's name,** never a path: a build wrote where it pointed.
+- **A type that can't cross leaves nothing behind.** A record that couldn't cross left an empty place in the module's table of types, which a second `public` function wrote out: the program stopped at its start or didn't build. An enum whose case has a field named `kind` doesn't cross. A function named as JavaScript keeps a word is exported under its name all the same.
+- **The npm command reads its arguments as the native one does:** every path is checked, an option it doesn't have is an error, a file that isn't there is refused, a file is part of a project only under its `src` or `tests` and `check` reports on what was named, a build's errors are shown in their own files, and a stop sent to `cairn run` is handed on to the program.
+- **`cairn audit` fails on a severity it doesn't know,** refuses an empty `--wait`, and passes by a package it didn't ask about.
+
+Left, and said so: the npm command still words a project's build failure and a declaration file's first line a little differently from the native one, exits 2 where the native one exits 1 for a command it doesn't know, doesn't check a capability's name given to `--grant`, and doesn't format a folder.

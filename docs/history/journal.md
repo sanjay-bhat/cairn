@@ -4819,3 +4819,17 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Decided.** Sanjay accepted every recommended verdict: twenty-one adopted, four already
   adopted elsewhere, nine deferred with what decides each, one declined. The wedge's fifteen
   rows wait for their own record.
+
+
+## 2026-12-18: Phase 4's audits handed back
+
+- **What happened.** Both fresh agents reported on v0.0.59. The readiness score is 47 out
+  of 100, up from Phase 3's 28, three points short of the next band; nothing went down,
+  runtime and interop rose most (2 to 4). LeetCode's sample: 45 of 50, the five missing all
+  bit manipulation, which has no operators yet. The security audit found two High findings
+  (a pinned npm module shadowed under `node_modules/.cairn` at run time; a loopback server
+  answering any `Host`, so DNS rebinding reaches it), five Medium, five Low and four Info.
+  What held: the compiler on hostile input, about thirty attempts to get past the `uses`
+  check, the JSON readers, the MCP read tools, the Action's escaping and the workflows.
+- **Decided.** Both reports are kept as handed back, in `docs/audits/`. Phase 4's last merge
+  waits for both High findings fixed, each with a test; the Mediums are fixed or placed.

@@ -183,7 +183,7 @@ using let frame = Bytes(width * height * 4);   // freed at the end of this block
 Render(frame);                                  // return, break, continue or `?` out of it
 ```
 
-A freed buffer is empty, and indexing it panics.
+A freed buffer is empty, and indexing it panics. So a `using` buffer that leaves its block (returned, yielded, assigned, added to a collection, wrapped in `Some`, `Ok` or `Err`, or the block's own value) is warned about (C0303), with a fix that drops `using`; passing it to a function that reads it is not.
 
 ## Errors: Result
 

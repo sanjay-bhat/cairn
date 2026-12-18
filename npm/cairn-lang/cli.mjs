@@ -313,9 +313,14 @@ const commands = {
         flags.push("--module", `${name}=${pathToFileURL(path).href}`);
       }
     }
-    const under = npm ? join(root, "node_modules", ".cairn") : tmpdir();
+    // A program that imports an npm package runs from a fresh folder straight inside the
+    // project's `node_modules`, so Node looks in that empty folder's own `node_modules`, then
+    // in `node_modules/node_modules`, which no lock may name, then in the project's, where
+    // the pinned copy is, and nowhere a lock could put another first (the security audit of
+    // Phase 4, 4-1). `mkdtemp` makes it new and its owner's.
+    const under = npm ? join(root, "node_modules") : tmpdir();
     mkdirSync(under, { recursive: true });
-    const dir = mkdtempSync(join(under, "cairn-run-"));
+    const dir = mkdtempSync(join(under, ".cairn-run-"));
     try {
       writeFileSync(join(dir, `${reply.name}.wasm`), reply.wasm);
       writeFileSync(join(dir, `${reply.name}.mjs`), reply.loader);

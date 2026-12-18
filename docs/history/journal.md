@@ -4789,3 +4789,152 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   name is held to npm's rule, one `/` at most, when the manifest is read), but it leaned on a
   check made somewhere else, which both reviews kept finding. The whole name is encoded now,
   and `test-npm.mjs` audits a scoped pin.
+
+
+## 2026-12-18: milestone 7 merged
+
+- **What happened.** Sanjay approved pull request #62 and merged it (9fb297a). `main` was
+  fast-forwarded into `phase-4`, which had nothing newer. Milestone 8, the phase's audits,
+  starts once the merge's release is published, since the readiness score counts only what a
+  released version runs.
+
+
+## 2026-12-18: thirty-five research proposals validated (decision 0089)
+
+- **Attempt.** Give every research row still "To validate" its verdict: fifty of them, with
+  the audits running beside. Four agents that could only fetch were each handed the
+  addresses a report cites and the claim made of each page, and told to answer holds, partly,
+  doesn't hold or couldn't open, in the page's own words.
+- **What happened.** Most held. Not in the paper cited: "97.1% of 856 tools" (it studies
+  10,831 servers). Said less than claimed: the model-drift paper proposes tests, not pinning.
+  Sharper than the report read it: a grammar constraining a model helps only when complete.
+  Four pages couldn't be read (BAML's two, zod-stream, a Cloud Security Alliance paper).
+  Running the compiler showed C-M5 still true: a returned `using` buffer checks clean.
+- **Found on the way.** Cloudflare's page says a worker instantiates only pre-compiled Wasm,
+  so a Cairn program compiled inside a worker may not run there. Research O's runner on
+  `workerd` didn't weigh that; it needs a spike before anything is promised.
+- **Also found, for the wedge's record.** Cloudflare's code mode already replays (approvals
+  resume through it), TACIT has capability budgets and records runs, and Kotlin/Wasm is
+  stable. Research O said otherwise on all three.
+- **Decided.** Sanjay accepted every recommended verdict: twenty-one adopted, four already
+  adopted elsewhere, nine deferred with what decides each, one declined. The wedge's fifteen
+  rows wait for their own record.
+
+
+## 2026-12-18: Phase 4's audits handed back
+
+- **What happened.** Both fresh agents reported on v0.0.59. The readiness score is 47 out
+  of 100, up from Phase 3's 28, three points short of the next band; nothing went down,
+  runtime and interop rose most (2 to 4). LeetCode's sample: 45 of 50, the five missing all
+  bit manipulation, which has no operators yet. The security audit found two High findings
+  (a pinned npm module shadowed under `node_modules/.cairn` at run time; a loopback server
+  answering any `Host`, so DNS rebinding reaches it), five Medium, five Low and four Info.
+  What held: the compiler on hostile input, about thirty attempts to get past the `uses`
+  check, the JSON readers, the MCP read tools, the Action's escaping and the workflows.
+- **Decided.** Both reports are kept as handed back, in `docs/audits/`. Phase 4's last merge
+  waits for both High findings fixed, each with a test; the Mediums are fixed or placed.
+
+
+## 2026-12-18: the wedge decided (decision 0090)
+
+- **Attempt.** Put research O's fifteen proposals to Sanjay with what its sources showed:
+  four questions that reorder the roadmap, and five recommendations.
+- **What happened.** He chose the recommended answer to each: Phase 5 opens with code mode's
+  first cut, measured first by a benchmark of programs that use `uses` and typed tools; the
+  rest of Phase 5 stays in v0.1, after it; the runner starts on Node and browsers, workers
+  after a spike; the comparison against TypeScript and Monty is published whatever it shows.
+  He accepted the five recommendations too.
+- **Decided.** Every research row now has a verdict, so `check-audits.py` will pass the
+  research rule when Phase 4 is marked done. The audit's two High findings come next.
+
+
+## 2026-12-18: the audit's two High findings fixed
+
+- **4-1, a pinned npm module shadowed.** `cairn run` ran a program from
+  `node_modules/.cairn/cairn-run-*/`, so Node looked in `node_modules/.cairn/node_modules`
+  before the pinned copy, and a lock could put anything there. Fixed both ways: a lock key
+  is refused when a package's place in it holds a name no npm package can have (starting
+  `.` or `_`, or `node_modules`), and the program now runs from a fresh
+  `node_modules/.cairn-run-*` folder, made new and private, whose search reaches the
+  project's `node_modules` with nothing a lock can name before it.
+- **Found on the way.** Node's ESM resolution, unlike `require`, also looks in
+  `node_modules/node_modules`: from any package's folder, `node_modules/node_modules/x` comes
+  before `node_modules/x`. My first fix missed it, and the shadow test caught it. That key is
+  refused too.
+- **Folded in.** 4-10 (an entry in a pin's tree with no address is taken only with a plain
+  version, since npm fetches the version as written) and 4-12 (run and test folders made new
+  with `DirBuilder::create`, mode 0700, never reused).
+- **4-2, DNS rebinding.** Where the loader listens itself, a request is answered only when
+  its `Host` is this machine's own name at its own port (`127.0.0.0/8`, `[::1]`, `localhost`,
+  `*.localhost`) or a name `CAIRN_HOSTS` lists for a proxy in front; anything else gets
+  `421`. A change sent from a page whose `Origin` isn't one of those names is refused too.
+  `names` in `serve-requests.mjs` holds it on Node, Deno and Bun (checked by hand on all
+  three, Deno with CI's flags); a worker, handed its requests, is left to its platform.
+- **What broke and was right to.** Two serving tests and the server benchmark's load sent
+  `Host: x` or `Host: 127.0.0.1` with no port; they name the server's port now, as a
+  browser does.
+
+
+## 2026-12-18: the audit's Medium findings fixed (decision 0091)
+
+- **4-3 and 4-9.** The MCP `test` tool now tests a file of a project only when all of the
+  project is inside the server's folder, as `fill` held, and grants nothing: `test_paths`
+  takes whether a project's `[test] grant` applies, and only the command applies it.
+- **4-4.** A function value inside a top-level record, tuple, option or result counts as
+  state; a top-level function value alone is still followed by name, so `let double = ...`
+  in a handler stays fine. The corpus held: only the new program's output changed.
+- **4-5.** A redirect to another origin keeps an allowlist of headers with no credential.
+- **4-6.** Global bindings, and members of a global `extern class`, need the host's `Ffi`.
+  **Dead end avoided:** gating every global class's constructor would have broken
+  `Std.Dom`, whose `Element` is a global class with no members of its own; the members are
+  what run host code, so they carry the gate.
+- **4-7.** Sanjay chose that `Dom` without `Net` points the page only at its own site.
+  `refuses` checks every attribute that loads an address, `srcset` by candidate, and a
+  `style` or a `style` element's text for anything that could name one. Held in Chromium and
+  Firefox; Safari runs in CI.
+- **Also 4-8.** A form's `POST` with `Digest`, `Negotiate` or `NTLM` credentials is refused
+  from another site, as `Basic` was.
+- **Also 4-15.** SECURITY.md said "no network" and gating "in milestone 6"; it now says what
+  each capability gives.
+- **Caught by the suite.** Renaming test folders broke a test that finds the runner by its
+  folder's name; `fresh_folder` takes a prefix, and test folders keep theirs.
+
+
+## 2026-12-18: a warning for a `using` buffer handed out of its block (C0303)
+
+- **Attempt.** Build what decision 0089 adopted for milestone 8 (research C, M5, decision
+  0023's open item): a `using` buffer returned from its block comes back freed, with no word.
+- **What happened.** `walk::hands_out` finds a `return` or `yield` of a value that carries the
+  buffer, an assignment of one, or one added to a collection; `walk::carries` says what
+  carries it (the name, a list, map or tuple, `Some`, `Ok`, `Err`, an `if`, `match` or block
+  whose value it is). The checker holds each `using let` against the statements after it and
+  the block's value, and offers a fix that drops `using`.
+- **Decided.** A call of any other function is taken to read the buffer, since passing a
+  `using` buffer to a function is what `using` is for; a record built around it isn't caught,
+  since a call can't say syntactically whether it builds one. Seeing through calls stays
+  decision 0023's open item.
+- **Caught before committing.** My first message said whoever gets the buffer "reads memory
+  already freed". Decision 0023 says a freed buffer is empty and indexing it panics, which is
+  the point of its design; the message says that now.
+
+
+## 2026-12-18: Phase 4 done
+
+- **What happened.** Milestone 8 closed the phase: both reports in, both High findings and
+  every Medium fixed with tests, every research proposal given a verdict, and C0303 built.
+  The README marks Phase 4 done, which `scripts/check-audits.py` now holds to the reports,
+  and its "Honestly, today" table says what runs, as the readiness score asked (it still
+  listed the network and serving as "this milestone"). Phase 4's last pull request goes from
+  `phase-4-m8` for Sanjay's review.
+
+
+## 2026-12-18: the closing pull request's first CI failed
+
+- **What happened.** CI's compiler job stopped at the site build: "couldn't find the current
+  phase". The README's roadmap row is read in three places: `check-audits.py` (✅ is done),
+  a compiler test (the phase marked "← now" is the one C0301 counts from) and
+  `build-site.py`, which took ✅ before "← now", so a row saying both left no phase current.
+  The local checks before the push didn't build the site; CI does, last.
+- **Decided.** The site build reads "← now" first: a phase whose work is done stays current
+  until its last pull request merges. The whole of the compiler job's later steps was run
+  locally before pushing again.

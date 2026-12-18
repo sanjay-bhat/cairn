@@ -3697,6 +3697,7 @@ impl Checker<'_> {
     // ------------------------------------------------------------------ statements
 
     fn block(&mut self, b: &Block, expected: Option<&Ty>) -> Ty {
+        self.using_handed_out(b);
         self.push();
         self.block_ends.push(b.span.end);
         let saved = std::mem::replace(&mut self.value_ctx, false);
@@ -3724,6 +3725,61 @@ impl Checker<'_> {
         self.block_ends.pop();
         self.pop();
         ty
+    }
+
+    /// A `using` buffer handed out of its block (C0303): it is freed where the block ends,
+    /// so whatever got it gets an empty buffer, which panics when indexed (decision 0023's
+    /// open item; research C, M5).
+    /// Returned, yielded, assigned, added to a collection, or the block's own value.
+    fn using_handed_out(&mut self, b: &Block) {
+        for (i, s) in b.stmts.iter().enumerate() {
+            let StmtKind::Let {
+                scoped: true,
+                pat,
+                init: Some(_),
+                ..
+            } = &s.kind
+            else {
+                continue;
+            };
+            let PatternKind::Name(id) = &pat.kind else {
+                continue;
+            };
+            let name = &id.name;
+            let mut at = None;
+            for later in &b.stmts[i + 1..] {
+                crate::syntax::walk::stmt_children(later, &mut |e| {
+                    if at.is_none() {
+                        at = crate::syntax::walk::hands_out(name, e);
+                    }
+                });
+            }
+            if let Some(t) = &b.tail {
+                if at.is_none() {
+                    at = crate::syntax::walk::hands_out(name, t)
+                        .or_else(|| crate::syntax::walk::carries(name, t).then_some(t.span));
+                }
+            }
+            let Some(at) = at else { continue };
+            // `using` and the space after it, at the start of the statement.
+            let using = Span::new(s.span.start as usize, s.span.start as usize + 6);
+            self.err(
+                Diagnostic::warning(
+                    "C0303",
+                    format!("`{name}` is freed when its block ends, and this hands it out"),
+                    at,
+                )
+                .with_label(format!("whoever gets `{name}` here gets it freed: empty, and indexing it panics"))
+                .with_note("a `using` buffer is freed where its block ends, on every way out: drop `using`, and the collector frees it once nothing holds it")
+                .with_fix(
+                    format!("drop `using` from `{name}`"),
+                    vec![Edit {
+                        span: using,
+                        replacement: String::new(),
+                    }],
+                ),
+            );
+        }
     }
 
     /// `await` where the code can't wait (C0258): outside an `async` function, the entry

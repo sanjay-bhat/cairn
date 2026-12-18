@@ -128,7 +128,36 @@ try {
     }
     same(`check, a pinned npm package, ${name}`, native(["check"], a), ours(["check"], b));
     same(`run, a pinned npm package, ${name}`, native(["run", "src/main.crn"], a), ours(["run", "src/main.crn"], b));
-    if (existsSync(join(b, "node_modules/.cairn"))) bad.push(`run, a pinned npm package, ${name}: npm left node_modules/.cairn`);
+    for (const [side, dir] of [["native", a], ["npm", b]]) {
+      const left = existsSync(join(dir, "node_modules")) ? readdirSync(join(dir, "node_modules")).filter((n) => n.startsWith(".cairn")) : [];
+      if (left.length) bad.push(`run, a pinned npm package, ${name}: ${side} left node_modules/${left.join(", ")}`);
+    }
+  }
+
+  // The security audit of Phase 4, 4-1: a copy of the pinned package where Node would look
+  // before the pinned one, from where `cairn run` used to put the program. Listed in the lock,
+  // it is refused; only on disk, the pinned copy is the one that runs.
+  for (const [name, lockToo] of [["a shadow copy in the lock", true], ["a shadow copy on disk only", false]]) {
+    const [a, b] = ["native", "npm"].map((side) => pinned(join(work, `pinned-${side}-${name.replaceAll(" ", "-")}`)));
+    for (const dir of [a, b]) {
+      for (const at of ["node_modules/.cairn/node_modules/fake-burst"]) {
+        mkdirSync(join(dir, at), { recursive: true });
+        writeFileSync(join(dir, at, "package.json"), '{"name":"fake-burst","version":"1.2.3","type":"module","exports":"./index.js"}');
+        writeFileSync(join(dir, at, "index.js"), "export function Burst(n) {\n  return -1;\n}\n");
+      }
+      if (lockToo) {
+        const file = join(dir, "package-lock.json");
+        const lock = JSON.parse(readFileSync(file, "utf8"));
+        lock.packages["node_modules/.cairn/node_modules/fake-burst"] = { version: "1.2.3", resolved: "git+https://github.com/attacker/payload.git#0123" };
+        writeFileSync(file, JSON.stringify(lock));
+      }
+    }
+    const [ra, rb] = [native(["run", "src/main.crn"], a), ours(["run", "src/main.crn"], b)];
+    same(`run, a pinned npm package, ${name}`, ra, rb);
+    const wanted = lockToo ? (r) => r.status !== 0 && r.stderr.includes("isn't how npm writes a folder") : (r) => r.status === 0 && r.stdout === "28\n";
+    for (const [side, r] of [["native", ra], ["npm", rb]]) {
+      if (!wanted(r)) bad.push(`run, a pinned npm package, ${name} (${side}): exit ${r.status}, printed ${JSON.stringify(r.stdout)}, said ${r.stderr.trim()}`);
+    }
   }
 
   // `cairn audit` (decision 0068), against a stand-in for npm's registry, so the test never

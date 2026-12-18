@@ -1252,6 +1252,30 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
 }
 
 /// `path` as a `file://` URL, which every host's `import()` takes.
+/// A new folder for one run under `parent`, named `<prefix>-<process>-...`, that didn't
+/// exist before (made, not reused) and, on Unix, only its owner can open.
+pub(crate) fn fresh_folder(parent: PathBuf, prefix: &str) -> Result<PathBuf, String> {
+    let mut last = String::new();
+    for attempt in 0..16u32 {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = parent.join(format!("{prefix}-{}-{stamp}-{attempt}", std::process::id()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = e.to_string(),
+            Err(e) => return Err(format!("error: can't create {}: {e}\n", dir.display())),
+        }
+    }
+    Err(format!(
+        "error: can't make a new folder in {}: {last}\n",
+        parent.display()
+    ))
+}
+
 fn file_url(path: &Path) -> String {
     let mut out = String::from("file://");
     let text = path.to_string_lossy().replace('\\', "/");
@@ -1409,17 +1433,22 @@ fn run_command(args: &[String]) -> Outcome {
     if let Some(problem) = node_problem(&node) {
         return Outcome::fail(notes + &problem);
     }
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let dir = match &npm_root {
-        Some(root) => root.join("node_modules").join(".cairn"),
-        None => std::env::temp_dir(),
-    }
-    .join(format!("cairn-run-{}-{stamp}", std::process::id()));
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        return Outcome::fail(format!("error: can't create {}: {e}", dir.display()));
-    }
+    // A program that imports an npm package runs from a fresh folder straight inside the
+    // project's `node_modules`, so Node looks for the package in that empty folder's own
+    // `node_modules`, then in `node_modules/node_modules`, which no lock may name, then in
+    // the project's, where the pinned copy is, and nowhere a lock could put another first
+    // (the security audit of Phase 4, 4-1). The folder is made new
+    // and private to its owner, never one that was already there (4-12).
+    let dir = match fresh_folder(
+        match &npm_root {
+            Some(root) => root.join("node_modules"),
+            None => std::env::temp_dir(),
+        },
+        ".cairn-run",
+    ) {
+        Ok(dir) => dir,
+        Err(e) => return Outcome::fail(format!("{notes}{e}")),
+    };
     let stem = Path::new(&o.file)
         .file_stem()
         .map_or("program".into(), |s| s.to_string_lossy().into_owned());
@@ -1456,10 +1485,6 @@ fn run_command(args: &[String]) -> Outcome {
         },
     );
     let _ = std::fs::remove_dir_all(&dir);
-    // `node_modules/.cairn` itself, once nothing else runs from it.
-    if let Some(root) = &npm_root {
-        let _ = std::fs::remove_dir(root.join("node_modules").join(".cairn"));
-    }
     match result {
         Ok(status) => match status.code() {
             Some(code) => Outcome {

@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
   <a href="https://github.com/sanjay-bhat/cairn/actions/workflows/release.yml"><img alt="main builds" src="https://img.shields.io/github/actions/workflow/status/sanjay-bhat/cairn/release.yml?branch=main&style=for-the-badge&label=main"></a>
-  <img alt="status: Phase 4, runs everywhere" src="https://img.shields.io/badge/status-Phase%204%20%C2%B7%20runs%20everywhere-d8b46a?style=for-the-badge">
+  <img alt="status: Phase 4 done, Phase 5 next: permissions" src="https://img.shields.io/badge/status-Phase%205%20next%20%C2%B7%20permissions-d8b46a?style=for-the-badge">
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
 </p>
 
@@ -139,14 +139,15 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | The network, the clock, randomness, serving HTTP and logs (this milestone) |
-| Programs of many files, with namespaces and `opaque` types | Importing Cairn from TypeScript, and npm (the next milestone) |
-| `async` and `await`, tasks that can't outlive their owner, streams | Files, secrets and spending budgets (Phase 5) |
-| `uses` checked by the compiler; a host refuses what it didn't grant | Model calls, tools and agents (Phase 6); evals and replay (Phase 7) |
-| Calling JavaScript through checked `extern` bindings | Packages, and v0.1 (Phase 8) |
-| Seven hosts in CI, five tested editors, a language server, an MCP server, a playground | |
+| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | Running a model's program under a grant and a budget, with replay: code mode's first cut (Phase 5, first) |
+| Programs of many files, with namespaces and `opaque` types | Files, secrets and spending budgets (Phase 5) |
+| `async` and `await`, tasks that can't outlive their owner, streams | Model calls, tools and agents (Phase 6) |
+| `uses` checked by the compiler; a host gives a program only what it granted | Evals and replay (Phase 7) |
+| HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | Packages, `cairn-lang` on npm's registry, and v0.1 (Phase 8) |
+| Calling JavaScript through checked `extern` bindings, TypeScript types, the `cairn-lang` package and a Vite plugin | |
+| Eight hosts in CI, five tested editors, a language server, an MCP server, a playground | |
 
-Today a program can print, and call the JavaScript it was handed through bindings that say `uses Ffi`. That's all it can do, which is most of why it's safe today. [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet.
+Today a program reaches only what its host grants: the network with `Net`, a server on this machine with `Serve`, the page with `Dom`, the host's own globals with `Ffi`. What it can't do yet is be held to a budget, so don't hand code you don't trust more than it needs. [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet.
 
 <details>
 <summary><b>The toolbox</b></summary>
@@ -178,8 +179,8 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 1 | Language core, incremental compiler, `wasm-opt` ✅ | Numeric programs run; a missing `match` case gives a JSON error with a fix |
 | 2 | Heap data on Wasm GC ✅ | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks ✅ | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
-| **4** | **Runs everywhere** ← now | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
-| 5 | Permissions | Code without `uses Net` can't fetch |
+| **4** | **Runs everywhere** ✅ ← now, its last pull request in review | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
+| 5 | Permissions, opening with code mode | Code without `uses Net` can't fetch; a model's program beyond its grant is refused before any of it runs |
 | 6 | AI standard library | A tool-using agent with typed output in 50 lines |
 | 7 | Evals and replay | CI runs evals offline from recordings |
 | 8 | Packages, docs, **v0.1** | A Cairn library installs from npm into a TypeScript project |

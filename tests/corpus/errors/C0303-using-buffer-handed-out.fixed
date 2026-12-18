@@ -1,0 +1,48 @@
+// A `using` buffer is freed where its block ends, on every way out (decision 0023), so one
+// handed out of the block reaches whoever gets it already freed. Returned, assigned,
+// added to a collection, wrapped in `Some`, or the block's own value, it is warned about;
+// read, looped over, filled or passed to a function that reads it, it isn't.
+Buffer<int> Made() {
+    let b = Buffer<int>(4);
+    b[0] = 7;
+    return b;
+}
+
+Buffer<int>? Maybe() {
+    let b = Buffer<int>(2);
+    return Some(b);
+}
+
+int Sum(Buffer<int> numbers) {
+    var total = 0;
+    foreach (n in numbers) {
+        total += n;
+    }
+    return total;
+}
+
+int Fine() {
+    using let b = Buffer<int>(3);
+    b.Fill(2);
+    let first = b[0];
+    return Sum(b) + first + b.Count;
+}
+
+void Kept(List<Buffer<int>> all) {
+    let b = Buffer<int>(1);
+    all.Add(b);
+}
+
+var last = Buffer<int>(1);
+
+void Stored() {
+    let b = Buffer<int>(1);
+    last = b;
+}
+
+let size = {
+    let b = Bytes(8);
+    b
+};
+
+Console.Print(Fine());

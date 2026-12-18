@@ -40,21 +40,32 @@ pub(super) struct StateGraph {
 }
 
 /// Whether a value of `t` can be changed in place: a class, a collection or a buffer, or
-/// something holding one.
+/// something holding one. Or something holding a function: a function value inside a
+/// top-level record, tuple or option can be a lambda that changes what it captured, and
+/// the calls followed by name don't reach it there (the security audit of Phase 4, 4-4:
+/// `holder.Add(x)` gave each request what the one before it had added). A top-level
+/// function value on its own is followed through its calls, by name, so it isn't counted.
 pub(super) fn can_change(c: &Checker, t: &Ty) -> bool {
-    can_change_seen(c, t, &mut std::collections::HashSet::new())
+    can_change_seen(c, t, false, &mut std::collections::HashSet::new())
 }
 
 /// The same, with the named types already looked into: a record can hold itself
 /// (`record Node(int Value, Node? Next)`), and looking again would never end (fuzz seed 46).
-fn can_change_seen(c: &Checker, t: &Ty, seen: &mut std::collections::HashSet<String>) -> bool {
+/// `held` says `t` is inside another value.
+fn can_change_seen(
+    c: &Checker,
+    t: &Ty,
+    held: bool,
+    seen: &mut std::collections::HashSet<String>,
+) -> bool {
     match t {
         Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => true,
-        Ty::Option(x) => can_change_seen(c, x, seen),
-        Ty::Result(a, b) => can_change_seen(c, a, seen) || can_change_seen(c, b, seen),
-        Ty::Tuple(xs) => xs.iter().any(|x| can_change_seen(c, x, seen)),
+        Ty::Func(..) => held,
+        Ty::Option(x) => can_change_seen(c, x, true, seen),
+        Ty::Result(a, b) => can_change_seen(c, a, true, seen) || can_change_seen(c, b, true, seen),
+        Ty::Tuple(xs) => xs.iter().any(|x| can_change_seen(c, x, true, seen)),
         Ty::Named(n, args) => {
-            if args.iter().any(|a| can_change_seen(c, a, seen)) {
+            if args.iter().any(|a| can_change_seen(c, a, true, seen)) {
                 return true;
             }
             if !seen.insert(n.clone()) {
@@ -62,11 +73,13 @@ fn can_change_seen(c: &Checker, t: &Ty, seen: &mut std::collections::HashSet<Str
             }
             c.def(n).is_some_and(|d| {
                 d.kind == super::symbols::DefKind::Class
-                    || d.fields.iter().any(|f| can_change_seen(c, &f.ty, seen))
+                    || d.fields
+                        .iter()
+                        .any(|f| can_change_seen(c, &f.ty, true, seen))
                     || d.cases
                         .iter()
                         .flat_map(|k| k.fields.iter().flatten())
-                        .any(|f| can_change_seen(c, &f.ty, seen))
+                        .any(|f| can_change_seen(c, &f.ty, true, seen))
             })
         }
         _ => false,

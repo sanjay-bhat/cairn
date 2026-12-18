@@ -221,3 +221,49 @@ fn a_served_panic_is_its_own_requests_and_the_serving_task_keeps_its_context() {
          after serving: eu undefined undefined\n"
     );
 }
+
+/// A server on this machine answers only to this machine's names (the security audit of
+/// Phase 4, 4-2; `names` in `serve-requests.mjs` holds the rest), and to a name a proxy in
+/// front sends once the host lists it in `CAIRN_HOSTS`: that name at any port, from its
+/// own pages too, and nothing it doesn't list.
+#[test]
+fn a_name_the_host_lists_is_answered_and_no_other() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    if !cfg!(unix) {
+        eprintln!("skipped: the script stops the program with a signal");
+        return;
+    }
+    let dir = built("listed");
+    std::fs::write(
+        dir.join("listed.mjs"),
+        r#"import { spawn } from "node:child_process";
+import http from "node:http";
+const child = spawn(process.execPath, ["serve.mjs", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, CAIRN_HOSTS: " App.Example.com ,api.example.com" } });
+let err = "";
+const port = await new Promise((resolve) => child.stderr.on("data", (d) => { err += d; const m = /"event":"http\.listening".*?"port":(\d+)/.exec(err); if (m) resolve(Number(m[1])); }));
+const send = (headers, method = "GET", body) => new Promise((resolve) => {
+  const req = http.request({ host: "127.0.0.1", port, path: method === "GET" ? "/hello" : "/orders", method, headers }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+  req.end(body);
+});
+const json = { "content-type": "application/json" };
+const order = '{"sku":"pen","qty":2}';
+console.log(`listed: ${await send({ host: "app.example.com" })}`);
+console.log(`listed, another case, a port: ${await send({ host: "APP.example.com:443" })}`);
+console.log(`the second listed: ${await send({ host: "api.example.com" })}`);
+console.log(`not listed: ${await send({ host: "evil.example.com" })}`);
+console.log(`a change from a listed page: ${await send({ host: "app.example.com", origin: "https://app.example.com", ...json }, "POST", order)}`);
+console.log(`a change from a page not listed: ${await send({ host: "app.example.com", origin: "https://evil.example.com", ...json }, "POST", order)}`);
+child.kill("SIGINT");
+"#,
+    )
+    .unwrap();
+    let got = said(&node, &dir, &["listed.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(
+        got,
+        "listed: 200\nlisted, another case, a port: 200\nthe second listed: 200\nnot listed: 421\na change from a listed page: 201\na change from a page not listed: 421\n"
+    );
+}

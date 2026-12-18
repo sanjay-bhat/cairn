@@ -24,6 +24,19 @@ a panic halfway: 200, and the reader saw a failure
 panic: 500 [content-type: application/json; cache-control: no-store] {"error":"internal","requestId":"ID"}
 the panic's id is on the response: true
 after the panic: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store] hello, world
+names, a page's name made to point here: 421 {"error":"refused","why":"a request for another host's name: this server answers only to this machine's own names (and those `CAIRN_HOSTS` lists)"}
+names, a page's name, sending a change: 421 {"error":"refused","why":"a request for another host's name: this server answers only to this machine's own names (and those `CAIRN_HOSTS` lists)"}
+names, this machine, at another port: 421 {"error":"refused","why":"a request for another host's name: this server answers only to this machine's own names (and those `CAIRN_HOSTS` lists)"}
+names, a name with no port, so port 80: 421 {"error":"refused","why":"a request for another host's name: this server answers only to this machine's own names (and those `CAIRN_HOSTS` lists)"}
+names, localhost: 200 hello, world
+names, a name under .localhost: 200 hello, world
+names, [::1]: 200 hello, world
+names, a change from another site's page: 421 {"error":"refused","why":"a request that changes something, sent from a page whose origin isn't this server's"}
+names, a change from a page with no origin: 421 {"error":"refused","why":"a request that changes something, sent from a page whose origin isn't this server's"}
+names, a change from its own page: 201 {"id":7,"sku":"pen","qty":2}
+names, a read from another site's page: 200 hello, world
+names, a form's POST with Digest credentials: 403 {"error":"refused","why":"a `POST` a page on another site could send unasked: send it as `application/json`"}
+names, a form's POST with a Bearer token: 400 {"error":"invalid","path":"$","wanted":"a body sent as `application/json`","found":"`text/plain`"}
 ended: 0
 printed: starting | starting | starting | stopped
-a line for each request: 25
+a line for each request: 38

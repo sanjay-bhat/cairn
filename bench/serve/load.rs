@@ -44,18 +44,20 @@ fn options() -> Options {
     if args.len() < 2 {
         usage();
     }
-    let port = args[0].parse().unwrap_or_else(|_| usage());
+    let port: u16 = args[0].parse().unwrap_or_else(|_| usage());
     let text = std::fs::read_to_string(&args[1]).unwrap_or_else(|e| {
         eprintln!("can't read {}: {e}", args[1]);
         std::process::exit(2);
     });
-    // Each request whole, ready to write.
+    // Each request whole, ready to write. `Host` names the port too, as a browser's does: a
+    // Cairn server answers only to its own name at its own port (the security audit of
+    // Phase 4, 4-2).
     let bodies: Vec<Vec<u8>> = text
         .lines()
         .filter(|line| !line.is_empty())
         .map(|body| {
             format!(
-                "POST /ask HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                "POST /ask HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             )
             .into_bytes()

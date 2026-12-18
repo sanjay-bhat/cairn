@@ -4,7 +4,7 @@
 // `kill` does, and what the command started has to stop by itself. Prints what came back,
 // what the program printed and how it ended.
 import { spawn } from "node:child_process";
-import { requests } from "./serve-requests.mjs";
+import { names, requests } from "./serve-requests.mjs";
 
 const at = process.argv.indexOf("--");
 const [command, ...args] = process.argv.slice(at + 1);
@@ -23,6 +23,7 @@ const port = await new Promise((resolve, reject) => {
   ended.then((how) => reject(new Error(`it ended before it listened (${how}): ${err}${out}`)));
 });
 for (const line of await requests(`http://127.0.0.1:${port}`)) console.log(line);
+for (const line of await names(port)) console.log(line);
 if (process.argv.slice(2, at).includes("parent")) process.kill(child.pid, "SIGTERM");
 else process.kill(-child.pid, "SIGINT");
 const how = await ended;

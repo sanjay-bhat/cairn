@@ -1,0 +1,38 @@
+// A function value inside a top-level record, tuple or option can be a lambda that changes
+// what it captured, so a handler that reaches one keeps state (the security audit of
+// Phase 4, 4-4: each request was answered with what the requests before it had added).
+// A top-level function value on its own is followed through its calls, and a pure one is
+// no state.
+using Std.Http;
+uses Serve;
+
+class Box { public List<string> Items = []; }
+record Holder(Func<string, string> Add);
+
+let box = Box();
+let holder = Holder((string s) => { box.Items.Add(s); return $"{box.Items}"; });
+let pair = (1, (string s) => s.Length);
+let maybe: Func<string, int>? = Some((string s) => s.Length);
+let double = (int n) => n * 2;
+
+async void ThroughARecord() uses Serve {
+    await Http.Serve(request => Response.Text(holder.Add(request.Query("secret") ?? "")));
+}
+
+async void ThroughATuple() uses Serve {
+    await Http.Serve(request => {
+        let (_, measure) = pair;
+        return Response.Text($"{measure(request.Path)}");
+    });
+}
+
+async void ThroughAnOption() uses Serve {
+    await Http.Serve(request => {
+        if (maybe is Some(measure)) {
+            return Response.Text($"{measure(request.Path)}");
+        }
+        return Response.Status(204);
+    });
+}
+
+await Http.Serve(request => Response.Text($"{double(2)}"));

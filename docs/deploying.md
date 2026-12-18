@@ -50,6 +50,13 @@ node --max-semi-space-size=8 service.mjs --grant Serve,Net,Clock --listen 127.0.
   grant it. More than one `--grant` is fine, as is `--grant Net,Clock`.
 - **`--listen`** is where it listens. `CAIRN_LISTEN` says the same thing, and `PORT` alone
   sets the port; with none of them it is `127.0.0.1:8080`.
+- **`CAIRN_HOSTS`** lists the names a proxy in front sends as `Host`
+  (`CAIRN_HOSTS=app.example.com,api.example.com`). The server answers only to this
+  machine's own names at its own port (`127.0.0.1:8080`, `localhost:8080`, `[::1]:8080`,
+  anything under `.localhost`) and to the names listed here; any other `Host` gets `421`.
+  That stops a web page whose name was pointed at your machine from talking to the server
+  as if it were its own (DNS rebinding). If your proxy rewrites `Host` to the address it
+  forwards to, you need nothing here.
 - **`--max-semi-space-size=8`** is the one below.
 
 ## 4. The flag that is easy to leave out

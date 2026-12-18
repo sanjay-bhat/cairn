@@ -5,7 +5,9 @@ warning: Std.Dom: `onclick` would run its value as code: not set
 None
 warning: Std.Dom: a `javascript:` address in `href` isn't one this kit sets (it sets `http`, `https`, `mailto`, `tel`, a picture as `data:`, and addresses on this site): not set
 None
-Some("https://cairnlang.ing/")
+warning: Std.Dom: `href` names another site, which would be sent what the address carries: without `Net`, this kit points the page only at its own site: not set
+None
+Some("/about")
 warning: Std.Dom: `srcdoc` would put a page of markup in a frame: not set
 None
 warning: Std.Dom: `Create("script")` makes a script that never runs
@@ -20,6 +22,14 @@ None
 warning: Std.Dom: a `data:` address in `src` isn't one this kit sets (it sets `http`, `https`, `mailto`, `tel`, a picture as `data:`, and addresses on this site): not set
 None
 true
+warning: Std.Dom: `srcset` names another site, which would be sent what the address carries: without `Net`, this kit points the page only at its own site: not set
+None
+Some("/a.png 1x, /b.png 2x")
+warning: Std.Dom: this `style` could name an address on another site: without `Net`, this kit points the page only at its own site: not set
+None
+Some("color: red")
+warning: Std.Dom: this `style` could name an address on another site: without `Net`, this kit points the page only at its own site: `SetText` did nothing
+
 warning: Std.Dom: `FindAll("li[")` was refused by the page, as it would be in JavaScript: nothing done
 0
 warning: Std.Dom: `AddClass("two words")` was refused by the page, as it would be in JavaScript: nothing done

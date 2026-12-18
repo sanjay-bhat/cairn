@@ -33,7 +33,11 @@ async void Main() uses Dom {
     let link = Dom.Create("a");
     link.SetAttribute("href", " JaVa\tScript:window.ran = 2");
     Console.Print(link.Attribute("href"));
+    // Granted `Dom` and not `Net`, nothing points the page at another site, where the
+    // address would carry what the program read there (the security audit of Phase 4, 4-7).
     link.SetAttribute("href", "https://cairnlang.ing/");
+    Console.Print(link.Attribute("href"));
+    link.SetAttribute("href", "/about");
     Console.Print(link.Attribute("href"));
     let frame = Dom.Create("iframe");
     frame.SetAttribute("srcdoc", "<script>parent.ran = 3</script>");
@@ -67,6 +71,17 @@ async void Main() uses Dom {
     Console.Print(picture.Attribute("src"));
     picture.SetAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
     Console.Print(picture.Attribute("src") is Some(_));
+    picture.SetAttribute("srcset", "/a.png 1x, https://elsewhere.example/b.png 2x");
+    Console.Print(picture.Attribute("srcset"));
+    picture.SetAttribute("srcset", "/a.png 1x, /b.png 2x");
+    Console.Print(picture.Attribute("srcset"));
+    picture.SetAttribute("style", "background: url(https://elsewhere.example/x)");
+    Console.Print(picture.Attribute("style"));
+    picture.SetAttribute("style", "color: red");
+    Console.Print(picture.Attribute("style"));
+    let sheet = Dom.Create("style");
+    sheet.SetText("@import 'https://elsewhere.example/x.css';");
+    Console.Print(sheet.Text());
     // Bad input from a user is refused with a warning, not the end of the program.
     Console.Print(Dom.FindAll("li[").Count);
     item.AddClass("two words");

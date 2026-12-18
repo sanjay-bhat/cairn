@@ -387,6 +387,16 @@ pub fn check_pins(
                         "`{key}` in `[modules]`: package-lock.json has {whose} coming from `{from}`: {why}"
                     ));
                 }
+            } else {
+                // With no address, npm fetches the entry by its name and `version` as written,
+                // which could be a git address or a folder, where it checks no hash (the
+                // security audit's 4-10). Only a plain version is taken.
+                let version = entry.get("version").as_str().unwrap_or("");
+                if !plain_version(version) {
+                    return Err(format!(
+                        "`{key}` in `[modules]`: package-lock.json has {whose} with no address and the version `{version}`, which npm would fetch as written, checking no hash\nhelp: make the lock again from package.json: `npm install --ignore-scripts --package-lock-only`"
+                    ));
+                }
             }
             if entry.get("hasInstallScript").as_bool() == Some(true) {
                 return Err(format!(
@@ -685,22 +695,53 @@ fn tree(packages: &crate::json::Value, at: &str) -> (Vec<String>, Vec<String>) {
 }
 
 /// Whether `written` is a key of a lock's `packages` as npm writes one (see `check_pins`).
+///
+/// What follows a `node_modules` part is a package's name (or a scope and then a name),
+/// and no npm name starts with `.` or `_` or is `node_modules`. So
+/// `node_modules/.cairn/node_modules/x` is no key npm writes: the security audit of Phase 4
+/// (4-1) put a package there, where Node found it before the pinned one, from the folder
+/// `cairn run` used to run programs in. And `node_modules/node_modules/x` is none either:
+/// Node's resolution of an import looks there, from any package's folder, before
+/// `node_modules/x`.
 fn lock_key(written: &str) -> bool {
     if written.is_empty() {
         return true;
     }
     let mut named = false;
+    // Whether this part is a package's name: right after `node_modules`, or after a scope.
+    let mut package = false;
     written.split('/').all(|part| {
         if part == ".." {
             return !named;
         }
         named = true;
-        !part.is_empty()
+        let fine = !part.is_empty()
             && part != "."
             && part
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'@'))
-    })
+            && !(package
+                && (part.starts_with('.') || part.starts_with('_') || part == "node_modules"));
+        package = part == "node_modules" || (package && part.starts_with('@'));
+        fine
+    }) && !package
+}
+
+/// Whether `v` is a version as npm writes one in a lock (`1.2.3`, `1.0.0-rc.1+b5`), and not
+/// another kind of spec npm would fetch by it (a git address, a folder, a range).
+fn plain_version(v: &str) -> bool {
+    let (core, rest) = match v.find(['-', '+']) {
+        Some(i) => (&v[..i], &v[i + 1..]),
+        None => (v, ""),
+    };
+    let numbers: Vec<&str> = core.split('.').collect();
+    numbers.len() == 3
+        && numbers
+            .iter()
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
 }
 
 /// Whether npm fetches `from` as a registry's tarball, the one kind of address it holds to
@@ -1047,6 +1088,50 @@ mod tests {
             assert!(
                 why.contains("isn't how npm writes a folder"),
                 "{alias}: {why}"
+            );
+        }
+        // A package under a folder whose name no package can have: Node finds it first from
+        // a folder there (the security audit of Phase 4, 4-1).
+        for shadow in [
+            "node_modules/.cairn/node_modules/fake-burst",
+            "node_modules/_x/node_modules/fake-burst",
+            "node_modules/node_modules/fake-burst",
+            "node_modules/@acme/node_modules",
+            "node_modules/@acme/.hidden",
+            "node_modules/@acme",
+            "node_modules",
+        ] {
+            let why = ok(&lock(
+                "",
+                &format!(r#","{shadow}":{{"version":"1.2.3","resolved":"git+https://github.com/a/b.git#c"}}"#),
+            ))
+            .unwrap_err();
+            assert!(
+                why.contains("isn't how npm writes a folder"),
+                "{shadow}: {why}"
+            );
+        }
+        assert_eq!(
+            ok(&lock("", r#","node_modules/@acme/x":{"version":"1.0.0"}"#)),
+            Ok(())
+        );
+        // With no address, npm fetches the version as written: only a plain one is taken.
+        for version in ["github:evil/x", "file:../x", "^1.2.3", "1.2", ""] {
+            let why = ok(&lock(
+                r#","dependencies":{"helper":"1.0.0"}"#,
+                &format!(r#","node_modules/helper":{{"version":"{version}"}}"#),
+            ))
+            .unwrap_err();
+            assert!(why.contains("with no address"), "{version}: {why}");
+        }
+        for version in ["1.0.0", "2.10.3-rc.1", "1.0.0+build.5"] {
+            assert_eq!(
+                ok(&lock(
+                    r#","dependencies":{"helper":"1.0.0"}"#,
+                    &format!(r#","node_modules/helper":{{"version":"{version}"}}"#),
+                )),
+                Ok(()),
+                "{version}"
             );
         }
         let cased = lock("", r#","node_modules/Fake-Burst":{"version":"1.2.3"}"#);

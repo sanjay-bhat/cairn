@@ -116,17 +116,12 @@ fn run_built(
     tests: &[TestInfo],
     granted: &[String],
 ) -> Result<Finished, String> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    // The clock alone doesn't tell two runs apart when they start together on two threads
-    // of one process (the MCP server, the tests): they would share a folder, and the
-    // first to finish would remove it from under the other.
-    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}-{run}", std::process::id()));
+    // A folder made new for this run and private to its owner, never one already there
+    // (the security audit of Phase 4, 4-12); two runs that start together on two threads
+    // of one process (the MCP server, the tests) each get their own.
+    let dir = crate::fresh_folder(std::env::temp_dir(), "cairn-test")
+        .map_err(|e| e.trim_end().to_string())?;
     let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
-    std::fs::create_dir_all(&dir).map_err(fail)?;
     let runner = testing::runner(wasm, tests, granted);
     let written = std::fs::write(dir.join("p.wasm"), wasm)
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
@@ -203,7 +198,7 @@ pub fn test_command(args: &[String]) -> Outcome {
         }
         i += 1;
     }
-    test_paths(paths, json, limit, doc_tests, &granted, None)
+    test_paths(paths, json, limit, doc_tests, &granted, None, true)
 }
 
 /// One file's text taken as given, in place of what is on disk, for a run that grants
@@ -223,6 +218,7 @@ pub fn test_paths(
     doc_tests: bool,
     granted: &[String],
     instead: Option<Instead>,
+    project_grants: bool,
 ) -> Outcome {
     if paths.is_empty() {
         // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
@@ -290,7 +286,10 @@ pub fn test_paths(
             Ok(found) => Ok(testing::Project {
                 name: &found.name,
                 layout: &found.layout,
-                test_grant: if instead.is_some() {
+                // A project's `[test] grant` is the command's to apply. An agent's tools
+                // (`fill`, the MCP `test`) grant nothing, whatever a `cairn.toml` it was
+                // steered to says (the security audit of Phase 4, 4-9).
+                test_grant: if instead.is_some() || !project_grants {
                     &[]
                 } else {
                     &found.test_grant

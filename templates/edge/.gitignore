@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+edge-starter.wasm
+edge-starter.mjs
+edge-starter.d.mts

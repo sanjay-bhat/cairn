@@ -102,9 +102,84 @@ for (const line of evil.split("\n").filter((l) => l.includes("evil.example") || 
 
 // Nothing changed: said so in one line.
 const same = summary(".", head, head, { diagnostics: [] });
-assert.ok(same.includes("No change to what the code may do, its interface, the places that can stop it, or its holes."), same);
+assert.ok(same.includes("No change to what the code may do, what its npm packages bring, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on."), same);
 assert.ok(same.includes("**Check:** 0 errors, 0 warnings."), same);
 // A base with no report (the path is new in this pull request) counts everything as new.
 assert.ok(summary(".", {}, head, { diagnostics: [] }).includes("**Net**, new: needed by `Load`"));
+
+// A new JavaScript module, or a new version of one, is shown: it can do whatever the host can
+// (decision 0068). One whose pin is unchanged isn't.
+const pinnedBase = { ...head, modules: [{ name: "burst", npm: "fake-burst", version: "1.2.3" }] };
+const pinnedHead = { ...head, modules: [{ name: "burst", npm: "fake-burst", version: "1.2.4" }, { name: "shapes", file: "./js/shapes.mjs" }, { name: "x", npm: "@evil/x`y", version: "1.0.0" }] };
+const mods = summary(".", pinnedBase, pinnedHead, { diagnostics: [] });
+assert.ok(mods.includes("**New JavaScript modules** (each can do whatever the host can):"), mods);
+assert.ok(mods.includes("- `burst`: the npm package `fake-burst@1.2.4`"), mods);
+assert.ok(mods.includes("- `shapes`: the file `./js/shapes.mjs`"), mods);
+assert.ok(!summary(".", pinnedBase, pinnedBase, { diagnostics: [] }).includes("New JavaScript modules"));
+for (const line of mods.split("\n").filter((l) => l.includes("@evil"))) {
+  const outside = line.split("`").filter((_, i) => i % 2 === 0).join("");
+  assert.ok(!/@/.test(outside), `outside a code span: ${line}`);
+}
+
+// What the program logs and what crosses its edge (decision 0087): an event that moved isn't
+// new; a changed template or attribute is; a new request out, server or binding is shown.
+const event = (line, e, attrs) => ({ level: "INFO", event: e, attributes: attrs, logger: "Acme", file: "src/a.crn", line });
+const logsBase = { ...head, logs: [event(3, "charging {cents}", [{ name: "cents", type: "int" }]), event(5, "done", [])], wire: { out: [], serves: [], externs: [] } };
+const logsHead = {
+  ...head,
+  logs: [
+    { with: true, attributes: [{ name: "order.id", type: "string" }], logger: "Acme", file: "src/a.crn", line: 2 },
+    event(4, "charging {cents}", [{ name: "cents", type: "int" }]),
+    event(6, "done {order.id}", [{ name: "order.id", type: "string" }]),
+  ],
+  wire: {
+    out: [{ call: "Http.Get", to: '$"https://api.example/{id}"', file: "src/a.crn", line: 8, in: "Load", reads: ["Repo"], writes: [], reachedFrom: ["the program"] }],
+    serves: [{ handler: "Handle", file: "src/main.crn", line: 3, reads: ["Order"], writes: ["Receipt"], reachedFrom: ["the program"] }],
+    externs: [{ name: "Burst", module: "burst", js: "burst", async: false, params: ["int"], returns: "void", file: "src/fx.crn", line: 2, reachedFrom: [] }],
+  },
+};
+const edge = summary(".", logsBase, logsHead, { diagnostics: [] });
+assert.ok(edge.includes("**What the program logs**: 2 new or changed, 1 gone."), edge);
+assert.ok(edge.includes("- `Log.With` of `order.id: string` (`src/a.crn:2`)"), edge);
+assert.ok(edge.includes("- INFO `done {order.id}` with `order.id: string` (`src/a.crn:6`)"), edge);
+assert.ok(edge.includes("- gone: INFO `done` (`src/a.crn:5`)"), edge);
+assert.ok(!edge.includes("charging"), edge);
+assert.ok(edge.includes("- a request out: `Http.Get` to `$\"https://api.example/{id}\"` in `Load` (`src/a.crn:8`), reading `Repo`"), edge);
+assert.ok(edge.includes("- served by `Handle` (`src/main.crn:3`), taking `Order`, answering `Receipt`"), edge);
+assert.ok(edge.includes("- a binding: `Burst(int)` gives `void`, from `burst`'s `burst` (`src/fx.crn:2`)"), edge);
+// The same binding pointed at another JavaScript function is a change (the second review
+// found `js` dropped from what `--emit wire` wrote, so this went unreported).
+const repointed = { ...logsHead, wire: { ...logsHead.wire, externs: [{ ...logsHead.wire.externs[0], js: "deleteEverything" }] } };
+assert.ok(summary(".", logsHead, repointed, { diagnostics: [] }).includes("from `burst`'s `deleteEverything`"));
+assert.ok(!summary(".", logsHead, logsHead, { diagnostics: [] }).includes("crosses the program's edge** ("));
+
+// The ledger (decision 0074, J-3): a public declaration that newly rests on something is
+// shown; one that already did isn't.
+const rest = (name, kind, inside, tool = false) => ({ name, tool, file: "src/a.crn", line: 4, restsOn: [{ kind, in: inside, file: "src/b.crn", line: 9 }] });
+const ledgerBase = { ...head, restsOn: [rest("First", "Unwrap", "First")] };
+const ledgerHead = { ...head, restsOn: [rest("First", "Unwrap", "First"), rest("Total", "todo", "Price"), rest("Refund", "panic", "Check", true)] };
+const rests = summary(".", ledgerBase, ledgerHead, { diagnostics: [] });
+assert.ok(rests.includes("**What public code rests on** (itself or through what it calls):"), rests);
+assert.ok(rests.includes("- `Total` (`src/a.crn:4`) now rests on unfinished code (`todo()`) in `Price` (`src/b.crn:9`)"), rests);
+assert.ok(rests.includes("- the tool `Refund` (`src/a.crn:4`) now rests on a `panic` in `Check` (`src/b.crn:9`)"), rests);
+assert.ok(!rests.includes("`First`"), rests);
+
+// A capability named as something `Object.prototype` has is a capability like any other
+// (milestone 7's review: the summary threw on `constructor`).
+const odd = JSON.parse('{"capabilities":{"constructor":[{"name":"F","file":"a.crn","line":1,"reachedFrom":[]}],"__proto__":[{"name":"G","file":"a.crn","line":2,"reachedFrom":[]}]}}');
+const named = summary(".", {}, odd, { diagnostics: [] });
+assert.ok(named.includes("**constructor**, new: needed by `F`") && named.includes("**__proto__**, new: needed by `G`"), named);
+
+// What the pinned npm packages bring: a dependency added, gone, at another version, or at the
+// same version with another hash, which a rewritten lock would show (decision 0086).
+const dep = (name, version, integrity, pinned = false) => ({ name, version, integrity, pin: "burst", pinned });
+const npmBase = { ...head, npm: [dep("fake-burst", "1.2.3", "sha512-A", true), dep("helper", "1.0.0", "sha512-H"), dep("old", "2.0.0", "sha512-O"), dep("util", "1.0.0", "sha512-U")] };
+const npmHead = { ...head, npm: [dep("fake-burst", "1.2.3", "sha512-A", true), dep("helper", "1.0.0", "sha512-EVIL"), dep("util", "1.1.0", "sha512-U2"), dep("added", "0.1.0", "sha512-N")] };
+const trees = summary(".", npmBase, npmHead, { diagnostics: [] });
+assert.ok(trees.includes("**What the pinned npm packages bring**"), trees);
+assert.ok(trees.includes("- `helper@1.0.0`, needed by `burst`: **its hash changed** with its version the same: `sha512-H` to `sha512-EVIL`"), trees);
+assert.ok(trees.includes("- `util@1.0.0` is now `util@1.1.0`, needed by `burst`"), trees);
+assert.ok(trees.includes("- new: `added@0.1.0`, needed by `burst`") && trees.includes("- gone: `old@2.0.0`, needed by `burst`"), trees);
+assert.ok(!trees.includes("fake-burst"), trees);
 
 console.log("action: annotations and summary ok");

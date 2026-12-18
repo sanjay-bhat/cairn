@@ -37,6 +37,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [13-chat-server.crn](../examples/13-chat-server.crn) | **Serving:** a reply streamed as server-sent events, a word at a time, answering the browser's preflight (decision 0085) |
 | [14-chat-page.crn](../examples/14-chat-page.crn) | **A page:** `Std.Dom` and `Std.Http` together, text that never becomes markup, a reply shown as it streams in (decision 0085) |
 | [12-shop/](../examples/12-shop/) | **A project:** several files, a namespace for each folder, `using`, `private`, constants, and tests under `tests/` (decision 0039) |
+| [15-shared-rules/](../examples/15-shared-rules/) | **Cairn in a JavaScript app:** an order's rules written once, asked by a form in the browser through the Vite plugin and again by the server through the built module (decisions 0049 and 0086) |
 
 ## Open questions for v0
 

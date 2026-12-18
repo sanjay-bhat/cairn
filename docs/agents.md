@@ -2,7 +2,21 @@
 
 A coding agent can't see an editor. `cairn mcp` gives it what an editor would show: the compiler's errors with their fixes, the type of an expression, where a name is declared and used, a file's outline and documentation, test results, and what an error code means. When an agent can't shift an error, it notices, and hands over everything about it at once. It is a [Model Context Protocol](https://modelcontextprotocol.io) server, so any agent that speaks the protocol can use it.
 
-The design is in decisions [0016](decisions/0016-ai-first-tooling.md), [0031](decisions/0031-holes-and-mcp-server.md) and [0038](decisions/0038-a-manager-for-stuck-agents.md).
+The design is in decisions [0016](decisions/0016-ai-first-tooling.md), [0031](decisions/0031-holes-and-mcp-server.md), [0038](decisions/0038-a-manager-for-stuck-agents.md) and [0088](decisions/0088-agent-tooling-as-built.md).
+
+## Telling an agent about a project
+
+```bash
+cairn init --agent
+```
+
+writes the project's notes into `AGENTS.md`, the file most agents read first: its commands and what each is granted, its layout, each capability with what declares it, what is unfinished, and what its namespaces offer (up to 120 lines; past that it says where to ask). It is written from the project, so it says what is true today.
+
+- Cairn owns the block between the `<!-- cairn:begin ... -->` and `<!-- cairn:end -->` lines. Everything outside it is yours and is never changed. Run the command again after the code changes and only the block is replaced.
+- `cairn init --agent --check` fails when the block has fallen behind the code. Put it in CI. `--print` shows the block without writing a file.
+- Your own notes go in `agents/*.md` in the project, and are composed into the block by name. A note is a plain file there: a link is refused, wherever it points. Nothing is read from a dependency: text a package ships would become instructions to your agent.
+- `AGENTS.md` is written only as a file of the project's own: one that is a link, or isn't UTF-8 text, is left as it is, with a message saying so.
+- It writes no configuration that starts a program. Connecting the server is the next section.
 
 ## Connecting
 
@@ -68,6 +82,38 @@ A hole needs its type written in three places: a top-level `let`, a pattern or a
 
 `cairn check --format json` prints the same without the server.
 
+### Trying candidates
+
+`fill` puts candidates in a hole's place and says how each does, without changing the file:
+
+```json
+{ "file": "steps.crn", "candidates": ["Around(start)", "queue", "seen.First().Unwrap()"], "tests": [] }
+```
+
+```json
+{
+  "hole": { "line": 7, "type": "List<Cell>", "message": "unfinished code: the way there" },
+  "suggested": false,
+  "results": [
+    { "candidate": "Around(start)", "checks": true, "tests": { "passed": 1, "failed": 0 } },
+    { "candidate": "queue", "checks": true, "tests": { "passed": 0, "failed": 1, "failures": ["two ways on from the start"] } },
+    { "candidate": "seen.First().Unwrap()", "checks": false,
+      "errors": [{ "code": "C0204", "message": "expected `List<Cell>`, found `Cell`", "line": 7 }],
+      "holds": ["Unwrap"] }
+  ]
+}
+```
+
+- Up to ten candidates, each one expression as it would be written there, and nothing else: one that isn't (it closes a bracket it didn't open, or holds a statement) comes back `refused`, with why. `line` says which hole when a file has several, and `occurrence` which on that line.
+- `checks` is the file's and its project's: a candidate that breaks another file doesn't check, and its error names that `file`.
+- Leave `candidates` out and the hole's own suggestions are tried: the names in scope, what is one step from them, and each function that returns the type and whose arguments only one name in scope each fits.
+- `tests` runs the tests on each candidate that checks: an empty list for all of the file's or its project's, or the names of the ones to report. They run with nothing granted, whatever `cairn.toml` grants, so a test that needs a capability isn't run, and only when the whole project is inside the folder the server was started in.
+- `holds` names what a candidate contains of `todo`, `panic` and `Unwrap`: one that checks only by putting the hole off, or that can stop the program.
+
+### What rests on unfinished code
+
+`cairn why todo` lists every hole outside the tests with the chains of calls that reach it, as `cairn why Net` does for a capability (`panic`, `Unwrap` and `extern` too). `type_at` on a name whose declaration reaches a hole says so in its `docs`, and `interface` lists such declarations as `unfinished`, beside signatures that otherwise look done.
+
 ## When an error won't go away
 
 The server counts, for each file, the attempts at each error that have failed. Between two `check`s, an edit to the error's own line is an attempt at it (and at no other error). An edit within three lines of it to a line the compiler said nothing about is an attempt too, and so are new lines written right next to it. Checking the same text again isn't one, and nor is re-indenting, an edit somewhere else in the file, an edit to another error's or a warning's line (filling in a `todo()`, say), or new code written further below. An error is followed by its code and its place, and the place moves with the lines: it is still the same error when lines above it are added, or when its message changes because the agent tried something else. An error hidden for a while by a syntax error the parser can't read past is remembered. After three failed attempts, `check` marks it, and says once what to do:
@@ -114,6 +160,7 @@ A position is a `line` with either a `column` or a `name`: `{"line": 3, "name": 
 | `explain` | `code` (`C0204`) | What the code means, a program that produces it, what the compiler says about it, the program after the compiler's fix where that leaves no errors, and the section of the spec it comes from |
 | `manager` | `file`, and `line` or `code` to choose | `errors`, each with its place, line of code, notes, edits survived and its fixes tried on the file; `codes`, each as `explain` gives it; `notShown` past five |
 | `context` | `file`, a position (a declaration's name or a use of it), `budget` in tokens (default 2000, 200 to 20,000) | `declaration`: the text of the function, type or member and its `docs`; `uses`: the signature and doc comment of each declaration of the project it uses, without their bodies; `usedBy` and `tests` (a project's test files, and `test` blocks): each place that uses it, with its line of code. Filled in that order until the budget is spent, measured on the answer as sent (four characters to a token); `tokens` says what it took and `notShown` how many of each part didn't fit. A declaration over the budget on its own is cut to whole lines (`notShown.declarationLines`). A local gives the function it is in |
+| `fill` | `file`, `candidates` (up to ten expressions; without it, the hole's own suggestions), `line` when the file has several holes, `tests` (a list of names, or empty for all), `timeoutSeconds` | `hole` (its line, type and message), `suggested`, and `results`: each candidate with `checks`, its first three `errors`, what it `holds` of `todo`, `panic` and `Unwrap`, and `tests` (`passed`, `failed`, `failures`, `notRun`, `notFound`) |
 | `interface` | `path` (a folder or a file of a project), `public` (default false), `budget` | `interface`: what the namespaces there offer other files, as Cairn declarations without bodies, with the first paragraph of each doc comment. Nothing private, and nothing an opaque type is made of |
 
 When a tool can't answer (no such file, nothing at that position), it says why in words, and the result is marked as an error.

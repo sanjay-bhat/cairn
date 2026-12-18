@@ -1,0 +1,11 @@
+using Std.Http;
+
+test "it says hello" {
+    let answer = await Handle(Request.Get("/?name=edge"));
+    Assert.Equal(answer.StatusCode, 200);
+    Assert.Equal(answer.Content, "hello, edge");
+}
+
+test "anything else isn't found" {
+    Assert.Equal((await Handle(Request.Get("/nothing"))).StatusCode, 404);
+}

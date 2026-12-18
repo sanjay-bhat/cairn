@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>An order, checked twice by one set of rules</title>
+</head>
+<body>
+  <form id="order">
+    <fieldset>
+      <legend>Order</legend>
+      <label>Pens <input name="pen" type="number" value="2" min="0"></label>
+      <label>Notebooks <input name="notebook" type="number" value="0" min="0"></label>
+      <label>Bags <input name="bag" type="number" value="0" min="0"></label>
+      <label>Coupon <input name="coupon" autocomplete="off"></label>
+    </fieldset>
+    <ul id="problems"></ul>
+    <p>Total: <output id="total"></output></p>
+    <button>Place the order</button>
+    <p id="placed" role="status"></p>
+  </form>
+  <script type="module" src="./form.mjs"></script>
+</body>
+</html>

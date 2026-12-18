@@ -441,6 +441,7 @@ impl Database {
             consts: &consts.values,
             sources: &sources,
             package: layout.package.as_ref(),
+            log: &layout.log,
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.
@@ -999,8 +1000,63 @@ impl Database {
     }
 
     /// What hovering at `offset` of `path` shows. A name declared in another file of the
-    /// project shows that declaration and its doc comment.
+    /// project shows that declaration and its doc comment. A declaration that rests on
+    /// unfinished code says so (decision 0074, J-3).
     pub fn hover(&self, path: &str, offset: u32) -> Option<crate::ide::Hover> {
+        let mut hover = self.hover_of(path, offset)?;
+        let holes = self.unfinished_at(path, offset);
+        if !holes.is_empty() {
+            let note = format!("Unfinished: rests on `todo()` in {}.", holes.join(", "));
+            hover.doc = Some(match hover.doc.take() {
+                Some(doc) => format!("{doc}\n\n{note}"),
+                None => note,
+            });
+        }
+        Some(hover)
+    }
+
+    /// The files a question about `path` covers, and which of them are tests: its project's,
+    /// or the file alone.
+    pub fn covered(&self, path: &str) -> (Vec<String>, Vec<String>) {
+        match self.layout().filter(|_| self.in_project(path)) {
+            Some(layout) => (
+                layout.members.iter().map(|m| m.path.clone()).collect(),
+                layout
+                    .members
+                    .iter()
+                    .filter(|m| m.role == Role::Test)
+                    .map(|m| m.path.clone())
+                    .collect(),
+            ),
+            None => (vec![path.to_string()], Vec::new()),
+        }
+    }
+
+    /// The holes the declaration of the name at `offset` rests on, itself or through what it
+    /// calls, each as `Price (shop.crn:6)`. Nothing, at no cost, where nothing is unfinished.
+    pub fn unfinished_at(&self, path: &str, offset: u32) -> Vec<String> {
+        let (files, tests) = self.covered(path);
+        let resting = crate::reach::unfinished(self, &files, &tests);
+        if resting.is_empty() {
+            return Vec::new();
+        }
+        let declared = if self.in_project(path) {
+            self.definition(path, offset)
+                .map(|p| (p.path, p.span.start))
+        } else {
+            self.view(path)
+                .ide()
+                .definition(offset)
+                .map(|s| (path.to_string(), s.start))
+        };
+        declared
+            .and_then(|key| resting.get(&key).map(|(_, places)| places.clone()))
+            .unwrap_or_default()
+    }
+
+    /// `hover` without the note on unfinished code: for a caller that asks about many names
+    /// at once, since the note is worked out from the whole project each time.
+    pub fn hover_of(&self, path: &str, offset: u32) -> Option<crate::ide::Hover> {
         let view = self.view(path);
         let ide = view.ide();
         let elsewhere = ide
@@ -1287,6 +1343,7 @@ mod tests {
         db.set_project(Layout {
             modules: None,
             package: None,
+            log: Default::default(),
             root: files[0].1.split('.').next().unwrap_or("").to_string(),
             members: files
                 .iter()

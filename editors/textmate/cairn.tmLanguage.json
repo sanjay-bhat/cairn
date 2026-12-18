@@ -270,7 +270,7 @@
         },
         {
           "name": "invalid.illegal.reserved.cairn",
-          "match": "\\b(?:actor|const|dyn|effect|impl|macro|module|new|null|protected)\\b"
+          "match": "\\b(?:actor|const|dyn|effect|impl|macro|module|new|null|protected)\\b(?!\\s*:(?!:))"
         },
         {
           "name": "support.type.primitive.cairn",

@@ -28,12 +28,18 @@ pub(super) struct LogEvent {
     logger: String,
     file: String,
     line: u32,
+    /// A `Log.With`, whose attributes go on the records that follow (decision 0087).
+    with: bool,
 }
 
 impl Gen<'_> {
     /// The section's lines: one an event, then the records and enums they name.
     pub(super) fn logs_lines(&self) -> Vec<String> {
-        if self.logs.is_empty() {
+        // A program that never logs has no section, unless `[log] crumbs` is set: the
+        // trail's length travels in the section's last line, and a program's requests out
+        // leave crumbs whether or not it logs (milestone 7's review: `crumbs = 0` was
+        // ignored there).
+        if self.logs.is_empty() && self.log_crumbs.is_none() {
             return Vec::new();
         }
         let mut lines: Vec<String> = self
@@ -45,6 +51,15 @@ impl Gen<'_> {
                     .iter()
                     .map(|(n, d)| format!("[{},{d}]", json_str(n)))
                     .collect();
+                if e.with {
+                    return format!(
+                        "{{\"with\":true,\"attrs\":[{}],\"logger\":{},\"file\":{},\"line\":{}}}",
+                        attrs.join(","),
+                        json_str(&e.logger),
+                        json_str(&e.file),
+                        e.line
+                    );
+                }
                 format!(
                     "{{\"level\":{},\"event\":{},\"attrs\":[{}],\"error\":{},\"logger\":{},\"file\":{},\"line\":{}}}",
                     json_str(e.level),
@@ -74,7 +89,13 @@ impl Gen<'_> {
             Some((name, _)) => format!(",\"service\":{}", json_str(name)),
             None => String::new(),
         };
-        lines.push(format!("{{\"types\":{{{}}}{package}}}", types.join(",")));
+        let crumbs = self
+            .log_crumbs
+            .map_or(String::new(), |n| format!(",\"crumbs\":{n}"));
+        lines.push(format!(
+            "{{\"types\":{{{}}}{package}{crumbs}}}",
+            types.join(",")
+        ));
         lines
     }
 
@@ -148,6 +169,18 @@ impl FnGen<'_, '_> {
             "Warn" => "WARN",
             _ => "ERROR",
         };
+        // A release build leaves out what is below `[log] release` (decision 0087): no
+        // event, no crumb, nothing worked out.
+        if let Some(from) = &self.m.log_release {
+            let rank = |l: &str| {
+                ["DEBUG", "INFO", "WARN", "ERROR"]
+                    .iter()
+                    .position(|x| x.eq_ignore_ascii_case(l))
+            };
+            if rank(level) < rank(from) {
+                return Ok(Ty::Void);
+            }
+        }
         let Some(ExprKind::Lit(Lit::Str(segments))) = args
             .iter()
             .find(|a| a.name.is_none())
@@ -169,6 +202,7 @@ impl FnGen<'_, '_> {
             logger,
             file,
             line,
+            with: false,
         });
 
         self.emit(I::I32Const(k));
@@ -238,11 +272,13 @@ impl FnGen<'_, '_> {
         self.emit(I::LocalSet(message));
         // The values, in the plain form, or as text where they can't cross.
         let values = self.new_local(ValType::EXTERNREF);
-        self.import(Import::JsArray);
+        self.emit(I::I32Const(held.len() as i32));
+        self.import(Import::JsArrayOf);
         self.emit(I::LocalSet(values));
         let mut attrs = Vec::new();
-        for (name, t, local, _, at) in &held {
+        for (i, (name, t, local, _, at)) in held.iter().enumerate() {
             self.emit(I::LocalGet(values));
+            self.emit(I::I32Const(i as i32));
             let desc = match local {
                 Some(l) => {
                     self.emit(I::LocalGet(*l));
@@ -262,7 +298,7 @@ impl FnGen<'_, '_> {
                     "\"void\"".to_string()
                 }
             };
-            self.import(Import::JsPush);
+            self.import(Import::JsSet);
             attrs.push((name.clone(), desc));
         }
         // The error, or nothing: its printed text, and its value in the plain form, which
@@ -281,9 +317,11 @@ impl FnGen<'_, '_> {
                     self.emit(I::LocalSet(l));
                     l
                 });
-                self.import(Import::JsArray);
+                self.emit(I::I32Const(2));
+                self.import(Import::JsArrayOf);
                 self.emit(I::LocalSet(err));
                 self.emit(I::LocalGet(err));
+                self.emit(I::I32Const(0));
                 match held {
                     Some(l) => {
                         self.emit(I::LocalGet(l));
@@ -291,8 +329,9 @@ impl FnGen<'_, '_> {
                     }
                     None => self.string_const("()"),
                 }
-                self.import(Import::JsPush);
+                self.import(Import::JsSet);
                 self.emit(I::LocalGet(err));
+                self.emit(I::I32Const(1));
                 match (held, self.m.log_desc(&t)) {
                     (Some(l), Some(d)) => {
                         self.emit(I::LocalGet(l));
@@ -304,7 +343,7 @@ impl FnGen<'_, '_> {
                         error_desc = Some("\"void\"".to_string());
                     }
                 }
-                self.import(Import::JsPush);
+                self.import(Import::JsSet);
             }
             None => {
                 self.import(Import::JsUndefined);
@@ -322,5 +361,101 @@ impl FnGen<'_, '_> {
         e.attrs = attrs;
         e.error = error_desc;
         Ok(Ty::Void)
+    }
+
+    /// `Log.With(order.Id, customerId)` (decision 0087), which the checker has held to one
+    /// of the function's own statements whose values are names: the task's attributes are
+    /// marked the first time, so every way out of the function puts them back
+    /// (`close_with`), and these are added.
+    pub(super) fn log_with(&mut self, args: &[Arg], span: Span) -> R<Ty> {
+        let (file, line) = self.m.log_place(span);
+        let logger = self.m.log_logger(span);
+        let k = self.m.logs.len() as i32;
+        self.m.logs.push(LogEvent {
+            level: "WITH",
+            template: String::new(),
+            attrs: Vec::new(),
+            error: None,
+            logger,
+            file,
+            line,
+            with: true,
+        });
+        let mark = match self.with_mark {
+            Some(l) => l,
+            None => {
+                let l = self.new_local(ValType::I32);
+                self.with_mark = Some(l);
+                l
+            }
+        };
+        self.emit(I::LocalGet(mark));
+        self.emit(I::I32Eqz);
+        self.emit(I::If(BlockType::Empty));
+        self.import(Import::LogMark);
+        self.emit(I::I32Const(1));
+        self.emit(I::I32Add);
+        self.emit(I::LocalSet(mark));
+        self.emit(I::End);
+        let values = self.new_local(ValType::EXTERNREF);
+        self.emit(I::I32Const(args.len() as i32));
+        self.import(Import::JsArrayOf);
+        self.emit(I::LocalSet(values));
+        let mut attrs = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            let name = attribute_name(&a.value).unwrap_or_else(|| "value".to_string());
+            let t = self.expr(&a.value)?;
+            if t == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            let local = self.vt(&t).map(|vt| {
+                let l = self.new_local(vt);
+                self.emit(I::LocalSet(l));
+                l
+            });
+            self.emit(I::LocalGet(values));
+            self.emit(I::I32Const(i as i32));
+            let desc = match local {
+                Some(l) => {
+                    self.emit(I::LocalGet(l));
+                    match self.m.log_desc(&t) {
+                        Some(d) => {
+                            self.plain_out(&t);
+                            d
+                        }
+                        None => {
+                            self.stringify(&t, a.value.span)?;
+                            "\"string\"".to_string()
+                        }
+                    }
+                }
+                None => {
+                    self.import(Import::JsUndefined);
+                    "\"void\"".to_string()
+                }
+            };
+            self.import(Import::JsSet);
+            attrs.push((name, desc));
+        }
+        self.emit(I::I32Const(k));
+        self.emit(I::LocalGet(values));
+        self.import(Import::LogWith);
+        self.m.logs[k as usize].attrs = attrs;
+        Ok(Ty::Void)
+    }
+
+    /// On a way out of a function that has run a `Log.With`: the task's attributes as they
+    /// were before it.
+    pub(super) fn close_with(&mut self) {
+        let Some(mark) = self.with_mark else {
+            return;
+        };
+        self.emit(I::LocalGet(mark));
+        self.emit(I::If(BlockType::Empty));
+        self.emit(I::LocalGet(mark));
+        self.emit(I::I32Const(1));
+        self.emit(I::I32Sub);
+        self.import(Import::LogUnwith);
+        self.emit(I::End);
     }
 }

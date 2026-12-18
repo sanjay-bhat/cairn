@@ -114,13 +114,23 @@ def check_hello_budget(cairn):
 def build_compiler(out):
     """Builds the compiler for the browser (crates/cairn-wasm) into the playground's folder
     and checks it against the size budget. Returns its size and its compressed size."""
-    r = run(["cargo", "build", "--quiet", "--locked", "-p", "cairn-wasm",
-             "--target", "wasm32-unknown-unknown", "--profile", "browser"], cwd=ROOT)
+    # No path of the machine that built it goes into a file the site publishes, as for
+    # the npm package (scripts/build-npm.mjs passes the same flags).
+    cargo_home = os.environ.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
+    env = dict(os.environ, RUSTFLAGS=f"--remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={ROOT}=/cairn")
+    r = subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "cairn-wasm",
+                        "--target", "wasm32-unknown-unknown", "--profile", "browser"],
+                       cwd=ROOT, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         hint = ("\nThe playground needs Rust's WebAssembly target: "
                 "run `rustup target add wasm32-unknown-unknown`." if "wasm32" in r.stderr else "")
         sys.exit(f"the compiler didn't build for the browser:\n{r.stderr}{hint}")
     built = os.path.join(ROOT, "target/wasm32-unknown-unknown/browser/cairn_wasm.wasm")
+    with open(built, "rb") as f:
+        held = f.read()
+    for leak in {os.path.expanduser("~"), cargo_home, ROOT, "/home/", "/Users/"}:
+        if leak.encode() in held:
+            sys.exit(f"compiler.wasm holds a path of this machine ({leak}): it isn't fit to publish")
     wasm = os.path.join(out, "play", "compiler.wasm")
     shutil.copy(built, wasm)
     size = os.path.getsize(wasm)
@@ -266,6 +276,56 @@ def serve_card():
     )
 
 
+def crossing_cards(out, cairn):
+    """Milestone 7's measurements (decisions 0065 and 0086), run by scripts/bench-crossing.mjs
+    with the compiler this build made for the playground: the compiler from npm beside the
+    native one, and what crossing between Cairn and JavaScript costs."""
+    compiler = os.path.join(out, "play", "compiler.wasm")
+    if not shutil.which("node") or not os.path.exists(compiler):
+        return ""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "crossing.json")
+        r = run(["node", os.path.join(ROOT, "scripts/bench-crossing.mjs"), "--cairn", cairn, "--compiler", compiler, "--quick", "--json", path])
+        if r.returncode != 0:
+            sys.exit(f"the crossing benchmark didn't run:\n{r.stdout}{r.stderr}")
+        with open(path, encoding="utf-8") as f:
+            m = json.load(f)
+    ms = lambda t: f"{t:.1f} ms" if t < 10 else f"{t:.0f} ms"
+    ns = lambda t: (f"{t:.1f} ns" if t < 10 else f"{t:.0f} ns") if t < 1000 else f"{t / 1000:.1f} µs" if t < 1e6 else f"{t / 1e6:.2f} ms"
+    rows = "".join(
+        f'<tr><td>{esc(c["title"])} ({c["files"]} files, {c["lines"]:,} lines)</td>'
+        f'<td>{ms(c["check"]["native"])}</td><td>{ms(c["check"]["npm"])}</td>'
+        f'<td>{ms(c["build"]["native"])}</td><td>{ms(c["build"]["npm"])}</td></tr>'
+        for c in m["compile"])
+    w = m["inProcess"]
+    compiler_card = (
+        '<section class="card"><h2>The compiler, from npm</h2>'
+        '<p>The same compiler, built for WebAssembly and carried by <code>cairn-lang</code> on npm, beside the native '
+        'command, each timed as the command a person types: the best of several runs.</p>'
+        '<table><thead><tr><th>Project</th><th>check, native</th><th>check, npm</th><th>build, native</th><th>build, npm</th></tr></thead>'
+        f'<tbody>{rows}</tbody></table>'
+        f'<p>Part of each npm time is starting: Node and the compiler take {ms(m["startup"])} before any work. Once loaded, '
+        f'the npm compiler checks the film recommender in {ms(w["again"])} ({ms(w["first"])} the first time), where the native '
+        f'command takes {ms(m["compile"][-1]["check"]["native"])} in all.</p></section>')
+    cross = "".join(
+        f'<tr><td>{esc(c["title"])}</td><td>{ns(c["intoCairn"])}</td><td>{ns(c["withinTypeScript"])}</td>'
+        f'<td>{ns(c["intoJavaScript"])}</td><td>{ns(c["withinCairn"])}</td></tr>'
+        for c in m["crossing"])
+    crossing_card = (
+        '<section class="card"><h2>Crossing between Cairn and JavaScript</h2>'
+        '<p>What one call costs when its values cross: TypeScript calling a Cairn function, each value copied to plain '
+        'objects and checked on the way (decision 0049), and Cairn calling JavaScript through an <code>extern</code>; '
+        'each beside the same call made without crossing (decision 0065).</p>'
+        '<table><thead><tr><th>A call with</th><th>TypeScript → Cairn</th><th>within TypeScript</th>'
+        '<th>Cairn → JavaScript</th><th>within Cairn</th></tr></thead>'
+        f'<tbody>{cross}</tbody></table>'
+        '<p>A value is copied, never shared, so a call carrying a large list costs in proportion to it: a hot path keeps '
+        'its data on one side. <a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/crossing">bench/crossing</a> '
+        'has the program.</p>'
+        f'<p class="meta">On {esc(m["cpu"] or "an unnamed CPU")} ({esc(m["platform"])}), Node {esc(m["node"])}, by this build.</p></section>')
+    return compiler_card + crossing_card
+
+
 def write_benchmarks(data, out, cairn):
     """The benchmarks page: runs scripts/bench.mjs and shows what it measured. Without
     Node the page says so, and the build goes on."""
@@ -318,7 +378,7 @@ def write_benchmarks(data, out, cairn):
                 else "<code>wasm-opt</code> wasn't installed, so nothing was optimised after the compilers.")
              if results else "Nowhere, this time.")
     fill = {
-        "cards": cards + serve_card(),
+        "cards": cards + serve_card() + crossing_cards(out, cairn),
         "where": where,
         "rounds": f'{results["rounds"]} runs ({results["startupRounds"]} for start-up)' if results else "several runs",
         "compiler": esc(data["compiler"]),

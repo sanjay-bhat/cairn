@@ -1,0 +1,5 @@
+// Binds a JavaScript module the bundler resolves, which the plugin's configuration lists.
+[Js("Burst", module: "./burst.mjs")]
+extern int Burst(int n) uses Ffi;
+
+public int Party(int n) uses Ffi => Burst(n) + 1;

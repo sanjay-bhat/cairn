@@ -161,7 +161,8 @@ Today a program can print, and call the JavaScript it was handed through binding
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |
 | `cairn fmt` | One style, no options, no arguments about tabs |
 | `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
-| `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it |
+| `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it. `cairn why todo` does the same for unfinished code |
+| `cairn init --agent` | Writes a project's notes for coding agents into `AGENTS.md`, from the project itself, and keeps them current |
 | `cairn lsp` | The language server: errors with quick fixes, hover, rename, completion ([editors](editors/README.md)) |
 | `cairn mcp` | The same answers for coding agents, over the Model Context Protocol ([connect one](docs/agents.md)) |
 

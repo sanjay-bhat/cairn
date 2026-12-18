@@ -1,0 +1,140 @@
+// Reading a Cairn project's files, for the compiler, which reads none itself (decisions
+// 0049 and 0086): the `cairn` command and the bundler plugin both hand it what this finds.
+// Nothing outside the project is read: no hidden names, no links, no nested project.
+
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+// Whether `child` is inside the folder `parent`, on any platform: on Windows a path's
+// separator is `\\`, and a test against `/` said no to every project (research N, item 3).
+export function within(parent, child) {
+  const r = relative(parent, child);
+  return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
+}
+
+// Whether the file at `child` is really under `parent`, links followed: a link in the
+// project to a file outside it is outside it, as the native command holds (chapter 6: a
+// module's file is read from the project's folder and never from outside it).
+export function reallyWithin(parent, child) {
+  try {
+    return within(realPath(parent), realPath(child));
+  } catch {
+    return false;
+  }
+}
+
+// A path with its links followed, and on Windows its short names (`RUNNER~1`) made long, as
+// the system's own call does and `realpathSync` alone doesn't: two paths to one folder come
+// out the same, whichever way each was first written.
+export function realPath(p) {
+  return realpathSync.native(p);
+}
+
+// The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a
+// folder that holds a `.git`, as the native command looks.
+export function projectAbove(start) {
+  let dir = resolve(start);
+  if (existsSync(dir) && !statSync(dir).isDirectory()) dir = dirname(dir);
+  // Under Node's permission model a folder it may not read throws, where it would say
+  // "not there": the search stops at the edge of what it may read.
+  const has = (p) => {
+    try {
+      return existsSync(p);
+    } catch (e) {
+      if (e?.code === "ERR_ACCESS_DENIED") return undefined;
+      throw e;
+    }
+  };
+  for (;;) {
+    const here = has(join(dir, "cairn.toml"));
+    if (here === undefined) return null;
+    if (here) return dir;
+    if (has(join(dir, ".git"))) return null;
+    const up = dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
+}
+
+// Every `.crn` file under `dir`, with the folders between: no hidden names, no links (one
+// could lead out of the project), and no folder that is a project of its own.
+export function walk(dir, folders = [], found = []) {
+  if (!existsSync(dir)) return found;
+  for (const name of readdirSync(dir).sort()) {
+    if (name.startsWith(".")) continue;
+    const path = join(dir, name);
+    const info = lstatSync(path);
+    if (info.isSymbolicLink()) continue;
+    if (info.isDirectory()) {
+      if (existsSync(join(path, "cairn.toml"))) continue;
+      walk(path, [...folders, name], found);
+    } else if (name.endsWith(".crn")) {
+      found.push({ folders, path });
+    }
+  }
+  return found;
+}
+
+// A project as the compiler is given it: its manifest and every file of it, each path as
+// `show` writes it.
+export function project(root, show) {
+  for (const top of ["src", "tests"]) {
+    if (existsSync(join(root, top)) && lstatSync(join(root, top)).isSymbolicLink()) {
+      throw new Error(`${show(join(root, "cairn.toml"))}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
+    }
+  }
+  const files = [];
+  for (const [top, test] of [["src", false], ["tests", true]]) {
+    for (const f of walk(join(root, top))) {
+      files.push({ folders: f.folders, path: show(f.path), folder: show(dirname(f.path)), test, text: readFileSync(f.path, "utf8") });
+    }
+  }
+  const manifest = readFileSync(join(root, "cairn.toml"), "utf8");
+  return { manifest, shown: show(join(root, "cairn.toml")), files };
+}
+
+// What npm installed of each package the project's `[modules]` pins (decision 0068): its
+// `package-lock.json` and each pinned package's `package.json` under `node_modules`, for the
+// compiler to hold to the pins. `compiler` names the packages pinned.
+export async function installed(root, manifest, compiler) {
+  const { npm } = await compiler.request({ command: "pins", project: { manifest } });
+  if (!npm || npm.length === 0) return {};
+  const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : undefined);
+  const out = { installed: {} };
+  const lock = read(join(root, "package-lock.json"));
+  if (lock !== undefined) out.lock = lock;
+  // No lock beside it: another one above (a workspace's, another package manager's), named
+  // as the native command names it, which isn't read yet.
+  else {
+    let dir = root;
+    let up = "";
+    search: for (;;) {
+      for (const name of ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json"]) {
+        if ((dir !== root || name !== "package-lock.json") && existsSync(join(dir, name))) {
+          out.elsewhere = `${up}${name}`;
+          break search;
+        }
+      }
+      if (existsSync(join(dir, ".git")) || dirname(dir) === dir) break;
+      dir = dirname(dir);
+      up += "../";
+    }
+  }
+  for (const name of npm) {
+    const folder = join(root, "node_modules", ...name.split("/"));
+    // A package's folder that is a link (`npm link` makes one, and leaves the lock as it was)
+    // is said so, for the check to refuse, as the native command says it.
+    let linked = false;
+    try {
+      linked = lstatSync(folder).isSymbolicLink();
+    } catch {}
+    if (linked) {
+      out.installed[name] = '{"cairn:link":true}';
+      continue;
+    }
+    const text = read(join(folder, "package.json"));
+    if (text !== undefined) out.installed[name] = text;
+  }
+  return out;
+}
+

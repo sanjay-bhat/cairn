@@ -1,0 +1,140 @@
+// Whose context a record carries, held to decision 0087 by `log-context.mjs`: found wrong
+// in five ways by milestone 7's review, each a function here.
+using Std.Time;
+
+[Js("later", module: "m")]
+async extern int Later(Func<int, int> f) uses Ffi;
+
+// A function lent to JavaScript and called after the binding's first run is its lender's:
+// it logs under A's attributes, though B's task ran last.
+async int A() uses Ffi {
+    let who = "A";
+    Log.With(who);
+    let got = await Later(x => {
+        Log.Info($"callback, called for A");
+        return x + 1;
+    });
+    return got;
+}
+
+async int B() uses Clock {
+    let who = "B";
+    let secret = "b-secret";
+    Log.With(who, secret);
+    await Time.Sleep(Duration.Milliseconds(10L));
+    Log.Info($"B woke");
+    await Time.Sleep(Duration.Milliseconds(60L));
+    return 1;
+}
+
+public async void Both() uses Ffi, Clock {
+    let a = A();
+    let b = B();
+    await a;
+    await b;
+}
+
+// A panic in a task's first run, before it pauses, is one record like any other.
+async int Boom() {
+    Log.Info($"in the task");
+    let xs: List<int> = [];
+    return xs[3];
+}
+
+public async void FirstRun() {
+    Log.Info($"before");
+    let t = Boom();
+    let v = await t;
+    Console.Print($"{v}");
+}
+
+// A call the host makes is a root of its own: its trail holds no earlier call's crumbs.
+public void Earlier(string customer) {
+    Log.Info($"an earlier call for {customer}");
+}
+
+public void Panics() {
+    Log.Info($"before the panic");
+    panic("it broke");
+}
+
+// A constructor's body is a body: `Log.With` is one of its statements, until it returns.
+class Job {
+    public Job(string name) {
+        Log.With(name);
+        Log.Info($"made");
+    }
+}
+
+public void Makes() {
+    let job = Job("j-1");
+    Log.Info($"after the constructor");
+}
+
+// A value cut inside `Log.With` marks the records it goes on, and nothing of it reaches a
+// setter on a prototype.
+public void Held(string card) {
+    var big = "";
+    for (var i = 0; i < 9000; i++) {
+        big = big + "a";
+    }
+    let tags = ["t-1", "t-2", "t-3"];
+    Log.With(card, tags, big);
+    Log.Info($"holding");
+}
+
+// The second review of the fixes. Records with an error, a cut value and a panic's trail,
+// each written where a setter on a prototype would see it before.
+record Declined(string Card, int Code);
+
+public void Failing(string card) {
+    let tags = ["t-1", "t-2"];
+    Log.With(card, tags);
+    Log.Error($"payment failed", error: Declined(card, 51));
+}
+
+public void PanicsWithATrail(string card) {
+    Log.With(card);
+    Log.Info($"before the panic");
+    panic($"it broke for {card}");
+}
+
+// A host's sink that calls back in while a task runs: the task goes on as itself.
+public int Inner(int x) {
+    Log.Info($"inner");
+    return x + 1;
+}
+
+async int Child() uses Clock {
+    await Time.Sleep(Duration.Milliseconds(5L));
+    Log.Info($"child woke");
+    return 1;
+}
+
+public async int Outer(string who) uses Clock {
+    Log.With(who);
+    Log.Info($"first");
+    Log.Info($"second");
+    let t = Child();
+    let v = await t;
+    Log.Info($"third");
+    return v;
+}
+
+// A panic through a rejected binding, after another task finished last: its trail is its
+// own task's.
+[Js("rejects", module: "m")]
+async extern int Rejects() uses Ffi;
+
+async int Quick() {
+    Log.Info($"a quick task");
+    return 1;
+}
+
+public async void RejectedLate() uses Ffi {
+    Log.Info($"before the binding");
+    let q = Quick();
+    await q;
+    let v = await Rejects();
+    Console.Print($"{v}");
+}

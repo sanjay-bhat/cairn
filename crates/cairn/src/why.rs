@@ -9,22 +9,39 @@
 
 use crate::json::{obj, Value};
 use crate::{CheckOptions, Outcome};
-use cairn_compiler::db::{Database, Place};
-use cairn_compiler::diag::{SourceFile, Span};
-use cairn_compiler::ide::Symbol;
-use cairn_compiler::syntax::ast::{Expr, ExprKind, File, FnBody, Item, ItemKind, TopDecl};
+use cairn_compiler::db::Database;
+use cairn_compiler::reach::{
+    capabilities, chain_json, chain_text, item_sites, roots, sites_in, Reader,
+};
+use cairn_compiler::syntax::ast::TopDecl;
 use cairn_compiler::syntax::walk;
-use std::collections::HashMap;
 
-/// The most places one answer lists: past it, the rest are counted.
-const MOST: usize = 200;
+impl Loaded {
+    /// A project found on disk, read whole.
+    pub(crate) fn of(found: &crate::project::Found) -> Result<Loaded, String> {
+        let mut db = Database::new();
+        let mut files = Vec::new();
+        let mut tests = Vec::new();
+        for m in &found.layout.members {
+            let text = std::fs::read_to_string(&m.path)
+                .map_err(|e| format!("can't read {}: {e}", m.path))?;
+            db.set_file(&m.path, text);
+            files.push(m.path.clone());
+            if m.role == cairn_compiler::project::Role::Test {
+                tests.push(m.path.clone());
+            }
+        }
+        db.set_project(found.layout.clone());
+        Ok(Loaded { db, files, tests })
+    }
+}
 
 /// The files of what was named, read into a database: a project whole, or one file.
-struct Loaded {
-    db: Database,
-    files: Vec<String>,
-    /// For each file, whether it is a project's test file.
-    tests: Vec<String>,
+pub(crate) struct Loaded {
+    pub(crate) db: Database,
+    pub(crate) files: Vec<String>,
+    /// Those of the files that are a project's tests.
+    pub(crate) tests: Vec<String>,
 }
 
 fn load(paths: &[String]) -> Result<Loaded, String> {
@@ -60,323 +77,6 @@ fn load(paths: &[String]) -> Result<Loaded, String> {
     Ok(Loaded { db, files, tests })
 }
 
-/// Who holds a place: the function, method or test it is written in, or the program's
-/// own statements.
-#[derive(Clone, Debug, PartialEq)]
-struct Holder {
-    /// `Load`, `Catalog.Find`, `test "loads"`, or `the program`.
-    name: String,
-    /// "function", "method", "test", "program" or what else declares it.
-    kind: &'static str,
-    path: String,
-    /// Where its name is written: callers are found from here. `None` for the program
-    /// and a test, which nothing calls.
-    name_span: Option<Span>,
-    line: usize,
-}
-
-struct Reader<'a> {
-    db: &'a Database,
-    sources: HashMap<String, SourceFile>,
-    symbols: HashMap<String, Vec<Symbol>>,
-}
-
-impl<'a> Reader<'a> {
-    fn new(db: &'a Database) -> Self {
-        Reader {
-            db,
-            sources: HashMap::new(),
-            symbols: HashMap::new(),
-        }
-    }
-
-    fn line(&mut self, path: &str, at: u32) -> usize {
-        let db = self.db;
-        self.sources
-            .entry(path.to_string())
-            .or_insert_with(|| SourceFile::new(path.to_string(), db.text(path).to_string()))
-            .line_col(at)
-            .0
-    }
-
-    fn code(&mut self, path: &str, at: u32) -> String {
-        let line = self.line(path, at);
-        self.sources[path].line_text(line).trim().to_string()
-    }
-
-    /// What holds `span` in `path`.
-    fn holder(&mut self, path: &str, span: Span) -> Holder {
-        let db = self.db;
-        let symbols = self
-            .symbols
-            .entry(path.to_string())
-            .or_insert_with(|| db.view(path).ide().symbols());
-        let inside = |s: &Symbol| s.span.start <= span.start && span.end <= s.span.end;
-        let mut found: Option<(String, &'static str, Span)> = None;
-        if let Some(top) = symbols.iter().find(|s| inside(s) && s.kind != "variable") {
-            found = Some((top.name.clone(), top.kind, top.name_span));
-            if let Some(member) = top.children.iter().find(|c| inside(c)) {
-                found = Some((
-                    format!("{}.{}", top.name, member.name),
-                    member.kind,
-                    member.name_span,
-                ));
-            }
-        }
-        match found {
-            Some((name, "test", _)) => Holder {
-                line: self.line(path, span.start),
-                name: format!("test \"{name}\""),
-                kind: "test",
-                path: path.to_string(),
-                name_span: None,
-            },
-            Some((name, kind, at)) => Holder {
-                line: self.line(path, at.start),
-                name,
-                kind,
-                path: path.to_string(),
-                name_span: Some(at),
-            },
-            None => Holder {
-                line: self.line(path, span.start),
-                name: "the program".into(),
-                kind: "program",
-                path: path.to_string(),
-                name_span: None,
-            },
-        }
-    }
-
-    /// Every place that mentions the declaration named at `at` in `path`.
-    fn uses(&self, path: &str, at: u32) -> Vec<Place> {
-        if self.db.in_project(path) {
-            self.db.references(path, at, false)
-        } else {
-            self.db
-                .view(path)
-                .ide()
-                .references(at, false)
-                .into_iter()
-                .map(|span| Place {
-                    path: path.to_string(),
-                    span,
-                })
-                .collect()
-        }
-    }
-}
-
-/// A declaration that names a capability in its `uses`.
-struct Need {
-    capability: String,
-    holder: Holder,
-}
-
-fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
-    let mut out = Vec::new();
-    let item = |it: &Item, owner: Option<&str>, out: &mut Vec<Need>, r: &mut Reader| {
-        let f = match &it.kind {
-            ItemKind::Function(f) | ItemKind::Extern(f) => f,
-            _ => return,
-        };
-        for u in &f.uses {
-            let name = match owner {
-                Some(o) => format!("{o}.{}", f.name.name),
-                None => f.name.name.clone(),
-            };
-            out.push(Need {
-                capability: u.name.clone(),
-                holder: Holder {
-                    line: r.line(path, f.name.span.start),
-                    name,
-                    kind: if owner.is_some() {
-                        "method"
-                    } else {
-                        "function"
-                    },
-                    path: path.to_string(),
-                    name_span: Some(f.name.span),
-                },
-            });
-        }
-    };
-    for d in &file.decls {
-        match d {
-            TopDecl::Uses(caps, span) => {
-                for c in caps {
-                    out.push(Need {
-                        capability: c.name.clone(),
-                        holder: Holder {
-                            line: r.line(path, span.start),
-                            name: "the program".into(),
-                            kind: "program",
-                            path: path.to_string(),
-                            name_span: None,
-                        },
-                    });
-                }
-            }
-            TopDecl::Item(it) => {
-                item(it, None, &mut out, r);
-                let (name, members) = match &it.kind {
-                    ItemKind::Record(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Class(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Enum(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Interface(d) => (d.name.name.clone(), &d.members),
-                    ItemKind::Extend(d) => (
-                        cairn_compiler::syntax::outline::type_str(&d.target),
-                        &d.members,
-                    ),
-                    _ => continue,
-                };
-                for m in members {
-                    item(m, Some(&name), &mut out, r);
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-/// A holder and the chains of calls that reach it, each ending where nothing calls on.
-struct Chain {
-    holder: Holder,
-    from: Vec<Chain>,
-}
-
-/// The chains that reach `h`, never going round a loop. `budget` counts the places listed,
-/// so one answer stays readable however tangled the calls.
-fn chains(
-    h: &Holder,
-    r: &mut Reader,
-    seen: &mut Vec<(String, u32)>,
-    budget: &mut usize,
-) -> Vec<Chain> {
-    let Some(at) = h.name_span else {
-        return Vec::new();
-    };
-    let key = (h.path.clone(), at.start);
-    if seen.contains(&key) {
-        return Vec::new();
-    }
-    seen.push(key);
-    let mut callers: Vec<Holder> = Vec::new();
-    for p in r.uses(&h.path, at.start) {
-        let c = r.holder(&p.path, p.span);
-        // A place that is the holder's own name declares it (a method implementing an
-        // interface's, say): it calls nothing.
-        let declares = c.path == p.path && c.name_span == Some(p.span);
-        if !declares && !callers.contains(&c) && !(c.path == h.path && c.name_span == h.name_span) {
-            callers.push(c);
-        }
-    }
-    let mut out = Vec::new();
-    for c in callers {
-        if *budget == 0 {
-            out.push(Chain {
-                holder: Holder {
-                    name: "more not shown".into(),
-                    kind: "more",
-                    name_span: None,
-                    ..c
-                },
-                from: Vec::new(),
-            });
-            break;
-        }
-        *budget -= 1;
-        // Back round a loop of calls: said so, and not taken for where a chain starts.
-        let looped = c
-            .name_span
-            .is_some_and(|s| seen.contains(&(c.path.clone(), s.start)));
-        if looped {
-            out.push(Chain {
-                holder: Holder { kind: "loop", ..c },
-                from: Vec::new(),
-            });
-            continue;
-        }
-        let from = chains(&c, r, seen, budget);
-        out.push(Chain { holder: c, from });
-    }
-    seen.pop();
-    out
-}
-
-fn chain_json(c: &Chain) -> Value {
-    obj([
-        ("name", c.holder.name.as_str().into()),
-        ("kind", c.holder.kind.into()),
-        ("file", c.holder.path.as_str().into()),
-        ("line", c.holder.line.into()),
-        (
-            "reachedFrom",
-            c.from.iter().map(chain_json).collect::<Vec<_>>().into(),
-        ),
-    ])
-}
-
-fn chain_text(c: &Chain, depth: usize, out: &mut String) {
-    let pad = "  ".repeat(depth);
-    let line = match c.holder.kind {
-        "more" => format!("{pad}← … more not shown\n"),
-        "loop" => format!(
-            "{pad}← {} ({}:{}), back round a loop of calls\n",
-            c.holder.name, c.holder.path, c.holder.line
-        ),
-        _ => format!(
-            "{pad}← {} ({}:{})\n",
-            c.holder.name, c.holder.path, c.holder.line
-        ),
-    };
-    out.push_str(&line);
-    for f in &c.from {
-        chain_text(f, depth + 1, out);
-    }
-}
-
-/// Where the chains end: the program, the tests, and what nothing in the project calls.
-fn roots(c: &Chain, out: &mut Vec<String>) {
-    // A loop and a cut-off list end a chain without starting one.
-    if c.from.is_empty() && !matches!(c.holder.kind, "loop" | "more") {
-        let r = match c.holder.kind {
-            "program" | "test" => c.holder.name.clone(),
-            _ => format!("{} (nothing here calls it)", c.holder.name),
-        };
-        if !out.contains(&r) {
-            out.push(r);
-        }
-    }
-    for f in &c.from {
-        roots(f, out);
-    }
-}
-
-/// Each capability the code declares, with what declares it and the chains that reach it.
-fn capabilities(l: &Loaded, only: Option<&str>) -> Vec<(Need, Vec<Chain>)> {
-    let mut r = Reader::new(&l.db);
-    let mut out = Vec::new();
-    let mut budget = MOST;
-    for path in &l.files {
-        let text = l.db.text(path);
-        if !text.contains("uses") {
-            continue;
-        }
-        let file = cairn_compiler::syntax::parse_file(&text).0;
-        for need in needs_of(path, &file, &mut r) {
-            if only.is_some_and(|c| c != need.capability) {
-                continue;
-            }
-            let mut seen = Vec::new();
-            let from = chains(&need.holder, &mut r, &mut seen, &mut budget);
-            out.push((need, from));
-        }
-    }
-    out
-}
-
 /// `cairn why <Capability> [path...] [--format json]`.
 pub fn why_command(args: &[String]) -> Outcome {
     let mut json = false;
@@ -404,14 +104,22 @@ pub fn why_command(args: &[String]) -> Outcome {
     }
     let Some(capability) = capability else {
         return Outcome::fail(
-            "error: name a capability: `cairn why Net`, `cairn why Llm src/`\n".into(),
+            "error: name a capability, or `todo`, `panic`, `Unwrap` or `extern`: `cairn why Net`, `cairn why todo src/`\n".into(),
         );
     };
     let loaded = match load(&paths) {
         Ok(l) => l,
         Err(why) => return Outcome::fail(format!("error: {why}\n")),
     };
-    let found = capabilities(&loaded, Some(&capability));
+    // What code rests on besides a capability (decision 0074, J-3): unfinished code, the
+    // ways it stops itself, and its bindings.
+    if let Some(kind) = cairn_compiler::reach::RESTS
+        .iter()
+        .find(|k| **k == capability)
+    {
+        return why_rests(&loaded, kind, json);
+    }
+    let found = capabilities(&loaded.db, &loaded.files, Some(&capability));
     if json {
         let needs: Vec<Value> = found
             .iter()
@@ -421,6 +129,10 @@ pub fn why_command(args: &[String]) -> Outcome {
                     ("kind", n.holder.kind.into()),
                     ("file", n.holder.path.as_str().into()),
                     ("line", n.holder.line.into()),
+                    (
+                        "module",
+                        n.module.as_deref().map_or(Value::Null, Value::from),
+                    ),
                     (
                         "reachedFrom",
                         from.iter().map(chain_json).collect::<Vec<_>>().into(),
@@ -436,7 +148,7 @@ pub fn why_command(args: &[String]) -> Outcome {
     }
     if found.is_empty() {
         // `cairn why net`: capabilities are written as types are, `Net`.
-        let all = capabilities(&loaded, None);
+        let all = capabilities(&loaded.db, &loaded.files, None);
         let near = all
             .iter()
             .map(|(n, _)| n.capability.as_str())
@@ -457,10 +169,7 @@ pub fn why_command(args: &[String]) -> Outcome {
         }
     ));
     for (need, from) in &found {
-        out.push_str(&format!(
-            "\n{} ({}:{}) uses {capability}\n",
-            need.holder.name, need.holder.path, need.holder.line
-        ));
+        out.push_str(&format!("\n{}\n", need.line()));
         if from.is_empty() && need.holder.kind != "program" {
             out.push_str("  (nothing here calls it)\n");
         }
@@ -471,54 +180,70 @@ pub fn why_command(args: &[String]) -> Outcome {
     Outcome::ok(out)
 }
 
-/// A place that can stop the program, of the three kinds the pull-request summary counts:
-/// `Unwrap()`, `[]` and `panic`.
-fn sites_in(e: &Expr, path: &str, r: &mut Reader, out: &mut Vec<Value>) {
-    let kind = match &e.kind {
-        ExprKind::Index { .. } => Some("[]"),
-        ExprKind::Call { callee, .. } => match &callee.kind {
-            ExprKind::Field { name, .. } if name.name == "Unwrap" => Some("Unwrap"),
-            ExprKind::Name(n) if n.name == "panic" => Some("panic"),
-            _ => None,
-        },
-        _ => None,
+/// `cairn why todo` (and `panic`, `Unwrap`, `extern`): each place, with the chains of calls
+/// that reach it, as a capability's are shown.
+fn why_rests(loaded: &Loaded, kind: &str, json: bool) -> Outcome {
+    let places: Vec<cairn_compiler::reach::Rest> =
+        cairn_compiler::reach::rests(&loaded.db, &loaded.files, &loaded.tests)
+            .into_iter()
+            .filter(|r| r.kind == kind)
+            .collect();
+    let mut budget = 200;
+    let chains: Vec<Vec<cairn_compiler::reach::Chain>> = places
+        .iter()
+        .map(|p| cairn_compiler::reach::rest_chains(&loaded.db, p, &mut budget))
+        .collect();
+    if json {
+        let list: Vec<Value> = places
+            .iter()
+            .zip(&chains)
+            .map(|(p, from)| {
+                obj([
+                    ("in", p.holder.name.as_str().into()),
+                    ("kind", p.holder.kind.into()),
+                    ("file", p.holder.path.as_str().into()),
+                    ("line", p.line.into()),
+                    ("code", p.code.as_str().into()),
+                    (
+                        "reachedFrom",
+                        from.iter().map(chain_json).collect::<Vec<_>>().into(),
+                    ),
+                ])
+            })
+            .collect();
+        let v = obj([("rests", kind.into()), ("places", list.into())]);
+        return Outcome::ok(v.to_json() + "\n");
+    }
+    let what = match kind {
+        "todo" => "unfinished code (`todo()`)",
+        "panic" => "a `panic(...)`",
+        "Unwrap" => "an `Unwrap()`",
+        _ => "an `extern`, a binding to JavaScript",
     };
-    if let Some(kind) = kind {
-        out.push(obj([
-            ("kind", kind.into()),
-            ("file", path.into()),
-            ("line", r.line(path, e.span.start).into()),
-            ("code", r.code(path, e.span.start).into()),
-        ]));
+    if places.is_empty() {
+        return Outcome::ok(format!(
+            "Nothing here rests on {what}, outside the tests.\n"
+        ));
     }
-    walk::children(e, &mut |c| sites_in(c, path, r, out));
-}
-
-fn item_sites(it: &Item, path: &str, r: &mut Reader, out: &mut Vec<Value>) {
-    let expr = |e: &Expr, r: &mut Reader, out: &mut Vec<Value>| sites_in(e, path, r, out);
-    match &it.kind {
-        ItemKind::Function(f) => match &f.body {
-            Some(FnBody::Expr(e)) => expr(e, r, out),
-            Some(FnBody::Block(b)) => walk::block_children(b, &mut |e| sites_in(e, path, r, out)),
-            None => {}
-        },
-        // A test that stops on a wrong value is doing its job.
-        ItemKind::Test(_) => {}
-        ItemKind::Constructor(c) => {
-            walk::block_children(&c.body, &mut |e| sites_in(e, path, r, out))
+    let n = places.len();
+    let mut out = format!(
+        "{n} {} here {} {what}, outside the tests:\n",
+        if n == 1 { "place" } else { "places" },
+        if n == 1 { "is" } else { "are" },
+    );
+    for (p, from) in places.iter().zip(&chains) {
+        out.push_str(&format!(
+            "\n{} ({}:{}): {}\n",
+            p.holder.name, p.holder.path, p.line, p.code
+        ));
+        if from.is_empty() && p.holder.kind != "program" {
+            out.push_str("  (nothing here calls it)\n");
         }
-        ItemKind::Property(p) => expr(&p.body, r, out),
-        ItemKind::Field(f) => {
-            if let Some(e) = &f.init {
-                expr(e, r, out);
-            }
+        for c in from {
+            chain_text(c, 1, &mut out);
         }
-        ItemKind::Record(d) => d.members.iter().for_each(|m| item_sites(m, path, r, out)),
-        ItemKind::Class(d) => d.members.iter().for_each(|m| item_sites(m, path, r, out)),
-        ItemKind::Enum(d) => d.members.iter().for_each(|m| item_sites(m, path, r, out)),
-        ItemKind::Extend(d) => d.members.iter().for_each(|m| item_sites(m, path, r, out)),
-        _ => {}
     }
+    Outcome::ok(out)
 }
 
 /// `cairn check --emit reach`: what the code can reach, as JSON. The GitHub Action
@@ -529,7 +254,7 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
         Err(why) => return Outcome::fail(format!("error: {why}\n")),
     };
     let mut caps: Vec<(String, Value)> = Vec::new();
-    for (need, from) in capabilities(&loaded, None) {
+    for (need, from) in capabilities(&loaded.db, &loaded.files, None) {
         let mut ends = Vec::new();
         for c in &from {
             roots(c, &mut ends);
@@ -538,6 +263,10 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             ("name", need.holder.name.as_str().into()),
             ("file", need.holder.path.as_str().into()),
             ("line", need.holder.line.into()),
+            (
+                "module",
+                need.module.as_deref().map_or(Value::Null, Value::from),
+            ),
             (
                 "reachedFrom",
                 ends.into_iter().map(Value::from).collect::<Vec<_>>().into(),
@@ -578,23 +307,245 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             }
         }
     }
-    let interface = match crate::project::root_above(std::path::Path::new(
+    let found = crate::project::root_above(std::path::Path::new(
         paths.first().map_or(".", String::as_str),
-    )) {
-        Some(root) => crate::project::load(&root)
-            .and_then(|found| {
-                crate::project::interface_text(&found, &[], false, &|p| {
-                    std::fs::read_to_string(p).ok()
-                })
-            })
-            .unwrap_or_default(),
-        None => String::new(),
-    };
+    ))
+    .and_then(|root| crate::project::load(&root).ok());
+    let interface = found
+        .as_ref()
+        .and_then(|found| {
+            crate::project::interface_text(found, &[], false, &|p| std::fs::read_to_string(p).ok())
+                .ok()
+        })
+        .unwrap_or_default();
+    // The JavaScript modules the project lists: each can do whatever the host can (decision
+    // 0068), so the pull-request summary shows a new one, and a new version of one.
+    let modules: Vec<Value> = found
+        .iter()
+        .flat_map(|f| f.modules.iter())
+        .map(|(name, from)| match from {
+            cairn_compiler::manifest::Source::Npm(p) => obj([
+                ("name", name.as_str().into()),
+                ("npm", p.npm.as_str().into()),
+                ("version", p.version.as_str().into()),
+            ]),
+            cairn_compiler::manifest::Source::File(f) => {
+                obj([("name", name.as_str().into()), ("file", f.as_str().into())])
+            }
+        })
+        .collect();
+    // Every package the pinned npm packages bring, with the version and hash the lock
+    // records: a dependency is held by the lock, not by a pin, so a change to one is shown
+    // in review (decision 0086, after the second review).
+    let pinned: Vec<Value> = found
+        .as_ref()
+        .and_then(|f| {
+            let lock = std::fs::read_to_string(f.root.join("package-lock.json")).ok()?;
+            Some(cairn_compiler::manifest::pinned_tree(&f.modules, &lock))
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| {
+            obj([
+                ("name", a.name.as_str().into()),
+                ("version", a.version.as_str().into()),
+                ("integrity", a.integrity.as_str().into()),
+                ("pin", a.key.as_str().into()),
+                ("pinned", a.pinned.into()),
+            ])
+        })
+        .collect();
+    // What the program logs and what crosses its edge, so a pull request that changes
+    // either says so (decision 0087).
+    let logs = logs_table(&loaded).map_or(Value::Null, Value::from);
+    let wire = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
     let v = obj([
         ("capabilities", Value::Obj(caps)),
         ("sites", sites.into()),
         ("holes", holes.into()),
         ("interface", interface.into()),
+        ("modules", modules.into()),
+        ("npm", pinned.into()),
+        ("logs", logs),
+        ("wire", wire),
+        // The ledger (decision 0074, J-3): each public or `[Tool]` declaration that rests
+        // on unfinished code, a place that stops the program, or a binding.
+        (
+            "restsOn",
+            cairn_compiler::reach::ledger(&loaded.db, &loaded.files, &loaded.tests).into(),
+        ),
     ]);
     Outcome::ok(v.to_json() + "\n")
+}
+
+/// A descriptor from the module's tables as Cairn writes the type: `{"list":"int"}` is
+/// `List<int>`, `{"rec":"Acme.Order"}` is `Acme.Order`.
+fn type_of(d: &Value, shown: &Value) -> String {
+    if let Some(s) = d.as_str() {
+        return match s {
+            "bytes" => "Bytes".into(),
+            "any" => "JsValue".into(),
+            other => other.into(),
+        };
+    }
+    let one = |k: &str| type_of(d.get(k), shown);
+    let two = |k: &str| {
+        let p = d.get(k).as_array();
+        (
+            p.first().map_or("?".into(), |x| type_of(x, shown)),
+            p.get(1).map_or("?".into(), |x| type_of(x, shown)),
+        )
+    };
+    for k in ["rec", "enum", "handle", "host"] {
+        if let Some(n) = d.get(k).as_str() {
+            // As the program writes it, which the table of types has: a type's full name
+            // holds its file's path where it is an entry file's own.
+            return shown.get(n).get("name").as_str().unwrap_or(n).to_string();
+        }
+    }
+    if d.has("opt") {
+        return format!("{}?", one("opt"));
+    }
+    if d.has("list") {
+        return format!("List<{}>", one("list"));
+    }
+    if d.has("set") {
+        return format!("Set<{}>", one("set"));
+    }
+    if d.has("patch") {
+        return format!("Patch<{}>", one("patch"));
+    }
+    if d.has("map") {
+        let (k, v) = two("map");
+        return format!("Map<{k}, {v}>");
+    }
+    if d.has("res") {
+        let (a, b) = two("res");
+        return format!("Result<{a}, {b}>");
+    }
+    if d.has("tuple") {
+        let parts: Vec<String> = d
+            .get("tuple")
+            .as_array()
+            .iter()
+            .map(|x| type_of(x, shown))
+            .collect();
+        return format!("({})", parts.join(", "));
+    }
+    d.to_json()
+}
+
+/// The program's log events, as the module's `cairn.logs` section lists them (decision
+/// 0087): each `Log` call's level, template, attributes and their types, logger and place,
+/// and each `Log.With`'s attributes. `None` when the program doesn't build.
+fn logs_table(loaded: &Loaded) -> Option<Vec<Value>> {
+    let first = loaded.files.first()?;
+    let wasm: Vec<u8> = if loaded.db.in_project(first) {
+        loaded.db.build_project(false).ok()?.0
+    } else {
+        loaded.db.build(first).ok()?.to_vec()
+    };
+    let lines = cairn_compiler::codegen::logs_lines(&wasm);
+    let events = &lines[..lines.len().saturating_sub(1)];
+    // The last line: the records and enums the events name, each with its name as written.
+    let shown = lines
+        .last()
+        .and_then(|l| cairn_compiler::json::parse(l).ok())
+        .map(|head| head.get("types").clone())
+        .unwrap_or(Value::Null);
+    let mut out = Vec::new();
+    for line in events {
+        let e = cairn_compiler::json::parse(line).ok()?;
+        let attrs: Vec<Value> = e
+            .get("attrs")
+            .as_array()
+            .iter()
+            .map(|a| {
+                let p = a.as_array();
+                obj([
+                    ("name", p.first().cloned().unwrap_or(Value::Null)),
+                    (
+                        "type",
+                        p.get(1)
+                            .map_or("?".to_string(), |x| type_of(x, &shown))
+                            .into(),
+                    ),
+                ])
+            })
+            .collect();
+        let mut fields: Vec<(&str, Value)> = Vec::new();
+        if e.get("with") == &Value::Bool(true) {
+            fields.push(("with", true.into()));
+        } else {
+            fields.push(("level", e.get("level").clone()));
+            fields.push(("event", e.get("event").clone()));
+        }
+        fields.push(("attributes", attrs.into()));
+        if e.get("error") != &Value::Null {
+            fields.push(("error", type_of(e.get("error"), &shown).into()));
+        }
+        fields.push(("logger", e.get("logger").clone()));
+        fields.push(("file", e.get("file").clone()));
+        fields.push(("line", e.get("line").clone()));
+        out.push(Value::Obj(
+            fields
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        ));
+    }
+    // In the order they are written, so a diff shows what changed and nothing else.
+    let place = |v: &Value| {
+        (
+            v.get("file").as_str().unwrap_or("").to_string(),
+            match v.get("line") {
+                Value::Num(n) => *n as u64,
+                _ => 0,
+            },
+        )
+    };
+    out.sort_by_key(place);
+    Some(out)
+}
+
+/// `cairn check --emit logs`: the program's log events, one JSON line each (decision 0087).
+pub fn emit_logs(paths: &[String]) -> Outcome {
+    let loaded = match load(paths) {
+        Ok(l) => l,
+        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+    };
+    match logs_table(&loaded) {
+        Some(events) => Outcome::ok(events.iter().map(|e| e.to_json() + "\n").collect()),
+        None => Outcome::fail(
+            "error: the program has to build for its log events to be listed: `cairn build` says why it doesn't\n".into(),
+        ),
+    }
+}
+
+/// `cairn check --emit wire`: what crosses the program's edge, in and out, each with the
+/// chains of calls that reach it (decision 0087).
+pub fn emit_wire(paths: &[String]) -> Outcome {
+    let loaded = match load(paths) {
+        Ok(l) => l,
+        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+    };
+    let v = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
+    Outcome::ok(v.to_json() + "\n")
+}
+
+/// The declarations of a project that rest on unfinished code, each as a line: `Total
+/// (src/a.crn) rests on todo() in Price (src/b.crn:4)`. What the `interface` tool and `cairn
+/// init --agent` say beside a project's signatures (decision 0074, J-3).
+pub fn unfinished_in(found: &crate::project::Found) -> Vec<String> {
+    let Ok(Loaded { db, files, tests }) = Loaded::of(found) else {
+        return Vec::new();
+    };
+    let mut lines: Vec<String> = cairn_compiler::reach::unfinished(&db, &files, &tests)
+        .into_iter()
+        .map(|((path, _), (name, holes))| {
+            format!("{name} ({path}) rests on `todo()` in {}", holes.join(", "))
+        })
+        .collect();
+    lines.sort();
+    lines
 }

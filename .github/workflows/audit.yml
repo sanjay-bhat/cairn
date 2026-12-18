@@ -1,0 +1,46 @@
+name: audit
+
+# Every npm lock file in the repository, held to npm's advisories (decision 0068). Pinning a
+# version keeps it from changing under us; it can't say that the version pinned has since
+# been found vulnerable, or malicious, which is what this asks. So it runs every day as well
+# as on changes: an advisory can be published with nothing in the repository changing.
+# It fails on a high or critical advisory (malware is reported as critical) and prints the
+# rest. A lock file anywhere is found from git, so a new one is audited without editing this.
+on:
+  push:
+    branches: ["phase-*"]
+    paths: ["**/package-lock.json", ".github/workflows/audit.yml"]
+  pull_request:
+    paths: ["**/package-lock.json", ".github/workflows/audit.yml"]
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      # Reads each lock file and asks the registry; installs nothing and runs nothing.
+      - name: Each lock file against npm's advisories
+        run: |
+          failed=0
+          for lock in $(git ls-files '*package-lock.json'); do
+            dir=$(dirname "$lock")
+            echo "::group::$dir"
+            npm audit --prefix "$dir" --package-lock-only || true
+            echo "::endgroup::"
+            if ! npm audit --prefix "$dir" --package-lock-only --audit-level=high > /dev/null; then
+              echo "::error file=$lock::a high or critical advisory: run \`npm audit\` in $dir"
+              failed=1
+            fi
+          done
+          exit $failed

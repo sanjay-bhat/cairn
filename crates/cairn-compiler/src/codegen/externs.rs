@@ -148,6 +148,12 @@ impl Gen<'_> {
                 }
                 format!("{{\"host\":{}}}", json_str(n))
             }
+            // An opaque type, a class or an interface's value crosses as a handle: the
+            // object itself, which JavaScript can hold and hand back and never read or make
+            // (decisions 0040 and 0049). The loader remembers each it hands out.
+            Ty::Named(..) if self.is_handle(t) => {
+                format!("{{\"handle\":{}}}", json_str(&full_key(t)))
+            }
             Ty::Named(..) => {
                 let Some(def) = self.def_of(t) else {
                     return Err(t.clone());
@@ -163,12 +169,23 @@ impl Gen<'_> {
                     DefKind::Record => {
                         if !types.contains_key(&name) {
                             // Taken before its fields, so a field can be the record itself.
+                            // If a field can't cross, neither can the record: everything
+                            // this attempt described goes, the empty place first, or the
+                            // next mention would find it there and take the record as
+                            // described (milestone 7's review: a table that wasn't JSON).
+                            let before: Vec<String> = types.keys().cloned().collect();
                             types.insert(name.clone(), String::new());
-                            let fields = self.js_fields(
+                            let fields = match self.js_fields(
                                 &def.name,
                                 def.fields.iter().map(|f| (&f.name, &f.ty)),
                                 types,
-                            )?;
+                            ) {
+                                Ok(f) => f,
+                                Err(e) => {
+                                    types.retain(|k, _| before.contains(k));
+                                    return Err(e);
+                                }
+                            };
                             types.insert(
                                 name.clone(),
                                 format!("{{\"name\":{shown},\"fields\":[{fields}]}}"),
@@ -177,7 +194,20 @@ impl Gen<'_> {
                         format!("{{\"rec\":{key}}}")
                     }
                     DefKind::Enum => {
+                        // A case's field named `kind` would be written over the case's
+                        // own name, which crosses as `kind`: such an enum doesn't cross
+                        // (C0274 says so of a binding; a `public` function that would
+                        // carry one isn't offered, decision 0086).
+                        let hides_its_case = def.cases.iter().any(|c| {
+                            c.fields
+                                .as_ref()
+                                .is_some_and(|fs| fs.iter().any(|f| f.name == "kind"))
+                        });
+                        if hides_its_case {
+                            return Err(t.clone());
+                        }
                         if !types.contains_key(&name) {
+                            let before: Vec<String> = types.keys().cloned().collect();
                             types.insert(name.clone(), String::new());
                             let cases: Vec<String> =
                                 def.cases.iter().map(|c| json_str(&c.name)).collect();
@@ -190,14 +220,20 @@ impl Gen<'_> {
                                 for c in &def.cases {
                                     each.push(match &c.fields {
                                         None => "null".to_string(),
-                                        Some(fs) => format!(
-                                            "[{}]",
-                                            self.js_fields(
+                                        Some(fs) => {
+                                            let fields = self.js_fields(
                                                 &format!("{}.{}", def.name, c.name),
                                                 fs.iter().map(|f| (&f.name, &f.ty)),
-                                                types
-                                            )?
-                                        ),
+                                                types,
+                                            );
+                                            match fields {
+                                                Ok(f) => format!("[{f}]"),
+                                                Err(e) => {
+                                                    types.retain(|k, _| before.contains(k));
+                                                    return Err(e);
+                                                }
+                                            }
+                                        }
                                     });
                                 }
                                 format!(",\"data\":[{}]", each.join(","))
@@ -315,17 +351,20 @@ impl Gen<'_> {
             Ty::Result(a, b) => {
                 let base = g.m.struct_index(t);
                 let arr = g.new_local(ValType::EXTERNREF);
-                g.import(Import::JsArray);
+                g.emit(I::I32Const(2));
+                g.import(Import::JsArrayOf);
                 g.emit(I::LocalSet(arr));
                 g.emit(I::LocalGet(arr));
+                g.emit(I::I32Const(0));
                 g.emit(I::LocalGet(0));
                 g.emit(I::StructGet {
                     struct_type_index: base,
                     field_index: 0,
                 });
                 g.import(Import::JsFromI32);
-                g.import(Import::JsPush);
+                g.import(Import::JsSet);
                 g.emit(I::LocalGet(arr));
+                g.emit(I::I32Const(1));
                 g.has_value(t, 0);
                 g.emit(I::If(BlockType::Result(ValType::EXTERNREF)));
                 for (k, held) in [(0, a), (1, b)] {
@@ -340,14 +379,19 @@ impl Gen<'_> {
                     }
                 }
                 g.emit(I::End);
-                g.import(Import::JsPush);
+                g.import(Import::JsSet);
                 g.emit(I::LocalGet(arr));
             }
             Ty::List(x) => {
                 let (lt, _) = g.m.list_ty(t)?;
                 let arr = g.new_local(ValType::EXTERNREF);
                 let i = g.new_local(ValType::I32);
-                g.import(Import::JsArray);
+                g.emit(I::LocalGet(0));
+                g.emit(I::StructGet {
+                    struct_type_index: lt.list,
+                    field_index: 1,
+                });
+                g.import(Import::JsArrayOf);
                 g.emit(I::LocalSet(arr));
                 g.emit(I::Block(BlockType::Empty));
                 g.emit(I::Loop(BlockType::Empty));
@@ -360,6 +404,7 @@ impl Gen<'_> {
                 g.emit(I::I32GeS);
                 g.emit(I::BrIf(1));
                 g.emit(I::LocalGet(arr));
+                g.emit(I::LocalGet(i));
                 g.emit(I::LocalGet(0));
                 g.emit(I::StructGet {
                     struct_type_index: lt.list,
@@ -368,7 +413,7 @@ impl Gen<'_> {
                 g.emit(I::LocalGet(i));
                 g.emit(I::ArrayGet(lt.array));
                 g.plain_out(x);
-                g.import(Import::JsPush);
+                g.import(Import::JsSet);
                 g.emit(I::LocalGet(i));
                 g.emit(I::I32Const(1));
                 g.emit(I::I32Add);
@@ -384,20 +429,23 @@ impl Gen<'_> {
                 let (k, v) = map_parts_of(t);
                 let arr = g.new_local(ValType::EXTERNREF);
                 if v.is_some() {
-                    g.import(Import::JsArray);
+                    g.emit(I::I32Const(2));
+                    g.import(Import::JsArrayOf);
                     g.emit(I::LocalSet(arr));
                     g.emit(I::LocalGet(arr));
+                    g.emit(I::I32Const(0));
                 }
                 g.emit(I::LocalGet(0));
                 g.map_fn(t, MapFn::Keys);
                 g.plain_out(&Ty::List(Box::new(k)));
                 if let Some(v) = v {
-                    g.import(Import::JsPush);
+                    g.import(Import::JsSet);
                     g.emit(I::LocalGet(arr));
+                    g.emit(I::I32Const(1));
                     g.emit(I::LocalGet(0));
                     g.map_fn(t, MapFn::Values);
                     g.plain_out(&Ty::List(Box::new(v)));
-                    g.import(Import::JsPush);
+                    g.import(Import::JsSet);
                     g.emit(I::LocalGet(arr));
                 }
             }
@@ -407,18 +455,25 @@ impl Gen<'_> {
                 let base = g.m.struct_index(t);
                 let arr = g.new_local(ValType::EXTERNREF);
                 let tag = g.new_local(ValType::I32);
-                g.import(Import::JsArray);
-                g.emit(I::LocalSet(arr));
                 g.emit(I::LocalGet(0));
                 g.emit(I::StructGet {
                     struct_type_index: base,
                     field_index: 0,
                 });
                 g.emit(I::LocalSet(tag));
-                g.emit(I::LocalGet(arr));
-                g.emit(I::LocalGet(tag));
-                g.import(Import::JsFromI32);
-                g.import(Import::JsPush);
+                // `[case]` for a case with no data; a case with fields makes its own,
+                // of its own length, below.
+                let start = |g: &mut FnGen, len: usize| {
+                    g.emit(I::I32Const(len as i32));
+                    g.import(Import::JsArrayOf);
+                    g.emit(I::LocalSet(arr));
+                    g.emit(I::LocalGet(arr));
+                    g.emit(I::I32Const(0));
+                    g.emit(I::LocalGet(tag));
+                    g.import(Import::JsFromI32);
+                    g.import(Import::JsSet);
+                };
+                start(&mut g, 1);
                 for (k, case) in def.cases.iter().enumerate() {
                     let Some(fields) = case.fields.as_ref().filter(|fs| !fs.is_empty()) else {
                         continue;
@@ -428,8 +483,10 @@ impl Gen<'_> {
                     g.emit(I::I32Const(k as i32));
                     g.emit(I::I32Eq);
                     g.emit(I::If(BlockType::Empty));
+                    start(&mut g, fields.len() + 1);
                     for (j, f) in fields.iter().enumerate() {
                         g.emit(I::LocalGet(arr));
+                        g.emit(I::I32Const(j as i32 + 1));
                         g.emit(I::LocalGet(0));
                         g.emit(I::RefCastNullable(HeapType::Concrete(cs)));
                         g.emit(I::StructGet {
@@ -437,7 +494,7 @@ impl Gen<'_> {
                             field_index: j as u32 + 1,
                         });
                         g.plain_out(&f.ty);
-                        g.import(Import::JsPush);
+                        g.import(Import::JsSet);
                     }
                     g.emit(I::End);
                 }
@@ -460,17 +517,19 @@ impl Gen<'_> {
                         _ => def?.fields.iter().map(|f| f.ty.clone()).collect(),
                     };
                     let arr = g.new_local(ValType::EXTERNREF);
-                    g.import(Import::JsArray);
+                    g.emit(I::I32Const(fields.len() as i32));
+                    g.import(Import::JsArrayOf);
                     g.emit(I::LocalSet(arr));
                     for (k, ft) in fields.iter().enumerate() {
                         g.emit(I::LocalGet(arr));
+                        g.emit(I::I32Const(k as i32));
                         g.emit(I::LocalGet(0));
                         g.emit(I::StructGet {
                             struct_type_index: s,
                             field_index: k as u32,
                         });
                         g.plain_out(ft);
-                        g.import(Import::JsPush);
+                        g.import(Import::JsSet);
                     }
                     g.emit(I::LocalGet(arr));
                 }
@@ -693,6 +752,8 @@ impl FnGen<'_, '_> {
             Ty::Bool => self.import(Import::JsFromBool),
             Ty::Str => {}
             _ if self.m.is_host(t) => {}
+            // A handle: the object itself.
+            _ if self.m.is_handle(t) => self.emit(I::ExternConvertAny),
             // The `Bytes` itself, for the loader to copy out of the module's memory.
             Ty::Buffer(x) if **x == Ty::Byte => self.emit(I::ExternConvertAny),
             _ => {
@@ -715,6 +776,17 @@ impl FnGen<'_, '_> {
             Ty::Bool => self.import(Import::JsToBool),
             Ty::Str => {}
             _ if self.m.is_host(t) => {}
+            // A handle the loader checked it handed out as this type.
+            _ if self.m.is_handle(t) => {
+                self.emit(I::AnyConvertExtern);
+                if let Ok(Some(ValType::Ref(r))) = self.m.valtype_of(t) {
+                    self.emit(if r.nullable {
+                        I::RefCastNullable(r.heap_type)
+                    } else {
+                        I::RefCastNonNull(r.heap_type)
+                    });
+                }
+            }
             // A fresh `Bytes` the loader made and copied into.
             Ty::Buffer(x) if **x == Ty::Byte => {
                 self.emit(I::AnyConvertExtern);

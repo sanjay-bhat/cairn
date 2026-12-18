@@ -178,3 +178,46 @@ fn a_streamed_answer_waits_for_its_reader_and_stops_when_it_goes() {
     std::fs::remove_dir_all(&dir).ok();
     expect("serve-streams.txt", &got);
 }
+
+/// Whose trace and trail a served panic carries, and what the serving task keeps (decision
+/// 0087): a panic in a task an earlier request left running is that request's, written
+/// once, the request that lost its instance says only that, and the task that called
+/// `Http.Serve` has its own `Log.With` attributes and no request's trace afterwards. Each
+/// was wrong before milestone 7's review.
+#[test]
+fn a_served_panic_is_its_own_requests_and_the_serving_task_keeps_its_context() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("cairn-http-serve-context-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(source().join("serve-context.crn"), dir.join("context.crn")).unwrap();
+    std::fs::copy(source().join("serve-context.mjs"), dir.join("run.mjs")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["build", "context.crn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got = said(&node, &dir, &["run.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(
+        got,
+        "statuses: 200 500 | records of the panic: 1 | other errors: 0\n\
+         the panic is its own request's: true true handling, about to panic\n\
+         the request that lost its instance: InstanceLost true handling\n\
+         what the serving task wrote with Log.With is on a request's records: eu\n\
+         with the instance idle: 1 true | other errors: 0\n\
+         a panic through a promise: 500 1 true handling, about to wait InstanceLost\n\
+         while stopping: 500 1 InstanceLost\n\
+         with a log that throws: 500\n\
+         the serving task: returned\n\
+         after serving: eu undefined undefined\n"
+    );
+}

@@ -1,0 +1,6 @@
+// A Cairn program on an edge worker (decisions 0046 and 0049). It names no port: the
+// platform calls `Handle` for each request, and the program starts with the first one.
+using Std.Http;
+uses Serve;
+
+await Http.Serve(Handle);

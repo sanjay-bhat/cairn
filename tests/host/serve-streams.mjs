@@ -59,7 +59,7 @@ const ended = (path) => records.filter((r) => r.event === "http.request" && r.ur
   const seen = await r.text().then(() => "an end", () => "a failure");
   await wait(50);
   const request = records.find((x) => x.event === "http.request" && x.url?.path === "/breaks");
-  const panic = records.find((x) => x.event === "http.request.panic" && x.http?.request?.id === request?.http?.request?.id);
+  const panic = records.find((x) => x.event === "panic" && x.http?.request?.id === request?.http?.request?.id);
   console.log("a panic halfway: the reader saw", seen, "| ended:", ended("/breaks"), "| the panic:", panic?.message);
 }
 

@@ -109,6 +109,8 @@ pub struct Whole<'a> {
     pub sources: &'a [SourceFile],
     /// The package's name and version, for its log records.
     pub package: Option<&'a (String, String)>,
+    /// `[log]`'s settings, and whether this is a release build (decision 0087).
+    pub log: &'a crate::project::LogSettings,
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
@@ -123,6 +125,10 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.sources = whole.sources;
         m.root = whole.root.to_string();
         m.package = whole.package.cloned();
+        m.log_crumbs = whole.log.crumbs;
+        if whole.log.building_release {
+            m.log_release = whole.log.release.clone();
+        }
         // With no entry file, no file's spans are the entry's.
         m.entry_at = Span::at(crate::diag::file_base(
             whole.entry.unwrap_or(crate::diag::MAX_PROJECT_FILES - 1),
@@ -257,6 +263,11 @@ pub fn declared_uses(wasm: &[u8]) -> Vec<String> {
 }
 
 /// The `cairn.externs` section's lines, and the section again for a module that lost it.
+/// The lines of a module's `cairn.exports` section.
+pub fn exports_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, EXPORTS)
+}
+
 pub fn externs_lines(wasm: &[u8]) -> Vec<String> {
     section_lines(wasm, EXTERNS)
 }
@@ -401,6 +412,12 @@ type StreamPart = (String, Vec<String>, String, Sig, bool, &'static str);
 /// `params` and `ret`, each type as a descriptor), and a last line with `types`, the records
 /// and enums the descriptors name. Read by the loader (decision 0069).
 pub const EXTERNS: &str = "cairn.externs";
+
+/// The `cairn.exports` section: a line of JSON for each `public` function the host is
+/// offered checked (`name`, as the host sees it; `export`, the adapter that takes and
+/// gives the plain form; `params` and `names`; `ret`; `async`), and a last line with
+/// `types`, as `cairn.externs` has (decisions 0049 and 0086).
+pub const EXPORTS: &str = "cairn.exports";
 
 /// Whether a value of `t` crosses as itself, a number, a `bool` or a string, or in the
 /// plain form of `externs.rs`, as an `externref`.
@@ -564,6 +581,10 @@ struct Gen<'a> {
     logs: Vec<logs::LogEvent>,
     log_types: std::collections::BTreeMap<String, String>,
     package: Option<(String, String)>,
+    /// A release build's `[log] release`: the level below which `Log` calls are left out;
+    /// and `[log] crumbs`, the crash trail's length (decision 0087).
+    log_release: Option<String>,
+    log_crumbs: Option<u32>,
     /// The types read and written as JSON (decision 0078): each one's descriptor, and the
     /// records and enums they name.
     json_descs: Vec<String>,
@@ -584,6 +605,9 @@ struct Gen<'a> {
     uses_memory: bool,
     /// Functions the loader calls by name, such as the one that releases a buffer.
     host_exports: Vec<buffers::HostExport>,
+    /// A line of the `cairn.exports` section for each `public` function offered to the
+    /// host checked (decisions 0049 and 0086).
+    offered: Vec<String>,
     /// Building for `cairn test`: `test` blocks are compiled, and only the top-level
     /// `let`s run first.
     test_mode: bool,
@@ -654,6 +678,56 @@ impl<'a> Gen<'a> {
         (self.file_of(at) == self.file_of(self.entry_at.start)).then_some(i)
     }
 
+    /// Offers each `public` function to the host checked (decisions 0049 and 0086): an
+    /// adapter that takes and gives the plain form, `cairn.export.<name>`, and its line in
+    /// `cairn.exports`. A function whose types can't cross (a function, a task or a stream
+    /// among them) isn't offered; Cairn code still calls it.
+    fn offer_functions(&mut self) {
+        let entry = self.file_of(self.entry_at.start);
+        let main = self.main_fn();
+        for i in 0..self.fns.len() {
+            let f = &self.fns[i];
+            let full = f.decl.name.name.clone();
+            let name = self.export_name(&full);
+            let here = self.file_of(f.decl.name.span.start) == entry;
+            let test_file = self.names.is_some() && full.contains(".<") && !here;
+            if !f.public
+                || test_file
+                || main == Some(i)
+                || name == ENTRY
+                || !f.decl.generics.is_empty()
+                || f.decl.body.is_none()
+                || matches!(f.ret, Ty::Stream(_))
+            {
+                continue;
+            }
+            let (params, ret, is_async) = (f.params.clone(), f.ret.clone(), f.decl.is_async);
+            let names: Vec<String> = f.decl.params.iter().map(|p| p.name.name.clone()).collect();
+            let mut types = std::mem::take(&mut self.js_types);
+            let descs: Result<Vec<String>, Ty> =
+                params.iter().map(|t| self.js_desc(t, &mut types)).collect();
+            let ret_desc = self.js_desc(&ret, &mut types);
+            let (Ok(descs), Ok(ret_desc)) = (descs, ret_desc) else {
+                // What the failed attempt described stays: a type described is harmless.
+                self.js_types = types;
+                continue;
+            };
+            self.js_types = types;
+            let key = self.member_key(objects::Member::Exported(i));
+            self.func(key);
+            let export = format!("cairn.export.{name}");
+            self.host_exports.push((export.clone(), key));
+            let quoted: Vec<String> = names.iter().map(|n| externs::json_str(n)).collect();
+            self.offered.push(format!(
+                "{{\"name\":{},\"export\":{},\"params\":[{}],\"names\":[{}],\"ret\":{ret_desc},\"async\":{is_async}}}",
+                externs::json_str(&name),
+                externs::json_str(&export),
+                descs.join(","),
+                quoted.join(",")
+            ));
+        }
+    }
+
     /// The name a `public` function is exported under: its own in a program of one file
     /// and in a project's root namespace, and its path below the root otherwise, so that
     /// `Acme.Orders.Find` is `Orders.Find`.
@@ -704,6 +778,8 @@ impl<'a> Gen<'a> {
             logs: Vec::new(),
             log_types: std::collections::BTreeMap::new(),
             package: None,
+            log_release: None,
+            log_crumbs: None,
             json_descs: Vec::new(),
             json_types: std::collections::BTreeMap::new(),
             globals: Vec::new(),
@@ -717,6 +793,7 @@ impl<'a> Gen<'a> {
             lambdas: 0,
             uses_memory: false,
             host_exports: Vec::new(),
+            offered: Vec::new(),
             test_mode: false,
             tests: Vec::new(),
             test_decls: Vec::new(),
@@ -939,6 +1016,10 @@ impl<'a> Gen<'a> {
                 }
                 None => {}
             }
+        }
+        // The program's `public` functions, offered to the host checked.
+        if !self.test_mode {
+            self.offer_functions();
         }
         // Members and helpers can call other members and helpers; generate until nothing new
         // appears.
@@ -1524,6 +1605,18 @@ impl<'a> Gen<'a> {
             lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
             bytes.extend(lines_of(EXTERNS, &lines));
         }
+        // What each offered function takes and gives, for the loader to check and copy, and
+        // the table of the types they name.
+        if !self.offered.is_empty() {
+            let mut lines = self.offered.clone();
+            let types: Vec<String> = self
+                .js_types
+                .iter()
+                .map(|(n, d)| format!("{}:{d}", externs::json_str(n)))
+                .collect();
+            lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
+            bytes.extend(lines_of(EXPORTS, &lines));
+        }
         let log_lines = self.logs_lines();
         if !log_lines.is_empty() {
             bytes.extend(lines_of(logs::LOGS, &log_lines));
@@ -1775,6 +1868,9 @@ struct FnGen<'g, 'a> {
     /// owner of the code that called it, and whether what it still has running goes to
     /// that owner when it finishes, in place of being cancelled (decision 0047).
     owner_frame: Option<(u32, bool)>,
+    /// A local holding one more than how many `Log.With` attributes the task had when this
+    /// function's first `Log.With` ran, or 0 before it has (decision 0087).
+    with_mark: Option<u32>,
     /// Building an `async Stream<T>` function's maker, not its body: the body's key, and
     /// `T` (decision 0060).
     producer: Option<(FuncKey, Ty)>,
@@ -1815,6 +1911,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             direct: None,
             saved: None,
             owner_frame: None,
+            with_mark: None,
             producer: None,
             yields: None,
             streams: std::collections::HashSet::new(),
@@ -4480,6 +4577,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         && crate::check::log::LEVELS.contains(&name.name.as_str())
                     {
                         return self.log_call(&name.name, args, span);
+                    }
+                    if b.name == "Log"
+                        && self.lookup("Log").is_none()
+                        && !self.has_type("Log")
+                        && name.name == "With"
+                    {
+                        return self.log_with(args, span);
                     }
                     if b.name == "Console"
                         && self.lookup("Console").is_none()

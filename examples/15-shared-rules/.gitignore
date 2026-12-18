@@ -1,0 +1,5 @@
+node_modules/
+dist/
+shared-rules.wasm
+shared-rules.mjs
+shared-rules.d.mts

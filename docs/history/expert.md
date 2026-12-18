@@ -993,6 +993,24 @@ Record: [0084](../decisions/0084-a-stop-lets-requests-finish.md).
 
 Record: [0085](../decisions/0085-bindings-fourth-cut.md).
 
+### 0086: milestone 7's scope and order
+
+**Decided** on 15 December 2026, the day milestone 6 was merged. Milestone 7's plan was [0049](#0049-npm-and-typescript)'s, the compiler on npm and a `.crn` file imported into TypeScript; seven later decisions had each put more into it, and none of it was built. **Chosen** by the maintainer: one milestone in three parts, in order, with one pull request: npm and TypeScript first (0049, with [0068](#0068-what-javascripts-and-pythons-security-history-teaches)'s pinned npm modules), then logs and tracing (`Log.With`, request ids and `traceparent`, the panic's record, the crash trail of [0075](#0075-crash-trails-and-checked-proofs), `--emit logs` and `--emit wire`), then agent tooling (`cairn init --agent`, the ledger of what code rests on and the `fill` tool of [0074](#0074-what-lean-teaches)). `cairn dev` goes to Phase 8. Two of 0049's open questions are settled: a module imported into TypeScript stays finished after a panic, and a `long` is always a `bigint`. **The first part's order**: checked exports, then the `.d.ts` and `cairn types`, the package, the plugin for Vite and Rollup, pinned npm modules, the starter and a worked example, the measurements, and publishing, whose first run waits for the maintainer.
+
+Record: [0086](../decisions/0086-milestone-7-scope-and-order.md).
+
+### 0087: logs and tracing, milestone 7's second part
+
+**Decided** on 17 December 2026 and built the next day, after the npm part. Four questions 0073 hadn't settled were put to the maintainer, who **chose** the recommended answer each time. `Log.With` names its attributes as a message's holes are named (`Log.With(order.Id)` gives `order.id`), not by named arguments. It is one of its function's own statements (C0300) and lasts until the function returns by any way out. A served request takes a valid incoming `traceparent`, as the standard does by default, but its request id stays the server's. A request going out sends `traceparent` only to hosts listed in `CAIRN_TRACE_TO`, none by default, which **amends** 0073's "every request but a model provider's". A release build keeps `Debug` unless `[log] release` says otherwise. **Also built:** the panic as one `FATAL` record carrying [0075](#0075-crash-trails-and-checked-proofs)'s crash trail, which holds names and numbers only; and `cairn check --emit logs` and `--emit wire`, both also in `--emit reach`, so the pull-request Action reports changes to either. The loader reads the running task from the module's own `cairn.task` global, so no call into the host changed shape. **Found on the way:** in an `async` function `?` returned without cancelling the tasks the function had started, which `return` did; fixed. **Weighed and kept:** research O suggested this part could wait behind code mode, and the maintainer chose to finish it first.
+
+Record: [0087](../decisions/0087-logs-and-tracing-as-built.md).
+
+### 0088: agent tooling, milestone 7's third part
+
+**Decided and built** on 18 December 2026, the last part of milestone 7. Three questions went to the maintainer, who **chose** the recommended answer each time. `cairn init --agent` owns one marked block of `AGENTS.md` and touches nothing else, in place of a file of its own; `--check` holds the block to the code. Only the project's own `agents/*.md` are composed in: text a dependency ships would become instructions to the agent, so that waits for Phase 8's packages. And it writes no file that starts a program. **Also built:** the ledger of [0074](#0074-what-lean-teaches), where `cairn why todo` (and `panic`, `Unwrap`, `extern`) answers as `cairn why Net` does, `--emit reach` says what each public or `[Tool]` declaration rests on, and hover and the `interface` tool mark what reaches a hole; and `fill` in `cairn mcp`, which tries up to ten candidates in a hole's place, checks each in the server's own copy of the text, and runs the tests on those that check with nothing granted. The file on disk is never written. **Rejected:** reading guidance from pinned npm packages now, and writing a `.mcp.json`.
+
+Record: [0088](../decisions/0088-agent-tooling-as-built.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

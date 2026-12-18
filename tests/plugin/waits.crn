@@ -1,0 +1,13 @@
+// Needs `Clock`, two calls down: a build that doesn't grant it names the chain.
+using Std.Time;
+
+async void Pause() uses Clock {
+    await Time.Sleep(Duration.Milliseconds(1L));
+}
+
+async int Slowly(int n) uses Clock {
+    await Pause();
+    return n;
+}
+
+public async int Answer() uses Clock => await Slowly(42);

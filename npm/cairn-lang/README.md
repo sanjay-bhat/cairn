@@ -1,0 +1,103 @@
+# cairn-lang
+
+The [Cairn](https://cairnlang.ing) compiler as WebAssembly, for npm: check, build, run, format
+and type Cairn programs with Node 22 or later.
+
+```sh
+npx cairn check src/main.crn
+npx cairn build pricing.crn     # pricing.wasm, pricing.mjs and pricing.d.mts
+npx cairn run --grant Net app.crn
+npx cairn types pricing.crn     # pricing.crn.d.ts, for a bundler's import
+npx cairn test                  # every test of the project, each on a fresh instance
+npx cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
+```
+
+**Until v0.1 it isn't on npm's registry**: each of Cairn's
+[GitHub releases](https://github.com/sanjay-bhat/cairn/releases) carries it as
+`cairn-lang-<version>.tgz`, listed in the release's `SHA256SUMS` and its signed statement of
+where it was built. Install that file into a project, and run it as `npx cairn` from there:
+
+```sh
+npm install --save-dev --ignore-scripts https://github.com/sanjay-bhat/cairn/releases/download/v0.0.X/cairn-lang-0.0.X.tgz
+```
+
+npm records the file's checksum in `package-lock.json`, so the next install is held to it. (The
+`cairn-lang` on npm's registry is a placeholder holding the name; the one called `cairn` is
+someone else's.)
+
+- **No dependencies, and nothing runs when it is installed.** The package is one WebAssembly
+  file, the compiler the playground runs, and the small JavaScript that runs it.
+- **The compiler reads no files of its own.** `cli.mjs` reads the project's folder and hands
+  the compiler its text; it reads nothing outside the project it is pointed at.
+- **What it builds is what the native `cairn` builds**, byte for byte, and what it says is
+  what the native command says.
+- **No telemetry and no network.** The command makes no request of its own; a program it
+  runs reaches the network only through what `--grant Net` gives it. To hold even the
+  command to its project, Node's permission model works: `node --permission
+  --allow-fs-read=. node_modules/cairn-lang/cli.mjs check`.
+- **TypeScript**: `cairn build` writes `name.d.mts` beside the loader, so
+  `const { functions } = await instantiate()` is typed, and each function checks what it is
+  given as it is copied in.
+
+## In a bundler
+
+```js
+// vite.config.js (or rollup.config.js)
+import cairn from "cairn-lang/vite";
+export default { plugins: [cairn({ grant: ["Net"], modules: ["canvas-confetti"] })] };
+```
+
+```ts
+import { Price } from "./pricing.crn"; // ready when the import finishes
+```
+
+Importing a `.crn` file builds its project (or the file alone) and gives its `public`
+functions. What the program may do is granted there and nowhere else: a program that uses a
+capability the configuration doesn't grant, or binds a module it doesn't list, fails the
+build, naming every chain of calls that needs it. `cairn types pricing.crn` writes the
+`pricing.crn.d.ts` TypeScript reads the import's types from.
+
+An npm package a project's bindings use is pinned in its `cairn.toml`, and npm installs it:
+
+```toml
+[modules]
+"canvas-confetti" = { npm = "canvas-confetti", version = "1.9.3", integrity = "sha512-…" }
+```
+
+The version and integrity are what `package-lock.json` records. `check`, `run` and the
+plugin refuse a project whose lock or `node_modules` disagree with the pin, or where the
+package or anything it needs runs a script when installed: install with
+`npm ci --ignore-scripts`.
+
+`npx cairn audit` asks npm's registry about every package your pins bring: the advisories
+against each version (a high or critical one fails it) and how old each pinned version is
+(one younger than seven days fails it, since most poisoned versions are found and pulled
+within days; `--wait <days>` changes that). It is the one command that goes online, and only
+when you run it.
+
+A pin keeps a version from changing under you; it can't tell you the version you pinned
+has since been found vulnerable or malicious. Run `npm audit --audit-level=high` in CI, on
+a schedule as well as on changes, since an advisory can arrive with nothing in your project
+changing. A binding's module runs with your whole program's power, whatever its `uses`
+say: `cairn why` marks each one.
+
+## The compiler itself
+
+`cairn-lang/compiler` is the compiler for a page or a script: `await loadCompiler()` gives
+`check`, `build` and `format` of one file, and `version` and `loader`, typed in
+`compiler.d.mts`. The object also carries the `cairn` command's own requests, which aren't
+typed and may change from one version to the next.
+
+## Where it runs
+
+Node 22 or later, with WebAssembly GC, on Linux, macOS and Windows; it says so and stops on
+an older Node. Deno and Bun run it too (`deno run -A`, `bun`), but aren't promised yet.
+
+- **pnpm, Yarn, Bun or an npm workspace:** a pinned npm module is held to npm's
+  `package-lock.json` beside `cairn.toml`, and only that one, for now.
+- **Install scripts:** none is needed, by this package or by a pinned module; a starter made
+  by `cairn new` has an `.npmrc` with `ignore-scripts=true`.
+
+Not in the package: `cairn lsp`, `cairn mcp` and `--release`, which
+optimises with wasm-opt. The native `cairn`, from the
+[releases](https://github.com/sanjay-bhat/cairn/releases), has them.

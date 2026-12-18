@@ -149,6 +149,10 @@ pub(super) enum Member {
     /// The producer of a stream from the host, by its binding's name, with the type of its
     /// items (decision 0085).
     HostStream(String, Ty),
+    /// The adapter by which the host calls the program's `public` function (by its
+    /// position in `Gen::fns`) checked: `(its arguments in the plain form) -> its result in
+    /// that form` (decisions 0049 and 0086).
+    Exported(usize),
     /// A function of a list type (`codegen/lists.rs`).
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
@@ -765,6 +769,20 @@ impl<'a> Gen<'a> {
     }
 
     /// Whether `t` is an `extern class`: a handle on a JavaScript object (decision 0085).
+    /// Whether a value of `t` crosses to JavaScript as a handle (decisions 0040 and 0049):
+    /// an `opaque` type, a class of the program's, or an interface's value.
+    pub(super) fn is_handle(&self, t: &Ty) -> bool {
+        if self.is_host(t) {
+            return false;
+        }
+        // The standard library's own opaque records (`HttpResponse`) are built by its code
+        // from what the loader's own modules give, so they cross as what they are made of.
+        self.def_of(t).is_some_and(|d| {
+            !crate::check::std_ns::is_std(d.span)
+                && (d.opaque || matches!(d.kind, DefKind::Class | DefKind::Interface))
+        })
+    }
+
     pub(super) fn is_host(&self, t: &Ty) -> bool {
         matches!(t, Ty::Named(n, args) if args.is_empty() && self.syms.hosts.contains_key(n))
     }
@@ -989,6 +1007,7 @@ impl<'a> Gen<'a> {
             Member::FromJs(t) => self.plain_in_body(&t),
             Member::Lent(t) => self.lent_body(&t),
             Member::HostStream(key, item) => self.host_stream_body(&key, &item),
+            Member::Exported(i) => self.exported_body(i),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
             Member::Runes => self.runes_body(),
@@ -1451,6 +1470,8 @@ impl<'a> Gen<'a> {
                     g.bind(&p.name.name, i as u32, pt.clone());
                 }
                 g.block(&ctor.body, &Ty::Void).ok()?;
+                // A constructor's `Log.With` lasts until it returns, as a function's does.
+                g.close_with();
             }
             g.emit(I::LocalGet(this));
         }
@@ -2390,6 +2411,9 @@ impl FnGen<'_, '_> {
             self.emit(I::StructNew(cs));
         }
         self.free_scoped(0);
+        // As `return` does: what the call still has running is cancelled, and `Log.With`'s
+        // attributes put back (chapter 4, decision 0087).
+        self.close_owner();
         self.emit(I::Return);
         self.emit(I::End);
         self.held(&t, v, 0, span)

@@ -113,6 +113,584 @@ pub fn format_source(name: &str, text: &str) -> Reply {
     }
 }
 
+/// One request of the `cairn` command from npm (decisions 0049 and 0086), as JSON: what to
+/// do (`check`, `build` or `types`), and the program, a file (`{"path", "text"}`) or a
+/// project (`{"manifest", "shown", "files": [{"folders", "path", "folder", "test",
+/// "text"}]}`), whose files its JavaScript read. The compiler reads nothing itself. The
+/// reply says what the native command would print (`stderr`), whether it succeeded, and
+/// for a build the loader and its types, with the module in the second slot.
+pub fn request(input: &str) -> Reply {
+    use cairn_compiler::json::{self, Value};
+    let fail = |stderr: String| Reply {
+        json: format!("{{\"ok\":false,\"stderr\":{}}}", json_str(&stderr)),
+        wasm: Vec::new(),
+    };
+    let req = match json::parse(input) {
+        Ok(v) => v,
+        Err(e) => return fail(format!("error: the request isn't JSON: {e}\n")),
+    };
+    let command = req.get("command").as_str().unwrap_or("");
+    // `cairn new`: the starter's files for the JavaScript to write, and what to say after.
+    if command == "new" {
+        let kind = req.get("kind").as_str().unwrap_or("");
+        let folder = req.get("folder").as_str().unwrap_or("");
+        let name = req.get("name").as_str().unwrap_or("");
+        return match cairn_compiler::starter::starter(kind, name, version()) {
+            Ok(files) => {
+                let list: Vec<String> = files
+                    .iter()
+                    .map(|(p, text)| format!("[{},{}]", json_str(p), json_str(text)))
+                    .collect();
+                Reply {
+                    json: format!(
+                        "{{\"ok\":true,\"files\":[{}],\"said\":{}}}",
+                        list.join(","),
+                        json_str(&cairn_compiler::starter::made(kind, folder))
+                    ),
+                    wasm: Vec::new(),
+                }
+            }
+            Err(why) => fail(format!("error: {why}\n")),
+        };
+    }
+    // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
+    // installed of each before it asks again with `pins: true` (decision 0068).
+    if command == "pins" {
+        let p = req.get("project");
+        let text = p.get("manifest").as_str().unwrap_or("");
+        let manifest = match cairn_compiler::manifest::manifest(text) {
+            Ok(m) => m,
+            Err(why) => {
+                let shown = p.get("shown").as_str().unwrap_or("cairn.toml");
+                return fail(format!("error: {shown}: {why}\n"));
+            }
+        };
+        let names: Vec<String> = manifest
+            .modules
+            .iter()
+            .filter_map(|(_, s)| match s {
+                cairn_compiler::manifest::Source::Npm(p) => Some(json_str(&p.npm)),
+                cairn_compiler::manifest::Source::File(_) => None,
+            })
+            .collect();
+        // `cairn audit`: what npm installed held to the pins first, then every package the
+        // pins bring, from the lock, for the JavaScript to ask npm's registry about.
+        let mut tree = String::new();
+        if req.get("audit").as_bool() == Some(true) && !names.is_empty() {
+            let lock = p.get("lock").as_str();
+            let installed = |npm: &str| p.get("installed").get(npm).as_str().map(str::to_string);
+            let elsewhere = p.get("elsewhere").as_str();
+            if let Err(why) =
+                cairn_compiler::manifest::check_pins(&manifest.modules, lock, &installed, elsewhere)
+            {
+                return fail(format!("error: {why}\n"));
+            }
+            let all: Vec<String> =
+                cairn_compiler::manifest::pinned_tree(&manifest.modules, lock.unwrap_or(""))
+                    .iter()
+                    .map(|a| {
+                        format!(
+                            "[{},{},{},{}]",
+                            json_str(&a.name),
+                            json_str(&a.version),
+                            json_str(&a.key),
+                            a.pinned
+                        )
+                    })
+                    .collect();
+            tree = format!(",\"tree\":[{}]", all.join(","));
+        }
+        return Reply {
+            json: format!("{{\"ok\":true,\"npm\":[{}]{tree}}}", names.join(",")),
+            wasm: Vec::new(),
+        };
+    }
+    let mut db = Database::new();
+    // What a project's manifest grants a run and a test run, and the modules it lists, for
+    // the JavaScript to hand over as the native `cairn run` does.
+    let mut granted = String::new();
+    // The files the report covers, in order, and the name the module is built under.
+    let (paths, name) = if req.has("project") {
+        let p = req.get("project");
+        let shown = p.get("shown").as_str().unwrap_or("cairn.toml").to_string();
+        let manifest =
+            match cairn_compiler::manifest::manifest(p.get("manifest").as_str().unwrap_or("")) {
+                Ok(m) => m,
+                Err(why) => return fail(format!("error: {shown}: {why}\n")),
+            };
+        let mut found = Vec::new();
+        for f in p.get("files").as_array() {
+            let path = f.get("path").as_str().unwrap_or("").to_string();
+            db.set_file(&path, f.get("text").as_str().unwrap_or(""));
+            found.push(cairn_compiler::manifest::Found {
+                folders: f
+                    .get("folders")
+                    .as_array()
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
+                path,
+                folder: f.get("folder").as_str().unwrap_or("").to_string(),
+                test: f.get("test").as_bool() == Some(true),
+            });
+        }
+        let layout = match cairn_compiler::manifest::layout(&manifest, found, &shown) {
+            Ok(l) => l,
+            Err(why) => return fail(format!("error: {why}\n")),
+        };
+        let paths: Vec<String> = layout.members.iter().map(|m| m.path.clone()).collect();
+        db.set_project(layout);
+        // What npm installed, held to the pins, where the command needs the modules.
+        if req.get("pins").as_bool() == Some(true) {
+            let lock = p.get("lock").as_str();
+            let installed = |npm: &str| p.get("installed").get(npm).as_str().map(str::to_string);
+            let elsewhere = p.get("elsewhere").as_str();
+            if let Err(why) =
+                cairn_compiler::manifest::check_pins(&manifest.modules, lock, &installed, elsewhere)
+            {
+                return fail(format!("error: {why}\n"));
+            }
+        }
+        let list = |l: &[String]| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
+        let modules: Vec<String> = manifest
+            .modules
+            .iter()
+            .map(|(n, f)| {
+                let npm = matches!(f, cairn_compiler::manifest::Source::Npm(_));
+                format!("[{},{},{npm}]", json_str(n), json_str(f.specifier()))
+            })
+            .collect();
+        granted = format!(
+            ",\"run\":[{}],\"test\":[{}],\"modules\":[{}]",
+            list(&manifest.run_grant),
+            list(&manifest.test_grant),
+            modules.join(",")
+        );
+        (paths, Some(manifest.name))
+    } else if req.has("files") {
+        // Several files, each a program of its own: `cairn check a.crn b.crn`.
+        let mut paths = Vec::new();
+        for f in req.get("files").as_array() {
+            let path = f.get("path").as_str().unwrap_or("program.crn").to_string();
+            db.set_file(&path, f.get("text").as_str().unwrap_or(""));
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        if paths.is_empty() {
+            return fail("error: no file to check\n".into());
+        }
+        (paths, None)
+    } else {
+        let f = req.get("file");
+        let path = f.get("path").as_str().unwrap_or("program.crn").to_string();
+        db.set_file(&path, f.get("text").as_str().unwrap_or(""));
+        (vec![path], None)
+    };
+    // `only`: the files of a project a check reports on, when one of them was named, as
+    // the native command reports on what it was given and checks it with the rest in view.
+    let only: Vec<String> = req
+        .get("only")
+        .as_array()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .filter(|p| paths.contains(p))
+        .collect();
+    let reported: &[String] = if command == "check" && !only.is_empty() {
+        &only
+    } else {
+        &paths
+    };
+    // What checking says of each file, as `cairn check` prints it.
+    let mut stderr = String::new();
+    let (mut errors, mut warnings) = (0, 0);
+    for path in reported {
+        let diags = db.diagnostics(path);
+        let source = SourceFile::new(path.clone(), db.text(path).to_string());
+        errors += diags.iter().filter(|d| d.is_error()).count();
+        warnings += diags.iter().filter(|d| !d.is_error()).count();
+        for d in diags.iter() {
+            stderr.push_str(&d.render(&source));
+            stderr.push('\n');
+        }
+    }
+    if command == "check" {
+        let files = count(reported.len(), "file");
+        stderr.push_str(&match (errors, warnings) {
+            (0, 0) => format!("Checked {files}: no errors.\n"),
+            (e, 0) => format!("Checked {files}: {}.\n", count(e, "error")),
+            (0, w) => format!("Checked {files}: no errors, {}.\n", count(w, "warning")),
+            (e, w) => format!(
+                "Checked {files}: {}, {}.\n",
+                count(e, "error"),
+                count(w, "warning")
+            ),
+        });
+        return Reply {
+            json: format!(
+                "{{\"ok\":{},\"stderr\":{}}}",
+                errors == 0,
+                json_str(&stderr)
+            ),
+            wasm: Vec::new(),
+        };
+    }
+    if errors > 0 {
+        let word = if errors == 1 { "error" } else { "errors" };
+        let shown = name.clone().unwrap_or_else(|| paths[0].clone());
+        stderr.push_str(&format!("Couldn't build {shown}: {errors} {word}.\n"));
+        return fail(stderr);
+    }
+    // Each with the file it is about: a project's are sorted to their files.
+    let built = match &name {
+        Some(_) => db.build_project(false).map(|(w, _)| w).map_err(|files| {
+            files
+                .into_iter()
+                .flat_map(|(path, d)| {
+                    d.iter()
+                        .map(|d| (path.clone(), d.clone()))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        }),
+        None => db.build(&paths[0]).map(|w| w.to_vec()).map_err(|d| {
+            d.iter()
+                .map(|d| (paths[0].clone(), d.clone()))
+                .collect::<Vec<_>>()
+        }),
+    };
+    let wasm = match built {
+        Ok(w) => w,
+        Err(diags) => {
+            // What checks and doesn't compile yet: the build says why, in the file it is
+            // in (milestone 7's review: every one was shown against the first file).
+            for (path, d) in &diags {
+                let source = SourceFile::new(path.clone(), db.text(path).to_string());
+                stderr.push_str(&d.render(&source));
+                stderr.push('\n');
+            }
+            let n = diags.iter().filter(|(_, d)| d.is_error()).count();
+            let shown = name.clone().unwrap_or_else(|| paths[0].clone());
+            stderr.push_str(&format!(
+                "Couldn't build {shown}: {n} {}.\n",
+                if n == 1 { "error" } else { "errors" }
+            ));
+            return fail(stderr);
+        }
+    };
+    let source = name
+        .clone()
+        .unwrap_or_else(|| paths[0].rsplit('/').next().unwrap_or(&paths[0]).to_string());
+    let stem = match &name {
+        Some(n) => n.clone(),
+        None => source.trim_end_matches(".crn").to_string(),
+    };
+    match command {
+        "types" => Reply {
+            json: format!(
+                "{{\"ok\":true,\"stderr\":{},\"types\":{}}}",
+                json_str(&stderr),
+                json_str(&cairn_compiler::dts::declarations(
+                    &wasm,
+                    &source,
+                    cairn_compiler::dts::Shape::Import
+                ))
+            ),
+            wasm: Vec::new(),
+        },
+        _ => {
+            let mut loader = codegen::loader_js_for(&format!("{stem}.wasm"), &wasm);
+            // In a bundle the loader's own file is the bundle, which is the script Node was
+            // started with: the loader would take itself for the program and run it again.
+            // The plugin's loader is only ever imported.
+            if req.get("bundle").as_bool() == Some(true) {
+                const MAIN: &str = "if (await isMainModule()) {";
+                if !loader.contains(MAIN) {
+                    return fail(
+                        "error: internal: the loader no longer says when it runs itself\n".into(),
+                    );
+                }
+                loader = loader.replacen(MAIN, "if (false) {", 1);
+                // `run`'s import of a module named on the command line, which a bundler
+                // would try to follow: never reached here, and marked so for Vite.
+                loader = loader.replacen(
+                    "await import(given.slice(at + 1))",
+                    "await import(/* @vite-ignore */ given.slice(at + 1))",
+                    1,
+                );
+            }
+            // What the program uses and the modules it binds, for `run` to refuse a run that
+            // doesn't grant or hand them over, as the native command does, before it starts.
+            let quoted =
+                |l: Vec<String>| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
+            granted.push_str(&format!(
+                ",\"uses\":[{}],\"binds\":[{}]",
+                quoted(codegen::declared_uses(&wasm)),
+                quoted(codegen::extern_modules(&wasm))
+            ));
+            let types = cairn_compiler::dts::declarations(
+                &wasm,
+                &source,
+                cairn_compiler::dts::Shape::Loader,
+            );
+            // For the bundler plugin (decision 0049): the names it exports, each function
+            // of the root namespace and each namespace below it, as `instantiate()` gives
+            // them; and, given what its configuration grants, why it refuses the program.
+            let mut top: Vec<String> = Vec::new();
+            for line in codegen::exports_lines(&wasm) {
+                let Ok(f) = json::parse(&line) else { continue };
+                if let Some(first) = f.get("name").as_str().and_then(|n| n.split('.').next()) {
+                    if !top.iter().any(|t| t == first) {
+                        top.push(first.to_string());
+                    }
+                }
+            }
+            granted.push_str(&format!(",\"exports\":[{}]", quoted(top)));
+            if let Value::Arr(given) = req.get("grant") {
+                let given: Vec<String> = given
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect();
+                // A project's tests aren't in the bundle: what they use isn't asked of it.
+                let own: Vec<String> = match db.layout() {
+                    Some(l) => l
+                        .members
+                        .iter()
+                        .filter(|m| m.role != cairn_compiler::project::Role::Test)
+                        .map(|m| m.path.clone())
+                        .collect(),
+                    None => paths.clone(),
+                };
+                let how = |missing: &[String]| {
+                    let all: Vec<String> =
+                        given.iter().chain(missing).map(|c| json_str(c)).collect();
+                    format!(
+                        "grant it in the plugin's configuration: `cairn({{ grant: [{}] }})`",
+                        all.join(", ")
+                    )
+                };
+                if let Some(why) = cairn_compiler::reach::refused(
+                    &db,
+                    &own,
+                    &codegen::declared_uses(&wasm),
+                    &given,
+                    &how,
+                ) {
+                    granted.push_str(&format!(",\"refused\":{}", json_str(&why)));
+                }
+            }
+            Reply {
+                json: format!(
+                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{}{granted}}}",
+                    json_str(&stderr),
+                    json_str(&stem),
+                    codegen::has_entry(&wasm),
+                    json_str(&loader),
+                    json_str(&types)
+                ),
+                wasm,
+            }
+        }
+    }
+}
+
+/// `cairn test` from npm (decisions 0049 and 0086): the units to test, each a file or a
+/// project whose files the JavaScript read, run as the native command runs them. The tests
+/// themselves run under Node, which only the JavaScript can start: the reply is the next
+/// module of tests to run (`pending`, with its runner, and the module in the second slot),
+/// or the report. The JavaScript runs it and makes the same request again with what the run
+/// wrote (`ran`); what the steps before it found is kept here between the calls, so each
+/// step is built twice at most, not once for every later step. A request with no `ran`
+/// starts again.
+pub fn test_request(input: &str) -> Reply {
+    use cairn_compiler::codegen::TestInfo;
+    use cairn_compiler::json::{self, Value};
+    use cairn_compiler::testing::{self, Finished, Ran};
+    use std::collections::HashMap;
+    use std::time::Duration;
+    let fail = |stderr: String| Reply {
+        json: format!("{{\"ok\":false,\"stderr\":{}}}", json_str(&stderr)),
+        wasm: Vec::new(),
+    };
+    let req = match json::parse(input) {
+        Ok(v) => v,
+        Err(e) => return fail(format!("error: the request isn't JSON: {e}\n")),
+    };
+    let strings = |v: &Value| {
+        v.as_array()
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    // `--grant`, each as it was written: checked as the native command checks it.
+    let mut granted = Vec::new();
+    for list in strings(req.get("grants")) {
+        match cairn_compiler::manifest::capabilities(&list) {
+            Ok(caps) => granted.extend(caps),
+            Err(why) => return fail(format!("error: `--grant`: {why}")),
+        }
+    }
+    let doc_tests = req.get("docTests").as_bool() != Some(false);
+    let json_out = req.get("json").as_bool() == Some(true);
+    let limit = match req.get("timeout") {
+        Value::Num(s) if *s > 0.0 => Some(Duration::from_secs_f64(*s)),
+        _ => None,
+    };
+    // What the last run wrote, if this request follows one.
+    let mut ran = match req.get("ran") {
+        Value::Null => None,
+        r => Some(Finished {
+            rows: testing::rows(r.get("results").as_str().unwrap_or("")),
+            ran: Ran {
+                stderr: r.get("stderr").as_str().unwrap_or("").to_string(),
+                status: r.get("status").as_str().unwrap_or("").to_string(),
+                timed_out: r.get("timedOut").as_bool() == Some(true),
+            },
+        }),
+    };
+    let (mut results, mut step) = match ran {
+        Some(_) => TESTING.with(|t| t.borrow_mut().take()).unwrap_or_default(),
+        None => (Vec::new(), 0),
+    };
+    // The next run, if the step needs one: its module and runner.
+    let mut next: Option<(Vec<u8>, String)> = None;
+    const PENDING: &str = "\u{0}pending";
+    let mut run =
+        |wasm: &[u8], tests: &[TestInfo], granted: &[String]| -> Result<Finished, String> {
+            match ran.take() {
+                Some(f) => Ok(f),
+                None => {
+                    next = Some((wasm.to_vec(), testing::runner(wasm, tests, granted)));
+                    Err(PENDING.to_string())
+                }
+            }
+        };
+    // Every file's text, by the path it was named by, and the projects' manifests and files.
+    let mut texts: HashMap<String, String> = HashMap::new();
+    let text_of = |f: &Value| {
+        (
+            f.get("path").as_str().unwrap_or("").to_string(),
+            f.get("text").as_str().unwrap_or("").to_string(),
+        )
+    };
+    let mut laid: Vec<
+        Result<
+            (
+                cairn_compiler::manifest::Manifest,
+                cairn_compiler::project::Layout,
+            ),
+            String,
+        >,
+    > = Vec::new();
+    for p in req.get("projects").as_array() {
+        if let Some(why) = p.get("error").as_str() {
+            laid.push(Err(why.to_string()));
+            continue;
+        }
+        let shown = p.get("shown").as_str().unwrap_or("cairn.toml").to_string();
+        let found: Vec<cairn_compiler::manifest::Found> = p
+            .get("files")
+            .as_array()
+            .iter()
+            .map(|f| {
+                let (path, text) = text_of(f);
+                texts.insert(path.clone(), text);
+                cairn_compiler::manifest::Found {
+                    folders: strings(f.get("folders")),
+                    path,
+                    folder: f.get("folder").as_str().unwrap_or("").to_string(),
+                    test: f.get("test").as_bool() == Some(true),
+                }
+            })
+            .collect();
+        laid.push(
+            cairn_compiler::manifest::manifest(p.get("manifest").as_str().unwrap_or(""))
+                .map_err(|why| format!("{shown}: {why}"))
+                .and_then(|m| cairn_compiler::manifest::layout(&m, found, &shown).map(|l| (m, l))),
+        );
+    }
+    let projects: Vec<Result<testing::Project, String>> = laid
+        .iter()
+        .map(|p| match p {
+            Ok((m, layout)) => Ok(testing::Project {
+                name: &m.name,
+                layout,
+                test_grant: &m.test_grant,
+            }),
+            Err(why) => Err(why.clone()),
+        })
+        .collect();
+    // Each file named: its text if it is no project's, or its project and the path that
+    // project knows it by, if the project has it.
+    let mut files = Vec::new();
+    let mut member_of = Vec::new();
+    let mut unreadable: HashMap<String, String> = HashMap::new();
+    for f in req.get("files").as_array() {
+        let (path, text) = text_of(f);
+        let member = match (f.get("project"), f.get("member").as_str()) {
+            (Value::Num(n), Some(member)) => {
+                let n = *n as usize;
+                let known = match projects.get(n) {
+                    Some(Ok(p)) => p.layout.index(member).is_some(),
+                    Some(Err(_)) => true,
+                    None => false,
+                };
+                known.then(|| (n, member.to_string()))
+            }
+            _ => None,
+        };
+        if member.is_none() {
+            match f.get("error").as_str() {
+                Some(why) => unreadable.insert(path.clone(), why.to_string()),
+                None => texts.insert(path.clone(), text),
+            };
+        }
+        files.push(path);
+        member_of.push(member);
+    }
+    let read = |path: &str| match texts.get(path) {
+        Some(text) => Ok(text.clone()),
+        None => Err(format!(
+            "error: can't read {path}: {}\n",
+            unreadable.get(path).map_or("not found", String::as_str)
+        )),
+    };
+    let units = testing::units(&files, &member_of);
+    while let Some(unit) = units.get(step) {
+        match testing::test_unit(
+            unit, &files, &projects, &read, limit, doc_tests, &granted, &mut run,
+        ) {
+            Ok(r) => results.extend(r),
+            Err(e) if e == PENDING => break,
+            Err(e) => return fail(e),
+        }
+        step += 1;
+    }
+    if let Some((wasm, runner)) = next {
+        TESTING.with(|t| *t.borrow_mut() = Some((results, step)));
+        return Reply {
+            json: format!(
+                "{{\"ok\":true,\"pending\":true,\"runner\":{},\"loader\":{}}}",
+                json_str(&runner),
+                json_str(&codegen::loader_js("p.wasm"))
+            ),
+            wasm,
+        };
+    }
+    let (stdout, success) = testing::report(&results, files.len(), json_out);
+    Reply {
+        json: format!(
+            "{{\"ok\":true,\"success\":{success},\"stdout\":{}}}",
+            json_str(&stdout)
+        ),
+        wasm: Vec::new(),
+    }
+}
+
 /// The loader a compiled program runs with, for a module the caller already holds.
 pub fn loader() -> String {
     codegen::loader_js("program.wasm")
@@ -130,8 +708,30 @@ pub fn version() -> &'static str {
 
 // ------------------------------------------------------------------ the exported surface
 
+/// What a `cairn test` run's steps so far found, and the step it is on.
+type Testing = (Vec<(String, cairn_compiler::testing::FileResult)>, usize);
+
 thread_local! {
+    static TESTING: RefCell<Option<Testing>> = const { RefCell::new(None) };
     static OUT: RefCell<[Vec<u8>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
+}
+
+/// What the compiler said when it panicked, kept by a hook before the abort, which leaves
+/// nowhere to print on this target: `cairn_panicked` hands it over, so a compiler bug arrives
+/// with its message and place, not as a bare trap (research N, item 8).
+static PANIC_HOOK: std::sync::Once = std::sync::Once::new();
+thread_local! {
+    static PANICKED: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Slot 0 gets what the last panic said, or nothing.
+#[no_mangle]
+pub extern "C" fn cairn_panicked() {
+    let said = PANICKED.with(|p| p.try_borrow().map(|p| p.clone()).unwrap_or_default());
+    keep(Reply {
+        json: said,
+        wasm: Vec::new(),
+    });
 }
 
 fn keep(reply: Reply) {
@@ -153,6 +753,17 @@ unsafe fn take(ptr: *mut u8, len: usize) -> String {
 /// text frees it.
 #[no_mangle]
 pub extern "C" fn cairn_alloc(len: usize) -> *mut u8 {
+    // Every request writes its input first, so the hook is in place before any work.
+    PANIC_HOOK.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let said = info.to_string();
+            PANICKED.with(|p| {
+                if let Ok(mut p) = p.try_borrow_mut() {
+                    *p = said;
+                }
+            });
+        }))
+    });
     let mut bytes = vec![0u8; len];
     let ptr = bytes.as_mut_ptr();
     std::mem::forget(bytes);
@@ -192,6 +803,22 @@ pub unsafe extern "C" fn cairn_format(
 }
 
 /// Puts the loader's JavaScript in slot 0.
+/// # Safety
+/// `ptr` must come from `cairn_alloc(len)` and hold `len` written bytes: the request, JSON.
+#[no_mangle]
+pub unsafe extern "C" fn cairn_request(ptr: *mut u8, len: usize) {
+    let input = take(ptr, len);
+    keep(request(&input));
+}
+
+/// # Safety
+/// `ptr` must come from `cairn_alloc(len)` and hold `len` written bytes: the request, JSON.
+#[no_mangle]
+pub unsafe extern "C" fn cairn_test(ptr: *mut u8, len: usize) {
+    let input = take(ptr, len);
+    keep(test_request(&input));
+}
+
 #[no_mangle]
 pub extern "C" fn cairn_loader() {
     keep(Reply {

@@ -1,0 +1,35 @@
+// Written by `cairn` from names.crn: the types of its `public` functions, read from what
+// the loader checks them against (decision 0049). Don't edit it: build again instead.
+
+export interface Record2 {
+  N: number;
+}
+export interface Error2 {
+  N: number;
+}
+export interface Options2 {
+  N: number;
+}
+export interface CairnPanic2 {
+  Why: string;
+}
+
+declare function delete__(x: number): number;
+export { delete__ as delete };
+export declare function delete_(x: number): number;
+declare function typeof_(x: number): number;
+export { typeof_ as typeof };
+export declare function MakeRecord(): Record2;
+export declare function MakeOptions(m: Error2): Options2;
+declare function Promise_(): CairnPanic2;
+export { Promise_ as Promise };
+export declare function instantiate(): number;
+declare function default_(): number;
+export { default_ as default };
+export declare function arguments(): number;
+declare function export_(): number;
+export { export_ as export };
+declare function extends_(): number;
+export { extends_ as extends };
+declare function Functions_(): number;
+export { Functions_ as Functions };

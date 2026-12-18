@@ -1,0 +1,30 @@
+record Item(string Name, int Price, int Qty);
+record Order(List<Item> Items, string? Coupon);
+enum Size { Small, Large }
+enum Shape { Circle(double R), Square(double Side) }
+
+public int Total(Order order) {
+    var sum = 0;
+    foreach (i in order.Items) {
+        sum += i.Price * i.Qty;
+    }
+    return if (order.Coupon == Some("HALF")) sum / 2 else sum;
+}
+
+public Order Sample() => Order([Item("pen", 120, 2)], None);
+public Size Bigger(Size a, Size b) => if (a == Size.Large || b == Size.Large) Size.Large else Size.Small;
+public double Area(Shape s) => match s { Circle(r) => 3.0 * r * r, Square(x) => x * x };
+public Result<int, string> Half(int n) => if (n % 2 == 0) Ok(n / 2) else Err("odd");
+public long Big(long n) => n * 2L;
+public Bytes Doubled(Bytes b) {
+    let out = Bytes(b.Count);
+    for (var i = 0; i < b.Count; i++) { out[i] = byte(int(b[i]) * 2); }
+    return out;
+}
+public bool Flip(bool b) => !b;
+public void Nothing() { }
+public async int Later(int n) => n + 1;
+public int Apply(Func<int, int> f) => f(1);
+public int Boom() { let xs: List<int> = []; return xs[3]; }
+
+Console.Print("entry ran");

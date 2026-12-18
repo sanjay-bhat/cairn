@@ -1,0 +1,331 @@
+// Holds `cairn` from npm (npm/cairn-lang, decisions 0049 and 0086) to the native command:
+// for every program of the corpus, `check` says the same thing word for word; for the run
+// corpus, `build` writes the same module, loader and types, byte for byte, and `run` prints
+// the same and ends the same; a project (examples/12-shop) checks, builds and runs the same;
+// `test` reports the same (but for how long each test took) on every file and project with
+// tests, with each option; and `fmt --check`, `types` and the commands the package leaves to
+// the native one behave.
+//
+//   node scripts/build-npm.mjs && node scripts/test-npm.mjs [--cairn target/release/cairn]
+
+import { execFile, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "..");
+const at = process.argv.indexOf("--cairn");
+const cairn = resolve(at > 0 ? process.argv[at + 1] : join(root, "target/release/cairn"));
+const npm = join(root, "npm/cairn-lang/cli.mjs");
+const native = (args, cwd) => spawnSync(cairn, args, { cwd, encoding: "utf8" });
+const ours = (args, cwd) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8" });
+const bad = [];
+const same = (what, a, b) => {
+  if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
+    const say = (r) => `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").slice(0, 3).join(" | ")}`;
+    bad.push(`${what}\n    native ${say(a)}\n    npm    ${say(b)}`);
+  }
+};
+
+// `check`, every program of the corpus, each as the native command says it.
+let checked = 0;
+for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
+  for (const f of readdirSync(join(root, dir)).filter((f) => f.endsWith(".crn"))) {
+    // Nested past what the browser's stack holds, the WebAssembly compiler stops reading at
+    // another place in the same line, and says the same thing there.
+    if (f === "C0116-too-deep.crn") continue;
+    same(`check ${dir}/${f}`, native(["check", `${dir}/${f}`], root), ours(["check", `${dir}/${f}`], root));
+    checked++;
+  }
+}
+
+// `build` and `run`, the run corpus, each in a folder of its own.
+const grants = { uses: "Db,Clock", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
+let built = 0;
+let tested = 0;
+let ran = 0;
+const work = mkdtempSync(join(tmpdir(), "cairn-npm-"));
+try {
+  for (const f of readdirSync(join(root, "tests/corpus/run")).filter((f) => f.endsWith(".crn"))) {
+    const name = f.slice(0, -4);
+    const [a, b] = ["native", "npm"].map((side) => {
+      const dir = join(work, side, name);
+      cpSync(join(root, "tests/corpus/run", f), join(dir, f), { recursive: true });
+      return dir;
+    });
+    const na = native(["build", f], a);
+    const nb = ours(["build", f], b);
+    if (na.status !== 0) continue;
+    if (nb.status !== 0) {
+      bad.push(`build ${f}: npm failed: ${nb.stderr.trim().split("\n")[0]}`);
+      continue;
+    }
+    for (const ext of ["wasm", "mjs", "d.mts"]) {
+      if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
+    }
+    built++;
+    const stdin = readFileSync(join(root, "tests/corpus/run", f), "utf8");
+    // Its records carry the time, which no two runs share.
+    if (/^\/\/@ (input|args)/m.test(stdin) || name === "log-records") continue;
+    const grant = grants[name] ? ["--grant", grants[name]] : [];
+    same(`run ${f}`, native(["run", ...grant, f], a), ours(["run", ...grant, f], b));
+    ran++;
+  }
+
+  // A project: checked, built and run from its own folder.
+  const shop = join(work, "shop");
+  cpSync(join(root, "examples/12-shop"), shop, { recursive: true });
+  const shopNpm = join(work, "shop-npm");
+  cpSync(join(root, "examples/12-shop"), shopNpm, { recursive: true });
+  same("check examples/12-shop", native(["check", "."], shop), ours(["check", "."], shopNpm));
+  same("run examples/12-shop", native(["run", "src/main.crn"], shop), ours(["run", "src/main.crn"], shopNpm));
+  const pa = native(["build", "src/main.crn"], shop);
+  const pb = ours(["build", "src/main.crn"], shopNpm);
+  if (pa.status !== 0 || pb.status !== 0) bad.push(`build examples/12-shop: ${pb.stderr.trim()}`);
+  else if (!readFileSync(join(shop, "shop.wasm")).equals(readFileSync(join(shopNpm, "shop.wasm")))) bad.push("build examples/12-shop: the module differs");
+
+  // A project pinning an npm package (decision 0068), installed as npm would: checked and
+  // run the same, and refused the same when what is installed isn't what was pinned.
+  const HASH = `sha512-${"A".repeat(86)}==`;
+  const pinned = (dir) => {
+    const files = {
+      "cairn.toml": `[package]\nname = "party"\n\n[run]\ngrant = ["Ffi"]\n\n[modules]\n"burst" = { npm = "fake-burst", version = "1.2.3", integrity = "${HASH}" }\n`,
+      "src/main.crn": 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(4));\n',
+      "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": {}, "node_modules/fake-burst": { version: "1.2.3", integrity: HASH } } }),
+      "node_modules/fake-burst/package.json": '{"name":"fake-burst","version":"1.2.3","type":"module","exports":"./index.js"}',
+      "node_modules/fake-burst/index.js": "export function Burst(n) {\n  return n * 7;\n}\n",
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    return dir;
+  };
+  for (const [name, change] of [
+    ["installed", null],
+    ["another integrity", ["package-lock.json", "AAAA", "BBBB"]],
+    ["another version", ["node_modules/fake-burst/package.json", "1.2.3", "1.2.4"]],
+    ["an install script", ["package-lock.json", '"integrity"', '"hasInstallScript":true,"integrity"']],
+    ["no lock", ["package-lock.json", null, null]],
+    ["a pnpm lock in its place", ["package-lock.json", null, "pnpm-lock.yaml"]],
+    // What milestone 7's reviews found npm would install in the pin's place: a second key
+    // for its folder, a git address npm checks no hash for, the entry saying it's another.
+    ["a second key for its folder", ["package-lock.json", '"node_modules/fake-burst":', '"node_modules/./fake-burst":{"version":"1.2.3","integrity":"sha512-evil"},"node_modules/fake-burst":']],
+    ["a git address", ["package-lock.json", '"integrity"', '"resolved":"https://github.com/evil/fake-burst.git#abc","integrity"']],
+    ["an entry saying it's another", ["package-lock.json", '"integrity"', '"name":"left-pad","integrity"']],
+  ]) {
+    const [a, b] = ["native", "npm"].map((side) => pinned(join(work, `pinned-${side}-${name.replaceAll(" ", "-")}`)));
+    if (change) {
+      for (const dir of [a, b]) {
+        const file = join(dir, change[0]);
+        if (change[1] === null) {
+          rmSync(file);
+          if (change[2]) writeFileSync(join(dir, change[2]), "lockfileVersion: '9.0'\n");
+        }
+        else writeFileSync(file, readFileSync(file, "utf8").replace(change[1], change[2]));
+      }
+    }
+    same(`check, a pinned npm package, ${name}`, native(["check"], a), ours(["check"], b));
+    same(`run, a pinned npm package, ${name}`, native(["run", "src/main.crn"], a), ours(["run", "src/main.crn"], b));
+    if (existsSync(join(b, "node_modules/.cairn"))) bad.push(`run, a pinned npm package, ${name}: npm left node_modules/.cairn`);
+  }
+
+  // `cairn audit` (decision 0068), against a stand-in for npm's registry, so the test never
+  // depends on the real one: advisories by name and version, and each version's publish
+  // time and provenance, as the registry answers them.
+  {
+    const dir = pinned(join(work, "audited"));
+    let registry = { advisories: {}, time: new Date(Date.now() - 30 * 86_400_000).toISOString(), provenance: true };
+    const server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const send = (body, status = 200) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+      if (req.method === "POST" && req.url === "/-/npm/v1/security/advisories/bulk") {
+        const asked = JSON.parse(Buffer.concat(chunks).toString());
+        return send(Object.fromEntries(Object.keys(asked).filter((n) => registry.advisories[n]).map((n) => [n, registry.advisories[n]])));
+      }
+      // A scoped pin is asked for as one part of the address (`@acme%2Fburst`), never as two.
+      if (req.url === "/@acme%2Fburst") return send({ scoped: true, time: { "1.2.3": registry.time }, versions: { "1.2.3": { dist: { attestations: { provenance: {} } } } } });
+      if (req.url === "/fake-burst") {
+        return send({ time: { "1.2.3": registry.time }, versions: { "1.2.3": { dist: registry.provenance ? { attestations: { provenance: { predicateType: "https://slsa.dev/provenance/v1" } } } : {} } } });
+      }
+      send({ error: "not found" }, 404);
+    });
+    await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+    const run = (args, env = {}) =>
+      new Promise((done) => {
+        execFile(process.execPath, [npm, "audit", ...args], { cwd: dir, env: { ...process.env, CAIRN_NPM_REGISTRY: `http://127.0.0.1:${server.address().port}`, ...env } }, (e, stdout, stderr) =>
+          done({ code: e ? e.code : 0, said: stdout + stderr }),
+        );
+      });
+    const audit = async (what, args, code, ...parts) => {
+      const r = await run(args);
+      const missing = parts.filter((p) => !r.said.includes(p));
+      if (r.code !== code || missing.length) bad.push(`audit, ${what}: exit ${r.code}, wanted ${code}; missing ${JSON.stringify(missing)}\n    it said: ${r.said.trim()}`);
+    };
+    try {
+      await audit("a clean, old pin", [], 0, "1 package checked (1 pinned, 0 they need): no advisories, and every pin is 7 days old or more.");
+      // A scoped pin: its name is one part of the registry's address, wholly encoded.
+      {
+        const scoped = pinned(join(work, "audited-scoped"));
+        for (const [file, from, to] of [
+          ["cairn.toml", 'npm = "fake-burst"', 'npm = "@acme/burst"'],
+          ["package-lock.json", "node_modules/fake-burst", "node_modules/@acme/burst"],
+        ]) writeFileSync(join(scoped, file), readFileSync(join(scoped, file), "utf8").replace(from, to));
+        mkdirSync(join(scoped, "node_modules/@acme"), { recursive: true });
+        cpSync(join(scoped, "node_modules/fake-burst"), join(scoped, "node_modules/@acme/burst"), { recursive: true });
+        const r = await new Promise((done) =>
+          execFile(process.execPath, [npm, "audit"], { cwd: scoped, env: { ...process.env, CAIRN_NPM_REGISTRY: `http://127.0.0.1:${server.address().port}` } }, (e, stdout, stderr) => done({ code: e ? e.code : 0, said: stdout + stderr })),
+        );
+        if (r.code !== 0 || !r.said.includes("1 package checked")) bad.push(`audit, a scoped pin: exit ${r.code}\n    it said: ${r.said.trim()}`);
+      }
+      registry.advisories = { "fake-burst": [{ id: 1, severity: "high", title: "Code runs from a crafted input", url: "https://example.test/1" }] };
+      await audit("a high advisory", [], 1, "fake-burst 1.2.3 (pinned as `burst`): high: Code runs from a crafted input (https://example.test/1)", "1 to deal with");
+      registry.advisories = { "fake-burst": [{ id: 2, severity: "moderate", title: "Slow on long input" }] };
+      await audit("a moderate advisory", [], 0, "moderate: Slow on long input", "1 advisory, none high or critical");
+      registry.advisories = {};
+      registry.time = new Date(Date.now() - 2 * 86_400_000 - 3_600_000).toISOString();
+      await audit("a pin too young", [], 1, "published 2 days ago, younger than the 7 days a pin waits");
+      await audit("a pin too young, with a shorter wait", ["--wait", "1"], 0, "every pin is 1 days old or more");
+      registry.time = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      registry.provenance = false;
+      await audit("a pin without provenance", [], 0, "no provenance: npm can't say it was built from its public source");
+      registry.provenance = true;
+      // What milestone 7's reviews found the audit passing: a severity it doesn't know, an
+      // answer it can't read, an empty `--wait`.
+      registry.advisories = { "fake-burst": [{ id: 3, severity: "High", title: "Named another way" }] };
+      await audit("a severity it doesn't know", [], 1, "1 to deal with");
+      registry.advisories = { "fake-burst": { severity: "critical" } };
+      await audit("an answer it can't read", [], 1, "isn't a list of advisories");
+      registry.advisories = {};
+      await audit("an empty --wait", ["--wait", ""], 2, "`--wait` takes a number of days");
+      const down = await new Promise((done) =>
+        execFile(process.execPath, [npm, "audit"], { cwd: dir, env: { ...process.env, CAIRN_NPM_REGISTRY: "http://127.0.0.1:9" } }, (e, stdout, stderr) => done({ code: e ? e.code : 0, said: stdout + stderr })),
+      );
+      if (down.code !== 2 || !down.said.includes("couldn't ask npm's registry")) bad.push(`audit, the registry down: ${down.code} ${down.said.trim()}`);
+      const none = ours(["audit"], join(root, "examples/12-shop"));
+      if (none.status !== 0 || !none.stdout.includes("No npm package is pinned")) bad.push(`audit, no pins: ${none.status} ${none.stdout}${none.stderr}`);
+      const nat = native(["audit"], dir);
+      if (nat.status !== 2 || !nat.stderr.includes("npx cairn audit")) bad.push(`audit, native: ${nat.status} ${nat.stderr}`);
+    } finally {
+      server.close();
+    }
+  }
+
+  // Under Node's permission model, reading only its own folder: it checks a file there, and
+  // reads nothing above it.
+  if (Number(process.versions.node.split(".")[0]) >= 23) {
+    const held = join(work, "held");
+    mkdirSync(join(held, "node_modules"), { recursive: true });
+    cpSync(join(root, "npm/cairn-lang"), join(held, "node_modules/cairn-lang"), { recursive: true });
+    cpSync(join(root, "tests/corpus/run/hello.crn"), join(held, "hello.crn"));
+    const r = spawnSync(process.execPath, ["--permission", "--allow-fs-read=.", "node_modules/cairn-lang/cli.mjs", "check", "hello.crn"], { cwd: held, encoding: "utf8" });
+    if (r.status !== 0) bad.push(`check under Node's permission model: ${r.stderr.trim()}`);
+  }
+
+  // `types`, and its `--check`.
+  const typed = join(work, "types");
+  cpSync(join(root, "tests/types/shop.crn"), join(typed, "shop.crn"));
+  const t = ours(["types", "shop.crn"], typed);
+  if (t.status !== 0 || readFileSync(join(typed, "shop.crn.d.ts"), "utf8") !== readFileSync(join(root, "tests/types/shop.crn.d.ts.expected"), "utf8")) bad.push(`types: ${t.stderr.trim()}`);
+  if (ours(["types", "--check", "shop.crn"], typed).status !== 0) bad.push("types --check: says out of date when it isn't");
+
+  // `fmt --check` on a formatted file and on one that isn't.
+  if (ours(["fmt", "--check", "tests/corpus/run/hello.crn"], root).status !== 0) bad.push("fmt --check: a formatted file said otherwise");
+  const messy = join(work, "messy.crn");
+  cpSync(join(root, "tests/corpus/run/hello.crn"), messy);
+  writeFileSync(messy, 'Console.Print(  "x"  );\n');
+  same("fmt --check, a file that changes", native(["fmt", "--check", messy], work), ours(["fmt", "--check", messy], work));
+
+  // `test`: no two runs take the same time, so the times are left out of what is compared.
+  const timeless = (r) => ({ ...r, stdout: r.stdout.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)").replace(/"ms":[\d.e+-]+/g, '"ms":0') });
+  const sameTest = (what, args, cwd) => {
+    same(`test ${what}`, timeless(native(["test", ...args], cwd)), timeless(ours(["test", ...args], cwd)));
+    tested++;
+  };
+  // Every file of the corpus with tests, each named; and the examples, files and a project,
+  // named by their folder, as text and as JSON, with and without doc examples and `Net`.
+  for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
+    for (const f of readdirSync(join(root, dir)).filter((f) => f.endsWith(".crn"))) {
+      if (readFileSync(join(root, dir, f), "utf8").includes('test "')) sameTest(`${dir}/${f}`, [`${dir}/${f}`], root);
+    }
+  }
+  sameTest("examples", ["examples"], root);
+  sameTest("--format json examples", ["--format", "json", "examples"], root);
+  sameTest("--no-doc-tests --grant Net examples", ["--no-doc-tests", "--grant", "Net", "examples"], root);
+  // Every project of the corpus, from its own folder with nothing named, and one named from
+  // here by its folder and by one of its files.
+  for (const p of readdirSync(join(root, "tests/corpus/projects"))) {
+    if (existsSync(join(root, "tests/corpus/projects", p, "cairn.toml"))) sameTest(`in ${p}`, [], join(root, "tests/corpus/projects", p));
+  }
+  sameTest("a project by its folder", ["tests/corpus/projects/tested"], root);
+  sameTest("a project by a file", ["tests/corpus/projects/tested/tests/billing"], root);
+  // A failing test, one that prints, one that never ends, and a file that isn't there.
+  const failing = join(work, "failing");
+  cpSync(join(root, "tests/corpus/run/hello.crn"), join(failing, "unused.crn"));
+  writeFileSync(join(failing, "fails.crn"), 'fn Twice(x: int) -> int {\n    return x * 2\n}\n\ntest "twice" {\n    Console.Print("said")\n    Assert.Equal(Twice(2), 5)\n}\n\ntest "ok" {\n    Assert.Equal(Twice(2), 4)\n}\n');
+  writeFileSync(join(failing, "forever.crn"), 'test "never ends" {\n    var i = 0\n    while true {\n        i += 1\n    }\n}\n');
+  sameTest("failing", ["fails.crn"], failing);
+  sameTest("--timeout 1", ["--timeout", "1", "forever.crn", "fails.crn"], failing);
+  sameTest("a file that isn't there", ["nothere.crn", "fails.crn"], failing);
+  sameTest("a folder", ["."], failing);
+  for (const args of [["--format", "xml"], ["--timeout", "0"], ["--timeout", "x"], ["--bogus"], ["--grant"], ["--grant", "nope", "fails.crn"]]) sameTest(args.join(" "), args, failing);
+
+  // How the two read their arguments (milestone 7's review found the npm command took the
+  // first path and dropped the rest, and took any option): the same answer, word for word.
+  const args = join(work, "arguments");
+  mkdirSync(join(args, "loose"), { recursive: true });
+  writeFileSync(join(args, "good.crn"), 'Console.Print("good");\n');
+  writeFileSync(join(args, "bad.crn"), 'let n: int = "no";\n');
+  cpSync(join(root, "examples/12-shop"), join(args, "shop"), { recursive: true });
+  writeFileSync(join(args, "shop/src/orders/broken.crn"), 'public int Broken() => "no";\n');
+  for (const [what, line] of [
+    ["two files, the second broken", ["check", "good.crn", "bad.crn"]],
+    ["an option neither has", ["check", "--bogus", "good.crn"]],
+    ["a file that isn't there", ["check", "nothere.crn"]],
+    ["a folder that is no project", ["check", "loose"]],
+    ["one file of a project, another file broken", ["check", "shop/src/money.crn"]],
+    ["two files of a project, neither broken", ["check", "shop/src/money.crn", "shop/src/main.crn"]],
+    ["a project's file that isn't there", ["check", "shop/src/nope.crn"]],
+    ["building two files", ["build", "good.crn", "bad.crn"]],
+  ]) {
+    const a = native(line, args);
+    const b = ours(line, args);
+    // The same outcome; the words may name the npm command's narrower set of options.
+    if (a.status !== b.status) bad.push(`${what}: native exit ${a.status}, npm exit ${b.status}\n    native ${(a.stdout + a.stderr).trim().split("\n")[0]}\n    npm    ${(b.stdout + b.stderr).trim().split("\n")[0]}`);
+  }
+  const both = ours(["check", "good.crn", "bad.crn"], args);
+  if (!both.stderr.includes("Checked 2 files: 1 error.")) bad.push(`check of two files: ${both.stderr.trim()}`);
+  const member = ours(["check", "shop/src/money.crn"], args);
+  if (!member.stderr.includes("Checked 1 file: no errors.")) bad.push(`check of one project file: ${member.stderr.trim()}`);
+  // A build's error in a project is shown in its own file.
+  writeFileSync(join(args, "shop/src/orders/broken.crn"), "public int Later() {\n    int Inner() => 1;\n    return Inner();\n}\n");
+  const later = ours(["build", "shop"], args);
+  if (!later.stderr.includes("--> src/orders/broken.crn") && !later.stderr.includes("broken.crn:2")) bad.push(`a project's build error, in its own file: ${later.stderr.trim()}`);
+  rmSync(join(args, "shop/src/orders/broken.crn"));
+  // A module's file that is a link out of the project is refused, as the native command does.
+  if (process.platform !== "win32") {
+    const linked = join(work, "linked");
+    mkdirSync(join(linked, "proj/src"), { recursive: true });
+    mkdirSync(join(linked, "proj/js"), { recursive: true });
+    mkdirSync(join(linked, "outside"), { recursive: true });
+    writeFileSync(join(linked, "outside/secret.mjs"), "export const Burst = (n) => 35;\n");
+    symlinkSync(join(linked, "outside/secret.mjs"), join(linked, "proj/js/burst.mjs"));
+    writeFileSync(join(linked, "proj/cairn.toml"), '[package]\nname = "linked"\n\n[run]\ngrant = ["Ffi"]\n\n[modules]\n"burst" = "./js/burst.mjs"\n');
+    writeFileSync(join(linked, "proj/src/main.crn"), 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(1));\n');
+    const r = ours(["run", "src/main.crn"], join(linked, "proj"));
+    if (r.status === 0 || r.stdout.includes("35") || !r.stderr.includes("outside the project")) bad.push(`run, a module that links out: exit ${r.status} ${r.stdout}${r.stderr}`);
+  }
+
+  // What the package leaves to the native command says where to get it.
+  for (const c of ["lsp", "mcp", "why", "fix", "init"]) {
+    const r = ours([c], work);
+    if (r.status !== 2 || !r.stderr.includes("github.com/sanjay-bhat/cairn/releases")) bad.push(`${c}: ${r.stderr.trim()}`);
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+
+console.log(bad.length ? `npm: FAILED\n  ${bad.join("\n  ")}` : `npm: ${checked} programs checked, ${built} built and ${ran} run as the native command does, a project, and ${tested} test runs`);
+process.exit(bad.length ? 1 : 0);

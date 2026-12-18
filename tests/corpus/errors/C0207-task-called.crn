@@ -1,0 +1,3 @@
+// `Task` is a type: a task comes from calling an `async` function.
+await foreach (x in (await Task())[0]) {
+}

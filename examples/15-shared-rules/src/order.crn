@@ -1,0 +1,49 @@
+// The rules of an order, written once (decisions 0049 and 0086). The form in the browser
+// asks them as the buyer types; the server asks them again of whatever arrives, since a
+// browser can be made to send anything. Neither side has a copy to drift out of step.
+
+/// One line of an order: what, and how many. The price is never the buyer's to say.
+public record Line(string Item, int Qty);
+
+public record Order(List<Line> Lines, string? Coupon);
+
+/// What an item costs, in cents, or `None` if the catalogue doesn't have it.
+int? Price(string item) => match item {
+    "pen" => Some(120),
+    "notebook" => Some(450),
+    "bag" => Some(2400),
+    _ => None,
+};
+
+/// What is wrong with an order, in words a buyer reads; none if it can be placed.
+public List<string> Problems(Order order) {
+    var problems: List<string> = [];
+    if (order.Lines.Count == 0) {
+        problems.Add("add at least one item");
+    }
+    foreach (line in order.Lines) {
+        if (Price(line.Item) is None) {
+            problems.Add($"we don't sell \"{line.Item}\"");
+        } else if (line.Qty < 1 || line.Qty > 99) {
+            problems.Add($"{line.Item}: between 1 and 99, please");
+        }
+    }
+    if (order.Coupon is Some(code) && code != "SPRING10") {
+        problems.Add($"there is no coupon \"{code}\"");
+    }
+    return problems;
+}
+
+/// What an order costs, in cents: its lines at the catalogue's prices, 10% off with the
+/// coupon, and $4.99 to ship unless the goods come to $50 or more. Ask `Problems` first:
+/// an item the catalogue doesn't have costs nothing here.
+public int Total(Order order) {
+    var goods = 0;
+    foreach (line in order.Lines) {
+        goods += (Price(line.Item) ?? 0) * line.Qty;
+    }
+    if (order.Coupon == Some("SPRING10")) {
+        goods -= goods / 10;
+    }
+    return if (goods >= 5000) goods else goods + 499;
+}

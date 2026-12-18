@@ -7,14 +7,15 @@ const text = new TextDecoder();
 
 /** The compiler stopped: a bug of its own, or no stack left. It has been restarted. */
 export class CompilerCrash extends Error {
-  constructor(cause) {
+  // `said`: what the compiler's panic said, with its place, where it panicked.
+  constructor(cause, said = "") {
     // Running out of stack is the one stop that's about the program: the browser gives
     // the compiler less room than `cairn` has on a computer.
     const deep = cause instanceof RangeError || /stack/i.test(String(cause?.message));
     super(
       deep
         ? "this program is nested too deeply for the compiler to read in a browser"
-        : "the compiler stopped unexpectedly: this is a bug in Cairn, not in your program",
+        : `the compiler stopped unexpectedly: this is a bug in Cairn, not in your program${said ? `\n${said}` : ""}`,
     );
     this.name = "CompilerCrash";
     this.cause = cause;
@@ -22,6 +23,11 @@ export class CompilerCrash extends Error {
 }
 
 async function fetchModule(url) {
+  // In Node, the compiler beside this module is a file, which `fetch` doesn't read.
+  if (String(url).startsWith("file:")) {
+    const { readFile } = await import("node:fs/promises");
+    return WebAssembly.compile(await readFile(new URL(url)));
+  }
   const response = await fetch(url);
   if (!response.ok) throw new Error(`couldn't load the compiler (${response.status})`);
   // Compiled from bytes, not streamed: that works whatever type the server says it is.
@@ -30,7 +36,9 @@ async function fetchModule(url) {
 
 /**
  * Loads the compiler. `source` is the URL of compiler.wasm, or its bytes.
- * Returns { version, check, build, format }.
+ * Returns { version, loader, check, build, format }, the stable part (compiler.d.mts in the
+ * npm package types it), and `request` and `test`, the `cairn` command's own, which may
+ * change from one version to the next.
  */
 export async function loadCompiler(source = new URL("./compiler.wasm", import.meta.url)) {
   const module =
@@ -54,12 +62,20 @@ export async function loadCompiler(source = new URL("./compiler.wasm", import.me
     try {
       return work();
     } catch (error) {
+      // What the panic said, if it was one, read before the instance is let go.
+      let said = "";
+      try {
+        if (x.cairn_panicked) {
+          x.cairn_panicked();
+          said = text.decode(slot(0));
+        }
+      } catch {}
       // A trap leaves the instance in an unknown state: nothing more runs on it. The
       // next request waits for a new one.
       fresh = WebAssembly.instantiate(module, {}).then((instance) => {
         x = instance.exports;
       });
-      throw new CompilerCrash(error);
+      throw new CompilerCrash(error, said);
     }
   };
   const check = (source, name, build) =>
@@ -82,6 +98,28 @@ export async function loadCompiler(source = new URL("./compiler.wasm", import.me
     check: (source, name = "main.crn") => check(source, name, false),
     /** The same, and if there are no errors, `wasm`: the compiled program. */
     build: (source, name = "main.crn") => check(source, name, true),
+    /**
+     * One request of the `cairn` command from npm (crates/cairn-wasm's `request`): what the
+     * native command would print, and for a build the loader, its types and `wasm`.
+     */
+    request: (input) =>
+      guarded(() => {
+        x.cairn_request(...put(JSON.stringify(input)));
+        const reply = JSON.parse(text.decode(slot(0)));
+        if (reply.ok && reply.loader !== undefined) reply.wasm = slot(1);
+        return reply;
+      }),
+    /**
+     * `cairn test` from npm: the next module of tests to run under Node (`pending`, with its
+     * `runner`, `loader` and `wasm`), given what the runs so far wrote; or the report.
+     */
+    test: (input) =>
+      guarded(() => {
+        x.cairn_test(...put(JSON.stringify(input)));
+        const reply = JSON.parse(text.decode(slot(0)));
+        if (reply.pending) reply.wasm = slot(1);
+        return reply;
+      }),
     /** `cairn fmt`: { ok, text }, the formatted source or why it was left alone. */
     format: (source, name = "main.crn") =>
       guarded(() => {

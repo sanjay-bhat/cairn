@@ -1,0 +1,32 @@
+// A `public` function whose types can't cross to JavaScript isn't offered to it, and the
+// rest of the program is as it was (decision 0086). Before 18 December 2026 a record that
+// couldn't cross left an empty place in the module's table of types, which the next
+// `public` function wrote out: the program built and then stopped at its start, on a table
+// that wasn't JSON, or didn't build at all (milestone 7's review).
+record Deep(int?? Twice);
+
+record Handler(string Name, Func<int, int> Run);
+
+// A case's field named `kind` would be written over the case's own name, which crosses as
+// `kind`: such an enum doesn't cross, and its function isn't offered.
+enum Tagged {
+    One(int kind),
+    Two(string Name),
+}
+
+public Tagged Tag() => Tagged.One(7);
+
+public Deep Make() => Deep(Some(None));
+
+public Deep Again() => Make();
+
+public Handler Double() => Handler("double", x => x * 2);
+
+public int Use(Handler h) => h.Run(21);
+
+public int Fine() => 1;
+
+Console.Print(Use(Double()));
+Console.Print(Fine());
+Console.Print(Again().Twice);
+Console.Print(Tag());

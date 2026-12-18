@@ -135,10 +135,13 @@ pub(super) enum Import {
     // What an `extern`'s compound values travel as between the module and the loader
     // (decision 0069): plain arrays of numbers, booleans, strings and arrays, which the
     // loader turns into the shapes chapter 7 promises, and back, checking as it goes.
-    /// `() -> array`
-    JsArray,
-    /// `(array, value)`
-    JsPush,
+    /// `(n) -> array`: an array of `n` items of its own, each `undefined` (the loader's
+    /// `blank`), which `JsSet` then fills: a write to an item an array already has asks
+    /// nothing of `Array.prototype` (decision 0068), so it needs no checking, and costs a
+    /// small part of defining each item (milestone 7's crossing benchmark).
+    JsArrayOf,
+    /// `(array, index, value)`: item `index` of an array `JsArrayOf` made.
+    JsSet,
     /// `(a, b) -> bool`: whether two host objects are the same one (decision 0085).
     JsSame,
     /// `(array, index) -> value`
@@ -169,6 +172,11 @@ pub(super) enum Import {
     LogOn,
     /// `(event, message, values, error)`: a log record.
     LogRecord,
+    /// `(entry, values)`: `Log.With`'s attributes, added to the task's (decision 0087);
+    /// `() -> mark`, how many it has; `(mark)`, back to that many.
+    LogWith,
+    LogMark,
+    LogUnwith,
     JsFromI32,
     JsFromI64,
     JsFromF64,
@@ -226,6 +234,9 @@ impl Import {
             Import::HashSeed => ("cairn", "hash_seed"),
             Import::Pow => ("cairn", "pow"),
             Import::LogRecord => ("cairn", "log_record"),
+            Import::LogWith => ("cairn", "log_with"),
+            Import::LogMark => ("cairn", "log_mark"),
+            Import::LogUnwith => ("cairn", "log_unwith"),
             Import::Exp => ("cairn", "exp"),
             Import::ParseOk => ("cairn", "parse_ok"),
             Import::ParseLong => ("cairn", "parse_long"),
@@ -256,8 +267,8 @@ impl Import {
             Import::StreamYield => ("cairn", "stream_yield"),
             Import::StreamClose => ("cairn", "stream_close"),
             Import::TaskBreathe => ("cairn", "task_breathe"),
-            Import::JsArray => ("cairn", "js_array"),
-            Import::JsPush => ("cairn", "js_push"),
+            Import::JsArrayOf => ("cairn", "js_array_of"),
+            Import::JsSet => ("cairn", "js_set"),
             Import::JsSame => ("cairn", "js_same"),
             Import::JsAt => ("cairn", "js_at"),
             Import::JsLen => ("cairn", "js_len"),
@@ -330,7 +341,8 @@ impl Import {
             Import::StreamYield => (vec![super::tasks::ANYREF, ValType::I32], vec![]),
             Import::StreamClose => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
             Import::TaskBreathe => (vec![ValType::I32], vec![]),
-            Import::JsArray | Import::JsUndefined => (vec![], vec![ValType::EXTERNREF]),
+            Import::JsUndefined => (vec![], vec![ValType::EXTERNREF]),
+            Import::JsArrayOf => (vec![ValType::I32], vec![ValType::EXTERNREF]),
             Import::HostNowNanos | Import::HostMonotonicNanos => (vec![], vec![ValType::I64]),
             Import::HostSleep => (vec![ValType::I32, ValType::I64], vec![]),
             Import::HostFinishes => (
@@ -348,6 +360,9 @@ impl Import {
                 vec![ValType::EXTERNREF],
             ),
             Import::LogOn => (vec![ValType::I32], vec![ValType::I32]),
+            Import::LogWith => (vec![ValType::I32, ValType::EXTERNREF], vec![]),
+            Import::LogMark => (vec![], vec![ValType::I32]),
+            Import::LogUnwith => (vec![ValType::I32], vec![]),
             Import::LogRecord => (
                 vec![
                     ValType::I32,
@@ -357,7 +372,10 @@ impl Import {
                 ],
                 vec![],
             ),
-            Import::JsPush => (vec![ValType::EXTERNREF, ValType::EXTERNREF], vec![]),
+            Import::JsSet => (
+                vec![ValType::EXTERNREF, ValType::I32, ValType::EXTERNREF],
+                vec![],
+            ),
             Import::JsSame => (
                 vec![ValType::EXTERNREF, ValType::EXTERNREF],
                 vec![ValType::I32],
@@ -677,7 +695,10 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // `Std.Dom`'s page kit (decision 0085).
     let dom = own.iter().any(|m| m == "cairn:dom");
     // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
-    let bindings = logs || json || !super::externs_lines(wasm).is_empty();
+    let bindings = logs
+        || json
+        || !super::externs_lines(wasm).is_empty()
+        || !super::exports_lines(wasm).is_empty();
     if logs && host && json && http && serve && crypto && dom {
         return loader_js(wasm_file_name);
     }

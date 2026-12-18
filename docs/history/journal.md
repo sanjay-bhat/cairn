@@ -4382,3 +4382,410 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   code from names without making them literals. All eleven fixed in the code, none
   dismissed.
 
+## 2026-12-15: milestone 6 merged
+
+- **Merged** by the maintainer as pull request #61, after its checks went green: the
+  fuzzer's seed 510 and CodeQL's alerts were fixed on the pull request itself. `main` was
+  merged back into `phase-4`, which brought nothing new. Next is milestone 7.
+
+## 2026-12-15: milestone 7's scope and order (decision 0086)
+
+- **Found.** Milestone 7's plan was decision 0049's, and seven later decisions had each
+  added to it; none of it was built. Exports are still raw, there is no `.d.ts`, no
+  `cairn types` and no package.
+- **Decided** by the maintainer: all of it in one milestone, npm and TypeScript first, then
+  logs and tracing, then agent tooling with the `fill` tool; `cairn dev` to Phase 8; an
+  imported module stays finished after a panic; a `long` is always a `bigint`. The first
+  part's eight steps are in the record, checked exports first.
+
+## 2026-12-15: milestone 7, step 1: checked exports, and handles
+
+- **Built.** `instantiate()` gives the host `functions`: each `public` function wrapped so
+  that what goes out is copied to plain objects (decision 0049's table) and what comes in is
+  checked as it is copied, a wrong value a `TypeError` naming its path, `order.Items[1].Price`.
+  The compiler writes an adapter for each, which takes and gives the plain form, and a
+  `cairn.exports` section describing it; the loader's binding rules do the rest, the other
+  way round. A function in a namespace is under it, `Orders.Total`. An `async` one gives a
+  promise. A panic ends the instance, and a later call throws.
+- **Kept beside, not replaced.** The raw exports stay: the host tests pass Wasm values and
+  share `Bytes` through them. Only the checked functions are what TypeScript will import.
+- **Asked.** `Bytes` going out: shared, as decision 0049 had it, or a copy, as bindings have
+  had since decision 0068. The maintainer chose a copy.
+- **Found.** An opaque record crossed by copying its fields, so a binding, and now a checked
+  function, handed its private fields to JavaScript (`{"Secret":"s3cret"}`). JSON refused it
+  and nothing else did. An opaque type, a class and an interface's value now cross as
+  handles, as decision 0049's table says: the object itself, remembered by the loader and
+  taken back only as the type it went out as. In a log record a handle is its type's name.
+- **Not offered.** A function whose types can't cross (a function among them) is left out
+  of `functions`, not refused: in a project every `public` function is exported.
+
+## 2026-12-15: milestone 7, step 2: what TypeScript is told
+
+- **Built.** `cairn build` writes `name.d.mts` beside the loader, the loader's own exports
+  with `instantiate()` giving typed functions; `cairn types` writes `name.crn.d.ts` beside the
+  source for a bundler's import, and `--check` fails when it is out of date. Both are read
+  from the `cairn.exports` section, the descriptions the loader checks values against, so
+  what TypeScript is told and what it meets come from one place.
+- **Checked with TypeScript itself.** `tsc` 5.9 in strict mode, on a file that makes every
+  call right and every kind of wrong call marked `@ts-expect-error` (a string price, a field
+  left out, a case that isn't one, a `number` for a `long`, a made-up handle, one handle for
+  another): clean, which means each wrong call is refused. Both ways of importing, the
+  built `.mjs` and the `.crn` through bundler resolution, resolve.
+- **Decided on the way.** `.d.mts`, the name TypeScript looks for beside an `.mjs`. A type
+  is named as in Cairn, with a number where two clash, not under its namespace: TypeScript
+  namespaces are what most projects switch off. A handle is a branded type.
+- **Not in CI yet.** No TypeScript is pinned in the project, so CI checks the declarations
+  against the recorded files and skips `tsc`; pinning it is an install, asked for with the
+  package's step.
+- **Then pinned.** At the maintainer's word, TypeScript 7.0.2 is pinned in `tests/hosts`,
+  installed with scripts off as the rest are: its compiler is a native binary in a package
+  for each platform, none of which runs an install script. The same files check clean with
+  it as with 5.9, and it refuses a string price where a number goes. CI's hosts job, which
+  installs those packages, runs the types test with it.
+
+## 2026-12-15: milestone 7, step 3: the package, first part
+
+- **The experiment** decision 0049 set: does the whole command line compile to WebAssembly?
+  It does, to a module of 38 KB that does nothing: on that target every file read, process
+  and terminal call fails when it runs, and the command line makes about two hundred of
+  them. So `lsp` and `mcp` stay native, as 0049 allowed for.
+- **Built.** `npm/cairn-lang`: the compiler the playground runs, given one request for a file
+  or a whole project whose files the package's JavaScript read, and a `cairn` command with
+  `check`, `build`, `run`, `fmt` and `types`. The compiler still reads nothing: reading
+  `cairn.toml` and laying out a project's namespaces moved into the compiler as pure
+  functions (`manifest.rs`), which the native command now calls too, and the JSON reader and
+  the declarations writer moved with them.
+- **Held to the native command** by `scripts/test-npm.mjs`: 355 programs checked with the
+  same words, 142 built to the same bytes (module, loader and types), 141 run with the same
+  output and exit, and a project. The first run found the npm command letting the loader
+  refuse an ungranted capability in other words than the native command's: it now refuses
+  first, in the native words. One program differs and is left out: nested past the
+  browser's stack, the WebAssembly compiler stops reading it at another column of the same
+  line. One is nondeterministic and left out: its log records carry the time.
+- **Not yet.** `cairn test` (its report is written by the command line's own code, which has
+  to move as the project's layout did) and `--release`.
+
+## 2026-12-15: `cairn test` in the package
+
+- **Attempt.** Move what `cairn test` decides and says into the compiler (`testing.rs`), so
+  the package and the native command share it, and keep files and Node outside it, given
+  as two functions: one that reads a file, one that runs a module of tests.
+- **What happened.** The browser compiler can't call the JavaScript back to run Node, so it
+  answers with the module to run and is asked again with the run's results. The first
+  version did all the work again up to there on every call, which builds the first file
+  as many times as there are files. Now it keeps the earlier steps' results between calls
+  and builds each step twice at most. The npm command takes 1.8 seconds to test the
+  examples; the native one takes 1.6.
+- **Held to the native command** by `scripts/test-npm.mjs`, times left out: the corpus's
+  files and projects with tests, the examples as text and as JSON, a failing test, a test
+  that never ends under `--timeout`, a missing file and the bad options. They matched on
+  the first full run.
+
+
+## 2026-12-15: fuzz seed 590: `Task()` reached the code generator
+
+- **What happened.** The fuzzer changed a program into `await foreach (x in (await Task())[0])`.
+  The checker treats `Task` as a standard module, for `Task.All` and `Task.Race`, and that
+  branch refused calls only to `Console`, `Log`, `Math`, `Assert` and `Std`, so a bare
+  `Task()` passed. On its own it then stopped as something the code generator can't build
+  yet; in an `await foreach` it was an internal error.
+- **Decided.** `Task()` is refused as a type, C0207, with a note saying where a task comes
+  from; `tests/corpus/errors/C0207-task-called.crn`.
+
+## 2026-12-15: milestone 7, step 4: the plugin for Vite and Rollup
+
+- **Decided.** Sanjay chose that the plugin counts only its configuration's `grant`, not a
+  project's `[run]` table, and said yes to pinning Vite 8.4.4 and Rollup 4.71.1 to test it.
+- **Attempt.** One plugin for both bundlers, `cairn-lang/vite`, using the package's
+  compiler. Naming the chain of calls behind a capability the build doesn't grant needed
+  `cairn why`'s reader, which moved from the command line into the compiler (`reach.rs`).
+- **What happened.** Rollup's build ran the program twice and failed to find the module:
+  the loader runs itself when its file is the script Node was started with, and in a
+  bundle its file is the bundle. The plugin now asks for a loader that never runs itself.
+  Rollup's watch saw no change to a lone `.crn` file, which a plugin's `load` doesn't make
+  a watched file by itself. Vite's server build emits no assets and wrote the module's
+  address from the site's root, so anything run on a server gets the bytes in its code.
+  Vite's dev server turned `new URL("/@cairn/...", import.meta.url)` into a file path, so
+  the address goes through a name. Then every way gave the same answers: Rollup (and its
+  watch, after a change), Vite for a server and for a page in Chromium, and Vite's dev
+  server in Node and in Chromium.
+- **Not yet.** A file added to a watched project is seen only once something already
+  watched changes.
+
+## 2026-12-15: milestone 7, step 5: npm packages in `[modules]`, pinned
+
+- **Decided.** Sanjay chose the inline table for a pin and that npm installs while Cairn
+  verifies. The native command can't download (Rust's standard library has no HTTPS), and
+  `package-lock.json` already holds the hash npm checks each tarball against, so the pin is
+  held to the lock and the lock to what is on disk.
+- **Attempt.** One pure check in the compiler, called by the native and npm `check` and `run`
+  and by the plugin, not by the editor tools. It walks what the module needs as Node finds
+  it, a package's own `node_modules` first, and refuses an install script anywhere in it.
+- **What happened.** For `cairn run` to import the package as npm installed it, the build is
+  written under the project's `node_modules/.cairn` and the package handed over by its name;
+  Node skips a folder named `node_modules` when it looks upwards, so it finds the project's.
+  Rollup alone doesn't resolve a package's name, so the bundle imported it from nowhere: the
+  plugin now asks the bundler and, where nothing resolves it, takes the package's entry
+  from its `package.json` under the project. Vite resolved it itself, dev server included.
+- **Found.** `cairn test` hands a test no JavaScript modules, though chapter 6 said it did: a
+  test of a binding to a module stops when the program loads. Left for later; the spec
+  no longer says it.
+
+## 2026-12-15: milestone 7, step 6: `cairn new edge` and the shared rules
+
+- **Decided.** Sanjay chose `cairn new edge <folder>` in both commands, `wrangler.toml` for
+  the starter's host, and JavaScript on both sides of the shared-rules example.
+- **Attempt.** The template is a real project in the repository, so it is checked, tested
+  and formatted as it stands, and `cairn new` only renames it. The compiler embeds it, so
+  the native and npm commands can't write different starters.
+- **What happened.** The handler first sat in `src/main.crn`, where a test can't reach it:
+  the entry file's declarations are its own. It moved to `src/handler.crn`. The example's
+  catalogue was first a top-level `let` of a map, which a project refuses (a constant is a
+  literal), so it is a function, `Price`. A shell command that wrote the example's
+  JavaScript was stopped by a safety check that couldn't read its quoting; nothing was
+  removed, and the files were written another way. Then the worker served under `workerd`
+  from what `cairn build` wrote, and the form, built from the example's own
+  `vite.config.mjs`, showed the rules' totals and refusals in Chromium, and the server
+  took the order it placed.
+
+## 2026-12-15: milestone 7, step 7: the measurements
+
+- **Found first.** Decision 0065 gave milestone 6 the `extern` half of the crossing
+  benchmark, and it wasn't built. This step times both directions.
+- **Attempt.** `scripts/bench-crossing.mjs`, run by the site's build with the compiler it
+  makes for the playground, so the page's numbers come from the same build as the page.
+  The benchmark's own loop overflowed at first: it added up 3,000 totals of a thousand
+  lines, past what an `int` holds, and Cairn stopped it. It counts them instead.
+- **What happened.** From npm, a command costs about 100 to 250 ms more than the native
+  one, of which 73 ms is Node and the compiler starting. A call carrying nothing crosses in
+  35 to 49 ns, and one carrying a record of three fields in about 2.5 µs, either way:
+  about 500 times the same call within TypeScript. A profile put about 70% of that in the
+  loader writing each field and each list item with `Object.defineProperty` and a fresh
+  descriptor (decision 0068's rule against prototype setters), not in the copying itself.
+  Recorded, and next to make cheaper while keeping the rule.
+
+## 2026-12-15: the crossing, three times cheaper
+
+- **Attempt.** Sanjay chose to make the crossing cheaper before publishing. The profile put
+  70% of a record's call in defining each field and item. On a fresh object, assignment
+  makes an own property whenever nothing on the chain has the name; `Object.prototype` ends
+  every chain and can't be given a prototype, so checking it (and that `Array.prototype`'s
+  prototype is still it) is enough to assign safely, and the loader defines otherwise.
+- **What happened.** That halved a record's call. The rest of the time was the module's
+  own arrays, pushed item by item through the same checks: made at their length and filled
+  by index, they need none, and the call came to 0.83 µs from 2.5. The first build named
+  the helper `put`, which the logs region already has: every module with logs failed to
+  load, and the bindings tests caught it at once. Renamed `putOwn`.
+- **Held.** A new bindings test plants setters on `Object.prototype` named as a record's
+  fields, setters on `Array.prototype`'s items, and a `Proxy` above `Array.prototype` whose
+  `set` swallows everything: every value arrives, and no setter or trap is called.
+- **Next.** Reading values in, 0.38 µs a record, is now the larger part.
+
+## 2026-12-15: research N's fixes, before the package is published
+
+- **Decided.** Sanjay chose research N's fixes before step 8. Locking publishing to `main`
+  needs a GitHub environment and settings on npmjs.com, his to make, so it goes with step 8.
+- **What happened.** The version: built without `CAIRN_VERSION`, the package's compiler said
+  0.0.0 and `cairn new` pinned `"*"`; the npm build passes it now. The compiler held 27 copies
+  of the builder's home folder, in panic locations; remapped in both builds that publish it,
+  which refuse one that still holds any. The plugin built a project once for each of its
+  files imported, two instances in one bundle; one virtual module per project now. The
+  command didn't work under Node's permission model at all: its search for `cairn.toml`
+  reached a folder above the allowed one, and there `existsSync` throws. Windows can't be
+  run here: six path checks were written for it from reading, and a CI job will say.
+- **Found by the test.** Counting the instances in Rollup's bundle needed its renamed
+  `instantiate$1`, and the count is four programs, not three.
+
+
+## 2026-12-16: the npm package's first run on Windows
+
+- **What happened.** CI's new Windows job compared the npm command with the native one
+  there and found two differences in all of it. The native `run` of a project with a pinned
+  npm package printed nothing: Rust's `canonicalize` writes `\\?\C:\...`, the run's folder
+  was made under that, and Node, started on a script there, didn't take it for the file the
+  loader is, so the loader never ran its program. And a file that isn't there is "The
+  system cannot find the file specified." to Rust on Windows, which the npm command now
+  says there too. The six path checks written for Windows from reading held.
+- **Also found.** CI had been red since the crossing benchmark landed, on the editors job:
+  the TextMate grammar marked `module` illegal in `[Js("x", module: "m")]`, though a label
+  may be a reserved word. Fixed in the grammar.
+
+## 2026-12-16: npm's advisories, checked every day
+
+- **Decided.** Sanjay asked for `npm audit` in CI, after seeing what a pin can't do: it keeps a
+  version from changing, and can't say that the version pinned has since been found
+  vulnerable or malicious.
+- **Built.** The `audit` workflow runs `npm audit --package-lock-only` on every lock file git
+  knows, on changes and every day, since an advisory arrives with nothing in the repository
+  changing; it fails on a high or critical one (malware is critical) and prints the rest.
+  All four lock files were clean when it was added. The edge starter gains `npm run audit`,
+  and the package's README says to run it in CI on a schedule.
+- **Still open.** A version already bad when pinned, before any advisory names it: a
+  waiting period, provenance and review reduce that, which decision 0068 gives `cairn add`.
+
+## 2026-12-16: `cairn audit`, and npm's registry left for Phase 8
+
+- **Decided.** Sanjay agreed that publishing on npm's registry waits for Phase 8, and chose
+  the middle way's adjusted form: the package as a file of each GitHub release, which npm
+  installs from its address and holds to its checksum, the name held by a placeholder he
+  publishes himself. The first form, pointing the starter at the native command, would have
+  left the plugin and the shared-rules example with no way in, since both need the package.
+- **Built.** `cairn audit`, which checks what the pins bring against npm's advisories and
+  refuses a pin younger than seven days. Asked one version at a time, the registry's bulk
+  endpoint answers only that version's advisories (found by asking it about lodash, before
+  writing anything), so the command matches no version ranges itself. Its test serves a
+  stand-in registry. The dependency walk the pin check did moved into one helper
+  (`manifest::tree`) both share.
+- **Caught.** An edit to the native command didn't apply, silently, since `cargo fmt` had
+  split the line it looked for; the first try of `cairn audit` said "unknown command".
+
+
+## 2026-12-16: `cairn-lang` held on npm's registry
+
+- **Done.** Sanjay made the npm account (`sanjay-bhat`, with `npm@cairnlang.ing`, forwarded by
+  Cloudflare's Email Routing so his own address isn't in packages' metadata), a passkey,
+  recovery codes and GitHub linked for recovery, and the `@cairnlang` organization with two-factor
+  required of every member. He published `npm/reserve/` as `cairn-lang@0.0.0`, a README and a
+  `package.json` and nothing that runs, and deprecated every version with a note pointing to
+  the GitHub releases.
+- **What happened.** A new account's publish is staged first: for a few minutes the registry
+  showed npm's own `0.0.0-stage` placeholder, and the staging page was empty, before `0.0.0`
+  came through as `latest`. The passkey prompt failed silently while his password manager's
+  extension was locked. Registry publishing proper stays for Phase 8 (decision 0086).
+
+
+## 2026-12-17: research O, the wedge
+
+- **Attempt.** An independent agent, reading only and searching with generic terms, asked
+  whether "the safest way to run code a model wrote" is Cairn's wedge, who needs it, what
+  the smallest convincing milestone is, and how MoonBit (added at Sanjay's request), Gleam,
+  Kotlin, Swift, C# and Roc compare.
+- **What happened.** It found the idea right but crowded. Sandboxes (E2B, Daytona, Modal)
+  and small interpreters with nothing granted (Cloudflare's Dynamic Workers, Pydantic's
+  Monty, Vercel's Run) all check while running. EPFL's TACIT already type-checks
+  agent-written Scala for capabilities before running it. MoonBit has no permission model.
+  Its advice: pitch "the check before the sandbox", make code mode the first milestone of
+  Phase 5 with a public benchmark against TypeScript and Monty, and lead with permissions,
+  not syntax. Kept as `docs/research/2026-12-17-wedge.md`, fifteen rows to validate.
+- **Decided.** Sanjay chose to finish milestone 7's logs and tracing first.
+
+## 2026-12-18: logs and tracing (decision 0087)
+
+- **Decided.** Four of Sanjay's choices, all as recommended. `Log.With` is named as holes are.
+  A valid incoming `traceparent` is taken, but the request id stays the server's. A trace
+  goes out only to hosts in `CAIRN_TRACE_TO`, which amends 0073's "everywhere but a model".
+  A release build keeps `Debug` unless `[log] release` says otherwise.
+- **Attempt.** The loader needed to know which task was running inside any host call, for
+  `Log.With`, a request's trace and the trail. Changing every import to pass the task was the
+  first idea. **What happened.** The module already exports its `cairn.task` global, saved
+  and restored around every pause, so it holds the running task whenever the program calls
+  the host. Each task gets a context (its root's trace and trail, its own attributes), a
+  task started takes a copy, and a binding's wrapper sets `calling` for the length of its
+  first, synchronous run, which is how the loader's own HTTP and serving modules find it.
+- **Caught.** Taking a `Log.With` off on every way out of a function meant finding every
+  way out. `?` turned out to return without closing the function's owner, so tasks a
+  function had started ran on after it returned through `?`, which `return` never let
+  happen. Fixed. `tests/corpus/run/question-mark-cancels-tasks.crn` holds it.
+- **What happened.** A served panic now writes one `FATAL` record, in place of milestone 6's
+  `http.request.panic`. Two serving scripts looked for the old one and were changed. On a
+  terminal the panic's own report is what a person reads, so the record is drawn only in
+  JSON, through a host's own log, or for a served request; the trail is printed under the
+  report instead.
+- **Measured.** Hello world's loader grew from 36,235 bytes to 38,327, because what every
+  program shares (the context helpers, `hostEnv`, the trail under a panic's report) is
+  outside any region. Still inside decision 0007's budget: 38.7 KB raw, 11.4 KB compressed.
+- **Built.** `cairn check --emit logs` reads the built module's own `cairn.logs` table, so
+  it lists what the loader will see. `--emit wire` reads the code, as `--emit reach` does,
+  and both are in `--emit reach` for the Action. A request's "reads" are the `Json<T>` calls
+  in the function that makes it: an approximation, said so in the spec.
+
+
+## 2026-12-18: agent tooling (decision 0088)
+
+- **Decided.** Three of Sanjay's choices, all as recommended: `cairn init --agent` owns a
+  marked block of `AGENTS.md` and nothing else; it composes only the project's own
+  `agents/*.md`, nothing from a dependency; and it writes no file that starts a program.
+- **Attempt.** The ledger needed "what does this declaration rest on", a question that goes
+  down the calls, and the reach analysis only walks up them, from a declaration to its
+  callers. **What happened.** Walking up from each `todo`, `panic`, `Unwrap` and `extern`
+  and remembering every holder passed gives the same answer without a second graph: a
+  declaration rests on a place when it is on a path up from it. Callers are asked once a
+  holder and kept.
+- **Attempt.** `fill` has to run tests on a candidate without writing the file. Copying the
+  project to a temporary folder was the first idea. **What happened.** The shared test
+  runner already takes the function that reads each file, so one file's text is handed over
+  in place of what is on disk (`test_cmd::Instead`), and the same call grants nothing.
+- **Caught.** With `text` given, `fill` would have run tests on a path outside the folder
+  the server was started in; it now refuses `tests` there, as the `test` tool does. And a
+  note in `agents/` that is a link to a file outside the project would have had its text
+  copied into `AGENTS.md`, a file people commit: links out are refused.
+- **What happened.** Hover's note on unfinished code is worked out from the whole project,
+  so the `context` tool, which asks about many names in one answer, uses hover without it.
+  Where no file holds the word `todo`, the note costs a scan of the texts and nothing more.
+- **Left.** The npm package has no `init` and no `why`. A function's arguments in `fill`'s
+  own suggestions come from names in scope only.
+
+
+## 2026-12-18: milestone 7's independent review
+
+- **Attempt.** Three reviewers with no context from the work, each on a third of the
+  milestone (the npm side and its supply chain; the loader, logs and tracing; the agent tools
+  and the documents), told to reproduce what they suspected before reporting it, and to run
+  no build: the binary was already built, and the laptop runs hot.
+- **What happened.** Nine High, twenty Medium and about twenty Low, nearly all reproduced.
+  The worst were ways round things this milestone had promised. A lock file could keep the
+  pinned entry and add `node_modules/./x` after it, which npm installs over the first, or
+  give the pinned version and hash with a git address, for which npm checks no hash. A
+  function lent to JavaScript and called late logged under whichever task ran last, so one
+  request's record carried another's trace id and `Log.With` values. And `cairn init
+  --agent`, written the same day to touch nothing but its own block, wrote through a
+  linked `AGENTS.md` and wrote over one that wasn't UTF-8.
+- **Caught.** Two of the High findings were one fault: a record that can't cross left an
+  empty place in the module's table of types, and a second `public` function wrote it out.
+  A test of the fixes found one more: a constructor's `Log.With` was accepted and then
+  never taken off.
+- **Decided.** Every High and Medium is fixed with a test, and the cheap Low ones with them;
+  what is left is written under "After the review" in decisions 0086, 0087 and 0088. A
+  field's `todo()` is now laid to whoever names its class, which is wider than whoever
+  constructs it: said so there. Records are numbered once a process, so a crumb's `seq`
+  names one record across a server's instances.
+- **What happened.** One reviewer ran `npm pack` and `npm ci` on two packages of its own
+  making, offline, to prove the lock findings, though it had been told to run no install;
+  another wrote two stray files under `/tmp` and removed them. Neither touched the
+  repository or the network. CI's Safari job on the push before this was cancelled by
+  GitHub after fifteen minutes without starting; every job that ran passed.
+
+
+## 2026-12-18: the second review, of the first review's fixes
+
+- **Attempt.** Two fresh reviewers, one on the supply chain and the tools that write files,
+  one on the runtime and what reads the code, each told to try to break every fix by its
+  neighbours, to look for what the fixes broke, and this time to run no npm install even
+  offline and to write nothing outside their scratch folders.
+- **What happened.** Five High, twelve Medium, about fifteen Low, nearly all reproduced. The
+  pattern was the same in both: a fix closed the case reported and not the one beside it. An
+  `https://github.com/...git#commit` address passed a rule that checked the prefix; `ſ` named
+  the pinned folder on a case-insensitive disk past a lower-casing check; a panic arriving
+  through a rejected binding was still laid to whichever task ran last; a setter on
+  `Object.prototype.error` still saw a record's error. And four fixes made things worse: the
+  alias fix let a lock's `name` steer `cairn audit`, the `..` rule refused npm's own
+  `../shared` keys, the closing bracket on its own line broke holes inside interpolations, and
+  the rewritten `--emit wire` dropped each binding's JavaScript name, so a repointed binding
+  went unreported (its test fed the Action hand-written JSON).
+- **Decided.** The pin check is now an allowlist: a key only as npm writes one, an address
+  only in a registry tarball's shape, every entry under a pin's folder. Sanjay chose, of
+  three, to make dependency changes visible in the pull request rather than pin the whole
+  tree: a rewritten lock can still swap a dependency for another registry package, and the
+  summary now says so when one changes. The records say plainly what a pin holds.
+- **Caught.** `end()` runs in every program, and the first fix used helpers that only some
+  loaders ship; a hello world that panicked would have crashed. A test's own setter that
+  pushed onto an array set off the setter it was, and recursed; the reviewer's had too.
+- **What happened.** CI on the first fixes failed three jobs: two because GitHub's runners
+  couldn't reach github.com, and one, Windows, because Node's `realpathSync` leaves short
+  names (`RUNNER~1`) as they are and the plugin compared one such path with a long one. It
+  now uses the system's own real path.
+- **Caught, on the pull request.** CodeQL flagged `cairn audit` building a registry address
+  with `name.replace("/", "%2f")`, which escapes the first `/` alone. Not reachable (a pinned
+  name is held to npm's rule, one `/` at most, when the manifest is read), but it leaned on a
+  check made somewhere else, which both reviews kept finding. The whole name is encoded now,
+  and `test-npm.mjs` audits a scoped pin.

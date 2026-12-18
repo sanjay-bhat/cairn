@@ -1,0 +1,1246 @@
+//! `cairn.toml` as Phase 4 reads it, and the project its files make (decision 0039). Pure:
+//! the native command line reads the files from disk and the compiler built for npm is handed
+//! them by its JavaScript, and both make the same project from them.
+
+use crate::project::{pascal, Layout, Member, Role};
+
+/// What Phase 4 reads of `cairn.toml`: two keys under `[package]`, and what a run and a
+/// test run are granted (decision 0063).
+#[derive(Debug, Default, PartialEq)]
+pub struct Manifest {
+    pub name: String,
+    /// `[package]`'s `version`, which log records carry (decision 0073).
+    pub version: Option<String>,
+    pub namespace: Option<String>,
+    /// `[run]`'s `grant`: the capabilities `cairn run` gives the project's program.
+    pub run_grant: Vec<String>,
+    /// `[test]`'s `grant`: the capabilities `cairn test` gives tests that allow themselves
+    /// one.
+    pub test_grant: Vec<String>,
+    /// `[modules]`: each JavaScript module the bindings may name, and where it comes from:
+    /// a file in the project (`./js/shapes.mjs`) or an npm package, pinned (decisions 0063
+    /// and 0068).
+    pub modules: Vec<(String, Source)>,
+    /// `[log]`: `release`, the level a release build keeps from, and `crumbs`, the crash
+    /// trail's length (decision 0087).
+    pub log_release: Option<String>,
+    pub log_crumbs: Option<u32>,
+}
+
+/// Where a module of `[modules]` comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// A file of the project, written from its folder: `"./js/shapes.mjs"`.
+    File(String),
+    /// An npm package, at one version whose tarball has one hash (decision 0068, item 10):
+    /// `{ npm = "canvas-confetti", version = "1.9.3", integrity = "sha512-..." }`.
+    Npm(Pin),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pin {
+    pub npm: String,
+    pub version: String,
+    pub integrity: String,
+}
+
+impl Source {
+    /// What the program imports: the file, or the package by its name.
+    pub fn specifier(&self) -> &str {
+        match self {
+            Source::File(f) => f,
+            Source::Npm(p) => &p.npm,
+        }
+    }
+}
+
+/// An npm package's name, as the registry takes one: lower case, maybe with a scope.
+fn npm_name(name: &str) -> bool {
+    let part = |p: &str| {
+        !p.is_empty()
+            && !p.starts_with('.')
+            && !p.starts_with('_')
+            && p.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._~".contains(c))
+    };
+    name.len() <= 214
+        && match name.strip_prefix('@') {
+            Some(scoped) => scoped
+                .split_once('/')
+                .is_some_and(|(s, n)| part(s) && part(n)),
+            None => part(name),
+        }
+}
+
+/// A version as npm records one installed: `1.9.3`, `2.0.0-beta.1`. Never a range.
+fn exact_version(v: &str) -> bool {
+    let (core, _) = v.split_once(['-', '+']).unwrap_or((v, ""));
+    let parts: Vec<&str> = core.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-+.".contains(c))
+}
+
+/// `{ npm = "x", version = "1.2.3", integrity = "sha512-..." }`, the part after the `=`.
+fn pin(key: &str, value: &str) -> Result<Pin, String> {
+    let example = format!(
+        "`\"{key}\" = {{ npm = \"{key}\", version = \"1.2.3\", integrity = \"sha512-...\" }}`, with the version and integrity package-lock.json records"
+    );
+    let inner = value
+        .strip_prefix('{')
+        .and_then(|v| v.strip_suffix('}'))
+        .ok_or_else(|| format!("`{key}` in `[modules]` is a file in double quotes or a pinned npm package, {example}"))?;
+    let (mut npm, mut version, mut integrity) = (None, None, None);
+    for part in inner.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (k, v) = part
+            .split_once('=')
+            .ok_or_else(|| format!("`{key}` in `[modules]`: `{part}` isn't `name = \"text\"`"))?;
+        let v = v
+            .trim()
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .ok_or_else(|| {
+                format!(
+                    "`{key}` in `[modules]`: `{}` must be text in double quotes",
+                    k.trim()
+                )
+            })?
+            .to_string();
+        let slot = match k.trim() {
+            "npm" => &mut npm,
+            "version" => &mut version,
+            "integrity" => &mut integrity,
+            other => {
+                return Err(format!(
+                    "`{key}` in `[modules]` has `{other}`, which a pin doesn't: it has `npm`, `version` and `integrity`"
+                ))
+            }
+        };
+        if slot.replace(v).is_some() {
+            return Err(format!("`{key}` in `[modules]` says `{}` twice", k.trim()));
+        }
+    }
+    let (Some(npm), Some(version), Some(integrity)) = (npm, version, integrity) else {
+        return Err(format!("`{key}` in `[modules]` is pinned by all three of `npm`, `version` and `integrity`: {example}"));
+    };
+    if !npm_name(&npm) {
+        return Err(format!(
+            "`{key}` in `[modules]`: `{npm}` isn't an npm package's name"
+        ));
+    }
+    if !exact_version(&version) {
+        return Err(format!(
+            "`{key}` in `[modules]`: the version is one exact version, like \"1.9.3\", not `{version}`"
+        ));
+    }
+    let hash = integrity.strip_prefix("sha512-").unwrap_or("");
+    if hash.len() != 88
+        || !hash
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+    {
+        return Err(format!(
+            "`{key}` in `[modules]`: the integrity is a SHA-512 hash as package-lock.json writes it, \"sha512-\" and 88 characters of base64"
+        ));
+    }
+    Ok(Pin {
+        npm,
+        version,
+        integrity,
+    })
+}
+
+/// One `[modules]` line: `"shapes" = "./js/shapes.mjs"`, or a pinned npm package. Keys may
+/// be bare or quoted.
+fn module_line(line: &str) -> Result<Option<(String, Source)>, String> {
+    let Some((key, value)) = line.split_once('=') else {
+        return Ok(None);
+    };
+    let unquote = |s: &str| {
+        let s = s.trim();
+        s.strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .map(str::to_string)
+    };
+    let key = unquote(key).unwrap_or_else(|| key.trim().to_string());
+    if value.trim().starts_with('{') {
+        return pin(&key, value.trim()).map(|p| Some((key, Source::Npm(p))));
+    }
+    let Some(value) = unquote(value) else {
+        return Err(format!(
+            "`{key}` in `[modules]` must be text in double quotes: an npm package's name, or a file in the project such as \"./js/{key}.mjs\""
+        ));
+    };
+    if key.is_empty() || value.is_empty() {
+        return Err("a line of `[modules]` names a module and where it comes from".into());
+    }
+    if value.starts_with('/') || value.split('/').any(|part| part == "..") {
+        return Err(format!(
+            "`{key}` in `[modules]` leads out of the project: a file is written from the project's folder, as \"./js/{key}.mjs\""
+        ));
+    }
+    // A file is written from the project's folder; anything else names an npm package,
+    // which is pinned.
+    if !value.starts_with("./") {
+        return Err(format!(
+            "`{key}` in `[modules]` names the npm package `{value}` without pinning it: write `\"{key}\" = {{ npm = \"{value}\", version = \"...\", integrity = \"sha512-...\" }}` with the version and integrity package-lock.json records, or a file in the project as \"./js/{key}.mjs\""
+        ));
+    }
+    Ok(Some((key, Source::File(value))))
+}
+
+/// Holds what npm installed to each npm package `[modules]` pins (decision 0068, item 10):
+/// `package-lock.json`'s version and integrity, and the version under `node_modules`; and
+/// refuses a package, the module's own or one it needs, that runs a script when installed,
+/// or that is linked rather than installed. `lock` is the lock file beside `cairn.toml`, and
+/// `installed` gives `node_modules/<name>/package.json`; `elsewhere`, where there is no lock
+/// beside `cairn.toml`, names another lock file found above it (pnpm's, Yarn's, Bun's, an
+/// npm workspace's), which isn't read yet. Pure, as the rest of this file. Each `Err` is a
+/// message to print after `error: `.
+pub fn check_pins(
+    modules: &[(String, Source)],
+    lock: Option<&str>,
+    installed: &dyn Fn(&str) -> Option<String>,
+    elsewhere: Option<&str>,
+) -> Result<(), String> {
+    let pins: Vec<(&String, &Pin)> = modules
+        .iter()
+        .filter_map(|(k, s)| match s {
+            Source::Npm(p) => Some((k, p)),
+            Source::File(_) => None,
+        })
+        .collect();
+    let Some((first, first_pin)) = pins.first() else {
+        return Ok(());
+    };
+    let install = |p: &Pin| {
+        format!(
+            "npm install --ignore-scripts --save-exact {}@{}",
+            p.npm, p.version
+        )
+    };
+    let Some(lock) = lock else {
+        if let Some(other) = elsewhere {
+            return Err(format!(
+                "`{first}` in `[modules]` is an npm package, held to the package-lock.json beside cairn.toml, and there is none: {other} is above it, which isn't read yet (a workspace's lock, or another package manager's)\nhelp: for now, install the project with npm on its own: `{}`",
+                install(first_pin)
+            ));
+        }
+        return Err(format!(
+            "`{first}` in `[modules]` is an npm package, and there is no package-lock.json beside cairn.toml to hold it to its pin\nhelp: install it there: `{}`",
+            install(first_pin)
+        ));
+    };
+    let lock =
+        crate::json::parse(lock).map_err(|e| format!("package-lock.json isn't JSON: {e}"))?;
+    let packages = lock.get("packages");
+    let crate::json::Value::Obj(entries) = packages else {
+        return Err("package-lock.json has no `packages`: it was written by npm 6 or older; install again with a newer npm".into());
+    };
+    // npm installs every entry to the folder its key names, without tidying the key, and
+    // the later of two for one folder wins: `node_modules/./x` after `node_modules/x` puts
+    // another package where the pinned one is read from. npm itself writes no such key, so
+    // a lock that has one isn't one it wrote, and none is taken. Two keys that differ only
+    // in case are one folder on a disk that doesn't tell case apart.
+    //
+    // So a key is taken only as npm writes one, read as an allowlist (the second review found
+    // each way round a list of what to refuse): empty for the project itself; parts of the
+    // characters an npm name can have and nothing else, so no case folding, Unicode or short
+    // name of the file system's can make two keys one folder; and `..` only as its first
+    // parts, which npm writes for a folder beside the project (`"shared": "file:../shared"`).
+    let mut folders: Vec<String> = Vec::new();
+    for (written, _) in entries {
+        if !lock_key(written) {
+            return Err(format!(
+                "package-lock.json has an entry named `{written}`, which isn't how npm writes a folder: it would install over another entry's package, so nothing here holds a pin\nhelp: make the lock again from package.json: `npm install --ignore-scripts --package-lock-only`"
+            ));
+        }
+        let folded = written.to_ascii_lowercase();
+        if folders.contains(&folded) {
+            return Err(format!(
+                "package-lock.json has two entries for `{written}` (the same folder, or the same but for case): the later would install over the earlier, so nothing here holds a pin\nhelp: make the lock again from package.json: `npm install --ignore-scripts --package-lock-only`"
+            ));
+        }
+        folders.push(folded);
+    }
+    for (key, p) in &pins {
+        let at = format!("node_modules/{}", p.npm);
+        let entry = packages.get(&at);
+        if matches!(entry, crate::json::Value::Null) {
+            return Err(format!(
+                "`{key}` in `[modules]` pins {}@{}, which package-lock.json doesn't have\nhelp: `{}`",
+                p.npm,
+                p.version,
+                install(p)
+            ));
+        }
+        if entry.get("link").as_bool() == Some(true) {
+            return Err(format!(
+                "`{key}` in `[modules]`: {} is linked to a folder, not installed from the registry, so nothing holds it to its pin",
+                p.npm
+            ));
+        }
+        // An entry that says it is another package isn't the pinned one (an alias of the
+        // pin would have `cairn audit` ask about the other).
+        if let Some(said) = entry.get("name").as_str() {
+            if said != p.npm {
+                return Err(format!(
+                    "`{key}` in `[modules]` pins {}, and package-lock.json's entry for it says it is {said}: an alias isn't a pin\nhelp: pin {said} by its own name, or install {} itself",
+                    p.npm, p.npm
+                ));
+            }
+        }
+        let version = entry.get("version").as_str().unwrap_or("");
+        if version != p.version {
+            return Err(format!(
+                "`{key}` in `[modules]` pins {} at {}, and package-lock.json has {version}\nhelp: pin the version the project tested, or install it: `{}`",
+                p.npm,
+                p.version,
+                install(p)
+            ));
+        }
+        let integrity = entry.get("integrity").as_str().unwrap_or("");
+        if integrity != p.integrity {
+            return Err(format!(
+                "`{key}` in `[modules]`: the integrity package-lock.json records for {}@{} isn't the one cairn.toml pins, so what npm installs isn't what was pinned\n  cairn.toml:        {}\n  package-lock.json: {}",
+                p.npm,
+                p.version,
+                p.integrity,
+                if integrity.is_empty() { "(none)" } else { integrity }
+            ));
+        }
+        let installed_text = installed(&p.npm);
+        // What reads the disk says when the package's folder is a link (`npm link` makes one
+        // and leaves the lock as it was): `{"cairn:link": true}`.
+        if installed_text
+            .as_deref()
+            .and_then(|t| crate::json::parse(t).ok())
+            .is_some_and(|v| v.get("cairn:link").as_bool() == Some(true))
+        {
+            return Err(format!(
+                "`{key}` in `[modules]`: node_modules/{} is a link to a folder, not what npm installed from the lock, so nothing holds it to its pin\nhelp: install what package-lock.json says, running nothing: `npm ci --ignore-scripts`",
+                p.npm
+            ));
+        }
+        let on_disk = installed_text
+            .and_then(|text| crate::json::parse(&text).ok())
+            .and_then(|v| v.get("version").as_str().map(str::to_string));
+        match on_disk {
+            None => {
+                return Err(format!(
+                    "`{key}` in `[modules]`: {} isn't in node_modules\nhelp: install what package-lock.json says, running nothing: `npm ci --ignore-scripts`",
+                    p.npm
+                ))
+            }
+            Some(v) if v != p.version => {
+                return Err(format!(
+                    "`{key}` in `[modules]` pins {} at {}, and node_modules has {v}\nhelp: install what package-lock.json says, running nothing: `npm ci --ignore-scripts`",
+                    p.npm, p.version
+                ))
+            }
+            Some(_) => {}
+        }
+        // The module and everything it needs: none may run a script when installed, be a
+        // link to a folder, or come from anywhere but a registry's tarball. npm checks a
+        // tarball against the lock's integrity and checks nothing fetched from git or
+        // read from a folder, so an entry with the pinned version and hash and a git
+        // address would install whatever that commit holds.
+        //
+        // What is checked: the tree as Node finds it from the pinned package, and every entry
+        // under the pinned package's own folder whether or not an entry lists it, since npm
+        // installs those too and Node finds them first (the second review found one with a
+        // script that no entry listed).
+        let (mut places, missing) = tree(packages, &at);
+        let under = format!("{at}/node_modules/");
+        for (written, _) in entries {
+            if written.starts_with(&under) && !places.contains(written) {
+                places.push(written.clone());
+            }
+        }
+        if let Some(dep) = missing.first() {
+            return Err(format!(
+                "`{key}` in `[modules]`: {} needs {dep}, and package-lock.json has no entry Node would find it at, so it would come from wherever one is above the project, which nothing has checked\nhelp: make the lock again from package.json: `npm install --ignore-scripts --package-lock-only`",
+                p.npm
+            ));
+        }
+        for place in places {
+            let entry = packages.get(&place);
+            let name = place
+                .rsplit_once("node_modules/")
+                .map_or(place.as_str(), |(_, n)| n);
+            let whose = if place == at {
+                p.npm.clone()
+            } else {
+                format!("{name}, which {} needs,", p.npm)
+            };
+            if entry.get("link").as_bool() == Some(true) {
+                return Err(format!(
+                    "`{key}` in `[modules]`: {whose} is linked to a folder, not installed from the registry, so nothing holds it to what was pinned"
+                ));
+            }
+            if let Some(from) = entry.get("resolved").as_str() {
+                if let Err(why) = registry_tarball(from) {
+                    return Err(format!(
+                        "`{key}` in `[modules]`: package-lock.json has {whose} coming from `{from}`: {why}"
+                    ));
+                }
+            }
+            if entry.get("hasInstallScript").as_bool() == Some(true) {
+                return Err(format!(
+                    "`{key}` in `[modules]`: {whose} runs a script when it is installed, and Cairn takes no package that does (decision 0068)"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Capabilities as a host is told them: `Net,Db.Read`. Each must be one that exists.
+pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        let id = crate::syntax::ast::Ident {
+            name: name.to_string(),
+            span: crate::diag::Span::new(0, 0),
+        };
+        if let Err(d) = crate::check::symbols::capability(&id) {
+            let hint = d.notes.first().map_or(String::new(), |n| format!(" ({n})"));
+            return Err(format!("{}{hint}", d.message));
+        }
+        if !out.iter().any(|c| c == name) {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// `grant = ["Net", "Db.Read"]`: the list, from what follows the `=`.
+fn grant_list(table: &str, value: &str) -> Result<Vec<String>, String> {
+    let shape = || {
+        format!("`grant` in `[{table}]` must be a list of capabilities on one line, like `grant = [\"Net\"]`, not `{value}`")
+    };
+    let inner = value
+        .strip_prefix('[')
+        .and_then(|v| v.strip_suffix(']'))
+        .ok_or_else(shape)?;
+    let mut names = Vec::new();
+    for part in inner.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let name = part
+            .strip_prefix('"')
+            .and_then(|p| p.strip_suffix('"'))
+            .ok_or_else(shape)?;
+        names.push(name);
+    }
+    capabilities(&names.join(",")).map_err(|why| format!("in `[{table}]`'s `grant`, {why}"))
+}
+
+/// Reads `name` and `namespace` from a manifest's `[package]` table. The rest of the file
+/// (dependencies, `uses`, `[llm]`) belongs to later phases and is let pass.
+pub fn manifest(text: &str) -> Result<Manifest, String> {
+    let mut m = Manifest::default();
+    let mut table = String::new();
+    let mut name = None;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if let Some(rest) = line.strip_prefix('[') {
+            table = rest.trim_end_matches(']').trim().to_string();
+            continue;
+        }
+        if table == "modules" {
+            if let Some((name, from)) = module_line(line)? {
+                if m.modules.iter().any(|(n, _)| *n == name) {
+                    return Err(format!("`{name}` is in `[modules]` twice"));
+                }
+                m.modules.push((name, from));
+            }
+            continue;
+        }
+        if table == "run" || table == "test" {
+            if let Some((key, value)) = line.split_once('=') {
+                if key.trim() == "grant" {
+                    let list = grant_list(&table, value.trim())?;
+                    match table.as_str() {
+                        "run" => m.run_grant = list,
+                        _ => m.test_grant = list,
+                    }
+                }
+            }
+            continue;
+        }
+        if table == "log" {
+            if let Some((key, value)) = line.split_once('=') {
+                let value = value.trim();
+                match key.trim() {
+                    "release" => {
+                        let level = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+                        match level {
+                            Some(l @ ("debug" | "info" | "warn" | "error")) => m.log_release = Some(l.to_string()),
+                            _ => return Err(format!("`release` in `[log]` is `\"debug\"`, `\"info\"`, `\"warn\"` or `\"error\"`, not `{value}`")),
+                        }
+                    }
+                    "crumbs" => match value.parse::<u32>() {
+                        Ok(n) if n <= 1000 => m.log_crumbs = Some(n),
+                        _ => {
+                            return Err(format!(
+                                "`crumbs` in `[log]` is a number from 0 to 1000, not `{value}`"
+                            ))
+                        }
+                    },
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        if table != "package" {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        let text = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .map(str::to_string);
+        match (key.trim(), text) {
+            ("name", Some(v)) => name = Some(v),
+            ("namespace", Some(v)) => m.namespace = Some(v),
+            ("version", Some(v)) => m.version = Some(v),
+            ("name" | "namespace", None) => {
+                return Err(format!(
+                    "`{}` in `[package]` must be text in double quotes, not `{value}`",
+                    key.trim()
+                ))
+            }
+            _ => {}
+        }
+    }
+    m.name = name.ok_or("it has no `name` under `[package]`")?;
+    // The name is what a build's files are called (`name.wasm`), so it is a file's name and
+    // no path: `../x` would write outside the project.
+    let plain = m.name.len() <= 100
+        && m.name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && m.name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !m.name.contains("..");
+    if !plain {
+        return Err(format!(
+            "`name = \"{}\"` under `[package]` isn't a package's name: letters, digits, `-`, `_` and `.`, starting with a letter or a digit",
+            m.name
+        ));
+    }
+    let root = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
+    if !root.split('.').all(is_name) {
+        return Err(match &m.namespace {
+            Some(n) => format!(
+                "`namespace = \"{n}\"` isn't a namespace: each part is a name such as `Acme`"
+            ),
+            None => format!(
+                "the name `{}` gives no namespace: add `namespace = \"...\"` under `[package]`",
+                m.name
+            ),
+        });
+    }
+    let first = root.split('.').next().unwrap_or_default();
+    if crate::project::prelude_name(first) {
+        return Err(format!(
+            "the root namespace `{first}` is the name of the standard `{first}`, which every file already has: add `namespace = \"...\"` under `[package]` with another name"
+        ));
+    }
+    Ok(m)
+}
+
+/// A name a namespace's part can be: letters, digits and `_`, not starting with a digit.
+pub fn is_name(part: &str) -> bool {
+    let mut chars = part.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// A `.crn` file found under a project's `src/` or `tests/`: the folders between that and
+/// it, its path as the commands report it, its folder's path, and whether it is a test.
+pub struct Found {
+    pub folders: Vec<String>,
+    pub path: String,
+    pub folder: String,
+    pub test: bool,
+}
+
+/// The project a manifest and its files make (decision 0039): each file's namespace from its
+/// folders, the entry `src/main.crn`, the files under `tests/` tests, in the order given,
+/// which numbers them. `shown` names the manifest in a message. Pure, so the compiler built
+/// for npm makes a project from what its JavaScript read, as the native one does from disk.
+pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, String> {
+    let root_space = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
+    let mut members = Vec::new();
+    // Which folder gave each namespace, to catch two that give the same one.
+    let mut gave: std::collections::HashMap<String, Vec<String>> = Default::default();
+    for f in files {
+        let mut namespace = root_space.clone();
+        for folder in &f.folders {
+            let part = pascal(folder);
+            if !is_name(&part) {
+                return Err(format!(
+                    "the folder `{}` can't be a namespace: name it with letters, digits, `_` or `-`, not starting with a digit",
+                    f.folder
+                ));
+            }
+            namespace.push('.');
+            namespace.push_str(&part);
+        }
+        if !f.test {
+            let folder = f.folders.join("/");
+            let all = gave.entry(namespace.clone()).or_default();
+            if !all.contains(&folder) {
+                all.push(folder);
+            }
+        }
+        let file_name = f.path.rsplit('/').next().unwrap_or(&f.path);
+        let role = match (f.test, f.folders.is_empty(), file_name) {
+            (true, _, _) => Role::Test,
+            (false, true, "main.crn") => Role::Entry,
+            _ => Role::Source,
+        };
+        members.push(Member {
+            path: f.path,
+            namespace,
+            role,
+        });
+    }
+    if let Some((namespace, folders)) = gave.iter().find(|(_, f)| f.len() > 1) {
+        let mut folders = folders.clone();
+        folders.sort();
+        return Err(format!(
+            "{shown}: the folders `src/{}` both give the namespace `{namespace}`: rename one",
+            folders.join("` and `src/")
+        ));
+    }
+    if members.len() > crate::diag::MAX_USER_FILES {
+        return Err(format!(
+            "{shown}: this project has {} files, and the most a project can have is {}",
+            members.len(),
+            crate::diag::MAX_USER_FILES
+        ));
+    }
+    Ok(Layout {
+        modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
+        root: root_space,
+        members,
+        package: Some((m.name.clone(), m.version.clone().unwrap_or_default())),
+        log: crate::project::LogSettings {
+            release: m.log_release.clone(),
+            crumbs: m.log_crumbs,
+            building_release: false,
+        },
+    })
+}
+
+/// The places in a lock's `packages` of the package at `at` and of everything it needs,
+/// found as Node finds them: a package's own `node_modules` first, then each folder above.
+/// `at` first.
+fn tree(packages: &crate::json::Value, at: &str) -> (Vec<String>, Vec<String>) {
+    let mut seen: Vec<String> = Vec::new();
+    // What a package needs and no entry is found for: Node would look above the project.
+    // An optional or a peer dependency may well be missing; nothing else should be.
+    let mut missing: Vec<String> = Vec::new();
+    let mut todo = vec![at.to_string()];
+    while let Some(place) = todo.pop() {
+        if seen.contains(&place) {
+            continue;
+        }
+        let e = packages.get(&place);
+        seen.push(place.clone());
+        for list in ["dependencies", "optionalDependencies", "peerDependencies"] {
+            if let crate::json::Value::Obj(deps) = e.get(list) {
+                for (dep, _) in deps {
+                    let mut base = place.clone();
+                    loop {
+                        let candidate = format!("{base}/node_modules/{dep}");
+                        if !matches!(packages.get(&candidate), crate::json::Value::Null) {
+                            todo.push(candidate);
+                            break;
+                        }
+                        match base.rsplit_once("/node_modules/") {
+                            Some((up, _)) => base = up.to_string(),
+                            None => {
+                                let top = format!("node_modules/{dep}");
+                                if !matches!(packages.get(&top), crate::json::Value::Null) {
+                                    todo.push(top);
+                                } else if list == "dependencies" && !missing.contains(dep) {
+                                    missing.push(dep.clone());
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (seen, missing)
+}
+
+/// Whether `written` is a key of a lock's `packages` as npm writes one (see `check_pins`).
+fn lock_key(written: &str) -> bool {
+    if written.is_empty() {
+        return true;
+    }
+    let mut named = false;
+    written.split('/').all(|part| {
+        if part == ".." {
+            return !named;
+        }
+        named = true;
+        !part.is_empty()
+            && part != "."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'@'))
+    })
+}
+
+/// Whether npm fetches `from` as a registry's tarball, the one kind of address it holds to
+/// the lock's integrity: an `https` address of the registry's shape (`.../name/-/name-1.0.0.tgz`),
+/// on no host npm takes for a git repository. A git address that starts `https://` is fetched
+/// with its integrity thrown away (the second review read npm's own fetcher), and plain
+/// `http` is refused as a rule, though npm does check a hash over it.
+fn registry_tarball(from: &str) -> Result<(), &'static str> {
+    let Some(rest) = from.strip_prefix("https://") else {
+        return Err(if from.starts_with("http://") {
+            "not over https, which Cairn holds every package in a pin's tree to"
+        } else {
+            "not from a registry: npm checks no hash for a git address, a folder or a file, so nothing holds it to what was pinned"
+        });
+    };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.rsplit('@').next().unwrap_or(host).to_ascii_lowercase();
+    let git_host = [
+        "github.com",
+        "gitlab.com",
+        "bitbucket.org",
+        "gist.github.com",
+        "git.sr.ht",
+    ]
+    .iter()
+    .any(|g| host == *g || host.ends_with(&format!(".{g}")));
+    let shaped = path.contains("/-/")
+        && path.ends_with(".tgz")
+        && !path.contains(['#', '?'])
+        && !path.split('/').any(|p| p == ".." || p == ".");
+    if git_host || !shaped {
+        return Err("not a registry's tarball: npm may fetch it as a git repository, and checks no hash then, so nothing holds it to what was pinned");
+    }
+    Ok(())
+}
+
+/// One package `cairn audit` asks about: its name and version, and the pin it is, or the
+/// pin that needs it.
+#[derive(Debug, PartialEq)]
+pub struct Audited {
+    pub name: String,
+    pub version: String,
+    /// The hash the lock records for it: what the pull-request summary shows a change of.
+    pub integrity: String,
+    /// The `[modules]` key of the pin that is this package or needs it.
+    pub key: String,
+    /// Whether it is the pinned package itself.
+    pub pinned: bool,
+}
+
+/// Every package the npm packages `[modules]` pins bring, each once, from a lock that
+/// `check_pins` accepted: the pinned ones first, as `cairn.toml` lists them.
+pub fn pinned_tree(modules: &[(String, Source)], lock: &str) -> Vec<Audited> {
+    let Ok(lock) = crate::json::parse(lock) else {
+        return Vec::new();
+    };
+    let packages = lock.get("packages");
+    let mut out: Vec<Audited> = Vec::new();
+    let mut needed: Vec<Audited> = Vec::new();
+    for (key, source) in modules {
+        let Source::Npm(p) = source else { continue };
+        let at = format!("node_modules/{}", p.npm);
+        let (mut places, _) = tree(packages, &at);
+        if let crate::json::Value::Obj(entries) = packages {
+            let under = format!("{at}/node_modules/");
+            for (written, _) in entries {
+                if written.starts_with(&under) && !places.contains(written) {
+                    places.push(written.clone());
+                }
+            }
+        }
+        for place in places {
+            let folder = place
+                .rsplit_once("node_modules/")
+                .map_or(place.as_str(), |(_, n)| n)
+                .to_string();
+            // The pinned package by the name `cairn.toml` pins (`check_pins` refuses an entry
+            // that says it is another). An alias among what it needs (`"x": "npm:real@1"`)
+            // is installed under `x` and is `real`: asked about as both, since a lock's
+            // `name` is only what the lock says.
+            let said = packages
+                .get(&place)
+                .get("name")
+                .as_str()
+                .map(str::to_string);
+            let names: Vec<String> = if place == at {
+                vec![p.npm.clone()]
+            } else {
+                match said {
+                    Some(n) if n != folder => vec![n, folder.clone()],
+                    _ => vec![folder.clone()],
+                }
+            };
+            for name in names {
+                let version = packages
+                    .get(&place)
+                    .get("version")
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                let integrity = packages
+                    .get(&place)
+                    .get("integrity")
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                let pinned = place == at;
+                let known = |a: &Audited| a.name == name && a.version == version;
+                if out.iter().any(known) || needed.iter().any(known) {
+                    continue;
+                }
+                let entry = Audited {
+                    name,
+                    version,
+                    integrity,
+                    key: key.clone(),
+                    pinned,
+                };
+                if pinned {
+                    out.push(entry);
+                } else {
+                    needed.push(entry);
+                }
+            }
+        }
+    }
+    out.extend(needed);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+
+    fn with(line: &str) -> Result<Manifest, String> {
+        manifest(&format!("[package]\nname = \"p\"\n\n[modules]\n{line}\n"))
+    }
+
+    fn pinned() -> Vec<(String, Source)> {
+        with(&format!(
+            "\"burst\" = {{ npm = \"fake-burst\", version = \"1.2.3\", integrity = \"{HASH}\" }}"
+        ))
+        .unwrap()
+        .modules
+    }
+
+    /// A lock with the pinned package, and what else is written into its entry.
+    fn lock(entry: &str, more: &str) -> String {
+        format!(
+            r#"{{"lockfileVersion":3,"packages":{{"":{{}},"node_modules/fake-burst":{{"version":"1.2.3","integrity":"{HASH}"{entry}}}{more}}}}}"#
+        )
+    }
+
+    fn on_disk(version: &'static str) -> impl Fn(&str) -> Option<String> {
+        move |name| (name == "fake-burst").then(|| format!(r#"{{"version":"{version}"}}"#))
+    }
+
+    /// `[log]` (decision 0087): a release level of the four, and a trail of 0 to 1,000.
+    #[test]
+    fn log_settings_are_read_or_refused() {
+        let log = |lines: &str| manifest(&format!("[package]\nname = \"p\"\n\n[log]\n{lines}\n"));
+        let m = log("release = \"warn\"\ncrumbs = 0").unwrap();
+        assert_eq!(
+            (m.log_release.as_deref(), m.log_crumbs),
+            (Some("warn"), Some(0))
+        );
+        assert_eq!(log("").unwrap().log_release, None);
+        assert!(log("release = \"loud\"")
+            .unwrap_err()
+            .contains("`release` in `[log]`"));
+        assert!(log("release = info").is_err());
+        assert!(log("crumbs = 1001").unwrap_err().contains("from 0 to 1000"));
+        assert!(log("crumbs = -1").is_err());
+    }
+
+    #[test]
+    fn a_pin_is_read_whole() {
+        assert_eq!(
+            pinned(),
+            vec![(
+                "burst".to_string(),
+                Source::Npm(Pin {
+                    npm: "fake-burst".into(),
+                    version: "1.2.3".into(),
+                    integrity: HASH.into()
+                })
+            )]
+        );
+        let scoped = with(&format!(
+            "x = {{ npm = \"@acme/x\", version = \"2.0.0-beta.1\", integrity = \"{HASH}\" }}"
+        ));
+        assert!(scoped.is_ok(), "{scoped:?}");
+        assert_eq!(
+            with("\"shapes\" = \"./js/shapes.mjs\"").unwrap().modules[0].1,
+            Source::File("./js/shapes.mjs".into())
+        );
+    }
+
+    #[test]
+    fn an_npm_package_is_pinned_or_refused() {
+        let bare = with("\"confetti\" = \"canvas-confetti\"").unwrap_err();
+        assert!(
+            bare.contains("without pinning it") && bare.contains("npm = \"canvas-confetti\""),
+            "{bare}"
+        );
+        for (line, says) in [
+            (format!("x = {{ npm = \"x\", version = \"^1.2.3\", integrity = \"{HASH}\" }}"), "one exact version"),
+            (format!("x = {{ npm = \"x\", version = \"1.2\", integrity = \"{HASH}\" }}"), "one exact version"),
+            ("x = { npm = \"x\", version = \"1.2.3\", integrity = \"sha1-abc\" }".to_string(), "SHA-512"),
+            ("x = { npm = \"x\", version = \"1.2.3\" }".to_string(), "all three"),
+            (format!("x = {{ npm = \"X\", version = \"1.2.3\", integrity = \"{HASH}\" }}"), "isn't an npm package's name"),
+            (format!("x = {{ npm = \"x\", version = \"1.2.3\", integrity = \"{HASH}\", scripts = \"yes\" }}"), "which a pin doesn't"),
+            (format!("x = {{ npm = \"x\", npm = \"y\", version = \"1.2.3\", integrity = \"{HASH}\" }}"), "twice"),
+        ] {
+            let why = with(&line).unwrap_err();
+            assert!(why.contains(says), "{line}: {why}");
+        }
+    }
+
+    #[test]
+    fn what_npm_installed_is_held_to_the_pin() {
+        let m = pinned();
+        let ok = |lock_text: &str, disk: &dyn Fn(&str) -> Option<String>| {
+            check_pins(&m, Some(lock_text), disk, None)
+        };
+        assert_eq!(ok(&lock("", ""), &on_disk("1.2.3")), Ok(()));
+        // A file module needs nothing installed.
+        assert_eq!(
+            check_pins(
+                &with("s = \"./s.mjs\"").unwrap().modules,
+                None,
+                &|_| None,
+                None
+            ),
+            Ok(())
+        );
+        let refused = |r: Result<(), String>, says: &str| {
+            let why = r.unwrap_err();
+            assert!(why.contains(says), "wanted {says:?} in {why}");
+        };
+        refused(
+            check_pins(&m, None, &on_disk("1.2.3"), None),
+            "no package-lock.json",
+        );
+        refused(
+            ok(
+                r#"{"lockfileVersion":1,"dependencies":{}}"#,
+                &on_disk("1.2.3"),
+            ),
+            "npm 6 or older",
+        );
+        refused(
+            ok(
+                r#"{"lockfileVersion":3,"packages":{"":{}}}"#,
+                &on_disk("1.2.3"),
+            ),
+            "which package-lock.json doesn't have",
+        );
+        refused(
+            ok(
+                &lock("", "").replace("\"1.2.3\"", "\"1.2.4\""),
+                &on_disk("1.2.3"),
+            ),
+            "package-lock.json has 1.2.4",
+        );
+        refused(
+            ok(
+                &lock("", "").replace("sha512-AAAA", "sha512-BBBB"),
+                &on_disk("1.2.3"),
+            ),
+            "isn't the one cairn.toml pins",
+        );
+        refused(
+            ok(&lock(",\"link\":true", ""), &on_disk("1.2.3")),
+            "linked to a folder",
+        );
+        refused(ok(&lock("", ""), &|_| None), "isn't in node_modules");
+        refused(
+            ok(&lock("", ""), &on_disk("1.2.4")),
+            "node_modules has 1.2.4",
+        );
+        refused(
+            ok(&lock(",\"hasInstallScript\":true", ""), &on_disk("1.2.3")),
+            "fake-burst runs a script",
+        );
+    }
+
+    #[test]
+    fn the_tree_cairn_audit_asks_about_is_each_package_once() {
+        let deep = lock(
+            r#","dependencies":{"a":"1.0.0"}"#,
+            r#","node_modules/fake-burst/node_modules/a":{"version":"1.0.0","dependencies":{"b":"2.0.0"}},"node_modules/b":{"version":"2.0.0"},"node_modules/unrelated":{"version":"9.9.9"}"#,
+        );
+        let got: Vec<(String, String, bool)> = pinned_tree(&pinned(), &deep)
+            .into_iter()
+            .map(|a| (a.name, a.version, a.pinned))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("fake-burst".into(), "1.2.3".into(), true),
+                ("a".into(), "1.0.0".into(), false),
+                ("b".into(), "2.0.0".into(), false),
+            ]
+        );
+        // An alias is asked about under the package it really is (milestone 7's review).
+        let aliased = lock(
+            r#","dependencies":{"string-width-cjs":"npm:string-width@4.2.3"}"#,
+            r#","node_modules/string-width-cjs":{"name":"string-width","version":"4.2.3"}"#,
+        );
+        let names: Vec<String> = pinned_tree(&pinned(), &aliased)
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["fake-burst", "string-width", "string-width-cjs"]);
+        // The pin is asked about by the name `cairn.toml` pins, whatever its entry says.
+        let renamed = lock(r#","name":"left-pad""#, "");
+        assert_eq!(pinned_tree(&pinned(), &renamed)[0].name, "fake-burst");
+    }
+
+    /// Found by milestone 7's review: ways a lock that names the pinned version and hash
+    /// could still have npm install something else. A second key for the pinned folder,
+    /// which npm installs over the first; a git or folder address, which npm checks no hash
+    /// for; and a linked package among what the module needs.
+    #[test]
+    fn a_lock_that_would_install_something_else_is_refused() {
+        let m = pinned();
+        let ok = |lock: &str| check_pins(&m, Some(lock), &on_disk("1.2.3"), None);
+        for alias in [
+            "node_modules/./fake-burst",
+            "node_modules/fake-burst/",
+            "./node_modules/fake-burst",
+            "node_modules/x/../fake-burst",
+            "node_modules//fake-burst",
+            "node_modules\\\\fake-burst",
+        ] {
+            let swapped = lock(
+                "",
+                &format!(r#","{alias}":{{"version":"1.2.3","integrity":"sha512-evil"}}"#),
+            );
+            let why = ok(&swapped).unwrap_err();
+            assert!(
+                why.contains("isn't how npm writes a folder"),
+                "{alias}: {why}"
+            );
+        }
+        let cased = lock("", r#","node_modules/Fake-Burst":{"version":"1.2.3"}"#);
+        assert!(
+            ok(&cased).unwrap_err().contains("two entries"),
+            "{:?}",
+            ok(&cased)
+        );
+        // A workspace's own folder is a key npm writes, and is no alias.
+        assert_eq!(
+            ok(&lock("", r#","packages/app":{"version":"1.0.0"}"#)),
+            Ok(())
+        );
+        for from in [
+            "git+ssh://git@example.com/evil.git#abc",
+            "git+file:///tmp/evil#abc",
+            "file:../evil",
+            "http://registry.example/fake-burst-1.2.3.tgz",
+        ] {
+            let why = ok(&lock(&format!(r#","resolved":"{from}""#), "")).unwrap_err();
+            assert!(
+                (why.contains("not from a registry") || why.contains("not over https"))
+                    && why.contains(from),
+                "{why}"
+            );
+        }
+        assert_eq!(
+            ok(&lock(
+                r#","resolved":"https://registry.npmjs.org/fake-burst/-/fake-burst-1.2.3.tgz""#,
+                ""
+            )),
+            Ok(())
+        );
+        // What the module needs, linked: its target's install script would never be seen.
+        let linked = lock(
+            r#","dependencies":{"helper":"1.0.0"}"#,
+            r#","node_modules/helper":{"resolved":"vendor/helper","link":true},"vendor/helper":{"version":"1.0.0","hasInstallScript":true}"#,
+        );
+        let why = ok(&linked).unwrap_err();
+        assert!(
+            why.contains("helper, which fake-burst needs, is linked to a folder"),
+            "{why}"
+        );
+        let from_git = lock(
+            r#","dependencies":{"helper":"1.0.0"}"#,
+            r#","node_modules/helper":{"version":"1.0.0","resolved":"git+https://example.com/h.git#abc"}"#,
+        );
+        assert!(ok(&from_git)
+            .unwrap_err()
+            .contains("helper, which fake-burst needs, coming from"));
+    }
+
+    /// Found by the second review, of the first review's fixes: a git address that starts
+    /// `https://`, two keys for one folder through a character the file system folds and
+    /// Rust's lower-casing doesn't, an entry under the pin's folder no entry lists, a
+    /// dependency with no entry, and the pin's entry saying it is another package. And what
+    /// the first fixes refused that npm writes itself: a folder beside the project.
+    #[test]
+    fn a_lock_is_read_as_npm_writes_one_and_nothing_else() {
+        let m = pinned();
+        let ok = |lock: &str| check_pins(&m, Some(lock), &on_disk("1.2.3"), None);
+        for from in [
+            "https://github.com/owner/repo.git#abc",
+            "https://github.com/owner/repo#abc",
+            "https://gitlab.com/owner/repo.git#abc",
+            "https://bitbucket.org/owner/repo#abc",
+            "https://codeload.github.com/owner/repo/tar.gz/abc",
+            "https://example.com/fake-burst-1.2.3.tar.gz",
+            "https://registry.example/fake-burst/-/fake-burst-1.2.3.tgz#x",
+        ] {
+            let why = ok(&lock(&format!(r#","resolved":"{from}""#), "")).unwrap_err();
+            assert!(why.contains("not a registry's tarball"), "{from}: {why}");
+        }
+        let http = ok(&lock(
+            r#","resolved":"http://localhost:4873/fake-burst/-/fake-burst-1.2.3.tgz""#,
+            "",
+        ))
+        .unwrap_err();
+        assert!(http.contains("not over https"), "{http}");
+        for good in [
+            "https://registry.npmjs.org/fake-burst/-/fake-burst-1.2.3.tgz",
+            "https://npm.example.com/@acme/x/-/x-1.0.0.tgz",
+        ] {
+            assert_eq!(
+                ok(&lock(&format!(r#","resolved":"{good}""#), "")),
+                Ok(()),
+                "{good}"
+            );
+        }
+        for alias in [
+            "node_modules/fake-bur\u{17f}t",
+            "node_modules/FAKE-B~1",
+            "node_modules/fake-burst\u{200b}",
+        ] {
+            let why = ok(&lock("", &format!(r#","{alias}":{{"version":"1.2.3"}}"#))).unwrap_err();
+            assert!(
+                why.contains("isn't how npm writes a folder"),
+                "{alias}: {why}"
+            );
+        }
+        // npm writes `../shared` for `"shared": "file:../shared"`: not the pin's, and taken.
+        let beside = lock(
+            "",
+            r#","node_modules/shared":{"resolved":"../shared","link":true},"../shared":{"version":"1.0.0"}"#,
+        );
+        assert_eq!(ok(&beside), Ok(()));
+        assert!(ok(&lock(
+            "",
+            r#","node_modules/x/../../y":{"version":"1.0.0"}"#
+        ))
+        .is_err());
+        // Under the pin's folder, listed or not: its rules hold.
+        let unlisted = lock(
+            "",
+            r#","node_modules/fake-burst/node_modules/helper":{"version":"1.0.0","hasInstallScript":true}"#,
+        );
+        assert!(ok(&unlisted)
+            .unwrap_err()
+            .contains("helper, which fake-burst needs, runs a script"));
+        let unlisted_git = lock(
+            "",
+            r#","node_modules/fake-burst/node_modules/helper":{"version":"1.0.0","resolved":"git+ssh://git@example.com/h.git#abc"}"#,
+        );
+        assert!(ok(&unlisted_git).is_err());
+        // A dependency with no entry would come from above the project; an optional one may.
+        let needs = lock(r#","dependencies":{"helper":"1.0.0"}"#, "");
+        assert!(ok(&needs)
+            .unwrap_err()
+            .contains("needs helper, and package-lock.json has no entry"));
+        assert_eq!(
+            ok(&lock(r#","optionalDependencies":{"helper":"1.0.0"}"#, "")),
+            Ok(())
+        );
+        // The pin's entry may not say it is another package.
+        let renamed = lock(r#","name":"left-pad""#, "");
+        assert!(ok(&renamed)
+            .unwrap_err()
+            .contains("says it is left-pad: an alias isn't a pin"));
+        // A pinned package's folder that is a link on disk.
+        let linked = check_pins(
+            &m,
+            Some(&lock("", "")),
+            &|_| Some("{\"cairn:link\":true}".to_string()),
+            None,
+        );
+        assert!(linked.unwrap_err().contains("is a link to a folder"));
+    }
+
+    /// A package's name is what its built files are called, so it is no path.
+    #[test]
+    fn a_package_name_is_a_files_name() {
+        let named = |n: &str| {
+            manifest(&format!(
+                "[package]\nname = \"{n}\"\nnamespace = \"Acme\"\n"
+            ))
+        };
+        for bad in [
+            "../victim/owned",
+            "a/b",
+            "a\\\\b",
+            ".hidden",
+            "",
+            "a..b",
+            "a b",
+        ] {
+            assert!(named(bad).is_err(), "{bad:?} was taken");
+        }
+        for good in ["acme", "acme-support", "shared_rules", "v2.shop", "9lives"] {
+            assert!(
+                named(good).is_ok(),
+                "{good:?} was refused: {:?}",
+                named(good)
+            );
+        }
+    }
+
+    #[test]
+    fn a_script_anywhere_in_what_the_module_needs_is_refused() {
+        let m = pinned();
+        // fake-burst needs a, found in its own node_modules; a needs b, found at the top.
+        let deep = lock(
+            r#","dependencies":{"a":"1.0.0"}"#,
+            r#","node_modules/fake-burst/node_modules/a":{"version":"1.0.0","dependencies":{"b":"1.0.0"}},"node_modules/b":{"version":"1.0.0","hasInstallScript":true},"node_modules/unrelated":{"hasInstallScript":true}"#,
+        );
+        let why = check_pins(&m, Some(&deep), &on_disk("1.2.3"), None).unwrap_err();
+        assert!(
+            why.contains("b, which fake-burst needs, runs a script"),
+            "{why}"
+        );
+        // A package nothing the module needs reaches isn't asked about.
+        let apart = lock("", r#","node_modules/unrelated":{"hasInstallScript":true}"#);
+        assert_eq!(
+            check_pins(&m, Some(&apart), &on_disk("1.2.3"), None),
+            Ok(())
+        );
+    }
+}

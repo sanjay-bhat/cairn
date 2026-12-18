@@ -424,6 +424,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             resolved: HashMap::new(),
             locals: Locals::default(),
             block_ends: Vec::new(),
+            own_depth: 0,
+            stmt_expr: None,
             untyped_holes: Default::default(),
             let_names: HashMap::new(),
             wants: HashMap::new(),
@@ -759,6 +761,10 @@ struct Checker<'a> {
     locals: Locals,
     /// Where each block being checked ends, innermost last.
     block_ends: Vec<u32>,
+    /// How many blocks deep the body of the function being checked is, and the expression
+    /// statement being checked: a `Log.With` is one of the body's own statements (C0300).
+    own_depth: usize,
+    stmt_expr: Option<Span>,
     /// Signatures of local functions, so calls to generic ones infer their parameters.
     local_fns: Vec<FnSig>,
     /// Is the expression being checked used as a value (rather than as a statement)?
@@ -3201,7 +3207,11 @@ impl Checker<'_> {
                             c.expect_ty(d.span, &found, &p.ty);
                         }
                     }
+                    // A constructor's body is a body of its own, as a function's is: a
+                    // `Log.With` may be one of its statements (C0300).
+                    let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&ctor.body, None);
+                    c.own_depth = depth;
                     c.pop();
                 });
             }
@@ -3212,7 +3222,9 @@ impl Checker<'_> {
                     ..FnCtx::default()
                 };
                 let needed = self.with_ctx(ctx, |c| {
+                    let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&t.body, None);
+                    c.own_depth = depth;
                     (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
                 self.tests_needed.extend(needed.0);
@@ -3229,7 +3241,9 @@ impl Checker<'_> {
                     let elem = c.elem_ty(&src_ty);
                     c.push();
                     c.binding_pattern(&e.pat, &elem, false);
+                    let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&e.body, None);
+                    c.own_depth = depth;
                     c.pop();
                     (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
@@ -3640,7 +3654,9 @@ impl Checker<'_> {
                 // An `if` chain with no final `else` at the end can fall through: that's a
                 // missing `return` (C0213), not an `if` of the wrong type (C0204).
                 let open_if = b.tail.as_deref().is_some_and(if_without_else);
+                let depth = std::mem::replace(&mut self.own_depth, self.block_ends.len() + 1);
                 let found = self.block(b, if open_if { None } else { expected });
+                self.own_depth = depth;
                 match &b.tail {
                     // Whatever its branches hold, the chain can fall through.
                     Some(_) if open_if && returns_value => self.missing_return(f, sig, b),
@@ -4537,7 +4553,9 @@ impl Checker<'_> {
                 Ty::Void
             }
             StmtKind::Expr { expr, .. } => {
+                let outer = self.stmt_expr.replace(expr.span);
                 let t = self.expr(expr, None);
+                self.stmt_expr = outer;
                 // `Err("x");` on its own: a value nothing takes, of a type nothing says.
                 self.whole_value(expr, &t);
                 self.ignored_result(expr, &t);
@@ -7558,7 +7576,9 @@ impl Checker<'_> {
             .as_ref()
             .or(plain_for.as_ref())
             .filter(|r| **r != Ty::Void);
+        let depth = std::mem::replace(&mut self.own_depth, self.block_ends.len() + 1);
         let body_ty = self.expr(body, body_expected);
+        self.own_depth = depth;
         let returned = std::mem::replace(&mut self.returns, saved_returns);
         self.value_ctx = saved_value;
         self.ctx.ret = saved_ret;
@@ -7799,6 +7819,22 @@ impl Checker<'_> {
                 // modules that are here already (`Console`, `Math`, `Assert`) can't be.
                 if let Some(module) = self.std_module(callee) {
                     self.args_unknown(args);
+                    // `Task()`: a type, made only by calling an `async` function (fuzz seed
+                    // 590: it got as far as the code generator).
+                    if module == "Task" {
+                        self.err(
+                            Diagnostic::error(
+                                "C0207",
+                                "`Task` is a type, not a function".to_string(),
+                                callee.span,
+                            )
+                            .with_label("can't be called")
+                            .with_note(
+                                "a task is what an `async` function gives when it's called without `await`",
+                            ),
+                        );
+                        return Ty::Unknown;
+                    }
                     if ["Console", "Log", "Math", "Assert", "Std"].contains(&module) {
                         self.err(
                             Diagnostic::error(

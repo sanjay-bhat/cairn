@@ -1,0 +1,12 @@
+// `Log.With` adds attributes until its function returns, so it is one of the function's
+// own statements: never inside an `if`, a loop or another expression (decision 0087).
+record Order(string Id, int Cents);
+
+void Charge(Order order, bool retry) {
+    if (retry) {
+        Log.With(order.Id);
+    }
+    Log.Info($"charging {order.Cents}");
+}
+
+Charge(Order("A-1", 250), true);

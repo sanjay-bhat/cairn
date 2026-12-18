@@ -1,7 +1,7 @@
 //! JSON values, read and written: what the language server's messages are made of. Small
 //! on purpose (the compiler has no dependencies to bring a JSON library with).
 
-use cairn_compiler::diag::json_str;
+use crate::diag::json_str;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {

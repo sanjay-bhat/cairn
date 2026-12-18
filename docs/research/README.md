@@ -17,6 +17,8 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research K: breadcrumbs](2026-12-11-breadcrumbs.md) | A breadcrumbs feature like Angular's, or one from a framework or language that does it better, or Cairn's own equivalent of it? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted three of five proposals and deferred two) |
 | [Research L: zero-knowledge proofs](2026-12-11-zero-knowledge.md) | Zero-knowledge proofs seem novel: can Cairn use them in any capacity? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted six of seven proposals and deferred one) |
 | [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, and [decision 0079](../decisions/0079-the-servers-bars-by-host.md) adopted five of the other six and deferred one) |
+| [Research N: the npm package](2026-12-15-npm-package.md) | How can the `cairn-lang` npm package be improved further, against what comparable packages do and what went wrong for them? (asked 15 December 2026, after milestone 7's steps 1 to 7 were built; to validate) |
+| [Research O: the wedge](2026-12-17-wedge.md) | Is "the safest way to run code a model wrote" the right wedge for Cairn, who needs it, what is the smallest convincing milestone, and how do MoonBit, Gleam, Kotlin, Swift, C# and Roc compare? (asked 16 December 2026, handed back 17 December; to validate) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -164,7 +166,7 @@ What it declined is not listed: it stays declined. The framework's items are mar
 | D-7 | "Who may call": deny by default, a named marker, opaque proof of identity | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-8 | Warning baselines | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-9 | Agent guidelines and skills shipped by packages | Phase 8 | Adopted: composing in M7, packages in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
-| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, M7 or Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md), [0086](../decisions/0086-milestone-7-scope-and-order.md)) |
 | D-11 | Upgrade guides as data | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-12 | Decoding goes through a type's own check | Phase 6 | Adopted, Phase 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-13 | Jobs as durable functions with data-only arguments | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
@@ -318,3 +320,47 @@ The report ran nothing, so every figure in it for Cairn is an estimate. M-1 was 
 | M-5 | Trim the instance: linear memory only for a module that uses buffers, the loader's closures shared between instances | Phase 4 | Deferred ([0079](../decisions/0079-the-servers-bars-by-host.md)) until a program runs hundreds of requests in flight: it is not the cause of the benchmark's number |
 | M-6 | A native host on Wasmtime, as a time-boxed spike: 10 to 20 MB estimated, strings and every host function to be written again | Phase 4 | Adopted as a spike only, Phase 4, after milestone 6 ([0079](../decisions/0079-the-servers-bars-by-host.md)): the benchmark's service, one endpoint, measured before any native host is promised or built. Its target is the slowest 1% within 1.5× Rust's and peak memory within twice Rust's |
 | M-7 | Restate the memory bar by kind of host: on a JavaScript engine, no heavier than the same service in TypeScript | Phase 4 | Adopted ([0079](../decisions/0079-the-servers-bars-by-host.md)): on a JavaScript engine, the slowest 1% within 1.25× the same service in TypeScript on the same host and peak memory no more; the bar against Rust becomes the native host's target. Since 14 December 2026 the TypeScript is the one compiled to JavaScript first ([0080](../decisions/0080-the-typescript-the-bar-is-against.md)) |
+
+## Report N: the npm package
+
+Asked on 15 December 2026, after milestone 7's npm steps 1 to 7. The agent read and measured, and changed nothing. Its note that `cairn test` failed in the working tree was the crossing work in progress (a helper named like one in the logs region), fixed before anything was committed.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| N-1 | Publishing locked to `main`: a GitHub environment only `main` may deploy to, named in npm's trusted-publisher setup, and staged, stage-only publishing approved with 2FA | Phase 4 | To validate |
+| N-2 | A clean release `compiler.wasm`: `CAIRN_VERSION` set by `build-npm.mjs` (else `--version` says 0.0.0 and `cairn new` pins `"*"`), the builder's paths remapped out of it, the toolchain pinned, its hash in `SHA256SUMS` | Phase 4 | Adopted, built 15 December 2026 ([0086](../decisions/0086-milestone-7-scope-and-order.md)): the version passed, paths remapped and refused; the toolchain pin and `SHA256SUMS` go with step 8's release job |
+| N-3 | Windows: six path checks in `cli.mjs` and `vite.mjs` that compare against `/`, one `within` helper, and Windows in CI's npm job | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): `within`, LF checkouts, a Windows CI job |
+| N-4 | Types for `cairn-lang/vite` and `cairn-lang/compiler`, `loadCompiler()` reading a `file:` URL in Node, and the compiler's request protocol marked unstable or kept out of the public API | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): `vite.d.mts`, `compiler.d.mts`, checked in strict `tsc`; `request` and `test` untyped and called unstable |
+| N-5 | The licence texts and the crates inside the wasm, with their licences, in the tarball | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): licences and `THIRD-PARTY.md` from `cargo tree` |
+| N-6 | One program per project in the plugin: two imports of one project gave two builds and two instances | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): one virtual module per project |
+| N-7 | The plugin's errors with `id`, `loc` and `frame` for Vite's overlay; new `.crn` files watched by their folders; hook filters | Phase 4 | To validate |
+| N-8 | A panic inside the compiler keeps its message and place, through a panic hook writing to the reply slot | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): a panic hook, read into `CompilerCrash` |
+| N-9 | `--version` says it is the npm build; a Node 22 and Wasm GC check first; the README on pinning, no telemetry or network, Deno and Bun; an `.npmrc` with `ignore-scripts=true` in the starter | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)), and the command made to work under Node's permission model, which it didn't |
+| N-10 | Pinned npm modules: a clear message for workspaces and for pnpm, Yarn and Bun locks now, npm workspaces supported later | Phase 4 | Adopted in part ([0086](../decisions/0086-milestone-7-scope-and-order.md)): the message names the lock found; workspaces stay to validate |
+| N-11 | An opt-level and `wasm-opt` experiment for the npm compiler, run in CI; `compileStreaming` in browsers | Phase 4 | To validate |
+| N-12 | Vitest and dev-server reload tests; `this.environment` in place of `ssr`; the dev server's maps pruned | Phase 4 | To validate |
+| N-13 | The `.wasm` as a module import for runtimes that can't compile bytes (workerd behind Cloudflare's Vite plugin) | Phase 4 | To validate |
+| N-14 | A compiler database kept between requests in `cairn-wasm`, for watch and dev rebuilds | Phase 4 | To validate |
+| N-15 | `cargo auditable` and an SBOM; a job that rebuilds the published tag and compares the hash | Phase 4 | To validate |
+
+## Report O: the wedge
+
+Asked on 16 December 2026, with MoonBit added at the maintainer's request, and handed back the next day. The agent only read; its web searches named other products, never this project or its owner. Its MoonBit funding and licence claims rest on secondary sources that disagree, and JEP 486 was read through the JDK bug page.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| O-1 | Adopt "the check before the sandbox" as the wedge's pitch: Cairn runs inside isolates, and adds refusal before running, a reach report and replay | Phase 4 | To validate |
+| O-2 | Make "code mode, first cut" (a runner on npm, typed MCP tools, a reach report, fuel and budgets, replay of tool calls, a published benchmark) the first milestone of Phase 5, pulled forward from Phase 6 | Phase 4 | To validate |
+| O-3 | Ship `cairn-lang/codemode`: the compiler in-process on Node, `workerd` and browsers, plus an adapter for Cloudflare's `Executor` interface | Phase 5 | To validate |
+| O-4 | Generate typed Cairn tool declarations, each a narrow capability, from an MCP server's tool list | Phase 5 | To validate |
+| O-5 | Return a reach report with every check, and refuse a program beyond its grant before any of it runs | Phase 5 | To validate |
+| O-6 | Build fuel as instrumented, deterministic step counting in the compiler, alongside per-tool call budgets | Phase 5 | To validate |
+| O-7 | Record and replay limited to tool calls, first | Phase 5 | To validate |
+| O-8 | A code-mode benchmark: Cairn against TypeScript (QuickJS or Dynamic Worker) and Python (Monty), with an injection suite, published whatever the result | Phase 5 | To validate |
+| O-9 | Extend `bench/models` with tasks that use `uses`, tools and budgets, since today's 98% doesn't cover them | Phase 5 | To validate |
+| O-10 | Name TACIT, Monty and Dynamic Workers in decision records and on the site, and answer the Java and .NET history (grants are missing imports, not stack inspection) | Phase 4 | To validate |
+| O-11 | Move `Std.Db`, `Std.Kv`, Datadog export, durable runs, receipts and the full Manager chain after the wedge | Phase 4 | To validate |
+| O-12 | Recast Phase 5's AI preview release as the injection, budget and replay demo | Phase 4 | To validate |
+| O-13 | Reach out to the TACIT authors and the AgentDojo community for a comparison, through public channels | Phase 5 | To validate |
+| O-14 | A Workers starter: a `search`/`execute` MCP server whose `execute` runs Cairn | Phase 5 | To validate |
+| O-15 | Lead the positioning with permissions, and present syntax as familiarity for models and people | Phase 4 | To validate |

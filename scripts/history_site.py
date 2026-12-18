@@ -385,12 +385,15 @@ def build_index(story, home_of_history="./"):
     # The sample programs, with what the spec says each shows.
     shows = dict(re.findall(r"^\| \[([\w.-]+(?:\.crn|/))\]\([^)]*\) \| (.*?) \|$", read("spec/README.md"), flags=re.M))
     for name in sorted(os.listdir(os.path.join(ROOT, "examples"))):
-        # A project: shown by its entry file.
+        # A project: shown by its entry file, or a library by its first source file.
         if os.path.isfile(os.path.join(ROOT, "examples", name, "cairn.toml")):
-            source = read(f"examples/{name}/src/main.crn")
+            src = os.path.join(ROOT, "examples", name, "src")
+            first = "main.crn" if os.path.isfile(os.path.join(src, "main.crn")) else sorted(f for f in os.listdir(src) if f.endswith(".crn"))[0]
+            shown = f"examples/{name}/src/{first}"
+            source = read(shown)
             entries.append(entry("example", f"examples/{name}/", f"{shows.get(name + '/', '')}. {lead_comment(source)}",
-                                 blob(f"examples/{name}/src/main.crn"),
-                                 example={"title": f"examples/{name}/src/main.crn", "code": source, "url": blob(f"examples/{name}/src/main.crn")}))
+                                 blob(shown),
+                                 example={"title": shown, "code": source, "url": blob(shown)}))
         if name.endswith(".crn"):
             source = read(f"examples/{name}")
             entries.append(entry("example", f"examples/{name}", f"{shows.get(name, '')}. {lead_comment(source)}",

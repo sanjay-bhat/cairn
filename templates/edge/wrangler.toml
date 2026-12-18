@@ -1,0 +1,9 @@
+name = "edge-starter"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+# `cairn build src/main.crn` writes the module; wrangler compiles it, since a worker can't.
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = false

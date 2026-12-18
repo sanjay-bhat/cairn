@@ -85,7 +85,9 @@ export function summary(path, base, head, check) {
   let changed = false;
 
   // Capabilities: what needs each, and where the chains of calls to it start.
-  const caps = (r) => r.capabilities ?? {};
+  // With nothing inherited: a capability's name is the program's, and `constructor` or
+  // `__proto__` found on a plain object would be `Object`'s own.
+  const caps = (r) => Object.assign(Object.create(null), r.capabilities ?? {});
   const before = caps(base);
   const after = caps(head);
   const capLines = [];
@@ -109,6 +111,40 @@ export function summary(path, base, head, check) {
   if (capLines.length) {
     changed = true;
     out.push("**What the code may do** (each capability a function declares with `uses`):", ...listed(capLines, (l) => l), "");
+  }
+
+  // JavaScript modules: each can do whatever the host can, whatever its bindings' `uses`
+  // say (decision 0068), so a new one, or a new version of one, is shown.
+  const moduleLine = (m) => (m.npm ? `the npm package \`${code(`${m.npm}@${m.version ?? ""}`)}\`` : `the file \`${code(m.file ?? "")}\``);
+  const moduleKey = (m) => `${m.name}\u0000${m.npm ?? ""}\u0000${m.version ?? ""}\u0000${m.file ?? ""}`;
+  const newModules = added(head.modules ?? [], base.modules ?? [], moduleKey);
+  if (newModules.length) {
+    changed = true;
+    out.push(
+      "**New JavaScript modules** (each can do whatever the host can):",
+      ...listed(newModules, (m) => `- \`${code(m.name)}\`: ${moduleLine(m)}`),
+      "",
+    );
+  }
+
+  // What the pinned npm packages bring (decision 0086): a dependency is held by the lock,
+  // not by a pin, so each one added, gone, or at another version or hash is shown.
+  const npmKey = (p) => `${p.name}\u0000${p.pin}`;
+  const npmWas = new Map((base.npm ?? []).map((p) => [npmKey(p), p]));
+  const npmNow = new Map((head.npm ?? []).map((p) => [npmKey(p), p]));
+  const npmLines = [];
+  const pkg = (p) => `\`${code(`${p.name}@${p.version}`)}\``;
+  const why = (p) => (p.pinned ? `pinned as \`${code(p.pin)}\`` : `needed by \`${code(p.pin)}\``);
+  for (const [k, p] of npmNow) {
+    const was = npmWas.get(k);
+    if (!was) npmLines.push(`- new: ${pkg(p)}, ${why(p)}`);
+    else if (was.version !== p.version) npmLines.push(`- ${pkg(was)} is now ${pkg(p)}, ${why(p)}`);
+    else if (was.integrity !== p.integrity) npmLines.push(`- ${pkg(p)}, ${why(p)}: **its hash changed** with its version the same: \`${code(was.integrity)}\` to \`${code(p.integrity)}\``);
+  }
+  for (const [k, p] of npmWas) if (!npmNow.has(k)) npmLines.push(`- gone: ${pkg(p)}, ${why(p)}`);
+  if (npmLines.length) {
+    changed = true;
+    out.push("**What the pinned npm packages bring** (each is held by package-lock.json, so read these):", ...listed(npmLines, (l) => l), "");
   }
 
   // The interface: what other files and packages can use.
@@ -140,7 +176,66 @@ export function summary(path, base, head, check) {
     changed = true;
     out.push(`**Holes left** (\`todo()\`): ${newHoles.length} new.`, ...listed(newHoles, (h) => `- \`${code(h.file)}:${Number(h.line) || 0}\`: \`${code(h.code)}\``), "");
   }
-  if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, or its holes.", "");
+  // What the program logs (decision 0087): an event is its level, its template and its
+  // attributes, wherever it moved to.
+  const names = (e) => (e.attributes ?? []).map((a) => `${a.name}: ${a.type}`).join(", ");
+  const eventKey = (e) => (e.with ? `with\u0000${names(e)}` : `${e.level}\u0000${e.event}\u0000${names(e)}`);
+  const eventLine = (e) =>
+    e.with
+      ? `\`Log.With\` of \`${code(names(e))}\` (\`${code(e.file)}:${Number(e.line) || 0}\`)`
+      : `${code(e.level)} \`${code(e.event)}\`${names(e) ? ` with \`${code(names(e))}\`` : ""} (\`${code(e.file)}:${Number(e.line) || 0}\`)`;
+  if (Array.isArray(head.logs) && Array.isArray(base.logs)) {
+    const newEvents = added(head.logs, base.logs, eventKey);
+    const goneEvents = added(base.logs, head.logs, eventKey);
+    if (newEvents.length || goneEvents.length) {
+      changed = true;
+      out.push(
+        `**What the program logs**: ${newEvents.length} new or changed, ${goneEvents.length} gone.`,
+        ...listed(newEvents, (e) => `- ${eventLine(e)}`),
+        ...listed(goneEvents, (e) => `- gone: ${eventLine(e)}`),
+        "",
+      );
+    }
+  }
+
+  // What crosses the program's edge (decision 0087): requests out, what a server takes and
+  // answers, and the bindings to JavaScript.
+  const types = (l) => (l ?? []).join(", ");
+  const wire = (r) => r.wire ?? {};
+  const wireLines = [];
+  const outKey = (o) => `${o.call}\u0000${o.to}\u0000${types(o.reads)}\u0000${types(o.writes)}`;
+  for (const o of added(wire(head).out ?? [], wire(base).out ?? [], outKey)) {
+    const reads = o.reads?.length ? `, reading \`${code(types(o.reads))}\`` : "";
+    const writes = o.writes?.length ? `, sending \`${code(types(o.writes))}\`` : "";
+    wireLines.push(`- a request out: \`${code(o.call)}\` to \`${code(o.to)}\` in \`${code(o.in)}\` (\`${code(o.file)}:${Number(o.line) || 0}\`)${writes}${reads}`);
+  }
+  const serveKey = (v) => `${v.handler}\u0000${types(v.reads)}\u0000${types(v.writes)}`;
+  for (const v of added(wire(head).serves ?? [], wire(base).serves ?? [], serveKey)) {
+    wireLines.push(`- served by \`${code(v.handler)}\` (\`${code(v.file)}:${Number(v.line) || 0}\`), taking \`${code(types(v.reads)) || "no JSON"}\`, answering \`${code(types(v.writes)) || "no JSON"}\``);
+  }
+  const externKey = (x) => `${x.module}\u0000${x.js}\u0000${types(x.params)}\u0000${x.returns}`;
+  for (const x of added(wire(head).externs ?? [], wire(base).externs ?? [], externKey)) {
+    wireLines.push(`- a binding: \`${code(x.name)}(${code(types(x.params))})\` gives \`${code(x.returns)}\`, from \`${code(x.module ?? "the host")}\`'s \`${code(x.js ?? "?")}\` (\`${code(x.file)}:${Number(x.line) || 0}\`)`);
+  }
+  if (wireLines.length) {
+    changed = true;
+    out.push("**What crosses the program's edge** (new or changed):", ...listed(wireLines, (l) => l), "");
+  }
+  // The ledger (decision 0074, J-3): what each public or `[Tool]` declaration newly rests
+  // on, itself or through what it calls.
+  const flat = (r) => (r.restsOn ?? []).flatMap((d) => (d.restsOn ?? []).map((on) => ({ ...on, of: d.name, tool: d.tool, at: `${d.file}:${Number(d.line) || 0}` })));
+  const restKey = (x) => `${x.of}\u0000${x.kind}\u0000${x.in}`;
+  const restWord = { todo: "unfinished code (`todo()`)", panic: "a `panic`", Unwrap: "an `Unwrap`", extern: "a binding to JavaScript" };
+  const newRests = added(flat(head), flat(base), restKey);
+  if (newRests.length) {
+    changed = true;
+    out.push(
+      "**What public code rests on** (itself or through what it calls):",
+      ...listed(newRests, (x) => `- ${x.tool ? "the tool " : ""}\`${code(x.of)}\` (\`${code(x.at)}\`) now rests on ${restWord[x.kind] ?? `\`${code(x.kind)}\``} in \`${code(x.in)}\` (\`${code(x.file)}:${Number(x.line) || 0}\`)`),
+      "",
+    );
+  }
+  if (!changed) out.push("No change to what the code may do, what its npm packages bring, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on.", "");
   out.push("<sub>Read from the code by `cairn check --emit reach`, without running it.</sub>");
   return out.join("\n") + "\n";
 }

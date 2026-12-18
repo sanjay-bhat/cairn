@@ -254,13 +254,16 @@ fn the_example_projects_check_run_and_pass_their_tests() {
         if !node_ok() {
             continue;
         }
-        let run = cairn("run");
-        assert!(
-            run.status.success(),
-            "{}: {}",
-            dir.display(),
-            String::from_utf8_lossy(&run.stderr)
-        );
+        // A library (`examples/15-shared-rules`) has no entry to run.
+        if dir.join("src/main.crn").is_file() {
+            let run = cairn("run");
+            assert!(
+                run.status.success(),
+                "{}: {}",
+                dir.display(),
+                String::from_utf8_lossy(&run.stderr)
+            );
+        }
         let test = cairn("test");
         let report = String::from_utf8_lossy(&test.stdout);
         assert!(

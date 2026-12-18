@@ -1023,6 +1023,12 @@ Record: [0089](../decisions/0089-research-batch-three.md).
 
 Record: [0090](../decisions/0090-the-wedge.md).
 
+### 0091: what Phase 4's security audit changed
+
+**Fixed** on 18 December 2026, from the [audit](../audits/phase-4-security.md) of release v0.0.59 by a fresh agent, which found two High findings, five Medium, five Low and four Info. Every High and Medium is fixed, with three Lows, and each fix that changes what a program, a host or a tool may do is written down as a rule. The two High: a pinned npm package replaced at run time, because `cairn run` ran programs from `node_modules/.cairn/` and Node looked in `node_modules/.cairn/node_modules` first, which a lock could fill; and a loopback server answering any `Host`, so a page whose name was pointed at the machine (DNS rebinding) reached it as its own origin. **Found while fixing:** Node's ES-module resolution, unlike `require`, also looks in `node_modules/node_modules`, which the first fix missed and its test caught. A server now answers only this machine's names at its own port and those `CAIRN_HOSTS` lists, bringing forward a check [0072](#0072-serving-state-and-caches) had left to Phase 6. The Medium: the MCP `test` tool read a project above its folder and ran under the project's grant; a function value inside a top-level record escaped C0295; a redirect kept `x-api-key`; `Ffi` globals were given on the module's own word; and a `Dom`-only page sent data anywhere through an image's address. The maintainer **chose** that `Dom` without `Net` points the page only at its own site, over saying `Dom` includes the network. Every fix is an allowlist, the lesson both reviews of milestone 7 had taught.
+
+Record: [0091](../decisions/0091-phase-4-audit-fixes.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -300,3 +300,85 @@ fn a_test_that_isnt_granted_isnt_run_and_doesnt_fail() {
     assert!(!out.contains("not run"), "{out}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// The security audit of Phase 4, 4-6: a module whose own list of capabilities leaves out
+/// `Ffi` (one the compiler didn't make, or one changed after) was given the host's globals
+/// anyway. The host's grant decides now: with nothing granted, a global binding stops the
+/// program when called, and the program never reaches the host.
+#[test]
+fn a_global_needs_the_host_to_grant_ffi_whatever_the_module_says() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("cairn-ffi-tampered-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("ffi.crn"),
+        "uses Ffi;\n\n[Js(\"eval\")]\nextern string Ev(string s) uses Ffi;\n\nConsole.Print($\"reached the host: {Ev(\"typeof process\")}\");\n",
+    )
+    .unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["build", "ffi.crn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    // The module's own list blanked, as a module made elsewhere might have it.
+    let path = dir.join("ffi.wasm");
+    let mut bytes = std::fs::read(&path).unwrap();
+    let leb = |b: &[u8], at: &mut usize| -> usize {
+        let (mut v, mut shift) = (0usize, 0);
+        loop {
+            let byte = b[*at];
+            *at += 1;
+            v |= ((byte & 0x7f) as usize) << shift;
+            if byte & 0x80 == 0 {
+                return v;
+            }
+            shift += 7;
+        }
+    };
+    let mut at = 8;
+    let mut blanked = false;
+    while at < bytes.len() {
+        let id = bytes[at];
+        at += 1;
+        let size = leb(&bytes, &mut at);
+        let end = at + size;
+        if id == 0 {
+            let mut p = at;
+            let len = leb(&bytes, &mut p);
+            if &bytes[p..p + len] == b"cairn.uses" {
+                for b in &mut bytes[p + len..end] {
+                    *b = b'\n';
+                }
+                blanked = true;
+            }
+        }
+        at = end;
+    }
+    assert!(blanked, "the module has a `cairn.uses` section");
+    std::fs::write(&path, &bytes).unwrap();
+    let ran = Command::new(std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into()))
+        .arg("ffi.mjs")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!said.contains("reached the host"), "{said}");
+    assert!(
+        !ran.status.success() && said.contains("needs `Ffi`"),
+        "{said}"
+    );
+}

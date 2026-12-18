@@ -4165,6 +4165,27 @@
       "decision:0065",
       "doc:docs/research/2026-12-17-wedge.md"
      ]
+    },
+    {
+     "id": "d0091-the-inspector",
+     "title": "The inspector's report",
+     "scene": "review",
+     "caption": "A fresh AI attacked the whole project and found two serious holes: a pinned package that could be swapped, and a home server any website could reach. Both fixed, and five lesser ones.",
+     "found": [
+      "a pinned package swapped at run time",
+      "a home server any website could reach",
+      "a page program that could send data anywhere"
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "What it may reach is decided by the grant, every time."
+      }
+     ],
+     "sources": [
+      "decision:0091",
+      "doc:docs/audits/phase-4-security.md"
+     ]
     }
    ]
   },

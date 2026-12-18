@@ -4873,3 +4873,28 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **What broke and was right to.** Two serving tests and the server benchmark's load sent
   `Host: x` or `Host: 127.0.0.1` with no port; they name the server's port now, as a
   browser does.
+
+
+## 2026-12-18: the audit's Medium findings fixed (decision 0091)
+
+- **4-3 and 4-9.** The MCP `test` tool now tests a file of a project only when all of the
+  project is inside the server's folder, as `fill` held, and grants nothing: `test_paths`
+  takes whether a project's `[test] grant` applies, and only the command applies it.
+- **4-4.** A function value inside a top-level record, tuple, option or result counts as
+  state; a top-level function value alone is still followed by name, so `let double = ...`
+  in a handler stays fine. The corpus held: only the new program's output changed.
+- **4-5.** A redirect to another origin keeps an allowlist of headers with no credential.
+- **4-6.** Global bindings, and members of a global `extern class`, need the host's `Ffi`.
+  **Dead end avoided:** gating every global class's constructor would have broken
+  `Std.Dom`, whose `Element` is a global class with no members of its own; the members are
+  what run host code, so they carry the gate.
+- **4-7.** Sanjay chose that `Dom` without `Net` points the page only at its own site.
+  `refuses` checks every attribute that loads an address, `srcset` by candidate, and a
+  `style` or a `style` element's text for anything that could name one. Held in Chromium and
+  Firefox; Safari runs in CI.
+- **Also 4-8.** A form's `POST` with `Digest`, `Negotiate` or `NTLM` credentials is refused
+  from another site, as `Basic` was.
+- **Also 4-15.** SECURITY.md said "no network" and gating "in milestone 6"; it now says what
+  each capability gives.
+- **Caught by the suite.** Renaming test folders broke a test that finds the runner by its
+  folder's name; `fresh_folder` takes a prefix, and test folders keep theirs.

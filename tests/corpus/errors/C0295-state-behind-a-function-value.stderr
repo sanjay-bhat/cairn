@@ -1,0 +1,21 @@
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `holder`, which is there before the request and after it
+  --> errors/C0295-state-behind-a-function-value.crn:19:22
+   |
+19 |     await Http.Serve(request => Response.Text(holder.Add(request.Query("secret") ?? "")));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `holder` is touched at line 19; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, Phase 5), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `pair`, which is there before the request and after it
+  --> errors/C0295-state-behind-a-function-value.crn:23:22
+   |
+23 |     await Http.Serve(request => {
+   |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `pair` is touched at line 24; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, Phase 5), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `maybe`, which is there before the request and after it
+  --> errors/C0295-state-behind-a-function-value.crn:30:22
+   |
+30 |     await Http.Serve(request => {
+   |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `maybe` is touched at line 31; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, Phase 5), keyed by whom it is for
+

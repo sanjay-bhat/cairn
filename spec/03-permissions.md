@@ -28,7 +28,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Env` | Environment variables and secrets |
 | `Clock` | The current time, and timers |
 | `Random` | Non-deterministic random numbers (seeded generators are pure) |
-| `Dom` | The browser page |
+| `Dom` | The browser page, pointed only at its own site: an address on another site, in anything that loads or sends one, needs `Net` too |
 | `Spawn` | Starting workers |
 | `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
 | `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |

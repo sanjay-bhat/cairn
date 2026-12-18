@@ -483,9 +483,21 @@ export function bindExterns(module, modules, hooks) {
     // Where the function is: an export of a module handed over, or a global of the host
     // reached through its own properties, `Math.hypot` from `Math`.
     let fn, self;
+    // What reaches the host's own globals is `Ffi`'s, and only a program granted `Ffi` is
+    // given it: the host's word, not only the module's own list, which a module the compiler
+    // didn't make can leave `Ffi` out of (the security audit of Phase 4, 4-6). Not granted,
+    // the binding is there and stops whatever calls it.
+    const ungrantedFfi = () => {
+      fn = () => hooks.panic(`\`${shown}\` reaches the host's globals, which needs \`Ffi\`, and this program's host doesn't grant it`);
+      self = undefined;
+    };
     if (hasOwn(x, "own")) {
       fn = x.own;
       self = undefined;
+    } else if (hasOwn(x, "member") && x.member !== "as" && cx.types[name.slice(0, name.lastIndexOf("."))]?.module === "" && !hooks.granted("Ffi")) {
+      // A member of an `extern class` whose constructor is a global: calling it reaches the
+      // host as a global function does.
+      ungrantedFfi();
     } else if (hasOwn(x, "member")) {
       // A member of an `extern class` (decision 0085): on the object it is given first, or
       // on the constructor its class names.
@@ -516,6 +528,8 @@ export function bindExterns(module, modules, hooks) {
                     return apply(f, object, args);
                   };
       self = undefined;
+    } else if (from === "" && !hooks.granted("Ffi")) {
+      ungrantedFfi();
     } else if (from === "") {
       [fn, self] = global(js);
       if (typeof fn !== "function") {
@@ -1753,6 +1767,9 @@ const httpFail = (name, message) => {
 // `CAIRN_TRACE_TO`, `api.internal.example` or `*.internal.example` for those under it
 // (decision 0087). With none listed, no third party ever sees a trace id.
 let traceTo = null;
+// The headers a request keeps when a redirect takes it to another origin: none of them
+// carries a credential.
+const REDIRECT_KEEPS = new Set(["accept", "accept-language", "content-language", "content-type", "user-agent", "cache-control", "pragma", "range", "if-match", "if-none-match", "if-modified-since", "if-unmodified-since", "if-range"]);
 const traceAllowed = (hostname) => {
   traceTo ??= String(hostEnv("CAIRN_TRACE_TO") ?? "")
     .split(",")
@@ -1841,11 +1858,15 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
           method = "GET";
           body = undefined;
         }
+        // To another origin, only headers that carry no credential go on: a list of those
+        // kept, not of those dropped, since a key travels in a header of any name
+        // (`x-api-key`, `api-key`), and with no `Secret` yet nothing else says which (the
+        // security audit of Phase 4, 4-5).
         if (next.origin !== at.origin) {
           const keptNames = [];
           const keptValues = [];
           for (let i = 0; i < headerNames.length; i++) {
-            if (/^(authorization|cookie|proxy-authorization)$/i.test(headerNames[i])) continue;
+            if (!REDIRECT_KEEPS.has(String(headerNames[i]).toLowerCase())) continue;
             keptNames.push(headerNames[i]);
             keptValues.push(headerValues[i]);
           }
@@ -2191,9 +2212,11 @@ function onPurpose(method, headers) {
   let type = "";
   for (const [name, value] of headers) {
     if (name === "content-type") type = value.split(";")[0].trim().toLowerCase();
-    // A browser sends `Basic` credentials it remembers, as it sends cookies.
+    // A browser sends credentials it remembers, as it sends cookies: `Basic`, and `Digest`,
+    // `Negotiate` and `NTLM` too (the security audit of Phase 4, 4-8). Only a scheme a
+    // page has to write itself, a `Bearer` token, says the request was sent on purpose.
     else if (name === "authorization") {
-      if (!/^basic\s/i.test(value)) return true;
+      if (!/^(basic|digest|negotiate|ntlm)\s/i.test(value)) return true;
     } else if (!NOT_ON_PURPOSE.has(name) && !NOT_ON_PURPOSE_STARTS.some((start) => name.startsWith(start))) return true;
   }
   return type !== "" && !SIMPLE_TYPES.has(type);
@@ -3461,10 +3484,35 @@ const domEvents = (dom, target, type, made) => ({
     };
   },
 });
+// What a program granted `Dom` and not `Net` may point the page at (the security audit of
+// Phase 4, 4-7: an `img` given another site's address sends that site whatever the address
+// carries, with no `Net`). Every attribute that loads or sends to an address, the style
+// that can name one, and the text of a `style` element.
+const DOM_LOADS = new Set([...DOM_ADDRESSES, "srcset", "imagesrcset"]);
+// Whether an address, as the page would resolve it, is on the page's own site: its origin,
+// a picture as `data:`, or a `mailto:` or `tel:`, which send nothing unless someone acts.
+const domOwnSite = (value) => {
+  const read = String(value).replace(/^[\u0000- ]+/, "").replace(/[\t\n\r]/g, "");
+  if (DOM_PICTURE.test(read) || /^(mailto|tel):/i.test(read)) return true;
+  try {
+    return new URL(read, document.baseURI).origin === location.origin;
+  } catch {
+    return false;
+  }
+};
+// Whether a `srcset` names only addresses on the page's own site: each candidate's address,
+// up to its first space. Read strictly: one that can't be read so is refused.
+const domOwnSet = (value) => String(value).split(",").every((part) => {
+  const address = part.trim().split(/\s+/)[0] ?? "";
+  return address !== "" && domOwnSite(address);
+});
+// Whether CSS could name an address: `url(`, `image-set(`, `@import` or `src(`, or an
+// escape that could spell one. Read strictly, as text that names none is all that passes.
+const DOM_CSS_ADDRESS = /url|image|@import|src\s*\(|\\/i;
 const OWN_DOM = {
   __proto__: null,
   needs: "Dom",
-  exports: () => {
+  exports: (hooks) => {
     if (typeof document === "undefined" || typeof Document !== "function" || typeof Element !== "function") {
       throw new CairnHostError("this program uses `Std.Dom`, which runs in a browser page, and this host has no page");
     }
@@ -3505,6 +3553,9 @@ const OWN_DOM = {
         return otherwise;
       }
     };
+    // Whether the program may point the page at another site: only with `Net` too.
+    const net = typeof hooks?.granted === "function" && hooks.granted("Net");
+    const away = "without `Net`, this kit points the page only at its own site";
     // Why `name` can't be set on `e`, or taken off it, or null.
     const refuses = (e, name, value) => {
       const n = name.toLowerCase();
@@ -3521,6 +3572,12 @@ const OWN_DOM = {
       if (DOM_ADDRESSES.has(n)) {
         const scheme = domScheme(value);
         if (scheme !== null) return `a \`${scheme}:\` address in \`${name}\` isn't one this kit sets (it sets \`http\`, \`https\`, \`mailto\`, \`tel\`, a picture as \`data:\`, and addresses on this site)`;
+      }
+      if (!net) {
+        if (DOM_LOADS.has(n) && !(n === "srcset" || n === "imagesrcset" ? domOwnSet(value) : domOwnSite(value))) {
+          return `\`${name}\` names another site, which would be sent what the address carries: ${away}`;
+        }
+        if (n === "style" && DOM_CSS_ADDRESS.test(value)) return `this \`style\` could name an address on another site: ${away}`;
       }
       return null;
     };
@@ -3552,6 +3609,7 @@ const OWN_DOM = {
       text: (e) => safe("`Text()`", "", () => apply(text, e, []) ?? ""),
       setText: (e, value) =>
         safe("`SetText`", undefined, () => {
+          if (!net && named(e) === "style" && DOM_CSS_ADDRESS.test(value)) return domWarn(`this \`style\` could name an address on another site: ${away}: \`SetText\` did nothing`);
           if (written(e, "`SetText`")) apply(setText, e, [value]);
         }),
       value: (e) =>

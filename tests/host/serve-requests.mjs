@@ -102,6 +102,9 @@ export async function names(port) {
     ["a change from a page with no origin", "/orders", "POST", { host: `127.0.0.1:${port}`, origin: "null", ...json }, order],
     ["a change from its own page", "/orders", "POST", { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, ...json }, order],
     ["a read from another site's page", "/hello", "GET", { host: `127.0.0.1:${port}`, origin: "http://evil.example" }],
+    // A form's `POST` carrying credentials a browser remembers and sends unasked (4-8).
+    ["a form's POST with Digest credentials", "/orders", "POST", { host: `127.0.0.1:${port}`, "content-type": "text/plain", authorization: 'Digest username="u"' }, order],
+    ["a form's POST with a Bearer token", "/orders", "POST", { host: `127.0.0.1:${port}`, "content-type": "text/plain", authorization: "Bearer abc" }, order],
   ]) lines.push(`names, ${label}: ${await send(path, method, headers, body)}`);
   return lines;
 }

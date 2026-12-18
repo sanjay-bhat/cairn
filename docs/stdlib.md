@@ -285,7 +285,7 @@ From [decision 0085](decisions/0085-bindings-fourth-cut.md), built. `Element` is
 | `Dom.Find(selector)`, `Dom.FindAll(selector)`, `Dom.Create(tag)`, `Dom.Body()` | An `Element?`, a `List<Element>`, a new `Element` (a `script` that never runs), the page's body | `Dom` | built |
 | `element.Find(selector)`, `element.FindAll(selector)` | The same, inside it | `Dom` | built |
 | `element.Text()`, `SetText(text)`, `Value()`, `SetValue(text)` | Its text, and a field's value | `Dom` | built |
-| `element.Attribute(name)`, `SetAttribute(name, value)`, `RemoveAttribute(name)` | An attribute, as a question; none that would run text as code is set, and a warning is logged | `Dom` | built |
+| `element.Attribute(name)`, `SetAttribute(name, value)`, `RemoveAttribute(name)` | An attribute, as a question; none that would run text as code is set, and a warning is logged. Without `Net`, an attribute that loads or sends to an address (`src`, `href`, `srcset`, `action` and the rest) names only the page's own site, a picture as `data:`, `mailto:` or `tel:`, and a `style` (or a `style` element's text) can name no address at all, since it would send another site what the address carries | `Dom` | built |
 | `element.Classes()`, `AddClass(name)`, `RemoveClass(name)` | Its classes | `Dom` | built |
 | `element.Append(child)`, `Remove()`, `Clear()`, `Focus()`, `ScrollIntoView()` | The tree, and where the page looks | `Dom` | built |
 | `element.Clicks()`, `Inputs()`, `Submits()`, `Keys(keys:, preventDefault:)` | Events as streams: a `Click`, the field's value, a `Submit`, a `KeyPress`. Up to 256 wait for a busy loop. `Click(X, Y, Shift, Ctrl, Alt, Meta)`, `Submit(Names, Values)` with `Field(name)`, `KeyPress(Key, Shift, Ctrl, Alt, Meta)` | `Dom` | built |

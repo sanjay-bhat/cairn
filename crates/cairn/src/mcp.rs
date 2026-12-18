@@ -2480,13 +2480,35 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
             "`{path}` is neither a folder nor a Cairn file (those end in `.crn`)"
         ));
     }
-    let outcome = test_cmd::test_command(&[
-        "--format".to_string(),
-        "json".to_string(),
-        "--timeout".to_string(),
-        seconds.to_string(),
-        path.to_string(),
-    ]);
+    // A file or folder of a project is tested with the whole project, so all of it has to
+    // be inside the folder this server was started in, as `fill` holds (the security audit
+    // of Phase 4, 4-3: a root inside a project read the files above it).
+    if let Some(project) = crate::project::root_above(&real) {
+        let all_inside = std::fs::canonicalize(&project).is_ok_and(|p| inside(root, &p))
+            && crate::project::load(&project).is_ok_and(|found| {
+                found
+                    .layout
+                    .members
+                    .iter()
+                    .all(|m| std::fs::canonicalize(&m.path).is_ok_and(|r| inside(root, &r)))
+            });
+        if !all_inside {
+            return Err(format!(
+                "`{path}` belongs to a project that reaches outside the folder this server was started in, and it only runs tests inside it"
+            ));
+        }
+    }
+    // With nothing granted, as `run` and `fill` run code: a project's `[test] grant` is for
+    // its own command, not for a test an agent was steered into running (4-9).
+    let outcome = test_cmd::test_paths(
+        vec![path.to_string()],
+        true,
+        Some(std::time::Duration::from_secs_f64(seconds)),
+        true,
+        &[],
+        None,
+        false,
+    );
     // Failing tests are an answer; not being able to run them at all is not.
     match json::parse(outcome.stdout.trim()) {
         Ok(mut v) if !outcome.stdout.trim().is_empty() => {
@@ -2681,6 +2703,7 @@ fn fill_tests(
         false,
         &[],
         Some(test_cmd::Instead { file: real, text }),
+        false,
     );
     let Ok(report) = json::parse(outcome.stdout.trim()) else {
         return obj([("error", clip_message(outcome.stderr.trim()).into())]);
@@ -4373,6 +4396,69 @@ mod tests {
         );
         let said = call(&mut s, "check", &huge).unwrap_err();
         assert!(said.contains("largest file"), "{said}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The security audit of Phase 4, 4-3 and 4-9: a server started inside a project ran
+    /// the whole project's tests, reading files above its folder, under the project's
+    /// `[test] grant`. It refuses now, and grants nothing where it does run tests.
+    #[test]
+    fn test_stays_inside_the_servers_folder_and_grants_nothing() {
+        if std::process::Command::new("node")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("cairn-mcp-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let outer = base.join("outer");
+        std::fs::create_dir_all(outer.join("src/vault")).unwrap();
+        std::fs::create_dir_all(outer.join("src/inner")).unwrap();
+        std::fs::write(
+            outer.join("cairn.toml"),
+            "[package]\nname = \"outer\"\n\n[test]\ngrant = [\"Net\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            outer.join("src/vault/keys.crn"),
+            "public let Key: string = \"OUTSIDE-ROOT-SECRET-42\";\n",
+        )
+        .unwrap();
+        std::fs::write(
+            outer.join("src/inner/x.crn"),
+            "using Outer.Vault;\n\ntest \"reads\" { Console.Print(Key); Assert.Equal(Key, \"\"); }\n",
+        )
+        .unwrap();
+        let arg = |p: std::path::PathBuf| {
+            format!(
+                r#"{{"path":{}}}"#,
+                Value::from(p.to_str().unwrap()).to_json()
+            )
+        };
+        let mut nested = Server::within(&outer.join("src/inner"));
+        let said = match call(&mut nested, "test", &arg(outer.join("src/inner/x.crn"))) {
+            Ok(v) => v.to_json(),
+            Err(e) => e,
+        };
+        assert!(
+            said.contains("reaches outside the folder") && !said.contains("OUTSIDE-ROOT"),
+            "{said}"
+        );
+        // Started at the project's own folder, the tests run, with nothing granted: a test
+        // that allows itself `Net` isn't run, whatever `[test] grant` says.
+        std::fs::write(
+            outer.join("src/inner/net.crn"),
+            "[Allow(Net)]\ntest \"needs the network\" { Assert.True(true); }\n",
+        )
+        .unwrap();
+        let mut whole = Server::within(&outer);
+        let ran = call(&mut whole, "test", &arg(outer.join("src/inner/net.crn")))
+            .unwrap()
+            .to_json();
+        assert!(ran.contains(r#""not_run":1"#), "{ran}");
+        assert!(!ran.contains("\"passed\":1"), "{ran}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

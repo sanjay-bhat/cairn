@@ -69,7 +69,7 @@ async void Run(string base) uses Net, Clock {
     Console.Print(await Http.Get("not a url"));
     Console.Print((await Http.Get($"{base}/repo")).Unwrap().Json<NewOrder>());
     Console.Print((await Http.Send(Request.Get($"{base}/text"))).Unwrap().Status);
-    Console.Print((await Http.Get($"{base}/auth-hop", headers: ["Authorization": "secret"])).Unwrap().Text());
+    Console.Print((await Http.Get($"{base}/auth-hop", headers: ["Authorization": "secret", "X-Api-Key": "sk-ant-SECRET", "X-Whatever-Token": "t0k", "Accept-Language": "fr"])).Unwrap().Text());
     await Streams(base);
 }
 
@@ -143,7 +143,11 @@ await Run(Base());
 "##;
 
 const HOST: &str = r##"import { createServer } from "node:http";
-const other = createServer((req, res) => res.end(`other saw authorization: ${req.headers.authorization ?? "none"}`));
+// A redirect to another origin keeps only headers that carry no credential (the security
+// audit of Phase 4, 4-5): a key in a header of the program's own naming goes no further.
+const other = createServer((req, res) =>
+  res.end(`other saw authorization: ${req.headers.authorization ?? "none"}, x-api-key: ${req.headers["x-api-key"] ?? "none"}, x-whatever-token: ${req.headers["x-whatever-token"] ?? "none"}, accept-language: ${req.headers["accept-language"] ?? "none"}`),
+);
 await new Promise((r) => other.listen(0, "127.0.0.1", r));
 let foreverEnded = "still sending";
 let unreadEnded = "still sending";
@@ -301,7 +305,7 @@ fn requests_go_out_and_come_back_as_decision_0078_says() {
          Err(Refused(Why: \"that isn't a URL\"))\n\
          Err(Decode(Path: \"$.sku\", Wanted: \"string\", Found: \"nothing\"))\n\
          200\n\
-         other saw authorization: none\n\
+         other saw authorization: none, x-api-key: none, x-whatever-token: none, accept-language: fr\n\
          200 true Some(\"text/plain; charset=utf-8\")\n\
          Ok(\"one\")\n\
          Ok(\"two\")\n\

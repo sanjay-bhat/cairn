@@ -35,6 +35,8 @@ names, a change from another site's page: 421 {"error":"refused","why":"a reques
 names, a change from a page with no origin: 421 {"error":"refused","why":"a request that changes something, sent from a page whose origin isn't this server's"}
 names, a change from its own page: 201 {"id":7,"sku":"pen","qty":2}
 names, a read from another site's page: 200 hello, world
+names, a form's POST with Digest credentials: 403 {"error":"refused","why":"a `POST` a page on another site could send unasked: send it as `application/json`"}
+names, a form's POST with a Bearer token: 400 {"error":"invalid","path":"$","wanted":"a body sent as `application/json`","found":"`text/plain`"}
 ended: 0
 printed: starting | starting | starting | stopped
-a line for each request: 36
+a line for each request: 38

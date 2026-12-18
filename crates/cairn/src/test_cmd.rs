@@ -198,7 +198,7 @@ pub fn test_command(args: &[String]) -> Outcome {
         }
         i += 1;
     }
-    test_paths(paths, json, limit, doc_tests, &granted, None)
+    test_paths(paths, json, limit, doc_tests, &granted, None, true)
 }
 
 /// One file's text taken as given, in place of what is on disk, for a run that grants
@@ -218,6 +218,7 @@ pub fn test_paths(
     doc_tests: bool,
     granted: &[String],
     instead: Option<Instead>,
+    project_grants: bool,
 ) -> Outcome {
     if paths.is_empty() {
         // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
@@ -285,7 +286,10 @@ pub fn test_paths(
             Ok(found) => Ok(testing::Project {
                 name: &found.name,
                 layout: &found.layout,
-                test_grant: if instead.is_some() {
+                // A project's `[test] grant` is the command's to apply. An agent's tools
+                // (`fill`, the MCP `test`) grant nothing, whatever a `cairn.toml` it was
+                // steered to says (the security audit of Phase 4, 4-9).
+                test_grant: if instead.is_some() || !project_grants {
                     &[]
                 } else {
                     &found.test_grant

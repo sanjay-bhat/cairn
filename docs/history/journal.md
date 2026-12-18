@@ -4833,3 +4833,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   check, the JSON readers, the MCP read tools, the Action's escaping and the workflows.
 - **Decided.** Both reports are kept as handed back, in `docs/audits/`. Phase 4's last merge
   waits for both High findings fixed, each with a test; the Mediums are fixed or placed.
+
+
+## 2026-12-18: the wedge decided (decision 0090)
+
+- **Attempt.** Put research O's fifteen proposals to Sanjay with what its sources showed:
+  four questions that reorder the roadmap, and five recommendations.
+- **What happened.** He chose the recommended answer to each: Phase 5 opens with code mode's
+  first cut, measured first by a benchmark of programs that use `uses` and typed tools; the
+  rest of Phase 5 stays in v0.1, after it; the runner starts on Node and browsers, workers
+  after a spike; the comparison against TypeScript and Monty is published whatever it shows.
+  He accepted the five recommendations too.
+- **Decided.** Every research row now has a verdict, so `check-audits.py` will pass the
+  research rule when Phase 4 is marked done. The audit's two High findings come next.

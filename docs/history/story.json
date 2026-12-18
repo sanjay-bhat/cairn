@@ -4139,6 +4139,32 @@
        "1"
       ]
      ]
+    },
+    {
+     "id": "d0090-the-wedge",
+     "title": "Read it before you run it",
+     "scene": "fork",
+     "caption": "Everyone runs a model's code in a locked room. Nobody reads it first to see which doors it will try. Phase 5 starts there, after a test of whether models can write that kind of Cairn at all.",
+     "options": [
+      {
+       "label": "Measure, then build code mode first",
+       "chosen": true
+      },
+      {
+       "label": "Keep the old order"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "If they don't, the project learns it before spending Phases 5 and 6 on it."
+      }
+     ],
+     "sources": [
+      "decision:0090",
+      "decision:0065",
+      "doc:docs/research/2026-12-17-wedge.md"
+     ]
     }
    ]
   },

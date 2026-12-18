@@ -1017,6 +1017,12 @@ Record: [0088](../decisions/0088-agent-tooling-as-built.md).
 
 Record: [0089](../decisions/0089-research-batch-three.md).
 
+### 0090: the wedge
+
+**Decided** on 18 December 2026, from research O, whose sources were opened the same day. What held: code mode is mainstream (Cloudflare, Anthropic, Vercel, LangChain, Pydantic), and no product named checks, before running, what a model's program can reach; Monty checks types against stubs, optionally, and reports no reach. What didn't: Cloudflare's code mode already replays, EPFL's TACIT has capability budgets and records runs, and Kotlin/Wasm is stable. Found besides: Cloudflare's workers instantiate only pre-compiled Wasm, so a runner that compiles inside one may not work there. The maintainer **chose**, on four questions: Phase 5 **opens with "code mode, first cut"**, and the first cut opens with a **benchmark** of what it rests on (whether models write Cairn that uses `uses` and typed tools as well as today's tasks, which use neither); the rest of Phase 5 (`Std.Db`, `Std.Kv`, Datadog export, durable runs, receipts, the Manager chain) **keeps its place in v0.1**, after it; the runner runs on **Node and browsers first**, workers after a spike; and the comparison against TypeScript and Monty executors, with an injection suite, is **published whatever the result**, as [0065](#0065-lessons-from-rusts-adoption)'s is. He accepted five recommendations with it: the pitch is "the check before the sandbox", corrected to what only Cairn ships (refusal before running, a reach report a person approves, a step count the same every run); positioning leads with permissions; the AI preview shows the first cut; competitors are named; outreach waits for numbers. With it, every research proposal had its verdict.
+
+Record: [0090](../decisions/0090-the-wedge.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -18,7 +18,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research L: zero-knowledge proofs](2026-12-11-zero-knowledge.md) | Zero-knowledge proofs seem novel: can Cairn use them in any capacity? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted six of seven proposals and deferred one) |
 | [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, and [decision 0079](../decisions/0079-the-servers-bars-by-host.md) adopted five of the other six and deferred one) |
 | [Research N: the npm package](2026-12-15-npm-package.md) | How can the `cairn-lang` npm package be improved further, against what comparable packages do and what went wrong for them? (asked 15 December 2026, after milestone 7's steps 1 to 7 were built; [decision 0086](../decisions/0086-milestone-7-scope-and-order.md) adopted eight of its fifteen proposals, and [decision 0089](../decisions/0089-research-batch-three.md) adopted four more, deferred two and found one already adopted) |
-| [Research O: the wedge](2026-12-17-wedge.md) | Is "the safest way to run code a model wrote" the right wedge for Cairn, who needs it, what is the smallest convincing milestone, and how do MoonBit, Gleam, Kotlin, Swift, C# and Roc compare? (asked 16 December 2026, handed back 17 December; to validate) |
+| [Research O: the wedge](2026-12-17-wedge.md) | Is "the safest way to run code a model wrote" the right wedge for Cairn, who needs it, what is the smallest convincing milestone, and how do MoonBit, Gleam, Kotlin, Swift, C# and Roc compare? (asked 16 December 2026, handed back 17 December; [decision 0090](../decisions/0090-the-wedge.md) adopted eleven of its fifteen proposals, one in part, and deferred two, correcting three of its claims) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -34,7 +34,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: the fifteen rows of report O, the wedge, which get a decision record of their own. Every other row has its verdict; the last thirty-five got theirs in [decision 0089](../decisions/0089-research-batch-three.md) on 18 December 2026.
+Open now: none. Every proposal has its verdict; the last fifteen, report O's, got theirs in [decision 0090](../decisions/0090-the-wedge.md) on 18 December 2026.
 
 ## Report A: builders
 
@@ -349,18 +349,18 @@ Asked on 16 December 2026, with MoonBit added at the maintainer's request, and h
 
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
-| O-1 | Adopt "the check before the sandbox" as the wedge's pitch: Cairn runs inside isolates, and adds refusal before running, a reach report and replay | Phase 4 | To validate |
-| O-2 | Make "code mode, first cut" (a runner on npm, typed MCP tools, a reach report, fuel and budgets, replay of tool calls, a published benchmark) the first milestone of Phase 5, pulled forward from Phase 6 | Phase 4 | To validate |
-| O-3 | Ship `cairn-lang/codemode`: the compiler in-process on Node, `workerd` and browsers, plus an adapter for Cloudflare's `Executor` interface | Phase 5 | To validate |
-| O-4 | Generate typed Cairn tool declarations, each a narrow capability, from an MCP server's tool list | Phase 5 | To validate |
-| O-5 | Return a reach report with every check, and refuse a program beyond its grant before any of it runs | Phase 5 | To validate |
-| O-6 | Build fuel as instrumented, deterministic step counting in the compiler, alongside per-tool call budgets | Phase 5 | To validate |
-| O-7 | Record and replay limited to tool calls, first | Phase 5 | To validate |
-| O-8 | A code-mode benchmark: Cairn against TypeScript (QuickJS or Dynamic Worker) and Python (Monty), with an injection suite, published whatever the result | Phase 5 | To validate |
-| O-9 | Extend `bench/models` with tasks that use `uses`, tools and budgets, since today's 98% doesn't cover them | Phase 5 | To validate |
-| O-10 | Name TACIT, Monty and Dynamic Workers in decision records and on the site, and answer the Java and .NET history (grants are missing imports, not stack inspection) | Phase 4 | To validate |
-| O-11 | Move `Std.Db`, `Std.Kv`, Datadog export, durable runs, receipts and the full Manager chain after the wedge | Phase 4 | To validate |
-| O-12 | Recast Phase 5's AI preview release as the injection, budget and replay demo | Phase 4 | To validate |
-| O-13 | Reach out to the TACIT authors and the AgentDojo community for a comparison, through public channels | Phase 5 | To validate |
-| O-14 | A Workers starter: a `search`/`execute` MCP server whose `execute` runs Cairn | Phase 5 | To validate |
-| O-15 | Lead the positioning with permissions, and present syntax as familiarity for models and people | Phase 4 | To validate |
+| O-1 | Adopt "the check before the sandbox" as the wedge's pitch: Cairn runs inside isolates, and adds refusal before running, a reach report and replay | Phase 4 | Adopted, corrected: Cloudflare already replays, so Cairn's own claims are refusal before running, a reach report a person approves and a deterministic step count ([0090](../decisions/0090-the-wedge.md)) |
+| O-2 | Make "code mode, first cut" (a runner on npm, typed MCP tools, a reach report, fuel and budgets, replay of tool calls, a published benchmark) the first milestone of Phase 5, pulled forward from Phase 6 | Phase 4 | Adopted: Phase 5 opens with it, measured first ([0090](../decisions/0090-the-wedge.md)) |
+| O-3 | Ship `cairn-lang/codemode`: the compiler in-process on Node, `workerd` and browsers, plus an adapter for Cloudflare's `Executor` interface | Phase 5 | Adopted in part: Node and browsers first; `workerd` and the `Executor` adapter after a spike ([0090](../decisions/0090-the-wedge.md)) |
+| O-4 | Generate typed Cairn tool declarations, each a narrow capability, from an MCP server's tool list | Phase 5 | Adopted, in the first cut ([0090](../decisions/0090-the-wedge.md)) |
+| O-5 | Return a reach report with every check, and refuse a program beyond its grant before any of it runs | Phase 5 | Adopted, in the first cut ([0090](../decisions/0090-the-wedge.md)) |
+| O-6 | Build fuel as instrumented, deterministic step counting in the compiler, alongside per-tool call budgets | Phase 5 | Adopted, in the first cut ([0090](../decisions/0090-the-wedge.md)) |
+| O-7 | Record and replay limited to tool calls, first | Phase 5 | Adopted, in the first cut ([0090](../decisions/0090-the-wedge.md)) |
+| O-8 | A code-mode benchmark: Cairn against TypeScript (QuickJS or Dynamic Worker) and Python (Monty), with an injection suite, published whatever the result | Phase 5 | Adopted: published whatever the result, before the AI preview ([0090](../decisions/0090-the-wedge.md)) |
+| O-9 | Extend `bench/models` with tasks that use `uses`, tools and budgets, since today's 98% doesn't cover them | Phase 5 | Adopted, as the first cut's first step, with a Claude run ([0090](../decisions/0090-the-wedge.md)) |
+| O-10 | Name TACIT, Monty and Dynamic Workers in decision records and on the site, and answer the Java and .NET history (grants are missing imports, not stack inspection) | Phase 4 | Adopted: named in decision 0090; the site's comparison waits for the benchmark ([0090](../decisions/0090-the-wedge.md)) |
+| O-11 | Move `Std.Db`, `Std.Kv`, Datadog export, durable runs, receipts and the full Manager chain after the wedge | Phase 4 | Adopted as later milestones of Phase 5, still in v0.1 ([0090](../decisions/0090-the-wedge.md)) |
+| O-12 | Recast Phase 5's AI preview release as the injection, budget and replay demo | Phase 4 | Adopted: the AI preview shows the first cut ([0090](../decisions/0090-the-wedge.md)) |
+| O-13 | Reach out to the TACIT authors and the AgentDojo community for a comparison, through public channels | Phase 5 | Deferred until the benchmark has numbers; any message from the maintainer himself ([0090](../decisions/0090-the-wedge.md)) |
+| O-14 | A Workers starter: a `search`/`execute` MCP server whose `execute` runs Cairn | Phase 5 | Deferred until the spike says what workers need ([0090](../decisions/0090-the-wedge.md)) |
+| O-15 | Lead the positioning with permissions, and present syntax as familiarity for models and people | Phase 4 | Adopted ([0090](../decisions/0090-the-wedge.md)) |

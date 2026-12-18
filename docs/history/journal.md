@@ -4898,3 +4898,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   each capability gives.
 - **Caught by the suite.** Renaming test folders broke a test that finds the runner by its
   folder's name; `fresh_folder` takes a prefix, and test folders keep theirs.
+
+
+## 2026-12-18: a warning for a `using` buffer handed out of its block (C0303)
+
+- **Attempt.** Build what decision 0089 adopted for milestone 8 (research C, M5, decision
+  0023's open item): a `using` buffer returned from its block comes back freed, with no word.
+- **What happened.** `walk::hands_out` finds a `return` or `yield` of a value that carries the
+  buffer, an assignment of one, or one added to a collection; `walk::carries` says what
+  carries it (the name, a list, map or tuple, `Some`, `Ok`, `Err`, an `if`, `match` or block
+  whose value it is). The checker holds each `using let` against the statements after it and
+  the block's value, and offers a fix that drops `using`.
+- **Decided.** A call of any other function is taken to read the buffer, since passing a
+  `using` buffer to a function is what `using` is for; a record built around it isn't caught,
+  since a call can't say syntactically whether it builds one. Seeing through calls stays
+  decision 0023's open item.
+- **Caught before committing.** My first message said whoever gets the buffer "reads memory
+  already freed". Decision 0023 says a freed buffer is empty and indexing it panics, which is
+  the point of its design; the message says that now.

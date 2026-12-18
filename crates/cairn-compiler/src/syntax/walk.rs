@@ -2,6 +2,7 @@
 //! piece of code mentions.
 
 use super::ast::*;
+use crate::diag::Span;
 use std::collections::HashSet;
 
 /// Calls `f` on each expression directly inside `e`, in source order. Declarations inside
@@ -245,6 +246,61 @@ pub fn escapes(name: &str, e: &Expr) -> bool {
             StrSegment::Text(_) | StrSegment::Half(_) => false,
         }),
         _ => rest(e),
+    }
+}
+
+/// Whether the value of `e` is, or holds, the buffer called `name`: the name itself, or a
+/// list, map or tuple, `Some`, `Ok` or `Err`, or an `if`, `match` or block whose value it
+/// is. A call of any other function is taken to read the buffer and give something else.
+pub fn carries(name: &str, e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Name(id) => id.name == name,
+        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().any(|x| carries(name, x)),
+        ExprKind::Map(pairs) => pairs
+            .iter()
+            .any(|(k, v)| carries(name, k) || carries(name, v)),
+        ExprKind::Call { callee, args } => {
+            matches!(&callee.kind, ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()))
+                && args.iter().any(|a| carries(name, &a.value))
+        }
+        ExprKind::If {
+            then, otherwise, ..
+        } => carries(name, then) || otherwise.as_ref().is_some_and(|o| carries(name, o)),
+        ExprKind::Match { arms, .. } => arms.iter().any(|a| carries(name, &a.body)),
+        ExprKind::Block(b) => b.tail.as_ref().is_some_and(|t| carries(name, t)),
+        _ => false,
+    }
+}
+
+/// Where `e` hands the buffer called `name` to something that outlives its block (C0303,
+/// decision 0023's open item, found again by research C): a `return` or `yield` of a value
+/// that carries it, an assignment of one, or one added to a collection. A lambda is not
+/// looked into: its `return` is its own.
+pub fn hands_out(name: &str, e: &Expr) -> Option<Span> {
+    match &e.kind {
+        ExprKind::Return(Some(v)) | ExprKind::Yield(v) if carries(name, v) => Some(e.span),
+        ExprKind::Assign { target, value, .. }
+            if carries(name, value) && !is_name(target, name) =>
+        {
+            Some(e.span)
+        }
+        ExprKind::Call { callee, args }
+            if matches!(&callee.kind, ExprKind::Field { name: m, .. }
+                if ["Add", "AddFirst", "AddLast", "Insert", "InsertAt", "Set", "Push"].contains(&m.name.as_str()))
+                && args.iter().any(|a| carries(name, &a.value)) =>
+        {
+            Some(e.span)
+        }
+        ExprKind::Lambda { .. } => None,
+        _ => {
+            let mut found = None;
+            children(e, &mut |c| {
+                if found.is_none() {
+                    found = hands_out(name, c);
+                }
+            });
+            found
+        }
     }
 }
 

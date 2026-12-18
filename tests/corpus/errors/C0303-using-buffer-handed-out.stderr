@@ -1,0 +1,40 @@
+warning[C0303]: `b` is freed when its block ends, and this hands it out
+  --> errors/C0303-using-buffer-handed-out.crn:8:5
+   |
+ 8 |     return b;
+   |     ^^^^^^^^ whoever gets `b` here gets it freed: empty, and indexing it panics
+   = note: a `using` buffer is freed where its block ends, on every way out: drop `using`, and the collector frees it once nothing holds it
+help: drop `using` from `b`
+
+warning[C0303]: `b` is freed when its block ends, and this hands it out
+  --> errors/C0303-using-buffer-handed-out.crn:13:5
+   |
+13 |     return Some(b);
+   |     ^^^^^^^^^^^^^^ whoever gets `b` here gets it freed: empty, and indexing it panics
+   = note: a `using` buffer is freed where its block ends, on every way out: drop `using`, and the collector frees it once nothing holds it
+help: drop `using` from `b`
+
+warning[C0303]: `b` is freed when its block ends, and this hands it out
+  --> errors/C0303-using-buffer-handed-out.crn:33:5
+   |
+33 |     all.Add(b);
+   |     ^^^^^^^^^^ whoever gets `b` here gets it freed: empty, and indexing it panics
+   = note: a `using` buffer is freed where its block ends, on every way out: drop `using`, and the collector frees it once nothing holds it
+help: drop `using` from `b`
+
+warning[C0303]: `b` is freed when its block ends, and this hands it out
+  --> errors/C0303-using-buffer-handed-out.crn:40:5
+   |
+40 |     last = b;
+   |     ^^^^^^^^ whoever gets `b` here gets it freed: empty, and indexing it panics
+   = note: a `using` buffer is freed where its block ends, on every way out: drop `using`, and the collector frees it once nothing holds it
+help: drop `using` from `b`
+
+warning[C0303]: `b` is freed when its block ends, and this hands it out
+  --> errors/C0303-using-buffer-handed-out.crn:45:5
+   |
+45 |     b
+   |     ^ whoever gets `b` here gets it freed: empty, and indexing it panics
+   = note: a `using` buffer is freed where its block ends, on every way out: drop `using`, and the collector frees it once nothing holds it
+help: drop `using` from `b`
+

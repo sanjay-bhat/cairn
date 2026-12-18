@@ -149,7 +149,7 @@ Items 1 to 12 are the report's ranked proposals; M2, M4 and M5 are mistakes it f
 | C-12 | Constants of records, tuples and lists | Phase 8 | Adopted, Phase 8 or after v0.1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-M2 | Mistake: `"n = " + 5` compiles | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)), then as an error ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | C-M4 | Mistake: a list changed inside its own loop | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)) |
-| C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | Adopted, built in milestone 8: a warning for a `using` buffer that is returned or stored; still true when checked on 18 December 2026 ([0089](../decisions/0089-research-batch-three.md)) |
+| C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | Adopted, built in milestone 8 as C0303: a warning, with a fix, for a `using` buffer returned, yielded, assigned, added to a collection or its block's value ([0089](../decisions/0089-research-batch-three.md)) |
 
 ## Report D: PHP and Laravel
 

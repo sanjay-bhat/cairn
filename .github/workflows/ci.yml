@@ -132,7 +132,15 @@ jobs:
         working-directory: tests/hosts
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright-core install --with-deps chromium firefox
+          # The runner's Microsoft apt sources have answered 403 for days at a time, which
+          # fails `apt-get update` and so the whole install; none of these packages come
+          # from them, so drop them, and give a flaky mirror two more tries.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          for try in 1 2 3; do
+            npx playwright-core install --with-deps chromium firefox && break
+            [ "$try" = 3 ] && exit 1
+            sleep 20
+          done
       # What `cairn build` and `cairn types` tell TypeScript, checked with the pinned `tsc`
       # in strict mode (decisions 0049 and 0086): the compiler job has no TypeScript, so the
       # test there only compares the declarations with the recorded ones.
@@ -241,6 +249,7 @@ jobs:
           npm test
       - name: Install Vim, Emacs, Neovim and Helix
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update -qq
           sudo apt-get install -y -qq vim emacs-nox xvfb > /dev/null
           mkdir -p "$HOME/editors"

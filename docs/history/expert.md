@@ -1005,6 +1005,12 @@ Record: [0086](../decisions/0086-milestone-7-scope-and-order.md).
 
 Record: [0087](../decisions/0087-logs-and-tracing-as-built.md).
 
+### 0088: agent tooling, milestone 7's third part
+
+**Decided and built** on 18 December 2026, the last part of milestone 7. Three questions went to the maintainer, who **chose** the recommended answer each time. `cairn init --agent` owns one marked block of `AGENTS.md` and touches nothing else, in place of a file of its own; `--check` holds the block to the code. Only the project's own `agents/*.md` are composed in: text a dependency ships would become instructions to the agent, so that waits for Phase 8's packages. And it writes no file that starts a program. **Also built:** the ledger of [0074](#0074-what-lean-teaches), where `cairn why todo` (and `panic`, `Unwrap`, `extern`) answers as `cairn why Net` does, `--emit reach` says what each public or `[Tool]` declaration rests on, and hover and the `interface` tool mark what reaches a hole; and `fill` in `cairn mcp`, which tries up to ten candidates in a hole's place, checks each in the server's own copy of the text, and runs the tests on those that check with nothing granted. The file on disk is never written. **Rejected:** reading guidance from pinned npm packages now, and writing a `.mcp.json`.
+
+Record: [0088](../decisions/0088-agent-tooling-as-built.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

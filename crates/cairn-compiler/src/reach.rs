@@ -725,3 +725,239 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
         ("externs", externs.into()),
     ])
 }
+
+/// What code can rest on besides a capability (decision 0074, J-3): unfinished code, the two
+/// ways a program stops itself, and a binding to JavaScript. `cairn why` answers for each as
+/// it does for a capability.
+pub const RESTS: &[&str] = &["todo", "panic", "Unwrap", "extern"];
+
+/// One place code can rest on: its kind, who holds it, and its line of code.
+pub struct Rest {
+    pub kind: &'static str,
+    pub holder: Holder,
+    pub line: usize,
+    pub code: String,
+}
+
+/// Every `todo()`, `panic(...)`, `.Unwrap()` and `extern` in `files`, the tests' apart: a test
+/// that stops on a wrong value is doing its job.
+pub fn rests(db: &Database, files: &[String], tests: &[String]) -> Vec<Rest> {
+    let mut r = Reader::new(db);
+    let mut out = Vec::new();
+    for path in files.iter().filter(|p| !tests.contains(p)) {
+        let text = db.text(path).to_string();
+        if !["todo", "panic", "Unwrap", "extern"]
+            .iter()
+            .any(|w| text.contains(w))
+        {
+            continue;
+        }
+        let file = crate::syntax::parse_file(&text).0;
+        let mut found: Vec<&Expr> = Vec::new();
+        for d in &file.decls {
+            match d {
+                TopDecl::Item(it) => {
+                    item_exprs(it, &mut |e| found.push(e));
+                    if let ItemKind::Extern(f) = &it.kind {
+                        let line = r.line(path, f.name.span.start);
+                        out.push(Rest {
+                            kind: "extern",
+                            code: r.code(path, f.name.span.start),
+                            line,
+                            holder: Holder {
+                                line,
+                                name: f.name.name.clone(),
+                                kind: "function",
+                                path: path.clone(),
+                                name_span: Some(f.name.span),
+                            },
+                        });
+                    }
+                }
+                TopDecl::Stmt(s) => {
+                    walk::stmt_children(s, &mut |e| deep(e, &mut |x| found.push(x)))
+                }
+                _ => {}
+            }
+        }
+        for e in found {
+            let ExprKind::Call { callee, .. } = &e.kind else {
+                continue;
+            };
+            let kind = match &callee.kind {
+                ExprKind::Name(n) if n.name == "todo" => "todo",
+                ExprKind::Name(n) if n.name == "panic" => "panic",
+                ExprKind::Field { name, .. } if name.name == "Unwrap" => "Unwrap",
+                _ => continue,
+            };
+            out.push(Rest {
+                kind,
+                holder: r.holder(path, e.span),
+                line: r.line(path, e.span.start),
+                code: r.code(path, e.span.start),
+            });
+        }
+    }
+    out
+}
+
+/// The chains of calls that reach a place code rests on, as `capabilities` gives them for a
+/// declaration that names a capability.
+pub fn rest_chains(db: &Database, rest: &Rest, budget: &mut usize) -> Vec<Chain> {
+    let mut r = Reader::new(db);
+    chains(&rest.holder, &mut r, &mut Vec::new(), budget)
+}
+
+/// The most holders one ledger walks up through: past it a tangle of calls is left unread,
+/// and its declarations simply aren't marked.
+const LEDGER_MOST: usize = 4000;
+
+/// Who calls `h` directly, each once.
+fn callers(h: &Holder, r: &mut Reader) -> Vec<Holder> {
+    let Some(at) = h.name_span else {
+        return Vec::new();
+    };
+    let mut out: Vec<Holder> = Vec::new();
+    for p in r.uses(&h.path, at.start) {
+        let c = r.holder(&p.path, p.span);
+        let declares = c.path == p.path && c.name_span == Some(p.span);
+        if !declares && !out.contains(&c) && !(c.path == h.path && c.name_span == h.name_span) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A declaration's name, and the places among some `rests` it rests on, as numbers into them.
+type Resting = HashMap<(String, u32), (String, Vec<usize>)>;
+
+/// For each declaration, by its file and where its name is written: the places among `rests`
+/// it rests on, itself or through what it calls.
+fn resting(db: &Database, rests: &[Rest]) -> Resting {
+    let mut r = Reader::new(db);
+    let mut direct: HashMap<(String, u32), Vec<Holder>> = HashMap::new();
+    let mut out: Resting = HashMap::new();
+    let mut walked = 0;
+    for (i, rest) in rests.iter().enumerate() {
+        let mut seen: Vec<(String, u32)> = Vec::new();
+        let mut queue = vec![rest.holder.clone()];
+        while let Some(h) = queue.pop() {
+            let Some(at) = h.name_span else { continue };
+            let key = (h.path.clone(), at.start);
+            if seen.contains(&key) || walked >= LEDGER_MOST {
+                continue;
+            }
+            seen.push(key.clone());
+            walked += 1;
+            out.entry(key.clone())
+                .or_insert_with(|| (h.name.clone(), Vec::new()))
+                .1
+                .push(i);
+            let above = direct
+                .entry(key)
+                .or_insert_with(|| callers(&h, &mut r))
+                .clone();
+            queue.extend(above);
+        }
+    }
+    out
+}
+
+/// The ledger (decision 0074, J-3): each `public` or `[Tool]` declaration with what it rests
+/// on, itself or through what it calls. A declaration that rests on nothing is left out.
+pub fn ledger(db: &Database, files: &[String], tests: &[String]) -> Vec<Value> {
+    let all = rests(db, files, tests);
+    if all.is_empty() {
+        return Vec::new();
+    }
+    let by = resting(db, &all);
+    let mut r = Reader::new(db);
+    let mut out = Vec::new();
+    for path in files.iter().filter(|p| !tests.contains(p)) {
+        let file = crate::syntax::parse_file(&db.text(path)).0;
+        // (name as a holder is named, where the name is written, whether it is a tool)
+        let mut shown: Vec<(String, Span, bool)> = Vec::new();
+        let tool = |it: &Item| it.attrs.iter().any(|a| a.path.to_string() == "Tool");
+        for d in &file.decls {
+            let TopDecl::Item(it) = d else { continue };
+            match &it.kind {
+                ItemKind::Function(f) | ItemKind::Extern(f) if it.public || tool(it) => {
+                    shown.push((f.name.name.clone(), f.name.span, tool(it)));
+                }
+                _ => {}
+            }
+            let (owner, members) = match &it.kind {
+                ItemKind::Record(d) => (d.name.name.clone(), &d.members),
+                ItemKind::Class(d) => (d.name.name.clone(), &d.members),
+                ItemKind::Enum(d) => (d.name.name.clone(), &d.members),
+                ItemKind::Extend(d) => (crate::syntax::outline::type_str(&d.target), &d.members),
+                _ => continue,
+            };
+            if !it.public {
+                continue;
+            }
+            for m in members {
+                if let (ItemKind::Function(f), false) = (&m.kind, m.private) {
+                    shown.push((format!("{owner}.{}", f.name.name), f.name.span, false));
+                }
+            }
+        }
+        for (name, at, is_tool) in shown {
+            let Some((_, on)) = by.get(&(path.clone(), at.start)) else {
+                continue;
+            };
+            let places: Vec<Value> = on
+                .iter()
+                .take(MOST)
+                .map(|&i| {
+                    let rest = &all[i];
+                    obj([
+                        ("kind", rest.kind.into()),
+                        ("in", rest.holder.name.as_str().into()),
+                        ("file", rest.holder.path.as_str().into()),
+                        ("line", rest.line.into()),
+                    ])
+                })
+                .collect();
+            out.push(obj([
+                ("name", name.as_str().into()),
+                ("tool", is_tool.into()),
+                ("file", path.as_str().into()),
+                ("line", r.line(path, at.start).into()),
+                ("restsOn", places.into()),
+            ]));
+        }
+    }
+    out
+}
+
+/// Which declarations rest on a hole (`todo()`), by their file and where their name is
+/// written, each with its name and the holes it reaches as `Price (shop.crn:6)`: what hover
+/// and the `interface` tool mark. Empty, and cheap, where nothing is unfinished.
+pub fn unfinished(
+    db: &Database,
+    files: &[String],
+    tests: &[String],
+) -> HashMap<(String, u32), (String, Vec<String>)> {
+    if !files.iter().any(|p| db.text(p).contains("todo")) {
+        return HashMap::new();
+    }
+    let holes: Vec<Rest> = rests(db, files, tests)
+        .into_iter()
+        .filter(|r| r.kind == "todo")
+        .collect();
+    resting(db, &holes)
+        .into_iter()
+        .map(|(key, (name, on))| {
+            let mut places: Vec<String> = on
+                .iter()
+                .map(|&i| {
+                    let h = &holes[i];
+                    format!("{} ({}:{})", h.holder.name, h.holder.path, h.line)
+                })
+                .collect();
+            places.dedup();
+            (key, (name, places))
+        })
+        .collect()
+}

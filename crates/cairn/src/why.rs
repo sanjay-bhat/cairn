@@ -16,12 +16,32 @@ use cairn_compiler::reach::{
 use cairn_compiler::syntax::ast::TopDecl;
 use cairn_compiler::syntax::walk;
 
+impl Loaded {
+    /// A project found on disk, read whole.
+    pub(crate) fn of(found: &crate::project::Found) -> Result<Loaded, String> {
+        let mut db = Database::new();
+        let mut files = Vec::new();
+        let mut tests = Vec::new();
+        for m in &found.layout.members {
+            let text = std::fs::read_to_string(&m.path)
+                .map_err(|e| format!("can't read {}: {e}", m.path))?;
+            db.set_file(&m.path, text);
+            files.push(m.path.clone());
+            if m.role == cairn_compiler::project::Role::Test {
+                tests.push(m.path.clone());
+            }
+        }
+        db.set_project(found.layout.clone());
+        Ok(Loaded { db, files, tests })
+    }
+}
+
 /// The files of what was named, read into a database: a project whole, or one file.
-struct Loaded {
-    db: Database,
-    files: Vec<String>,
-    /// For each file, whether it is a project's test file.
-    tests: Vec<String>,
+pub(crate) struct Loaded {
+    pub(crate) db: Database,
+    pub(crate) files: Vec<String>,
+    /// Those of the files that are a project's tests.
+    pub(crate) tests: Vec<String>,
 }
 
 fn load(paths: &[String]) -> Result<Loaded, String> {
@@ -84,13 +104,21 @@ pub fn why_command(args: &[String]) -> Outcome {
     }
     let Some(capability) = capability else {
         return Outcome::fail(
-            "error: name a capability: `cairn why Net`, `cairn why Llm src/`\n".into(),
+            "error: name a capability, or `todo`, `panic`, `Unwrap` or `extern`: `cairn why Net`, `cairn why todo src/`\n".into(),
         );
     };
     let loaded = match load(&paths) {
         Ok(l) => l,
         Err(why) => return Outcome::fail(format!("error: {why}\n")),
     };
+    // What code rests on besides a capability (decision 0074, J-3): unfinished code, the
+    // ways it stops itself, and its bindings.
+    if let Some(kind) = cairn_compiler::reach::RESTS
+        .iter()
+        .find(|k| **k == capability)
+    {
+        return why_rests(&loaded, kind, json);
+    }
     let found = capabilities(&loaded.db, &loaded.files, Some(&capability));
     if json {
         let needs: Vec<Value> = found
@@ -143,6 +171,72 @@ pub fn why_command(args: &[String]) -> Outcome {
     for (need, from) in &found {
         out.push_str(&format!("\n{}\n", need.line()));
         if from.is_empty() && need.holder.kind != "program" {
+            out.push_str("  (nothing here calls it)\n");
+        }
+        for c in from {
+            chain_text(c, 1, &mut out);
+        }
+    }
+    Outcome::ok(out)
+}
+
+/// `cairn why todo` (and `panic`, `Unwrap`, `extern`): each place, with the chains of calls
+/// that reach it, as a capability's are shown.
+fn why_rests(loaded: &Loaded, kind: &str, json: bool) -> Outcome {
+    let places: Vec<cairn_compiler::reach::Rest> =
+        cairn_compiler::reach::rests(&loaded.db, &loaded.files, &loaded.tests)
+            .into_iter()
+            .filter(|r| r.kind == kind)
+            .collect();
+    let mut budget = 200;
+    let chains: Vec<Vec<cairn_compiler::reach::Chain>> = places
+        .iter()
+        .map(|p| cairn_compiler::reach::rest_chains(&loaded.db, p, &mut budget))
+        .collect();
+    if json {
+        let list: Vec<Value> = places
+            .iter()
+            .zip(&chains)
+            .map(|(p, from)| {
+                obj([
+                    ("in", p.holder.name.as_str().into()),
+                    ("kind", p.holder.kind.into()),
+                    ("file", p.holder.path.as_str().into()),
+                    ("line", p.line.into()),
+                    ("code", p.code.as_str().into()),
+                    (
+                        "reachedFrom",
+                        from.iter().map(chain_json).collect::<Vec<_>>().into(),
+                    ),
+                ])
+            })
+            .collect();
+        let v = obj([("rests", kind.into()), ("places", list.into())]);
+        return Outcome::ok(v.to_json() + "\n");
+    }
+    let what = match kind {
+        "todo" => "unfinished code (`todo()`)",
+        "panic" => "a `panic(...)`",
+        "Unwrap" => "an `Unwrap()`",
+        _ => "an `extern`, a binding to JavaScript",
+    };
+    if places.is_empty() {
+        return Outcome::ok(format!(
+            "Nothing here rests on {what}, outside the tests.\n"
+        ));
+    }
+    let n = places.len();
+    let mut out = format!(
+        "{n} {} here {} {what}, outside the tests:\n",
+        if n == 1 { "place" } else { "places" },
+        if n == 1 { "is" } else { "are" },
+    );
+    for (p, from) in places.iter().zip(&chains) {
+        out.push_str(&format!(
+            "\n{} ({}:{}): {}\n",
+            p.holder.name, p.holder.path, p.line, p.code
+        ));
+        if from.is_empty() && p.holder.kind != "program" {
             out.push_str("  (nothing here calls it)\n");
         }
         for c in from {
@@ -252,6 +346,12 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
         ("modules", modules.into()),
         ("logs", logs),
         ("wire", wire),
+        // The ledger (decision 0074, J-3): each public or `[Tool]` declaration that rests
+        // on unfinished code, a place that stops the program, or a binding.
+        (
+            "restsOn",
+            cairn_compiler::reach::ledger(&loaded.db, &loaded.files, &loaded.tests).into(),
+        ),
     ]);
     Outcome::ok(v.to_json() + "\n")
 }
@@ -391,4 +491,21 @@ pub fn emit_wire(paths: &[String]) -> Outcome {
     };
     let v = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
     Outcome::ok(v.to_json() + "\n")
+}
+
+/// The declarations of a project that rest on unfinished code, each as a line: `Total
+/// (src/a.crn) rests on todo() in Price (src/b.crn:4)`. What the `interface` tool and `cairn
+/// init --agent` say beside a project's signatures (decision 0074, J-3).
+pub fn unfinished_in(found: &crate::project::Found) -> Vec<String> {
+    let Ok(Loaded { db, files, tests }) = Loaded::of(found) else {
+        return Vec::new();
+    };
+    let mut lines: Vec<String> = cairn_compiler::reach::unfinished(&db, &files, &tests)
+        .into_iter()
+        .map(|((path, _), (name, holes))| {
+            format!("{name} ({path}) rests on `todo()` in {}", holes.join(", "))
+        })
+        .collect();
+    lines.sort();
+    lines
 }

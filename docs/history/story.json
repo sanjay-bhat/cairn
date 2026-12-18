@@ -4072,6 +4072,32 @@
       "decision:0073",
       "decision:0075"
      ]
+    },
+    {
+     "id": "d0088-agent-tooling",
+     "title": "A cheat sheet that stays true",
+     "scene": "fork",
+     "caption": "`cairn init --agent` writes a project's notes for coding agents into its own marked block of AGENTS.md and can tell when they've gone stale. `cairn why todo` shows what leans on unwritten code. `fill` tries candidates for a hole and never touches the file.",
+     "options": [
+      {
+       "label": "The project's own notes only",
+       "chosen": true
+      },
+      {
+       "label": "Advice from npm packages too"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Text a package ships would become instructions to whatever agent reads the file."
+      }
+     ],
+     "sources": [
+      "decision:0088",
+      "decision:0074",
+      "decision:0057"
+     ]
     }
    ]
   },

@@ -297,7 +297,25 @@ const TOOLS: &[Tool] = &[
         ],
         read_only: true,
     },
+    Tool {
+        name: "fill",
+        title: "Try candidates for a hole",
+        description: "Tries expressions in the place of a `todo()` without changing the file, and says of each whether the file then checks, with its first errors, and, when `tests` is given, which tests pass. Give up to ten `candidates`; with none, the hole's own suggestions are tried: the names in scope of its type, what is one step from them, and each function that returns its type whose arguments only one name in scope each fits. A candidate that itself holds a `todo`, a `panic` or an `Unwrap` is labelled. Tests run with nothing granted, whatever `cairn.toml` grants, so one that needs a capability isn't run; they need Node.js. `line` says which hole, when the file has more than one.",
+        on_file: true,
+        at_position: false,
+        extra: &[
+            ("line", "integer", "The hole's line, when the file has more than one.", false),
+            ("candidates", "array", "Up to ten expressions to try, each as it would be written in the hole's place.", false),
+            ("tests", "array", "Run tests on each candidate that checks: the names of the tests to report, or an empty list for all of the file's or its project's.", false),
+            ("timeoutSeconds", "number", "Stop each run of the tests after this long (default 60, at most 600).", false),
+        ],
+        read_only: true,
+    },
 ];
+
+/// The most candidates `fill` tries, and the longest one it takes.
+const FILL_MOST: usize = 10;
+const FILL_BYTES_MOST: usize = 2000;
 
 /// How long `run` lets a snippet run when not told, and at most.
 const RUN_SECONDS: f64 = 10.0;
@@ -665,6 +683,14 @@ fn enclosing(symbols: &[Symbol], span: Span) -> Option<&Symbol> {
 
 fn tool_json(t: &Tool) -> Value {
     let prop = |ty: &str, description: &str| {
+        // A list is of strings: `fill`'s candidates and its tests' names.
+        if ty == "array" {
+            return obj([
+                ("type", ty.into()),
+                ("items", obj([("type", "string".into())])),
+                ("description", description.into()),
+            ]);
+        }
         obj([("type", ty.into()), ("description", description.into())])
     };
     let mut props: Vec<(String, Value)> = Vec::new();
@@ -1359,12 +1385,29 @@ impl Server {
             std::fs::read_to_string(p).ok()
         })?;
         let (text, left) = cut_interface(&text, budget);
+        let mut fields = vec![
+            ("path", Value::from(path)),
+            ("public", public.into()),
+            ("interface", text.into()),
+        ];
+        // What rests on unfinished code (decision 0074, J-3): its signature is offered
+        // above as if it were done.
+        let unfinished = crate::why::unfinished_in(&found);
+        if !unfinished.is_empty() {
+            let shown: Vec<Value> = unfinished
+                .iter()
+                .take(20)
+                .map(|l| l.as_str().into())
+                .collect();
+            fields.push(("unfinished", shown.into()));
+        }
         Ok(cut_noted(
-            obj([
-                ("path", path.into()),
-                ("public", public.into()),
-                ("interface", text.into()),
-            ]),
+            Value::Obj(
+                fields
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v))
+                    .collect(),
+            ),
             "declarations",
             left,
             budget,
@@ -1484,7 +1527,7 @@ impl Server {
                 uses_left += 1;
                 continue;
             }
-            let Some(hover) = db.hover(&declared.path, t.span.start) else {
+            let Some(hover) = db.hover_of(&declared.path, t.span.start) else {
                 continue;
             };
             let mut fields = vec![("code", Value::from(hover.code.as_str()))];
@@ -1592,6 +1635,7 @@ impl Server {
             "manager" => return self.manager(args),
             "interface" => return self.interface(args),
             "context" => return self.context(args),
+            "fill" => return self.fill(args),
             _ => {}
         }
         let asked = self.open(args)?;
@@ -1845,6 +1889,178 @@ impl Server {
             }
             _ => Err(format!("Unknown tool: {tool}")),
         }
+    }
+
+    /// `fill`: candidates tried in a hole's place, the file never changed (decision 0074,
+    /// J-6). Each is checked as the file's own text would be, in its project; one that
+    /// checks has the tests run on it, when asked, with its text in place of the file's.
+    fn fill(&mut self, args: &Value) -> Answer {
+        let line = whole(args, "line")?;
+        let strings = |key: &str| -> Result<Option<Vec<String>>, String> {
+            match args.get(key) {
+                Value::Null => Ok(None),
+                Value::Arr(items) => items
+                    .iter()
+                    .map(|v| v.as_str().map(str::to_string))
+                    .collect::<Option<Vec<String>>>()
+                    .map(Some)
+                    .ok_or_else(|| format!("`{key}` must be a list of strings")),
+                _ => Err(format!("`{key}` must be a list of strings")),
+            }
+        };
+        let given = strings("candidates")?;
+        if let Some(c) = &given {
+            if c.is_empty() || c.len() > FILL_MOST {
+                return Err(format!(
+                    "`candidates` takes 1 to {FILL_MOST} expressions (leave it out to try the hole's own suggestions)"
+                ));
+            }
+            if let Some(long) = c
+                .iter()
+                .find(|c| c.len() > FILL_BYTES_MOST || c.trim().is_empty())
+            {
+                return Err(format!(
+                    "a candidate is an expression of at most {FILL_BYTES_MOST} bytes, and this one is {}",
+                    if long.trim().is_empty() { "empty".to_string() } else { format!("{} bytes", long.len()) }
+                ));
+            }
+        }
+        let tests = strings("tests")?;
+        let seconds = match args.get("timeoutSeconds") {
+            Value::Null => TEST_SECONDS,
+            Value::Num(n) if *n > 0.0 && *n <= TEST_SECONDS_MOST => *n,
+            _ => {
+                return Err(format!(
+                    "`timeoutSeconds` must be more than 0 and at most {TEST_SECONDS_MOST}"
+                ))
+            }
+        };
+        let asked = self.open(args)?;
+        let path = asked.path.clone();
+        let original = asked.source.text.clone();
+        let diags = self.db.diagnostics(&path);
+        let line_of = |d: &Diagnostic| asked.source.line_col(d.span.start).0;
+        let holes: Vec<&Diagnostic> = diags
+            .iter()
+            .filter(|d| d.code == "C0231" && d.hole.is_some())
+            .collect();
+        let hole = match (holes.as_slice(), line) {
+            ([], _) => return Err(format!("{path} has no `todo()` to fill")),
+            (all, Some(l)) => match all.iter().find(|d| line_of(d) == l) {
+                Some(d) => *d,
+                None => {
+                    let lines: Vec<String> = all.iter().map(|d| line_of(d).to_string()).collect();
+                    return Err(format!(
+                        "there is no `todo()` on line {l} of {path}: its holes are on line {}",
+                        lines.join(", ")
+                    ));
+                }
+            },
+            ([only], None) => *only,
+            (all, None) => {
+                let lines: Vec<String> = all.iter().map(|d| line_of(d).to_string()).collect();
+                return Err(format!(
+                    "{path} has {} holes, on lines {}: say which with `line`",
+                    all.len(),
+                    lines.join(", ")
+                ));
+            }
+        };
+        let info = hole.hole.as_deref().expect("filtered above");
+        let suggested = given.is_none();
+        let candidates = given.unwrap_or_else(|| suggestions(info));
+        let (start, end) = (hole.span.start as usize, hole.span.end as usize);
+        let errors_before = diags.iter().filter(|d| d.is_error()).count();
+        // Where the tests are: the file's project, or the file alone.
+        // Tests are run only on what is inside the folder this server was started in.
+        let real = std::fs::canonicalize(&path)
+            .ok()
+            .filter(|real| inside(&self.root, real));
+        if tests.is_some() && real.is_none() {
+            return Err(format!(
+                "`{path}` is outside the folder this server was started in, and it only runs tests inside it (leave `tests` out to check the candidates alone)"
+            ));
+        }
+        let tested = crate::project::root_of(std::path::Path::new(&path))
+            .map(|(root, _)| root.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.clone());
+        let mut results = Vec::new();
+        for candidate in &candidates {
+            // In brackets, so that it is one operand wherever the hole stood.
+            let text = format!("{}({}){}", &original[..start], candidate, &original[end..]);
+            let there = SourceFile::new(path.clone(), text.clone());
+            self.db.set_file(&path, text.clone());
+            let after = self.db.diagnostics(&path);
+            let errors: Vec<Value> = after
+                .iter()
+                .filter(|d| d.is_error())
+                .take(3)
+                .map(|d| {
+                    obj([
+                        ("code", d.code.into()),
+                        ("message", clip_message(&d.message).into()),
+                        ("line", there.line_col(d.span.start).0.into()),
+                    ])
+                })
+                .collect();
+            let checks = !after.iter().any(|d| d.is_error());
+            let mut fields = vec![
+                ("candidate", Value::from(candidate.as_str())),
+                ("checks", checks.into()),
+            ];
+            if !errors.is_empty() {
+                fields.push(("errors", errors.into()));
+            }
+            let labels = escape_hatches(candidate);
+            if !labels.is_empty() {
+                fields.push((
+                    "holds",
+                    labels
+                        .into_iter()
+                        .map(Value::from)
+                        .collect::<Vec<_>>()
+                        .into(),
+                ));
+            }
+            if let (true, Some(names), Some(real)) = (checks, &tests, &real) {
+                fields.push(("tests", fill_tests(&tested, real, &text, names, seconds)));
+            }
+            results.push(Value::Obj(
+                fields
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v))
+                    .collect(),
+            ));
+        }
+        // The file as it was: nothing a candidate was stays in what later questions read.
+        self.db.set_file(&path, original);
+        let mut out = vec![
+            (
+                "hole",
+                obj([
+                    ("line", line_of(hole).into()),
+                    ("type", info.ty.as_deref().map_or(Value::Null, Value::from)),
+                    ("message", hole.message.as_str().into()),
+                ]),
+            ),
+            ("suggested", suggested.into()),
+            ("results", results.into()),
+        ];
+        if errors_before > 0 {
+            out.push((
+                "note",
+                format!("{path} has {errors_before} error(s) with the hole still in it, so no candidate can check: `check` lists them").into(),
+            ));
+        }
+        if suggested && candidates.is_empty() {
+            out.push((
+                "note",
+                "the hole suggests nothing: no name in scope, step from one, or function fits its type. Send `candidates`".into(),
+            ));
+        }
+        Ok(Value::Obj(
+            out.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+        ))
     }
 
     /// `manager`: everything about the chosen errors of a file at once (decision 0038).
@@ -2168,6 +2384,159 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
         }
         _ => Err(outcome.stderr.trim().to_string()),
     }
+}
+
+/// What a hole itself suggests (decision 0031), as candidates for `fill`: the names in scope
+/// of its type, what is one step from them, and each function returning its type whose
+/// every argument exactly one name in scope fits. The function the hole is in is left out:
+/// calling itself fills nothing.
+fn suggestions(hole: &cairn_compiler::diag::Hole) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let add = |c: String, out: &mut Vec<String>| {
+        if out.len() < FILL_MOST && !out.contains(&c) {
+            out.push(c);
+        }
+    };
+    for name in hole.in_scope.iter().chain(&hole.nearby) {
+        add(name.clone(), &mut out);
+    }
+    let own = hole.within.as_deref().unwrap_or("");
+    for f in &hole.functions {
+        let Some((name, rest)) = f.split_once('(') else {
+            continue;
+        };
+        let Some(params) = rest.strip_suffix(')') else {
+            continue;
+        };
+        if own.contains(&format!(" {name}(")) || own.starts_with(&format!("{name}(")) {
+            continue;
+        }
+        // The parameters' types, split at the commas no `<` or `(` is open at.
+        let mut types = Vec::new();
+        let (mut depth, mut from) = (0i32, 0);
+        for (i, c) in params.char_indices() {
+            match c {
+                '<' | '(' | '[' => depth += 1,
+                '>' | ')' | ']' => depth -= 1,
+                ',' if depth == 0 => {
+                    types.push(params[from..i].trim());
+                    from = i + 1;
+                }
+                _ => {}
+            }
+        }
+        if !params[from..].trim().is_empty() {
+            types.push(params[from..].trim());
+        }
+        let fits: Option<Vec<&str>> = types
+            .iter()
+            .map(|t| {
+                let mut of = hole.locals.iter().filter(|(_, ty)| ty == t);
+                match (of.next(), of.next()) {
+                    (Some((n, _)), None) => Some(n.as_str()),
+                    _ => None,
+                }
+            })
+            .collect();
+        if let Some(args) = fits {
+            add(format!("{name}({})", args.join(", ")), &mut out);
+        }
+    }
+    out
+}
+
+/// Which of `todo`, `panic` and `Unwrap` a candidate holds: one that checks only because it
+/// puts the hole off, or can stop the program, says so (decision 0074, J-6).
+fn escape_hatches(candidate: &str) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut quoted = false;
+    for c in candidate.chars().chain(std::iter::once(' ')) {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if !quoted && (c.is_alphanumeric() || c == '_') {
+            word.push(c);
+        } else if !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+    }
+    for (name, label) in [("todo", "todo"), ("panic", "panic"), ("Unwrap", "Unwrap")] {
+        if words.iter().any(|w| w == name) {
+            out.push(label);
+        }
+    }
+    out
+}
+
+/// The tests run with `text` in the place of the file at `real`, nothing granted: how many
+/// passed and failed, and each failure's name; with `names`, only those tests.
+fn fill_tests(
+    tested: &str,
+    real: &std::path::Path,
+    text: &str,
+    names: &[String],
+    seconds: f64,
+) -> Value {
+    let outcome = test_cmd::test_paths(
+        vec![tested.to_string()],
+        true,
+        Some(std::time::Duration::from_secs_f64(seconds)),
+        false,
+        &[],
+        Some(test_cmd::Instead { file: real, text }),
+    );
+    let Ok(report) = json::parse(outcome.stdout.trim()) else {
+        return obj([("error", clip_message(outcome.stderr.trim()).into())]);
+    };
+    let (mut passed, mut failed, mut not_run) = (0, Vec::new(), 0);
+    let mut seen: Vec<&str> = Vec::new();
+    for file in report.get("files").as_array() {
+        for t in file.get("tests").as_array() {
+            let name = t.get("name").as_str().unwrap_or("");
+            if !names.is_empty() && !names.iter().any(|n| n == name) {
+                continue;
+            }
+            seen.push(name);
+            match t.get("status").as_str() {
+                Some("passed") => passed += 1,
+                Some("failed") => failed.push(Value::from(name)),
+                _ => not_run += 1,
+            }
+        }
+        // A file that didn't build has no tests to name: said as it is.
+        if file.get("tests").as_array().is_empty() && file.has("error") {
+            return obj([(
+                "error",
+                clip_message(file.get("error").as_str().unwrap_or("")).into(),
+            )]);
+        }
+    }
+    let mut fields = vec![
+        ("passed", Value::from(passed)),
+        ("failed", Value::from(failed.len())),
+    ];
+    if !failed.is_empty() {
+        fields.push(("failures", failed.into()));
+    }
+    if not_run > 0 {
+        fields.push(("notRun", not_run.into()));
+    }
+    let missing: Vec<Value> = names
+        .iter()
+        .filter(|n| !seen.contains(&n.as_str()))
+        .map(|n| Value::from(n.as_str()))
+        .collect();
+    if !missing.is_empty() {
+        fields.push(("notFound", missing.into()));
+    }
+    Value::Obj(
+        fields
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    )
 }
 
 /// What a test printed, cut to what an agent can read: a test that prints for ever
@@ -2691,7 +3060,7 @@ mod tests {
             .map(|t| t.get("name").as_str().unwrap())
             .collect();
         // The eight tools of decision 0016, run and context (Phase 4 milestone 4),
-        // decision 0038's manager, and decision 0040's interface.
+        // decision 0038's manager, decision 0040's interface, and decision 0074's fill.
         assert_eq!(
             names,
             [
@@ -2707,6 +3076,7 @@ mod tests {
                 "manager",
                 "context",
                 "interface",
+                "fill",
             ]
         );
         for t in result.get("tools").as_array() {
@@ -4034,6 +4404,157 @@ mod tests {
                 .collect();
         }
         assert_eq!(last, [("C0230".to_string(), None)]);
+    }
+
+    /// `fill` (decision 0074, J-6): candidates tried in a hole's place, each said to check
+    /// or not with its first errors; with none given, the hole's own suggestions; what a
+    /// candidate holds of `todo`, `panic` and `Unwrap`; and the file never changed.
+    #[test]
+    fn fill_tries_candidates_in_a_holes_place() {
+        let mut s = Server::new();
+        let program = "record Cell(int Row, int Col);\n\nList<Cell> Around(Cell c) => [Cell(c.Row + 1, c.Col)];\n\nList<Cell> Next(Cell start) {\n    let queue: List<Cell> = [];\n    return todo(\"the cells to visit\");\n}\n";
+        let r = call(
+            &mut s,
+            "fill",
+            &on(program, r#""candidates":["Around(start)","start","[start.Row]","todo()","[queue.First().Unwrap()]"]"#),
+        )
+        .unwrap();
+        assert_eq!(r.get("hole").get("line").as_u32(), Some(7));
+        assert_eq!(r.get("hole").get("type").as_str(), Some("List<Cell>"));
+        assert_eq!(r.get("suggested").as_bool(), Some(false));
+        let results = r.get("results").as_array();
+        let checks: Vec<bool> = results
+            .iter()
+            .map(|c| c.get("checks").as_bool().unwrap())
+            .collect();
+        assert_eq!(checks, [true, false, false, true, true], "{}", r.to_json());
+        let wrong = &results[1].get("errors").as_array()[0];
+        assert_eq!(wrong.get("code").as_str(), Some("C0204"));
+        assert_eq!(wrong.get("line").as_u32(), Some(7));
+        assert!(!results[0].has("holds") && !results[0].has("errors"));
+        assert_eq!(results[3].get("holds").as_array()[0].as_str(), Some("todo"));
+        assert_eq!(
+            results[4].get("holds").as_array()[0].as_str(),
+            Some("Unwrap")
+        );
+        // The file is as it was: the hole is still what `check` reports.
+        let after = call(&mut s, "check", &on(program, "")).unwrap();
+        assert_eq!(
+            after.get("diagnostics").as_array()[0].get("code").as_str(),
+            Some("C0231")
+        );
+
+        // No candidates: the hole's own. `queue` is in scope with its type, and `Around`
+        // returns it and only `start` fits its argument; `Next`, the function the hole is
+        // in, isn't offered.
+        let r = call(&mut s, "fill", &on(program, "")).unwrap();
+        assert_eq!(r.get("suggested").as_bool(), Some(true));
+        let tried: Vec<&str> = r
+            .get("results")
+            .as_array()
+            .iter()
+            .map(|c| c.get("candidate").as_str().unwrap())
+            .collect();
+        assert!(
+            tried.contains(&"queue") && tried.contains(&"Around(start)"),
+            "{tried:?}"
+        );
+        assert!(!tried.iter().any(|c| c.starts_with("Next(")), "{tried:?}");
+        assert!(r
+            .get("results")
+            .as_array()
+            .iter()
+            .all(|c| c.get("checks").as_bool() == Some(true)));
+
+        // What it refuses, in words.
+        for (more, why) in [
+            (r#""candidates":[]"#, "takes 1 to 10"),
+            (r#""candidates":"x""#, "must be a list of strings"),
+            (r#""line":2"#, "no `todo()` on line 2"),
+        ] {
+            let e = call(&mut s, "fill", &on(program, more)).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+        let e = call(&mut s, "fill", &on("let x = 1;\n", "")).unwrap_err();
+        assert!(e.contains("no `todo()` to fill"), "{e}");
+        let two = "int A() => todo();\nint B() => todo();\n";
+        let e = call(&mut s, "fill", &on(two, "")).unwrap_err();
+        assert!(e.contains("2 holes, on lines 1, 2"), "{e}");
+        assert!(call(&mut s, "fill", &on(two, r#""line":2,"candidates":["1"]"#)).is_ok());
+    }
+
+    /// `fill` with `tests`: each candidate that checks has the project's tests run with its
+    /// text in the file's place, nothing granted, and the file on disk is never changed.
+    #[test]
+    fn fill_runs_the_tests_on_a_candidate_without_writing_it() {
+        if crate::node_problem("node").is_some() {
+            eprintln!("skipped: no Node.js");
+            return;
+        }
+        let root = project_in("fill");
+        let price = root.join("proj/src/orders/a.crn");
+        let source = "public int Double(int cents) {\n    return todo(\"twice as much\");\n}\n";
+        std::fs::write(&price, source).unwrap();
+        std::fs::write(
+            root.join("proj/src/main.crn"),
+            "using Acme.Orders;\nConsole.Print(Double(2));\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("proj/tests")).unwrap();
+        std::fs::write(
+            root.join("proj/tests/a.crn"),
+            "using Acme.Orders;\n\ntest \"doubles\" {\n    Assert.Equal(Double(4), 8);\n}\n\ntest \"zero stays zero\" {\n    Assert.Equal(Double(0), 0);\n}\n",
+        )
+        .unwrap();
+        let mut s = Server::within(&root);
+        let file = Value::from(price.to_string_lossy().as_ref()).to_json();
+        let r = call(
+            &mut s,
+            "fill",
+            &format!(
+                r#"{{"file":{file},"candidates":["cents * 2","cents","\"two\""],"tests":[]}}"#
+            ),
+        )
+        .unwrap();
+        let results = r.get("results").as_array();
+        let right = results[0].get("tests");
+        assert_eq!(
+            (right.get("passed").as_u32(), right.get("failed").as_u32()),
+            (Some(2), Some(0)),
+            "{}",
+            r.to_json()
+        );
+        let wrong = results[1].get("tests");
+        assert_eq!(
+            (wrong.get("passed").as_u32(), wrong.get("failed").as_u32()),
+            (Some(1), Some(1)),
+            "{}",
+            r.to_json()
+        );
+        assert_eq!(
+            wrong.get("failures").as_array()[0].as_str(),
+            Some("doubles")
+        );
+        // One that doesn't check has no tests run on it.
+        assert_eq!(results[2].get("checks").as_bool(), Some(false));
+        assert!(!results[2].has("tests"));
+        // Named tests only, and a name the project doesn't have is said.
+        let r = call(
+            &mut s,
+            "fill",
+            &format!(
+                r#"{{"file":{file},"candidates":["cents"],"tests":["zero stays zero","nope"]}}"#
+            ),
+        )
+        .unwrap();
+        let t = r.get("results").as_array()[0].get("tests");
+        assert_eq!(
+            (t.get("passed").as_u32(), t.get("failed").as_u32()),
+            (Some(1), Some(0))
+        );
+        assert_eq!(t.get("notFound").as_array()[0].as_str(), Some("nope"));
+        assert_eq!(std::fs::read_to_string(&price).unwrap(), source);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

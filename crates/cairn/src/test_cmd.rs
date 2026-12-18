@@ -203,6 +203,27 @@ pub fn test_command(args: &[String]) -> Outcome {
         }
         i += 1;
     }
+    test_paths(paths, json, limit, doc_tests, &granted, None)
+}
+
+/// One file's text taken as given, in place of what is on disk, for a run that grants
+/// nothing whatever `cairn.toml` says: how `cairn mcp`'s `fill` tries a candidate without
+/// changing the file (decision 0074, J-6).
+pub struct Instead<'a> {
+    /// The file, as `std::fs::canonicalize` names it.
+    pub file: &'a Path,
+    pub text: &'a str,
+}
+
+/// Runs the tests of `paths` and reports them, as `cairn test` does.
+pub fn test_paths(
+    mut paths: Vec<String>,
+    json: bool,
+    limit: Option<Duration>,
+    doc_tests: bool,
+    granted: &[String],
+    instead: Option<Instead>,
+) -> Outcome {
     if paths.is_empty() {
         // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
         // this folder.
@@ -253,6 +274,11 @@ pub fn test_command(args: &[String]) -> Outcome {
     }
     // Files from disk, and the runner run with Node.
     let read = |path: &str| {
+        if let Some(i) = &instead {
+            if std::fs::canonicalize(path).is_ok_and(|real| real == i.file) {
+                return Ok(i.text.to_string());
+            }
+        }
         std::fs::read_to_string(path).map_err(|e| format!("error: can't read {path}: {e}\n"))
     };
     let mut run = |wasm: &[u8], tests: &[TestInfo], granted: &[String]| {
@@ -264,13 +290,17 @@ pub fn test_command(args: &[String]) -> Outcome {
             Ok(found) => Ok(testing::Project {
                 name: &found.name,
                 layout: &found.layout,
-                test_grant: &found.test_grant,
+                test_grant: if instead.is_some() {
+                    &[]
+                } else {
+                    &found.test_grant
+                },
             }),
             Err(why) => Err(why.clone()),
         })
         .collect();
     let results = match testing::test_all(
-        &files, &member_of, &projects, &read, limit, doc_tests, &granted, &mut run,
+        &files, &member_of, &projects, &read, limit, doc_tests, granted, &mut run,
     ) {
         Ok(r) => r,
         Err(e) => return Outcome::fail(e),

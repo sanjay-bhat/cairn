@@ -199,7 +199,21 @@ export function summary(path, base, head, check) {
     changed = true;
     out.push("**What crosses the program's edge** (new or changed):", ...listed(wireLines, (l) => l), "");
   }
-  if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, or what crosses its edge.", "");
+  // The ledger (decision 0074, J-3): what each public or `[Tool]` declaration newly rests
+  // on, itself or through what it calls.
+  const flat = (r) => (r.restsOn ?? []).flatMap((d) => (d.restsOn ?? []).map((on) => ({ ...on, of: d.name, tool: d.tool, at: `${d.file}:${Number(d.line) || 0}` })));
+  const restKey = (x) => `${x.of}\u0000${x.kind}\u0000${x.in}`;
+  const restWord = { todo: "unfinished code (`todo()`)", panic: "a `panic`", Unwrap: "an `Unwrap`", extern: "a binding to JavaScript" };
+  const newRests = added(flat(head), flat(base), restKey);
+  if (newRests.length) {
+    changed = true;
+    out.push(
+      "**What public code rests on** (itself or through what it calls):",
+      ...listed(newRests, (x) => `- ${x.tool ? "the tool " : ""}\`${code(x.of)}\` (\`${code(x.at)}\`) now rests on ${restWord[x.kind] ?? `\`${code(x.kind)}\``} in \`${code(x.in)}\` (\`${code(x.file)}:${Number(x.line) || 0}\`)`),
+      "",
+    );
+  }
+  if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on.", "");
   out.push("<sub>Read from the code by `cairn check --emit reach`, without running it.</sub>");
   return out.join("\n") + "\n";
 }

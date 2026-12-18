@@ -102,7 +102,7 @@ for (const line of evil.split("\n").filter((l) => l.includes("evil.example") || 
 
 // Nothing changed: said so in one line.
 const same = summary(".", head, head, { diagnostics: [] });
-assert.ok(same.includes("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, or what crosses its edge."), same);
+assert.ok(same.includes("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on."), same);
 assert.ok(same.includes("**Check:** 0 errors, 0 warnings."), same);
 // A base with no report (the path is new in this pull request) counts everything as new.
 assert.ok(summary(".", {}, head, { diagnostics: [] }).includes("**Net**, new: needed by `Load`"));
@@ -148,5 +148,16 @@ assert.ok(edge.includes("- a request out: `Http.Get` to `$\"https://api.example/
 assert.ok(edge.includes("- served by `Handle` (`src/main.crn:3`), taking `Order`, answering `Receipt`"), edge);
 assert.ok(edge.includes("- a binding: `Burst(int)` gives `void`, from `burst` (`src/fx.crn:2`)"), edge);
 assert.ok(!summary(".", logsHead, logsHead, { diagnostics: [] }).includes("crosses the program's edge** ("));
+
+// The ledger (decision 0074, J-3): a public declaration that newly rests on something is
+// shown; one that already did isn't.
+const rest = (name, kind, inside, tool = false) => ({ name, tool, file: "src/a.crn", line: 4, restsOn: [{ kind, in: inside, file: "src/b.crn", line: 9 }] });
+const ledgerBase = { ...head, restsOn: [rest("First", "Unwrap", "First")] };
+const ledgerHead = { ...head, restsOn: [rest("First", "Unwrap", "First"), rest("Total", "todo", "Price"), rest("Refund", "panic", "Check", true)] };
+const rests = summary(".", ledgerBase, ledgerHead, { diagnostics: [] });
+assert.ok(rests.includes("**What public code rests on** (itself or through what it calls):"), rests);
+assert.ok(rests.includes("- `Total` (`src/a.crn:4`) now rests on unfinished code (`todo()`) in `Price` (`src/b.crn:9`)"), rests);
+assert.ok(rests.includes("- the tool `Refund` (`src/a.crn:4`) now rests on a `panic` in `Check` (`src/b.crn:9`)"), rests);
+assert.ok(!rests.includes("`First`"), rests);
 
 console.log("action: annotations and summary ok");

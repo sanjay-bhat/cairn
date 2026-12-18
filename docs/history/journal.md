@@ -4698,3 +4698,29 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   it lists what the loader will see. `--emit wire` reads the code, as `--emit reach` does,
   and both are in `--emit reach` for the Action. A request's "reads" are the `Json<T>` calls
   in the function that makes it: an approximation, said so in the spec.
+
+
+## 2026-12-18: agent tooling (decision 0088)
+
+- **Decided.** Three of Sanjay's choices, all as recommended: `cairn init --agent` owns a
+  marked block of `AGENTS.md` and nothing else; it composes only the project's own
+  `agents/*.md`, nothing from a dependency; and it writes no file that starts a program.
+- **Attempt.** The ledger needed "what does this declaration rest on", a question that goes
+  down the calls, and the reach analysis only walks up them, from a declaration to its
+  callers. **What happened.** Walking up from each `todo`, `panic`, `Unwrap` and `extern`
+  and remembering every holder passed gives the same answer without a second graph: a
+  declaration rests on a place when it is on a path up from it. Callers are asked once a
+  holder and kept.
+- **Attempt.** `fill` has to run tests on a candidate without writing the file. Copying the
+  project to a temporary folder was the first idea. **What happened.** The shared test
+  runner already takes the function that reads each file, so one file's text is handed over
+  in place of what is on disk (`test_cmd::Instead`), and the same call grants nothing.
+- **Caught.** With `text` given, `fill` would have run tests on a path outside the folder
+  the server was started in; it now refuses `tests` there, as the `test` tool does. And a
+  note in `agents/` that is a link to a file outside the project would have had its text
+  copied into `AGENTS.md`, a file people commit: links out are refused.
+- **What happened.** Hover's note on unfinished code is worked out from the whole project,
+  so the `context` tool, which asks about many names in one answer, uses hover without it.
+  Where no file holds the word `todo`, the note costs a scan of the texts and nothing more.
+- **Left.** The npm package has no `init` and no `why`. A function's arguments in `fill`'s
+  own suggestions come from names in scope only.

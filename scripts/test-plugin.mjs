@@ -171,6 +171,19 @@ export const answer = async () =>
   await vite.build({ ...viteQuiet, plugins: [cairn(config)], build: { ssr: join(work, "main.mjs"), outDir: join(work, "vite-ssr"), emptyOutDir: true } });
   expect("vite, built for a server", node(join(work, "vite-ssr", existsSync(join(work, "vite-ssr/main.mjs")) ? "main.mjs" : "main.js")).stdout.trim(), EXPECTED);
 
+  // A second copy of the pinned package, at Vite's root: the pin was checked against the
+  // project's copy, and Vite would bundle this one (milestone 7's review). Refused by name.
+  mkdirSync(join(work, "node_modules/fake-sparkle"), { recursive: true });
+  writeFileSync(join(work, "node_modules/fake-sparkle/package.json"), '{"name":"fake-sparkle","version":"9.9.9","type":"module","exports":"./index.js"}');
+  writeFileSync(join(work, "node_modules/fake-sparkle/index.js"), "export const Sparkle = (s) => `not the pinned one: ${s}`;\n");
+  await expectError(
+    "vite, with another copy of a pinned package at its root",
+    () => vite.build({ ...viteQuiet, plugins: [cairn(config)], build: { ssr: join(work, "main.mjs"), outDir: join(work, "vite-other"), emptyOutDir: true }, ssr: { noExternal: true } }),
+    "the npm package `fake-sparkle` would be bundled from node_modules/fake-sparkle",
+    "shop/cairn.toml pins the copy at shop/node_modules/fake-sparkle",
+  );
+  rmSync(join(work, "node_modules/fake-sparkle"), { recursive: true });
+
   // Vite: a build for a page, and its dev server, each in Chromium.
   await vite.build({ ...viteQuiet, plugins: [cairn(config)], build: { outDir: join(work, "vite-page"), emptyOutDir: true } });
   const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };

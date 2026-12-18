@@ -1138,6 +1138,45 @@ fn javascript_shares_bytes_without_a_copy() {
     );
 }
 
+/// Decision 0087, as milestone 7's review held it: a function lent to JavaScript logs under
+/// its lender's context however late it is called, a panic in a task's first run is one
+/// record, a host's call has a trail of its own, a constructor's `Log.With` ends with it, a
+/// cut value marks its records, and nothing of it reaches a setter on a prototype.
+#[test]
+fn a_record_carries_its_own_tasks_context_and_no_other() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}log-context.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}log-context.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "a lent function called late: A undefined | the other task: B\n\
+         a panic in a task's first run: 1 before, in the task\n\
+         a host call's own trail: before the panic\n\
+         in a constructor: j-1 | after it: undefined\n\
+         with setters on the prototypes: threw nothing | they saw: nothing\n\
+         the record: 4111-1111 [\"t-1\",\"t-2\",\"t-3\"] 8193 | marked cut: true | numbered: number\n",
+        "{stderr}"
+    );
+}
+
 /// Decision 0073: a log record's fields and attributes, a level that is off evaluating
 /// nothing, keys a value can't forge, values cut at the limits, an event sampled past 100
 /// a second, and one JSON line a record on stderr, U+2028 escaped, when the host takes none.
@@ -1183,7 +1222,7 @@ fn log_records_are_structured_bounded_and_unforgeable() {
          in what it calls: acme eu | its own over it: mine\n\
          back in the function: acme true | after it returns: true\n\
          a task's copy: j-1\n\
-         a panic's record: it broke panic Panic Panics [{\"level\":\"INFO\",\"event\":\"before the panic\",\"seq\":1},{\"level\":\"DEBUG\",\"event\":\"off, but on the trail\"}]\n",
+         a panic's record: it broke panic Panic Panics INFO before the panic (written); DEBUG off, but on the trail\n",
         "{stderr}"
     );
 }

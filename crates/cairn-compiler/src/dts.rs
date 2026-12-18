@@ -83,7 +83,17 @@ pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
     match shape {
         Shape::Import => {
             for l in &tree.lines {
-                out.push_str(&format!("export declare function {l}\n"));
+                // A function named as a word JavaScript keeps (`delete`) is declared under
+                // another name and exported under its own, which an export may be.
+                let name = l.split('(').next().unwrap_or("");
+                if RESERVED.contains(&name) {
+                    out.push_str(&format!(
+                        "declare function {name}_{}\nexport {{ {name}_ as {name} }};\n",
+                        &l[name.len()..]
+                    ));
+                } else {
+                    out.push_str(&format!("export declare function {l}\n"));
+                }
             }
             for (s, sub) in &tree.spaces {
                 out.push_str(&format!(
@@ -472,6 +482,12 @@ const RESERVED: &[&str] = &[
     "Functions",
     "Options",
     "Instance",
+    // What the declarations themselves name: a record called `Record` hid the one
+    // `Options` is written with, and one called `CairnPanic` merged with the loader's.
+    "Record",
+    "CairnPanic",
+    "CairnHostError",
+    "CancelledError",
     "Promise",
     "Array",
     "Map",

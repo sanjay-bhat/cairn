@@ -1,0 +1,41 @@
+// A server whose requests leave tasks running, for `serve-context.mjs` (decision 0087, and
+// what milestone 7's review found): whose trace and trail a panic's record carries, and
+// what the task that serves keeps of its own.
+using Std.Http;
+using Std.Time;
+uses Serve, Clock;
+
+async int BoomLater(string user) uses Clock {
+    Log.With(user);
+    await Time.Sleep(Duration.Milliseconds(150L));
+    Log.Info($"about to panic");
+    let xs: List<int> = [];
+    return xs[3];
+}
+
+// A task handed on is still running when its handler has answered.
+void Keep(Task<int> task) { }
+
+async Response Handle(Request request) uses Clock {
+    let user = request.Query("user") ?? "nobody";
+    Log.With(user);
+    Log.Info($"handling");
+    if (request.Path == "/leaves-a-task") {
+        Keep(BoomLater(user));
+        return Response.Text("started");
+    }
+    if (request.Path == "/slow") {
+        await Time.Sleep(Duration.Milliseconds(400L));
+    }
+    return Response.Text("ok");
+}
+
+async void Main() uses Serve, Clock {
+    let region = "eu";
+    Log.With(region);
+    Log.Info($"starting");
+    await Http.Serve(Handle);
+    Log.Info($"stopped");
+}
+
+await Main();

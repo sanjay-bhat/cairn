@@ -63,4 +63,4 @@ try {
   p.functions.Panics();
 } catch {}
 const fatal = records.find((r) => r.level === "FATAL");
-console.log("a panic's record:", fatal.message, fatal.event, fatal.error.kind, fatal.error.stack.split("\n")[0].split(" ")[0], JSON.stringify(fatal.cairn.crumbs));
+console.log("a panic's record:", fatal.message, fatal.event, fatal.error.kind, fatal.error.stack.split("\n")[0].split(" ")[0], fatal.cairn.crumbs.map((c) => `${c.level} ${c.event}${c.seq === undefined ? "" : " (written)"}`).join("; "));

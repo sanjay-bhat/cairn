@@ -2,7 +2,7 @@
 // 0049 and 0086): the `cairn` command and the bundler plugin both hand it what this finds.
 // Nothing outside the project is read: no hidden names, no links, no nested project.
 
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // Whether `child` is inside the folder `parent`, on any platform: on Windows a path's
@@ -10,6 +10,17 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 export function within(parent, child) {
   const r = relative(parent, child);
   return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
+}
+
+// Whether the file at `child` is really under `parent`, links followed: a link in the
+// project to a file outside it is outside it, as the native command holds (chapter 6: a
+// module's file is read from the project's folder and never from outside it).
+export function reallyWithin(parent, child) {
+  try {
+    return within(realpathSync(parent), realpathSync(child));
+  } catch {
+    return false;
+  }
 }
 
 // The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a

@@ -163,6 +163,10 @@ function hostEnv(name) {
   return undefined;
 }
 
+// The module's task globals (`tasks.rs`): the task, its innermost owner, whether it is
+// unwinding, and how many tasks it has started since it last paused.
+const TASK_GLOBALS = ["cairn.task", "cairn.task.owner", "cairn.task.unwinding", "cairn.task.started"];
+
 // The context of what is running (decision 0087). Each task has one: its root's trace and
 // crash trail, which every task of a request shares, and the `Log.With` attributes it has
 // now, which are its own. `calling` is the context of the code that called a binding, for
@@ -186,7 +190,8 @@ const rootOf = (trace = null, parent = null, sampled = true) => ({ __proto__: nu
 const crumb = (root, c) => {
   if (TRAIL.length <= 0) return null;
   const crumbs = root.crumbs;
-  crumbs.push(c);
+  // Its own item, defined where a setter on `Array.prototype` would otherwise take it.
+  putOwn(crumbs, crumbs.length, c);
   if (crumbs.length > TRAIL.length) crumbs.splice(0, crumbs.length - TRAIL.length);
   return c;
 };
@@ -265,6 +270,12 @@ export function bindExterns(module, modules, hooks) {
   // JavaScript did with it, and a later call of a handed function throws it too.
   const lend = (d, value, shown, lease) => {
     const into = hooks.lent(d.fn);
+    // Whose function it is: the task that lent it. JavaScript may call it after the
+    // binding's own first run, while its promise is pending, and by then the module's
+    // task globals are whichever task ran last: another request's, in a server. So the
+    // lender's are put back for the length of each such call (milestone 7's review: a
+    // callback logged with another request's trace and `Log.With` values).
+    const lender = hooks.taskState?.();
     return function () {
       if (cx.broken !== undefined) throw cx.broken;
       // A program that has panicked takes no call, a lent function's included.
@@ -286,6 +297,9 @@ export function bindExterns(module, modules, hooks) {
         args[i + 1] = d.params[i] === "bool" ? (plain ? 1 : 0) : plain;
       }
       let out;
+      const outside = !lease.inside && lender !== undefined;
+      const theirs = outside ? hooks.taskState() : undefined;
+      if (outside) hooks.taskIs(lender);
       try {
         out = apply(into, undefined, args);
       } catch (e) {
@@ -294,6 +308,8 @@ export function bindExterns(module, modules, hooks) {
         // program is below to carry the panic: the instance is ended here.
         if (!lease.inside) hooks.broke(e);
         throw e;
+      } finally {
+        if (outside) hooks.taskIs(theirs);
       }
       return toShape(d.ret, out, cx, true);
     };
@@ -1400,8 +1416,9 @@ function limited(v, depth, cut) {
   if (v instanceof Map) v = [...v];
   if (v instanceof Set) v = [...v];
   if (Array.isArray(v)) {
-    const out = [];
-    for (let i = 0; i < v.length && i < MAX_LIST; i++) out[i] = limited(v[i], depth + 1, cut);
+    // Its own items, so that none goes to a setter on `Array.prototype`.
+    const out = blank(Math.min(v.length, MAX_LIST));
+    for (let i = 0; i < out.length; i++) out[i] = limited(v[i], depth + 1, cut);
     if (v.length > MAX_LIST) cut.any = true;
     return out;
   }
@@ -1447,7 +1464,17 @@ function drawn(r, color) {
   const time = r.timestamp.slice(11, 23);
   const err = r.error ? `  ${paint("31", `${r.error.kind}: ${escapeControl(r.error.message)}`)}` : "";
   const where = r.code?.file?.path ? paint("90", `  (${r.code.file.path}:${r.code.line.number})`) : "";
-  return `${paint("90", time)} ${paint(shade, level)} ${r.logger.name}  ${escapeControl(r.message)}${attrs.length ? "  " + attrs.join("  ") : ""}${err}${where}`;
+  // A panic's record, drawn: where it happened and what led to it, under the line, since
+  // a server that goes on running prints no report of its own.
+  let under = "";
+  if (r.level === "FATAL") {
+    const frames = typeof r.error?.stack === "string" && r.error.stack !== "" ? r.error.stack.split("\n") : [];
+    for (const f of frames) under += `\n    ${escapeControl(f.startsWith("...") ? f : `at ${f}`)}`;
+    const crumbs = Array.isArray(r.cairn?.crumbs) ? r.cairn.crumbs : [];
+    if (crumbs.length > 0) under += "\n  after:";
+    for (const c of crumbs) under += `\n    ${crumbLine(c)}`;
+  }
+  return `${paint("90", time)} ${paint(shade, level)} ${r.logger.name}  ${escapeControl(r.message)}${attrs.length ? "  " + attrs.join("  ") : ""}${err}${where}${under}`;
 }
 
 // A value a `Log.With` holds, copied into each record it goes on, so that what a record
@@ -1459,6 +1486,10 @@ const copied = (v) => {
   for (const k of Object.keys(v)) define(out, k, copied(v[k]));
   return out;
 };
+
+// Records are numbered once for the process, not once an instance: a server's instances
+// write to one log, and a crumb's `seq` has to name one record in it.
+let logSeq = 0;
 
 function makeLogs(module, options, context = () => null) {
   const lines = sectionLines(module, "cairn.logs").map((l) => JSON.parse(l));
@@ -1498,7 +1529,6 @@ function makeLogs(module, options, context = () => null) {
       for (let at = 0; at < b.length; ) at += out.writeSync(b.subarray(at));
     }
   };
-  let seq = 0;
   const counts = new Map();
   let second = 0;
   // The crumb of the event last asked about, which its record, if written, gives its `seq`.
@@ -1506,8 +1536,9 @@ function makeLogs(module, options, context = () => null) {
   // The trace a record carries, after its logger.
   const traceOf = (record, root) => {
     if (!root || root.trace === null) return;
-    record.trace_id = root.trace;
-    record.span_id = root.span;
+    // Defined, not assigned: a setter on `Object.prototype` neither sees nor swallows it.
+    define(record, "trace_id", root.trace);
+    define(record, "span_id", root.span);
   };
   const send = (record) => {
     if (sink) return sink(record);
@@ -1545,7 +1576,13 @@ function makeLogs(module, options, context = () => null) {
       traceOf(record, ctx?.root);
       // `Log.With`'s attributes first, the earlier under the later, and the record's own
       // over them all (decision 0087).
-      if (ctx) for (const [name, value] of ctx.attrs) put(record, RESERVED.has(name.split(".")[0]) ? `attributes.${name}` : name, copied(value));
+      if (ctx) {
+        for (let i = 0; i < ctx.attrs.length; i++) {
+          const held = ctx.attrs[i];
+          put(record, RESERVED.has(held[0].split(".")[0]) ? `attributes.${held[0]}` : held[0], copied(held[1]));
+          if (held[2]) cut.any = true;
+        }
+      }
       for (let i = 0; i < e.attrs.length; i++) {
         const [name, d] = e.attrs[i];
         const value = limited(toShape(d, values[i], cx, false), 0, cut);
@@ -1565,8 +1602,8 @@ function makeLogs(module, options, context = () => null) {
         record.error = { kind, message: limited(text, 0, cut) };
       }
       if (e.file) record.code = { file: { path: e.file }, line: { number: e.line } };
-      record.seq = ++seq;
-      if (asked !== null && asked.event === e.event) asked.seq = record.seq;
+      define(record, "seq", ++logSeq);
+      if (asked !== null && asked.event === e.event) define(asked, "seq", record.seq);
       asked = null;
       if (cut.any) record.cairn = { truncated: true };
       send(record);
@@ -1577,10 +1614,16 @@ function makeLogs(module, options, context = () => null) {
       const e = events[k];
       const ctx = context();
       if (!e || !ctx) return;
-      const cut = { any: false };
       for (let i = 0; i < e.attrs.length; i++) {
         const [name, d] = e.attrs[i];
-        ctx.attrs.push([name, limited(toShape(d, values[i], cx, false), 0, cut)]);
+        // Whether it was cut goes with it, onto each record it is written on.
+        const cut = { any: false };
+        const value = limited(toShape(d, values[i], cx, false), 0, cut);
+        const held = blank(3);
+        held[0] = name;
+        held[1] = value;
+        held[2] = cut.any;
+        putOwn(ctx.attrs, ctx.attrs.length, held);
       }
     },
     log_mark() {
@@ -1594,14 +1637,15 @@ function makeLogs(module, options, context = () => null) {
   // A record the host writes itself, as the program's own are written: the line for each
   // request served (decision 0073). `attrs` is dotted names and plain values.
   const emit = (level, logger, event, message, attrs, root) => {
-    if (LEVELS[level] < threshold(logger)) return;
+    if (LEVELS[level] < threshold(logger)) return false;
     const record = { timestamp: new Date().toISOString(), level, message, event };
     for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
     record.logger = { name: logger };
     traceOf(record, root);
     for (const [name, value] of attrs) put(record, name, value);
-    record.seq = ++seq;
+    define(record, "seq", ++logSeq);
     send(record);
+    return true;
   };
   return {
     imports,
@@ -1609,10 +1653,12 @@ function makeLogs(module, options, context = () => null) {
     // A panic, as one `FATAL` record (decision 0087): the Cairn frames as `error.stack`,
     // and what led to it as `cairn.crumbs`. On a terminal the panic's own report is what a
     // person reads, and it isn't drawn twice.
+    // Says whether it wrote one, so that the panic's own report shows the trail when this
+    // didn't.
     panic(panic, root, more = [], always = more.length > 0) {
       // A program that never logs reports a panic as it always has, whichever loader runs it.
-      if (!always && lines.length === 0) return;
-      if (!always && !sink && terminal && (isNode || HOST === "deno")) return;
+      if (!always && events.length === 0) return false;
+      if (!always && !sink && terminal && (isNode || HOST === "deno")) return false;
       const attrs = [
         ...more,
         ["error.kind", "Panic"],
@@ -1621,7 +1667,7 @@ function makeLogs(module, options, context = () => null) {
       ];
       const crumbs = panic.crumbs ?? root?.crumbs ?? [];
       if (crumbs.length > 0) attrs.push(["cairn.crumbs", crumbs]);
-      emit("FATAL", "cairn", "panic", panic.message, attrs, root);
+      return emit("FATAL", "cairn", "panic", panic.message, attrs, root);
     },
   };
 }
@@ -2380,6 +2426,7 @@ function makeServer(options, spawn, emit, panicLog) {
     // Its trace: the caller's, from a valid `traceparent`, or a new one; and its own span
     // (decision 0087). The request id stays the server's.
     const root = traceFrom(headers);
+    root.request = id;
     const done = (a, more = []) => {
       const ms = Math.round((performance.now() - began) * 1000) / 1000;
       const extra = [];
@@ -2442,6 +2489,10 @@ function makeServer(options, spawn, emit, panicLog) {
       panicked(id, a.panic, root);
       return done(internal(id));
     }
+    // Its instance was ended by a panic in a task another request left running: that
+    // panic's record is the other request's, and this one says only that it lost its
+    // instance.
+    if (a.lost) return done(internal(id), [["error.kind", "InstanceLost"]]);
     // A streamed answer: its head now, and its record when its stream is over, saying how
     // it ended and how much was sent (decision 0083).
     if (a.stream) {
@@ -2460,7 +2511,7 @@ function makeServer(options, spawn, emit, panicLog) {
   // id the response carries.
   const panicked = (id, error, root) => {
     const panic = asPanic(error);
-    if (panic) return panicLog(panic, root, [["http.request.id", id]]);
+    if (panic) return panicLog(panic, root, id === undefined ? [] : [["http.request.id", id]], true);
     emit("ERROR", "Std.Http", "http.request.panic", String(error?.message ?? error), [
       ["http.request.id", id],
       ["error.kind", "Panic"],
@@ -2753,9 +2804,16 @@ function makeServer(options, spawn, emit, panicLog) {
       // The next request, as a list: whether there is one, its id, method, URL, body and
       // content type, then each header's name and value.
       next: (signal) => {
-        // The task that asks takes on the request's trace, and starts it with no
-        // `Log.With` attributes (decision 0087).
+        // The task that asks takes on the request's trace for as long as it is answering
+        // it, over its own, which comes back when it asks for the next (decision 0087): what
+        // it wrote with `Log.With` before serving is on every request's records and is
+        // still its own afterwards, and no request's trace stays on it.
         const ctx = calling;
+        if (ctx?.own) {
+          ctx.root = ctx.own.root;
+          ctx.attrs = ctx.own.attrs;
+          ctx.own = null;
+        }
         return new Promise((resolve, reject) => {
           if (!mine.asked) {
             mine.asked = true;
@@ -2776,8 +2834,9 @@ function makeServer(options, spawn, emit, panicLog) {
             mine.given = true;
             mine.current = job;
             if (ctx) {
+              ctx.own = { root: ctx.root, attrs: ctx.attrs };
               ctx.root = job.root;
-              ctx.attrs = [];
+              ctx.attrs = ctx.attrs.slice();
             }
             resolve(job.flat);
           };
@@ -2841,19 +2900,25 @@ function makeServer(options, spawn, emit, panicLog) {
     };
     // The instance panicked: its request is answered with a `500`, and it is replaced when
     // a request next needs one.
-    mine.died = (error) => {
+    // `root` is the root of the task that panicked: the request being answered, or one
+    // answered earlier whose task was still running. The panic's record carries that
+    // root's trace, request id and trail, whichever request loses the instance.
+    mine.died = (error, root) => {
       const job = mine.current;
       mine.current = null;
       const served = mine.asked;
       leave();
       sent();
-      if (job?.stream) {
-        panicked(job.id, error, job.root);
-        job.stream.abort("panic");
-      } else if (job) job.resolve({ panic: error });
-      else if (served && !stopped) {
-        const panic = asPanic(error);
-        emit("ERROR", "Std.Http", "http.instance.panic", panic ? panic.message : String(error?.message ?? error), [["error.kind", "Panic"]]);
+      const theirs = job && root && job.root !== root;
+      if (job && !theirs) {
+        if (job.stream) {
+          panicked(job.id, error, job.root);
+          job.stream.abort("panic");
+        } else job.resolve({ panic: error });
+      } else {
+        if (served && !stopped) panicked(root?.request, error, root ?? null);
+        if (job?.stream) job.stream.abort("panic");
+        else if (job) job.resolve({ lost: true });
       }
       drained();
       grow();
@@ -4373,6 +4438,14 @@ export async function instantiate(given = {}) {
   const bound = bindExterns(module, options.modules, {
     serve,
     context: contextNow,
+    // The module's task globals, read and put back: what a lent function runs under.
+    taskState: () => TASK_GLOBALS.map((g) => wasm[g]?.value),
+    taskIs: (state) => {
+      for (let i = 0; i < TASK_GLOBALS.length; i++) {
+        const g = wasm[TASK_GLOBALS[i]];
+        if (g && state[i] !== undefined) g.value = state[i];
+      }
+    },
     suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
     granted: (capability) => granted.some((g) => covers(g, capability)),
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
@@ -4569,18 +4642,28 @@ export async function instantiate(given = {}) {
   let fail;
   const died = new Promise((_, reject) => (fail = reject));
   died.catch(() => {});
+  // Whether the clean-ups have run, and whether the panic has been reported: neither is
+  // `over`, which whoever starts a task that panics in its first run sets before the panic
+  // itself arrives here (milestone 7's review: such a panic wrote no record).
+  let cleaned = false;
+  let reported = false;
   const end = (error) => {
-    const was = over;
     over = true;
-    // A panic: what led to it goes with it, and outside a server, which writes its own,
-    // its record (decision 0087).
-    const panic = !was && error !== ENDED ? asPanic(error) : undefined;
-    if (panic) {
-      const ctx = contextNow();
-      panic.crumbs = ctx.root.crumbs.slice();
-      if (!seat) logs.panic?.(panic, ctx.root);
+    // A panic: what led to it goes with it, taken from the root of the task that panicked,
+    // and outside a server, which writes its own, its record (decision 0087).
+    const first = error !== ENDED && !reported;
+    let root = null;
+    if (first) {
+      reported = true;
+      const panic = asPanic(error);
+      if (panic) {
+        root = contextNow().root;
+        panic.crumbs = root.crumbs.slice();
+        if (!seat && logs.panic?.(panic, root)) panic.recorded = true;
+      }
     }
-    if (!was) {
+    if (!cleaned) {
+      cleaned = true;
       for (const f of enders) {
         try {
           f();
@@ -4590,8 +4673,9 @@ export async function instantiate(given = {}) {
       }
     }
     if (error !== ENDED) fail(error);
-    // One of a server's instances: its request is answered, and it is replaced.
-    if (error !== ENDED) seat?.died(error);
+    // One of a server's instances: its request is answered, and it is replaced. Told once,
+    // with whose task it was.
+    if (first) seat?.died(error, root);
   };
   const entries = new Map();
   const entry = (name) => {
@@ -5014,12 +5098,20 @@ export async function instantiate(given = {}) {
       throw new CairnHostError("this instance of the program has panicked; make a new one");
     }
     let id = 0;
+    // A call the host makes is a root of its own (decision 0087): its own trail, and no
+    // attributes of another call's.
+    const mine = { root: rootOf(), attrs: [] };
+    const outer = { root: base.root, attrs: base.attrs };
     if (waiting) {
       id = nextTask++;
-      tasks.set(id, { id, cancelled: false, finished: false, wake: null });
+      tasks.set(id, { id, cancelled: false, finished: false, wake: null, ctx: mine });
       for (const [global, value] of [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0], ["cairn.task.started", 0]]) {
         if (wasm[global]) wasm[global].value = value;
       }
+    }
+    if (!waiting) {
+      base.root = mine.root;
+      base.attrs = mine.attrs;
     }
     try {
       return apply(wasm[name], undefined, args);
@@ -5028,6 +5120,10 @@ export async function instantiate(given = {}) {
       throw error;
     } finally {
       if (waiting) tasks.delete(id);
+      else {
+        base.root = outer.root;
+        base.attrs = outer.attrs;
+      }
     }
   };
   // The program's `public` functions, checked: what TypeScript imports.
@@ -5169,7 +5265,7 @@ function readLines(module) {
   for (let i = 0; i < names; i++) {
     const length = number();
     if (at + length > bytes.length) throw new RangeError("cairn.lines is damaged");
-    files.push(new TextDecoder().decode(bytes.subarray(at, at + length)));
+    putOwn(files, files.length, new TextDecoder().decode(bytes.subarray(at, at + length)));
     at += length;
   }
   const count = number();
@@ -5237,7 +5333,7 @@ export function cairnFrames(error, module = error.module ?? compiled) {
       // Deep recursion repeats one frame; show it once with a count.
       const last = out[out.length - 1];
       if (last && last.name === name) last.count++;
-      else out.push({ name, count: 1 });
+      else putOwn(out, out.length, { name, count: 1 });
       return out;
     }, [])
     .map(({ name, count }) => (count > 1 ? `${name} (${count} times)` : name));
@@ -5330,9 +5426,9 @@ export async function run() {
     if (!panic) throw error;
     let frames = cairnFrames(panic).map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`));
     if (frames.length === 0) frames = ["    (build without --release to see where)"];
-    // On a terminal, where its record isn't drawn, what led to it (decision 0087).
-    const tty = isNode ? !!process.stderr.isTTY : HOST === "deno" ? Deno.stderr.isTerminal() : false;
-    const trail = tty ? (panic.crumbs ?? []).map((c) => `    ${crumbLine(c)}`) : [];
+    // Where no record of it was written (on a terminal, where one isn't drawn), what led
+    // to it goes under the report (decision 0087).
+    const trail = panic.recorded ? [] : (panic.crumbs ?? []).map((c) => `    ${crumbLine(c)}`);
     if (trail.length > 0) trail.unshift("  after:");
     console.error(["panic: " + panic.message, ...frames, ...trail].join("\n"));
     return 101;

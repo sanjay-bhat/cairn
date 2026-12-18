@@ -169,12 +169,23 @@ impl Gen<'_> {
                     DefKind::Record => {
                         if !types.contains_key(&name) {
                             // Taken before its fields, so a field can be the record itself.
+                            // If a field can't cross, neither can the record: everything
+                            // this attempt described goes, the empty place first, or the
+                            // next mention would find it there and take the record as
+                            // described (milestone 7's review: a table that wasn't JSON).
+                            let before: Vec<String> = types.keys().cloned().collect();
                             types.insert(name.clone(), String::new());
-                            let fields = self.js_fields(
+                            let fields = match self.js_fields(
                                 &def.name,
                                 def.fields.iter().map(|f| (&f.name, &f.ty)),
                                 types,
-                            )?;
+                            ) {
+                                Ok(f) => f,
+                                Err(e) => {
+                                    types.retain(|k, _| before.contains(k));
+                                    return Err(e);
+                                }
+                            };
                             types.insert(
                                 name.clone(),
                                 format!("{{\"name\":{shown},\"fields\":[{fields}]}}"),
@@ -183,7 +194,20 @@ impl Gen<'_> {
                         format!("{{\"rec\":{key}}}")
                     }
                     DefKind::Enum => {
+                        // A case's field named `kind` would be written over the case's
+                        // own name, which crosses as `kind`: such an enum doesn't cross
+                        // (C0274 says so of a binding; a `public` function that would
+                        // carry one isn't offered, decision 0086).
+                        let hides_its_case = def.cases.iter().any(|c| {
+                            c.fields
+                                .as_ref()
+                                .is_some_and(|fs| fs.iter().any(|f| f.name == "kind"))
+                        });
+                        if hides_its_case {
+                            return Err(t.clone());
+                        }
                         if !types.contains_key(&name) {
+                            let before: Vec<String> = types.keys().cloned().collect();
                             types.insert(name.clone(), String::new());
                             let cases: Vec<String> =
                                 def.cases.iter().map(|c| json_str(&c.name)).collect();
@@ -196,14 +220,20 @@ impl Gen<'_> {
                                 for c in &def.cases {
                                     each.push(match &c.fields {
                                         None => "null".to_string(),
-                                        Some(fs) => format!(
-                                            "[{}]",
-                                            self.js_fields(
+                                        Some(fs) => {
+                                            let fields = self.js_fields(
                                                 &format!("{}.{}", def.name, c.name),
                                                 fs.iter().map(|f| (&f.name, &f.ty)),
-                                                types
-                                            )?
-                                        ),
+                                                types,
+                                            );
+                                            match fields {
+                                                Ok(f) => format!("[{f}]"),
+                                                Err(e) => {
+                                                    types.retain(|k, _| before.contains(k));
+                                                    return Err(e);
+                                                }
+                                            }
+                                        }
                                     });
                                 }
                                 format!(",\"data\":[{}]", each.join(","))

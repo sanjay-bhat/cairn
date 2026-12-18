@@ -12,7 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, within } from "./project.mjs";
+import { installed, project, projectAbove, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -238,6 +238,11 @@ const commands = {
         const path = resolve(root, from);
         if (!within(resolve(root), path) || !existsSync(path)) {
           err(`error: can't read the module \`${name}\` at ${shown(path)}\n`);
+          return 1;
+        }
+        // A link out of the project is outside it, as the native command holds.
+        if (!reallyWithin(root, path)) {
+          err(`error: the module \`${name}\` is outside the project: ${shown(path)} is a link to a file that isn't in it\n`);
           return 1;
         }
         flags.push("--module", `${name}=${pathToFileURL(path).href}`);

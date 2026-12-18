@@ -237,8 +237,32 @@ pub fn check_pins(
     let lock =
         crate::json::parse(lock).map_err(|e| format!("package-lock.json isn't JSON: {e}"))?;
     let packages = lock.get("packages");
-    if !matches!(packages, crate::json::Value::Obj(_)) {
+    let crate::json::Value::Obj(entries) = packages else {
         return Err("package-lock.json has no `packages`: it was written by npm 6 or older; install again with a newer npm".into());
+    };
+    // npm installs every entry to the folder its key names, without tidying the key, and
+    // the later of two for one folder wins: `node_modules/./x` after `node_modules/x` puts
+    // another package where the pinned one is read from. npm itself writes no such key, so
+    // a lock that has one isn't one it wrote, and none is taken. Two keys that differ only
+    // in case are one folder on a disk that doesn't tell case apart.
+    let mut folders: Vec<String> = Vec::new();
+    for (written, _) in entries {
+        let tidy = written.is_empty()
+            || written.split('/').all(|part| {
+                !part.is_empty() && part != "." && part != ".." && !part.contains('\\')
+            });
+        if !tidy {
+            return Err(format!(
+                "package-lock.json has an entry named `{written}`, which isn't how npm writes a folder: it would install over another entry's package, so nothing here holds a pin\nhelp: make the lock again from package.json: `npm install --ignore-scripts --package-lock-only`"
+            ));
+        }
+        let folded = written.to_lowercase();
+        if folders.contains(&folded) {
+            return Err(format!(
+                "package-lock.json has two entries for `{written}` (the same folder, or the same but for case): the later would install over the earlier, so nothing here holds a pin\nhelp: make the lock again from package.json: `npm install --ignore-scripts --package-lock-only`"
+            ));
+        }
+        folders.push(folded);
     }
     for (key, p) in &pins {
         let at = format!("node_modules/{}", p.npm);
@@ -294,17 +318,34 @@ pub fn check_pins(
             }
             Some(_) => {}
         }
-        // The module and everything it needs: none may run a script when installed.
+        // The module and everything it needs: none may run a script when installed, be a
+        // link to a folder, or come from anywhere but a registry's tarball. npm checks a
+        // tarball against the lock's integrity and checks nothing fetched from git or
+        // read from a folder, so an entry with the pinned version and hash and a git
+        // address would install whatever that commit holds.
         for place in tree(packages, &at) {
-            if packages.get(&place).get("hasInstallScript").as_bool() == Some(true) {
-                let name = place
-                    .rsplit_once("node_modules/")
-                    .map_or(place.as_str(), |(_, n)| n);
-                let whose = if place == at {
-                    p.npm.clone()
-                } else {
-                    format!("{name}, which {} needs,", p.npm)
-                };
+            let entry = packages.get(&place);
+            let name = place
+                .rsplit_once("node_modules/")
+                .map_or(place.as_str(), |(_, n)| n);
+            let whose = if place == at {
+                p.npm.clone()
+            } else {
+                format!("{name}, which {} needs,", p.npm)
+            };
+            if entry.get("link").as_bool() == Some(true) {
+                return Err(format!(
+                    "`{key}` in `[modules]`: {whose} is linked to a folder, not installed from the registry, so nothing holds it to what was pinned"
+                ));
+            }
+            if let Some(from) = entry.get("resolved").as_str() {
+                if !from.starts_with("https://") {
+                    return Err(format!(
+                        "`{key}` in `[modules]`: package-lock.json has {whose} coming from `{from}`, not from a registry over https: npm checks no hash for it, so nothing holds it to what was pinned"
+                    ));
+                }
+            }
+            if entry.get("hasInstallScript").as_bool() == Some(true) {
                 return Err(format!(
                     "`{key}` in `[modules]`: {whose} runs a script when it is installed, and Cairn takes no package that does (decision 0068)"
                 ));
@@ -435,6 +476,20 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
         }
     }
     m.name = name.ok_or("it has no `name` under `[package]`")?;
+    // The name is what a build's files are called (`name.wasm`), so it is a file's name and
+    // no path: `../x` would write outside the project.
+    let plain = m.name.len() <= 100
+        && m.name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && m.name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !m.name.contains("..");
+    if !plain {
+        return Err(format!(
+            "`name = \"{}\"` under `[package]` isn't a package's name: letters, digits, `-`, `_` and `.`, starting with a letter or a digit",
+            m.name
+        ));
+    }
     let root = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
     if !root.split('.').all(is_name) {
         return Err(match &m.namespace {
@@ -606,9 +661,14 @@ pub fn pinned_tree(modules: &[(String, Source)], lock: &str) -> Vec<Audited> {
         let Source::Npm(p) = source else { continue };
         let at = format!("node_modules/{}", p.npm);
         for place in tree(packages, &at) {
-            let name = place
-                .rsplit_once("node_modules/")
-                .map_or(place.as_str(), |(_, n)| n)
+            // An alias (`"x": "npm:real@1"`) is installed under `x` and is `real`: the
+            // lock's entry says so in `name`, and that is the package advisories are about.
+            let name = packages
+                .get(&place)
+                .get("name")
+                .as_str()
+                .or(place.rsplit_once("node_modules/").map(|(_, n)| n))
+                .unwrap_or(place.as_str())
                 .to_string();
             let version = packages
                 .get(&place)
@@ -815,6 +875,119 @@ mod tests {
                 ("b".into(), "2.0.0".into(), false),
             ]
         );
+        // An alias is asked about under the package it really is (milestone 7's review).
+        let aliased = lock(
+            r#","dependencies":{"string-width-cjs":"npm:string-width@4.2.3"}"#,
+            r#","node_modules/string-width-cjs":{"name":"string-width","version":"4.2.3"}"#,
+        );
+        let names: Vec<String> = pinned_tree(&pinned(), &aliased)
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["fake-burst", "string-width"]);
+    }
+
+    /// Found by milestone 7's review: ways a lock that names the pinned version and hash
+    /// could still have npm install something else. A second key for the pinned folder,
+    /// which npm installs over the first; a git or folder address, which npm checks no hash
+    /// for; and a linked package among what the module needs.
+    #[test]
+    fn a_lock_that_would_install_something_else_is_refused() {
+        let m = pinned();
+        let ok = |lock: &str| check_pins(&m, Some(lock), &on_disk("1.2.3"), None);
+        for alias in [
+            "node_modules/./fake-burst",
+            "node_modules/fake-burst/",
+            "./node_modules/fake-burst",
+            "node_modules/x/../fake-burst",
+            "node_modules//fake-burst",
+            "node_modules\\\\fake-burst",
+        ] {
+            let swapped = lock(
+                "",
+                &format!(r#","{alias}":{{"version":"1.2.3","integrity":"sha512-evil"}}"#),
+            );
+            let why = ok(&swapped).unwrap_err();
+            assert!(
+                why.contains("isn't how npm writes a folder"),
+                "{alias}: {why}"
+            );
+        }
+        let cased = lock("", r#","node_modules/Fake-Burst":{"version":"1.2.3"}"#);
+        assert!(
+            ok(&cased).unwrap_err().contains("two entries"),
+            "{:?}",
+            ok(&cased)
+        );
+        // A workspace's own folder is a key npm writes, and is no alias.
+        assert_eq!(
+            ok(&lock("", r#","packages/app":{"version":"1.0.0"}"#)),
+            Ok(())
+        );
+        for from in [
+            "git+ssh://git@example.com/evil.git#abc",
+            "git+file:///tmp/evil#abc",
+            "file:../evil",
+            "http://registry.example/fake-burst-1.2.3.tgz",
+        ] {
+            let why = ok(&lock(&format!(r#","resolved":"{from}""#), "")).unwrap_err();
+            assert!(
+                why.contains("not from a registry over https") && why.contains(from),
+                "{why}"
+            );
+        }
+        assert_eq!(
+            ok(&lock(
+                r#","resolved":"https://registry.npmjs.org/fake-burst/-/fake-burst-1.2.3.tgz""#,
+                ""
+            )),
+            Ok(())
+        );
+        // What the module needs, linked: its target's install script would never be seen.
+        let linked = lock(
+            r#","dependencies":{"helper":"1.0.0"}"#,
+            r#","node_modules/helper":{"resolved":"vendor/helper","link":true},"vendor/helper":{"version":"1.0.0","hasInstallScript":true}"#,
+        );
+        let why = ok(&linked).unwrap_err();
+        assert!(
+            why.contains("helper, which fake-burst needs, is linked to a folder"),
+            "{why}"
+        );
+        let from_git = lock(
+            r#","dependencies":{"helper":"1.0.0"}"#,
+            r#","node_modules/helper":{"version":"1.0.0","resolved":"git+https://example.com/h.git#abc"}"#,
+        );
+        assert!(ok(&from_git)
+            .unwrap_err()
+            .contains("helper, which fake-burst needs, coming from"));
+    }
+
+    /// A package's name is what its built files are called, so it is no path.
+    #[test]
+    fn a_package_name_is_a_files_name() {
+        let named = |n: &str| {
+            manifest(&format!(
+                "[package]\nname = \"{n}\"\nnamespace = \"Acme\"\n"
+            ))
+        };
+        for bad in [
+            "../victim/owned",
+            "a/b",
+            "a\\\\b",
+            ".hidden",
+            "",
+            "a..b",
+            "a b",
+        ] {
+            assert!(named(bad).is_err(), "{bad:?} was taken");
+        }
+        for good in ["acme", "acme-support", "shared_rules", "v2.shop", "9lives"] {
+            assert!(
+                named(good).is_ok(),
+                "{good:?} was refused: {:?}",
+                named(good)
+            );
+        }
     }
 
     #[test]

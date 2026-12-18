@@ -3207,7 +3207,11 @@ impl Checker<'_> {
                             c.expect_ty(d.span, &found, &p.ty);
                         }
                     }
+                    // A constructor's body is a body of its own, as a function's is: a
+                    // `Log.With` may be one of its statements (C0300).
+                    let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&ctor.body, None);
+                    c.own_depth = depth;
                     c.pop();
                 });
             }
@@ -3237,7 +3241,9 @@ impl Checker<'_> {
                     let elem = c.elem_ty(&src_ty);
                     c.push();
                     c.binding_pattern(&e.pat, &elem, false);
+                    let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&e.body, None);
+                    c.own_depth = depth;
                     c.pop();
                     (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });

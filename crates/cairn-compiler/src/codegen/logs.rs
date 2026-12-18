@@ -35,7 +35,11 @@ pub(super) struct LogEvent {
 impl Gen<'_> {
     /// The section's lines: one an event, then the records and enums they name.
     pub(super) fn logs_lines(&self) -> Vec<String> {
-        if self.logs.is_empty() {
+        // A program that never logs has no section, unless `[log] crumbs` is set: the
+        // trail's length travels in the section's last line, and a program's requests out
+        // leave crumbs whether or not it logs (milestone 7's review: `crumbs = 0` was
+        // ignored there).
+        if self.logs.is_empty() && self.log_crumbs.is_none() {
             return Vec::new();
         }
         let mut lines: Vec<String> = self

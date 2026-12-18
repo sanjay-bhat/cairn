@@ -17,7 +17,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, within } from "./project.mjs";
+import { installed, project, projectAbove, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The loader each program runs with, as a module of its own, and the prefix the dev server
@@ -44,6 +44,16 @@ function entry(dir) {
   const path = resolve(dir, pick(e) ?? pkg.module ?? pkg.main ?? "index.js");
   if (!within(dir, path)) throw new Error(`${dir}/package.json points outside the package`);
   return path;
+}
+
+// The nearest copy of the package `name` at or above `start`, as Node and a bundler find
+// one from there: the folder, or null.
+function nearest(start, name) {
+  for (let dir = resolve(start); ; dir = dirname(dir)) {
+    const at = join(dir, "node_modules", ...name.split("/"));
+    if (existsSync(join(at, "package.json"))) return at;
+    if (dirname(dir) === dir) return null;
+  }
 }
 
 function names(list, what, test) {
@@ -94,9 +104,32 @@ export default function cairn(options = {}) {
       // npm installed it under the project.
       const pinned = importer && packages.get(importer);
       if (pinned?.names.includes(source)) {
+        // The copy the pin was checked against is the project's own. A bundler resolves
+        // this module's imports from its own root, which in a repository of several
+        // packages can hold another copy: one nothing checked. Its answer is taken only
+        // when it is the project's copy, or made from it (Vite's dev server bundles a
+        // dependency ahead of time, from the copy nearest its root).
+        const ours = join(pinned.root, "node_modules", ...source.split("/"));
         const found = await this.resolve(source, importer, { skipSelf: true });
-        if (found && !found.external) return found;
-        return entry(join(pinned.root, "node_modules", ...source.split("/")));
+        if (found && !found.external) {
+          const real = (p) => {
+            try {
+              return realpathSync(p);
+            } catch {
+              return resolve(p);
+            }
+          };
+          const said = (p) => relative(real(base), real(p)).split("\\").join("/");
+          const file = found.id.replace(/^\0+/, "").replace(/[?#].*$/, "");
+          const theirs = nearest(base, source);
+          const fromOurs = existsSync(file) && reallyWithin(ours, file);
+          const madeFromOurs = theirs !== null && real(theirs) === real(ours);
+          if (!fromOurs && !madeFromOurs) {
+            this.error(`the npm package \`${source}\` would be bundled from ${said(theirs ?? file)}, and ${said(join(pinned.root, "cairn.toml"))} pins the copy at ${said(ours)}: nothing has checked the other one. Build from the project's own folder, or keep one copy`);
+          }
+          return found;
+        }
+        return entry(ours);
       }
       if (!source.endsWith(".crn")) return null;
       const path = isAbsolute(source) ? source : resolve(importer ? dirname(importer) : process.cwd(), source);
@@ -185,6 +218,8 @@ export default function cairn(options = {}) {
         if (from === undefined || !from.startsWith("./")) return from ?? m;
         const path = resolve(root, from);
         if (!within(resolve(root), path) || !existsSync(path)) this.error(`can't read the module \`${m}\` at ${shown(path)}, where ${shown(join(root, "cairn.toml"))} says it is`);
+        // A link out of the project is outside it, as the native command holds.
+        if (!reallyWithin(root, path)) this.error(`the module \`${m}\` is outside the project: ${shown(path)} is a link to a file that isn't in it`);
         return path;
       };
       const bound = reply.binds.map((m, i) => `import * as cairnModule${i} from ${JSON.stringify(where(m))};`);
@@ -192,7 +227,7 @@ export default function cairn(options = {}) {
       const given = reply.binds.map((m, i) => `${JSON.stringify(m)}: cairnModule${i}`);
       return [
         `// Built by cairn-lang/vite from ${shown(named)}.`,
-        `import { instantiate } from ${JSON.stringify(LOADER + hash)};`,
+        `import { instantiate as cairnInstantiate } from ${JSON.stringify(LOADER + hash)};`,
         ...bound,
         ...(url === undefined ? [] : [`const cairnUrl = ${url};`]),
         `async function cairnBytes(url) {`,
@@ -201,8 +236,11 @@ export default function cairn(options = {}) {
         `  if (!response.ok) throw new Error(\`couldn't fetch the Cairn module at \${url}: \${response.status}\`);`,
         `  return new Uint8Array(await response.arrayBuffer());`,
         `}`,
-        `const { functions } = await instantiate({ bytes: ${bytes}, grant: ${JSON.stringify(grant)}, modules: { ${given.join(", ")} } });`,
-        ...reply.exports.map((n) => `export const ${n} = functions[${JSON.stringify(n)}];`),
+        `const { functions: cairnFunctions } = await cairnInstantiate({ bytes: ${bytes}, grant: ${JSON.stringify(grant)}, modules: { ${given.join(", ")} } });`,
+        // Each under a name of this module's own, exported as the function's: a function
+        // may be named as this module's own names are, or as a word JavaScript keeps.
+        ...reply.exports.map((n, i) => `const cairnExport${i} = cairnFunctions[${JSON.stringify(n)}];`),
+        `export { ${reply.exports.map((n, i) => `cairnExport${i} as ${n}`).join(", ")} };`,
         ``,
       ].join("\n");
     },

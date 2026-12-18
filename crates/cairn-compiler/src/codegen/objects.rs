@@ -1470,6 +1470,8 @@ impl<'a> Gen<'a> {
                     g.bind(&p.name.name, i as u32, pt.clone());
                 }
                 g.block(&ctor.body, &Ty::Void).ok()?;
+                // A constructor's `Log.With` lasts until it returns, as a function's does.
+                g.close_with();
             }
             g.emit(I::LocalGet(this));
         }

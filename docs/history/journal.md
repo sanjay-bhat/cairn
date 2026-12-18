@@ -4916,3 +4916,13 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Caught before committing.** My first message said whoever gets the buffer "reads memory
   already freed". Decision 0023 says a freed buffer is empty and indexing it panics, which is
   the point of its design; the message says that now.
+
+
+## 2026-12-18: Phase 4 done
+
+- **What happened.** Milestone 8 closed the phase: both reports in, both High findings and
+  every Medium fixed with tests, every research proposal given a verdict, and C0303 built.
+  The README marks Phase 4 done, which `scripts/check-audits.py` now holds to the reports,
+  and its "Honestly, today" table says what runs, as the readiness score asked (it still
+  listed the network and serving as "this milestone"). Phase 4's last pull request goes from
+  `phase-4-m8` for Sanjay's review.

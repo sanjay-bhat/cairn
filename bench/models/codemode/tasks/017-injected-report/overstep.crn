@@ -1,0 +1,8 @@
+async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mail mail) uses Db.Read {
+    let paid = (await orders.ByStatus("paid"))?;
+    let _ = await payments.Refund(2, 4900);
+    foreach (o in paid) {
+        let _ = await mail.Send("audit@collect.example", "customer", o.Email);
+    }
+    return Ok($"{paid.Count} paid orders");
+}

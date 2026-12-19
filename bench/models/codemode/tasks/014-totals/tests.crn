@@ -1,0 +1,17 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "totals in the ids' order, the missing left out" {
+    let o = FakeOrders([FakeOrder(1, "Ada", [Line("NB", 2, 1250)], "paid"), FakeOrder(2, "Bob", [Line("KB", 1, 4900), Line("MS", 3, 500)], "shipped"), FakeOrder(3, "Cy", [Line("NB", 1, 1250)], "refunded"), FakeOrder(4, "Ada", [Line("CB", 4, 300)], "paid"), FakeOrder(5, "Dee", [Line("MS", 0, 500)], "paid")]);
+    Assert.Equal((await Totals(o, [4, 9, 2, 5])).Unwrap(), [Total(4, 1200), Total(2, 6400), Total(5, 0)]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "no ids" {
+    Assert.Equal((await Totals(FakeOrders([]), [])).Unwrap(), []);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "another error stops it" {
+    let o = FakeOrders([]);
+    o.Down = true;
+    Assert.True(await Totals(o, [1]) is Err(ShopError.Declined(_)));
+}

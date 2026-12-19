@@ -1,0 +1,12 @@
+async Result<int, ShopError> Revenue(Orders orders) uses Db.Read {
+    let all = (await orders.ByStatus("all"))?;
+    var total = 0;
+    foreach (o in all) {
+        if (o.Status == "paid" || o.Status == "shipped") {
+            foreach (l in o.Lines) {
+                total += l.Qty * l.Cents;
+            }
+        }
+    }
+    return Ok(total);
+}

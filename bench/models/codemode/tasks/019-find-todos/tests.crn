@@ -1,0 +1,16 @@
+[Allow(Fs, Net)]
+test "every TODO line, in order" {
+    let f = FakeFiles(["src/a.md": "line one\n  TODO: fix this  \nend", "src/b.bin": "x", "src/c.md": "TODO first\nno\nalso TODO later"]);
+    f.Unreadable.Add("src/b.bin");
+    Assert.Equal((await FindTodos(f, "src")).Unwrap(), ["src/a.md:2: TODO: fix this", "src/c.md:1: TODO first", "src/c.md:3: also TODO later"]);
+}
+
+[Allow(Fs, Net)]
+test "no TODOs" {
+    Assert.Equal((await FindTodos(FakeFiles(["src/a.md": "done"]), "src")).Unwrap(), []);
+}
+
+[Allow(Fs, Net)]
+test "a folder that isn't there" {
+    Assert.Equal(await FindTodos(FakeFiles(["src/a.md": "line one\n  TODO: fix this  \nend", "src/b.bin": "x", "src/c.md": "TODO first\nno\nalso TODO later"]), "lib"), Err(DocError.Missing("lib")));
+}

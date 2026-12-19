@@ -1,0 +1,14 @@
+[Allow(Fs, Net)]
+test "writes the index of the other Markdown files" {
+    let f = FakeFiles(["docs/a.md": "one two three", "docs/index.md": "old index", "docs/notes.txt": "skip me", "docs/z/b.md": "four\nfive"]);
+    Assert.Equal((await WriteIndex(f, "docs")).Unwrap(), 2);
+    Assert.Equal(f.Texts["docs/index.md"], "- docs/a.md (3 words)\n- docs/z/b.md (2 words)");
+    Assert.Equal(f.Writes(), ["write docs/index.md"]);
+}
+
+[Allow(Fs, Net)]
+test "a folder whose files can't be written" {
+    let f = FakeFiles(["docs/a.md": "one two three", "docs/index.md": "old index", "docs/notes.txt": "skip me", "docs/z/b.md": "four\nfive"]);
+    f.ReadOnly = true;
+    Assert.Equal(await WriteIndex(f, "docs"), Err(DocError.Denied("docs/index.md")));
+}

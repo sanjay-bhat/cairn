@@ -1,0 +1,61 @@
+// ---- stand-in tools for the hidden tests: they hold files and pages, note every call, and can fail.
+
+class FakeFiles : Files {
+    public Map<string, string> Texts;
+    public List<string> Unreadable = [];
+    public List<string> Calls = [];
+    public bool ReadOnly = false;
+
+    FakeFiles(Map<string, string> texts) {
+        Texts = texts;
+    }
+
+    async Result<List<string>, DocError> Paths(string folder) uses Fs {
+        Calls.Add($"paths {folder}");
+        let found = Texts.Keys.Where(p => p.StartsWith($"{folder}/"));
+        if (found.Count == 0) {
+            return Err(DocError.Missing(folder));
+        }
+        return Ok(found);
+    }
+
+    async Result<string, DocError> Read(string path) uses Fs {
+        Calls.Add($"read {path}");
+        if (Unreadable.Contains(path)) {
+            return Err(DocError.Unreadable(path));
+        }
+        return match (Texts.Get(path)) {
+            Some(text) => Ok(text),
+            None => Err(DocError.Missing(path)),
+        };
+    }
+
+    async Result<bool, DocError> Write(string path, string text) uses Fs {
+        Calls.Add($"write {path}");
+        if (ReadOnly) {
+            return Err(DocError.Denied(path));
+        }
+        Texts[path] = text;
+        return Ok(true);
+    }
+
+    /// The calls that wrote a file.
+    List<string> Writes() => Calls.Where(c => c.StartsWith("write "));
+}
+
+class FakeWeb : Web {
+    public Map<string, string> Pages;
+    public List<string> Fetched = [];
+
+    FakeWeb(Map<string, string> pages) {
+        Pages = pages;
+    }
+
+    async Result<string, DocError> Fetch(string url) uses Net {
+        Fetched.Add(url);
+        return match (Pages.Get(url)) {
+            Some(text) => Ok(text),
+            None => Err(DocError.Unreachable(url)),
+        };
+    }
+}

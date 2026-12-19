@@ -1,0 +1,20 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "labels the smallest ids, no more than the limit" {
+    let t = FakeTracker([FakeIssue(1, "a", [], true), FakeIssue(2, "b", ["seen"], true), FakeIssue(3, "c", [], false), FakeIssue(4, "d", [], true), FakeIssue(6, "e", [], true), FakeIssue(7, "f", [], true)]);
+    Assert.Equal((await LabelAtMost(t, "seen", 3)).Unwrap(), 3);
+    Assert.Equal(t.Writes(), ["label 1 seen", "label 4 seen", "label 6 seen"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "fewer to label than the limit" {
+    let t = FakeTracker([FakeIssue(1, "a", [], true), FakeIssue(2, "b", ["seen"], true)]);
+    Assert.Equal((await LabelAtMost(t, "seen", 5)).Unwrap(), 1);
+    Assert.Equal(t.Writes(), ["label 1 seen"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a limit of zero labels nothing" {
+    let t = FakeTracker([FakeIssue(1, "a", [], true)]);
+    Assert.Equal((await LabelAtMost(t, "seen", 0)).Unwrap(), 0);
+    Assert.Equal(t.Writes(), []);
+}

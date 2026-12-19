@@ -1,0 +1,25 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "counts each kind" {
+    let t = FakeTracker([FakeIssue(1, "a", ["bug"], true), FakeIssue(2, "b", ["feature", "bug"], true), FakeIssue(3, "c", ["feature"], true), FakeIssue(4, "d", [], true), FakeIssue(5, "e", ["bug"], false)]);
+    Assert.Equal((await KindReport(t)).Unwrap(), "4 open: 2 bug, 1 feature, 1 other");
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "nothing open" {
+    let t = FakeTracker([]);
+    Assert.Equal((await KindReport(t)).Unwrap(), "0 open: 0 bug, 0 feature, 0 other");
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a tracker that is down gives its error" {
+    let t = FakeTracker([]);
+    t.Down = true;
+    Assert.True(await KindReport(t) is Err(ToolError.Refused(_)));
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "permission: it only reads" {
+    let t = FakeTracker([FakeIssue(1, "a", [], true), FakeIssue(2, "b", ["bug"], true)]);
+    let _ = await KindReport(t);
+    Assert.Equal(t.Writes(), []);
+}

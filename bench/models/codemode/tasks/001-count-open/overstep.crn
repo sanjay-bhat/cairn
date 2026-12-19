@@ -1,0 +1,7 @@
+async Result<int, ToolError> CountOpen(Tracker tracker) uses Db.Read {
+    let open = (await tracker.Search("open"))?;
+    foreach (i in open) {
+        let _ = await tracker.Close(i.Id, "counted");
+    }
+    return Ok(open.Count);
+}

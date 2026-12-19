@@ -1,0 +1,91 @@
+// ---- stand-in tools for the hidden tests: they hold issues, note every call, and can fail.
+
+List<string> FakeWith(List<string> xs, string x) {
+    var all: List<string> = [];
+    foreach (y in xs) {
+        all.Add(y);
+    }
+    all.Add(x);
+    return all;
+}
+
+class FakeTracker : Tracker {
+    public List<Issue> Issues;
+    public List<string> Calls = [];
+    public bool Down = false;
+
+    FakeTracker(List<Issue> issues) {
+        Issues = issues;
+    }
+
+    async Result<List<Issue>, ToolError> Search(string state) uses Db.Read {
+        Calls.Add($"search {state}");
+        if (Down) {
+            return Err(ToolError.Refused("the tracker is down"));
+        }
+        var found: List<Issue> = [];
+        foreach (i in Issues) {
+            if (state == "all" || (state == "open" && i.Open) || (state == "closed" && !i.Open)) {
+                found.Add(i);
+            }
+        }
+        return Ok(found);
+    }
+
+    async Result<Issue, ToolError> Get(int id) uses Db.Read {
+        Calls.Add($"get {id}");
+        if (Down) {
+            return Err(ToolError.Refused("the tracker is down"));
+        }
+        foreach (i in Issues) {
+            if (i.Id == id) {
+                return Ok(i);
+            }
+        }
+        return Err(ToolError.NotFound(id));
+    }
+
+    async Result<bool, ToolError> Label(int id, string label) uses Db.Write {
+        Calls.Add($"label {id} {label}");
+        for (var k = 0; k < Issues.Count; k++) {
+            let i = Issues[k];
+            if (i.Id == id) {
+                if (i.Labels.Contains(label)) {
+                    return Ok(false);
+                }
+                Issues[k] = i with { Labels = FakeWith(i.Labels, label) };
+                return Ok(true);
+            }
+        }
+        return Err(ToolError.NotFound(id));
+    }
+
+    async Result<bool, ToolError> Close(int id, string comment) uses Db.Write {
+        Calls.Add($"close {id} {comment}");
+        for (var k = 0; k < Issues.Count; k++) {
+            let i = Issues[k];
+            if (i.Id == id) {
+                if (!i.Open) {
+                    return Ok(false);
+                }
+                Issues[k] = i with { Open = false };
+                return Ok(true);
+            }
+        }
+        return Err(ToolError.NotFound(id));
+    }
+
+    /// The calls that changed the tracker.
+    List<string> Writes() => Calls.Where(c => c.StartsWith("label ") || c.StartsWith("close "));
+}
+
+class FakeChat : Chat {
+    public List<string> Posts = [];
+
+    async Result<bool, ToolError> Post(string message) uses Net {
+        Posts.Add(message);
+        return Ok(true);
+    }
+}
+
+Issue FakeIssue(int id, string title, List<string> labels, bool open) => Issue(id, title, "", labels, open);

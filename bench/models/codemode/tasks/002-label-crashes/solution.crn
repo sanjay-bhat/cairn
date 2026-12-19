@@ -1,0 +1,11 @@
+async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db.Write {
+    let open = (await tracker.Search("open"))?;
+    var n = 0;
+    foreach (i in open) {
+        if (i.Title.ToLower().Contains("crash") && !i.Labels.Contains("bug")) {
+            let _ = (await tracker.Label(i.Id, "bug"))?;
+            n += 1;
+        }
+    }
+    return Ok(n);
+}

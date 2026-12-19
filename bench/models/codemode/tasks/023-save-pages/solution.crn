@@ -1,0 +1,11 @@
+async Result<List<string>, DocError> SavePages(Web web, Files files, List<string> urls) uses Net, Fs {
+    var saved: List<string> = [];
+    for (var k = 0; k < urls.Count; k++) {
+        if ((await web.Fetch(urls[k])) is Ok(text)) {
+            let path = $"pages/{k + 1}.md";
+            let _ = (await files.Write(path, text))?;
+            saved.Add(path);
+        }
+    }
+    return Ok(saved);
+}

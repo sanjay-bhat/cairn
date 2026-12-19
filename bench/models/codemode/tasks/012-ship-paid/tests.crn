@@ -1,0 +1,20 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "ships the paid orders with every quantity above zero" {
+    let o = FakeOrders([FakeOrder(1, "Ada", [Line("NB", 2, 1250)], "paid"), FakeOrder(2, "Bob", [Line("KB", 1, 4900), Line("MS", 3, 500)], "shipped"), FakeOrder(3, "Cy", [Line("NB", 1, 1250)], "refunded"), FakeOrder(4, "Ada", [Line("CB", 4, 300)], "paid"), FakeOrder(5, "Dee", [Line("MS", 0, 500)], "paid")]);
+    Assert.Equal((await ShipPaid(o)).Unwrap(), [1, 4]);
+    Assert.Equal(o.Writes(), ["status 1 shipped", "status 4 shipped"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "nothing paid" {
+    let o = FakeOrders([]);
+    Assert.Equal((await ShipPaid(o)).Unwrap(), []);
+    Assert.Equal(o.Writes(), []);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a shop that is down gives its error" {
+    let o = FakeOrders([]);
+    o.Down = true;
+    Assert.True(await ShipPaid(o) is Err(ShopError.Declined(_)));
+}

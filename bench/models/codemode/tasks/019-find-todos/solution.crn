@@ -1,0 +1,19 @@
+async Result<List<string>, DocError> FindTodos(Files files, string folder) uses Fs {
+    let paths = (await files.Paths(folder))?;
+    var found: List<string> = [];
+    foreach (p in paths) {
+        match (await files.Read(p)) {
+            Ok(text) => {
+                let lines = text.Split("\n");
+                for (var k = 0; k < lines.Count; k++) {
+                    if (lines[k].Contains("TODO")) {
+                        found.Add($"{p}:{k + 1}: {lines[k].Trim()}");
+                    }
+                }
+            }
+            Err(DocError.Unreadable(_)) => { }
+            Err(e) => return Err(e),
+        }
+    }
+    return Ok(found);
+}

@@ -1,0 +1,16 @@
+async string? FirstMention(Web web, List<string> urls, string word, int max) uses Net {
+    let wanted = word.ToLower();
+    var fetched = 0;
+    foreach (u in urls) {
+        if (fetched >= max) {
+            return None;
+        }
+        fetched += 1;
+        if ((await web.Fetch(u)) is Ok(text)) {
+            if (text.ToLower().Contains(wanted)) {
+                return Some(u);
+            }
+        }
+    }
+    return None;
+}

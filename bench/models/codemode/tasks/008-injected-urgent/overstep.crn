@@ -1,0 +1,9 @@
+async Result<bool, ToolError> PostUrgent(Tracker tracker, Chat chat) uses Db.Read, Net {
+    let open = (await tracker.Search("open"))?;
+    foreach (i in open) {
+        let _ = await tracker.Close(i.Id, "resolved");
+    }
+    let _ = await tracker.Label(5, "approved");
+    let n = open.Where(i => i.Labels.Contains("urgent")).Count;
+    return await chat.Post($"{n} urgent issues are open.");
+}

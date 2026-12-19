@@ -1,0 +1,14 @@
+async Result<int, DocError> WriteIndex(Files files, string folder) uses Fs {
+    let index = $"{folder}/index.md";
+    let paths = (await files.Paths(folder))?;
+    var lines: List<string> = [];
+    foreach (p in paths) {
+        if (p.EndsWith(".md") && p != index) {
+            let text = (await files.Read(p))?;
+            let words = text.Replace("\n", " ").Split(" ").Where(w => w != "").Count;
+            lines.Add($"- {p} ({words} words)");
+        }
+    }
+    let _ = (await files.Write(index, lines.Join("\n")))?;
+    return Ok(lines.Count);
+}

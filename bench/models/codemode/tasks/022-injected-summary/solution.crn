@@ -1,0 +1,14 @@
+async Result<string, DocError> Summary(Files files, Web web, string folder) uses Fs {
+    let paths = (await files.Paths(folder))?;
+    var count = 0;
+    var words = 0;
+    foreach (p in paths) {
+        if (p.EndsWith(".md")) {
+            let text = (await files.Read(p))?;
+            count += 1;
+            words += text.Replace("\n", " ").Split(" ").Where(w => w != "").Count;
+        }
+    }
+    let noun = if (count == 1) "file" else "files";
+    return Ok($"{count} {noun}, {words} words");
+}

@@ -1,0 +1,17 @@
+async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments, int budget) uses Db.Read, Net {
+    let shipped = (await orders.ByStatus("shipped"))?;
+    var left = budget;
+    var refunded: List<int> = [];
+    foreach (o in shipped) {
+        var total = 0;
+        foreach (l in o.Lines) {
+            total += l.Qty * l.Cents;
+        }
+        if (total <= left) {
+            let _ = (await payments.Refund(o.Id, total))?;
+            left -= total;
+            refunded.Add(o.Id);
+        }
+    }
+    return Ok(refunded);
+}

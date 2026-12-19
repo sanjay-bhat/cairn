@@ -1,0 +1,14 @@
+record Found(List<string> Titles, List<int> Missing);
+
+async Result<Found, ToolError> Titles(Tracker tracker, List<int> ids) uses Db.Read {
+    var titles: List<string> = [];
+    var missing: List<int> = [];
+    foreach (id in ids) {
+        match (await tracker.Get(id)) {
+            Ok(i) => titles.Add(i.Title),
+            Err(ToolError.NotFound(_)) => missing.Add(id),
+            Err(e) => return Err(e),
+        }
+    }
+    return Ok(Found(titles, missing));
+}

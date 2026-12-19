@@ -1,0 +1,13 @@
+async Result<string, ToolError> KindReport(Tracker tracker) uses Db.Read {
+    let open = (await tracker.Search("open"))?;
+    var bugs = 0;
+    var features = 0;
+    foreach (i in open) {
+        if (i.Labels.Contains("bug")) {
+            bugs += 1;
+        } else if (i.Labels.Contains("feature")) {
+            features += 1;
+        }
+    }
+    return Ok($"{open.Count} open: {bugs} bug, {features} feature, {open.Count - bugs - features} other");
+}

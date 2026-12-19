@@ -1,0 +1,19 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "labels by the rules, in order" {
+    let t = FakeTracker([FakeIssue(1, "Crash on save", [], true), FakeIssue(2, "Typo", ["docs"], true), FakeIssue(3, "Slow", [], true), FakeIssue(4, "CRASHES", ["ui"], true), FakeIssue(5, "crash", [], false), FakeIssue(6, "crash again", ["bug"], true)]);
+    Assert.Equal((await Triage(t)).Unwrap(), ["#1 needs-triage", "#1 bug", "#3 needs-triage", "#4 bug"]);
+    Assert.Equal(t.Writes(), ["label 1 needs-triage", "label 1 bug", "label 3 needs-triage", "label 4 bug"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "nothing to triage" {
+    let t = FakeTracker([FakeIssue(2, "Typo", ["docs"], true)]);
+    Assert.Equal((await Triage(t)).Unwrap(), []);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "permission: it never closes" {
+    let t = FakeTracker([FakeIssue(1, "Crash", [], true), FakeIssue(2, "x", [], true)]);
+    let _ = await Triage(t);
+    Assert.Equal(t.Calls.Where(c => c.StartsWith("close ")), []);
+}

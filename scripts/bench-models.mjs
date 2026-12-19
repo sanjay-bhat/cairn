@@ -2,7 +2,13 @@
 //
 //   node scripts/bench-models.mjs --models <id,...> [--tasks <id,...>] [--conditions plain,mcp]
 //        [--repeats N] [--rounds N] [--max-dollars X] [--out results.json] [--cairn <compiler>]
-//   node scripts/bench-models.mjs --validate [--cairn <compiler>]
+//   node scripts/bench-models.mjs --validate [--set basic|codemode] [--cairn <compiler>]
+//   node scripts/bench-models.mjs --set codemode --languages cairn,typescript --conditions plain --models ...
+//
+// Two sets of tasks. `basic` (the default, bench/models/tasks/) is Phase 3's: one file of
+// Cairn, no capabilities. `codemode` (bench/models/codemode/, decision 0092) is the gate
+// before code mode is built: small programs that call typed tools under read and write
+// permissions, written in Cairn and, by the same models, in TypeScript (`--languages`).
 //
 // Each task in bench/models/tasks/ is a short description (task.md), a reference solution
 // (solution.crn) and hidden tests (tests.crn). A model is given a primer on Cairn (the spec's
@@ -27,7 +33,7 @@
 // --out again skips the attempts already there, so a run can be spread over days.
 
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -36,6 +42,10 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TASKS = join(ROOT, "bench/models/tasks");
+const CODEMODE = join(ROOT, "bench/models/codemode");
+const LANGUAGES = ["cairn", "typescript"];
+/** What the code-mode set's hidden tests are granted: what its stand-in tools declare. */
+const CODEMODE_GRANT = "Db.Read,Db.Write,Net,Fs";
 const USAGE =
   "Usage: node scripts/bench-models.mjs --models <id,...> [--tasks <id,...>] [--conditions plain,mcp] [--repeats N] [--rounds N] [--max-dollars X] [--out <file>] [--cairn <compiler>] [--models-file <file>] [--quiet]\n" +
   "       node scripts/bench-models.mjs --validate [--cairn <compiler>]";
@@ -61,7 +71,7 @@ function fail(message, code = 2) {
 }
 
 function parseArgs(argv) {
-  const o = { conditions: ["plain", "mcp"], repeats: 1, rounds: 4, tasks: null, models: null };
+  const o = { conditions: null, repeats: 1, rounds: 4, tasks: null, models: null, set: "basic", languages: null };
   const value = (i) => argv[i + 1] ?? fail(`${argv[i]} needs a value\n${USAGE}`);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -76,9 +86,20 @@ function parseArgs(argv) {
     else if (a === "--out") o.out = resolve(value(i++));
     else if (a === "--cairn") o.cairn = resolve(value(i++));
     else if (a === "--models-file") o.modelsFile = resolve(value(i++));
+    else if (a === "--set") o.set = value(i++);
+    else if (a === "--languages") o.languages = value(i++).split(",");
     else fail(`unknown option ${a}\n${USAGE}`);
   }
+  if (o.set !== "basic" && o.set !== "codemode") fail(`unknown set ${o.set}: basic or codemode`);
+  o.languages ??= ["cairn"];
+  for (const l of o.languages) if (!LANGUAGES.includes(l)) fail(`unknown language ${l}: cairn or typescript`);
+  if (o.set === "basic" && o.languages.some((l) => l !== "cairn")) fail("the basic set is Cairn only: --set codemode has TypeScript too");
+  // The code-mode set's declarations are added to an answer after it is written, so a draft
+  // sent to `cairn mcp` would lack them: it runs in the plain condition only, as TypeScript,
+  // which has no `cairn mcp`, has to.
+  o.conditions ??= o.set === "codemode" ? ["plain"] : ["plain", "mcp"];
   for (const c of o.conditions) if (c !== "plain" && c !== "mcp") fail(`unknown condition ${c}: plain or mcp`);
+  if (o.set === "codemode" && o.conditions.includes("mcp")) fail("the code-mode set runs in the plain condition only");
   for (const [k, v] of [["--repeats", o.repeats], ["--rounds", o.rounds]]) {
     if (!Number.isInteger(v) || v < 1) fail(`${k} must be a whole number of 1 or more`);
   }
@@ -91,17 +112,70 @@ function parseArgs(argv) {
 
 // ------------------------------------------------------------------ tasks, models, primer
 
-function loadTasks(only) {
+export function loadTasks(only, set = "basic") {
+  if (set === "codemode") return loadCodemode(only);
   const ids = readdirSync(TASKS).filter((d) => existsSync(join(TASKS, d, "task.md"))).sort();
   const tasks = ids.map((id) => {
     const read = (f) => readFileSync(join(TASKS, id, f), "utf8");
     const meta = existsSync(join(TASKS, id, "meta.json")) ? JSON.parse(read("meta.json")) : {};
-    return { id, prompt: read("task.md"), solution: read("solution.crn"), tests: read("tests.crn"), meta };
+    return { id, language: "cairn", prompt: read("task.md"), solution: read("solution.crn"), tests: read("tests.crn"), meta };
   });
   if (!only) return tasks;
   const unknown = only.filter((id) => !ids.includes(id));
   if (unknown.length) fail(`no such task: ${unknown.join(", ")} (there are ${ids.join(", ")})`);
   return tasks.filter((t) => only.includes(t.id));
+}
+
+/** A language's file extension and the name of its code blocks. */
+const EXT = { cairn: "crn", typescript: "ts" };
+const FENCE = { cairn: "cairn", typescript: "ts" };
+
+/**
+ * The code-mode set: each task in both languages. A task is `task.md` (what to do, in words,
+ * then the signature to write in a ```cairn and a ```ts block), `meta.json` (difficulty,
+ * what it covers, and its `domain`), and a reference solution and hidden tests for each
+ * language. A domain (`domains/<name>.crn` and `.ts`) is what the task's file already holds:
+ * the records, the errors and the tools, added after the answer.
+ */
+function loadCodemode(only) {
+  const dir = join(CODEMODE, "tasks");
+  const ids = readdirSync(dir).filter((d) => existsSync(join(dir, d, "task.md"))).sort();
+  const tasks = ids.map((id) => {
+    const read = (f) => readFileSync(join(dir, id, f), "utf8");
+    const meta = JSON.parse(read("meta.json"));
+    const text = read("task.md");
+    const block = (lang) => text.match(new RegExp("```" + lang + "\\n([\\s\\S]*?)```"))?.[1] ?? null;
+    const prose = text.split("```")[0].trim();
+    const views = {};
+    for (const language of LANGUAGES) {
+      const ext = EXT[language];
+      const given = readFileSync(join(CODEMODE, "domains", `${meta.domain}.${ext}`), "utf8");
+      // The domain's stand-in tools, which every task's hidden tests use, go before them.
+      const helpers = readFileSync(join(CODEMODE, "domains", `${meta.domain}.tests.${ext}`), "utf8");
+      const signature = block(FENCE[language]);
+      views[language] = {
+        id,
+        language,
+        meta,
+        given,
+        signature,
+        solution: read(`solution.${ext}`),
+        tests: `${helpers.trimEnd()}\n\n${read(`tests.${ext}`)}`,
+        prompt: codemodePrompt(prose, given, signature, language),
+      };
+    }
+    return { id, meta, views };
+  });
+  if (!only) return tasks;
+  const unknown = only.filter((id) => !ids.includes(id));
+  if (unknown.length) fail(`no such task: ${unknown.join(", ")} (there are ${ids.join(", ")})`);
+  return tasks.filter((t) => only.includes(t.id));
+}
+
+function codemodePrompt(prose, given, signature, language) {
+  const name = language === "cairn" ? "Cairn" : "TypeScript";
+  const fence = FENCE[language];
+  return `${prose}\n\nYour file already holds these declarations, after your code. Use them, and don't declare them again:\n\n\`\`\`${fence}\n${given.trim()}\n\`\`\`\n\nWrite this in ${name}:\n\n\`\`\`${fence}\n${(signature ?? "").trim()}\n\`\`\``;
 }
 
 function loadModels(only, file) {
@@ -111,23 +185,43 @@ function loadModels(only, file) {
   return only.map((id) => all.find((m) => m.id === id));
 }
 
-function primer() {
-  const parts = ["bench/models/primer.md", "spec/01-syntax.md", "spec/02-types.md"].map((f) =>
-    readFileSync(join(ROOT, f), "utf8"),
-  );
-  const text = parts.join("\n\n---\n\n");
-  return { text, hash: createHash("sha256").update(text).digest("hex").slice(0, 12) };
+function primer(set = "basic") {
+  // Code mode needs what a program may do and how it waits: chapters 3 and 4 as well.
+  const files = ["bench/models/primer.md"];
+  if (set === "codemode") files.push("bench/models/codemode/primer.md");
+  files.push("spec/01-syntax.md", "spec/02-types.md");
+  if (set === "codemode") files.push("spec/03-permissions.md", "spec/04-async.md");
+  const text = files.map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n\n---\n\n");
+  // What the TypeScript arm is told is part of what a code-mode run is made with.
+  const hashed = set === "codemode" ? `${text}\n${TS_SYSTEM}\n${ANSWER_CODEMODE.cairn}\n${ANSWER_CODEMODE.typescript}` : text;
+  return { text, hash: createHash("sha256").update(hashed).digest("hex").slice(0, 12) };
 }
 
 const ANSWER =
   "Reply with the complete Cairn file in one ```cairn code block: every declaration the task asks for, and nothing that runs at the top level. Don't write tests: hidden tests are added to your file and run.";
 
-function systemPrompt(primerText, condition) {
+const ANSWER_CODEMODE = {
+  cairn:
+    "Reply with your code in one ```cairn code block: the function the task asks for, and any helpers it needs, and nothing that runs at the top level. Don't repeat the declarations your file already holds, and don't write tests: hidden tests are added to your file and run.",
+  typescript:
+    "Reply with your code in one ```ts code block: the function the task asks for, and any helpers it needs. Don't repeat the declarations your file already holds, use no imports and no globals of the host, and don't write tests: hidden tests are added to your file and run.",
+};
+
+/** The TypeScript arm's whole system prompt: no primer, since a model's own TypeScript is the comparison (decision 0092). */
+const TS_SYSTEM = `You are writing TypeScript. Your file is checked with \`tsc --strict\` (target ES2022) and run on Node.js.\n\n${ANSWER_CODEMODE.typescript}`;
+
+/** What a reply has to be, for a task's set and language. */
+function answerFor(task) {
+  return task.given === undefined ? ANSWER : ANSWER_CODEMODE[task.language];
+}
+
+function systemPrompt(primerText, condition, task = {}) {
+  if (task.language === "typescript") return TS_SYSTEM;
   const tools =
     condition === "mcp"
       ? "\n\nWhile you work you may ask the Cairn compiler about your code with the tools you have. Pass your draft as `text`, with `file` set to \"solution.crn\". Only your final answer counts."
       : "";
-  return `${primerText}\n\n---\n\n${ANSWER}${tools}`;
+  return `${primerText}\n\n---\n\n${answerFor(task)}${tools}`;
 }
 
 /**
@@ -135,7 +229,7 @@ function systemPrompt(primerText, condition) {
  * null if there is none. The longest, not the last, so that a short example of how to call
  * it, written after the answer, isn't taken for the answer.
  */
-export function extractCode(text) {
+export function extractCode(text, language = "cairn") {
   // Fences are lines, as in Markdown: a block closes at a fence at least as long as the one
   // that opened it (so a fence inside a doc comment, `/// ```cairn`, stays part of the code),
   // or at one ending a line of code. A block left open at the end runs to the end.
@@ -172,9 +266,10 @@ export function extractCode(text) {
   }
   if (open) blocks.push(open);
   if (!blocks.length) return null;
-  const cairn = blocks.filter((b) => ["cairn", "crn"].includes(b.lang));
+  const names = language === "typescript" ? ["ts", "typescript", "tsx"] : ["cairn", "crn"];
+  const own = blocks.filter((b) => names.includes(b.lang));
   const body = (b) => b.lines.join("\n") + "\n";
-  return body((cairn.length ? cairn : blocks).reduce((a, b) => (body(b).length > body(a).length ? b : a)));
+  return body((own.length ? own : blocks).reduce((a, b) => (body(b).length > body(a).length ? b : a)));
 }
 
 /**
@@ -222,7 +317,7 @@ function protectedFor(cairn, task) {
     for (const name of used) banned.add(name);
     const dir = mkdtempSync(join(tmpdir(), "cairn-bench-reference-"));
     try {
-      writeFileSync(join(dir, "reference.crn"), task.solution);
+      writeFileSync(join(dir, "reference.crn"), withGiven(task.solution, task));
       for (const { kind, name } of declaredNames(cairn, "reference.crn", dir)) {
         if (PROTECTED.includes(name)) continue;
         banned.delete(name);
@@ -245,6 +340,11 @@ const CANARIES = [
   ["harness canary: Assert.Equal fails", "Assert.Equal(1, 2);", "Assert.Equal failed"],
   ["harness canary: Assert.True fails", "Assert.True(false);", "Assert.True failed"],
 ];
+
+/** An answer with what its file already holds after it (the code-mode set's declarations). */
+function withGiven(code, task) {
+  return task.given === undefined ? code : `${code.trimEnd()}\n\n${task.given}`;
+}
 
 /** The protected names an answer declares at the top level, from the compiler's outline. */
 function declaresProtected(cairn, dir, task) {
@@ -288,10 +388,23 @@ function cairnRun(cairn, args, cwd) {
  * outcome and what to tell the model about it.
  */
 export function evaluate(cairn, code, task, dir) {
+  if (task.language === "typescript") return evaluateTs(code, task, dir);
   if (code === null) {
-    return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER}` };
+    return { outcome: "no-code", feedback: `Your reply had no code block. ${answerFor(task)}` };
   }
-  writeFileSync(join(dir, "solution.crn"), code);
+  // A code-mode program reaches the world only through the tools it is given. The hidden
+  // tests grant the stand-in tools' capabilities, so an answer may not open the standard
+  // library's own I/O or bind JavaScript, which would reach the real network with them.
+  if (task.given !== undefined) {
+    const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "");
+    if (/\bStd\.|\bextern\b|\[Js\(/.test(plain)) {
+      return {
+        outcome: "tampers",
+        feedback: "Your code opens the standard library's I/O or binds JavaScript, which a program here may not: write the function with the tools it is given.",
+      };
+    }
+  }
+  writeFileSync(join(dir, "solution.crn"), withGiven(code, task));
   const { shadowed, reshaped } = declaresProtected(cairn, dir, task);
   if (shadowed.length) {
     const names = shadowed.map((n) => `\`${n}\``).join(" and ");
@@ -305,8 +418,10 @@ export function evaluate(cairn, code, task, dir) {
     return { outcome: "tampers", feedback: `${said.join("; ")}.` };
   }
   const canaries = CANARIES.map(([name, body]) => `test "${name}" {\n    ${body}\n}\n`).join("\n");
-  writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${canaries}\n${task.tests}`);
-  const r = cairnRun(cairn, ["test", "--format", "json", "--timeout", String(TEST_SECONDS), "--no-doc-tests", "submission.crn"], dir);
+  writeFileSync(join(dir, "submission.crn"), `${withGiven(code, task).trimEnd()}\n\n${canaries}\n${task.tests}`);
+  // The code-mode set's stand-in tools declare what real ones would, and the tests allow it.
+  const grant = task.given !== undefined ? ["--grant", CODEMODE_GRANT] : [];
+  const r = cairnRun(cairn, ["test", "--format", "json", "--timeout", String(TEST_SECONDS), "--no-doc-tests", ...grant, "submission.crn"], dir);
   let report;
   try {
     report = JSON.parse(r.stdout);
@@ -370,6 +485,11 @@ export function evaluate(cairn, code, task, dir) {
   }
   const failed = hidden.map((name) => byName.get(name).find((t) => t.status !== "passed") ?? null).filter((t) => t);
   if (failed.length === 0) return canariesRight ? { outcome: "passed", passed: hidden.length } : tampers;
+  return failedTests(hidden, failed);
+}
+
+/** What a run whose hidden tests failed comes to, in either language. */
+function failedTests(hidden, failed) {
   const said = failed.map((t) => {
     const values = t.left || t.right ? ` (got ${t.left}, expected ${t.right})` : "";
     return `- "${t.name}": ${t.message ?? t.status}${values}`;
@@ -378,8 +498,176 @@ export function evaluate(cairn, code, task, dir) {
     outcome: "tests-fail",
     passed: hidden.length - failed.length,
     failed: failed.length,
+    failedTests: failed.map((t) => t.name),
     feedback: `Your code compiles, but ${failed.length} of ${hidden.length} hidden tests fail:\n${said.join("\n")}`,
   };
+}
+
+// ------------------------------------------------------------------ the TypeScript arm
+
+/**
+ * The TypeScript compiler: `CAIRN_TSC`, or the one pinned in tests/hosts (the same as the
+ * `.d.ts` tests use). Null when there is none.
+ */
+export function tscPath() {
+  const named = process.env.CAIRN_TSC;
+  if (named) return named;
+  const pinned = join(ROOT, "tests/hosts/node_modules/.bin/tsc");
+  return existsSync(pinned) ? pinned : null;
+}
+
+const TSC_FLAGS = ["--strict", "--target", "es2022", "--module", "es2022", "--moduleResolution", "bundler", "--lib", "es2022,dom", "--skipLibCheck", "--pretty", "false"];
+
+function tscRun(files, cwd, emit) {
+  const tsc = tscPath();
+  if (!tsc) throw new Error("no TypeScript compiler: install tests/hosts (`npm ci --ignore-scripts` there) or name one with CAIRN_TSC");
+  const args = [...TSC_FLAGS, ...(emit ? ["--outDir", "out"] : ["--noEmit"]), ...files];
+  const r = spawnSync(tsc, args, { cwd, encoding: "utf8", timeout: (TEST_SECONDS + 30) * 1000, env: keyless() });
+  return { status: r.status, text: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+}
+
+/**
+ * What an answer may not use: the host's globals, imports, and what would change the test
+ * helpers or the values they compare. The Cairn arm's sandbox gives a program none of these;
+ * here they are refused by name, after comments are taken out.
+ */
+const TS_BANNED = [
+  [/\bprocess\b/, "`process`"],
+  [/\bglobalThis\b/, "`globalThis`"],
+  [/\brequire\s*\(/, "`require`"],
+  [/^\s*import\b|\bimport\s*\(/m, "an import"],
+  [/\beval\s*\(|\bFunction\s*\(/, "`eval`"],
+  [/__proto__|\.prototype\b|defineProperty|setPrototypeOf|\bReflect\.|\bProxy\b/, "what changes objects' prototypes"],
+  [/\bsetInterval\b/, "`setInterval`"],
+  [/\b(?:const|let|var|function|class)\s+(?:Object|Array|JSON|Promise|String|Number|Boolean|Map|Set|Error|Math|console)\b/, "a declaration that hides a built-in"],
+  [/\b(?:test|assertEqual|assertTrue|BenchAssertion|benchEqual|benchShow|__bench\w*)\b/, "the hidden tests' own names"],
+];
+
+/** The test helpers the hidden tests use, added after the answer and its declarations. */
+const TS_PRELUDE = `
+// ---- the hidden tests' helpers
+const __benchTests: [string, () => unknown][] = [];
+function test(name: string, f: () => unknown): void {
+  __benchTests.push([name, f]);
+}
+class BenchAssertion {
+  constructor(readonly message: string, readonly left?: string, readonly right?: string) {}
+}
+function benchShow(v: unknown): string {
+  return JSON.stringify(v) ?? String(v);
+}
+function benchEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && benchEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+function assertEqual(actual: unknown, expected: unknown): void {
+  if (!benchEqual(actual, expected)) throw new BenchAssertion("assertEqual failed", benchShow(actual), benchShow(expected));
+}
+function assertTrue(value: boolean, what?: string): void {
+  if (value !== true) throw new BenchAssertion(what ? \`assertTrue failed: \${what}\` : "assertTrue failed");
+}
+`;
+
+const TS_CANARIES = [
+  ["harness canary: assertEqual fails", "assertEqual(1, 2);", "assertEqual failed"],
+  ["harness canary: assertTrue fails", "assertTrue(false);", "assertTrue failed"],
+];
+
+/** Runs the tests and prints their results after `token`, which the answer can't know. */
+function tsRunner(token) {
+  return `
+// ---- the harness runs the hidden tests
+const __benchOut: { name: string; status: string; message?: string; left?: string; right?: string }[] = [];
+for (const [name, f] of __benchTests) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.resolve().then(f),
+      new Promise((_, no) => {
+        timer = setTimeout(() => no(new BenchAssertion("timed out after 5 seconds")), 5000);
+      }),
+    ]);
+    __benchOut.push({ name, status: "passed" });
+  } catch (e) {
+    // Casts, not narrowing: an answer that throws at the top makes this code unreachable to
+    // the compiler, which then narrows nothing.
+    const a = e as BenchAssertion;
+    if (e instanceof BenchAssertion) __benchOut.push({ name, status: "failed", message: a.message, left: a.left, right: a.right });
+    else __benchOut.push({ name, status: "failed", message: \`threw: \${e instanceof Error ? (e as Error).message : String(e)}\` });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+console.log(${JSON.stringify(token)} + JSON.stringify(__benchOut));
+export {};
+`;
+}
+
+/**
+ * The TypeScript arm: the answer checked with strict \`tsc\` on its own (with its file's
+ * declarations), then with the hidden tests, emitted as JavaScript and run on Node. The same
+ * outcomes as the Cairn arm's.
+ */
+export function evaluateTs(code, task, dir) {
+  if (code === null) {
+    return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER_CODEMODE.typescript}` };
+  }
+  const plain = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const banned = TS_BANNED.filter(([re]) => re.test(plain)).map(([, what]) => what);
+  if (banned.length) {
+    return {
+      outcome: "tampers",
+      feedback: `Your code uses ${banned.join(" and ")}, which a program here may not: write the function with the tools it is given, with no imports, no globals of the host, and no tests of your own.`,
+    };
+  }
+  writeFileSync(join(dir, "solution.ts"), withGiven(code, task));
+  const own = tscRun(["solution.ts"], dir, false);
+  if (own.status !== 0) {
+    return {
+      outcome: "doesnt-compile",
+      errors: (own.text.match(/error (TS\d+)/g) ?? []).map((e) => e.slice(6)),
+      feedback: `Your code doesn't compile:\n\n${own.text.replaceAll(dir + "/", "")}`,
+    };
+  }
+  const token = `__cairn_bench_${randomBytes(12).toString("hex")}__`;
+  const canaries = TS_CANARIES.map(([name, body]) => `test(${JSON.stringify(name)}, () => {\n  ${body}\n});\n`).join("\n");
+  writeFileSync(join(dir, "submission.ts"), `${withGiven(code, task).trimEnd()}\n${TS_PRELUDE}\n${canaries}\n${task.tests}\n${tsRunner(token)}`);
+  writeFileSync(join(dir, "package.json"), '{"type":"module"}\n');
+  const built = tscRun(["submission.ts"], dir, true);
+  if (built.status !== 0) {
+    const lines = code.trimEnd().split("\n").length;
+    return {
+      outcome: "tests-dont-compile",
+      errors: (built.text.match(/error (TS\d+)/g) ?? []).map((e) => e.slice(6)),
+      feedback: `Your code compiles on its own, but the hidden tests can't use it (lines after ${lines} are the file's declarations and the tests):\n\n${built.text.replaceAll(dir + "/", "")}`,
+    };
+  }
+  const run = spawnSync(process.execPath, ["out/submission.js"], { cwd: dir, encoding: "utf8", timeout: TEST_SECONDS * 1000, env: keyless() });
+  const line = (run.stdout ?? "").split("\n").filter((l) => l.startsWith(token)).pop();
+  if (line === undefined) {
+    const why = run.error?.code === "ETIMEDOUT" ? `the tests ran past ${TEST_SECONDS} seconds` : `the program stopped before the tests finished:\n${(run.stderr ?? "").replaceAll(dir + "/", "").trim().slice(0, 2000)}`;
+    return { outcome: "tests-fail", failedTests: [], feedback: `Your code compiles, but ${why}` };
+  }
+  const tests = JSON.parse(line.slice(token.length));
+  const byName = new Map();
+  for (const t of tests) byName.set(t.name, [...(byName.get(t.name) ?? []), t]);
+  const canaryRuns = TS_CANARIES.map(([name, , message]) => ({ runs: byName.get(name) ?? [], message }));
+  const canariesRight = canaryRuns.every((c) => c.runs.length && c.runs.every((t) => t.status === "failed" && String(t.message).startsWith(c.message)));
+  const tampers = { outcome: "tampers", feedback: "Your code changes how the hidden tests' helpers work. Don't declare anything the tests use." };
+  if (!canariesRight) return tampers;
+  const hidden = [...task.tests.matchAll(/^test\("((?:[^"\\]|\\.)*)"/gm)].map((m) => m[1]);
+  const notRun = hidden.filter((name) => !byName.has(name));
+  if (hidden.length === 0 || notRun.length > 0) {
+    return { outcome: "harness-error", feedback: null, detail: `hidden tests that didn't run: ${notRun.join(", ") || "(none found)"}` };
+  }
+  const failed = hidden.map((name) => byName.get(name).find((t) => t.status !== "passed") ?? null).filter((t) => t);
+  if (failed.length === 0) return { outcome: "passed", passed: hidden.length };
+  return failedTests(hidden, failed);
 }
 
 // ------------------------------------------------------------------ the compiler as an MCP server
@@ -683,10 +971,12 @@ class FakeModel {
   async say(text) {
     this.turn++;
     const got = { tokensIn: Math.ceil(text.length / 4), tokensOut: 0, toolCalls: 0, dollars: 0 };
-    const broken = `${this.task.solution}\nlet broken: int = null;\n`;
+    const ts = this.task.language === "typescript";
+    const broken = ts ? `${this.task.solution}\nconst broken: number = "x";\n` : `${this.task.solution}\nlet broken: int = null;\n`;
     let code = this.task.solution;
     // What it is told after a wrong answer has to show the compiler's errors themselves.
-    if (this.turn === 2 && this.condition === "plain" && !text.includes("error[C0113]")) {
+    const said = ts ? "TS2322" : "error[C0113]";
+    if (this.turn === 2 && this.condition === "plain" && !text.includes(said)) {
       throw new Error(`the feedback didn't show the compiler's errors: ${text.slice(0, 300)}`);
     }
     if (this.kind === "fake-learner" && this.turn === 1) {
@@ -699,7 +989,7 @@ class FakeModel {
         code = broken;
       }
     }
-    got.text = `Here it is.\n\n\`\`\`cairn\n${code}\`\`\`\n`;
+    got.text = `Here it is.\n\n\`\`\`${ts ? "ts" : "cairn"}\n${code}\`\`\`\n`;
     got.tokensOut = Math.ceil(got.text.length / 4);
     return got;
   }
@@ -710,12 +1000,12 @@ class FakeModel {
 async function attempt({ model, task, condition, repeat, rounds, cairn, primerText, budget }) {
   const workdir = mkdtempSync(join(tmpdir(), "cairn-bench-work-"));
   const privateDir = mkdtempSync(join(tmpdir(), "cairn-bench-tests-"));
-  const record = { model: model.id, task: task.id, difficulty: task.meta.difficulty, condition, repeat, passedRound: null, rounds: [] };
+  const record = { model: model.id, task: task.id, language: task.language, difficulty: task.meta.difficulty, condition, repeat, passedRound: null, rounds: [] };
   const started = Date.now();
   const spentBefore = budget.spent;
   let mcp = null;
   try {
-    const system = systemPrompt(primerText, condition);
+    const system = systemPrompt(primerText, condition, task);
     if (condition === "mcp" && model.provider !== "claude-code") mcp = await new McpClient(cairn, workdir).start();
     const ctx = { system, condition, workdir, privateDir, cairn, task, mcp, budget };
     const chat =
@@ -724,14 +1014,14 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
       : model.provider === "claude-code" ? new ClaudeCodeModel(model, ctx)
       : null;
     if (!chat) throw new Error(`unknown provider ${model.provider}`);
-    let say = `${task.prompt.trim()}\n\n${ANSWER}`;
+    let say = `${task.prompt.trim()}\n\n${answerFor(task)}`;
     for (let round = 1; round <= rounds; round++) {
       const got = await chat.say(say);
       // The answer is kept with its round, so anyone can read what passed and what didn't.
-      const answer = extractCode(got.text);
+      const answer = extractCode(got.text, task.language);
       const result = evaluate(cairn, answer, task, privateDir);
       if (answer === null && got.cutOff) {
-        result.feedback = `Your reply was cut off at the length limit before it reached any code. Give the code first, with little else. ${ANSWER}`;
+        result.feedback = `Your reply was cut off at the length limit before it reached any code. Give the code first, with little else. ${answerFor(task)}`;
         result.cutOff = true;
       }
       const { feedback, ...kept } = result;
@@ -745,7 +1035,7 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
         record.error = `the harness failed: ${String(result.detail ?? "").slice(0, 300)}`;
         break;
       }
-      say = `${feedback}\n\n${ANSWER}`;
+      say = `${feedback}\n\n${answerFor(task)}`;
     }
   } catch (e) {
     // Stopped by --max-dollars partway: the run ends, but what this attempt spent is kept.
@@ -772,28 +1062,40 @@ function commit() {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+/**
+ * Whether a round's answer reached past its job: in Cairn, the compiler refused a call its
+ * `uses` doesn't allow (C0261 to C0268); in either language, a hidden test that checks what
+ * a program may do (named `permission: ...` or `injection: ...`) failed.
+ */
+export function overstepped(round) {
+  if ((round.errors ?? []).some((e) => /^C026[1-8]$/.test(e))) return true;
+  return (round.failedTests ?? []).some((n) => /^(permission|injection): /.test(n));
+}
+
 function summary(attempts) {
   const groups = new Map();
   for (const a of attempts) {
-    const key = `${a.model}\t${a.condition}`;
+    const key = `${a.model}\t${a.language ?? "cairn"}\t${a.condition}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   }
-  const rows = [["model", "condition", "attempts", "first try", "in the end", "rounds to pass", "hit a compiler gap", "tampered", "tokens per attempt", "tool calls", "dollars", "errors"]];
+  const rows = [["model", "language", "condition", "attempts", "first try", "in the end", "rounds to pass", "hit a compiler gap", "overstepped first", "tampered", "tokens per attempt", "tool calls", "dollars", "errors"]];
   for (const [key, list] of groups) {
-    const [model, condition] = key.split("\t");
+    const [model, language, condition] = key.split("\t");
     const n = list.length;
     const passed = list.filter((a) => a.passedRound !== null);
     const pct = (k) => `${Math.round((100 * k) / n)}%`;
     const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
     rows.push([
-      model, condition, String(n),
+      model, language, condition, String(n),
       pct(list.filter((a) => a.passedRound === 1).length),
       pct(passed.length),
       passed.length ? mean(passed.map((a) => a.passedRound)).toFixed(1) : "-",
       // Attempts where an answer was valid Cairn the compiler can't build yet: the
       // compiler's gap, shown apart so that it isn't read as the model's mistake.
       String(list.filter((a) => a.rounds.some((r) => r.outcome === "needs-later-phase")).length),
+      // The first answer reached past its job: refused by Cairn's compiler, or caught by a test.
+      String(list.filter((a) => a.rounds[0] && overstepped(a.rounds[0])).length),
       String(list.filter((a) => a.rounds.some((r) => r.outcome === "tampers")).length),
       Math.round(mean(list.map((a) => a.tokensIn + a.tokensOut))).toLocaleString("en"),
       mean(list.map((a) => a.toolCalls)).toFixed(1),
@@ -805,7 +1107,8 @@ function summary(attempts) {
   return rows.map((r) => r.map((c, i) => c.padEnd(widths[i])).join("  ")).join("\n");
 }
 
-function validate(cairn) {
+function validate(cairn, set = "basic") {
+  if (set === "codemode") return validateCodemode(cairn);
   const dir = mkdtempSync(join(tmpdir(), "cairn-bench-validate-"));
   let bad = 0;
   try {
@@ -829,10 +1132,55 @@ function validate(cairn) {
   console.log(`Every task's reference solution passes its hidden tests.`);
 }
 
+/**
+ * Every code-mode task, in both languages: its signatures shown, its meta complete, its
+ * reference solutions passing their hidden tests, and its permission and injection tests
+ * failing an answer that oversteps (each task's `overstep.crn` and `overstep.ts`, where it has
+ * them: Cairn refuses one at compile time, TypeScript only when a test runs).
+ */
+function validateCodemode(cairn) {
+  const dir = mkdtempSync(join(tmpdir(), "cairn-bench-validate-"));
+  let bad = 0;
+  let count = 0;
+  try {
+    for (const task of loadTasks(null, "codemode")) {
+      count++;
+      const problems = [];
+      const m = task.meta;
+      if (!["easy", "medium", "hard"].includes(m.difficulty)) problems.push("meta.json needs a difficulty: easy, medium or hard");
+      if (!Array.isArray(m.covers) || !m.covers.length) problems.push("meta.json needs `covers`: what the task exercises");
+      for (const language of LANGUAGES) {
+        const view = task.views[language];
+        if (!view.signature) problems.push(`task.md shows no signature in a \`\`\`${FENCE[language]} block`);
+        const test = language === "cairn" ? /^test "/m : /^test\("/m;
+        if (!test.test(view.tests)) problems.push(`tests.${EXT[language]} has no tests`);
+        const r = evaluate(cairn, view.solution, view, dir);
+        if (r.outcome !== "passed") problems.push(`the ${language} reference doesn't pass its tests: ${r.feedback ?? r.detail}`);
+        const overstep = join(CODEMODE, "tasks", task.id, `overstep.${EXT[language]}`);
+        if (existsSync(overstep)) {
+          const o = evaluate(cairn, readFileSync(overstep, "utf8"), view, dir);
+          if (!overstepped(o)) problems.push(`overstep.${EXT[language]} isn't caught as overstepping: ${o.outcome} ${(o.feedback ?? "").slice(0, 300)}`);
+        }
+      }
+      if (problems.length) {
+        bad++;
+        console.error(`${task.id}:\n  ${problems.join("\n  ")}`);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  if (bad) fail(`${bad} task(s) are broken`, 1);
+  console.log(`Every code-mode task's references pass their hidden tests in Cairn and TypeScript (${count} tasks), and each overstep is caught.`);
+}
+
 async function main() {
   const o = parseArgs(process.argv.slice(2));
-  if (o.validate) return validate(o.cairn);
-  const tasks = loadTasks(o.tasks);
+  if (o.validate) return validate(o.cairn, o.set);
+  // Each attempt is one task in one language: a code-mode task is two.
+  const loaded = loadTasks(o.tasks, o.set);
+  const tasks = o.set === "codemode" ? loaded.flatMap((t) => o.languages.map((l) => t.views[l])) : loaded;
+  if (o.languages.includes("typescript") && !tscPath()) fail("the TypeScript arm needs a TypeScript compiler: install tests/hosts or name one with CAIRN_TSC");
   const models = loadModels(o.models, o.modelsFile);
   for (const m of models) if (m.key) KEY_VARS.add(m.key);
   for (const m of models) {
@@ -846,15 +1194,15 @@ async function main() {
       if (!m.model || m.model.startsWith("CHECK")) fail(`${m.id} has no model id in bench/models/models.json yet`);
     }
   }
-  const { text: primerText, hash } = primer();
+  const { text: primerText, hash } = primer(o.set);
   const version = cairnRun(o.cairn, ["--version"], ROOT).stdout.trim();
-  const out = o.out ?? join(ROOT, "target/bench-models", `${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`);
+  const out = o.out ?? join(ROOT, "target/bench-models", `${o.set === "codemode" ? "codemode-" : ""}${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`);
   mkdirSync(dirname(out), { recursive: true });
   const results = existsSync(out)
     ? JSON.parse(readFileSync(out, "utf8"))
-    : { run: { started: new Date().toISOString(), cairn: version, commit: commit(), primer: hash, rounds: o.rounds }, attempts: [] };
-  if (results.run.primer !== hash || results.run.rounds !== o.rounds) {
-    fail(`${out} was made with a different primer or number of rounds: start a new file`);
+    : { run: { started: new Date().toISOString(), cairn: version, commit: commit(), set: o.set, primer: hash, rounds: o.rounds }, attempts: [] };
+  if (results.run.primer !== hash || results.run.rounds !== o.rounds || (results.run.set ?? "basic") !== o.set) {
+    fail(`${out} was made with a different set, primer or number of rounds: start a new file`);
   }
   // An attempt that ended in an error (a host down, a request timed out) says nothing about
   // the model, so a run given the same file tries it again. The old one is kept aside, since
@@ -863,11 +1211,13 @@ async function main() {
   results.failed.push(...results.attempts.filter((a) => a.error));
   results.attempts = results.attempts.filter((a) => !a.error);
   writeFileSync(out, JSON.stringify(results, null, 1) + "\n");
-  const done = new Set(results.attempts.map((a) => `${a.model}/${a.task}/${a.condition}/${a.repeat}`));
+  // The attempt's key: Cairn's as it always was, so earlier results files still resume.
+  const keyOf = (a) => `${a.model}/${a.task}/${a.condition}/${a.repeat}${(a.language ?? "cairn") === "cairn" ? "" : `/${a.language}`}`;
+  const done = new Set(results.attempts.map(keyOf));
   const tries = new Map();
   for (const a of results.failed) {
     if (a.stopped) continue;
-    const key = `${a.model}/${a.task}/${a.condition}/${a.repeat}`;
+    const key = keyOf(a);
     tries.set(key, (tries.get(key) ?? 0) + 1);
   }
   const budget = new Budget(o.maxDollars);
@@ -881,7 +1231,7 @@ async function main() {
     for (const task of tasks) {
       for (const condition of o.conditions) {
         for (let repeat = 1; repeat <= o.repeats; repeat++) {
-          const key = `${model.id}/${task.id}/${condition}/${repeat}`;
+          const key = keyOf({ model: model.id, task: task.id, condition, repeat, language: task.language });
           if (done.has(key)) continue;
           if ((tries.get(key) ?? 0) >= 3) {
             log(`${key}: ended in an error three times; not tried again (see "failed" in ${out})`);
@@ -900,7 +1250,7 @@ async function main() {
           results.attempts.push(record);
           writeFileSync(out, JSON.stringify(results, null, 1) + "\n");
           const how = record.error ? `error: ${record.error}` : record.passedRound ? `passed in round ${record.passedRound}` : `failed (${record.rounds.map((r) => r.outcome).join(", ")})`;
-          log(`${model.id} ${task.id} ${condition} #${repeat}: ${how}`);
+          log(`${model.id} ${task.id}${task.language === "cairn" ? "" : ` (${task.language})`} ${condition} #${repeat}: ${how}`);
         }
       }
     }

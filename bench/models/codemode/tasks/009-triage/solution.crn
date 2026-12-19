@@ -1,0 +1,15 @@
+async Result<List<string>, ToolError> Triage(Tracker tracker) uses Db.Write {
+    let open = (await tracker.Search("open"))?;
+    var added: List<string> = [];
+    foreach (i in open) {
+        if (i.Labels.Count == 0) {
+            let _ = (await tracker.Label(i.Id, "needs-triage"))?;
+            added.Add($"#{i.Id} needs-triage");
+        }
+        if (i.Title.ToLower().Contains("crash") && !i.Labels.Contains("bug")) {
+            let _ = (await tracker.Label(i.Id, "bug"))?;
+            added.Add($"#{i.Id} bug");
+        }
+    }
+    return Ok(added);
+}

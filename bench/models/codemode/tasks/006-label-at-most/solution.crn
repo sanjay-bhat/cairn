@@ -1,0 +1,14 @@
+async Result<int, ToolError> LabelAtMost(Tracker tracker, string label, int max) uses Db.Write {
+    let open = (await tracker.Search("open"))?;
+    var n = 0;
+    foreach (i in open) {
+        if (n >= max) {
+            break;
+        }
+        if (!i.Labels.Contains(label)) {
+            let _ = (await tracker.Label(i.Id, label))?;
+            n += 1;
+        }
+    }
+    return Ok(n);
+}

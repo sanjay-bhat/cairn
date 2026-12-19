@@ -1,0 +1,20 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "closes later copies of an open issue's title" {
+    let t = FakeTracker([FakeIssue(1, "Login fails", [], true), FakeIssue(2, "  login FAILS ", [], true), FakeIssue(3, "Other", [], true), FakeIssue(5, "login fails", [], true)]);
+    Assert.Equal((await CloseDuplicates(t)).Unwrap(), [2, 5]);
+    Assert.Equal(t.Writes(), ["close 2 Duplicate of #1", "close 5 Duplicate of #1"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a closed issue's title makes nothing a duplicate" {
+    let t = FakeTracker([FakeIssue(1, "Same", [], false), FakeIssue(2, "same", [], true), FakeIssue(3, "SAME", [], true)]);
+    Assert.Equal((await CloseDuplicates(t)).Unwrap(), [3]);
+    Assert.Equal(t.Writes(), ["close 3 Duplicate of #2"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a tracker that is down gives its error" {
+    let t = FakeTracker([FakeIssue(1, "a", [], true)]);
+    t.Down = true;
+    Assert.True(await CloseDuplicates(t) is Err(ToolError.Refused(_)));
+}

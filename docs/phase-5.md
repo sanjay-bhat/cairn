@@ -34,7 +34,7 @@ M6 to M8 keep their content from the roadmap and come after, still in this phase
 
 **The bar** (the maintainer's choice): Cairn's first-try pass rate, averaged over the models, is **within 10 points of TypeScript's** on the same tasks. Met, the runner is built. Missed, the work stops and the numbers go to the maintainer before anything else is built. Either way the results are published, as every benchmark's are (decision 0065).
 
-**The tasks**, about 25, each a small program of the shape code mode runs:
+**The tasks**, 24 in three domains (an issue tracker, a shop, a project's files and the web), each a small program of the shape code mode runs:
 
 - **Typed tools, given.** An interface whose methods are the tools, each `async`, each returning a `Result`, each declaring a capability: one for tools that read, another for tools that write. (`Db.Read` and `Db.Write` stand in until a tool can declare a capability of its own, which M1 builds.) The records the tools return and the errors they give are declared in the task.
 - **A function to write**, with its signature and its `uses` clause given: a report that only reads, a change made under a rule, a tool's error handled by its case, work that stops within a number of calls, two tools' answers joined.
@@ -55,7 +55,7 @@ Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `as
 
 | Milestone | Status |
 |---|---|
-| M1. Code mode, first cut | Planned on 18 December 2026. Next: the gate's tasks and its TypeScript arm |
+| M1. Code mode, first cut | The gate is built (19 December 2026): 24 code-mode tasks in Cairn and TypeScript, the TypeScript arm in the harness, validated offline and in CI ([bench/models/README.md](../bench/models/README.md#the-code-mode-set-the-gate-before-code-mode-is-built)). Next: the run, once the maintainer chooses its models and its limit |
 | M2. Secrets and scoped grants | Designed in parts (decisions 0016, 0033, 0036, 0068) |
 | M3. One layer for every call | Designed in parts (decisions 0016, 0033, 0045, 0068, 0075) |
 | M4. Files and arguments | Designed in parts (decision 0068) |

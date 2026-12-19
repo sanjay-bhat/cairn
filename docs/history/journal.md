@@ -4968,3 +4968,24 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Decided, by the builder.** The twelve places in `cairn build` that named Phase 4 name
   Phase 5, and the current phase moves: `CURRENT_PHASE`, the README's "← now", AGENTS.md.
   One corpus program's notes changed with it.
+
+
+## 2026-12-19: Phase 5's gate built
+
+- **Attempt.** Build the measurement decision 0092 makes the gate: code-mode tasks a model
+  writes in Cairn and, the same tasks, in TypeScript, judged the same way.
+- **What happened.** 24 tasks in three domains (an issue tracker and a chat, a shop with
+  payments and email, files and the web), each with a reference solution and hidden tests in
+  both languages, run against stand-in tools that note every call. Every reference passed
+  first time in both languages, which says the tasks are within what Cairn builds today.
+  The harness gained `--set codemode` and `--languages`; the TypeScript arm checks with the
+  `tsc` pinned in `tests/hosts` (7.0.2), emits JavaScript and runs it on Node.
+- **Found on the way.** A TypeScript answer that throws at its top makes the runner after it
+  unreachable to the compiler, which then narrows nothing in its `catch`, so the runner
+  failed to compile and a crash read as "the tests can't use your code"; it casts now. And an
+  answer could reach the real network through `Std.Http`, since the hidden tests grant the
+  stand-ins' `Net`: a code-mode answer may not name the standard library's I/O or `extern`.
+- **Decided.** Cairn's arm gets a short primer on tools and `uses` and the chapters on
+  permissions and `async`; TypeScript's gets none, as decision 0092 says. Each task with a
+  `permission:` or `injection:` test also has the answer that oversteps, and validation holds
+  that Cairn refuses it at compile time and TypeScript catches it only in a test.

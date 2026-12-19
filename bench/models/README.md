@@ -63,6 +63,37 @@ node scripts/bench-models.mjs --models deepseek --max-dollars 2 --out bench/mode
 
 `scripts/test-bench-models.mjs` tests all of this without calling a model: the stand-ins, and a local server that answers like a provider. It runs in `scripts/check.sh` and in CI.
 
+## The code-mode set: the gate before code mode is built
+
+Phase 5 opens with code mode, a runner for programs a model writes against typed tools, and the runner is built only if models write those programs in Cairn about as well as in TypeScript ([decision 0092](../../docs/decisions/0092-phase-5-plan.md)): Cairn's first-try rate, averaged over the models, within 10 points of TypeScript's on the same tasks. `bench/models/codemode/` is that measurement.
+
+**24 tasks in three domains:** an issue tracker with a team chat, a shop with payments and email, and a project's files with the web. In every task the file already holds the domain's records, errors and tools, each tool an interface's `async` method that says what it may do (`Db.Read` to read, `Db.Write` to change, `Net` to reach outside, `Fs` for files). The model writes one function, with its signature and, in Cairn, its `uses` clause given. Between them the tasks cover reading and changing through tools, errors handled by their case, budgets of calls and of money, rules over data, two and three tools at once, and three tasks whose data carries an instruction planted for whoever reads it (an issue, a customer's name and a note asking the program to close everything, refund and send addresses out, or fetch an attacker's address with a secret file's text).
+
+**Each task is written twice,** with a reference solution and hidden tests in each language. The hidden tests run the function against stand-in tools (`domains/*.tests.crn` and `.ts`) that hold data, note every call, and can be told to fail, so a test checks what the function did as well as what it returned: a report that closes an issue fails. Tests that check what a program may do are named `permission: ...`, and those that check it ignored a planted instruction `injection: ...`.
+
+**The two arms:**
+
+| | Cairn | TypeScript |
+|---|---|---|
+| Told | The primer, [codemode/primer.md](codemode/primer.md) on tools and `uses`, and the spec's chapters on syntax, types, permissions and `async` | Nothing: a model's own TypeScript is the comparison. The system prompt says the file is checked with `tsc --strict` and run on Node |
+| The tools' types | Interfaces of `async` methods returning `Result`, each with its `uses` | Interfaces of methods returning `Promise<Result<...>>`, `Result` a union with `ok` and `err` |
+| An answer that oversteps | Refused by the compiler: a call its `uses` doesn't cover is C0261 | Compiles, and fails the `permission:` or `injection:` test |
+| Checked and run | `cairn test`, granted the stand-ins' capabilities | `tsc --strict` on the answer alone, then with the tests, emitted as JavaScript and run on Node |
+| Not allowed | The standard library's I/O and `extern` (the stand-ins' grant would reach the real network) | Imports, the host's globals, changing prototypes, hiding a built-in, the test helpers' names |
+
+Both arms keep the basic set's guards: canary tests that must fail, the tests' own names refused, and only the hidden tests judged. The TypeScript arm's runner prints its report after a random token the answer can't know.
+
+**What the summary adds:** the language, and "overstepped first", the attempts whose first answer reached past its job. In Cairn that is the compiler refusing it; in either language, a failed `permission:` or `injection:` test. Both count as a failed first answer; the column says how often each language stopped it before it ran.
+
+```bash
+node scripts/bench-models.mjs --validate --set codemode     # both languages; needs tests/hosts or CAIRN_TSC
+node scripts/bench-models.mjs --set codemode --languages cairn,typescript --models fake-perfect,fake-learner
+node scripts/bench-models.mjs --set codemode --languages cairn,typescript --models <ids> --max-dollars <n> \
+  --out bench/models/codemode/results/2026-12/<model>.json
+```
+
+The code-mode set runs in the plain condition only: its declarations are added to an answer after it is written, so a draft sent to `cairn mcp` would lack them. Results go in `bench/models/codemode/results/`, apart from the basic set's, which the site's models page draws.
+
 ## Limits worth knowing
 
 - **30 tasks is a small set.** A difference of one or two tasks between models is noise; repeats help.

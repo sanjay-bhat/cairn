@@ -4938,3 +4938,15 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Decided.** The site build reads "← now" first: a phase whose work is done stays current
   until its last pull request merges. The whole of the compiler job's later steps was run
   locally before pushing again.
+
+
+## 2026-12-18: Phase 4 merged
+
+- **What happened.** Sanjay merged pull request #63 (f12f633), the phase's last; every check
+  passed. `main` was merged back into `phase-4`.
+- **Decided.** The "← now" marker and the compiler's `CURRENT_PHASE` stay on Phase 4 for now:
+  nine C0301 gaps still name Phase 4 (async code in some places, `extern` types that don't
+  cross yet, a waiting function lent to JavaScript, some `Stream` members), and moving the
+  phase would turn each from a promise into "no phase has taken this on", which `cairn test`
+  and the fuzzer treat as failures. Placing each is the first part of Phase 5's plan; the
+  marker moves with it.

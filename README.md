@@ -179,7 +179,7 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 1 | Language core, incremental compiler, `wasm-opt` ✅ | Numeric programs run; a missing `match` case gives a JSON error with a fix |
 | 2 | Heap data on Wasm GC ✅ | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks ✅ | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
-| **4** | **Runs everywhere** ✅ ← now, its last pull request in review | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
+| **4** | **Runs everywhere** ✅ ← now, until Phase 5 places what Phase 4 left | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions, opening with code mode | Code without `uses Net` can't fetch; a model's program beyond its grant is refused before any of it runs |
 | 6 | AI standard library | A tool-using agent with typed output in 50 lines |
 | 7 | Evals and replay | CI runs evals offline from recordings |

@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Programs from the test corpus, so CI already checks they build and print the right thing.
 # The current phase's plan: its Status table is the milestone list on the home page.
-PLAN = "docs/phase-4.md"
+PLAN = "docs/phase-5.md"
 
 DEMOS = [
     ("two-sum", "Two Sum", "LeetCode #1: a `Map`, an Option instead of null, and `is` to look inside it."),
@@ -761,7 +761,7 @@ def pebble_labels(data):
 
 
 def finished(m):
-    """A milestone that is done: "Done", or "Built and reviewed", as `docs/phase-4.md` says."""
+    """A milestone that is done: "Done", or "Built and reviewed", as the phase's plan says."""
     s = m["status"].lower()
     return s.startswith("done") or s.startswith("built and reviewed")
 
@@ -775,9 +775,11 @@ def write_pages(data, out, base, more_pages=()):
     todo = [plain(m) for m in data["milestones"] if not finished(m)]
     # The status sign under the headline: what runs today, in a few words (decision 0032).
     by_name = {m["name"].split(".")[0]: finished(m) for m in data["milestones"]}
-    signs = [("language", True), ("modules", by_name.get("M1", False)),
-             ("agent tools", by_name.get("M4", False)),
-             ("permissions", False, "Phase 5"), ("AI library", False, "Phase 6")]
+    # Phases 1 to 4 are done: the language, modules, tools for agents and every JavaScript
+    # host. Permissions that hold a program to less than a capability are Phase 5's second
+    # milestone, which the sign waits for.
+    signs = [("language", True), ("modules", True), ("agent tools", True), ("hosts", True),
+             ("permissions", by_name.get("M2", False), "Phase 5"), ("AI library", False, "Phase 6")]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     lines_of = {}
@@ -795,11 +797,12 @@ def write_pages(data, out, base, more_pages=()):
             f'<span class="chip ok">{name}</span>' if ok else f'<span class="chip later">{name} <small>{rest[0] if rest else "soon"}</small></span>'
             for name, ok, *rest in signs),
         "today": ("<b>Runs today:</b> numbers, strings, functions, records, classes, enums, generics, interfaces, "
-                  "closures, lists, maps, sets and bytes shared with JavaScript"
-                  + (f", plus {', '.join(done)}. " if done else ". ")
+                  "closures, lists, maps, sets and bytes; programs of many files, async code, HTTP and JSON; "
+                  "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on eight hosts"
+                  + (f"; plus {', '.join(done)}. " if done else ". ")
                   + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
                      else f"Every milestone of Phase {now['n']} is done. ") +
-                  "Permissions arrive in Phase 5 and the AI library in Phase 6; until then the compiler checks them but can't run them."),
+                  "The AI library is Phase 6; until then the compiler checks it but can't run it."),
         "demotabs": "".join(f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{d["id"]}">{esc(d["title"])}</button>' for i, d in enumerate(data["demos"])),
         "demoblurb": ticks(demo["blurb"]),
         "democode": render(demo["source"], "crn"),

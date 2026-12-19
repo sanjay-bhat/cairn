@@ -4950,3 +4950,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   phase would turn each from a promise into "no phase has taken this on", which `cairn test`
   and the fuzzer treat as failures. Placing each is the first part of Phase 5's plan; the
   marker moves with it.
+
+
+## 2026-12-18: Phase 5 planned (decision 0092)
+
+- **Attempt.** Before asking what the gate's bar should be, find out whether the gate can be
+  run at all today: a code-mode task with typed tools, permissions and a test.
+- **What happened.** It can. Tools as an interface of `async` methods, each declaring
+  `Db.Read` or `Db.Write` as a stand-in capability; a function with its `uses` given; a test
+  with stand-in tools that note their calls. It built and passed with the released compiler,
+  and a function declared `uses Db.Read` that calls a writing tool is C0261. My first try at
+  the stand-in tools used `ToList()` and `+` on lists, which Cairn doesn't have: the same
+  habits the benchmark will see from models.
+- **Decided, by Sanjay.** The bar is TypeScript, within 10 points on first try, the same
+  tasks and models; the models and the spending limit are left until the run is ready; the
+  rest of the phase follows the readiness score.
+- **Decided, by the builder.** The twelve places in `cairn build` that named Phase 4 name
+  Phase 5, and the current phase moves: `CURRENT_PHASE`, the README's "← now", AGENTS.md.
+  One corpus program's notes changed with it.

@@ -4186,6 +4186,32 @@
       "decision:0091",
       "doc:docs/audits/phase-4-security.md"
      ]
+    },
+    {
+     "id": "d0092-the-pass-mark",
+     "title": "The pass mark, set first",
+     "scene": "fork",
+     "caption": "Phase 5 opens with an exam: the same AIs write the same small jobs in TypeScript and in Cairn. The pass mark was set before anyone saw a result.",
+     "options": [
+      {
+       "label": "Within 10 points of TypeScript",
+       "chosen": true
+      },
+      {
+       "label": "Decide once the numbers are in"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Missed, the work stops and the numbers go to the maintainer."
+      }
+     ],
+     "sources": [
+      "decision:0092",
+      "decision:0090",
+      "doc:docs/phase-5.md"
+     ]
     }
    ]
   },

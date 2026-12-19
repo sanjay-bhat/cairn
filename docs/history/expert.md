@@ -1029,6 +1029,12 @@ Record: [0090](../decisions/0090-the-wedge.md).
 
 Record: [0091](../decisions/0091-phase-4-audit-fixes.md).
 
+### 0092: Phase 5's plan
+
+**Decided** on 18 December 2026, the day Phase 4's last pull request merged (#63). [0090](#0090-the-wedge) had opened Phase 5 with code mode's first cut, "measured first", and left the measure's bar and the rest's order to the plan. The maintainer **chose**: the bar is TypeScript, the same code-mode tasks written by the same models in both languages, and the wedge holds if Cairn's first-try rate is within 10 points; missed, the work stops and the numbers go to him. Which models and what it may spend he left **until the run is ready**. After the first cut the order is **by the readiness score**: secrets and scoped grants, one layer that records, replays and traces every call, files and arguments, a typed model call with the AI preview, and then the database, the store and the Manager chain, which the roadmap had earlier. **Tried before asking:** a code-mode task builds and tests with the released compiler, and a function that declares only reading and calls a writing tool is refused (C0261), so the gate needs no compiler work. **The builder's part:** twelve places where `cairn build` still named Phase 4, all in bindings, `async` and JSON, name Phase 5 now, since a finished phase promises nothing and a tool is an `async` binding. The plan is [docs/phase-5.md](../phase-5.md).
+
+Record: [0092](../decisions/0092-phase-5-plan.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

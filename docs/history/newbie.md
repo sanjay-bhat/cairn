@@ -812,6 +812,8 @@ The last fifteen ideas were the big one, and decision 90 settles them: what Cair
 
 Then the inspector's report came in. At the end of every phase a fresh AI, one that never saw the work, attacks the whole project, and decision 91 is what its findings changed. Two were serious. A package you'd pinned to one exact version could be quietly swapped for another, because of where Cairn ran your program from. And a server you started just for yourself, on your own machine, could be reached by any website you happened to visit, through a trick where the website points its own name at your computer. Both are fixed, along with five lesser ones. One of those was a design question, so it came to the maintainer: if a web page program is allowed to touch the page but not the network, may it still load an image from another site? Loading that image is a way of sending the other site a message. The answer: no, only its own site's.
 
+With that, Phase 4 was merged, and decision 92 is the plan for Phase 5. It starts with an exam, and the exam has a pass mark, set before anyone sees the results, which is the only honest time to set one. The same small jobs are given to the same AIs twice, once to write in TypeScript, the language they know best, and once in Cairn. If Cairn comes within ten points, the bet holds and the building starts. If not, everything stops and the numbers go on the table. After that the phase's order follows the inspector's scorecard: build first whatever the score says is most missing.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

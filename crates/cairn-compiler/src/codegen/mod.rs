@@ -491,7 +491,7 @@ const NO_PLACE: u32 = u32::MAX;
 
 /// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
 /// same). A C0301 gap from an earlier phase names no phase to bring it.
-const CURRENT_PHASE: u8 = 4;
+const CURRENT_PHASE: u8 = 5;
 
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";
@@ -1743,7 +1743,7 @@ fn type_feature(t: &Ty) -> (String, u8) {
         Ty::Map(..) => ("maps", 2),
         Ty::Set(_) => ("sets", 2),
         Ty::Tuple(_) => ("tuples stored as values", 2),
-        Ty::Task(_) => ("async code", 4),
+        Ty::Task(_) => ("async code", 5),
         Ty::Func(..) => ("functions used as values", 2),
         Ty::Named(_, args) if !args.is_empty() => {
             ("a generic type whose type arguments aren't all known", 2)
@@ -2032,13 +2032,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.m.js_types = types;
                     return self.unsupported(
                         "a function JavaScript keeps (its type says what it uses)",
-                        4,
+                        5,
                         at,
                     );
                 }
                 if matches!(&**r, Ty::Task(_)) {
                     self.m.js_types = types;
-                    return self.unsupported("a waiting function lent to JavaScript", 4, at);
+                    return self.unsupported("a waiting function lent to JavaScript", 5, at);
                 }
                 let mut each = Vec::new();
                 for p in ps.iter().chain(std::iter::once(&**r)) {
@@ -2081,7 +2081,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::Stream(item) if decl.is_async => {
                 self.m.js_types = types;
                 if let Some((part, span)) = failed {
-                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span);
                 }
                 return self.host_stream(decl, &key, binds, params, descs, item, &param_types);
             }
@@ -2104,11 +2104,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         self.m.js_types = types;
         if let Some((part, span)) = failed {
-            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span);
         }
         let ret_desc = match ret_desc {
             Ok(d) => d,
-            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, decl.ret.span),
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, decl.ret.span),
         };
         // An `async extern`'s import is told which task waits, before its arguments.
         let import_params: Vec<ValType> = decl
@@ -2199,7 +2199,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.js_types = types;
         let desc = match desc {
             Ok(d) => d,
-            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span),
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span),
         };
         let raw = crosses_as_itself(item) || self.m.is_host(item);
         let import_params: Vec<ValType> = params
@@ -2273,7 +2273,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
             if matches!(t, Ty::Func(..)) {
-                return self.unsupported("a function lent to a stream from the host", 4, span);
+                return self.unsupported("a function lent to a stream from the host", 5, span);
             }
             if !crosses_as_itself(t) && !self.m.is_host(t) {
                 self.plain_out(t);
@@ -2306,7 +2306,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Err(part) => {
                 return self.unsupported(
                     &format!("`As<{ok}>()`, where `{part}` doesn't yet cross from JavaScript"),
-                    4,
+                    5,
                     span,
                 )
             }
@@ -4396,7 +4396,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ok(k) => k,
             Err(part) => {
                 let what = format!("JSON for a `{part}`");
-                return self.unsupported(&what, 4, span);
+                return self.unsupported(&what, 5, span);
             }
         };
         if !read {

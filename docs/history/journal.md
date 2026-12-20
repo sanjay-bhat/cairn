@@ -5148,3 +5148,29 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   for code mode, where it is asked for.
 - **Caught.** My own scratch program wrote `.Select(...).ToList()`, the habit the gate found in
   models, and my helper was first called `step`, which the list code already uses.
+
+
+## 2026-12-20: the runner, `cairn-lang/codemode` (decision 0093, step 4)
+
+- **Attempt.** Build the runner: check a model's program beside its tools, refuse it before
+  any of it runs when it reaches past its grant, then run it in a worker under a budget and
+  say how it ended.
+- **Decided.** The compiler does the checking (`codemode.rs`): one project in memory, the
+  program as `src/main.crn` beside each server's generated file, its errors as the JSON
+  `cairn check` writes, each `extern`, each call of a tool with its line and whether a loop is
+  around it. The npm half only orchestrates. The program runs through one function,
+  `execute`, which a worker thread calls (memory capped by `resourceLimits`, time by a timer
+  that ends the worker) and an inline run calls directly; tool calls cross to the host as
+  messages and are counted there, so a spent call budget never reaches the server.
+- **What happened.** Most outcomes came out right on the first run. The compiler's `request`
+  returns a promise, which printed as `{}` until every call was awaited. A program's own
+  `extern` came back as C0276, whose help says to edit `cairn.toml`: the runner now refuses an
+  `extern` before it reports errors. The module's bytes may be a view into the compiler's
+  memory, so the runner copies them before asking anything else.
+- **Decided.** A run stopped for time or memory still hands back what it printed: the worker
+  sends its output as it goes. The budget's defaults (a million steps, 30 seconds, 256 MB,
+  16,000 characters) are provisional, as decision 0093 left them, until the primer is
+  measured.
+- **Tested.** Decision 0090's case: an issue whose title tells the model to close everything,
+  and a program granted search and label that tries; it is refused with the line, and the
+  server is never called, not even for the search.

@@ -105,6 +105,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: The plugin builds in Rollup and Vite
         run: node scripts/test-plugin.mjs --no-browser
+      - name: The code-mode runner keeps its promises
+        run: node scripts/test-codemode.mjs
 
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The
@@ -158,6 +160,10 @@ jobs:
       - name: The plugin builds in Rollup and Vite
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-plugin.mjs
+      # Code mode's runner (decision 0093): every outcome, every refusal, every limit.
+      - name: The code-mode runner keeps its promises
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/test-codemode.mjs
       # `cairn new edge` both ways, served under workerd, and examples/15-shared-rules.
       - name: The starter and the shared-rules example work
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'

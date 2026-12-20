@@ -81,6 +81,22 @@ a schedule as well as on changes, since an advisory can arrive with nothing in y
 changing. A binding's module runs with your whole program's power, whatever its `uses`
 say: `cairn why` marks each one.
 
+## Code mode
+
+`cairn-lang/codemode` runs a program a model wrote against your tools (decision 0093): it checks it, refuses it before any of it runs if it reaches a tool you didn't grant, and runs it in a worker thread with limits on steps, tool calls, time, memory and output.
+
+```js
+import { createRunner, declareTools, fromMcp } from "cairn-lang/codemode";
+
+const declarations = await declareTools("tracker", await client.listTools()); // or the file `cairn tools` wrote
+const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
+// Show the model `runner.signatures`; then, with what it wrote:
+const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker.AddLabel"], budget: { steps: 1_000_000 } });
+// result.outcome: "errors", "refused", "finished", "panicked", "ended" or "budget"
+```
+
+A tool's description is the server's word: it is shown to the model as a doc comment and decides nothing. Keep the generated file in your repository and review it; pass the server's list as `live` and a tool whose definition changed since is refused.
+
 ## The compiler itself
 
 `cairn-lang/compiler` is the compiler for a page or a script: `await loadCompiler()` gives

@@ -153,6 +153,99 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(format!("error: {why}\n")),
         };
     }
+    // Code mode's runner (decision 0093): a program checked beside its tools, what it reaches,
+    // and, when it checks and `build` is asked, its module counting steps, with a loader that
+    // never runs itself. And what a model is shown of the tools.
+    if command == "codemode" {
+        let tools: Vec<(String, String)> = req
+            .get("tools")
+            .as_array()
+            .iter()
+            .map(|t| {
+                (
+                    t.get("server").as_str().unwrap_or("").to_string(),
+                    t.get("source").as_str().unwrap_or("").to_string(),
+                )
+            })
+            .collect();
+        if req.get("signatures").as_bool() == Some(true) {
+            let shown: Vec<String> = tools
+                .iter()
+                .map(|(s, t)| {
+                    format!(
+                        "[{},{}]",
+                        json_str(s),
+                        json_str(&cairn_compiler::tools::signatures(t))
+                    )
+                })
+                .collect();
+            return Reply {
+                json: format!("{{\"ok\":true,\"signatures\":[{}]}}", shown.join(",")),
+                wasm: Vec::new(),
+            };
+        }
+        // A server's live list, held to its pins: what changed, for the runner to refuse a
+        // tool the program reaches.
+        if req.has("live") {
+            let mut changed = Vec::new();
+            for l in req.get("live").as_array() {
+                let server = l.get("server").as_str().unwrap_or("");
+                let Some((_, source)) = tools.iter().find(|(s, _)| s == server) else {
+                    return fail(format!("error: no tools are handed over as `{server}`\n"));
+                };
+                match cairn_compiler::tools::changed(source, l.get("list").as_str().unwrap_or("")) {
+                    Ok(list) => changed.extend(list.into_iter().map(|(tool, method, why)| {
+                        format!(
+                            "{{\"server\":{},\"tool\":{},\"method\":{},\"why\":{}}}",
+                            json_str(server),
+                            json_str(&tool),
+                            json_str(&method),
+                            json_str(why)
+                        )
+                    })),
+                    Err(why) => return fail(format!("error: `{server}`: {why}\n")),
+                }
+            }
+            return Reply {
+                json: format!("{{\"ok\":true,\"changed\":[{}]}}", changed.join(",")),
+                wasm: Vec::new(),
+            };
+        }
+        let program = req.get("program").as_str().unwrap_or("");
+        let build = req.get("build").as_bool() == Some(true);
+        return match cairn_compiler::codemode::check(&tools, program, build) {
+            Ok(c) => {
+                let report = c.to_json();
+                match c.wasm {
+                    Some(wasm) => {
+                        const MAIN: &str = "if (await isMainModule()) {";
+                        let loader = codegen::loader_js_for("program.wasm", &wasm).replacen(
+                            MAIN,
+                            "if (false) {",
+                            1,
+                        );
+                        let list = |l: Vec<String>| {
+                            l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",")
+                        };
+                        Reply {
+                            json: format!(
+                                "{{\"ok\":true,\"report\":{report},\"loader\":{},\"uses\":[{}],\"parents\":[{}]}}",
+                                json_str(&loader),
+                                list(codegen::declared_uses(&wasm)),
+                                list(codegen::parents_lines(&wasm))
+                            ),
+                            wasm,
+                        }
+                    }
+                    None => Reply {
+                        json: format!("{{\"ok\":true,\"report\":{report}}}"),
+                        wasm: Vec::new(),
+                    },
+                }
+            }
+            Err(why) => fail(format!("error: {why}\n")),
+        };
+    }
     // `cairn tools` (decision 0093): the file to write and what to say, from the tool list
     // and what is at the path now, which the JavaScript read.
     if command == "tools" {

@@ -2,6 +2,7 @@
 
 pub mod check;
 pub mod codegen;
+pub mod codemode;
 pub mod db;
 pub mod deprecated;
 pub mod diag;

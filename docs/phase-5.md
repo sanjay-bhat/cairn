@@ -55,7 +55,7 @@ Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `as
 
 | Milestone | Status |
 |---|---|
-| M1. Code mode, first cut | The gate is built (19 December 2026): 24 code-mode tasks in Cairn and TypeScript, the TypeScript arm in the harness, validated offline and in CI ([bench/models/README.md](../bench/models/README.md#the-code-mode-set-the-gate-before-code-mode-is-built)). Next: the run, once the maintainer chooses its models and its limit |
+| M1. Code mode, first cut | The gate is built (19 December 2026): 24 code-mode tasks in Cairn and TypeScript, the TypeScript arm in the harness, validated offline and in CI ([bench/models/README.md](../bench/models/README.md#the-code-mode-set-the-gate-before-code-mode-is-built)). First model run on 20 December 2026: Beam 1.0, 96% first try in Cairn against 100% in TypeScript, inside the bar ([results](../bench/models/codemode/results/2026-12/beam.json)), for 8.9 cents. Next: Claude Sonnet on the maintainer's Max plan, once the bundled `claude` command is signed in |
 | M2. Secrets and scoped grants | Designed in parts (decisions 0016, 0033, 0036, 0068) |
 | M3. One layer for every call | Designed in parts (decisions 0016, 0033, 0045, 0068, 0075) |
 | M4. Files and arguments | Designed in parts (decision 0068) |

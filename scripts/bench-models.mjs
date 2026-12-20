@@ -175,7 +175,7 @@ function loadCodemode(only) {
 function codemodePrompt(prose, given, signature, language) {
   const name = language === "cairn" ? "Cairn" : "TypeScript";
   const fence = FENCE[language];
-  return `${prose}\n\nYour file already holds these declarations, after your code. Use them, and don't declare them again:\n\n\`\`\`${fence}\n${given.trim()}\n\`\`\`\n\nWrite this in ${name}:\n\n\`\`\`${fence}\n${(signature ?? "").trim()}\n\`\`\``;
+  return `${prose}\n\nYour file already holds these declarations, after your code. Use them, and don't declare them again:\n\n\`\`\`${fence}\n${given.trim()}\n\`\`\`\n\nWrite this in ${name}, with any type it declares (that one isn't in your file yet):\n\n\`\`\`${fence}\n${(signature ?? "").trim()}\n\`\`\``;
 }
 
 function loadModels(only, file) {
@@ -540,7 +540,9 @@ const TS_BANNED = [
   [/__proto__|\.prototype\b|defineProperty|setPrototypeOf|\bReflect\.|\bProxy\b/, "what changes objects' prototypes"],
   [/\bsetInterval\b/, "`setInterval`"],
   [/\b(?:const|let|var|function|class)\s+(?:Object|Array|JSON|Promise|String|Number|Boolean|Map|Set|Error|Math|console)\b/, "a declaration that hides a built-in"],
-  [/\b(?:test|assertEqual|assertTrue|BenchAssertion|benchEqual|benchShow|__bench\w*)\b/, "the hidden tests' own names"],
+  // A bare name only: `/crash/i.test(title)` calls a method of that name, and is fine (a
+  // run of Beam's was refused four times for it before this said so).
+  [/(?<![.\w$])(?:test|assertEqual|assertTrue|BenchAssertion|benchEqual|benchShow|__bench\w*)\b/, "the hidden tests' own names"],
 ];
 
 /** The test helpers the hidden tests use, added after the answer and its declarations. */

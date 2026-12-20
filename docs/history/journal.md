@@ -4989,3 +4989,27 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   permissions and `async`; TypeScript's gets none, as decision 0092 says. Each task with a
   `permission:` or `injection:` test also has the answer that oversteps, and validation holds
   that Cairn refuses it at compile time and TypeScript catches it only in a test.
+
+
+## 2026-12-20: the gate's first model, Beam 1.0
+
+- **Attempt.** Run the gate within what Sanjay could spend: $0.98 left on OpenRouter, and
+  Claude Max. Beam was checked on OpenRouter's page first: Together had raised its price to
+  $0.50/$1.50, and Beam's maker, Reflection, now serves it at $0.125/$0.40, so it goes to the
+  maker first, with Together's price written as the worst case.
+- **What happened, first run.** Cairn 23 of 24 first try, TypeScript 22 of 24, all three
+  failures one flaw in my prompt: it said the file already held its declarations, and two
+  tasks show a type to declare in the "write this" block, which Beam took as given. Fixed in
+  the wording; the run is kept as `beam-first-prompt.json`.
+- **What happened, second run.** Cairn 23 of 24 (one `;` where a `match` arm wants a `,`),
+  TypeScript 24 of 24 after a correction: Beam's triage answer used `/crash/i.test(...)`, and
+  my rule against redeclaring the test helper `test` matched the method, refusing a right
+  answer four times. The rule takes bare names only now, with a test, and the recorded first
+  answer, judged again, passed; the record says so (`rejudged`).
+- **Decided.** Beam is inside the bar: Cairn 4 points behind TypeScript. Both runs cost 8.9
+  cents. What it doesn't show: one model is a thin average; every injection task passed in
+  both languages and no first answer overstepped, so this sample shows that models write such
+  Cairn, not yet that the refusal matters. Cairn's attempts read about ten times the tokens,
+  the primer's price.
+- **Blocked.** The Claude half: the `claude` command bundled with the desktop app can't use
+  the app's sign-in when this session starts it, and needs Sanjay to `/login` once in Terminal.

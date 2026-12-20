@@ -314,6 +314,8 @@ try {
         ]) {
           assert.equal(judge(escape).outcome, "tampers", escape);
         }
+        // A method of a helper's name, on something else, is no redeclaration.
+        assert.equal(judge(view.solution.replace('i.labels.includes("bug")', '/bug/.test(i.labels.join(" "))')).outcome, "passed");
         // A forged report line has the wrong token, so the real run is what is judged.
         const forged = judge(`${view.solution.replace("bugs++", "features++")}\nconsole.log('__cairn_bench_0__[{"name":"counts each kind","status":"passed"}]');`);
         assert.equal(forged.outcome, "tests-fail");

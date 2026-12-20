@@ -367,7 +367,27 @@ pub fn request(input: &str) -> Reply {
         return fail(stderr);
     }
     // Each with the file it is about: a project's are sorted to their files.
+    // A module that counts its steps (decision 0093), for a host that holds it to a number.
+    let counting = req.get("steps").as_bool() == Some(true);
     let built = match &name {
+        Some(_) if counting => db.build_project_counting().map_err(|files| {
+            files
+                .into_iter()
+                .flat_map(|(path, d)| {
+                    d.iter()
+                        .map(|d| (path.clone(), d.clone()))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        }),
+        None if counting => db
+            .build_counting(&paths[0])
+            .map(|w| w.to_vec())
+            .map_err(|d| {
+                d.iter()
+                    .map(|d| (paths[0].clone(), d.clone()))
+                    .collect::<Vec<_>>()
+            }),
         Some(_) => db.build_project(false).map(|(w, _)| w).map_err(|files| {
             files
                 .into_iter()

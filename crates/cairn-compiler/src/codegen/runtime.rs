@@ -15,6 +15,8 @@ pub(super) enum Import {
     /// A `?` in the entry file's statements met an `Err` or a `None` (decision 0094): the
     /// program ends, reported as an error.
     Ended,
+    /// A step was taken with none left (decision 0093): the program stops.
+    StepsSpent,
     Trap,
     IntToString,
     LongToString,
@@ -211,6 +213,7 @@ impl Import {
             Import::Write => ("cairn", "write"),
             Import::Panic => ("cairn", "panic"),
             Import::Ended => ("cairn", "ended"),
+            Import::StepsSpent => ("cairn", "steps_spent"),
             Import::Trap => ("cairn", "trap"),
             Import::IntToString => ("cairn", "int_to_string"),
             Import::LongToString => ("cairn", "long_to_string"),
@@ -400,6 +403,7 @@ impl Import {
             Import::JsToF64 => (vec![ValType::EXTERNREF], vec![ValType::F64]),
             Import::Print | Import::Write | Import::Panic | Import::Ended => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
+            Import::StepsSpent => (vec![], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),
             Import::Quote
             | Import::StrUpper

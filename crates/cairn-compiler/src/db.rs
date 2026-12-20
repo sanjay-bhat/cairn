@@ -366,6 +366,19 @@ impl Database {
     /// files under `tests/` too. If any file has an error, or the code generator refuses
     /// something, what comes back is each file's messages by its path.
     pub fn build_project(&self, tests: bool) -> Result<codegen::TestBuild, ProjectErrors> {
+        self.build_project_with(tests, false)
+    }
+
+    /// The project's module, counting its steps (decision 0093).
+    pub fn build_project_counting(&self) -> Result<Vec<u8>, ProjectErrors> {
+        self.build_project_with(false, true).map(|(wasm, _)| wasm)
+    }
+
+    fn build_project_with(
+        &self,
+        tests: bool,
+        steps: bool,
+    ) -> Result<codegen::TestBuild, ProjectErrors> {
         let layout = self.layout.as_ref().expect("a project");
         let mut st = self.project.lock().unwrap();
         self.refresh(&mut st);
@@ -444,6 +457,7 @@ impl Database {
             sources: &sources,
             package: layout.package.as_ref(),
             log: &layout.log,
+            steps,
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.
@@ -552,6 +566,22 @@ impl Database {
                     .map_err(Arc::from)
             })
             .clone()
+    }
+
+    /// The module for a file that counts its steps (decision 0093). Not cached: a host
+    /// that runs code mode builds each program once.
+    pub fn build_counting(&self, path: &str) -> Build {
+        let (text, r) = self.text_and_results(path);
+        let diags = self.diagnostics_of(&text, &r);
+        if diags.iter().any(Diagnostic::is_error) {
+            return Err(diags);
+        }
+        let parsed = self.parse_of(&text, &r);
+        let analysis = self.analysis_of(&text, &r);
+        let source = crate::diag::SourceFile::new(path, &*text);
+        codegen::compile_counting(&parsed.file, &analysis, &source)
+            .map(Arc::from)
+            .map_err(Arc::from)
     }
 
     /// The module `cairn test` runs, and the tests in it. Not cached: it's built once.

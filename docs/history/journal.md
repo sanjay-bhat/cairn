@@ -5126,3 +5126,25 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   for a `Result` gives a second error. It now offers `(x?).y`, as a suggestion, and reads on
   with what an `Ok` holds, so a model sees one error with the fix, not two. Whether `x?.y` on
   a `Result` should simply mean that is a question for later, measured on the gate's tasks.
+
+
+## 2026-12-20: counting steps, measured (decision 0093, step 3)
+
+- **Attempt.** Count a program's own steps, as decision 0093 designed: one at each entry to a
+  function or lambda it wrote, one at each turn of a loop it wrote, none inside the standard
+  library, so a runaway stops at the same step on every run.
+- **Decided.** One exported `long`, `cairn.steps`, the steps left, which the host sets before
+  calling in; each step checks it for zero and takes one. Only a module built with `--steps`
+  has it, so every other program is byte for byte what it was. A host that asks a module
+  without a counter to keep to a number is refused, rather than run unbounded.
+- **What happened.** Loop bodies are compiled in a dozen places, one for each kind of
+  `foreach`; rather than touch each, a loop marks its body and `expr_as` counts on entering
+  it. The counts came out exactly as counted by hand: 194 for a program with `Fib(10)` and
+  three loops, 12 for one with tasks, a stream and `Std.Json`, whose work counts nothing.
+- **Measured.** Side by side on the speed benchmarks, with a wrapper that adds `--steps` to
+  every build as the compiler and the plain release compiler as the baseline: shortest paths,
+  the tightest loops, 11% slower at its fastest run and 4% at its median; the JSON parser 3%
+  and 0%; prompts and start-up within noise. Modules grow 4 to 6%. Cheap enough to promise
+  for code mode, where it is asked for.
+- **Caught.** My own scratch program wrote `.Select(...).ToList()`, the habit the gate found in
+  models, and my helper was first called `step`, which the list code already uses.

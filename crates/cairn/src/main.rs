@@ -119,9 +119,9 @@ fn usage() -> String {
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach|logs|wire] [--public] [--watch] <file.crn>...\n");
-    out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
+    out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn new <starter> <folder>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
@@ -734,6 +734,9 @@ struct BuildOptions {
     /// `cairn run --listen 127.0.0.1:8080`: where a program that serves listens (decision
     /// 0072). The loader refuses an address beyond this machine.
     listen: Option<String>,
+    /// `cairn build --steps`: a module that counts its steps (decision 0093). `cairn run
+    /// --steps 1000`: that many, and the run stops at the next.
+    steps: Option<u64>,
 }
 
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
@@ -743,6 +746,17 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--release" => o.release = true,
+            // A module that counts its steps; a run is given how many it may take.
+            "--steps" if allow_out => o.steps = Some(u64::MAX),
+            "--steps" => match it.next().map(|n| n.replace('_', "").parse::<u64>()) {
+                Some(Ok(n)) if n < i64::MAX as u64 => o.steps = Some(n),
+                _ => {
+                    return Err(Outcome::fail(
+                        "error: `--steps` needs how many the run may take, like `--steps 1000000`"
+                            .into(),
+                    ))
+                }
+            },
             "--no-opt" => o.no_opt = true,
             "-o" | "--out" if allow_out => match it.next() {
                 Some(path) => o.out = Some(path.clone()),
@@ -868,9 +882,20 @@ fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
 /// Parses, checks and compiles a file. Warnings go to `notes`.
 /// Builds the project `found` into one module: every file is read and checked, and what
 /// any of them gets wrong is said under its own name.
+#[cfg(test)]
 fn compile_project(
     found: &project::Found,
     release: bool,
+    notes: &mut String,
+) -> Result<Vec<u8>, String> {
+    compile_project_counting(found, release, false, notes)
+}
+
+/// The same, counting the program's steps when `steps` says to (decision 0093).
+fn compile_project_counting(
+    found: &project::Found,
+    release: bool,
+    steps: bool,
     notes: &mut String,
 ) -> Result<Vec<u8>, String> {
     let mut db = Database::new();
@@ -890,8 +915,13 @@ fn compile_project(
             notes.push('\n');
         }
     };
-    match db.build_project(false) {
-        Ok((wasm, _)) => {
+    let built = if steps {
+        db.build_project_counting()
+    } else {
+        db.build_project(false).map(|(wasm, _)| wasm)
+    };
+    match built {
+        Ok(wasm) => {
             // Warnings don't stop a build, and are still worth reading.
             for m in &found.layout.members {
                 if m.role != cairn_compiler::project::Role::Test {
@@ -916,15 +946,31 @@ fn compile_project(
 }
 
 fn compile(path: &str, text: &str, release: bool, notes: &mut String) -> Result<Vec<u8>, String> {
+    compile_counting(path, text, release, false, notes)
+}
+
+/// The same, counting the program's steps when `steps` says to (decision 0093).
+fn compile_counting(
+    path: &str,
+    text: &str,
+    release: bool,
+    steps: bool,
+    notes: &mut String,
+) -> Result<Vec<u8>, String> {
     // A file of a project is built with the rest of it (decision 0039).
     match project::of_file(Path::new(path)) {
-        Ok(Some((found, _))) => return compile_project(&found, release, notes),
+        Ok(Some((found, _))) => return compile_project_counting(&found, release, steps, notes),
         Ok(None) => {}
         Err(why) => return Err(format!("error: {why}\n")),
     }
     let mut db = Database::new();
     db.set_file(path, text);
-    match db.build(path) {
+    let built = if steps {
+        db.build_counting(path)
+    } else {
+        db.build(path)
+    };
+    match built {
         Ok(wasm) => {
             let source = SourceFile::new(path.to_string(), text.to_string());
             for d in db.diagnostics(path).iter() {
@@ -1250,7 +1296,7 @@ fn build_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile(&o.file, &text, o.release, &mut notes) {
+    let wasm = match compile_counting(&o.file, &text, o.release, o.steps.is_some(), &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
@@ -1385,7 +1431,7 @@ fn run_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile(&o.file, &text, o.release, &mut notes) {
+    let wasm = match compile_counting(&o.file, &text, o.release, o.steps.is_some(), &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
@@ -1561,6 +1607,9 @@ fn run_command(args: &[String]) -> Outcome {
             }
             for (name, url) in &handed {
                 command.arg("--module").arg(format!("{name}={url}"));
+            }
+            if let Some(n) = o.steps {
+                command.arg("--steps").arg(n.to_string());
             }
             if let Some(address) = &o.listen {
                 command.arg("--listen").arg(address);

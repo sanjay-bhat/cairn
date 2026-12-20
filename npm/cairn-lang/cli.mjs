@@ -142,18 +142,25 @@ async function runTests(reply, limit) {
 
 // `pins`: the command needs the project's npm modules, so what npm installed is held to
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
-async function ask(command, target, pins = false) {
+async function ask(command, target, pins = false, extra = {}) {
   const { request, root, only } = program(target);
   const c = await compile();
   if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
-  return { reply: await c.request({ command, pins, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
+  return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
+}
+
+// `--steps 1000`: how many steps a run may take (decision 0093), as the native command reads it.
+function stepsOf(value) {
+  const n = /^[0-9_]+$/.test(value) ? BigInt(value.replaceAll("_", "")) : -1n;
+  if (n < 0n || n >= 2n ** 63n) throw new Usage("error: `--steps` needs how many the run may take, like `--steps 1000000`\n");
+  return n;
 }
 
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
 
 cairn check [file.crn or project folder]
-cairn build <file.crn>
-cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>
+cairn build [--steps] <file.crn>
+cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>
 cairn fmt [--check] <file.crn>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
@@ -209,14 +216,14 @@ const commands = {
       err(`error: \`--release\` optimises with wasm-opt, which this package doesn't carry: use the native cairn (${RELEASES})\n`);
       return 2;
     }
-    const { paths } = read("build", args);
+    const { paths, given: built } = read("build", args, { flags: ["--steps"] });
     if (paths.length > 1) {
       err("error: `cairn build` builds one program: name one file or project\n");
       return 1;
     }
     const target = paths[0];
     if (!target) return usage();
-    const { reply, root } = await ask("build", target);
+    const { reply, root } = await ask("build", target, false, built.length > 0 ? { steps: true } : {});
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -235,15 +242,18 @@ const commands = {
   },
 
   async run(args) {
-    const { paths, given } = read("run", args, { valued: ["--grant", "--module", "--listen"] });
+    if (args.at(-1) === "--steps") stepsOf("");
+    const { paths, given } = read("run", args, { valued: ["--grant", "--module", "--listen", "--steps"] });
     if (paths.length > 1) {
       err("error: `cairn run` runs one program: name one file or project\n");
       return 1;
     }
-    const flags = given.flat();
+    const steps = given.filter(([f]) => f === "--steps").map(([, v]) => stepsOf(v)).at(-1);
+    const flags = given.filter(([f]) => f !== "--steps").flat();
+    if (steps !== undefined) flags.push("--steps", String(steps));
     const target = paths[0];
     if (!target) return usage();
-    const { reply, root } = await ask("build", target, true);
+    const { reply, root } = await ask("build", target, true, steps === undefined ? {} : { steps: true });
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -275,6 +285,12 @@ const commands = {
     const covers = (g, c) => narrower(g, c) || (parentOf.has(c) && narrower(g, parentOf.get(c)));
     for (const name of reply.binds) {
       const given = root ? reply.modules.some(([n]) => n === name) : handed.includes(name);
+      // A server's tools, which a code-mode runner hands over (decision 0093).
+      if (!given && name.startsWith("tools:")) {
+        const server = name.slice("tools:".length);
+        err(`error: this program calls the tools of \`${server}\`, which this run wasn't handed\nhelp: a code-mode runner hands a server's tools over; to run the program here, list a stand-in under \`[modules]\` in \`cairn.toml\`, \`"${name}" = "./stand-ins/${server}.mjs"\`, which exports a function for each tool, named as its method is, taking the arguments and giving the answer, each as JSON text\n`);
+        return 2;
+      }
       if (!given) {
         const how = root
           ? `list it under \`[modules]\` in \`cairn.toml\`: \`"${name}" = "./path/to/${name}.mjs"\``

@@ -83,9 +83,28 @@ export function declares(module) {
   return sectionLines(module, "cairn.uses");
 }
 
-/** Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`). */
-function covers(granted, capability) {
-  return granted === capability || capability.startsWith(granted + ".");
+/**
+ * What each capability the program's project declared is a narrower one of, from the
+ * module's `cairn.parents` (decision 0093): `Tracker.Search` to `Tool`.
+ */
+function parentsOf(module) {
+  const parents = new Map();
+  for (const line of sectionLines(module, "cairn.parents")) {
+    const at = line.indexOf(" ");
+    if (at > 0) parents.set(line.slice(0, at), line.slice(at + 1));
+  }
+  return parents;
+}
+
+/**
+ * Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`),
+ * or one the project declared under it (`Tool` covers `Tracker.Search`).
+ */
+function covers(granted, capability, parents) {
+  const under = (g, c) => g === c || c.startsWith(g + ".");
+  if (under(granted, capability)) return true;
+  const parent = parents?.get(capability);
+  return parent !== undefined && under(granted, parent);
 }
 
 /** The capabilities the module declares that `granted` doesn't cover. */
@@ -1231,7 +1250,8 @@ function fieldsIn(fields, v, cx, path, depth) {
 // @end bindings
 
 export function ungranted(module, granted = []) {
-  return declares(module).filter((c) => !granted.some((g) => covers(g, c)));
+  const parents = parentsOf(module);
+  return declares(module).filter((c) => !granted.some((g) => covers(g, c, parents)));
 }
 
 // What unwinds a stack of a program that is over: the panic that ended it is reported in
@@ -4596,6 +4616,7 @@ export async function instantiate(given = {}) {
   // capabilities it gives this program. One the program declares and the host doesn't
   // grant stops it here, before any of it runs.
   const granted = Array.isArray(options.grant) ? options.grant.filter((g) => typeof g === "string") : [];
+  const parents = parentsOf(module);
   const missing = ungranted(module, granted);
   if (missing.length > 0) {
     const names = missing.map((c) => `\`${c}\``);
@@ -4646,7 +4667,7 @@ export async function instantiate(given = {}) {
       }
     },
     suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
-    granted: (capability) => granted.some((g) => covers(g, capability)),
+    granted: (capability) => granted.some((g) => covers(g, capability, parents)),
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
       throw new CairnPanic(message, { module });

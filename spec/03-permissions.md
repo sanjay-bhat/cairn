@@ -31,16 +31,16 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Dom` | The browser page, pointed only at its own site: an address on another site, in anything that loads or sends one, needs `Net` too |
 | `Spawn` | Starting workers |
 | `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
-| `Tool` | Calling a tool the host handed the program, such as an MCP server's. Each tool has a capability of its own, a narrower one of `Tool` ([Capabilities a file declares](#capabilities-a-file-declares)); designed, built in Phase 5 ([decision 0093](../docs/decisions/0093-code-modes-runner.md)) |
+| `Tool` | Calling a tool the host handed the program, such as an MCP server's. Each tool has a capability of its own, a narrower one of `Tool` ([Capabilities a file declares](#capabilities-a-file-declares), [decision 0093](../docs/decisions/0093-code-modes-runner.md)) |
 | `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.
 
 ## Capabilities a file declares
 
-Designed in [decision 0093](../docs/decisions/0093-code-modes-runner.md), from [decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md); built in Phase 5's first milestone, for tools.
+Built in Phase 5's first milestone ([decision 0093](../docs/decisions/0093-code-modes-runner.md), from [decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)), for tools. A tool's own function, which `cairn tools` generates, comes with it.
 
-<!-- unchecked: `capability` declarations and `Tool` are built in Phase 5's first milestone (decision 0093) -->
+<!-- unchecked: a fragment: `Tracker.Search` the function and `ToolError` come with `cairn tools` (decision 0093) -->
 ```cairn
 capability Tracker.Search : Tool;
 capability Tracker.Label : Tool;
@@ -54,7 +54,7 @@ async Result<int, ToolError> CountOpen() uses Tracker.Search {
 - A file declares a capability with a name of two parts or more and, after the colon, the capability of the language it is a narrower one of. Whatever is granted or declared for the wider one covers it: a function that declares `Tool` may call one that uses `Tracker.Search`.
 - The dot rule holds for a declared name as for the language's: `Tracker` covers `Tracker.Search` and `Tracker.Label`, in a `uses` clause and in a grant, and needs no declaration of its own.
 - A declared capability is seen by the whole project. One that a package offers others, written `public`, comes with packages (Phase 8).
-- The same name declared twice, or one of the language's, is an error.
+- A name of one part, one whose first part is the language's (`Net.Mine`), a parent that isn't the language's, the same name twice, and two parents in one group are each an error (C0279).
 - **A tool's capability is declared by the file generated from its server's tool list** (`cairn tools`, [chapter 5](05-ai.md#code-mode)): one for each tool, each a narrower one of `Tool`, so that a grant names exactly the tools a program may call.
 
 ## Checking rules
@@ -180,7 +180,7 @@ Until the standard library's own files declare what they use (Phase 5), the comp
 
 ## At run time
 
-- The compiler writes the program's capabilities into a custom section of the Wasm module, `cairn.uses`, one to a line, and turns each one into a set of imports. A program that doesn't declare `Net` doesn't import any network function. The list is the entry file's `uses` line and `Main`'s clause, and for a library the clauses of its exported functions; a capability a wider one in the list covers is left out (`Db` and not `Db.Read`).
+- The compiler writes the program's capabilities into a custom section of the Wasm module, `cairn.uses`, one to a line, and turns each one into a set of imports. For each one the project declared, a second section, `cairn.parents`, says what it is a narrower one of (`Tracker.Search Tool`), so that a host granting `Tool`, or the group `Tracker`, covers it. A program that doesn't declare `Net` doesn't import any network function. The list is the entry file's `uses` line and `Main`'s clause, and for a library the clauses of its exported functions; a capability a wider one in the list covers is left out (`Db` and not `Db.Read`).
 - **The host grants capabilities at load time, and grants nothing it isn't told to** ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). If it grants fewer than the program declares, loading fails with an error that names the missing ones, and a host that runs from a command line exits with code 2. Nothing fails halfway through a run. A grant covers what is narrower, as a `uses` clause does: `Db` grants `Db.Read`.
 - **`cairn run` is a host like any other.** It grants nothing by default: `cairn run --grant Net app.crn` grants a capability (the flag can be given more than once, or with a list, `--grant Net,Db.Read`), and so does `[run] grant = ["Net"]` in a project's manifest ([chapter 6](06-modules-and-packages.md#a-package)); the two add up. A program a run doesn't grant enough is refused before it is started, with the command that would run it. A built program started directly takes the same flag: `node app.mjs --grant Net`.
 - **`cairn test` gives every test its four** (`Clock`, `Random`, `Llm` and `Db`, each a stand-in) with no flag. A test's `[Allow(Net)]` asks for more, and the run has to grant it, with `cairn test --grant Net` or `[test] grant = ["Net"]`. A test that asks for a capability the run doesn't grant isn't run: it is named in the report with the flag that would run it, counted in the summary (`"status": "not_run"` and a top-level `"not_run"` in `--format json`), and doesn't fail the run.

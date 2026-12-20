@@ -669,6 +669,19 @@ impl<'a> Parser<'a> {
             self.semi();
             return Ok(TopDecl::Uses(caps, self.since(start)));
         }
+        if self.at_capability_decl() {
+            self.bump();
+            let name = self.dotted_name()?;
+            // Spaced as `class Canned : Tracker`'s, which the formatter asks the parser about.
+            self.angle(P::Colon)?;
+            let parent = self.dotted_name()?;
+            self.semi();
+            return Ok(TopDecl::Capability(CapabilityDecl {
+                name,
+                parent,
+                span: self.since(start),
+            }));
+        }
         if self.at_modified_let() {
             // `public let Limit: int = 3;`: a constant, and who can use it.
             let (mut public, mut private) = (false, false);
@@ -735,19 +748,31 @@ impl<'a> Parser<'a> {
     fn capabilities(&mut self) -> PResult<Vec<Ident>> {
         let mut out = Vec::new();
         loop {
-            let mut cap = self.ident()?;
-            while self.at(P::Dot) {
-                self.bump();
-                let part = self.ident()?;
-                cap.name = format!("{}.{}", cap.name, part.name);
-                cap.span = Span::new(cap.span.start as usize, part.span.end as usize);
-            }
-            out.push(cap);
+            out.push(self.dotted_name()?);
             if !self.eat(P::Comma) {
                 break;
             }
         }
         Ok(out)
+    }
+
+    /// A capability's name, `Db.Read`: one `Ident` that holds the dots.
+    fn dotted_name(&mut self) -> PResult<Ident> {
+        let mut cap = self.ident()?;
+        while self.at(P::Dot) {
+            self.bump();
+            let part = self.ident()?;
+            cap.name = format!("{}.{}", cap.name, part.name);
+            cap.span = Span::new(cap.span.start as usize, part.span.end as usize);
+        }
+        Ok(cap)
+    }
+
+    /// `capability Tracker.Search : Tool;` (decision 0093). `capability` is a word only
+    /// before a name, so a variable may still be called `capability`.
+    fn at_capability_decl(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(w) if w == "capability")
+            && matches!(self.peek_n(1), TokenKind::Ident(_))
     }
 
     /// `opaque` before `record`, `enum` or `class`. It is a word only there, so a

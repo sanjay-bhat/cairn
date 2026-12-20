@@ -246,7 +246,7 @@
         },
         {
           "name": "keyword.other.cairn",
-          "match": "\\b(?:is|with|uses|using|where)\\b"
+          "match": "\\b(?:is|with|uses|using|where)\\b|^\\s*capability(?=\\s+[A-Za-z_])"
         },
         {
           "name": "storage.type.cairn",

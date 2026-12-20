@@ -69,7 +69,7 @@ impl<'a> Settle<'a> {
                     TopDecl::Stmt(s) => {
                         self.stmt(s);
                     }
-                    TopDecl::Using(..) | TopDecl::Uses(..) => {}
+                    TopDecl::Using(..) | TopDecl::Uses(..) | TopDecl::Capability(_) => {}
                 }
             }
             if before == (self.never.len(), self.types.2.len()) {
@@ -277,7 +277,7 @@ impl<'a> Settle<'a> {
                 TopDecl::Stmt(s) => {
                     live = live && self.open_stmt(s);
                 }
-                TopDecl::Using(..) | TopDecl::Uses(..) => {}
+                TopDecl::Using(..) | TopDecl::Uses(..) | TopDecl::Capability(_) => {}
             }
         }
     }

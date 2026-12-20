@@ -474,6 +474,7 @@ impl<'a> Gen<'a> {
         Resolver {
             type_names: &self.type_names,
             names: self.names,
+            declared: &crate::check::symbols::NO_DECLARED,
         }
         .resolve(t, generics, &mut Vec::new())
     }

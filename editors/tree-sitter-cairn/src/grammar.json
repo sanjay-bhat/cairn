@@ -18,6 +18,10 @@
           },
           {
             "type": "SYMBOL",
+            "name": "capability_declaration"
+          },
+          {
+            "type": "SYMBOL",
             "name": "_declaration"
           },
           {
@@ -114,6 +118,48 @@
               ]
             }
           ]
+        },
+        {
+          "type": "STRING",
+          "value": ";"
+        }
+      ]
+    },
+    "capability_declaration": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "capability"
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "qualified_name"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ":"
+        },
+        {
+          "type": "FIELD",
+          "name": "parent",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "identifier"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "qualified_name"
+              }
+            ]
+          }
         },
         {
           "type": "STRING",
@@ -2002,6 +2048,15 @@
           "content": {
             "type": "STRING",
             "value": "opaque"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "capability"
           },
           "named": true,
           "value": "identifier"

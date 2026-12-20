@@ -829,6 +829,7 @@ impl Checker<'_> {
         let r = Resolver {
             type_names: &self.type_names,
             names: self.names,
+            declared: &self.syms.capabilities,
         };
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
@@ -841,6 +842,7 @@ impl Checker<'_> {
         let r = Resolver {
             type_names: &self.type_names,
             names: self.names,
+            declared: &self.syms.capabilities,
         };
         let generics = self.ctx.generics.clone();
         let ty = r.resolve_param(t, &generics, &mut self.diags);
@@ -2712,7 +2714,7 @@ impl Checker<'_> {
                     && self.assignable_as(ra, rb, inner)
                     && match rule {
                         CapsRule::Ignored => true,
-                        CapsRule::Outermost => ca.within(cb),
+                        CapsRule::Outermost => ca.within(cb, &self.syms.capabilities),
                         CapsRule::Exact => ca.same(cb),
                     }
             }
@@ -3090,6 +3092,7 @@ impl Checker<'_> {
                     let r = Resolver {
                         type_names: &self.type_names,
                         names: self.names,
+                        declared: &self.syms.capabilities,
                     };
                     r.resolve(&x.target, &[], &mut Vec::new())
                 };
@@ -3103,6 +3106,7 @@ impl Checker<'_> {
                             let r = Resolver {
                                 type_names: &self.type_names,
                                 names: self.names,
+                                declared: &self.syms.capabilities,
                             };
                             symbols::fn_sig(&r, f, m.is_static, &[], &mut d)
                         };
@@ -3122,6 +3126,7 @@ impl Checker<'_> {
                             let r = Resolver {
                                 type_names: &self.type_names,
                                 names: self.names,
+                                declared: &self.syms.capabilities,
                             };
                             r.resolve(&p.ty, &[], &mut Vec::new())
                         };
@@ -3467,7 +3472,7 @@ impl Checker<'_> {
         let extra: Vec<&str> = x
             .uses
             .iter()
-            .filter(|u| !m.uses.iter().any(|a| ty::covers(a, u)))
+            .filter(|u| !m.uses.iter().any(|a| self.syms.capabilities.covers(a, u)))
             .map(String::as_str)
             .collect();
         // A call may name its arguments, so an implementation names its parameters as the
@@ -4289,7 +4294,7 @@ impl Checker<'_> {
                 .or_else(|| self.crosses(v, incoming, caps, seen)),
             Ty::Tuple(xs) => xs.iter().find_map(|x| self.crosses(x, incoming, caps, seen)),
             Ty::Func(ps, r, fcaps) => {
-                if incoming && (fcaps.open || !caps.within(fcaps)) {
+                if incoming && (fcaps.open || !caps.within(fcaps, &self.syms.capabilities)) {
                     let need = if caps.names.is_empty() { "`uses`".to_string() } else { format!("`uses {}`", caps.list()) };
                     return Some((
                         format!("a function that comes from JavaScript needs {need} on its type: `{t}` doesn't say what it uses"),
@@ -4626,6 +4631,7 @@ impl Checker<'_> {
                         let r = Resolver {
                             type_names: &self.type_names,
                             names: self.names,
+                            declared: &self.syms.capabilities,
                         };
                         symbols::fn_sig(&r, f, false, &self.ctx.generics, &mut d)
                     };
@@ -7654,7 +7660,7 @@ impl Checker<'_> {
         // Where a function that may use more is wanted, this is one: `x => x + 1` as a
         // `Func<int, int> uses Net`.
         if let Some(Ty::Func(_, _, allowed)) = expected {
-            if !allowed.open && caps.within(allowed) {
+            if !allowed.open && caps.within(allowed, &self.syms.capabilities) {
                 caps = allowed.clone();
             }
         }
@@ -10507,6 +10513,7 @@ impl Checker<'_> {
                             let r = Resolver {
                                 type_names: &self.type_names,
                                 names: self.names,
+                                declared: &self.syms.capabilities,
                             };
                             // Every name before the case's is the type's: with only the
                             // first resolved, `Kind.One.Two(x)` passed when `Kind` was a

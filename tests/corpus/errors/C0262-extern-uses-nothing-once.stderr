@@ -10,6 +10,6 @@ error[C0262]: there is no capability `Nett`
    |
  8 | extern string Hash(string text) uses Nett;
    |                                      ^^^^ not a capability
-   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool
 help: change it to `Net`
 

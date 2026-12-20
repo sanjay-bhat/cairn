@@ -1,0 +1,9 @@
+// A project's capability has a name of two parts or more whose first isn't the
+// language's, a parent that is one of the language's, is declared once, and shares its
+// group's parent (decision 0093). Each is left out where it is wrong.
+capability Search : Tool;
+capability Net.Mine : Tool;
+capability Tracker.Search : Toll;
+capability Tracker.Get : Tool;
+capability Tracker.Get : Tool;
+capability Tracker.Post : Net;

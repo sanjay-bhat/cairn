@@ -562,6 +562,36 @@
     }
   },
   {
+    "type": "capability_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "qualified_name",
+            "named": true
+          }
+        ]
+      },
+      "parent": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "case_pattern",
     "named": true,
     "fields": {
@@ -1941,6 +1971,10 @@
           "named": true
         },
         {
+          "type": "capability_declaration",
+          "named": true
+        },
+        {
           "type": "expression_statement",
           "named": true
         },
@@ -2549,6 +2583,10 @@
   {
     "type": "break_expression",
     "named": true
+  },
+  {
+    "type": "capability",
+    "named": false
   },
   {
     "type": "class",

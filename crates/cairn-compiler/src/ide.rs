@@ -370,7 +370,7 @@ impl<'a> Ide<'a> {
             match d {
                 TopDecl::Item(item) => found.item(item),
                 TopDecl::Stmt(s) => found.stmt(s),
-                TopDecl::Using(..) | TopDecl::Uses(..) => {}
+                TopDecl::Using(..) | TopDecl::Uses(..) | TopDecl::Capability(_) => {}
             }
         }
 
@@ -1318,7 +1318,7 @@ impl<'a> Ide<'a> {
                         }
                     }
                 }
-                TopDecl::Using(..) | TopDecl::Uses(..) => {}
+                TopDecl::Using(..) | TopDecl::Uses(..) | TopDecl::Capability(_) => {}
             }
         }
         out

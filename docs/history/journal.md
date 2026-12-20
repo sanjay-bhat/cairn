@@ -5053,3 +5053,22 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   by default, because a limit that holds only between the program's own steps is half a limit.
 - **Set aside, and said in the record.** Bounding calls before running (decision 0072's item
   18) stays in Phase 6; the reach report says only that a call is inside a loop.
+
+
+## 2026-12-20: the runner's first piece, capabilities a project declares
+
+- **Attempt.** Build decision 0093's first step: `capability Tracker.Search : Tool;`, a new
+  capability `Tool`, and every comparison of capabilities knowing that `Tool` covers it.
+- **What happened.** The parser reads `capability` as a word only before a name, as it reads
+  `opaque`, and asks the formatter to space its colon as a class's. The declarations are
+  collected before any signature, since pass 2 reads every function's `uses`; they go in a
+  file's interface, so another file's kept check sees a change (the database's sample
+  project now declares two, and its every-small-edit test passes). Seven places compared
+  capabilities with a rule that knew only names: each now takes the project's declarations.
+- **Decided.** A built module says each declared capability's parent in a section of its own,
+  `cairn.parents`, rather than changing `cairn.uses`'s lines, which five readers parse; the
+  loader, the native `run`, `cairn test`, the plugin and the npm command read it. A grant on
+  the command line is read before the program, so it takes a name a program may declare as
+  written; a near miss of the language's own (`Nett`) is still refused.
+- **Caught.** My own corpus program was wrong: a `uses Tracker;` line can't cover a call to
+  a function that declares the wider `Tool`, and the checker said so with the fix.

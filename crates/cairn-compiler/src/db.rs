@@ -240,6 +240,8 @@ impl Database {
                     TopDecl::Stmt(stmt) => {
                         member.role == Role::Source && crate::project::constant_name(stmt).is_some()
                     }
+                    // A declared capability is the project's, as a type is (decision 0093).
+                    TopDecl::Capability(_) => true,
                     TopDecl::Using(..) | TopDecl::Uses(..) => false,
                 })
             })
@@ -1809,7 +1811,7 @@ mod tests {
             "src/limits.crn",
             "Acme",
             Role::Source,
-            "public let Limit: int = Base * 2;\nlet Base = 21;\nprivate let Hidden = 3;\n\npublic record Box<T>(T Value) {\n    public T Get() => Value;\n}\n\nrecord Pair<A, B>(A First, B Second);\n\nprivate int Twice(int n) => n * Hidden;\n",
+            "public let Limit: int = Base * 2;\nlet Base = 21;\nprivate let Hidden = 3;\n\npublic record Box<T>(T Value) {\n    public T Get() => Value;\n}\n\nrecord Pair<A, B>(A First, B Second);\n\nprivate int Twice(int n) => n * Hidden;\n\ncapability Tracker.Search : Tool;\ncapability Tracker.Label : Tool;\n",
         ),
         (
             "src/shapes/shape.crn",
@@ -1821,7 +1823,7 @@ mod tests {
             "src/shapes/sq.crn",
             "Acme.Shapes",
             Role::Source,
-            "using Acme;\n\npublic record Sq(double Side) : Shape {\n    public double Area() => Side * Side;\n}\n\nextend Sq {\n    public double Twice() => Area() * 2.0;\n}\n\npublic string Describe(Shape s, int times = 1) => $\"{s.Name()} {s.Area()} {times}\";\n\nint Size(Kind k) => match (k) {\n    Kind.Round(r) => int(r),\n    Kind.Flat => 0,\n};\n\nint Boxed() => Box<int>(Limit).Get() + Pair<int, int>(1, 2).Second;\n\nstring Label(Tag t) => Tag.Of(\"x\").Label + t.Label;\n",
+            "using Acme;\n\npublic record Sq(double Side) : Shape {\n    public double Area() => Side * Side;\n}\n\nextend Sq {\n    public double Twice() => Area() * 2.0;\n}\n\npublic string Describe(Shape s, int times = 1) => $\"{s.Name()} {s.Area()} {times}\";\n\nint Size(Kind k) => match (k) {\n    Kind.Round(r) => int(r),\n    Kind.Flat => 0,\n};\n\nint Boxed() => Box<int>(Limit).Get() + Pair<int, int>(1, 2).Second;\n\nstring Label(Tag t) => Tag.Of(\"x\").Label + t.Label;\n\ninterface Finder {\n    int Find() uses Tracker.Search;\n}\n\nint Look(Finder f) uses Tracker.Search => f.Find();\n\nint Both(Finder f) uses Tracker => Look(f);\n\nint All(Finder f) uses Tool => Both(f);\n",
         ),
         (
             "tests/shapes/sq.crn",

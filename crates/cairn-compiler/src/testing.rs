@@ -35,6 +35,15 @@ pub fn covers(granted: &str, capability: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('.'))
 }
 
+/// The same, knowing what each capability the project declared is a narrower one of
+/// (decision 0093), as a module's `cairn.parents` says: `Tool` covers `Tracker.Search`.
+pub fn covers_with(parents: &crate::check::ty::Declared, granted: &str, capability: &str) -> bool {
+    covers(granted, capability)
+        || parents
+            .parent(capability)
+            .is_some_and(|p| covers(granted, p))
+}
+
 fn count(n: usize, word: &str) -> String {
     if n == 1 {
         format!("1 {word}")
@@ -139,6 +148,7 @@ pub fn test_all(
 /// The runner for `tests` of the module `wasm`, under what `granted` grants: each test's
 /// setup and export, and what it allows itself that isn't granted, written in.
 pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
+    let parents = codegen::declared_parents(wasm);
     // For each test: the function that makes its file's `let`s (or nothing), and the test.
     let exports: Vec<String> = tests
         .iter()
@@ -148,7 +158,7 @@ pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
             let missing: Vec<String> = t
                 .allows
                 .iter()
-                .filter(|c| !granted.iter().any(|g| covers(g, c)))
+                .filter(|c| !granted.iter().any(|g| covers_with(&parents, g, c)))
                 .cloned()
                 .collect();
             let needs = if missing.is_empty() {

@@ -262,6 +262,32 @@ pub fn declared_uses(wasm: &[u8]) -> Vec<String> {
     section_lines(wasm, USES)
 }
 
+/// The section that says, for each capability the program declares that its project
+/// declared (decision 0093), the capability of the language it is a narrower one of, one
+/// to a line: `Tracker.Search Tool`. So a host that grants `Tool` covers it.
+pub const PARENTS: &str = "cairn.parents";
+
+/// The `cairn.parents` section's lines.
+pub fn parents_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, PARENTS)
+}
+
+/// What each capability a module declares is a narrower one of, from its `cairn.parents`.
+pub fn declared_parents(wasm: &[u8]) -> crate::check::ty::Declared {
+    crate::check::ty::Declared(
+        parents_lines(wasm)
+            .iter()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(n, p)| (n.to_string(), p.to_string()))
+            .collect(),
+    )
+}
+
+/// The `cairn.parents` section, for a module that lost its own.
+pub fn parents_section(lines: &[String]) -> Vec<u8> {
+    lines_of(PARENTS, lines)
+}
+
 /// The `cairn.externs` section's lines, and the section again for a module that lost it.
 /// The lines of a module's `cairn.exports` section.
 pub fn exports_lines(wasm: &[u8]) -> Vec<String> {
@@ -657,11 +683,14 @@ impl<'a> Gen<'a> {
         }
         out.sort();
         out.dedup();
-        // One that a wider one covers says nothing more: `Db` and `Db.Read`.
+        // One that a wider one covers says nothing more: `Db` and `Db.Read`, and `Tool` and
+        // a capability the project declares under it.
         let wider = out.clone();
+        let declared = &self.syms.capabilities;
         out.retain(|c| {
             !wider.iter().any(|w| {
-                c.len() > w.len() && c.starts_with(w.as_str()) && c.as_bytes()[w.len()] == b'.'
+                (c.len() > w.len() && c.starts_with(w.as_str()) && c.as_bytes()[w.len()] == b'.')
+                    || (w != c && declared.parent(c).is_some_and(|p| p == w))
             })
         });
         out
@@ -926,7 +955,7 @@ impl<'a> Gen<'a> {
                     export,
                     offset: item.span.start,
                     setup: None,
-                    allows: crate::check::uses::allows(&item.attrs),
+                    allows: crate::check::uses::allows(&item.attrs, &self.syms.capabilities),
                 });
             }
             if self.names.is_some() {
@@ -1558,6 +1587,10 @@ impl<'a> Gen<'a> {
         }
         if !uses.is_empty() {
             bytes.extend(uses_section(&uses));
+        }
+        let parents = self.syms.capabilities.lines_for(&uses);
+        if !parents.is_empty() {
+            bytes.extend(parents_section(&parents));
         }
         if !self.externs.is_empty() {
             let mut lines: Vec<String> = self

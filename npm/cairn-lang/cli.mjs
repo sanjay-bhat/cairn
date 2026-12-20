@@ -267,7 +267,11 @@ const commands = {
       const q = names.map((n) => `\`${n}\``);
       return q.length === 1 ? q[0] : `${q.slice(0, -1).join(", ")} and ${q.at(-1)}`;
     };
-    const covers = (g, c) => g === c || c.startsWith(`${g}.`);
+    // A capability the project declared is covered by what it is a narrower one of, as the
+    // module's `cairn.parents` says (decision 0093): `Tool` covers `Tracker.Search`.
+    const parentOf = new Map((reply.parents ?? []).map((l) => l.split(" ")));
+    const narrower = (g, c) => g === c || c.startsWith(`${g}.`);
+    const covers = (g, c) => narrower(g, c) || (parentOf.has(c) && narrower(g, parentOf.get(c)));
     for (const name of reply.binds) {
       const given = root ? reply.modules.some(([n]) => n === name) : handed.includes(name);
       if (!given) {

@@ -41,7 +41,7 @@ for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
 }
 
 // `build` and `run`, the run corpus, each in a folder of its own.
-const grants = { uses: "Db,Clock", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
+const grants = { uses: "Db,Clock", "declared-capabilities": "Tool", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
 let built = 0;
 let tested = 0;
 let ran = 0;

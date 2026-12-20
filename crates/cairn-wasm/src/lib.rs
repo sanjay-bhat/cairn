@@ -426,8 +426,9 @@ pub fn request(input: &str) -> Reply {
             let quoted =
                 |l: Vec<String>| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
             granted.push_str(&format!(
-                ",\"uses\":[{}],\"binds\":[{}]",
+                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}]",
                 quoted(codegen::declared_uses(&wasm)),
+                quoted(codegen::parents_lines(&wasm)),
                 quoted(codegen::extern_modules(&wasm))
             ));
             let types = cairn_compiler::dts::declarations(
@@ -476,6 +477,7 @@ pub fn request(input: &str) -> Reply {
                     &db,
                     &own,
                     &codegen::declared_uses(&wasm),
+                    &codegen::declared_parents(&wasm),
                     &given,
                     &how,
                 ) {

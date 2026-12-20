@@ -1066,6 +1066,13 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                     bytes.extend(codegen::uses_section(&uses));
                     changed = true;
                 }
+                // And what each capability the project declared is a narrower one of, without
+                // which a grant of `Tool` wouldn't cover them (decision 0093).
+                let parents = codegen::parents_lines(&original);
+                if codegen::parents_lines(&bytes) != parents {
+                    bytes.extend(codegen::parents_section(&parents));
+                    changed = true;
+                }
                 // And what its `extern`s bind: the loader builds each one's checks from it
                 // (decision 0069).
                 let externs = codegen::externs_lines(&original);
@@ -1208,14 +1215,6 @@ fn build_command(args: &[String]) -> Outcome {
         }
         Err(e) => Outcome::fail(notes + &e),
     }
-}
-
-/// Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`).
-pub(crate) fn covers(granted: &str, capability: &str) -> bool {
-    capability == granted
-        || capability
-            .strip_prefix(granted)
-            .is_some_and(|rest| rest.starts_with('.'))
 }
 
 /// `a`, `a and b`, `a, b and c`, each in backticks.
@@ -1417,9 +1416,14 @@ fn run_command(args: &[String]) -> Outcome {
         }
         handed.push((name.clone(), file_url(&real)));
     }
+    let parents = codegen::declared_parents(&wasm);
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
-        .filter(|c| !granted.iter().any(|g| covers(g, c)))
+        .filter(|c| {
+            !granted
+                .iter()
+                .any(|g| cairn_compiler::testing::covers_with(&parents, g, c))
+        })
         .collect();
     if !missing.is_empty() {
         return Outcome {

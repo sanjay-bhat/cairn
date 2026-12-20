@@ -45,7 +45,17 @@ Tried on 18 December 2026 with the compiler as released: such a task builds, its
 
 **Two arms, the same tasks.** In Cairn, with the primer extended by chapter 3's rule and by `async`. In TypeScript, with the tools as an interface, checked with strict `tsc` and run on Node, with no primer, since that is what a model's own TypeScript is. In TypeScript a function that oversteps is caught only by a test; in Cairn the compiler refuses it. Both count as a failed first answer, and the report says how many of each there were.
 
-**Which models, and what it may spend,** are decided when the run is ready (the maintainer's answer). The last run, five open-weight models on 30 tasks, cost $8.74.
+**Which models, and what it may spend,** were decided when the run was ready: what the maintainer could spare, $0.98 on OpenRouter and his Claude Max plan. So two models: Beam 1.0, the cheapest open-weight model of the last run, and Claude Sonnet 5.5 through Claude Code on the Max plan, every task twice.
+
+**The result** (20 December 2026):
+
+| Model | Cairn first try | TypeScript first try | Gap | In the end, both |
+|---|---|---|---|---|
+| Beam 1.0 (Reflection) | 23 of 24 (96%) | 24 of 24 (100%) | −4 | 100% |
+| Claude Sonnet 5.5, through Claude Code | 46 of 48 (96%) | 48 of 48 (100%) | −4 | 100% |
+| **Average** | **96%** | **100%** | **−4** | |
+
+The bar is met, so the runner is built. What the result does not show: TypeScript is at its ceiling, so the tasks say that Cairn is no barrier, not that it is better; no first answer in either language overstepped or obeyed a planted instruction, so this sample doesn't yet show the refusal mattering; two models is a thin average; Claude was measured through Claude Code, not bare; and a Cairn attempt read about ten times the tokens of a TypeScript one, the primer's price. Three of Cairn's four misses over both models were one habit, `.ToList()` after `.Where(...)`, which C# needs and Cairn's lists don't have.
 
 ## What Phase 4 left
 
@@ -55,7 +65,7 @@ Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `as
 
 | Milestone | Status |
 |---|---|
-| M1. Code mode, first cut | The gate is built (19 December 2026): 24 code-mode tasks in Cairn and TypeScript, the TypeScript arm in the harness, validated offline and in CI ([bench/models/README.md](../bench/models/README.md#the-code-mode-set-the-gate-before-code-mode-is-built)). First model run on 20 December 2026: Beam 1.0, 96% first try in Cairn against 100% in TypeScript, inside the bar ([results](../bench/models/codemode/results/2026-12/beam.json)), for 8.9 cents. Next: Claude Sonnet on the maintainer's Max plan, once the bundled `claude` command is signed in |
+| M1. Code mode, first cut | The gate is built (19 December 2026): 24 code-mode tasks in Cairn and TypeScript, the TypeScript arm in the harness, validated offline and in CI ([bench/models/README.md](../bench/models/README.md#the-code-mode-set-the-gate-before-code-mode-is-built)). **The gate is met** (20 December 2026): averaged over Beam 1.0 and Claude Sonnet 5.5, Cairn 96% first try against TypeScript's 100%, 4 points behind where the bar allows 10 ([results](../bench/models/codemode/results/2026-12/)), for 8.9 cents and a share of the maintainer's Max plan. Next: the runner |
 | M2. Secrets and scoped grants | Designed in parts (decisions 0016, 0033, 0036, 0068) |
 | M3. One layer for every call | Designed in parts (decisions 0016, 0033, 0045, 0068, 0075) |
 | M4. Files and arguments | Designed in parts (decision 0068) |

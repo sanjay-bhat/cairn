@@ -5013,3 +5013,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   the primer's price.
 - **Blocked.** The Claude half: the `claude` command bundled with the desktop app can't use
   the app's sign-in when this session starts it, and needs Sanjay to `/login` once in Terminal.
+
+
+## 2026-12-20: the gate is met
+
+- **What happened.** Claude Sonnet 5.5 through Claude Code, on Sanjay's Max plan, every task
+  twice: Cairn 46 of 48 first try, TypeScript 48 of 48, all in the end. With Beam, the average
+  is Cairn 96% against TypeScript's 100%: 4 points behind, where decision 0092's bar allows 10.
+  Money spent on the gate: 8.9 cents.
+- **Found.** Both of Claude's Cairn misses, like one of mine while building the gate, were
+  `.ToList()` after `.Where(...)`: a C# habit, since LINQ's `Where` gives a lazy sequence,
+  where Cairn's gives a list and `List` has no `ToList`. Each was fixed in one round. It is
+  the evidence decision 0089 asked for before giving a habit a diagnostic (A-S14).
+- **Decided.** The bar is met, so the runner is built, as decision 0092 says. Recorded with
+  it, so nobody reads more into it: TypeScript is at its ceiling, so this says Cairn is no
+  barrier, not that it is better; nothing overstepped or obeyed a planted instruction in
+  either language, so the refusal isn't shown to matter yet; two models; Claude measured
+  through Claude Code.

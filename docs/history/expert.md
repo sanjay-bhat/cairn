@@ -1035,6 +1035,12 @@ Record: [0091](../decisions/0091-phase-4-audit-fixes.md).
 
 Record: [0092](../decisions/0092-phase-5-plan.md).
 
+### 0093: code mode's runner
+
+**Designed** on 20 December 2026, the day [0092](#0092-phase-5s-plan)'s gate was met: over Beam 1.0 and Claude Sonnet 5.5, Cairn's first-try rate on the 24 code-mode tasks was 96% against TypeScript's 100%, four points behind where the bar allowed ten, for 8.9 cents and a share of the maintainer's own subscription. Four questions went to the maintainer, who **chose** the recommended answer each time. A tool gets **a capability of its own**, over read and write classes sorted by a server's own hint: `capability Tracker.Search : Tool;`, which builds [0045](#0045-ten-features-from-two-researches)'s declared capabilities for a project's files and adds `Tool` to the language. Tool definitions are **generated once into a file and pinned by hash**, over reading them live, so a server that changes a tool after review is refused by name. A program that leaves out a `uses` is **refused with the line to add**, over the runner filling it in: there is one Cairn, and safety rests on the grant either way. A run hands back **what the program printed and how it ended**, over a typed value. **The builder's part:** a program is ordinary Cairn with no `extern`, granted tools and nothing else, so a run is decided by its text and its tools' answers; `run` ends as `errors`, `refused`, `finished`, `panicked` or `budget`, and in the first two nothing has run; steps count the program's own control flow (function entries and loop turns), so the count is the same on every run and every host, where a count of instructions or of the library's work would not be; arguments and answers cross as JSON, read strictly; it runs in a worker by default so that time and memory limits hold inside one library call; the trace is the first cut of Phase 5's. **Said plainly in the record:** it doesn't stop a granted tool being misused within its budget, follow data between tools, or bound calls before running.
+
+Record: [0093](../decisions/0093-code-modes-runner.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

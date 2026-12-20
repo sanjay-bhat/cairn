@@ -4212,6 +4212,32 @@
       "decision:0090",
       "doc:docs/phase-5.md"
      ]
+    },
+    {
+     "id": "d0093-the-door",
+     "title": "Turned away at the door",
+     "scene": "fork",
+     "caption": "The exam was passed: 96% in Cairn, 100% in TypeScript. So the runner is designed. Each tool is its own permission, a program lists what it needs, and one that asks for more than it was granted never starts.",
+     "options": [
+      {
+       "label": "A permission for each tool",
+       "chosen": true
+      },
+      {
+       "label": "Read and write, by the server's own word"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A grant is still an import the program never receives."
+      }
+     ],
+     "sources": [
+      "decision:0093",
+      "decision:0092",
+      "decision:0045"
+     ]
     }
    ]
   },

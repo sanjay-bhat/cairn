@@ -814,6 +814,8 @@ Then the inspector's report came in. At the end of every phase a fresh AI, one t
 
 With that, Phase 4 was merged, and decision 92 is the plan for Phase 5. It starts with an exam, and the exam has a pass mark, set before anyone sees the results, which is the only honest time to set one. The same small jobs are given to the same AIs twice, once to write in TypeScript, the language they know best, and once in Cairn. If Cairn comes within ten points, the bet holds and the building starts. If not, everything stops and the numbers go on the table. After that the phase's order follows the inspector's scorecard: build first whatever the score says is most missing.
 
+The exam was held two days later, on a shoestring: about nine cents of paid AI time, plus the maintainer's own subscription. Two AIs sat it. Both scored 96% in Cairn and 100% in TypeScript, well inside the pass mark. So decision 93 designs the thing itself, the "runner". An AI writes a small program that uses tools, say an issue tracker's "search" and "add label". Each tool is its own permission slip, and the program has to list the slips it needs at its top. Before a single line runs, the runner compares that list with what it was actually granted. Asking for "close issue" when you were only given "search" gets the whole program turned away at the door, and it says which line wanted it. Once inside, a program gets a fixed number of steps, and it runs out at exactly the same step every time, which is what lets you replay a run later and get the identical result.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

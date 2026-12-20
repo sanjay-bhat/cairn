@@ -42,6 +42,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 ## Open questions for v0
 
 - Scoped capabilities such as `Net("api.example.com")`
+- Code mode: the budget's defaults, whether a bounded integer is an `int`, a schema's fixed strings as an enum, and a typed value as a run's result ([decision 0093](../docs/decisions/0093-code-modes-runner.md))
 - Which model providers ship adapters in v0.1 ([chapter 5](05-ai.md#models-and-providers))
 - Each host's exact versions, from CI, and whether an edge worker needs a setting to wait on a promise ([decision 0046](../docs/decisions/0046-hosts.md))
 - How many tasks may run at once, and a time limit for a test that waits ([decision 0047](../docs/decisions/0047-async.md)); keeping a panic to one request is settled by [decision 0072](../docs/decisions/0072-serving-state-and-caches.md)

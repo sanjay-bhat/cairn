@@ -5030,3 +5030,26 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   barrier, not that it is better; nothing overstepped or obeyed a planted instruction in
   either language, so the refusal isn't shown to matter yet; two models; Claude measured
   through Claude Code.
+
+
+## 2026-12-20: code mode's runner designed (decision 0093)
+
+- **Attempt.** Design the runner from what exists, and bring Sanjay only the choices that are
+  his. Read first: how capabilities are modelled (a fixed list, with the dot rule), what a
+  binding checks, what the npm compiler offers in-process, and the playground's worker.
+- **What happened.** Nearly everything is there. Decision 0045 had already designed a
+  capability a package declares (`public capability Stripe.Refund : Net;`), so a tool's own
+  capability is that, built now for a project's files, under a new `Tool`. `Std.Json` reads
+  strictly into a type and carries `[Name]`, so a tool's arguments and answers cross as JSON
+  with no new machinery: tried, and a whole number fits a `long` parameter without a suffix.
+  The compiler's fix for a missing `uses` is marked a guess, not certain, which settles that a
+  runner must not apply it.
+- **Decided, by Sanjay.** A capability for each tool; definitions pinned in a file; a missing
+  `uses` refused with its fix; a run hands back what was printed.
+- **Decided, by the builder.** Steps count the program's own function entries and loop turns:
+  a count of instructions would change with the compiler, and one inside the library with a
+  map's seed, and the promise is the same step on every run. Tools are all a program is
+  granted in the first cut, so replay is exact with no recording of clocks or chance. A worker
+  by default, because a limit that holds only between the program's own steps is half a limit.
+- **Set aside, and said in the record.** Bounding calls before running (decision 0072's item
+  18) stays in Phase 6; the reach report says only that a call is inside a loop.

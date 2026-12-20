@@ -38,9 +38,9 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 
 ## Capabilities a file declares
 
-Built in Phase 5's first milestone ([decision 0093](../docs/decisions/0093-code-modes-runner.md), from [decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)), for tools. A tool's own function, which `cairn tools` generates, comes with it.
+Built in Phase 5's first milestone ([decision 0093](../docs/decisions/0093-code-modes-runner.md), from [decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)), for tools, whose capabilities and functions `cairn tools` generates ([chapter 5](05-ai.md#code-mode)).
 
-<!-- unchecked: a fragment: `Tracker.Search` the function and `ToolError` come with `cairn tools` (decision 0093) -->
+<!-- unchecked: a fragment: the function `Tracker.Search` is a tools file's, which `cairn tools` generates (decision 0093) -->
 ```cairn
 capability Tracker.Search : Tool;
 capability Tracker.Label : Tool;

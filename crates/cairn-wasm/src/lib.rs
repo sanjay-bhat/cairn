@@ -153,6 +153,29 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(format!("error: {why}\n")),
         };
     }
+    // `cairn tools` (decision 0093): the file to write and what to say, from the tool list
+    // and what is at the path now, which the JavaScript read.
+    if command == "tools" {
+        let there = req.get("there").as_str();
+        return match cairn_compiler::tools::command(
+            req.get("server").as_str().unwrap_or(""),
+            req.get("list").as_str().unwrap_or(""),
+            req.get("day").as_str().unwrap_or(""),
+            req.get("path").as_str().unwrap_or(""),
+            req.get("exists").as_bool().unwrap_or(false),
+            there,
+        ) {
+            Ok((source, said)) => Reply {
+                json: format!(
+                    "{{\"ok\":true,\"source\":{},\"said\":{}}}",
+                    json_str(&source),
+                    json_str(&said)
+                ),
+                wasm: Vec::new(),
+            },
+            Err(why) => fail(format!("error: {why}\n")),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {

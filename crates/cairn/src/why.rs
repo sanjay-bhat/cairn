@@ -314,8 +314,10 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
     let interface = found
         .as_ref()
         .and_then(|found| {
-            crate::project::interface_text(found, &[], false, &|p| std::fs::read_to_string(p).ok())
-                .ok()
+            crate::project::interface_text(found, &[], false, true, &|p| {
+                std::fs::read_to_string(p).ok()
+            })
+            .ok()
         })
         .unwrap_or_default();
     // The JavaScript modules the project lists: each can do whatever the host can (decision

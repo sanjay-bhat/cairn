@@ -5072,3 +5072,39 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   written; a near miss of the language's own (`Nett`) is still refused.
 - **Caught.** My own corpus program was wrong: a `uses Tracker;` line can't cover a call to
   a function that declares the wider `Tool`, and the checker said so with the fix.
+
+
+## 2026-12-20: `cairn tools`, the runner's second piece
+
+- **Attempt.** Build decision 0093's generator: a server's tool list, as MCP's `tools/list`
+  gives it, turned into one Cairn file of capabilities, records and functions, each tool pinned
+  by a hash, in the native command and the npm one.
+- **Decided.** Each tool is an `async extern` of its own, declaring its own capability and
+  binding the module `tools:<server>`, so the checks bindings already have hold every tool
+  call: nothing new had to be trusted. The binding is named for the method, not the tool,
+  since the loader reads a binding's name as a path and a tool's name may hold a dot. The
+  arguments are written and the answer read by a small namespace in Cairn, `Std.Tools`, and
+  the answer crosses as JSON text, as the decision asked, so a runner's trace can be the exact
+  text. A host that spends a budget throws an error named `CairnBudgetExceeded`, which
+  `Std.Tools` turns into `ToolError.BudgetExceeded`.
+- **Decided.** `ToolError` is declared for every program, as the decision says, by a new kind
+  of standard namespace that every program opens. Measured first: an enum nothing uses adds
+  nothing to a module (404 bytes either way), so hello world keeps its size.
+- **Decided.** An answer is read exactly only where every object of its schema says
+  `additionalProperties: false`. JSON Schema allows any other property by default, so reading
+  every answer exactly would refuse servers that keep their own promises; types and required
+  properties are still exact.
+- **What happened.** Two gaps in the language turned up on the way. `perPage: 50` isn't
+  accepted where a `long?` is wanted: Cairn never wraps a value in `Some` for you, so an
+  optional argument is `perPage: Some(50)`, and the decision's example was wrong. I tried
+  letting a literal take the type inside an option, found it didn't help, and took it out.
+  And `= None` couldn't be compiled as a default (C0301); it can now.
+- **What happened.** The decision's example program uses `?` in the entry file's statements,
+  which is C0214. The spec's program now puts its loop in a function; whether `?` should end
+  the statements with the error is an open question for the maintainer, since it changes what
+  the primer teaches.
+- **Caught.** `cairn init --agent` would have copied a generated file's doc comments, a
+  server's own text, into `AGENTS.md`, which agents read as instructions (the security
+  audit's 4-16). It now leaves them out and says so.
+- **Dead end.** I chased errors printed twice in a project's check; they were the output of
+  two commands, one after the other.

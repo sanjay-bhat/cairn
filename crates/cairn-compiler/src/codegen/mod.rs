@@ -5019,6 +5019,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.lit(lit, t, d.span, false)
             }
             ExprKind::Lit(lit) if !matches!(lit, Lit::Str(_)) => self.lit(lit, t, d.span, false),
+            // `long? perPage = None`, as a generated tool's optional parameter is (decision
+            // 0093): `None` needs none of the callee's names, nor the caller's.
+            ExprKind::Name(id) if id.name == "None" && matches!(t, Ty::Option(_)) => {
+                let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+                let made = self.expr_as(d, t);
+                self.scopes = scopes;
+                made.map(|_| ())
+            }
             ExprKind::Unary {
                 op: UnOp::Neg,
                 expr,

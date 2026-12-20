@@ -69,6 +69,14 @@ impl Value {
         }
     }
 
+    /// An object's properties, in the order written; `None` for anything else.
+    pub fn as_obj(&self) -> Option<&[(String, Value)]> {
+        match self {
+            Value::Obj(fields) => Some(fields),
+            _ => None,
+        }
+    }
+
     /// Whether this is an array with something in it.
     pub fn has_items(&self) -> bool {
         matches!(self, Value::Arr(items) if !items.is_empty())

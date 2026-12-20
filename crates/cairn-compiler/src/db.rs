@@ -672,7 +672,9 @@ impl Database {
                 _ => continue,
             };
             let Some(m) = m else { continue };
-            if listed.contains(&m) {
+            // A server's tools, which a code-mode runner hands over (decision 0093): no file
+            // or package is behind them, so there is nothing to list.
+            if listed.contains(&m) || crate::tools::is_tools_module(&m) {
                 continue;
             }
             let at = item

@@ -1,0 +1,73 @@
+{
+  "tools": [
+    {
+      "name": "search_issues",
+      "title": "Search issues",
+      "description": "Search the tracker's issues by state.\nResults come newest first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["open", "closed", "all"], "description": "Which issues." },
+          "per_page": { "type": "integer", "description": "How many to give.", "default": 30 },
+          "labels": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["state"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "integer" },
+                "title": { "type": "string" },
+                "labels": { "type": "array", "items": { "type": "string" } },
+                "open": { "type": "boolean" },
+                "assignee": { "type": ["string", "null"] }
+              },
+              "required": ["id", "title", "labels", "open"]
+            }
+          },
+          "total": { "type": "integer" }
+        },
+        "required": ["issues", "total"]
+      },
+      "annotations": { "readOnlyHint": true, "openWorldHint": false }
+    },
+    {
+      "name": "add-label",
+      "description": "Add a label to an issue.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "label": { "type": "string" }
+        },
+        "required": ["id", "label"]
+      },
+      "annotations": { "idempotentHint": true }
+    },
+    {
+      "name": "close_issue",
+      "description": "Close an issue, with a comment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "comment": { "type": "string" },
+          "extra": { "anyOf": [{ "type": "string" }, { "type": "integer" }], "description": "Anything else." }
+        },
+        "required": ["id"]
+      },
+      "annotations": { "destructiveHint": true }
+    },
+    {
+      "name": "stats",
+      "description": "Counts by label.",
+      "inputSchema": { "type": "object" },
+      "outputSchema": { "type": "object", "additionalProperties": { "type": "integer" } }
+    }
+  ]
+}

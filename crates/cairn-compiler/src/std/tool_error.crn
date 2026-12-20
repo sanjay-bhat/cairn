@@ -1,0 +1,15 @@
+// `ToolError` (decision 0093): why a tool's call gave no answer. A type the language
+// declares, as `JsError` is, so a program names it without a `using`: this file is joined to
+// every program, unless the program declares a type of the name itself. An enum nothing
+// uses costs a module nothing.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests.
+
+/// Why a tool's call gave no answer: the tool said it failed; its answer wasn't the type it
+/// promised (where in it, what was wanted there, and what was found); or the run's budget of
+/// calls for a capability was spent, so the call wasn't made.
+public enum ToolError {
+    Failed(string Message),
+    Malformed(string Path, string Wanted, string Found),
+    BudgetExceeded(string Capability, int Limit),
+}

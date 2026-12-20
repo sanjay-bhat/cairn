@@ -157,6 +157,7 @@ cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <a
 cairn fmt [--check] <file.crn>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
+cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...
 
@@ -624,6 +625,57 @@ const commands = {
       writeFileSync(join(folder, path), text);
     }
     out(reply.said);
+    return 0;
+  },
+
+  // `cairn tools <server> <tools.json>` (decision 0093): the file and what to say are the
+  // compiler's, as the native command's; this reads and writes.
+  async tools(args) {
+    const usage = "usage: cairn tools <server> <tools.json or -> [-o <file.crn or ->]";
+    let path;
+    const plain = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (a === "-o" || a === "--out") {
+        if (i + 1 >= args.length) throw new Usage(`error: \`${a}\` takes a file\n${usage}\n`);
+        path = args[++i];
+      } else if (a.startsWith("-") && a !== "-") {
+        throw new Usage(`error: \`cairn tools\` doesn't take \`${a}\`; it takes \`-o <file>\`\n${usage}\n`);
+      } else plain.push(a);
+    }
+    if (plain.length !== 2) throw new Usage(`${usage}\n`);
+    const [server, from] = plain;
+    let list;
+    try {
+      list = from === "-" ? readFileSync(0, "utf8") : readFileSync(from, "utf8");
+    } catch (e) {
+      throw new Usage(from === "-" ? `error: can't read the tool list from standard input: ${e.message}\n` : `error: can't read ${from}: ${e.message}\n`);
+    }
+    // `SOURCE_DATE_EPOCH` makes the file the same on every run, as the native command's.
+    const epoch = /^\s*-?\d+\s*$/.test(process.env.SOURCE_DATE_EPOCH ?? "") ? Number(process.env.SOURCE_DATE_EPOCH) : Math.floor(Date.now() / 1000);
+    const day = new Date(epoch * 1000).toISOString().slice(0, 10);
+    path ??= `${server}.tools.crn`;
+    const exists = path !== "-" && existsSync(path);
+    let there = null;
+    try {
+      if (exists) there = readFileSync(path, "utf8");
+    } catch {}
+    const reply = await (await compile()).request({ command: "tools", server, list, day, path, exists, there });
+    if (!reply.ok) {
+      err(reply.stderr);
+      return 1;
+    }
+    if (path === "-") {
+      out(reply.source);
+      return 0;
+    }
+    try {
+      writeFileSync(path, reply.source);
+    } catch (e) {
+      err(`error: can't write ${path}: ${e.message}\n`);
+      return 1;
+    }
+    out(`${reply.said}\n`);
     return 0;
   },
 

@@ -54,6 +54,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
         "Write a project's notes for coding agents (`cairn init --agent`)",
         4,
     ),
+    (
+        "tools",
+        "Turn a server's tool list into Cairn declarations (`cairn tools tracker tools.json`)",
+        5,
+    ),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -68,7 +73,8 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "lsp", "mcp",
+    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "tools", "lsp",
+    "mcp",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -121,6 +127,7 @@ fn usage() -> String {
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
     out.push_str("cairn types [--check] <file.crn>\n");
+    out.push_str("cairn tools <server> <tools.json or -> [-o <file.crn or ->]\n");
     out
 }
 
@@ -145,6 +152,7 @@ fn run(args: &[String]) -> Outcome {
             ..Outcome::default()
         },
         Some("types") => types_command(&args[1..]),
+        Some("tools") => tools_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::fail(
@@ -468,7 +476,9 @@ fn emit_interface(paths: &[String], public: bool) -> Outcome {
     };
     let under: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
     let text = project::load(&root).and_then(|found| {
-        project::interface_text(&found, &under, public, &|p| std::fs::read_to_string(p).ok())
+        project::interface_text(&found, &under, public, true, &|p| {
+            std::fs::read_to_string(p).ok()
+        })
     });
     match text {
         Ok(stdout) => Outcome {
@@ -1115,6 +1125,78 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
 /// `cairn types`: write `name.crn.d.ts` beside the source, the types of its `public`
 /// functions as a bundler imports the file (decisions 0049 and 0086); with `--check`, fail
 /// when the file there isn't what would be written, for CI.
+/// `cairn tools <server> <tools.json>` (decision 0093): a server's tool list, as MCP's
+/// `tools/list` gives it, as one Cairn file the project keeps, `<server>.tools.crn` unless
+/// `-o` names another (`-` for standard output). It writes over only a file it wrote.
+fn tools_command(args: &[String]) -> Outcome {
+    const USAGE: &str = "usage: cairn tools <server> <tools.json or -> [-o <file.crn or ->]";
+    let mut out: Option<String> = None;
+    let mut plain: Vec<&String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--out" => {
+                let Some(path) = args.get(i + 1) else {
+                    return Outcome::fail(format!("error: `{}` takes a file\n{USAGE}", args[i]));
+                };
+                out = Some(path.clone());
+                i += 2;
+                continue;
+            }
+            a if a.starts_with('-') && a != "-" => {
+                return Outcome::fail(format!(
+                    "error: `cairn tools` doesn't take `{a}`; it takes `-o <file>`\n{USAGE}"
+                ));
+            }
+            _ => plain.push(&args[i]),
+        }
+        i += 1;
+    }
+    let [server, list] = plain.as_slice() else {
+        return Outcome::fail(USAGE.into());
+    };
+    let text = if list.as_str() == "-" {
+        let mut t = String::new();
+        if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut t) {
+            return Outcome::fail(format!(
+                "error: can't read the tool list from standard input: {e}"
+            ));
+        }
+        t
+    } else {
+        match std::fs::read_to_string(list) {
+            Ok(t) => t,
+            Err(e) => return Outcome::fail(format!("error: can't read {list}: {e}")),
+        }
+    };
+    let day = cairn_compiler::tools::day(seconds_now());
+    let path = out.unwrap_or_else(|| format!("{server}.tools.crn"));
+    let exists = Path::new(&path).exists();
+    let there = std::fs::read_to_string(&path).ok();
+    match cairn_compiler::tools::command(server, &text, &day, &path, exists, there.as_deref()) {
+        Ok((source, _)) if path == "-" => Outcome::ok(source),
+        Ok((source, said)) => match std::fs::write(&path, &source) {
+            Ok(()) => Outcome::ok(said),
+            Err(e) => Outcome::fail(format!("error: can't write {path}: {e}")),
+        },
+        Err(e) => Outcome::fail(format!("error: {e}")),
+    }
+}
+
+/// Seconds since 1970 now, or `SOURCE_DATE_EPOCH`'s, which makes a generated file the
+/// same on every run (reproducible-builds.org).
+fn seconds_now() -> i64 {
+    if let Some(s) = std::env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+    {
+        return s;
+    }
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 fn types_command(args: &[String]) -> Outcome {
     let check = args.iter().any(|a| a == "--check");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
@@ -1371,6 +1453,15 @@ fn run_command(args: &[String]) -> Outcome {
     let mut npm_root: Option<PathBuf> = None;
     for name in &named {
         let Some((_, from, base)) = listed.iter().find(|(n, _, _)| n == name) else {
+            // A server's tools, which a code-mode runner hands over (decision 0093).
+            if let Some(server) = name.strip_prefix(cairn_compiler::tools::MODULE_PREFIX) {
+                return Outcome {
+                    stderr: format!("{notes}error: this program calls the tools of `{server}`, which this run wasn't handed\nhelp: a code-mode runner hands a server's tools over; to run the program here, list a stand-in under `[modules]` in `cairn.toml`, `\"{name}\" = \"./stand-ins/{server}.mjs\"`, which exports a function for each tool, named as its method is, taking the arguments and giving the answer, each as JSON text\n"),
+                    success: false,
+                    code: Some(2),
+                    ..Outcome::default()
+                };
+            }
             let how = if modules_from.is_some() {
                 format!("list it under `[modules]` in `cairn.toml`: `\"{name}\" = \"./path/to/{name}.mjs\"`")
             } else {

@@ -374,7 +374,9 @@ fn block(found: &Found) -> Result<String, String> {
     }
     // A project of an entry file alone offers nothing yet, which the block says.
     let interface = if members.iter().any(|m| m.role == Role::Source) {
-        crate::project::interface_text(found, &[], false, &|p| std::fs::read_to_string(p).ok())?
+        crate::project::interface_text(found, &[], false, false, &|p| {
+            std::fs::read_to_string(p).ok()
+        })?
     } else {
         String::new()
     };

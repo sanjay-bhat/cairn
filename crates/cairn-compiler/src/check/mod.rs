@@ -5050,7 +5050,7 @@ impl Checker<'_> {
                     },
                     t if t.is_vague() => Ty::Unknown,
                     t => {
-                        self.not_optional(&t, *op);
+                        let t = self.not_optional(t, *op, base.span);
                         self.member(&t, name)
                     }
                 }
@@ -7395,17 +7395,18 @@ impl Checker<'_> {
 
     fn check_try_context(&mut self, span: Span, is_option: bool) {
         let Some(ret) = &self.ctx.ret else {
-            // Top-level code has nothing to return to.
-            if self.ctx.top_level && !self.ctx.infer_returns {
+            // The entry file's statements are the program: an `Err` or a `None` there ends
+            // it (decision 0094). Another file's top-level code doesn't run as one.
+            if self.ctx.top_level && !self.ctx.infer_returns && self.role != Role::Entry {
                 self.err(
                     Diagnostic::error(
                         "C0214",
-                        "`?` can't be used in top-level code: there's no function to return from",
+                        "`?` can't be used in this file's top-level code: there's no function to return from",
                         span,
                     )
                     .with_label("needs a function that returns an Option or a Result")
                     .with_note(
-                        "use `match`, `??` or `Unwrap()` here, or move the code into a function",
+                        "only the entry file's statements may end the program with `?`; here, use `match`, `??` or `Unwrap()`, or move the code into a function",
                     ),
                 );
             }
@@ -8280,7 +8281,7 @@ impl Checker<'_> {
                         Ty::Unknown
                     }
                     t => {
-                        self.not_optional(&t, *op);
+                        let t = self.not_optional(t, *op, base.span);
                         self.method_call(t, name, args, expected, span)
                     }
                 }
@@ -8748,8 +8749,34 @@ impl Checker<'_> {
         Some(target)
     }
 
-    /// `x?.y` on a value that isn't optional.
-    fn not_optional(&mut self, t: &Ty, op: Span) {
+    /// `x?.y` on a value that isn't optional. Gives the type to read the member of: for a
+    /// `Result`, what an `Ok` holds, since `(x?).y` is what was meant, as Rust writes it.
+    fn not_optional(&mut self, t: Ty, op: Span, base: Span) -> Ty {
+        if let Ty::Result(ok, _) = &t {
+            self.err(
+                Diagnostic::error(
+                    "C0222",
+                    format!("`?.` reads a member of an optional value, but this is `{t}`"),
+                    op,
+                )
+                .with_label("not optional")
+                .with_note("to pass the `Err` on and then read the member, give the `?` parentheses of its own")
+                .with_fix(
+                    "pass the `Err` on first",
+                    vec![
+                        Edit {
+                            span: Span::at(base.start),
+                            replacement: "(".into(),
+                        },
+                        Edit {
+                            span: op,
+                            replacement: "?).".into(),
+                        },
+                    ],
+                ),
+            );
+            return (**ok).clone();
+        }
         self.err(
             Diagnostic::error(
                 "C0222",
@@ -8764,6 +8791,7 @@ impl Checker<'_> {
                 }],
             ),
         );
+        t
     }
 
     /// `let folded: int? = xs.Fold(None, (acc, x) => ...)`: the seed says nothing of `U`,

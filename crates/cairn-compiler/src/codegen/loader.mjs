@@ -32,6 +32,18 @@ export class CairnPanic extends Error {
   }
 }
 
+/**
+ * A `?` in the entry file's statements met an `Err` or a `None` (decision 0094): the
+ * program ends, and says so as an error, not a panic. It is a panic underneath, so whatever
+ * stops on a panic (a test, a task's owner, a request) stops on it the same way.
+ */
+export class CairnEnded extends CairnPanic {
+  constructor(message, options) {
+    super(message, options);
+    this.name = "CairnEnded";
+  }
+}
+
 /** A host that lacks something this program needs, said before any of the program runs. */
 /**
  * A task was cancelled (decision 0047), and a call into the program awaited it. To
@@ -4732,6 +4744,9 @@ export async function instantiate(given = {}) {
     panic: (message) => {
       throw new CairnPanic(message, { module });
     },
+    ended: (message) => {
+      throw new CairnEnded(message, { module });
+    },
     trap: (code) => {
       throw new CairnPanic(TRAPS[code] ?? `a bug in the compiler: trap ${code}`, { module });
     },
@@ -5685,6 +5700,11 @@ export async function run() {
     // to it goes under the report (decision 0087).
     const trail = panic.recorded ? [] : (panic.crumbs ?? []).map((c) => `    ${crumbLine(c)}`);
     if (trail.length > 0) trail.unshift("  after:");
+    // Ended by a `?` (decision 0094): an error the program met and passed on, not a bug.
+    if (panic instanceof CairnEnded) {
+      console.error(["error: " + panic.message, ...frames, ...trail].join("\n"));
+      return 1;
+    }
     console.error(["panic: " + panic.message, ...frames, ...trail].join("\n"));
     return 101;
   } finally {

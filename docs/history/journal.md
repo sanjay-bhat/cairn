@@ -5108,3 +5108,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   audit's 4-16). It now leaves them out and says so.
 - **Dead end.** I chased errors printed twice in a project's check; they were the output of
   two commands, one after the other.
+
+
+## 2026-12-20: `?` ends the program (decision 0094)
+
+- **Attempt.** Allow `?` in the entry file's statements, which the maintainer chose after
+  `cairn tools` showed decision 0093's own example program didn't check (C0214).
+- **Decided.** An `Err` or a `None` there ends the program, reported as `error: a `?` ended
+  the program:` with the value and its line, exit code 1. It is thrown as `CairnEnded`, a
+  subclass of the loader's `CairnPanic`, so tests, tasks and servers, which already stop on a
+  panic, needed nothing new; only the loader's `run` and the playground tell the two apart.
+  `main` keeps its signature: nothing returns, it throws.
+- **Decided.** Only the entry file: a test file's top-level `let`s are each test's setup,
+  where ending "the program" means nothing, so `?` there is still C0214, now saying why.
+- **Caught.** Writing the corpus program I wrote `Get(config, key)?.Length` myself and it was
+  refused: `?.` is the optional-member operator, as in C#. C0222's fix said "use `.`", which
+  for a `Result` gives a second error. It now offers `(x?).y`, as a suggestion, and reads on
+  with what an `Ok` holds, so a model sees one error with the fix, not two. Whether `x?.y` on
+  a `Result` should simply mean that is a question for later, measured on the gate's tasks.

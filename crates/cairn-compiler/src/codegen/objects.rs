@@ -2363,6 +2363,32 @@ impl FnGen<'_, '_> {
     pub(super) fn try_(&mut self, inner: &Expr, span: Span) -> R<Ty> {
         let t = self.ty(inner);
         let ret = self.ret.clone();
+        // In the entry file's statements there is no function to return from: an `Err` or
+        // a `None` ends the program, saying what it was (decision 0094).
+        if self.is_main
+            && !matches!(ret, Ty::Option(_) | Ty::Result(..))
+            && matches!(t, Ty::Option(_) | Ty::Result(..))
+        {
+            let Some(vt) = self.valtype(&t, inner.span)? else {
+                return Err(());
+            };
+            if self.expr_as(inner, &t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            let v = self.new_local(vt);
+            self.emit(I::LocalSet(v));
+            self.has_value(&t, v);
+            self.emit(I::I32Eqz);
+            self.emit(I::If(BlockType::Empty));
+            self.string_const("a `?` ended the program: ");
+            self.emit(I::LocalGet(v));
+            self.stringify(&t, span)?;
+            self.import(Import::Concat);
+            self.import(Import::Ended);
+            self.emit(I::Unreachable);
+            self.emit(I::End);
+            return self.held(&t, v, 0, span);
+        }
         // One error type turned into another by the function's own `From` (chapter 2).
         let convert = match (&t, &ret) {
             (Ty::Result(_, e), Ty::Result(_, f)) if e != f => self.m.error_from(e, f),

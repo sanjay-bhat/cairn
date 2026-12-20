@@ -12,6 +12,9 @@ pub(super) enum Import {
     Print,
     Write,
     Panic,
+    /// A `?` in the entry file's statements met an `Err` or a `None` (decision 0094): the
+    /// program ends, reported as an error.
+    Ended,
     Trap,
     IntToString,
     LongToString,
@@ -207,6 +210,7 @@ impl Import {
             Import::Print => ("cairn", "print"),
             Import::Write => ("cairn", "write"),
             Import::Panic => ("cairn", "panic"),
+            Import::Ended => ("cairn", "ended"),
             Import::Trap => ("cairn", "trap"),
             Import::IntToString => ("cairn", "int_to_string"),
             Import::LongToString => ("cairn", "long_to_string"),
@@ -394,7 +398,7 @@ impl Import {
             Import::JsFromF64 => (vec![ValType::F64], vec![ValType::EXTERNREF]),
             Import::JsToI64 => (vec![ValType::EXTERNREF], vec![ValType::I64]),
             Import::JsToF64 => (vec![ValType::EXTERNREF], vec![ValType::F64]),
-            Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
+            Import::Print | Import::Write | Import::Panic | Import::Ended => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),
             Import::Quote

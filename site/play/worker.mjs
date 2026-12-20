@@ -101,7 +101,9 @@ async function runProgram(id, wasm) {
     }
     const panic = asPanic(error);
     if (!panic) throw error;
-    return { exit: 101, ms: took(), panic: { message: panic.message, frames: cairnFrames(panic) } };
+    // A `?` that ended the program is an error it met, exit code 1 (decision 0094).
+    const ended = panic.name === "CairnEnded";
+    return { exit: ended ? 1 : 101, ms: took(), panic: { message: panic.message, frames: cairnFrames(panic), ended } };
   } finally {
     Error.stackTraceLimit = limit;
   }

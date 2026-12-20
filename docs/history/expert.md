@@ -1041,6 +1041,12 @@ Record: [0092](../decisions/0092-phase-5-plan.md).
 
 Record: [0093](../decisions/0093-code-modes-runner.md).
 
+### 0094: `?` ends the program
+
+**Decided** on 20 December 2026, while building [0093](#0093-code-modes-runner)'s `cairn tools`. The spec's code-mode program, written as 0093's record wrote it, didn't check: `(await Tracker.Search("open"))?` in the entry file's statements was C0214, "there's no function to return from", and the example had to move its loop into a function and unwrap. The maintainer **chose** to allow it, over teaching the primer to avoid it: in the entry file's statements an `Err` or a `None` **ends the program**, reported as an error, not a panic (`error: a `?` ended the program:`, the value as `Console.Print` prints it, the line, exit code 1). **The builder's part:** any error type will do, since nothing is converted; only the entry file, so a test file's top-level `?` is still C0214; underneath it is a kind of panic, the loader's `CairnEnded`, so tests, tasks and servers stop on it as on any panic without new code; code mode's runner gains a sixth outcome, `ended`. **Found on the way:** `x?.y` is the optional-member operator, so `(await f())?.Total`, as Rust writes it, is refused, and C0222's fix said "use `.`", which was wrong for a `Result`; it now offers `(x?).y` and reads on as if it were written so.
+
+Record: [0094](../decisions/0094-question-mark-ends-the-program.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

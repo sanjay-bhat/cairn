@@ -4238,6 +4238,31 @@
       "decision:0092",
       "decision:0045"
      ]
+    },
+    {
+     "id": "d0094-the-question-mark",
+     "title": "Nobody to hand it to",
+     "scene": "fork",
+     "caption": "A question mark hands a problem to whoever called. On a program's top lines nobody did, so the compiler said no, to the runner's own example. Now it stops the program and says why.",
+     "options": [
+      {
+       "label": "Stop the program and say why",
+       "chosen": true
+      },
+      {
+       "label": "Teach the AIs to avoid it"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Ending is reported as an error, not a panic."
+      }
+     ],
+     "sources": [
+      "decision:0094",
+      "decision:0093"
+     ]
     }
    ]
   },

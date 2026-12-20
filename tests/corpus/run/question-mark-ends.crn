@@ -1,0 +1,29 @@
+// In the entry file's statements, `?` gives what an `Ok` or a `Some` holds, and an `Err` or
+// a `None` ends the program, reported as an error with its value and its line, exit code 1
+// (decision 0094). Any error type will do, since nothing is converted. In a function written
+// here, `?` still returns from that function.
+//@ exit: 1
+//@ error: a `?` ended the program: Err(Missing(Key: "port"))
+enum ConfigError { Missing(string Key), Bad(string Key, string Text) }
+
+Result<string, ConfigError> Get(Map<string, string> config, string key) => match config.Get(key) {
+    Some(v) => Ok(v),
+    None => Err(ConfigError.Missing(key)),
+};
+
+int? Doubled(string text) {
+    let n = int.Parse(text)?;
+    return Some(n * 2);
+}
+
+let config = ["name": "cairn", "level": "3"];
+let name = Get(config, "name")?;
+Console.Print($"name: {name}");
+let level = int.Parse(Get(config, "level")?)?;
+Console.Print($"level: {level}");
+foreach (key in ["name", "level"]) {
+    Console.Print($"{key} is set: {(Get(config, key)?).Length > 0}");
+}
+Console.Print(Doubled("x"));
+let port = Get(config, "port")?;
+Console.Print($"never printed: {port}");

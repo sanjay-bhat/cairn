@@ -5174,3 +5174,15 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Tested.** Decision 0090's case: an issue whose title tells the model to close everything,
   and a program granted search and label that tries; it is refused with the line, and the
   server is never called, not even for the search.
+
+
+## 2026-12-20: the fuzzer's seed 911, a tuple of `void` given back
+
+- **What happened.** The fuzz run on step 3's push broke one promise: `(void, void) Main()
+  { todo().Print("main"); }` checked with no errors and then didn't build (C0301, a `void`
+  held in a tuple). Not from today's changes: a new seed found an old gap. A field that would
+  hold `void` was already refused (seed 330); a return type or a parameter wasn't.
+- **Decided.** The same rule for both: a return type or a parameter that would hold `void`
+  (a tuple, a list or an option of it) is C0204, "`(void, void)` would hold `void`". A
+  `Task<void>`, which compiles, is still fine. A corpus program holds it, and it came before
+  step 5, as the rule says.

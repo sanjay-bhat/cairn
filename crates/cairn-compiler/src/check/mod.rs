@@ -3622,11 +3622,28 @@ impl Checker<'_> {
                     Diagnostic::error("C0204", "a parameter can't be `void`", ast_p.span)
                         .with_label("there is no value to pass"),
                 );
+            } else if holds_void(&p.ty) {
+                self.err(
+                    Diagnostic::error("C0204", format!("`{}` would hold `void`", p.ty), ast_p.span)
+                        .with_label("there is no value to pass"),
+                );
             }
             if let Some(d) = &ast_p.default {
                 let found = self.value(d, Some(&p.ty));
                 self.expect_expr(d, &found, &p.ty);
             }
+        }
+        // `(void, void) Main()`: a value that would hold `void` is no value to give back, as it
+        // is none to keep in a field (the fuzzer's seed 911).
+        if holds_void(&sig.ret) {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`{}` would hold `void`", sig.ret),
+                    f.ret.span,
+                )
+                .with_label("there is no value to give back"),
+            );
         }
         let returns_value = sig.ret != Ty::Void && !sig.ret.is_vague();
         match body {

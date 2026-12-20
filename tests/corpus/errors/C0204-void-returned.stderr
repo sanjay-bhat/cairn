@@ -1,0 +1,25 @@
+error[C0204]: `(void, void)` would hold `void`
+  --> errors/C0204-void-returned.crn:4:1
+   |
+ 4 | (void, void) Main() {
+   | ^^^^^^^^^^^^ there is no value to give back
+
+warning[C0231]: unfinished code
+  --> errors/C0204-void-returned.crn:5:5
+   |
+ 5 |     todo().Print("main");
+   |     ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+error[C0204]: `List<void>` would hold `void`
+  --> errors/C0204-void-returned.crn:8:1
+   |
+ 8 | List<void> Nothing() => [];
+   | ^^^^^^^^^^ there is no value to give back
+
+error[C0204]: `(int, void)` would hold `void`
+  --> errors/C0204-void-returned.crn:10:11
+   |
+10 | void Take((int, void) pair) {}
+   |           ^^^^^^^^^^^^^^^^ there is no value to pass
+

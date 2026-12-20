@@ -13,6 +13,7 @@
 // No dependencies, as the package has none: `fromMcp` takes any object with `callTool`, as
 // an MCP client has.
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,10 @@ const day = () => {
   return new Date(s * 1000).toISOString().slice(0, 10);
 };
 const listText = (list) => (typeof list === "string" ? list : JSON.stringify(list));
+const sha = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
+
+/** The version of the trace a run records (decision 0093): milestone 3 widens it. */
+export const TRACE_VERSION = 1;
 
 /**
  * A server's tool list, as MCP's `tools/list` gives it, as the Cairn file `cairn tools`
@@ -83,7 +88,7 @@ function pinsOf(source) {
   const out = [];
   for (const line of source.split("\n")) {
     const m = /^\s*\/\/ cairn:tool (\S+) (\S+) (sha256:[0-9a-f]{64})$/.exec(line);
-    if (m) out.push({ tool: m[1], method: m[2] });
+    if (m) out.push({ tool: m[1], method: m[2], hash: m[3] });
   }
   return out;
 }
@@ -136,8 +141,29 @@ export async function createRunner({ tools } = {}) {
     return { ok: checked.errors.length === 0, ...checked };
   }
 
-  /** Runs `code` with `grant`, under `budget`, in a worker unless `inline`. */
-  async function run(code, { grant = [], budget = {}, inline = false } = {}) {
+  /**
+   * Runs `code` with `grant`, under `budget`, in a worker unless `inline`. With `record`, the
+   * result has a `trace`: every tool call in order, with its arguments, its answer and the
+   * step it was made at, which `replay` answers from.
+   */
+  async function run(code, options = {}) {
+    return go(code, options, null);
+  }
+
+  /**
+   * Runs `code` again with its tools answered from `trace`, calling nothing. The nth call has
+   * to be the recorded tool with the recorded arguments, or the replay stops and says where
+   * the two parted (`diverged`). A trace of another program, compiler or tool definition is
+   * refused, unless `changed` asks to try a changed program against the recorded answers.
+   */
+  async function replay(code, trace, { changed = false, inline = false } = {}) {
+    if (trace?.cairnTrace !== TRACE_VERSION || !Array.isArray(trace.calls)) {
+      throw new TypeError(`replay takes a trace a run recorded (version ${TRACE_VERSION})`);
+    }
+    return go(code, { grant: trace.grant, budget: trace.budget, inline }, { trace, changed });
+  }
+
+  async function go(code, { grant = [], budget = {}, inline = false, record = false } = {}, replaying) {
     if (typeof code !== "string") throw new TypeError("run takes the program's text");
     if (!Array.isArray(grant) || grant.some((g) => typeof g !== "string")) throw new TypeError("`grant` is a list of capabilities");
     // Tools are all a program is granted (decision 0093): `Tool`, a server, or one tool.
@@ -191,27 +217,77 @@ export async function createRunner({ tools } = {}) {
         });
       }
     }
+    // A trace of another program, compiler or tool is stale (decision 0089, A-S3).
+    const programHash = sha(code);
+    const reachedPins = Object.fromEntries(
+      reach.map((x) => {
+        const s = servers.find((y) => y.server === x.server);
+        return [x.capability, s.pins.find((p) => `${s.owner}.${p.method}` === x.capability)?.hash];
+      }),
+    );
+    if (replaying) {
+      const { trace, changed: tryingAFix } = replaying;
+      if (trace.program !== programHash && !tryingAFix) refused.push({ reason: "stale trace", message: "the program isn't the one recorded: replay it with `changed: true` to try it against the recorded answers" });
+      if (trace.compiler !== c.version && !tryingAFix) refused.push({ reason: "stale trace", message: `the trace was recorded with Cairn ${trace.compiler}, and this is ${c.version}` });
+      for (const [cap, hash] of Object.entries(trace.tools ?? {})) {
+        if (reachedPins[cap] !== undefined && reachedPins[cap] !== hash) refused.push({ reason: "stale trace", capability: cap, message: `the tool \`${cap}\` isn't the one recorded: its definition changed` });
+      }
+    }
     if (refused.length > 0) return { outcome: "refused", refused, reach, output: "", steps: 0, calls: {} };
 
+    // A replay that parts from its trace stops there: the run is over, whatever the program
+    // was waiting for.
+    let stopRun;
+    const stopped = new Promise((resolve) => (stopRun = resolve));
+    const recorded = [];
+    let next = 0;
     // A tool call: counted against every limit that covers its capability, and made only
-    // within all of them.
+    // within all of them; or, in a replay, answered from the trace.
     const made = {};
     const counted = {};
-    const callTool = async (module, method, args) => {
+    const callTool = async (module, method, args, step) => {
       const s = servers.find((x) => `tools:${x.server}` === module);
       const pin = s?.pins.find((p) => p.method === method);
       if (!pin) throw Object.assign(new Error(`no such tool: ${module} ${method}`), { name: "Error" });
       const cap = `${s.owner}.${method}`;
+      if (replaying) {
+        const at = next++;
+        const expected = replaying.trace.calls[at];
+        if (!expected || expected.capability !== cap || expected.arguments !== args) {
+          stopRun({
+            outcome: "diverged",
+            output: "",
+            steps: step,
+            diverged: { at, expected: expected ? { capability: expected.capability, arguments: expected.arguments } : null, got: { capability: cap, arguments: args } },
+          });
+          return new Promise(() => {});
+        }
+        made[cap] = (made[cap] ?? 0) + 1;
+        if (expected.failed) throw Object.assign(new Error(expected.failed.message), { name: expected.failed.name });
+        return expected.answer;
+      }
+      // Recorded before it is made or refused, so a replay gives the program the same.
+      const entry = { capability: cap, tool: pin.tool, arguments: args, step };
+      if (record) recorded.push(entry);
+      const failed = (e) => {
+        entry.failed = { name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) };
+        return e;
+      };
       for (const [key, limit] of Object.entries(calls)) {
-        if (!covers(key, cap)) continue;
-        if ((counted[key] ?? 0) >= limit) {
-          throw Object.assign(new Error(JSON.stringify({ capability: key, limit })), { name: "CairnBudgetExceeded" });
+        if (covers(key, cap) && (counted[key] ?? 0) >= limit) {
+          throw failed(Object.assign(new Error(JSON.stringify({ capability: key, limit })), { name: "CairnBudgetExceeded" }));
         }
       }
       for (const key of Object.keys(calls)) if (covers(key, cap)) counted[key] = (counted[key] ?? 0) + 1;
       made[cap] = (made[cap] ?? 0) + 1;
-      const answer = await s.call(pin.tool, args);
-      if (typeof answer !== "string") throw new Error(`\`${pin.tool}\`'s answer isn't JSON text`);
+      let answer;
+      try {
+        answer = await s.call(pin.tool, args);
+      } catch (e) {
+        throw failed(e);
+      }
+      if (typeof answer !== "string") throw failed(new Error(`\`${pin.tool}\`'s answer isn't JSON text`));
+      entry.answer = answer;
       return answer;
     };
     const job = {
@@ -222,19 +298,42 @@ export async function createRunner({ tools } = {}) {
       grant,
       servers: Object.fromEntries(servers.map((s) => [`tools:${s.server}`, s.pins.map((p) => p.method)])),
     };
-    const ended = inline ? await runInline(job, callTool) : await runInWorker(job, limits, callTool);
-    return { ...ended, reach, calls: made, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
+    const ended = inline ? await runInline(job, callTool, stopped) : await runInWorker(job, limits, callTool, stopped);
+    const result = { ...ended, reach, calls: made, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
+    if (record) {
+      result.trace = {
+        cairnTrace: TRACE_VERSION,
+        compiler: c.version,
+        program: programHash,
+        tools: reachedPins,
+        grant,
+        budget: { ...limits, ...(Object.keys(calls).length > 0 ? { calls } : {}) },
+        calls: recorded,
+        outcome: result.outcome,
+        steps: result.steps,
+        output: sha(result.output),
+      };
+    }
+    if (replaying) {
+      const { trace } = replaying;
+      result.replayed = true;
+      result.matches = result.outcome === trace.outcome && result.steps === trace.steps && sha(result.output) === trace.output && next === trace.calls.length;
+    }
+    return result;
   }
 
-  return { signatures, check, run };
+  return { signatures, check, run, replay };
 }
 
-async function runInline(job, callTool) {
-  return execute({ ...job, call: callTool });
+async function runInline(job, callTool, stopped) {
+  let printed = "";
+  const onOutput = (text) => (printed += text);
+  return Promise.race([execute({ ...job, call: callTool, onOutput }), stopped.then((result) => ({ ...result, output: printed }))]);
 }
 
-function runInWorker(job, limits, callTool) {
+function runInWorker(job, limits, callTool, stopped) {
   return new Promise((resolve) => {
+    stopped.then((result) => finish({ ...result, output: printed }));
     let settled = false;
     // What it has printed so far, which a run stopped for time or memory still hands back.
     let printed = "";
@@ -263,7 +362,7 @@ function runInWorker(job, limits, callTool) {
       }
       if (m.type !== "call") return;
       try {
-        const text = await callTool(m.module, m.method, m.args);
+        const text = await callTool(m.module, m.method, m.args, m.step);
         if (!settled) worker.postMessage({ id: m.id, ok: true, text });
       } catch (e) {
         if (!settled) worker.postMessage({ id: m.id, ok: false, name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) });

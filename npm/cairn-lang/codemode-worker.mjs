@@ -19,9 +19,9 @@ const lineOf = (frames) => {
 };
 
 /**
- * Runs the built program. `call(module, method, args)` makes a tool call and resolves to its
- * answer as JSON text, or rejects with what to throw into the program. Resolves to how it
- * ended: `{ outcome, output, steps, ... }`.
+ * Runs the built program. `call(module, method, args, step)` makes a tool call, at the step
+ * the program had taken, and resolves to its answer as JSON text, or rejects with what to
+ * throw into the program. Resolves to how it ended: `{ outcome, output, steps, ... }`.
  */
 export async function execute({ loader, wasm, steps, output: cap, grant, servers, call, onOutput }) {
   const { instantiate, asPanic, cairnFrames } = await import(`data:text/javascript;base64,${Buffer.from(loader).toString("base64")}`);
@@ -37,12 +37,12 @@ export async function execute({ loader, wasm, steps, output: cap, grant, servers
   // A module for each server, filled with its tools and nothing else: no property is read
   // from a prototype, so the program can bind nothing the host didn't name.
   const modules = new Map();
+  let made;
   for (const [module, methods] of Object.entries(servers)) {
     const tools = Object.create(null);
-    for (const method of methods) tools[method] = (args) => call(module, method, args);
+    for (const method of methods) tools[method] = (args) => call(module, method, args, made?.stepsTaken() ?? 0);
     modules.set(module, tools);
   }
-  let made;
   try {
     made = await instantiate({ bytes: wasm, output, modules, grant, steps });
   } catch (error) {
@@ -81,11 +81,11 @@ if (!isMainThread && workerData?.cairnCodemode === 1) {
       p.reject(e);
     }
   });
-  const call = (module, method, args) =>
+  const call = (module, method, args, step) =>
     new Promise((resolve, reject) => {
       const id = next++;
       pending.set(id, { resolve, reject });
-      parentPort.postMessage({ type: "call", id, module, method, args });
+      parentPort.postMessage({ type: "call", id, module, method, args, step });
     });
   const onOutput = (s) => parentPort.postMessage({ type: "printed", s });
   const done = await execute({ ...workerData, call, onOutput });

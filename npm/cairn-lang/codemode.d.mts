@@ -52,10 +52,42 @@ export interface RunOptions {
   budget?: Budget;
   /** In the host's own thread: steps, calls and output are limited, time and memory aren't. */
   inline?: boolean;
+  /** Keep a trace of every tool call, which `replay` answers from. Off unless asked for: it holds whatever the tools returned. */
+  record?: boolean;
+}
+
+/** One tool call as a run recorded it. */
+export interface TracedCall {
+  capability: string;
+  tool: string;
+  /** As the program wrote them: JSON text. */
+  arguments: string;
+  /** The steps the program had taken when it made the call. */
+  step: number;
+  /** The answer, as JSON text; or how it failed. */
+  answer?: string;
+  failed?: { name: string; message: string };
+}
+
+/** What a recorded run keeps (decision 0093): enough to run it again exactly, calling nothing. */
+export interface Trace {
+  cairnTrace: 1;
+  compiler: string;
+  /** `sha256:` of the program's text. */
+  program: string;
+  /** The pinned hash of each tool the program reaches. */
+  tools: Record<string, string>;
+  grant: string[];
+  budget: Budget;
+  calls: TracedCall[];
+  outcome: RunResult["outcome"];
+  steps: number | null;
+  /** `sha256:` of what it printed. */
+  output: string;
 }
 
 export interface Refusal {
-  reason: "not granted" | "extern" | "tool changed" | "tool gone" | "host";
+  reason: "not granted" | "extern" | "tool changed" | "tool gone" | "stale trace" | "host";
   message: string;
   capability?: string;
   tool?: string;
@@ -65,7 +97,8 @@ export interface Refusal {
 }
 
 export interface RunResult {
-  outcome: "errors" | "refused" | "finished" | "panicked" | "ended" | "budget";
+  /** `diverged` only in a replay: the program made a call the trace doesn't have there. */
+  outcome: "errors" | "refused" | "finished" | "panicked" | "ended" | "budget" | "diverged";
   /** What it printed, up to the budget's `output`. */
   output: string;
   /** Steps taken; `null` where the host ended the worker. */
@@ -82,6 +115,13 @@ export interface RunResult {
   budget?: { limit: "steps" | "time" | "memory" | "output"; max: number; line?: number | null };
   /** Said of an inline run: what it couldn't limit. */
   inline?: string;
+  /** With `record`. */
+  trace?: Trace;
+  /** In a replay: where it parted from its trace, what was recorded there and what was asked. */
+  diverged?: { at: number; expected: { capability: string; arguments: string } | null; got: { capability: string; arguments: string } };
+  replayed?: true;
+  /** In a replay: it ended as recorded, at the same step, printing the same, with every recorded call made. */
+  matches?: boolean;
 }
 
 export interface Runner {
@@ -89,7 +129,11 @@ export interface Runner {
   readonly signatures: string;
   check(code: string): Promise<Checked>;
   run(code: string, options?: RunOptions): Promise<RunResult>;
+  /** The run again, its tools answered from `trace`; `changed` tries a changed program against the recorded answers. */
+  replay(code: string, trace: Trace, options?: { changed?: boolean; inline?: boolean }): Promise<RunResult>;
 }
+
+export declare const TRACE_VERSION: 1;
 
 export declare const DEFAULT_BUDGET: Readonly<Required<Omit<Budget, "calls">>>;
 export declare function createRunner(options: { tools: Record<string, Server> }): Promise<Runner>;

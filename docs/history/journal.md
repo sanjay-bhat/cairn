@@ -5186,3 +5186,23 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   (a tuple, a list or an option of it) is C0204, "`(void, void)` would hold `void`". A
   `Task<void>`, which compiles, is still fine. A corpus program holds it, and it came before
   step 5, as the rule says.
+
+
+## 2026-12-20: the trace and replay (decision 0093, step 5)
+
+- **Attempt.** Record a code-mode run's tool calls, and replay it with its tools answered
+  from the recording, calling nothing.
+- **Decided.** A call is recorded before it is made or refused, so a call its budget refused
+  is in the trace too and a replay gives the program the same `BudgetExceeded`. Each call
+  keeps the step it was made at, which the worker reads from the counter as the call leaves.
+  A replay that parts from its trace can't be stopped from inside the program, which would
+  only see a failed call and go on: the runner ends the worker (or, inline, stops waiting)
+  and says `diverged`, with the call recorded there and the one asked for.
+- **Decided.** A trace of another program, another compiler or another tool definition is
+  refused as stale; `changed: true` lets a host try a changed program, or a newer compiler,
+  against the recorded answers, but never a changed tool. A replay says whether it `matches`:
+  the same outcome, steps and output, with every recorded call made.
+- **Caught.** My test expected the search at step 1; it is at 2, since a tool's generated
+  wrapper is a function of the project and entering it counts, as entering any function does.
+  The runner was right. And a test's "changed program" changed the wrong `"bug"`, so it parted
+  at the third call, which the runner also had right.

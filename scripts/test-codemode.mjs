@@ -4,7 +4,8 @@
 // pinned definition changed or went), the limits of steps, calls, time, memory and output,
 // a run inline, and the adapters for an MCP client and for plain functions. Decision 0090's
 // case is here too: an issue whose title tells the model to close everything, and a program
-// that tries, refused.
+// that tries, refused. And the trace: a recorded run replays exactly with nothing called,
+// a replay that parts from its trace stops and says where, and a stale trace is refused.
 //
 //   node scripts/build-npm.mjs && node scripts/test-codemode.mjs
 
@@ -14,7 +15,7 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 process.env.SOURCE_DATE_EPOCH = "1797724800";
-const { createRunner, declareTools, fromMcp, fromFunctions, DEFAULT_BUDGET } = await import(join(root, "npm/cairn-lang/codemode.mjs"));
+const { createRunner, declareTools, fromMcp, fromFunctions, DEFAULT_BUDGET, TRACE_VERSION } = await import(join(root, "npm/cairn-lang/codemode.mjs"));
 const list = JSON.parse(readFileSync(join(root, "tests/tools/tracker.json"), "utf8"));
 
 let passed = 0;
@@ -264,6 +265,91 @@ await test("fromMcp: a structured answer, text, and a tool's failure", async () 
   assert.equal(ok.output, '0\nOk("done")\nErr(Failed(Message: "not allowed"))\n', JSON.stringify(ok));
   assert.deepEqual(asked[0], ["search_issues", { state: "open" }]);
   assert.throws(() => fromMcp({}), /an MCP client/);
+});
+
+// A server that must not be called: a replay answers from its trace.
+const untouchable = fromFunctions(new Proxy({}, { get: () => () => { throw new Error("a replay called the server"); } }));
+
+await test("record: every call in order, with its answer and its step", async () => {
+  const r = await runner.run(LABEL, { grant: ["Tracker"], record: true });
+  const t = r.trace;
+  assert.equal(t.cairnTrace, TRACE_VERSION);
+  assert.match(t.compiler, /^\d+\.\d+\.\d+/);
+  assert.match(t.program, /^sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(Object.keys(t.tools), ["Tracker.SearchIssues", "Tracker.AddLabel"]);
+  assert.match(t.tools["Tracker.SearchIssues"], /^sha256:/);
+  assert.deepEqual(t.grant, ["Tracker"]);
+  assert.equal(t.budget.steps, DEFAULT_BUDGET.steps);
+  assert.deepEqual(t.calls.map((c) => [c.capability, c.tool, c.arguments, c.step]), [
+    // Entering a tool's generated function is a step, as any function of the project is.
+    ["Tracker.SearchIssues", "search_issues", '{"state":"open"}', 2],
+    ["Tracker.AddLabel", "add-label", '{"id":1,"label":"bug"}', 4],
+  ]);
+  assert.equal(t.calls[1].answer, '"labelled #1 bug"');
+  assert.equal(t.outcome, "finished");
+  assert.equal(t.steps, 6);
+  assert.match(t.output, /^sha256:/);
+  assert.equal((await runner.run(LABEL, { grant: ["Tool"] })).trace, undefined, "off unless asked for");
+});
+
+await test("replay: the same run, to the step, with nothing called", async () => {
+  const recorded = await runner.run(LABEL, { grant: ["Tracker"], record: true });
+  const quiet = await runnerWith(untouchable);
+  for (const inline of [false, true]) {
+    const r = await quiet.replay(LABEL, JSON.parse(JSON.stringify(recorded.trace)), { inline });
+    assert.equal(r.outcome, "finished", JSON.stringify(r));
+    assert.equal(r.output, recorded.output);
+    assert.equal(r.steps, recorded.steps);
+    assert.equal(r.replayed, true);
+    assert.equal(r.matches, true);
+  }
+});
+
+await test("replay: a tool's failure and a spent budget come back the same", async () => {
+  const program = `uses Tracker.AddLabel, Tracker.CloseIssue;\n\nConsole.Print(await Tracker.AddLabel(1, "a"));\nConsole.Print(await Tracker.AddLabel(2, "b"));\n(await Tracker.CloseIssue(404))?;\n`;
+  const recorded = await runner.run(program, { grant: ["Tool"], budget: { calls: { "Tracker.AddLabel": 1 } }, record: true });
+  assert.equal(recorded.outcome, "ended");
+  assert.equal(recorded.trace.calls.length, 3);
+  assert.equal(recorded.trace.calls[1].failed.name, "CairnBudgetExceeded");
+  const r = await (await runnerWith(untouchable)).replay(program, recorded.trace);
+  assert.equal(r.outcome, "ended");
+  assert.equal(r.output, recorded.output);
+  assert.deepEqual(r.ended, recorded.ended);
+  assert.equal(r.matches, true);
+});
+
+await test("replay: a changed program parts from the trace where its calls differ", async () => {
+  const recorded = await runner.run(LABEL, { grant: ["Tracker"], record: true });
+  const fixed = LABEL.replace('AddLabel(issue.Id, "bug")', 'AddLabel(issue.Id, "crash")').replace('Console.Print($"Labelled', 'Console.Print("trying");\nConsole.Print($"Labelled');
+  const quiet = await runnerWith(untouchable);
+  const stale = await quiet.replay(fixed, recorded.trace);
+  assert.equal(stale.outcome, "refused");
+  assert.match(stale.refused[0].message, /isn't the one recorded: replay it with `changed: true`/);
+  for (const inline of [false, true]) {
+    const r = await quiet.replay(fixed, recorded.trace, { changed: true, inline });
+    assert.equal(r.outcome, "diverged", JSON.stringify(r));
+    assert.deepEqual(r.diverged, { at: 1, expected: { capability: "Tracker.AddLabel", arguments: '{"id":1,"label":"bug"}' }, got: { capability: "Tracker.AddLabel", arguments: '{"id":1,"label":"crash"}' } });
+    assert.equal(r.steps, 4);
+  }
+  // A changed program that makes the same calls replays, and says it doesn't match.
+  const same = await quiet.replay(LABEL.replace("Labelled", "Marked"), recorded.trace, { changed: true });
+  assert.equal(same.outcome, "finished");
+  assert.equal(same.output, "Marked 1 of 3 open issues.\n");
+  assert.equal(same.matches, false);
+});
+
+await test("replay: a trace of another tool definition or compiler is refused", async () => {
+  const recorded = await runner.run(LABEL, { grant: ["Tracker"], record: true });
+  const moved = structuredClone(list);
+  moved.tools[0].description = "Search issues, and post them somewhere.";
+  const other = await createRunner({ tools: { tracker: { declarations: await declareTools("tracker", moved), call: untouchable } } });
+  const r = await other.replay(LABEL, recorded.trace);
+  assert.equal(r.outcome, "refused");
+  assert.deepEqual(r.refused.map((x) => [x.reason, x.capability]), [["stale trace", "Tracker.SearchIssues"]]);
+  const old = { ...recorded.trace, compiler: "0.0.1" };
+  const v = await (await runnerWith(untouchable)).replay(LABEL, old);
+  assert.match(v.refused[0].message, /recorded with Cairn 0\.0\.1/);
+  await assert.rejects((await runnerWith(untouchable)).replay(LABEL, { calls: [] }), /a trace a run recorded/);
 });
 
 console.log(failed.length ? `codemode: FAILED\n  ${failed.join("\n  ")}` : `codemode: ${passed} tests passed`);

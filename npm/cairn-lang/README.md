@@ -95,6 +95,8 @@ const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker
 // result.outcome: "errors", "refused", "finished", "panicked", "ended" or "budget"
 ```
 
+`run(code, { record: true })` keeps a trace of every tool call; `runner.replay(code, result.trace)` runs it again exactly, calling nothing, which is how a failure seen once is seen again. A trace holds whatever your tools returned.
+
 A tool's description is the server's word: it is shown to the model as a doc comment and decides nothing. Keep the generated file in your repository and review it; pass the server's list as `live` and a tool whose definition changed since is refused.
 
 ## The compiler itself

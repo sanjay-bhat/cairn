@@ -10,9 +10,9 @@ capability Tracker.AddLabel : Tool;
 capability Tracker.CloseIssue : Tool;
 capability Tracker.Stats : Tool;
 
-public record Issue(long Id, string Title, List<string> Labels, bool Open, string? Assignee);
+public record TrackerIssue(long Id, string Title, List<string> Labels, bool Open, string? Assignee);
 
-public record SearchIssuesResult(List<Issue> Issues, long Total);
+public record TrackerSearchIssuesResult(List<TrackerIssue> Issues, long Total);
 
 [Js("SearchIssues", module: "tools:tracker")]
 private async extern Result<string, JsError> SearchIssuesCall(string arguments) uses Tracker.SearchIssues;
@@ -31,22 +31,22 @@ public opaque record Tracker() {
     /// `state`: Which issues. One of "open", "closed", "all".
     /// `perPage`: How many to give. The server's default is 30.
     /// The server says: it only reads.
-    public static async Result<SearchIssuesResult, ToolError> SearchIssues(string state, long? perPage = None, List<string>? labels = None) uses Tracker.SearchIssues {
-        let arguments: List<string> = [];
-        Tools.Add(arguments, "state", state);
-        Tools.AddSome(arguments, "per_page", perPage);
-        Tools.AddSome(arguments, "labels", labels);
-        return Tools.Read<SearchIssuesResult>(await SearchIssuesCall(Tools.Object(arguments)), false);
+    public static async Result<TrackerSearchIssuesResult, ToolError> SearchIssues(string state, long? perPage = None, List<string>? labels = None) uses Tracker.SearchIssues {
+        let _arguments: List<string> = [];
+        Tools.Add(_arguments, "state", state);
+        Tools.AddSome(_arguments, "per_page", perPage);
+        Tools.AddSome(_arguments, "labels", labels);
+        return Tools.Read<TrackerSearchIssuesResult>(await SearchIssuesCall(Tools.Object(_arguments)), false);
     }
 
     // cairn:tool add-label AddLabel sha256:031ac37f9edda76fddbd0d19d6582478cb1e7f7472e777719d662f7013a62e9b
     /// Add a label to an issue.
     /// The server says: calling it again with the same arguments does nothing more.
     public static async Result<string, ToolError> AddLabel(long id, string label) uses Tracker.AddLabel {
-        let arguments: List<string> = [];
-        Tools.Add(arguments, "id", id);
-        Tools.Add(arguments, "label", label);
-        return Tools.Read<string>(await AddLabelCall(Tools.Object(arguments)), true);
+        let _arguments: List<string> = [];
+        Tools.Add(_arguments, "id", id);
+        Tools.Add(_arguments, "label", label);
+        return Tools.Read<string>(await AddLabelCall(Tools.Object(_arguments)), true);
     }
 
     // cairn:tool close_issue CloseIssue sha256:9e07d7a6e66cd1444af2402982819a2a62f3802be34d7c090ba341185df1a30c
@@ -54,11 +54,11 @@ public opaque record Tracker() {
     /// `extra`: Anything else. JSON text, as the server's schema describes it: there is no Cairn type for it yet.
     /// The server says: it may delete or overwrite.
     public static async Result<string, ToolError> CloseIssue(long id, string? comment = None, string? extra = None) uses Tracker.CloseIssue {
-        let arguments: List<string> = [];
-        Tools.Add(arguments, "id", id);
-        Tools.AddSome(arguments, "comment", comment);
-        Tools.AddSomeJson(arguments, "extra", extra);
-        return Tools.Read<string>(await CloseIssueCall(Tools.Object(arguments)), true);
+        let _arguments: List<string> = [];
+        Tools.Add(_arguments, "id", id);
+        Tools.AddSome(_arguments, "comment", comment);
+        Tools.AddSomeJson(_arguments, "extra", extra);
+        return Tools.Read<string>(await CloseIssueCall(Tools.Object(_arguments)), true);
     }
 
     // cairn:tool stats Stats sha256:e517ecee1e4ae754596ab13762b8eea2b475e067f7371a22a9620534351aed3d

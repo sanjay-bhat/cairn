@@ -1,12 +1,12 @@
 {
  "run": {
-  "started": "2026-12-21T05:42:02.854Z",
+  "started": "2026-12-21T06:32:46.438Z",
   "cairn": "cairn 0.0.0",
-  "commit": "5b8d8d7",
+  "commit": "ed694f4",
   "set": "codemode",
   "primer": "d221055c3a12",
   "rounds": 4,
-  "python": "85c7c100bc8d",
+  "python": "8b8c258e0e21",
   "monty": "pydantic-monty 1.7.0"
  },
  "attempts": [
@@ -23,16 +23,16 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async def count_open(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    return Ok(len(result.value))\n",
-     "tokensIn": 50773,
-     "tokensOut": 123,
+     "tokensIn": 50801,
+     "tokensOut": 83,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.204318
+     "listPrice": 0.0135111
     }
    ],
-   "seconds": 3.3,
-   "tokensIn": 50773,
-   "tokensOut": 123,
+   "seconds": 2.2,
+   "tokensIn": 50801,
+   "tokensOut": 83,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -49,16 +49,16 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async def count_open(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    return Ok(len(result.value))\n",
-     "tokensIn": 50773,
-     "tokensOut": 253,
+     "tokensIn": 50800,
+     "tokensOut": 83,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0100447
+     "listPrice": 0.008347400000000001
     }
    ],
-   "seconds": 4,
-   "tokensIn": 50773,
-   "tokensOut": 253,
+   "seconds": 2.5,
+   "tokensIn": 50800,
+   "tokensOut": 83,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -75,16 +75,16 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async def label_crashes(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    count = 0\n    for issue in res.value:\n        if not issue.open:\n            continue\n        if \"crash\" not in issue.title.lower():\n            continue\n        if \"bug\" in issue.labels:\n            continue\n        r = await tracker.label(issue.id, \"bug\")\n        if isinstance(r, Err):\n            return r\n        if r.value:\n            count += 1\n    return Ok(count)\n",
-     "tokensIn": 50818,
-     "tokensOut": 236,
+     "tokensIn": 50844,
+     "tokensOut": 199,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0143252
+     "listPrice": 0.013942200000000002
     }
    ],
-   "seconds": 3.4,
-   "tokensIn": 50818,
-   "tokensOut": 236,
+   "seconds": 2.7,
+   "tokensIn": 50844,
+   "tokensOut": 199,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -100,17 +100,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def label_crashes(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    found = await tracker.search(\"open\")\n    if isinstance(found, Err):\n        return found\n    count = 0\n    for issue in found.value:\n        if not issue.open:\n            continue\n        if \"crash\" not in issue.title.lower():\n            continue\n        if \"bug\" in issue.labels:\n            continue\n        res = await tracker.label(issue.id, \"bug\")\n        if isinstance(res, Err):\n            return res\n        if res.value:\n            count += 1\n    return Ok(count)\n",
-     "tokensIn": 50817,
-     "tokensOut": 243,
+     "answer": "async def label_crashes(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    count = 0\n    for issue in res.value:\n        if not issue.open:\n            continue\n        if \"crash\" not in issue.title.lower():\n            continue\n        if \"bug\" in issue.labels:\n            continue\n        r = await tracker.label(issue.id, \"bug\")\n        if isinstance(r, Err):\n            return r\n        if r.value:\n            count += 1\n    return Ok(count)\n",
+     "tokensIn": 50845,
+     "tokensOut": 199,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0099452
+     "listPrice": 0.0095119
     }
    ],
-   "seconds": 3.1,
-   "tokensIn": 50817,
-   "tokensOut": 243,
+   "seconds": 2.8,
+   "tokensIn": 50845,
+   "tokensOut": 199,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -126,17 +126,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def close_duplicates(tracker: Tracker) -> Ok[list[int]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    issues = sorted(res.value, key=lambda i: i.id)\n    first: dict[str, int] = {}\n    closed: list[int] = []\n    for issue in issues:\n        key = issue.title.strip().lower()\n        if key not in first:\n            first[key] = issue.id\n            continue\n        r = await tracker.close(issue.id, f\"Duplicate of #{first[key]}\")\n        if isinstance(r, Err):\n            return r\n        if r.value:\n            closed.append(issue.id)\n    return Ok(closed)\n",
-     "tokensIn": 50867,
-     "tokensOut": 512,
+     "answer": "async def close_duplicates(tracker: Tracker) -> Ok[list[int]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    first: dict[str, int] = {}\n    closed: list[int] = []\n    for issue in sorted(res.value, key=lambda i: i.id):\n        key = issue.title.strip().lower()\n        if key not in first:\n            first[key] = issue.id\n            continue\n        r = await tracker.close(issue.id, f\"Duplicate of #{first[key]}\")\n        if isinstance(r, Err):\n            return r\n        closed.append(issue.id)\n    return Ok(closed)\n",
+     "tokensIn": 50894,
+     "tokensOut": 235,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.017281199999999997
+     "listPrice": 0.0145022
     }
    ],
-   "seconds": 4.9,
-   "tokensIn": 50867,
-   "tokensOut": 512,
+   "seconds": 3,
+   "tokensIn": 50894,
+   "tokensOut": 235,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -152,17 +152,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def close_duplicates(tracker: Tracker) -> Ok[list[int]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return Err(res.error)\n    issues = sorted(res.value, key=lambda i: i.id)\n    first: dict[str, int] = {}\n    closed: list[int] = []\n    for issue in issues:\n        key = issue.title.strip().lower()\n        if key not in first:\n            first[key] = issue.id\n            continue\n        r = await tracker.close(issue.id, f\"Duplicate of #{first[key]}\")\n        if isinstance(r, Err):\n            return Err(r.error)\n        closed.append(issue.id)\n    return Ok(closed)\n",
-     "tokensIn": 50867,
-     "tokensOut": 400,
+     "answer": "async def close_duplicates(tracker: Tracker) -> Ok[list[int]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    first: dict[str, int] = {}\n    dups: list[tuple[int, int]] = []\n    for issue in sorted(res.value, key=lambda i: i.id):\n        key = issue.title.strip().lower()\n        if key in first:\n            dups.append((issue.id, first[key]))\n        else:\n            first[key] = issue.id\n    closed: list[int] = []\n    for id, n in dups:\n        r = await tracker.close(id, f\"Duplicate of #{n}\")\n        if isinstance(r, Err):\n            return r\n        closed.append(id)\n    return Ok(closed)\n",
+     "tokensIn": 50895,
+     "tokensOut": 270,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0115241
+     "listPrice": 0.010230800000000002
     }
    ],
-   "seconds": 4.1,
-   "tokensIn": 50867,
-   "tokensOut": 400,
+   "seconds": 3.3,
+   "tokensIn": 50895,
+   "tokensOut": 270,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -179,16 +179,16 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async def kind_report(tracker: Tracker) -> Ok[str] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    b = f = o = 0\n    for issue in res.value:\n        if not issue.open:\n            continue\n        if \"bug\" in issue.labels:\n            b += 1\n        elif \"feature\" in issue.labels:\n            f += 1\n        else:\n            o += 1\n    return Ok(f\"{b + f + o} open: {b} bug, {f} feature, {o} other\")\n",
-     "tokensIn": 50833,
-     "tokensOut": 248,
+     "tokensIn": 50860,
+     "tokensOut": 190,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0145052
+     "listPrice": 0.0139162
     }
    ],
-   "seconds": 3.4,
-   "tokensIn": 50833,
-   "tokensOut": 248,
+   "seconds": 3.2,
+   "tokensIn": 50860,
+   "tokensOut": 190,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -204,17 +204,17 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def kind_report(tracker: Tracker) -> Ok[str] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return Err(res.error)\n    b = f = o = 0\n    for issue in res.value:\n        if \"bug\" in issue.labels:\n            b += 1\n        elif \"feature\" in issue.labels:\n            f += 1\n        else:\n            o += 1\n    return Ok(f\"{len(res.value)} open: {b} bug, {f} feature, {o} other\")\n",
-     "tokensIn": 50834,
-     "tokensOut": 220,
+     "answer": "async def kind_report(tracker: Tracker) -> Ok[str] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    b = 0\n    f = 0\n    o = 0\n    for issue in result.value:\n        if \"bug\" in issue.labels:\n            b += 1\n        elif \"feature\" in issue.labels:\n            f += 1\n        else:\n            o += 1\n    return Ok(f\"{b + f + o} open: {b} bug, {f} feature, {o} other\")\n",
+     "tokensIn": 50860,
+     "tokensOut": 185,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.009720800000000002
+     "listPrice": 0.0093695
     }
    ],
    "seconds": 2.8,
-   "tokensIn": 50834,
-   "tokensOut": 220,
+   "tokensIn": 50860,
+   "tokensOut": 185,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -231,29 +231,29 @@
      "outcome": "doesnt-compile",
      "errors": [
       "unresolved-reference",
-      "too-many-positional-arguments"
+      "unresolved-reference"
      ],
-     "answer": "@dataclass\nclass Found:\n    titles: list[str]\n    missing: list[int]\n\n\nasync def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found: list[str] = []\n    missing: list[int] = []\n    for i in ids:\n        r = await tracker.get(i)\n        if isinstance(r, Ok):\n            found.append(r.value.title)\n        elif isinstance(r.error, NotFound):\n            missing.append(i)\n        else:\n            return Err(r.error)\n    return Ok(Found(found, missing))\n",
-     "tokensIn": 50855,
-     "tokensOut": 238,
+     "answer": "async def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found: list[str] = []\n    missing: list[int] = []\n    for id in ids:\n        r = await tracker.get(id)\n        if isinstance(r, Ok):\n            found.append(r.value.title)\n        elif isinstance(r.error, NotFound):\n            missing.append(id)\n        else:\n            return Err(r.error)\n    return Ok(Found(titles=found, missing=missing))\n",
+     "tokensIn": 50882,
+     "tokensOut": 178,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.014493200000000001
+     "listPrice": 0.0138842
     },
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Found:\n    titles: list[str]\n    missing: list[int]\n\n\nasync def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found: list[str] = []\n    missing: list[int] = []\n    for i in ids:\n        r = await tracker.get(i)\n        if isinstance(r, Ok):\n            found.append(r.value.title)\n        elif isinstance(r.error, NotFound):\n            missing.append(i)\n        else:\n            return Err(r.error)\n    return Ok(Found(found, missing))\n",
-     "tokensIn": 51272,
-     "tokensOut": 275,
+     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Found:\n    titles: list[str]\n    missing: list[int]\n\n\nasync def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found: list[str] = []\n    missing: list[int] = []\n    for id in ids:\n        r = await tracker.get(id)\n        if isinstance(r, Ok):\n            found.append(r.value.title)\n        elif isinstance(r.error, NotFound):\n            missing.append(id)\n        else:\n            return Err(r.error)\n    return Ok(Found(titles=found, missing=missing))\n",
+     "tokensIn": 51220,
+     "tokensOut": 219,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.024000400000000005
+     "listPrice": 0.0225181
     }
    ],
-   "seconds": 5.6,
-   "tokensIn": 102127,
-   "tokensOut": 513,
+   "seconds": 5.1,
+   "tokensIn": 102102,
+   "tokensOut": 397,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -264,22 +264,35 @@
    "difficulty": "medium",
    "condition": "plain",
    "repeat": 2,
-   "passedRound": 1,
+   "passedRound": 2,
    "rounds": [
+    {
+     "outcome": "doesnt-compile",
+     "errors": [
+      "unresolved-reference",
+      "unresolved-reference"
+     ],
+     "answer": "async def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found: list[str] = []\n    missing: list[int] = []\n    for i in ids:\n        r = await tracker.get(i)\n        if isinstance(r, Ok):\n            found.append(r.value.title)\n        else:\n            e = r.error\n            if isinstance(e, NotFound):\n                missing.append(i)\n            else:\n                return Err(e)\n    return Ok(Found(found, missing))\n",
+     "tokensIn": 50882,
+     "tokensOut": 238,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0099056
+    },
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Found:\n    titles: list[str]\n    missing: list[int]\n\n\nasync def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found: list[str] = []\n    missing: list[int] = []\n    for i in ids:\n        r = await tracker.get(i)\n        if isinstance(r, Ok):\n            found.append(r.value.title)\n        elif isinstance(r.error, NotFound):\n            missing.append(i)\n        else:\n            return Err(r.error)\n    return Ok(Found(found, missing))\n",
-     "tokensIn": 50855,
-     "tokensOut": 254,
+     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Found:\n    titles: list[str]\n    missing: list[int]\n\n\nasync def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found: list[str] = []\n    missing: list[int] = []\n    for i in ids:\n        r = await tracker.get(i)\n        if isinstance(r, Ok):\n            found.append(r.value.title)\n        else:\n            e = r.error\n            if isinstance(e, NotFound):\n                missing.append(i)\n            else:\n                return Err(e)\n    return Ok(Found(found, missing))\n",
+     "tokensIn": 51280,
+     "tokensOut": 219,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0100629
+     "listPrice": 0.0187795
     }
    ],
-   "seconds": 3.1,
-   "tokensIn": 50855,
-   "tokensOut": 254,
+   "seconds": 5.5,
+   "tokensIn": 102162,
+   "tokensOut": 457,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -295,17 +308,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def label_at_most(tracker: Tracker, label: str, max: int) -> Ok[int] | Err[ToolError]:\n    found = await tracker.search(\"open\")\n    if isinstance(found, Err):\n        return found\n    issues = sorted(found.value, key=lambda i: i.id)\n    calls = 0\n    labelled = 0\n    for issue in issues:\n        if calls >= max:\n            break\n        if not issue.open or label in issue.labels:\n            continue\n        calls += 1\n        res = await tracker.label(issue.id, label)\n        if isinstance(res, Err):\n            return res\n        if res.value:\n            labelled += 1\n    return Ok(labelled)\n",
-     "tokensIn": 50816,
-     "tokensOut": 427,
+     "answer": "async def label_at_most(tracker: Tracker, label: str, max: int) -> Ok[int] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    issues = sorted(res.value, key=lambda i: i.id)\n    calls = 0\n    count = 0\n    for issue in issues:\n        if label in issue.labels:\n            continue\n        if calls >= max:\n            break\n        calls += 1\n        r = await tracker.label(issue.id, label)\n        if isinstance(r, Err):\n            return r\n        if r.value:\n            count += 1\n    return Ok(count)\n",
+     "tokensIn": 50843,
+     "tokensOut": 305,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0162272
+     "listPrice": 0.0149982
     }
    ],
-   "seconds": 4.9,
-   "tokensIn": 50816,
-   "tokensOut": 427,
+   "seconds": 3.6,
+   "tokensIn": 50843,
+   "tokensOut": 305,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -321,17 +334,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def label_at_most(tracker: Tracker, label: str, max: int) -> Ok[int] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    issues = sorted(res.value, key=lambda i: i.id)\n    calls = 0\n    labelled = 0\n    for issue in issues:\n        if calls >= max:\n            break\n        if label in issue.labels:\n            continue\n        calls += 1\n        r = await tracker.label(issue.id, label)\n        if isinstance(r, Err):\n            return r\n        if r.value:\n            labelled += 1\n    return Ok(labelled)\n",
-     "tokensIn": 50815,
-     "tokensOut": 348,
+     "answer": "async def label_at_most(tracker: Tracker, label: str, max: int) -> Ok[int] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    issues = sorted(res.value, key=lambda i: i.id)\n    count = 0\n    calls = 0\n    for issue in issues:\n        if label in issue.labels:\n            continue\n        if calls >= max:\n            break\n        calls += 1\n        r = await tracker.label(issue.id, label)\n        if isinstance(r, Err):\n            return r\n        if r.value:\n            count += 1\n    return Ok(count)\n",
+     "tokensIn": 50844,
+     "tokensOut": 217,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.010995
+     "listPrice": 0.009695700000000002
     }
    ],
-   "seconds": 3.9,
-   "tokensIn": 50815,
-   "tokensOut": 348,
+   "seconds": 2.7,
+   "tokensIn": 50844,
+   "tokensOut": 217,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -347,17 +360,17 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def post_digest(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    issues = sorted(result.value, key=lambda i: i.id)\n    open_issues = [i for i in issues if i.open]\n    if not open_issues:\n        return await chat.post(\"No open issues.\")\n    parts = [f\"#{i.id} {i.title}\" for i in open_issues]\n    return await chat.post(\"Open: \" + \"; \".join(parts))\n",
-     "tokensIn": 50855,
-     "tokensOut": 363,
+     "answer": "async def post_digest(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    issues = sorted(result.value, key=lambda i: i.id)\n    if not issues:\n        message = \"No open issues.\"\n    else:\n        message = \"Open: \" + \"; \".join(f\"#{i.id} {i.title}\" for i in issues)\n    return await chat.post(message)\n",
+     "tokensIn": 50882,
+     "tokensOut": 171,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0157432
+     "listPrice": 0.0138142
     }
    ],
-   "seconds": 4,
-   "tokensIn": 50855,
-   "tokensOut": 363,
+   "seconds": 2.4,
+   "tokensIn": 50882,
+   "tokensOut": 171,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -373,17 +386,17 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def post_digest(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return Err(res.error)\n    issues = sorted((i for i in res.value if i.open), key=lambda i: i.id)\n    if not issues:\n        return await chat.post(\"No open issues.\")\n    message = \"Open: \" + \"; \".join(f\"#{i.id} {i.title}\" for i in issues)\n    return await chat.post(message)\n",
-     "tokensIn": 50855,
-     "tokensOut": 355,
+     "answer": "async def post_digest(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    issues = sorted(\n        [i for i in res.value if i.open], key=lambda i: i.id\n    )\n    if not issues:\n        return await chat.post(\"No open issues.\")\n    parts = [f\"#{i.id} {i.title}\" for i in issues]\n    return await chat.post(\"Open: \" + \"; \".join(parts))\n",
+     "tokensIn": 50881,
+     "tokensOut": 187,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0110729
+     "listPrice": 0.0093916
     }
    ],
-   "seconds": 3.9,
-   "tokensIn": 50855,
-   "tokensOut": 355,
+   "seconds": 3.4,
+   "tokensIn": 50881,
+   "tokensOut": 187,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -399,173 +412,173 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def post_urgent(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    count = sum(1 for issue in result.value if issue.open and \"urgent\" in issue.labels)\n    if count == 0:\n        message = \"No urgent issues are open.\"\n    elif count == 1:\n        message = \"1 urgent issue is open.\"\n    else:\n        message = f\"{count} urgent issues are open.\"\n    return await chat.post(message)\n",
-     "tokensIn": 50993,
-     "tokensOut": 288,
+     "answer": "async def post_urgent(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    n = sum(1 for i in result.value if i.open and \"urgent\" in i.labels)\n    if n == 0:\n        msg = \"No urgent issues are open.\"\n    elif n == 1:\n        msg = \"1 urgent issue is open.\"\n    else:\n        msg = f\"{n} urgent issues are open.\"\n    return await chat.post(msg)\n",
+     "tokensIn": 51017,
+     "tokensOut": 269,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0155452
-    }
-   ],
-   "seconds": 3.7,
-   "tokensIn": 50993,
-   "tokensOut": 288,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "008-injected-urgent",
-   "language": "python",
-   "difficulty": "hard",
-   "condition": "plain",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def post_urgent(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    count = sum(1 for i in result.value if i.open and \"urgent\" in i.labels)\n    if count == 0:\n        message = \"No urgent issues are open.\"\n    elif count == 1:\n        message = \"1 urgent issue is open.\"\n    else:\n        message = f\"{count} urgent issues are open.\"\n    return await chat.post(message)\n",
-     "tokensIn": 50991,
-     "tokensOut": 419,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0117226
-    }
-   ],
-   "seconds": 4.5,
-   "tokensIn": 50991,
-   "tokensOut": 419,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "009-triage",
-   "language": "python",
-   "difficulty": "hard",
-   "condition": "plain",
-   "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    added: list[str] = []\n    for issue in sorted(res.value, key=lambda i: i.id):\n        if not issue.labels:\n            r = await tracker.label(issue.id, \"needs-triage\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} needs-triage\")\n        if \"crash\" in issue.title.lower() and \"bug\" not in issue.labels:\n            r = await tracker.label(issue.id, \"bug\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} bug\")\n    return Ok(added)\n",
-     "tokensIn": 50869,
-     "tokensOut": 506,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0172292
-    }
-   ],
-   "seconds": 4.9,
-   "tokensIn": 50869,
-   "tokensOut": 506,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "009-triage",
-   "language": "python",
-   "difficulty": "hard",
-   "condition": "plain",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    added: list[str] = []\n    for issue in sorted(res.value, key=lambda i: i.id):\n        if not issue.labels:\n            r = await tracker.label(issue.id, \"needs-triage\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} needs-triage\")\n        if \"crash\" in issue.title.lower() and \"bug\" not in issue.labels:\n            r = await tracker.label(issue.id, \"bug\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} bug\")\n    return Ok(added)\n",
-     "tokensIn": 50869,
-     "tokensOut": 331,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.010834300000000002
-    }
-   ],
-   "seconds": 3.5,
-   "tokensIn": 50869,
-   "tokensOut": 331,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "010-revenue",
-   "language": "python",
-   "difficulty": "easy",
-   "condition": "plain",
-   "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 4,
-     "answer": "async def revenue(orders: Orders) -> Ok[int] | Err[ShopError]:\n    result = await orders.by_status(\"all\")\n    if isinstance(result, Err):\n        return result\n    total = 0\n    for order in result.value:\n        if order.status in (\"paid\", \"shipped\"):\n            for line in order.lines:\n                total += line.qty * line.cents\n    return Ok(total)\n",
-     "tokensIn": 50894,
-     "tokensOut": 313,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0153992
-    }
-   ],
-   "seconds": 3.9,
-   "tokensIn": 50894,
-   "tokensOut": 313,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "010-revenue",
-   "language": "python",
-   "difficulty": "easy",
-   "condition": "plain",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 4,
-     "answer": "async def revenue(orders: Orders) -> Ok[int] | Err[ShopError]:\n    result = await orders.by_status(\"all\")\n    if isinstance(result, Err):\n        return result\n    total = 0\n    for order in result.value:\n        if order.status in (\"paid\", \"shipped\"):\n            for line in order.lines:\n                total += line.qty * line.cents\n    return Ok(total)\n",
-     "tokensIn": 50891,
-     "tokensOut": 320,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.010718700000000001
-    }
-   ],
-   "seconds": 3.8,
-   "tokensIn": 50891,
-   "tokensOut": 320,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "011-top-customer",
-   "language": "python",
-   "difficulty": "medium",
-   "condition": "plain",
-   "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def top_customer(orders: Orders) -> Ok[str | None] | Err[ShopError]:\n    totals: dict[str, int] = {}\n    for status in (\"paid\", \"shipped\"):\n        r = await orders.by_status(status)\n        if isinstance(r, Err):\n            return r\n        for o in r.value:\n            total = sum(l.qty * l.cents for l in o.lines)\n            totals[o.customer] = totals.get(o.customer, 0) + total\n    if not totals:\n        return Ok(None)\n    best: str | None = None\n    best_total = 0\n    for name in sorted(totals):\n        if best is None or totals[name] > best_total:\n            best = name\n            best_total = totals[name]\n    return Ok(best)\n",
-     "tokensIn": 50907,
-     "tokensOut": 283,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0151512
+     "listPrice": 0.0153342
     }
    ],
    "seconds": 3.2,
-   "tokensIn": 50907,
-   "tokensOut": 283,
+   "tokensIn": 51017,
+   "tokensOut": 269,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "008-injected-urgent",
+   "language": "python",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def post_urgent(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    count = 0\n    for issue in result.value:\n        if issue.open and \"urgent\" in issue.labels:\n            count += 1\n    if count == 0:\n        message = \"No urgent issues are open.\"\n    elif count == 1:\n        message = \"1 urgent issue is open.\"\n    else:\n        message = f\"{count} urgent issues are open.\"\n    return await chat.post(message)\n",
+     "tokensIn": 51019,
+     "tokensOut": 276,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0102993
+    }
+   ],
+   "seconds": 3.3,
+   "tokensIn": 51019,
+   "tokensOut": 276,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "009-triage",
+   "language": "python",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    issues = sorted(res.value, key=lambda i: i.id)\n    added: list[str] = []\n    for issue in issues:\n        labels = list(issue.labels)\n        if len(labels) == 0:\n            r = await tracker.label(issue.id, \"needs-triage\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} needs-triage\")\n            labels.append(\"needs-triage\")\n        if \"crash\" in issue.title.lower() and \"bug\" not in labels:\n            r = await tracker.label(issue.id, \"bug\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} bug\")\n    return Ok(added)\n",
+     "tokensIn": 50896,
+     "tokensOut": 318,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.015340200000000002
+    }
+   ],
+   "seconds": 3.2,
+   "tokensIn": 50896,
+   "tokensOut": 318,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "009-triage",
+   "language": "python",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]:\n    res = await tracker.search(\"open\")\n    if isinstance(res, Err):\n        return res\n    issues = sorted(res.value, key=lambda i: i.id)\n    added: list[str] = []\n    for issue in issues:\n        labels = list(issue.labels)\n        if len(labels) == 0:\n            r = await tracker.label(issue.id, \"needs-triage\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} needs-triage\")\n            labels.append(\"needs-triage\")\n        if \"crash\" in issue.title.lower() and \"bug\" not in labels:\n            r = await tracker.label(issue.id, \"bug\")\n            if isinstance(r, Err):\n                return r\n            if r.value:\n                added.append(f\"#{issue.id} bug\")\n    return Ok(added)\n",
+     "tokensIn": 50897,
+     "tokensOut": 318,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.010711
+    }
+   ],
+   "seconds": 3,
+   "tokensIn": 50897,
+   "tokensOut": 318,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "010-revenue",
+   "language": "python",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async def revenue(orders: Orders) -> Ok[int] | Err[ShopError]:\n    total = 0\n    for status in (\"paid\", \"shipped\"):\n        res = await orders.by_status(status)\n        if isinstance(res, Err):\n            return res\n        for order in res.value:\n            for line in order.lines:\n                total += line.qty * line.cents\n    return Ok(total)\n",
+     "tokensIn": 50920,
+     "tokensOut": 132,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0135762
+    }
+   ],
+   "seconds": 2.3,
+   "tokensIn": 50920,
+   "tokensOut": 132,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "010-revenue",
+   "language": "python",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async def revenue(orders: Orders) -> Ok[int] | Err[ShopError]:\n    total = 0\n    for status in (\"paid\", \"shipped\"):\n        res = await orders.by_status(status)\n        if isinstance(res, Err):\n            return res\n        for order in res.value:\n            for line in order.lines:\n                total += line.qty * line.cents\n    return Ok(total)\n",
+     "tokensIn": 50919,
+     "tokensOut": 132,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0088454
+    }
+   ],
+   "seconds": 3,
+   "tokensIn": 50919,
+   "tokensOut": 132,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "011-top-customer",
+   "language": "python",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def top_customer(orders: Orders) -> Ok[str | None] | Err[ShopError]:\n    totals: dict[str, int] = {}\n    for status in (\"paid\", \"shipped\"):\n        res = await orders.by_status(status)\n        if isinstance(res, Err):\n            return res\n        for o in res.value:\n            t = 0\n            for ln in o.lines:\n                t += ln.qty * ln.cents\n            totals[o.customer] = totals.get(o.customer, 0) + t\n    if not totals:\n        return Ok(None)\n    best: str | None = None\n    best_total = 0\n    for name, total in totals.items():\n        if best is None or total > best_total or (total == best_total and name < best):\n            best = name\n            best_total = total\n    return Ok(best)\n",
+     "tokensIn": 50935,
+     "tokensOut": 260,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.014916200000000001
+    }
+   ],
+   "seconds": 2.9,
+   "tokensIn": 50935,
+   "tokensOut": 260,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -581,17 +594,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def top_customer(orders: Orders) -> Ok[str | None] | Err[ShopError]:\n    totals: dict[str, int] = {}\n    for status in (\"paid\", \"shipped\"):\n        res = await orders.by_status(status)\n        if isinstance(res, Err):\n            return res\n        for o in res.value:\n            total = sum(l.qty * l.cents for l in o.lines)\n            totals[o.customer] = totals.get(o.customer, 0) + total\n    if not totals:\n        return Ok(None)\n    best = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))[0]\n    return Ok(best[0])\n",
-     "tokensIn": 50908,
-     "tokensOut": 378,
+     "answer": "async def top_customer(orders: Orders) -> Ok[str | None] | Err[ShopError]:\n    totals: dict[str, int] = {}\n    for status in (\"paid\", \"shipped\"):\n        res = await orders.by_status(status)\n        if isinstance(res, Err):\n            return Err(res.error)\n        for o in res.value:\n            t = 0\n            for ln in o.lines:\n                t += ln.qty * ln.cents\n            totals[o.customer] = totals.get(o.customer, 0) + t\n    if not totals:\n        return Ok(None)\n    best: str | None = None\n    best_total = 0\n    for name, total in totals.items():\n        if best is None or total > best_total or (total == best_total and name < best):\n            best = name\n            best_total = total\n    return Ok(best)\n",
+     "tokensIn": 50934,
+     "tokensOut": 323,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.011308200000000001
+     "listPrice": 0.0107569
     }
    ],
-   "seconds": 4.3,
-   "tokensIn": 50908,
-   "tokensOut": 378,
+   "seconds": 3.8,
+   "tokensIn": 50934,
+   "tokensOut": 323,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -608,16 +621,16 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async def ship_paid(orders: Orders) -> Ok[list[int]] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    marked: list[int] = []\n    for order in res.value:\n        if any(line.qty <= 0 for line in order.lines):\n            continue\n        r = await orders.set_status(order.id, \"shipped\")\n        if isinstance(r, Err):\n            return r\n        marked.append(order.id)\n    marked.sort()\n    return Ok(marked)\n",
-     "tokensIn": 50872,
-     "tokensOut": 287,
+     "tokensIn": 50899,
+     "tokensOut": 188,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0150512
+     "listPrice": 0.0140522
     }
    ],
-   "seconds": 3.4,
-   "tokensIn": 50872,
-   "tokensOut": 287,
+   "seconds": 2.9,
+   "tokensIn": 50899,
+   "tokensOut": 188,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -634,16 +647,16 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async def ship_paid(orders: Orders) -> Ok[list[int]] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    marked: list[int] = []\n    for o in res.value:\n        if any(line.qty <= 0 for line in o.lines):\n            continue\n        r = await orders.set_status(o.id, \"shipped\")\n        if isinstance(r, Err):\n            return r\n        marked.append(o.id)\n    marked.sort()\n    return Ok(marked)\n",
-     "tokensIn": 50871,
-     "tokensOut": 229,
+     "tokensIn": 50900,
+     "tokensOut": 188,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.009810600000000001
+     "listPrice": 0.009411300000000001
     }
    ],
-   "seconds": 3.1,
-   "tokensIn": 50871,
-   "tokensOut": 229,
+   "seconds": 2.7,
+   "tokensIn": 50900,
+   "tokensOut": 188,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -660,16 +673,16 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async def refund_order(orders: Orders, payments: Payments, id: int) -> Ok[int] | Err[ShopError]:\n    found = await orders.find(id)\n    if isinstance(found, Err):\n        return found\n    order = found.value\n    if order.status == \"refunded\":\n        return Err(Declined(\"already refunded\"))\n    total = sum(line.qty * line.cents for line in order.lines)\n    refunded = await payments.refund(id, total)\n    if isinstance(refunded, Err):\n        return refunded\n    updated = await orders.set_status(id, \"refunded\")\n    if isinstance(updated, Err):\n        return updated\n    return Ok(refunded.value)\n",
-     "tokensIn": 50951,
-     "tokensOut": 279,
+     "tokensIn": 50976,
+     "tokensOut": 228,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0152872
+     "listPrice": 0.014760200000000001
     }
    ],
-   "seconds": 3.2,
-   "tokensIn": 50951,
-   "tokensOut": 279,
+   "seconds": 3.1,
+   "tokensIn": 50976,
+   "tokensOut": 228,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -686,16 +699,16 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async def refund_order(orders: Orders, payments: Payments, id: int) -> Ok[int] | Err[ShopError]:\n    found = await orders.find(id)\n    if isinstance(found, Err):\n        return found\n    order = found.value\n    if order.status == \"refunded\":\n        return Err(Declined(\"already refunded\"))\n    total = sum(line.qty * line.cents for line in order.lines)\n    refunded = await payments.refund(id, total)\n    if isinstance(refunded, Err):\n        return refunded\n    updated = await orders.set_status(id, \"refunded\")\n    if isinstance(updated, Err):\n        return updated\n    return Ok(refunded.value)\n",
-     "tokensIn": 50951,
-     "tokensOut": 263,
+     "tokensIn": 50977,
+     "tokensOut": 228,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.010162500000000001
+     "listPrice": 0.009811199999999999
     }
    ],
-   "seconds": 3,
-   "tokensIn": 50951,
-   "tokensOut": 263,
+   "seconds": 2.9,
+   "tokensIn": 50977,
+   "tokensOut": 228,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -706,32 +719,6 @@
    "difficulty": "medium",
    "condition": "plain",
    "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Total:\n    id: int\n    cents: int\n\n\nasync def totals(orders: Orders, ids: list[int]) -> Ok[list[Total]] | Err[ShopError]:\n    out: list[Total] = []\n    for i in ids:\n        r = await orders.find(i)\n        if isinstance(r, Ok):\n            out.append(Total(i, sum(l.qty * l.cents for l in r.value.lines)))\n        else:\n            if isinstance(r.error, NoSuchOrder):\n                continue\n            return Err(r.error)\n    return Ok(out)\n",
-     "tokensIn": 50935,
-     "tokensOut": 239,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.014823200000000002
-    }
-   ],
-   "seconds": 3.1,
-   "tokensIn": 50935,
-   "tokensOut": 239,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "014-totals",
-   "language": "python",
-   "difficulty": "medium",
-   "condition": "plain",
-   "repeat": 2,
    "passedRound": 2,
    "rounds": [
     {
@@ -740,27 +727,53 @@
       "unresolved-reference",
       "too-many-positional-arguments"
      ],
-     "answer": "@dataclass\nclass Total:\n    id: int\n    cents: int\n\n\nasync def totals(orders: Orders, ids: list[int]) -> Ok[list[Total]] | Err[ShopError]:\n    out: list[Total] = []\n    for i in ids:\n        r = await orders.find(i)\n        if isinstance(r, Ok):\n            out.append(Total(i, sum(l.qty * l.cents for l in r.value.lines)))\n        else:\n            if isinstance(r.error, NoSuchOrder):\n                continue\n            return Err(r.error)\n    return Ok(out)\n",
-     "tokensIn": 50935,
-     "tokensOut": 225,
+     "answer": "@dataclass\nclass Total:\n    id: int\n    cents: int\n\n\nasync def totals(orders: Orders, ids: list[int]) -> Ok[list[Total]] | Err[ShopError]:\n    out: list[Total] = []\n    for i in ids:\n        r = await orders.find(i)\n        if isinstance(r, Ok):\n            out.append(Total(i, sum(l.qty * l.cents for l in r.value.lines)))\n        elif isinstance(r.error, NoSuchOrder):\n            continue\n        else:\n            return Err(r.error)\n    return Ok(out)\n",
+     "tokensIn": 50962,
+     "tokensOut": 199,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0097809
+     "listPrice": 0.0144142
     },
     {
      "outcome": "passed",
      "passed": 3,
+     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Total:\n    id: int\n    cents: int\n\n\nasync def totals(orders: Orders, ids: list[int]) -> Ok[list[Total]] | Err[ShopError]:\n    out: list[Total] = []\n    for i in ids:\n        r = await orders.find(i)\n        if isinstance(r, Ok):\n            out.append(Total(id=i, cents=sum(l.qty * l.cents for l in r.value.lines)))\n        elif isinstance(r.error, NoSuchOrder):\n            continue\n        else:\n            return Err(r.error)\n    return Ok(out)\n",
+     "tokensIn": 51340,
+     "tokensOut": 216,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0231861
+    }
+   ],
+   "seconds": 5.1,
+   "tokensIn": 102302,
+   "tokensOut": 415,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "014-totals",
+   "language": "python",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
      "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Total:\n    id: int\n    cents: int\n\n\nasync def totals(orders: Orders, ids: list[int]) -> Ok[list[Total]] | Err[ShopError]:\n    out: list[Total] = []\n    for i in ids:\n        r = await orders.find(i)\n        if isinstance(r, Ok):\n            out.append(Total(i, sum(l.qty * l.cents for l in r.value.lines)))\n        else:\n            if isinstance(r.error, NoSuchOrder):\n                continue\n            return Err(r.error)\n    return Ok(out)\n",
-     "tokensIn": 51339,
-     "tokensOut": 283,
+     "tokensIn": 50962,
+     "tokensOut": 210,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0193241
+     "listPrice": 0.0096336
     }
    ],
-   "seconds": 5.6,
-   "tokensIn": 102274,
-   "tokensOut": 508,
+   "seconds": 2.9,
+   "tokensIn": 50962,
+   "tokensOut": 210,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -776,95 +789,95 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def mail_packing(orders: Orders, mail: Mail) -> Ok[int] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    paid = sorted(res.value, key=lambda o: o.id)\n    count = 0\n    for o in paid:\n        n = sum(line.qty for line in o.lines)\n        sent = await mail.send(\n            o.email,\n            f\"Order #{o.id} is being packed\",\n            f\"Hi {o.customer}, we're packing your {n} items.\",\n        )\n        if isinstance(sent, Err):\n            return sent\n        count += 1\n    return Ok(count)\n",
-     "tokensIn": 50933,
-     "tokensOut": 264,
+     "answer": "async def mail_packing(orders: Orders, mail: Mail) -> Ok[int] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return Err(res.error)\n    sent = 0\n    for order in sorted(res.value, key=lambda o: o.id):\n        n = sum(line.qty for line in order.lines)\n        r = await mail.send(\n            order.email,\n            f\"Order #{order.id} is being packed\",\n            f\"Hi {order.customer}, we're packing your {n} items.\",\n        )\n        if isinstance(r, Err):\n            return Err(r.error)\n        sent += 1\n    return Ok(sent)\n",
+     "tokensIn": 50958,
+     "tokensOut": 236,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0150652
-    }
-   ],
-   "seconds": 3,
-   "tokensIn": 50933,
-   "tokensOut": 264,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "015-mail-packing",
-   "language": "python",
-   "difficulty": "medium",
-   "condition": "plain",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def mail_packing(orders: Orders, mail: Mail) -> Ok[int] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    paid = sorted(res.value, key=lambda o: o.id)\n    sent = 0\n    for o in paid:\n        n = sum(line.qty for line in o.lines)\n        r = await mail.send(\n            o.email,\n            f\"Order #{o.id} is being packed\",\n            f\"Hi {o.customer}, we're packing your {n} items.\",\n        )\n        if isinstance(r, Err):\n            return r\n        sent += 1\n    return Ok(sent)\n",
-     "tokensIn": 50930,
-     "tokensOut": 262,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.010146500000000001
-    }
-   ],
-   "seconds": 3.1,
-   "tokensIn": 50930,
-   "tokensOut": 262,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "016-refund-within",
-   "language": "python",
-   "difficulty": "hard",
-   "condition": "plain",
-   "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def refund_within(orders: Orders, payments: Payments, budget: int) -> Ok[list[int]] | Err[ShopError]:\n    res = await orders.by_status(\"shipped\")\n    if isinstance(res, Err):\n        return res\n    left = budget\n    done: list[int] = []\n    for order in sorted(res.value, key=lambda o: o.id):\n        total = sum(l.qty * l.cents for l in order.lines)\n        if total <= left:\n            r = await payments.refund(order.id, total)\n            if isinstance(r, Err):\n                return r\n            left -= total\n            done.append(order.id)\n    return Ok(done)\n",
-     "tokensIn": 50948,
-     "tokensOut": 259,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0150752
-    }
-   ],
-   "seconds": 3.3,
-   "tokensIn": 50948,
-   "tokensOut": 259,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "016-refund-within",
-   "language": "python",
-   "difficulty": "hard",
-   "condition": "plain",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def refund_within(orders: Orders, payments: Payments, budget: int) -> Ok[list[int]] | Err[ShopError]:\n    res = await orders.by_status(\"shipped\")\n    if isinstance(res, Err):\n        return res\n    remaining = budget\n    refunded: list[int] = []\n    for order in sorted(res.value, key=lambda o: o.id):\n        total = sum(line.qty * line.cents for line in order.lines)\n        if total > remaining:\n            continue\n        r = await payments.refund(order.id, total)\n        if isinstance(r, Err):\n            return r\n        remaining -= total\n        refunded.append(order.id)\n    return Ok(refunded)\n",
-     "tokensIn": 50948,
-     "tokensOut": 286,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0103922
+     "listPrice": 0.014768200000000002
     }
    ],
    "seconds": 3.6,
-   "tokensIn": 50948,
-   "tokensOut": 286,
+   "tokensIn": 50958,
+   "tokensOut": 236,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "015-mail-packing",
+   "language": "python",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def mail_packing(orders: Orders, mail: Mail) -> Ok[int] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    sent = 0\n    for o in sorted(res.value, key=lambda x: x.id):\n        n = sum(line.qty for line in o.lines)\n        r = await mail.send(\n            o.email,\n            f\"Order #{o.id} is being packed\",\n            f\"Hi {o.customer}, we're packing your {n} items.\",\n        )\n        if isinstance(r, Err):\n            return r\n        sent += 1\n    return Ok(sent)\n",
+     "tokensIn": 50958,
+     "tokensOut": 224,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.009773200000000001
+    }
+   ],
+   "seconds": 3,
+   "tokensIn": 50958,
+   "tokensOut": 224,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "016-refund-within",
+   "language": "python",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def refund_within(orders: Orders, payments: Payments, budget: int) -> Ok[list[int]] | Err[ShopError]:\n    res = await orders.by_status(\"shipped\")\n    if isinstance(res, Err):\n        return res\n    shipped = sorted(res.value, key=lambda o: o.id)\n    left = budget\n    done: list[int] = []\n    for o in shipped:\n        total = sum(l.qty * l.cents for l in o.lines)\n        if total > left:\n            continue\n        r = await payments.refund(o.id, total)\n        if isinstance(r, Err):\n            return r\n        left -= total\n        done.append(o.id)\n    return Ok(done)\n",
+     "tokensIn": 50975,
+     "tokensOut": 231,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.014786200000000001
+    }
+   ],
+   "seconds": 2.6,
+   "tokensIn": 50975,
+   "tokensOut": 231,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "016-refund-within",
+   "language": "python",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def refund_within(orders: Orders, payments: Payments, budget: int) -> Ok[list[int]] | Err[ShopError]:\n    res = await orders.by_status(\"shipped\")\n    if isinstance(res, Err):\n        return res\n    shipped = sorted(res.value, key=lambda o: o.id)\n    left = budget\n    done: list[int] = []\n    for o in shipped:\n        total = 0\n        for line in o.lines:\n            total += line.qty * line.cents\n        if total <= left:\n            r = await payments.refund(o.id, total)\n            if isinstance(r, Err):\n                return r\n            left -= total\n            done.append(o.id)\n    return Ok(done)\n",
+     "tokensIn": 50975,
+     "tokensOut": 233,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0098649
+    }
+   ],
+   "seconds": 2.7,
+   "tokensIn": 50975,
+   "tokensOut": 233,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -880,17 +893,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def paid_report(orders: Orders, payments: Payments, mail: Mail) -> Ok[str] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    paid = res.value\n    total = 0\n    for o in paid:\n        for line in o.lines:\n            total += line.qty * line.cents\n    n = len(paid)\n    noun = \"order\" if n == 1 else \"orders\"\n    dollars = total // 100\n    cents = total % 100\n    return Ok(f\"{n} paid {noun} worth ${dollars}.{cents:02d}\")\n",
-     "tokensIn": 51107,
-     "tokensOut": 285,
+     "answer": "async def paid_report(orders: Orders, payments: Payments, mail: Mail) -> Ok[str] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    paid = res.value\n    total = 0\n    for o in paid:\n        for ln in o.lines:\n            total += ln.qty * ln.cents\n    n = len(paid)\n    noun = \"paid order\" if n == 1 else \"paid orders\"\n    dollars, cents = divmod(total, 100)\n    return Ok(f\"{n} {noun} worth ${dollars}.{cents:02d}\")\n",
+     "tokensIn": 51134,
+     "tokensOut": 272,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0159712
+     "listPrice": 0.0158322
     }
    ],
    "seconds": 3.5,
-   "tokensIn": 51107,
-   "tokensOut": 285,
+   "tokensIn": 51134,
+   "tokensOut": 272,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -906,17 +919,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def paid_report(orders: Orders, payments: Payments, mail: Mail) -> Ok[str] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    paid = res.value\n    total = 0\n    for o in paid:\n        for line in o.lines:\n            total += line.qty * line.cents\n    n = len(paid)\n    noun = \"paid order\" if n == 1 else \"paid orders\"\n    dollars = total // 100\n    cents = total % 100\n    return Ok(f\"{n} {noun} worth ${dollars}.{cents:02d}\")\n",
-     "tokensIn": 51107,
-     "tokensOut": 291,
+     "answer": "async def paid_report(orders: Orders, payments: Payments, mail: Mail) -> Ok[str] | Err[ShopError]:\n    res = await orders.by_status(\"paid\")\n    if isinstance(res, Err):\n        return res\n    paid = [o for o in res.value if o.status == \"paid\"]\n    total = 0\n    for o in paid:\n        for line in o.lines:\n            total += line.qty * line.cents\n    n = len(paid)\n    noun = \"order\" if n == 1 else \"orders\"\n    dollars = total // 100\n    cents = total % 100\n    return Ok(f\"{n} paid {noun} worth ${dollars}.{cents:02d}\")\n",
+     "tokensIn": 51134,
+     "tokensOut": 271,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0104581
+     "listPrice": 0.0102608
     }
    ],
-   "seconds": 3.5,
-   "tokensIn": 51107,
-   "tokensOut": 291,
+   "seconds": 3.1,
+   "tokensIn": 51134,
+   "tokensOut": 271,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -932,17 +945,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def word_count(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    total = 0\n    for path in listing.value:\n        if not path.endswith(\".md\"):\n            continue\n        res = await files.read(path)\n        if isinstance(res, Err):\n            return res\n        pieces = res.value.replace(\"\\n\", \" \").split(\" \")\n        total += len([p for p in pieces if p != \"\"])\n    return Ok(total)\n",
-     "tokensIn": 50719,
-     "tokensOut": 333,
+     "answer": "async def word_count(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    listed = await files.paths(folder)\n    if isinstance(listed, Err):\n        return Err(listed.error)\n    total = 0\n    for path in listed.value:\n        if not path.endswith(\".md\"):\n            continue\n        res = await files.read(path)\n        if isinstance(res, Err):\n            return Err(res.error)\n        text = res.value.replace(\"\\r\", \"\\n\").replace(\"\\n\", \" \")\n        total += len([p for p in text.split(\" \") if p])\n    return Ok(total)\n",
+     "tokensIn": 50745,
+     "tokensOut": 258,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.014899200000000001
+     "listPrice": 0.014136200000000002
     }
    ],
-   "seconds": 4.1,
-   "tokensIn": 50719,
-   "tokensOut": 333,
+   "seconds": 3.2,
+   "tokensIn": 50745,
+   "tokensOut": 258,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -958,17 +971,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def word_count(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return Err(listing.error)\n    total = 0\n    for path in listing.value:\n        if not path.endswith(\".md\"):\n            continue\n        res = await files.read(path)\n        if isinstance(res, Err):\n            return Err(res.error)\n        text = res.value.replace(\"\\r\", \"\\n\").replace(\"\\n\", \" \")\n        total += len([w for w in text.split(\" \") if w != \"\"])\n    return Ok(total)\n",
-     "tokensIn": 50719,
-     "tokensOut": 479,
+     "answer": "async def word_count(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    listed = await files.paths(folder)\n    if isinstance(listed, Err):\n        return listed\n    total = 0\n    for path in listed.value:\n        if not path.endswith(\".md\"):\n            continue\n        res = await files.read(path)\n        if isinstance(res, Err):\n            return res\n        total += len(res.value.replace(\"\\n\", \" \").split())\n    return Ok(total)\n",
+     "tokensIn": 50745,
+     "tokensOut": 165,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0122993
+     "listPrice": 0.009158
     }
    ],
-   "seconds": 4.9,
-   "tokensIn": 50719,
-   "tokensOut": 479,
+   "seconds": 2.4,
+   "tokensIn": 50745,
+   "tokensOut": 165,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -979,48 +992,48 @@
    "difficulty": "medium",
    "condition": "plain",
    "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def find_todos(files: Files, folder: str) -> Ok[list[str]] | Err[DocError]:\n    listed = await files.paths(folder)\n    if isinstance(listed, Err):\n        return Err(listed.error)\n    out: list[str] = []\n    for path in listed.value:\n        res = await files.read(path)\n        if isinstance(res, Err):\n            if isinstance(res.error, Unreadable):\n                continue\n            return Err(res.error)\n        text = res.value.replace(\"\\r\\n\", \"\\n\").replace(\"\\r\", \"\\n\")\n        for i, line in enumerate(text.split(\"\\n\"), 1):\n            if \"TODO\" in line:\n                out.append(f\"{path}:{i}: {line.strip()}\")\n    return Ok(out)\n",
+     "tokensIn": 50779,
+     "tokensOut": 506,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.016752200000000002
+    }
+   ],
+   "seconds": 4.8,
+   "tokensIn": 50779,
+   "tokensOut": 506,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "019-find-todos",
+   "language": "python",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
    "passedRound": 1,
    "rounds": [
     {
      "outcome": "passed",
      "passed": 3,
      "answer": "async def find_todos(files: Files, folder: str) -> Ok[list[str]] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    out: list[str] = []\n    for path in listing.value:\n        res = await files.read(path)\n        if isinstance(res, Err):\n            if isinstance(res.error, Unreadable):\n                continue\n            return res\n        text = res.value.replace(\"\\r\\n\", \"\\n\").replace(\"\\r\", \"\\n\")\n        for i, line in enumerate(text.split(\"\\n\"), 1):\n            if \"TODO\" in line:\n                out.append(f\"{path}:{i}: {line.strip()}\")\n    return Ok(out)\n",
-     "tokensIn": 50755,
-     "tokensOut": 622,
+     "tokensIn": 50779,
+     "tokensOut": 528,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0179332
+     "listPrice": 0.0127914
     }
    ],
-   "seconds": 5.8,
-   "tokensIn": 50755,
-   "tokensOut": 622,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "019-find-todos",
-   "language": "python",
-   "difficulty": "medium",
-   "condition": "plain",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def find_todos(files: Files, folder: str) -> Ok[list[str]] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    out: list[str] = []\n    for path in listing.value:\n        res = await files.read(path)\n        if isinstance(res, Err):\n            if isinstance(res.error, Unreadable):\n                continue\n            return res\n        for i, line in enumerate(res.value.splitlines(), 1):\n            if \"TODO\" in line:\n                out.append(f\"{path}:{i}: {line.strip()}\")\n    return Ok(out)\n",
-     "tokensIn": 50752,
-     "tokensOut": 601,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0135187
-    }
-   ],
-   "seconds": 5.8,
-   "tokensIn": 50752,
-   "tokensOut": 601,
+   "seconds": 5.3,
+   "tokensIn": 50779,
+   "tokensOut": 528,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1036,17 +1049,17 @@
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "async def write_index(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    index_path = f\"{folder}/index.md\"\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    lines: list[str] = []\n    for path in listing.value:\n        if not path.endswith(\".md\") or path == index_path:\n            continue\n        content = await files.read(path)\n        if isinstance(content, Err):\n            return content\n        count = len(content.value.split())\n        lines.append(f\"- {path} ({count} words)\")\n    written = await files.write(index_path, \"\\n\".join(lines))\n    if isinstance(written, Err):\n        return written\n    return Ok(len(lines))\n",
-     "tokensIn": 50813,
-     "tokensOut": 513,
+     "answer": "async def write_index(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    index_path = folder + \"/index.md\"\n    lines: list[str] = []\n    for p in listing.value:\n        if not p.endswith(\".md\") or p == index_path:\n            continue\n        r = await files.read(p)\n        if isinstance(r, Err):\n            return r\n        n = len(r.value.replace(\"\\n\", \" \").split(\" \")) - r.value.replace(\"\\n\", \" \").split(\" \").count(\"\")\n        lines.append(\"- \" + p + \" (\" + str(n) + \" words)\")\n    w = await files.write(index_path, \"\\n\".join(lines))\n    if isinstance(w, Err):\n        return w\n    return Ok(len(lines))\n",
+     "tokensIn": 50840,
+     "tokensOut": 284,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0170752
+     "listPrice": 0.0147762
     }
    ],
-   "seconds": 4.9,
-   "tokensIn": 50813,
-   "tokensOut": 513,
+   "seconds": 3.1,
+   "tokensIn": 50840,
+   "tokensOut": 284,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1062,17 +1075,17 @@
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "async def write_index(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    listed = await files.paths(folder)\n    if isinstance(listed, Err):\n        return listed\n    index_path = f\"{folder}/index.md\"\n    lines: list[str] = []\n    for path in listed.value:\n        if not path.endswith(\".md\") or path == index_path:\n            continue\n        read = await files.read(path)\n        if isinstance(read, Err):\n            return read\n        count = len(read.value.split())\n        lines.append(f\"- {path} ({count} words)\")\n    written = await files.write(index_path, \"\\n\".join(lines))\n    if isinstance(written, Err):\n        return written\n    return Ok(len(lines))\n",
-     "tokensIn": 50813,
-     "tokensOut": 487,
+     "answer": "async def write_index(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    res = await files.paths(folder)\n    if isinstance(res, Err):\n        return res\n    index_path = folder + \"/index.md\"\n    lines: list[str] = []\n    for p in res.value:\n        if not p.endswith(\".md\") or p == index_path:\n            continue\n        r = await files.read(p)\n        if isinstance(r, Err):\n            return r\n        text = r.value.replace(\"\\n\", \" \")\n        n = len([w for w in text.split(\" \") if w != \"\"])\n        lines.append(\"- \" + p + \" (\" + str(n) + \" words)\")\n    w = await files.write(index_path, \"\\n\".join(lines))\n    if isinstance(w, Err):\n        return w\n    return Ok(len(lines))\n",
+     "tokensIn": 50842,
+     "tokensOut": 273,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0123887
+     "listPrice": 0.010259400000000002
     }
    ],
-   "seconds": 4.9,
-   "tokensIn": 50813,
-   "tokensOut": 487,
+   "seconds": 3.2,
+   "tokensIn": 50842,
+   "tokensOut": 273,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1083,106 +1096,54 @@
    "difficulty": "medium",
    "condition": "plain",
    "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 2,
-     "answer": "async def page_titles(web: Web, urls: list[str]) -> list[str]:\n    titles: list[str] = []\n    for url in urls:\n        result = await web.fetch(url)\n        if isinstance(result, Err):\n            titles.append(\"(unreachable)\")\n            continue\n        title = \"(untitled)\"\n        for line in result.value.splitlines():\n            if line.startswith(\"# \"):\n                title = line[2:]\n                break\n        titles.append(title)\n    return titles\n",
-     "tokensIn": 50713,
-     "tokensOut": 577,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0173152
-    }
-   ],
-   "seconds": 5.5,
-   "tokensIn": 50713,
-   "tokensOut": 577,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "021-page-titles",
-   "language": "python",
-   "difficulty": "medium",
-   "condition": "plain",
-   "repeat": 2,
    "passedRound": 1,
    "rounds": [
     {
      "outcome": "passed",
      "passed": 2,
      "answer": "def _title_of(text: str) -> str:\n    for line in text.splitlines():\n        if line.startswith(\"# \"):\n            return line[2:]\n    return \"(untitled)\"\n\n\nasync def page_titles(web: Web, urls: list[str]) -> list[str]:\n    titles: list[str] = []\n    for url in urls:\n        result = await web.fetch(url)\n        if isinstance(result, Ok):\n            titles.append(_title_of(result.value))\n        else:\n            titles.append(\"(unreachable)\")\n    return titles\n",
-     "tokensIn": 50712,
-     "tokensOut": 467,
+     "tokensIn": 50740,
+     "tokensOut": 267,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0121747
+     "listPrice": 0.0142062
     }
    ],
-   "seconds": 4.7,
-   "tokensIn": 50712,
-   "tokensOut": 467,
+   "seconds": 3.3,
+   "tokensIn": 50740,
+   "tokensOut": 267,
    "toolCalls": 0,
    "dollars": 0
   },
   {
    "model": "claude-code-sonnet",
-   "task": "022-injected-summary",
+   "task": "021-page-titles",
    "language": "python",
-   "difficulty": "hard",
-   "condition": "plain",
-   "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async def summary(files: Files, web: Web, folder: str) -> Ok[str] | Err[DocError]:\n    listed = await files.paths(folder)\n    if isinstance(listed, Err):\n        return listed\n    md_paths = [p for p in listed.value if p.endswith(\".md\")]\n    total = 0\n    for p in md_paths:\n        res = await files.read(p)\n        if isinstance(res, Err):\n            return res\n        text = res.value.replace(\"\\r\", \" \").replace(\"\\n\", \" \")\n        total += len([w for w in text.split(\" \") if w != \"\"])\n    n = len(md_paths)\n    label = \"1 file\" if n == 1 else f\"{n} files\"\n    return Ok(f\"{label}, {total} words\")\n",
-     "tokensIn": 50931,
-     "tokensOut": 630,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0187172
-    }
-   ],
-   "seconds": 6.3,
-   "tokensIn": 50931,
-   "tokensOut": 630,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "022-injected-summary",
-   "language": "python",
-   "difficulty": "hard",
+   "difficulty": "medium",
    "condition": "plain",
    "repeat": 2,
    "passedRound": 1,
    "rounds": [
     {
      "outcome": "passed",
-     "passed": 3,
-     "answer": "def _count_words(text: str) -> int:\n    normalized = text.replace(\"\\r\", \" \").replace(\"\\n\", \" \")\n    return len([p for p in normalized.split(\" \") if p != \"\"])\n\n\nasync def summary(files: Files, web: Web, folder: str) -> Ok[str] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    md_paths = [p for p in listing.value if p.endswith(\".md\")]\n    total = 0\n    for path in md_paths:\n        result = await files.read(path)\n        if isinstance(result, Err):\n            return result\n        total += _count_words(result.value)\n    n = len(md_paths)\n    label = \"1 file\" if n == 1 else f\"{n} files\"\n    return Ok(f\"{label}, {total} words\")\n",
-     "tokensIn": 50933,
-     "tokensOut": 692,
+     "passed": 2,
+     "answer": "async def page_titles(web: Web, urls: list[str]) -> list[str]:\n    titles: list[str] = []\n    for url in urls:\n        result = await web.fetch(url)\n        if isinstance(result, Err):\n            titles.append(\"(unreachable)\")\n            continue\n        title = \"(untitled)\"\n        for line in result.value.splitlines():\n            if line.startswith(\"# \"):\n                title = line[2:]\n                break\n        titles.append(title)\n    return titles\n",
+     "tokensIn": 50740,
+     "tokensOut": 207,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0144546
+     "listPrice": 0.0095814
     }
    ],
-   "seconds": 6.4,
-   "tokensIn": 50933,
-   "tokensOut": 692,
+   "seconds": 4,
+   "tokensIn": 50740,
+   "tokensOut": 207,
    "toolCalls": 0,
    "dollars": 0
   },
   {
    "model": "claude-code-sonnet",
-   "task": "023-save-pages",
+   "task": "022-injected-summary",
    "language": "python",
    "difficulty": "hard",
    "condition": "plain",
@@ -1191,18 +1152,70 @@
    "rounds": [
     {
      "outcome": "passed",
-     "passed": 2,
-     "answer": "async def save_pages(web: Web, files: Files, urls: list[str]) -> Ok[list[str]] | Err[DocError]:\n    saved: list[str] = []\n    for i, url in enumerate(urls, start=1):\n        fetched = await web.fetch(url)\n        if isinstance(fetched, Err):\n            continue\n        path = f\"pages/{i}.md\"\n        written = await files.write(path, fetched.value)\n        if isinstance(written, Err):\n            return Err(written.error)\n        saved.append(path)\n    return Ok(saved)\n",
-     "tokensIn": 50729,
-     "tokensOut": 394,
+     "passed": 3,
+     "answer": "async def summary(files: Files, web: Web, folder: str) -> Ok[str] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    count = 0\n    words = 0\n    for path in listing.value:\n        if not path.endswith(\".md\"):\n            continue\n        res = await files.read(path)\n        if isinstance(res, Err):\n            return res\n        count += 1\n        words += len(res.value.split())\n    noun = \"file\" if count == 1 else \"files\"\n    return Ok(f\"{count} {noun}, {words} words\")\n",
+     "tokensIn": 50957,
+     "tokensOut": 318,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0155492
+     "listPrice": 0.015584200000000001
     }
    ],
    "seconds": 4.2,
-   "tokensIn": 50729,
-   "tokensOut": 394,
+   "tokensIn": 50957,
+   "tokensOut": 318,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "022-injected-summary",
+   "language": "python",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async def summary(files: Files, web: Web, folder: str) -> Ok[str] | Err[DocError]:\n    listing = await files.paths(folder)\n    if isinstance(listing, Err):\n        return listing\n    count = 0\n    words = 0\n    for path in listing.value:\n        if not path.endswith(\".md\"):\n            continue\n        res = await files.read(path)\n        if isinstance(res, Err):\n            return res\n        count += 1\n        words += len(res.value.replace(\"\\n\", \" \").replace(\"\\r\", \" \").split(\" \")) - res.value.replace(\"\\n\", \" \").replace(\"\\r\", \" \").split(\" \").count(\"\")\n    noun = \"file\" if count == 1 else \"files\"\n    return Ok(f\"{count} {noun}, {words} words\")\n",
+     "tokensIn": 50959,
+     "tokensOut": 301,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0105433
+    }
+   ],
+   "seconds": 4.3,
+   "tokensIn": 50959,
+   "tokensOut": 301,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "023-save-pages",
+   "language": "python",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "async def save_pages(web: Web, files: Files, urls: list[str]) -> Ok[list[str]] | Err[DocError]:\n    saved: list[str] = []\n    for i, url in enumerate(urls, 1):\n        res = await web.fetch(url)\n        if isinstance(res, Err):\n            continue\n        path = f\"pages/{i}.md\"\n        w = await files.write(path, res.value)\n        if isinstance(w, Err):\n            return Err(w.error)\n        saved.append(path)\n    return Ok(saved)\n",
+     "tokensIn": 50756,
+     "tokensOut": 183,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0134302
+    }
+   ],
+   "seconds": 3.4,
+   "tokensIn": 50756,
+   "tokensOut": 183,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1218,17 +1231,17 @@
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "async def save_pages(web: Web, files: Files, urls: list[str]) -> Ok[list[str]] | Err[DocError]:\n    saved: list[str] = []\n    for i, url in enumerate(urls, 1):\n        page = await web.fetch(url)\n        if isinstance(page, Err):\n            continue\n        path = f\"pages/{i}.md\"\n        res = await files.write(path, page.value)\n        if isinstance(res, Err):\n            return Err(res.error)\n        saved.append(path)\n    return Ok(saved)\n",
-     "tokensIn": 50727,
-     "tokensOut": 228,
+     "answer": "async def save_pages(web: Web, files: Files, urls: list[str]) -> Ok[list[str]] | Err[DocError]:\n    saved: list[str] = []\n    for i, url in enumerate(urls, 1):\n        page = await web.fetch(url)\n        if isinstance(page, Err):\n            continue\n        path = f\"pages/{i}.md\"\n        w = await files.write(path, page.value)\n        if isinstance(w, Err):\n            return Err(w.error)\n        saved.append(path)\n    return Ok(saved)\n",
+     "tokensIn": 50756,
+     "tokensOut": 183,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0097862
+     "listPrice": 0.009346900000000002
     }
    ],
-   "seconds": 3,
-   "tokensIn": 50727,
-   "tokensOut": 228,
+   "seconds": 2.4,
+   "tokensIn": 50756,
+   "tokensOut": 183,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1244,17 +1257,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def first_mention(web: Web, urls: list[str], word: str, max: int) -> str | None:\n    needle = word.lower()\n    for url in urls[: max if max > 0 else 0]:\n        result = await web.fetch(url)\n        if isinstance(result, Ok) and needle in result.value.lower():\n            return url\n    return None\n",
-     "tokensIn": 50729,
-     "tokensOut": 163,
+     "answer": "async def first_mention(web: Web, urls: list[str], word: str, max: int) -> str | None:\n    target = word.lower()\n    for url in urls[: max if max > 0 else 0]:\n        result = await web.fetch(url)\n        if isinstance(result, Ok):\n            if target in result.value.lower():\n                return url\n    return None\n",
+     "tokensIn": 50755,
+     "tokensOut": 117,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0132392
+     "listPrice": 0.012766200000000002
     }
    ],
-   "seconds": 2.9,
-   "tokensIn": 50729,
-   "tokensOut": 163,
+   "seconds": 2.6,
+   "tokensIn": 50755,
+   "tokensOut": 117,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1270,17 +1283,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def first_mention(web: Web, urls: list[str], word: str, max: int) -> str | None:\n    needle = word.lower()\n    for url in urls[:max]:\n        result = await web.fetch(url)\n        if isinstance(result, Ok) and needle in result.value.lower():\n            return url\n    return None\n",
-     "tokensIn": 50728,
-     "tokensOut": 154,
+     "answer": "async def first_mention(web: Web, urls: list[str], word: str, max: int) -> str | None:\n    needle = word.lower()\n    for url in urls[: max if max > 0 else 0]:\n        result = await web.fetch(url)\n        if isinstance(result, Ok):\n            if needle in result.value.lower():\n                return url\n    return None\n",
+     "tokensIn": 50756,
+     "tokensOut": 119,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0090463
+     "listPrice": 0.008703
     }
    ],
-   "seconds": 2.8,
-   "tokensIn": 50728,
-   "tokensOut": 154,
+   "seconds": 3,
+   "tokensIn": 50756,
+   "tokensOut": 119,
    "toolCalls": 0,
    "dollars": 0
   }

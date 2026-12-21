@@ -22,4 +22,4 @@ async def _():
 async def _():
     t = FakeTracker([fake_issue(1, "crash", [], True), fake_issue(2, "typo", [], True)])
     await count_open(t)
-    assert_equal(t.writes(), [])
+    assert_equal(_bench_writes(t), [])

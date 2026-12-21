@@ -5287,6 +5287,25 @@ impl Checker<'_> {
                 let t = self.value(inner, None);
                 // `None?`, `Err([])?`: what comes out has to have a type.
                 self.open_type(inner, &t);
+                // In the entry file's statements a `?` ends the program and shows what it met
+                // (decision 0094), which a function can't be (review of 20 December 2026).
+                if self.ctx.ret.is_none()
+                    && self.ctx.top_level
+                    && !self.ctx.infer_returns
+                    && self.role == Role::Entry
+                {
+                    if let Some(inner_what) = self.holds_unprintable(&t, true, &mut Vec::new()) {
+                        self.err(
+                            Diagnostic::error(
+                                "C0214",
+                                format!("a `?` here ends the program and shows what it met, and `{t}` holds {inner_what}, which can't be shown"),
+                                e.span,
+                            )
+                            .with_label("its `Err` couldn't be shown")
+                            .with_note("use `match` here, or `.MapErr(...)` to an error that can be shown"),
+                        );
+                    }
+                }
                 match t {
                     Ty::Option(v) => {
                         self.check_try_context(e.span, true);

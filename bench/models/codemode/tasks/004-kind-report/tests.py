@@ -22,4 +22,4 @@ async def _():
 async def _():
     t = FakeTracker([fake_issue(1, "a", [], True), fake_issue(2, "b", ["bug"], True)])
     await kind_report(t)
-    assert_equal(t.writes(), [])
+    assert_equal(_bench_writes(t), [])

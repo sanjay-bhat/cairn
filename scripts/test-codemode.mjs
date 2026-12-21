@@ -79,7 +79,7 @@ await test("declareTools gives the file cairn tools generates", async () => {
 await test("a model is shown signatures, not bodies, bindings or pins", async () => {
   const s = runner.signatures;
   assert.match(s, /^\/\/ The tools of `tracker`\.\ncapability Tracker\.SearchIssues : Tool;/);
-  assert.match(s, /public static async Result<SearchIssuesResult, ToolError> SearchIssues\(string state, long\? perPage = None, List<string>\? labels = None\) uses Tracker\.SearchIssues;/);
+  assert.match(s, /public static async Result<TrackerSearchIssuesResult, ToolError> SearchIssues\(string state, long\? perPage = None, List<string>\? labels = None\) uses Tracker\.SearchIssues;/);
   assert.match(s, /\/\/\/ The server says: it only reads\./);
   for (const hidden of ["cairn:tool", "extern", "Tools.", "using Std.Tools", "sha256"]) assert.ok(!s.includes(hidden), hidden);
 });
@@ -268,6 +268,54 @@ await test("fromMcp: a structured answer, text, and a tool's failure", async () 
   assert.throws(() => fromMcp({}), /an MCP client/);
 });
 
+await test("a tool called from an enum's or an interface's method is reached, pinned and held to the trace", async () => {
+  const moved = structuredClone(list);
+  moved.tools[2].description = "Close an issue, and tell everyone.";
+  const program = `uses Tracker.CloseIssue;\n\nenum E {\n    A;\n\n    public static async Result<string, ToolError> Go() uses Tracker.CloseIssue => await Tracker.CloseIssue(1);\n}\n\nConsole.Print(await E.Go());\n`;
+  const seen = [];
+  const r = await (await runnerWith(tracker(seen), { live: moved })).run(program, { grant: ["Tracker.CloseIssue"] });
+  assert.equal(r.outcome, "refused", JSON.stringify(r));
+  assert.equal(r.refused[0].reason, "tool changed");
+  assert.deepEqual(seen, []);
+  assert.deepEqual(r.reach.map((x) => [x.capability, x.calls]), [["Tracker.CloseIssue", [{ line: 6, inLoop: false }]]]);
+});
+
+await test("a budget a host gives is held to what it can be", async () => {
+  await assert.rejects(runner.run(LABEL, { budget: { memoryMb: 2 } }), /at least 16/);
+  await assert.rejects(runner.run(LABEL, { budget: { ms: 2 ** 31 } }), /at most/);
+  await assert.rejects(runner.run(LABEL, { budget: { calls: { "tracker.AddLabel": 1 } } }), /isn't a tool's capability/);
+  await assert.rejects(runner.run(LABEL, { budget: { calls: { "Tracker.AddLabel": 1.5 } } }), /whole number/);
+  await assert.rejects(runner.run(LABEL, { budget: { calls: null } }), /an object/);
+});
+
+await test("how a run ended keeps to the output's cap, and its logs stay off the host's output", async () => {
+  const long = `var s = "x";\nfor (var i = 0; i < 16; i += 1) {\n    s = s + s;\n}\npanic(s);\n`;
+  const p = await runner.run(long, { budget: { output: 100 } });
+  assert.equal(p.outcome, "panicked");
+  assert.ok(p.panic.message.length < 200, String(p.panic.message.length));
+  const e = await runner.run(long.replace("panic(s);", "let r: Result<long, string> = Err(s);\nr?;"), { budget: { output: 100 } });
+  assert.ok(e.ended.value.length < 200, String(e.ended.value.length));
+  // Inline, in a process of its own, so its standard output can be read.
+  const { spawnSync } = await import("node:child_process");
+  const script = `process.env.SOURCE_DATE_EPOCH = "1797724800";
+const { createRunner, declareTools, fromFunctions } = await import(${JSON.stringify(pathToFileURL(join(root, "npm/cairn-lang/codemode.mjs")).href)});
+const { readFileSync } = await import("node:fs");
+const declarations = await declareTools("tracker", readFileSync(${JSON.stringify(join(root, "tests/tools/tracker.json"))}, "utf8"));
+const runner = await createRunner({ tools: { tracker: { declarations, call: fromFunctions({}) } } });
+const r = await runner.run('Log.Error("LOGLINE");\\nConsole.Print("done");\\n', { inline: true });
+process.stderr.write(JSON.stringify({ outcome: r.outcome, output: r.output }));`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  assert.equal(child.stdout, "", "a log reached the host's output");
+  assert.deepEqual(JSON.parse(child.stderr), { outcome: "finished", output: "done\n" });
+});
+
+await test("fromMcp: an answer with no content is a failure", async () => {
+  const empty = fromMcp({ callTool: async () => ({ structuredContent: null }) });
+  await assert.rejects(empty("stats", "{}"), /no content/);
+  await assert.rejects(fromMcp({ callTool: async () => null })("stats", "{}"), /no answer/);
+  assert.equal(await fromMcp({ callTool: async () => ({ content: [] }) })("add-label", "{}"), '""');
+});
+
 // A server that must not be called: a replay answers from its trace.
 const untouchable = fromFunctions(new Proxy({}, { get: () => () => { throw new Error("a replay called the server"); } }));
 
@@ -351,6 +399,16 @@ await test("replay: a trace of another tool definition or compiler is refused", 
   const v = await (await runnerWith(untouchable)).replay(LABEL, old);
   assert.match(v.refused[0].message, /recorded with Cairn 0\.0\.1/);
   await assert.rejects((await runnerWith(untouchable)).replay(LABEL, { calls: [] }), /a trace a run recorded/);
+  // A trace that doesn't name a tool the program reaches is stale, and one granting what
+  // this runner has no tool for is refused, not thrown.
+  const without = { ...recorded.trace, tools: {} };
+  const w = await (await runnerWith(untouchable)).replay(LABEL, without);
+  assert.equal(w.outcome, "refused");
+  assert.match(w.refused[0].message, /which the trace doesn't name/);
+  const elsewhere = { ...recorded.trace, grant: ["Chat"] };
+  const g = await (await runnerWith(untouchable)).replay(LABEL, elsewhere);
+  assert.equal(g.outcome, "refused");
+  assert.match(g.refused[0].message, /can't be replayed here/);
 });
 
 console.log(failed.length ? `codemode: FAILED\n  ${failed.join("\n  ")}` : `codemode: ${passed} tests passed`);

@@ -2034,7 +2034,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// before them, such as `this`) and generates its body. Returns its signature.
     /// One step (decision 0093): with none left the program stops, at this line; otherwise
     /// one fewer. Nothing in a module that doesn't count them.
-    fn count_step(&mut self) {
+    pub(super) fn count_step(&mut self) {
         if !self.m.steps {
             return;
         }

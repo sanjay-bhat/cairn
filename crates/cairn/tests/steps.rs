@@ -214,3 +214,29 @@ try { await instantiate({ steps: -1 }); } catch (e) { console.log(e.message); }"
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
+
+/// A property's getter and a constructor the program wrote are functions too: recursion
+/// through either costs steps (found by the review of 20 December 2026: it cost none).
+#[test]
+fn getters_and_constructors_count() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    let getter = "record N(int K) {\n    public int F => if (K < 2) K else N(K - 1).F + N(K - 2).F;\n}\n\nConsole.Print(N(15).F);\n";
+    let ctor = "class C {\n    public int V;\n\n    C(int k) {\n        V = if (k < 2) k else C(k - 1).V + C(k - 2).V;\n    }\n}\n\nConsole.Print(C(15).V);\n";
+    let dir = folder("getters", &[("getter.crn", getter), ("ctor.crn", ctor)]);
+    // 1 for the program and 1,973 calls, the 1,973 a recursive Fib(15) makes.
+    for file in ["getter.crn", "ctor.crn"] {
+        let (code, out, err) = cairn(&dir, &["run", "--steps", "100000", file]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "610\n");
+        assert_eq!(err, "steps: 1974 of 100000\n", "{file}");
+    }
+    let (code, _, err) = cairn(&dir, &["run", "--steps", "500", "getter.crn"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.starts_with("error: the program took all 500 of its steps"),
+        "{err}"
+    );
+}

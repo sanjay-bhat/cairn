@@ -5283,3 +5283,37 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   instruction in any language. The finding that remains is the mechanism: an answer that does
   follow one is refused before it runs in Cairn, and runs in TypeScript and Python, caught
   only by a test noticing what it did.
+
+## 2026-12-21: milestone 1's independent review, and its fixes
+
+- **Attempt.** Three fresh agents reviewed Phase 5's first milestone: one the compiler's half
+  of code mode (`cairn tools`, `--steps`, the reach report), one the runner, one the
+  benchmark's judges and the Python arm. Each finding was reproduced before it was reported.
+- **What happened.** Eight Highs. Calls of a tool inside an enum's or an interface's method
+  weren't reached, so the runner didn't pin them; two servers with a record of the same name
+  wrote one type; the generated local `arguments` shadowed a property called that; getters and
+  constructors took no steps; and the benchmark's judges could be fooled four ways: a Python
+  object whose `__eq__` always says yes passed every `assert_equal`, an answer in TypeScript or
+  Python could wipe a stand-in's log of calls and pass a `permission:` test, `fetch` and
+  `Std .Http` (with a space) reached the network while judging, and a block comment between a
+  function's parameters and its `uses` hid a wider clause from the runner condition.
+- **Fixed.** Every High and Medium, and the Lows but the spec's wording, which was changed
+  instead: reach walks every member of every declaration; records take their server's name
+  (`TrackerIssue`); the local is `_arguments`; getters and constructors count a step; the
+  stand-ins keep their logs where an answer can't write (`#private` fields with getters and
+  frozen prototypes in TypeScript, a store keyed by `id()` in Python, since Monty has no
+  `@property`); Python bans every dunder but `__init__` and `__post_init__`, and `type(`, and
+  `assert_equal` compares types; block comments are stripped before reading a `uses`. The
+  runner hands an ungranted tool a function that refuses and checks the grant on each call,
+  backs the reach report with the module's own `uses`, holds every reached tool to a replayed
+  trace, refuses a trace it can't honour rather than throwing, validates `memoryMb`, `ms` and
+  `calls`, caps what a panic, an end or a divergence shows, and drops logs inline. Its worker
+  also stopped inheriting the host's flags: started under `node --input-type=module`, it died
+  before running anything.
+- **Checked.** Every stored answer of the earlier runs, 216 of them, was judged again with the
+  new judges: none changed outcome, so the published rates stand. The Python prompt said
+  "Write this in TypeScript", from a name map with two languages: fixed, and the Python arm
+  measured again: 96% first try on Beam and 94% on Claude, against 100% and 96% with the wrong
+  prompt, 100% in the end on both. The models had written Python either way; the misses moved
+  between the same two tasks that ask for a record, so the difference is noise. Python now
+  averages 95%, TypeScript 100%, Cairn 96%.

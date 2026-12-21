@@ -1390,6 +1390,11 @@ impl<'a> Gen<'a> {
         g.this = Some(0);
         g.nparams = 1;
         let results = g.valtype(&ty, decl.ty.span).ok()?.into_iter().collect();
+        // A property's getter is a function the program wrote: entering it is a step, or a
+        // recursion through getters would cost nothing (review of 20 December 2026).
+        if !crate::check::std_ns::is_std(decl.name.span) {
+            g.count_step();
+        }
         g.expr_as(&decl.body, &ty).ok()?;
         g.emit(I::End);
         Some(g.finish((vec![this], results), format!("{t}.{name}")))
@@ -1469,6 +1474,10 @@ impl<'a> Gen<'a> {
             if let Some(ctor) = ctor {
                 for (i, (p, pt)) in ctor.params.iter().zip(&params).enumerate() {
                     g.bind(&p.name.name, i as u32, pt.clone());
+                }
+                // A constructor the program wrote is a function too (review of 20 December 2026).
+                if !crate::check::std_ns::is_std(ctor.body.span) {
+                    g.count_step();
                 }
                 g.block(&ctor.body, &Ty::Void).ok()?;
                 // A constructor's `Log.With` lasts until it returns, as a function's does.

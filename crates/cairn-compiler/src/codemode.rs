@@ -42,7 +42,10 @@ pub struct Checked {
 /// Checks `program` beside `tools`, each a server's name and the file generated for it.
 /// `Err` is a problem with the tools, which is the host's, not the program's.
 pub fn check(tools: &[(String, String)], program: &str, build: bool) -> Result<Checked, String> {
-    let manifest = crate::manifest::manifest("[package]\nname = \"codemode\"\n")?;
+    // A namespace no server's type can be: a server's type is made of its letters and digits,
+    // so it never ends in `_` (a server named `codemode` collided, review of 20 December 2026).
+    let manifest =
+        crate::manifest::manifest("[package]\nname = \"codemode\"\nnamespace = \"Program_\"\n")?;
     let mut db = Database::new();
     let mut found = vec![crate::manifest::Found {
         folders: Vec::new(),
@@ -171,7 +174,16 @@ fn item(
     externs: &mut Vec<usize>,
     calls: &mut Vec<(String, String, usize, bool)>,
 ) {
+    let members = |list: &[Item],
+                   externs: &mut Vec<usize>,
+                   calls: &mut Vec<(String, String, usize, bool)>| {
+        for m in list {
+            self::item(m, source, externs, calls);
+        }
+    };
     let mut look = |e: &Expr, looped: bool| call(e, looped, source, calls);
+    // Every kind of declaration that holds code, so no call of a tool is left out of the
+    // reach report (an enum's or an interface's method was, review of 20 December 2026).
     match &item.kind {
         ItemKind::Extern(_) => externs.push(source.line_col(item.span.start).0),
         ItemKind::Class(c) if c.is_extern => externs.push(source.line_col(item.span.start).0),
@@ -180,19 +192,21 @@ fn item(
             Some(FnBody::Block(b)) => walk::block_children(b, &mut |c| expr(c, false, &mut look)),
             None => {}
         },
-        ItemKind::Record(r) => r
-            .members
-            .iter()
-            .for_each(|m| self::item(m, source, externs, calls)),
-        ItemKind::Class(c) => c
-            .members
-            .iter()
-            .for_each(|m| self::item(m, source, externs, calls)),
-        ItemKind::Extend(x) => x
-            .members
-            .iter()
-            .for_each(|m| self::item(m, source, externs, calls)),
-        _ => {}
+        ItemKind::Property(p) => expr(&p.body, false, &mut look),
+        ItemKind::Constructor(c) => {
+            walk::block_children(&c.body, &mut |e| expr(e, false, &mut look))
+        }
+        ItemKind::Field(f) => {
+            if let Some(init) = &f.init {
+                expr(init, false, &mut look);
+            }
+        }
+        ItemKind::Record(r) => members(&r.members, externs, calls),
+        ItemKind::Class(c) => members(&c.members, externs, calls),
+        ItemKind::Enum(e) => members(&e.members, externs, calls),
+        ItemKind::Interface(i) => members(&i.members, externs, calls),
+        ItemKind::Extend(x) => members(&x.members, externs, calls),
+        ItemKind::Test(_) | ItemKind::Eval(_) => {}
     }
 }
 
@@ -333,6 +347,48 @@ Console.Print(found);
         )
         .unwrap();
         assert_eq!(c.externs, [3]);
+    }
+
+    /// Every kind of declaration that holds code is looked into (an enum's method wasn't,
+    /// review of 20 December 2026), and two servers, or one named like the program's
+    /// project, go together.
+    #[test]
+    fn a_tool_called_from_anywhere_is_reached() {
+        let program = "uses Tracker.SearchIssues, Tracker.AddLabel;
+
+enum E {
+    A;
+
+    public static async Result<string, ToolError> Go() uses Tracker.SearchIssues => await Tracker.SearchIssues(\"x\");
+}
+
+interface Labeller {
+    async Result<string, ToolError> Do() uses Tracker.AddLabel => await Tracker.AddLabel(1, \"x\");
+}
+
+Console.Print(await E.Go());
+";
+        let c = check(&[tracker()], program, false).unwrap();
+        assert_eq!(c.errors, 0, "{:?}", c.diagnostics);
+        let reached: Vec<&str> = c.reach.iter().map(|r| r.capability.as_str()).collect();
+        assert_eq!(reached, ["Tracker.SearchIssues", "Tracker.AddLabel"]);
+        let list = r#"{"tools":[{"name":"search","outputSchema":{"type":"object","properties":{"hits":{"type":"array","items":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}},"required":["hits"]}}]}"#;
+        let two = [
+            (
+                "web".to_string(),
+                crate::tools::generate("web", list, "2026-12-20").unwrap(),
+            ),
+            (
+                "docs".to_string(),
+                crate::tools::generate("docs", list, "2026-12-20").unwrap(),
+            ),
+            (
+                "codemode".to_string(),
+                crate::tools::generate("codemode", list, "2026-12-20").unwrap(),
+            ),
+        ];
+        let c = check(&two, "Console.Print(1);\n", true).unwrap();
+        assert_eq!(c.errors, 0, "{:?}", c.diagnostics);
     }
 
     #[test]

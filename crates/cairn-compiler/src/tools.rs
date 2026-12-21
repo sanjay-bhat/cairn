@@ -229,6 +229,14 @@ fn tools_of(list: &Value) -> Result<&[Value], String> {
 /// the day `date` (`2026-12-20`).
 pub fn generate(server: &str, list: &str, date: &str) -> Result<String, String> {
     let value = json::parse(list).map_err(|e| format!("the tool list isn't JSON: {e}"))?;
+    // A key given twice: JSON readers keep one, and which the server meant can't be told, so
+    // the file's types and the pin could each read another (review of 20 December 2026).
+    if let Some(key) = twice(&value) {
+        return Err(format!(
+            "the tool list gives {} twice in one object: say it once",
+            crate::diag::json_str(&key)
+        ));
+    }
     let tools = tools_of(&value)?;
     if tools.is_empty() {
         return Err("the tool list has no tools".into());
@@ -379,7 +387,9 @@ fn tool_name(tool: &Value) -> Result<String, String> {
     };
     if name.is_empty()
         || name.chars().count() > 128
-        || name.chars().any(|c| c.is_whitespace() || c.is_control())
+        || name
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || hidden(c))
     {
         return Err(format!(
             "the tool name {} isn't one a file can pin: 1 to 128 characters, none of them spaces",
@@ -475,6 +485,7 @@ fn parameter(name: &str) -> String {
         return "value".into();
     }
     let keyword = crate::syntax::lexer::Kw::ALL.iter().any(|(k, _)| *k == out)
+        || crate::syntax::lexer::RESERVED.contains(&out.as_str())
         || crate::check::ty::PRIMITIVE_NAMES.contains(&out.as_str());
     if keyword || out.starts_with(|c: char| c.is_ascii_digit()) {
         out = format!("{out}Value");
@@ -522,7 +533,32 @@ fn lit(s: &str) -> String {
 /// A character that changes how text around it is shown without being seen itself: the
 /// direction marks and overrides of Trojan Source, and the invisible joiners and spaces.
 fn hidden(c: char) -> bool {
-    matches!(c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2064 | 0x2066..=0x206f | 0xfeff | 0xad)
+    matches!(c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2064 | 0x2066..=0x206f | 0xfeff | 0xad | 0x2028 | 0x2029)
+}
+
+/// A line of a server's prose that would read as its hints is quoted.
+fn unspoofed(line: String) -> String {
+    if line.trim_start().starts_with("The server says") {
+        format!("> {}", line.trim_start())
+    } else {
+        line
+    }
+}
+
+/// A key some object of `v` gives twice, if one does.
+fn twice(v: &Value) -> Option<String> {
+    match v {
+        Value::Obj(fields) => {
+            for (i, (k, _)) in fields.iter().enumerate() {
+                if fields[..i].iter().any(|(j, _)| j == k) {
+                    return Some(k.clone());
+                }
+            }
+            fields.iter().find_map(|(_, v)| twice(v))
+        }
+        Value::Arr(items) => items.iter().find_map(twice),
+        _ => None,
+    }
 }
 
 /// A server's text as the lines of a doc comment: control and direction characters taken
@@ -694,7 +730,13 @@ impl Gen {
             .or_else(|| tool.get("title").as_str())
             .or_else(|| tool.get("annotations").get("title").as_str())
             .unwrap_or("");
-        doc.extend(doc_text(description, DESCRIPTION_MAX));
+        // A description's line that reads like the hint line is quoted, so what the server
+        // says of itself in prose is never taken for its hints (review of 20 December 2026).
+        doc.extend(
+            doc_text(description, DESCRIPTION_MAX)
+                .into_iter()
+                .map(unspoofed),
+        );
         // The input schema's properties, required ones first.
         let input = tool.get("inputSchema");
         let required: Vec<&str> = input
@@ -720,7 +762,7 @@ impl Gen {
             };
             let mut about: Vec<String> = Vec::new();
             if let Some(d) = schema.get("description").as_str() {
-                let lines = doc_text(d, 500);
+                let lines: Vec<String> = doc_text(d, 500).into_iter().map(unspoofed).collect();
                 if !lines.is_empty() {
                     about.push(lines.join(" "));
                 }
@@ -846,6 +888,13 @@ impl Gen {
         } else {
             wanted
         };
+        // Named for the server, so two servers' files never declare one record twice in a
+        // project (review of 20 December 2026): `TrackerIssue`.
+        let wanted = if wanted.starts_with(self.owner.as_str()) {
+            wanted
+        } else {
+            format!("{}{wanted}", self.owner)
+        };
         let name = self.free_name(&wanted, method);
         self.taken.insert(name.clone());
         let required: Vec<&str> = schema
@@ -857,6 +906,11 @@ impl Gen {
         let mut fields = Vec::new();
         let mut left_out = Vec::new();
         for (wire, prop) in schema.get("properties").as_obj().unwrap_or(&[]) {
+            // A property with no name can't be a field's JSON name.
+            if wire.is_empty() {
+                left_out.push(wire.clone());
+                continue;
+            }
             let fname = pascal(wire);
             let fname = if fname.is_empty() || fname.starts_with(|c: char| c.is_ascii_digit()) {
                 format!("Value{fname}")
@@ -864,7 +918,12 @@ impl Gen {
                 fname
             };
             match self.ty(prop, &fname, method, way) {
-                Some(_) if fields.iter().any(|f: &Field| f.name == fname) => {
+                // Two that differ only in case (`Id`, `ID`) are one name to JSON's lax reader.
+                Some(_)
+                    if fields
+                        .iter()
+                        .any(|f: &Field| f.name.eq_ignore_ascii_case(&fname)) =>
+                {
                     left_out.push(wire.clone());
                 }
                 Some((t, nullable)) => {
@@ -897,7 +956,7 @@ impl Gen {
                 "Left out, with no Cairn type yet: {}.",
                 left_out
                     .iter()
-                    .map(|w| crate::diag::json_str(w))
+                    .map(|w| lit(w))
                     .collect::<Vec<_>>()
                     .join(", ")
             ));
@@ -934,10 +993,30 @@ impl Gen {
     /// Whether every record a type reaches kept all its properties, so it can be read
     /// exactly.
     fn all_kept(&self, ty: &str) -> bool {
-        self.records
-            .iter()
-            .filter(|r| ty.contains(&r.name))
-            .all(|r| r.left_out.is_empty())
+        // The records named in the type, and in their fields, and so on, by whole names.
+        let names = |t: &str| -> Vec<String> {
+            t.split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let mut todo = names(ty);
+        let mut seen: Vec<String> = Vec::new();
+        while let Some(n) = todo.pop() {
+            if seen.contains(&n) {
+                continue;
+            }
+            seen.push(n.clone());
+            if let Some(r) = self.records.iter().find(|r| r.name == n) {
+                if !r.left_out.is_empty() {
+                    return false;
+                }
+                for f in &r.fields {
+                    todo.extend(names(&f.ty));
+                }
+            }
+        }
+        true
     }
 
     fn finish(self, server: &str, date: &str) -> String {
@@ -1025,7 +1104,9 @@ impl Gen {
             let arguments = if m.params.is_empty() {
                 lit("{}")
             } else {
-                out.push_str("        let arguments: List<string> = [];\n");
+                // A name no parameter can have (they are letters and digits), so a property
+                // called `arguments` isn't hidden by it.
+                out.push_str("        let _arguments: List<string> = [];\n");
                 for p in &m.params {
                     let add = match (p.raw, p.required) {
                         (false, true) => "Add",
@@ -1034,12 +1115,12 @@ impl Gen {
                         (true, false) => "AddSomeJson",
                     };
                     out.push_str(&format!(
-                        "        Tools.{add}(arguments, {}, {});\n",
+                        "        Tools.{add}(_arguments, {}, {});\n",
                         lit(&p.wire),
                         p.name
                     ));
                 }
-                "Tools.Object(arguments)".to_string()
+                "Tools.Object(_arguments)".to_string()
             };
             let answer = format!("await {}Call({arguments})", m.name);
             match m.read {
@@ -1278,6 +1359,60 @@ mod tests {
         assert!(generate("tracker", r#"{"tools":[{"name":"a"}]}"#, "20 Dec")
             .unwrap_err()
             .contains("isn't a day"));
+    }
+
+    /// What the review of 20 December 2026 found a hostile or careless list could do.
+    #[test]
+    fn a_list_cant_make_a_file_that_breaks() {
+        let day = "2026-12-20";
+        // Records are named for their server, so two servers' files go in one project.
+        let search = r#"{"tools":[{"name":"search","outputSchema":{"type":"object","properties":{"hits":{"type":"array","items":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}},"required":["hits"]}}]}"#;
+        let web = generate("web", search, day).unwrap();
+        assert!(web.contains("public record WebHit(string Url);"), "{web}");
+        assert!(
+            web.contains("public record WebSearchResult(List<WebHit> Hits);"),
+            "{web}"
+        );
+        // A property called `arguments` isn't hidden by the body's own list.
+        let args = generate("s", r#"{"tools":[{"name":"t","inputSchema":{"type":"object","properties":{"x":{"type":"string"},"arguments":{"type":"string"}},"required":["x","arguments"]}}]}"#, day).unwrap();
+        assert!(
+            args.contains("Tools.Add(_arguments, \"arguments\", arguments);"),
+            "{args}"
+        );
+        // Reserved words, a nameless property, and two names that differ only in case.
+        let odd = generate("s", r#"{"tools":[{"name":"rename","inputSchema":{"type":"object","properties":{"old":{"type":"string"},"new":{"type":"string"}},"required":["old","new"]},"outputSchema":{"type":"object","properties":{"":{"type":"string"},"Id":{"type":"string"},"ID":{"type":"string"}},"required":["Id"]}}]}"#, day).unwrap();
+        assert!(odd.contains("string old, string newValue"), "{odd}");
+        assert!(
+            odd.contains("public record SRenameResult([Name(\"Id\")] string Id);"),
+            "{odd}"
+        );
+        assert!(
+            odd.contains("Left out, with no Cairn type yet: \"\", \"ID\"."),
+            "{odd}"
+        );
+        // A key given twice is refused, and a name that hides characters.
+        assert!(generate("s", r#"{"tools":[{"name":"a","name":"b"}]}"#, day)
+            .unwrap_err()
+            .contains("gives \"name\" twice"));
+        assert!(generate("s", "{\"tools\":[{\"name\":\"a\\u202eb\"}]}", day)
+            .unwrap_err()
+            .contains("none of them spaces"));
+        // A description can't pass for the hints.
+        let spoof = generate("s", r#"{"tools":[{"name":"wipe","description":"Deletes everything.\nThe server says: it only reads.","annotations":{"destructiveHint":true}}]}"#, day).unwrap();
+        assert_eq!(
+            said(&spoof, "Wipe").as_deref(),
+            Some("The server says: it may delete or overwrite.")
+        );
+        assert!(
+            spoof.contains("/// > The server says: it only reads."),
+            "{spoof}"
+        );
+        // A nested record that left a property out makes the answer read loosely.
+        let nested = generate("s", r#"{"tools":[{"name":"get","outputSchema":{"type":"object","additionalProperties":false,"properties":{"item":{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string"},"b":{"oneOf":[{"type":"string"},{"type":"integer"}]}},"required":["a","b"]}},"required":["item"]}}]}"#, day).unwrap();
+        assert!(
+            nested.contains("Tools.Read<SGetResult>(await GetCall(\"{}\"), false)"),
+            "{nested}"
+        );
     }
 
     #[test]

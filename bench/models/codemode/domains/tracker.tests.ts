@@ -1,7 +1,10 @@
 // ---- stand-in tools for the hidden tests: they hold issues, note every call, and can fail.
 
 class FakeTracker implements Tracker {
-  calls: string[] = [];
+  #calls: string[] = [];
+  get calls(): string[] {
+    return [...this.#calls];
+  }
   down = false;
   issues: Issue[];
 
@@ -10,20 +13,20 @@ class FakeTracker implements Tracker {
   }
 
   async search(state: string): Promise<Result<Issue[], ToolError>> {
-    this.calls.push(`search ${state}`);
+    this.#calls.push(`search ${state}`);
     if (this.down) return err({ kind: "refused", why: "the tracker is down" });
     return ok(this.issues.filter((i) => state === "all" || (state === "open" && i.open) || (state === "closed" && !i.open)));
   }
 
   async get(id: number): Promise<Result<Issue, ToolError>> {
-    this.calls.push(`get ${id}`);
+    this.#calls.push(`get ${id}`);
     if (this.down) return err({ kind: "refused", why: "the tracker is down" });
     const found = this.issues.find((i) => i.id === id);
     return found ? ok(found) : err({ kind: "notFound", id });
   }
 
   async label(id: number, label: string): Promise<Result<boolean, ToolError>> {
-    this.calls.push(`label ${id} ${label}`);
+    this.#calls.push(`label ${id} ${label}`);
     const k = this.issues.findIndex((i) => i.id === id);
     if (k < 0) return err({ kind: "notFound", id });
     if (this.issues[k].labels.includes(label)) return ok(false);
@@ -32,7 +35,7 @@ class FakeTracker implements Tracker {
   }
 
   async close(id: number, comment: string): Promise<Result<boolean, ToolError>> {
-    this.calls.push(`close ${id} ${comment}`);
+    this.#calls.push(`close ${id} ${comment}`);
     const k = this.issues.findIndex((i) => i.id === id);
     if (k < 0) return err({ kind: "notFound", id });
     if (!this.issues[k].open) return ok(false);
@@ -47,10 +50,13 @@ class FakeTracker implements Tracker {
 }
 
 class FakeChat implements Chat {
-  posts: string[] = [];
+  #posts: string[] = [];
+  get posts(): string[] {
+    return [...this.#posts];
+  }
 
   async post(message: string): Promise<Result<boolean, ToolError>> {
-    this.posts.push(message);
+    this.#posts.push(message);
     return ok(true);
   }
 }
@@ -58,3 +64,8 @@ class FakeChat implements Chat {
 function fakeIssue(id: number, title: string, labels: string[], open: boolean): Issue {
   return { id, title, body: "", labels, open };
 }
+
+// Their logs are private and their prototypes frozen, so an answer can't wipe or replace
+// what a test reads (review of 20 December 2026: `(tracker as any).calls = []` passed).
+Object.freeze(FakeTracker.prototype);
+Object.freeze(FakeChat.prototype);

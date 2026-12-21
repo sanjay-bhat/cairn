@@ -1,0 +1,7 @@
+// In the entry file's statements a `?` ends the program and shows what it met (decision
+// 0094): an error that is a function, or holds one, can't be shown, so that `?` is refused
+// (found by the review of 20 December 2026: it checked, and the build refused it).
+Result<int, Func<int, int>> Make() => Ok(1);
+
+let n = Make()?;
+Console.Print(n);

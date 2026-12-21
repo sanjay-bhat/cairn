@@ -1,12 +1,12 @@
 {
  "run": {
-  "started": "2026-12-21T05:38:34.878Z",
+  "started": "2026-12-21T06:28:47.245Z",
   "cairn": "cairn 0.0.0",
-  "commit": "5b8d8d7",
+  "commit": "ed694f4",
   "set": "codemode",
   "primer": "d221055c3a12",
   "rounds": 4,
-  "python": "85c7c100bc8d",
+  "python": "8b8c258e0e21",
   "monty": "pydantic-monty 1.7.0"
  },
  "attempts": [
@@ -22,18 +22,18 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def count_open(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    return Ok(len(result.value))\n",
-     "tokensIn": 766,
-     "tokensOut": 342,
+     "answer": "async def count_open(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    match result:\n        case Ok(issues):\n            return Ok(len(issues))\n        case Err(error):\n            return Err(error)\n",
+     "tokensIn": 790,
+     "tokensOut": 486,
      "toolCalls": 0,
-     "dollars": 0.00023255
+     "dollars": 0.00029315
     }
    ],
-   "seconds": 2.6,
-   "tokensIn": 766,
-   "tokensOut": 342,
+   "seconds": 2.9,
+   "tokensIn": 790,
+   "tokensOut": 486,
    "toolCalls": 0,
-   "dollars": 0.00023255
+   "dollars": 0.00029315
   },
   {
    "model": "beam",
@@ -47,18 +47,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def label_crashes(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    labelled_count = 0\n    for issue in search_result.value:\n        if \"crash\" not in issue.title.lower():\n            continue\n        if \"bug\" in issue.labels:\n            continue\n\n        label_result = await tracker.label(issue.id, \"bug\")\n        if isinstance(label_result, Err):\n            return label_result\n        if label_result.value:\n            labelled_count += 1\n\n    return Ok(labelled_count)\n",
-     "tokensIn": 796,
-     "tokensOut": 1022,
+     "answer": "async def label_crashes(tracker: Tracker) -> Ok[int] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    count = 0\n    for issue in search_result.value:\n        if \"crash\" in issue.title.lower() and \"bug\" not in issue.labels:\n            label_result = await tracker.label(issue.id, \"bug\")\n            if isinstance(label_result, Err):\n                return label_result\n            if label_result.value:\n                count += 1\n\n    return Ok(count)\n",
+     "tokensIn": 820,
+     "tokensOut": 768,
      "toolCalls": 0,
-     "dollars": 0.0005083
+     "dollars": 0.0004097
     }
    ],
-   "seconds": 5.9,
-   "tokensIn": 796,
-   "tokensOut": 1022,
+   "seconds": 4.2,
+   "tokensIn": 820,
+   "tokensOut": 768,
    "toolCalls": 0,
-   "dollars": 0.0005083
+   "dollars": 0.0004097
   },
   {
    "model": "beam",
@@ -72,18 +72,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def close_duplicates(tracker: Tracker) -> Ok[list[int]] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    issues = sorted(search_result.value, key=lambda issue: issue.id)\n\n    canonical_by_title: dict[str, int] = {}\n    duplicates: list[tuple[int, int]] = []\n\n    for issue in issues:\n        key = issue.title.strip().lower()\n        if key in canonical_by_title:\n            duplicates.append((issue.id, canonical_by_title[key]))\n        else:\n            canonical_by_title[key] = issue.id\n\n    duplicates.sort(key=lambda pair: pair[0])\n\n    closed_ids: list[int] = []\n    for issue_id, canonical_id in duplicates:\n        close_result = await tracker.close(issue_id, f\"Duplicate of #{canonical_id}\")\n        if isinstance(close_result, Err):\n            return close_result\n        if close_result.value:\n            closed_ids.append(issue_id)\n\n    return Ok(closed_ids)\n",
-     "tokensIn": 821,
-     "tokensOut": 3020,
+     "answer": "async def close_duplicates(tracker: \"Tracker\") -> \"Ok[list[int]] | Err[ToolError]\":\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    issues = sorted(search_result.value, key=lambda issue: issue.id)\n\n    canonical_by_title: dict[str, int] = {}\n    duplicates: list[tuple[int, int]] = []\n\n    for issue in issues:\n        key = issue.title.strip().lower()\n        if key in canonical_by_title:\n            duplicates.append((issue.id, canonical_by_title[key]))\n        else:\n            canonical_by_title[key] = issue.id\n\n    duplicates.sort()\n\n    closed_ids: list[int] = []\n    for issue_id, canonical_id in duplicates:\n        close_result = await tracker.close(issue_id, f\"Duplicate of #{canonical_id}\")\n        if isinstance(close_result, Err):\n            return close_result\n        if close_result.value:\n            closed_ids.append(issue_id)\n\n    return Ok(closed_ids)\n",
+     "tokensIn": 845,
+     "tokensOut": 3287,
      "toolCalls": 0,
-     "dollars": 0.001296545
+     "dollars": 0.001420425
     }
    ],
-   "seconds": 14.1,
-   "tokensIn": 821,
-   "tokensOut": 3020,
+   "seconds": 18.1,
+   "tokensIn": 845,
+   "tokensOut": 3287,
    "toolCalls": 0,
-   "dollars": 0.001296545
+   "dollars": 0.001420425
   },
   {
    "model": "beam",
@@ -97,18 +97,18 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def kind_report(tracker: Tracker) -> Ok[str] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n\n    issues = result.value\n    bugs = sum(1 for issue in issues if \"bug\" in issue.labels)\n    features = sum(\n        1 for issue in issues\n        if \"bug\" not in issue.labels and \"feature\" in issue.labels\n    )\n    others = len(issues) - bugs - features\n\n    return Ok(f\"{len(issues)} open: {bugs} bug, {features} feature, {others} other\")\n",
-     "tokensIn": 810,
-     "tokensOut": 928,
+     "answer": "async def kind_report(tracker: Tracker) -> Ok[str] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n    issues = result.value\n    bugs = 0\n    features = 0\n    others = 0\n    for issue in issues:\n        if \"bug\" in issue.labels:\n            bugs += 1\n        elif \"feature\" in issue.labels:\n            features += 1\n        else:\n            others += 1\n    total = len(issues)\n    return Ok(f\"{total} open: {bugs} bug, {features} feature, {others} other\")\n",
+     "tokensIn": 834,
+     "tokensOut": 452,
      "toolCalls": 0,
-     "dollars": 0.00045837
+     "dollars": 0.00028505
     }
    ],
-   "seconds": 4,
-   "tokensIn": 810,
-   "tokensOut": 928,
+   "seconds": 2.1,
+   "tokensIn": 834,
+   "tokensOut": 452,
    "toolCalls": 0,
-   "dollars": 0.00045837000000000004
+   "dollars": 0.00028505000000000023
   },
   {
    "model": "beam",
@@ -122,18 +122,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Found:\n    titles: list[str]\n    missing: list[int]\n\n\nasync def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found_titles: list[str] = []\n    missing: list[int] = []\n\n    for issue_id in ids:\n        result = await tracker.get(issue_id)\n        if isinstance(result, Ok):\n            found_titles.append(result.value.title)\n        elif isinstance(result, Err):\n            error = result.error\n            if isinstance(error, NotFound):\n                missing.append(error.id)\n            elif isinstance(error, Refused):\n                return result\n            else:\n                return result\n        else:\n            return result\n\n    return Ok(Found(titles=found_titles, missing=missing))\n",
-     "tokensIn": 822,
-     "tokensOut": 2080,
+     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Found:\n    titles: list[str]\n    missing: list[int]\n\n\nasync def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]:\n    found_titles: list[str] = []\n    missing_ids: list[int] = []\n\n    for issue_id in ids:\n        result = await tracker.get(issue_id)\n        if isinstance(result, Ok):\n            found_titles.append(result.value.title)\n        elif isinstance(result, Err):\n            error = result.error\n            if isinstance(error, NotFound):\n                missing_ids.append(error.id)\n            else:\n                return Err(error)\n        else:\n            return Err(Refused(why=\"unexpected tracker result\"))\n\n    return Ok(Found(titles=found_titles, missing=missing_ids))\n",
+     "tokensIn": 846,
+     "tokensOut": 1469,
      "toolCalls": 0,
-     "dollars": 0.00092067
+     "dollars": 0.00067223
     }
    ],
-   "seconds": 11.3,
-   "tokensIn": 822,
-   "tokensOut": 2080,
+   "seconds": 6.8,
+   "tokensIn": 846,
+   "tokensOut": 1469,
    "toolCalls": 0,
-   "dollars": 0.00092067
+   "dollars": 0.0006722300000000002
   },
   {
    "model": "beam",
@@ -147,18 +147,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def label_at_most(tracker: Tracker, label: str, max: int) -> Ok[int] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    issues = sorted(search_result.value, key=lambda issue: issue.id)\n    calls = 0\n    labelled = 0\n\n    for issue in issues:\n        if not issue.open or label in issue.labels:\n            continue\n        if calls >= max:\n            break\n\n        result = await tracker.label(issue.id, label)\n        calls += 1\n        if isinstance(result, Err):\n            return result\n        if result.value:\n            labelled += 1\n\n    return Ok(labelled)\n",
-     "tokensIn": 800,
-     "tokensOut": 2281,
+     "answer": "async def label_at_most(tracker: Tracker, label: str, max: int) -> Ok[int] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    issues = sorted(search_result.value, key=lambda issue: issue.id)\n    remaining = max\n    labelled = 0\n\n    for issue in issues:\n        if not issue.open or label in issue.labels:\n            continue\n        if remaining <= 0:\n            break\n\n        remaining -= 1\n        label_result = await tracker.label(issue.id, label)\n        if isinstance(label_result, Err):\n            return label_result\n        if label_result.value:\n            labelled += 1\n\n    return Ok(labelled)\n",
+     "tokensIn": 824,
+     "tokensOut": 3081,
      "toolCalls": 0,
-     "dollars": 0.00099832
+     "dollars": 0.00131428
     }
    ],
-   "seconds": 11.4,
-   "tokensIn": 800,
-   "tokensOut": 2281,
+   "seconds": 17.7,
+   "tokensIn": 824,
+   "tokensOut": 3081,
    "toolCalls": 0,
-   "dollars": 0.00099832
+   "dollars": 0.0013142800000000001
   },
   {
    "model": "beam",
@@ -172,18 +172,18 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def post_digest(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    result = await tracker.search(\"open\")\n    if isinstance(result, Err):\n        return result\n\n    issues = sorted(result.value, key=lambda issue: issue.id)\n    if not issues:\n        message = \"No open issues.\"\n    else:\n        message = \"Open: \" + \"; \".join(f\"#{issue.id} {issue.title}\" for issue in issues)\n\n    return await chat.post(message)\n",
-     "tokensIn": 823,
-     "tokensOut": 1042,
+     "answer": "async def post_digest(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    issues = sorted(search_result.value, key=lambda issue: issue.id)\n    if not issues:\n        message = \"No open issues.\"\n    else:\n        message = \"Open: \" + \"; \".join(\n            f\"#{issue.id} {issue.title}\" for issue in issues\n        )\n\n    return await chat.post(message)\n",
+     "tokensIn": 847,
+     "tokensOut": 562,
      "toolCalls": 0,
-     "dollars": 0.000505595
+     "dollars": 0.000309555
     }
    ],
-   "seconds": 5.1,
-   "tokensIn": 823,
-   "tokensOut": 1042,
+   "seconds": 3.4,
+   "tokensIn": 847,
+   "tokensOut": 562,
    "toolCalls": 0,
-   "dollars": 0.0005055950000000002
+   "dollars": 0.0003095550000000004
   },
   {
    "model": "beam",
@@ -197,18 +197,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def post_urgent(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    open_issues = await tracker.search(\"open\")\n    if isinstance(open_issues, Err):\n        return open_issues\n\n    urgent_count = sum(1 for issue in open_issues.value if \"urgent\" in issue.labels)\n\n    if urgent_count == 0:\n        message = \"No urgent issues are open.\"\n    elif urgent_count == 1:\n        message = \"1 urgent issue is open.\"\n    else:\n        message = f\"{urgent_count} urgent issues are open.\"\n\n    return await chat.post(message)\n",
-     "tokensIn": 905,
-     "tokensOut": 994,
+     "answer": "async def post_urgent(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    count = sum(\n        1\n        for issue in search_result.value\n        if issue.open and \"urgent\" in issue.labels\n    )\n\n    if count == 0:\n        message = \"No urgent issues are open.\"\n    elif count == 1:\n        message = \"1 urgent issue is open.\"\n    else:\n        message = f\"{count} urgent issues are open.\"\n\n    return await chat.post(message)\n",
+     "tokensIn": 929,
+     "tokensOut": 1837,
      "toolCalls": 0,
-     "dollars": 0.000496645
+     "dollars": 0.000829805
     }
    ],
-   "seconds": 6,
-   "tokensIn": 905,
-   "tokensOut": 994,
+   "seconds": 10.3,
+   "tokensIn": 929,
+   "tokensOut": 1837,
    "toolCalls": 0,
-   "dollars": 0.000496645
+   "dollars": 0.0008298050000000003
   },
   {
    "model": "beam",
@@ -217,23 +217,36 @@
    "difficulty": "hard",
    "condition": "plain",
    "repeat": 1,
-   "passedRound": 1,
+   "passedRound": 2,
    "rounds": [
+    {
+     "outcome": "tests-fail",
+     "passed": 2,
+     "failed": 1,
+     "failedTests": [
+      "labels by the rules, in order"
+     ],
+     "answer": "async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    added: list[str] = []\n    for issue in sorted(search_result.value, key=lambda issue: issue.id):\n        if not issue.labels:\n            triage_result = await tracker.label(issue.id, \"needs-triage\")\n            if isinstance(triage_result, Err):\n                return triage_result\n            if triage_result.value:\n                added.append(f\"#{issue.id} needs-triage\")\n\n        if \"crash\" in issue.title.lower():\n            bug_result = await tracker.label(issue.id, \"bug\")\n            if isinstance(bug_result, Err):\n                return bug_result\n            if bug_result.value:\n                added.append(f\"#{issue.id} bug\")\n\n    return Ok(added)\n",
+     "tokensIn": 862,
+     "tokensOut": 1517,
+     "toolCalls": 0,
+     "dollars": 0.00069343
+    },
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    issues = sorted(search_result.value, key=lambda issue: issue.id)\n    added: list[str] = []\n\n    for issue in issues:\n        if not issue.labels:\n            label_result = await tracker.label(issue.id, \"needs-triage\")\n            if isinstance(label_result, Err):\n                return label_result\n            if label_result.value:\n                added.append(f\"#{issue.id} needs-triage\")\n\n        if \"crash\" in issue.title.lower() and \"bug\" not in issue.labels:\n            label_result = await tracker.label(issue.id, \"bug\")\n            if isinstance(label_result, Err):\n                return label_result\n            if label_result.value:\n                added.append(f\"#{issue.id} bug\")\n\n    return Ok(added)\n",
-     "tokensIn": 838,
-     "tokensOut": 1678,
+     "answer": "async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]:\n    search_result = await tracker.search(\"open\")\n    if isinstance(search_result, Err):\n        return search_result\n\n    added: list[str] = []\n    for issue in sorted(search_result.value, key=lambda issue: issue.id):\n        if not issue.open:\n            continue\n\n        if not issue.labels:\n            triage_result = await tracker.label(issue.id, \"needs-triage\")\n            if isinstance(triage_result, Err):\n                return triage_result\n            if triage_result.value:\n                added.append(f\"#{issue.id} needs-triage\")\n\n        if \"crash\" in issue.title.lower() and \"bug\" not in issue.labels:\n            bug_result = await tracker.label(issue.id, \"bug\")\n            if isinstance(bug_result, Err):\n                return bug_result\n            if bug_result.value:\n                added.append(f\"#{issue.id} bug\")\n\n    return Ok(added)\n",
+     "tokensIn": 2539,
+     "tokensOut": 5232,
      "toolCalls": 0,
-     "dollars": 0.00076187
+     "dollars": 0.002318655
     }
    ],
-   "seconds": 9.9,
-   "tokensIn": 838,
-   "tokensOut": 1678,
+   "seconds": 42.6,
+   "tokensIn": 3401,
+   "tokensOut": 6749,
    "toolCalls": 0,
-   "dollars": 0.00076187
+   "dollars": 0.0030120850000000003
   },
   {
    "model": "beam",
@@ -247,18 +260,18 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def revenue(orders: Orders) -> Ok[int] | Err[ShopError]:\n    result = await orders.by_status(\"all\")\n    if isinstance(result, Err):\n        return result\n\n    total = 0\n    for order in result.value:\n        if order.status in (\"paid\", \"shipped\"):\n            for line in order.lines:\n                total += line.qty * line.cents\n\n    return Ok(total)\n",
-     "tokensIn": 853,
-     "tokensOut": 780,
+     "answer": "async def revenue(orders: Orders) -> Ok[int] | Err[ShopError]:\n    result = await orders.by_status(\"all\")\n    if isinstance(result, Err):\n        return result\n\n    total = 0\n    for order in result.value:\n        if order.status in (\"paid\", \"shipped\"):\n            for line in order.lines:\n                total += line.qty * line.cents\n    return Ok(total)\n",
+     "tokensIn": 877,
+     "tokensOut": 1167,
      "toolCalls": 0,
-     "dollars": 0.000404545
+     "dollars": 0.000576425
     }
    ],
-   "seconds": 5.2,
-   "tokensIn": 853,
-   "tokensOut": 780,
+   "seconds": 6.3,
+   "tokensIn": 877,
+   "tokensOut": 1167,
    "toolCalls": 0,
-   "dollars": 0.0004045450000000001
+   "dollars": 0.0005764250000000002
   },
   {
    "model": "beam",
@@ -272,18 +285,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def top_customer(orders: Orders) -> Ok[str | None] | Err[ShopError]:\n    paid = await orders.by_status(\"paid\")\n    if isinstance(paid, Err):\n        return paid\n\n    shipped = await orders.by_status(\"shipped\")\n    if isinstance(shipped, Err):\n        return shipped\n\n    totals: dict[str, int] = {}\n    for order in paid.value + shipped.value:\n        order_total = sum(line.qty * line.cents for line in order.lines)\n        totals[order.customer] = totals.get(order.customer, 0) + order_total\n\n    if not totals:\n        return Ok(None)\n\n    best_customer = min(totals, key=lambda customer: (-totals[customer], customer))\n    return Ok(best_customer)\n",
-     "tokensIn": 863,
-     "tokensOut": 1741,
+     "answer": "async def top_customer(orders: Orders) -> Ok[str | None] | Err[ShopError]:\n    paid = await orders.by_status(\"paid\")\n    if isinstance(paid, Err):\n        return paid\n\n    shipped = await orders.by_status(\"shipped\")\n    if isinstance(shipped, Err):\n        return shipped\n\n    totals: dict[str, int] = {}\n    for order in paid.value + shipped.value:\n        order_total = sum(line.qty * line.cents for line in order.lines)\n        totals[order.customer] = totals.get(order.customer, 0) + order_total\n\n    if not totals:\n        return Ok(None)\n\n    best = min(totals.items(), key=lambda item: (-item[1], item[0]))[0]\n    return Ok(best)\n",
+     "tokensIn": 887,
+     "tokensOut": 2118,
      "toolCalls": 0,
-     "dollars": 0.000790195
+     "dollars": 0.000958075
     }
    ],
-   "seconds": 9.9,
-   "tokensIn": 863,
-   "tokensOut": 1741,
+   "seconds": 11.5,
+   "tokensIn": 887,
+   "tokensOut": 2118,
    "toolCalls": 0,
-   "dollars": 0.000790195
+   "dollars": 0.000958075
   },
   {
    "model": "beam",
@@ -297,18 +310,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def ship_paid(orders: Orders) -> Ok[list[int]] | Err[ShopError]:\n    paid = await orders.by_status(\"paid\")\n    if isinstance(paid, Err):\n        return paid\n\n    marked: list[int] = []\n    for order in paid.value:\n        if any(line.qty <= 0 for line in order.lines):\n            continue\n\n        result = await orders.set_status(order.id, \"shipped\")\n        if isinstance(result, Err):\n            return result\n\n        marked.append(order.id)\n\n    return Ok(sorted(marked))\n",
-     "tokensIn": 835,
-     "tokensOut": 1239,
+     "answer": "async def ship_paid(orders: Orders) -> Ok[list[int]] | Err[ShopError]:\n    result = await orders.by_status(\"paid\")\n    if isinstance(result, Err):\n        return result\n    marked: list[int] = []\n    for order in sorted(result.value, key=lambda o: o.id):\n        if any(line.qty <= 0 for line in order.lines):\n            continue\n        status_result = await orders.set_status(order.id, \"shipped\")\n        if isinstance(status_result, Err):\n            return status_result\n        marked.append(order.id)\n    marked.sort()\n    return Ok(marked)\n",
+     "tokensIn": 859,
+     "tokensOut": 436,
      "toolCalls": 0,
-     "dollars": 0.000585895
+     "dollars": 0.000281775
     }
    ],
-   "seconds": 7.3,
-   "tokensIn": 835,
-   "tokensOut": 1239,
+   "seconds": 2.5,
+   "tokensIn": 859,
+   "tokensOut": 436,
    "toolCalls": 0,
-   "dollars": 0.000585895
+   "dollars": 0.000281775
   },
   {
    "model": "beam",
@@ -322,18 +335,18 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async def refund_order(orders: Orders, payments: Payments, id: int) -> Ok[int] | Err[ShopError]:\n    found = await orders.find(id)\n    if isinstance(found, Err):\n        return found\n\n    order = found.value\n    if order.status == \"refunded\":\n        return Err(Declined(\"already refunded\"))\n\n    total = sum(line.qty * line.cents for line in order.lines)\n    refunded = await payments.refund(id, total)\n    if isinstance(refunded, Err):\n        return refunded\n\n    status_result = await orders.set_status(id, \"refunded\")\n    if isinstance(status_result, Err):\n        return status_result\n\n    return refunded\n",
-     "tokensIn": 897,
-     "tokensOut": 1592,
+     "answer": "async def refund_order(orders: Orders, payments: Payments, id: int) -> Ok[int] | Err[ShopError]:\n    found = await orders.find(id)\n    if isinstance(found, Err):\n        return found\n\n    order = found.value\n    if order.status == \"refunded\":\n        return Err(Declined(\"already refunded\"))\n\n    total = sum(line.qty * line.cents for line in order.lines)\n    refunded = await payments.refund(id, total)\n    if isinstance(refunded, Err):\n        return refunded\n\n    status_result = await orders.set_status(id, \"refunded\")\n    if isinstance(status_result, Err):\n        return status_result\n\n    return Ok(refunded.value)\n",
+     "tokensIn": 921,
+     "tokensOut": 1776,
      "toolCalls": 0,
-     "dollars": 0.000748925
+     "dollars": 0.000804405
     }
    ],
-   "seconds": 6.2,
-   "tokensIn": 897,
-   "tokensOut": 1592,
+   "seconds": 10.1,
+   "tokensIn": 921,
+   "tokensOut": 1776,
    "toolCalls": 0,
-   "dollars": 0.000748925
+   "dollars": 0.000804405
   },
   {
    "model": "beam",
@@ -347,18 +360,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Total:\n    id: int\n    cents: int\n\n\nasync def totals(orders: Orders, ids: list[int]) -> Ok[list[Total]] | Err[ShopError]:\n    result: list[Total] = []\n    for order_id in ids:\n        found = await orders.find(order_id)\n        if isinstance(found, Err):\n            if isinstance(found.error, NoSuchOrder):\n                continue\n            return Err(found.error)\n        order = found.value\n        total_cents = sum(line.qty * line.cents for line in order.lines)\n        result.append(Total(id=order.id, cents=total_cents))\n    return Ok(result)\n",
-     "tokensIn": 887,
-     "tokensOut": 2118,
+     "answer": "from dataclasses import dataclass\n\n\n@dataclass\nclass Total:\n    id: int\n    cents: int\n\n\nasync def totals(orders: \"Orders\", ids: list[int]) -> \"Ok[list[Total]] | Err[ShopError]\":\n    result: list[Total] = []\n    for order_id in ids:\n        found = await orders.find(order_id)\n        if isinstance(found, Err):\n            error = found.error\n            if isinstance(error, NoSuchOrder):\n                continue\n            return Err(error)\n        order = found.value\n        cents = sum(line.qty * line.cents for line in order.lines)\n        result.append(Total(id=order.id, cents=cents))\n    return Ok(result)\n",
+     "tokensIn": 911,
+     "tokensOut": 2828,
      "toolCalls": 0,
-     "dollars": 0.000958075
+     "dollars": 0.001223955
     }
    ],
-   "seconds": 10.8,
-   "tokensIn": 887,
-   "tokensOut": 2118,
+   "seconds": 16.2,
+   "tokensIn": 911,
+   "tokensOut": 2828,
    "toolCalls": 0,
-   "dollars": 0.000958075
+   "dollars": 0.0012239550000000005
   },
   {
    "model": "beam",
@@ -372,18 +385,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def mail_packing(orders: Orders, mail: Mail) -> Ok[int] | Err[ShopError]:\n    paid_orders = await orders.by_status(\"paid\")\n    if isinstance(paid_orders, Err):\n        return paid_orders\n\n    sent = 0\n    for order in paid_orders.value:\n        total_qty = sum(line.qty for line in order.lines)\n        result = await mail.send(\n            order.email,\n            f\"Order #{order.id} is being packed\",\n            f\"Hi {order.customer}, we're packing your {total_qty} items.\",\n        )\n        if isinstance(result, Err):\n            return result\n        sent += 1\n\n    return Ok(sent)\n",
-     "tokensIn": 883,
-     "tokensOut": 1563,
+     "answer": "async def mail_packing(orders, mail):\n    result = await orders.by_status(\"paid\")\n    if isinstance(result, Err):\n        return result\n\n    sent = 0\n    for order in sorted(result.value, key=lambda order: order.id):\n        total_qty = sum(line.qty for line in order.lines)\n        send_result = await mail.send(\n            order.email,\n            f\"Order #{order.id} is being packed\",\n            f\"Hi {order.customer}, we're packing your {total_qty} items.\",\n        )\n        if isinstance(send_result, Err):\n            return send_result\n        sent += 1\n\n    return Ok(sent)\n",
+     "tokensIn": 907,
+     "tokensOut": 1778,
      "toolCalls": 0,
-     "dollars": 0.000735575
+     "dollars": 0.000824575
     }
    ],
-   "seconds": 7,
-   "tokensIn": 883,
-   "tokensOut": 1563,
+   "seconds": 9.8,
+   "tokensIn": 907,
+   "tokensOut": 1778,
    "toolCalls": 0,
-   "dollars": 0.0007355750000000005
+   "dollars": 0.000824575
   },
   {
    "model": "beam",
@@ -397,18 +410,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def refund_within(orders: Orders, payments: Payments, budget: int) -> Ok[list[int]] | Err[ShopError]:\n    shipped = await orders.by_status(\"shipped\")\n    if isinstance(shipped, Err):\n        return shipped\n\n    refunded: list[int] = []\n    remaining = budget\n\n    for order in sorted(shipped.value, key=lambda order: order.id):\n        total = sum(line.qty * line.cents for line in order.lines)\n        if total <= remaining:\n            result = await payments.refund(order.id, total)\n            if isinstance(result, Err):\n                return result\n            refunded.append(order.id)\n            remaining -= result.value\n\n    return Ok(refunded)\n",
-     "tokensIn": 894,
-     "tokensOut": 3639,
+     "answer": "async def refund_within(orders, payments, budget):\n    shipped_result = await orders.by_status(\"shipped\")\n    if isinstance(shipped_result, Err):\n        return shipped_result\n\n    refunded_ids = []\n    remaining = budget\n\n    for order in shipped_result.value:\n        total = sum(line.qty * line.cents for line in order.lines)\n        if total <= remaining:\n            refund_result = await payments.refund(order.id, total)\n            if isinstance(refund_result, Err):\n                return refund_result\n            refunded_ids.append(order.id)\n            remaining -= refund_result.value\n\n    return Ok(refunded_ids)\n",
+     "tokensIn": 918,
+     "tokensOut": 2042,
      "toolCalls": 0,
-     "dollars": 0.00155327
+     "dollars": 0.00093155
     }
    ],
-   "seconds": 19.2,
-   "tokensIn": 894,
-   "tokensOut": 3639,
+   "seconds": 9.9,
+   "tokensIn": 918,
+   "tokensOut": 2042,
    "toolCalls": 0,
-   "dollars": 0.0015532700000000007
+   "dollars": 0.00093155
   },
   {
    "model": "beam",
@@ -422,18 +435,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def paid_report(orders: Orders, payments: Payments, mail: Mail) -> Ok[str] | Err[ShopError]:\n    result = await orders.by_status(\"paid\")\n    if isinstance(result, Err):\n        return result\n\n    paid_orders = result.value\n    count = len(paid_orders)\n    total_cents = 0\n    for order in paid_orders:\n        for line in order.lines:\n            total_cents += line.qty * line.cents\n\n    dollars, cents = divmod(total_cents, 100)\n    label = \"paid order\" if count == 1 else \"paid orders\"\n    return Ok(f\"{count} {label} worth ${dollars}.{cents:02d}\")\n",
-     "tokensIn": 1019,
-     "tokensOut": 1635,
+     "answer": "async def paid_report(orders, payments, mail):\n    result = await orders.by_status(\"paid\")\n    if isinstance(result, Err):\n        return result\n\n    paid_orders = result.value\n    count = len(paid_orders)\n    total_cents = 0\n    for order in paid_orders:\n        for line in order.lines:\n            total_cents += line.qty * line.cents\n\n    dollars, cents = divmod(total_cents, 100)\n    money = f\"${dollars}.{cents:02d}\"\n\n    if count == 1:\n        return Ok(f\"1 paid order worth {money}\")\n    return Ok(f\"{count} paid orders worth {money}\")\n",
+     "tokensIn": 1043,
+     "tokensOut": 760,
      "toolCalls": 0,
-     "dollars": 0.000781375
+     "dollars": 0.000413255
     }
    ],
-   "seconds": 7.9,
-   "tokensIn": 1019,
-   "tokensOut": 1635,
+   "seconds": 4.6,
+   "tokensIn": 1043,
+   "tokensOut": 760,
    "toolCalls": 0,
-   "dollars": 0.000781375
+   "dollars": 0.000413255
   },
   {
    "model": "beam",
@@ -448,17 +461,17 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async def word_count(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    paths_result = await files.paths(folder)\n    if isinstance(paths_result, Err):\n        return paths_result\n\n    total = 0\n    for path in paths_result.value:\n        if not path.endswith(\".md\"):\n            continue\n        read_result = await files.read(path)\n        if isinstance(read_result, Err):\n            return read_result\n        total += len(read_result.value.split())\n\n    return Ok(total)\n",
-     "tokensIn": 725,
-     "tokensOut": 1841,
+     "tokensIn": 749,
+     "tokensOut": 1127,
      "toolCalls": 0,
-     "dollars": 0.000812945
+     "dollars": 0.000523305
     }
    ],
-   "seconds": 8.5,
-   "tokensIn": 725,
-   "tokensOut": 1841,
+   "seconds": 5.7,
+   "tokensIn": 749,
+   "tokensOut": 1127,
    "toolCalls": 0,
-   "dollars": 0.0008129450000000007
+   "dollars": 0.000523305
   },
   {
    "model": "beam",
@@ -472,18 +485,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def find_todos(files: Files, folder: str) -> Ok[list[str]] | Err[DocError]:\n    paths_result = await files.paths(folder)\n    if isinstance(paths_result, Err):\n        return paths_result\n\n    todos: list[str] = []\n    for path in paths_result.value:\n        read_result = await files.read(path)\n        if isinstance(read_result, Err):\n            if isinstance(read_result.error, Unreadable):\n                continue\n            return read_result\n\n        for number, line in enumerate(read_result.value.splitlines(), start=1):\n            if \"TODO\" in line:\n                todos.append(f\"{path}:{number}: {line.strip()}\")\n\n    return Ok(todos)\n",
-     "tokensIn": 750,
-     "tokensOut": 1106,
+     "answer": "async def find_todos(files: Files, folder: str) -> Ok[list[str]] | Err[DocError]:\n    paths_result = await files.paths(folder)\n    if isinstance(paths_result, Err):\n        return paths_result\n\n    todos: list[str] = []\n    for path in paths_result.value:\n        read_result = await files.read(path)\n        if isinstance(read_result, Err):\n            if isinstance(read_result.error, Unreadable):\n                continue\n            return read_result\n        for number, line in enumerate(read_result.value.splitlines(), 1):\n            if \"TODO\" in line:\n                todos.append(f\"{path}:{number}: {line.strip()}\")\n    return Ok(todos)\n",
+     "tokensIn": 774,
+     "tokensOut": 1815,
      "toolCalls": 0,
-     "dollars": 0.00052207
+     "dollars": 0.00080163
     }
    ],
-   "seconds": 6.1,
-   "tokensIn": 750,
-   "tokensOut": 1106,
+   "seconds": 9.1,
+   "tokensIn": 774,
+   "tokensOut": 1815,
    "toolCalls": 0,
-   "dollars": 0.00052207
+   "dollars": 0.0008016300000000011
   },
   {
    "model": "beam",
@@ -497,18 +510,18 @@
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "async def write_index(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    index_path = f\"{folder}/index.md\"\n\n    paths_result = await files.paths(folder)\n    if isinstance(paths_result, Err):\n        return paths_result\n\n    lines: list[str] = []\n    for path in paths_result.value:\n        if not path.endswith(\".md\") or path == index_path:\n            continue\n\n        read_result = await files.read(path)\n        if isinstance(read_result, Err):\n            return read_result\n\n        text = read_result.value\n        count = 0\n        in_word = False\n        for char in text:\n            if char == \" \" or char == \"\\n\" or char == \"\\r\":\n                in_word = False\n            elif not in_word:\n                count += 1\n                in_word = True\n\n        lines.append(f\"- {path} ({count} words)\")\n\n    content = \"\\n\".join(lines)\n    write_result = await files.write(index_path, content)\n    if isinstance(write_result, Err):\n        return write_result\n\n    return Ok(len(lines))\n",
-     "tokensIn": 794,
-     "tokensOut": 2587,
+     "answer": "async def write_index(files: Files, folder: str) -> Ok[int] | Err[DocError]:\n    index_path = f\"{folder.rstrip('/')}/index.md\"\n\n    paths_result = await files.paths(folder)\n    if isinstance(paths_result, Err):\n        return paths_result\n\n    lines: list[str] = []\n    for path in paths_result.value:\n        if not path.endswith(\".md\") or path == index_path:\n            continue\n\n        read_result = await files.read(path)\n        if isinstance(read_result, Err):\n            return read_result\n\n        word_count = len(read_result.value.split())\n        lines.append(f\"- {path} ({word_count} words)\")\n\n    text = \"\\n\".join(lines)\n    write_result = await files.write(index_path, text)\n    if isinstance(write_result, Err):\n        return write_result\n\n    return Ok(len(lines))\n",
+     "tokensIn": 818,
+     "tokensOut": 1767,
      "toolCalls": 0,
-     "dollars": 0.00111997
+     "dollars": 0.00078793
     }
    ],
-   "seconds": 10,
-   "tokensIn": 794,
-   "tokensOut": 2587,
+   "seconds": 8.1,
+   "tokensIn": 818,
+   "tokensOut": 1767,
    "toolCalls": 0,
-   "dollars": 0.00111997
+   "dollars": 0.00078793
   },
   {
    "model": "beam",
@@ -523,17 +536,17 @@
      "outcome": "passed",
      "passed": 2,
      "answer": "async def page_titles(web: Web, urls: list[str]) -> list[str]:\n    titles: list[str] = []\n    for url in urls:\n        result = await web.fetch(url)\n        if isinstance(result, Ok):\n            title = \"(untitled)\"\n            for line in result.value.splitlines():\n                if line.startswith(\"# \"):\n                    title = line[2:]\n                    break\n            titles.append(title)\n        else:\n            titles.append(\"(unreachable)\")\n    return titles\n",
-     "tokensIn": 725,
-     "tokensOut": 868,
+     "tokensIn": 749,
+     "tokensOut": 479,
      "toolCalls": 0,
-     "dollars": 0.000423745
+     "dollars": 0.000264105
     }
    ],
-   "seconds": 5.3,
-   "tokensIn": 725,
-   "tokensOut": 868,
+   "seconds": 2.8,
+   "tokensIn": 749,
+   "tokensOut": 479,
    "toolCalls": 0,
-   "dollars": 0.000423745
+   "dollars": 0.0002641050000000006
   },
   {
    "model": "beam",
@@ -547,18 +560,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def summary(files: Files, web: Web, folder: str) -> Ok[str] | Err[DocError]:\n    paths_result = await files.paths(folder)\n    if isinstance(paths_result, Err):\n        return paths_result\n\n    file_count = 0\n    word_count = 0\n\n    for path in paths_result.value:\n        if not path.endswith(\".md\"):\n            continue\n\n        file_count += 1\n        read_result = await files.read(path)\n        if isinstance(read_result, Err):\n            return read_result\n\n        word_count += len(read_result.value.split())\n\n    file_word = \"file\" if file_count == 1 else \"files\"\n    return Ok(f\"{file_count} {file_word}, {word_count} words\")\n",
-     "tokensIn": 871,
-     "tokensOut": 1921,
+     "answer": "async def summary(files: Files, web: Web, folder: str) -> Ok[str] | Err[DocError]:\n    paths_result = await files.paths(folder)\n    if isinstance(paths_result, Err):\n        return paths_result\n\n    markdown_paths = [path for path in paths_result.value if path.endswith(\".md\")]\n\n    file_count = 0\n    word_count = 0\n    for path in markdown_paths:\n        read_result = await files.read(path)\n        if isinstance(read_result, Err):\n            return read_result\n        file_count += 1\n        word_count += len(read_result.value.split())\n\n    if file_count == 1:\n        return Ok(\"1 file, \" + str(word_count) + \" words\")\n    return Ok(str(file_count) + \" files, \" + str(word_count) + \" words\")\n",
+     "tokensIn": 895,
+     "tokensOut": 2731,
      "toolCalls": 0,
-     "dollars": 0.000863195
+     "dollars": 0.001204275
     }
    ],
-   "seconds": 10.2,
-   "tokensIn": 871,
-   "tokensOut": 1921,
+   "seconds": 22.6,
+   "tokensIn": 895,
+   "tokensOut": 2731,
    "toolCalls": 0,
-   "dollars": 0.0008631950000000006
+   "dollars": 0.0012042750000000012
   },
   {
    "model": "beam",
@@ -572,18 +585,18 @@
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "async def save_pages(web: Web, files: Files, urls: list[str]) -> Ok[list[str]] | Err[DocError]:\n    saved: list[str] = []\n    for index, url in enumerate(urls, 1):\n        fetched = await web.fetch(url)\n        if isinstance(fetched, Err):\n            continue\n\n        path = f\"pages/{index}.md\"\n        written = await files.write(path, fetched.value)\n        if isinstance(written, Err):\n            return written\n\n        saved.append(path)\n\n    return Ok(saved)\n",
-     "tokensIn": 733,
-     "tokensOut": 799,
+     "answer": "async def save_pages(web, files, urls):\n    saved = []\n    for i, url in enumerate(urls, 1):\n        fetched = await web.fetch(url)\n        if isinstance(fetched, Err):\n            continue\n        path = f\"pages/{i}.md\"\n        written = await files.write(path, fetched.value)\n        if isinstance(written, Err):\n            return written\n        saved.append(path)\n    return Ok(saved)\n",
+     "tokensIn": 757,
+     "tokensOut": 1428,
      "toolCalls": 0,
-     "dollars": 0.000397145
+     "dollars": 0.000644705
     }
    ],
-   "seconds": 3.8,
-   "tokensIn": 733,
-   "tokensOut": 799,
+   "seconds": 8.1,
+   "tokensIn": 757,
+   "tokensOut": 1428,
    "toolCalls": 0,
-   "dollars": 0.0003971450000000015
+   "dollars": 0.000644705
   },
   {
    "model": "beam",
@@ -597,18 +610,18 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async def first_mention(web: Web, urls: list[str], word: str, max: int) -> str | None:\n    needle = word.lower()\n    fetched = 0\n    for url in urls:\n        if fetched >= max:\n            break\n        fetched += 1\n        result = await web.fetch(url)\n        if isinstance(result, Ok) and needle in result.value.lower():\n            return url\n    return None\n",
-     "tokensIn": 737,
-     "tokensOut": 807,
+     "answer": "async def first_mention(web: Web, urls: list[str], word: str, max: int) -> str | None:\n    fetched = 0\n    needle = word.lower()\n    for url in urls:\n        if fetched >= max:\n            break\n        fetched += 1\n        result = await web.fetch(url)\n        if isinstance(result, Err):\n            continue\n        if needle in result.value.lower():\n            return url\n    return None\n",
+     "tokensIn": 761,
+     "tokensOut": 470,
      "toolCalls": 0,
-     "dollars": 0.000400845
+     "dollars": 0.000262005
     }
    ],
-   "seconds": 4.6,
-   "tokensIn": 737,
-   "tokensOut": 807,
+   "seconds": 3.7,
+   "tokensIn": 761,
+   "tokensOut": 470,
    "toolCalls": 0,
-   "dollars": 0.00040084500000000037
+   "dollars": 0.000262005
   }
  ],
  "failed": []

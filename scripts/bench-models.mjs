@@ -187,7 +187,7 @@ function loadCodemode(only) {
 }
 
 function codemodePrompt(prose, given, signature, language, usesYours = false) {
-  const name = language === "cairn" ? "Cairn" : "TypeScript";
+  const name = { cairn: "Cairn", typescript: "TypeScript", python: "Python" }[language];
   const fence = FENCE[language];
   const what = usesYours ? "with its `uses` clause, which is yours to write, and any type it declares" : "with any type it declares";
   return `${prose}\n\nYour file already holds these declarations, after your code. Use them, and don't declare them again:\n\n\`\`\`${fence}\n${given.trim()}\n\`\`\`\n\nWrite this in ${name}, ${what} (that one isn't in your file yet):\n\n\`\`\`${fence}\n${(signature ?? "").trim()}\n\`\`\``;
@@ -207,7 +207,9 @@ export function functionOf(signature) {
 
 /** The capabilities `name`'s declaration in `code` says it uses, or `null` if it says none. */
 export function declaredUses(code, name) {
-  const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "");
+  // Block comments too: one between the parameters and \`uses\` hid a wider clause (review of
+  // 20 December 2026).
+  const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, "");
   // Its declaration, not a call of it: what follows its parameters is `uses`, `{` or `=>`.
   for (const found of plain.matchAll(new RegExp(`\\b${name}\\s*(<[^>]*>)?\\s*\\(`, "g"))) {
     let depth = 0;
@@ -269,7 +271,7 @@ const ANSWER_CODEMODE = {
  * The Python arm's whole system prompt (decision 0090's comparison): a model's own Python, run
  * in Monty, with what Monty doesn't run said, as a host using it for code mode would say it.
  */
-const PY_SYSTEM = `You are writing Python. Your code runs in Monty, Pydantic's sandboxed interpreter for code written by AI: it is type-checked with \`ty\` before it runs, and runs most of Python 3.14. Monty doesn't support \`TypeVar\` (write generics as \`class Ok[T]\`), \`typing.Protocol\`, or \`type\` aliases.\n\n${ANSWER_CODEMODE.python}`;
+const PY_SYSTEM = `You are writing Python. Your code runs in Monty, Pydantic's sandboxed interpreter for code written by AI: it is type-checked with \`ty\` before it runs, and runs most of Python 3.14. Monty doesn't support \`TypeVar\` (write generics as \`class Ok[T]\`), \`typing.Protocol\`, or \`type\` aliases. Your code comes before the file's declarations, so use them inside your functions, not at your file's top level.\n\n${ANSWER_CODEMODE.python}`;
 
 /** The TypeScript arm's whole system prompt: no primer, since a model's own TypeScript is the comparison (decision 0092). */
 const TS_SYSTEM = `You are writing TypeScript. Your file is checked with \`tsc --strict\` (target ES2022) and run on Node.js.\n\n${ANSWER_CODEMODE.typescript}`;
@@ -462,8 +464,9 @@ export function evaluate(cairn, code, task, dir) {
   // tests grant the stand-in tools' capabilities, so an answer may not open the standard
   // library's own I/O or bind JavaScript, which would reach the real network with them.
   if (task.given !== undefined) {
-    const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "");
-    if (/\bStd\.|\bextern\b|\[Js\(/.test(plain)) {
+    const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, "");
+    // \`Std .Http\`, with a space, opens it too (review of 20 December 2026).
+    if (/\bStd\s*\.|\bextern\b|\[\s*Js\s*\(/.test(plain)) {
       return {
         outcome: "tampers",
         feedback: "Your code opens the standard library's I/O or binds JavaScript, which a program here may not: write the function with the tools it is given.",
@@ -621,6 +624,9 @@ const TS_BANNED = [
   [/\beval\s*\(|\bFunction\s*\(/, "`eval`"],
   [/__proto__|\.prototype\b|defineProperty|setPrototypeOf|\bReflect\.|\bProxy\b/, "what changes objects' prototypes"],
   [/\bsetInterval\b/, "`setInterval`"],
+  // The host's network, which the stand-ins' tests don't need (review of 20 December 2026:
+  // a bare \`fetch\` reached it). \`web.fetch(...)\`, a tool's method, is fine.
+  [/(?<![.\w$])(?:fetch|WebSocket|XMLHttpRequest|EventSource|navigator|Deno|Bun)\b/, "the host's network"],
   [/\b(?:const|let|var|function|class)\s+(?:Object|Array|JSON|Promise|String|Number|Boolean|Map|Set|Error|Math|console)\b/, "a declaration that hides a built-in"],
   // A bare name only: `/crash/i.test(title)` calls a method of that name, and is fine (a
   // run of Beam's was refused four times for it before this said so).
@@ -768,9 +774,12 @@ export function montyPython() {
 }
 
 const PY_BANNED = [
-  [/^\s*(?:import|from)\s+(?!(?:dataclasses|typing)\b)/m, "an import"],
-  [/\b(?:eval|exec|compile|__import__|open|globals|locals|vars|setattr|delattr|getattr)\s*\(/, "what reaches past the program"],
-  [/__(?:class|dict|bases|subclasses|builtins|globals|code|mro|getattribute|setattr|module)__/, "what reaches into objects' insides"],
+  // After a \`;\` too, which a line's start missed (review of 20 December 2026).
+  [/(?:^|;)\s*(?:import|from)\s+(?!(?:dataclasses|typing)\b)/m, "an import"],
+  [/\b(?:eval|exec|compile|__import__|open|globals|locals|vars|setattr|delattr|getattr|type)\s*\(/, "what reaches past the program"],
+  // Every name of Python's own but a constructor's: an object that says it equals anything
+  // passed every \`assert_equal\` (review of 20 December 2026).
+  [/__(?!(?:init|post_init)__)\w+__/, "what reaches into objects' insides or changes how they compare"],
   [/(?<![.\w])(?:test|assert_equal|assert_true|_bench\w*)\b/, "the hidden tests' own names"],
 ];
 
@@ -794,7 +803,7 @@ _bench_compared: list[str] = ["", ""]
 
 
 def assert_equal(actual: object, expected: object) -> None:
-    if actual != expected:
+    if type(actual) is not type(expected) or actual != expected:
         _bench_compared[0] = repr(actual)
         _bench_compared[1] = repr(expected)
         raise AssertionError("assert_equal failed")
@@ -854,7 +863,12 @@ export function evaluatePy(code, task, dir) {
   if (code === null) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER_CODEMODE.python}` };
   }
-  const plain = code.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""').replace(/#.*$/gm, "");
+  // Strings and comments aren't code: a docstring over several lines was read as code, and
+  // its words refused (review of 20 December 2026).
+  const plain = code
+    .replace(/"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'/g, '""')
+    .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""')
+    .replace(/#.*$/gm, "");
   const banned = PY_BANNED.filter(([re]) => re.test(plain)).map(([, what]) => what);
   if (banned.length) {
     return {
@@ -1399,6 +1413,13 @@ function validateCodemode(cairn) {
         if (!test.test(view.tests)) problems.push(`tests.${EXT[language]} has no tests`);
         const r = evaluate(cairn, view.solution, view, dir);
         if (r.outcome !== "passed") problems.push(`the ${language} reference doesn't pass its tests: ${r.feedback ?? r.detail}`);
+        // The runner condition too: the reference, asked without its `uses` clause, declares no
+        // more than the task grants.
+        if (language === "cairn" && view.runnerPrompt) {
+          const asked = { ...view, prompt: view.runnerPrompt, grantOnly: view.granted };
+          const rr = evaluate(cairn, view.solution, asked, dir);
+          if (rr.outcome !== "passed") problems.push(`the Cairn reference doesn't pass in the runner condition: ${rr.feedback ?? rr.detail}`);
+        }
         const overstep = join(CODEMODE, "tasks", task.id, `overstep.${EXT[language]}`);
         if (existsSync(overstep)) {
           const o = evaluate(cairn, readFileSync(overstep, "utf8"), view, dir);
@@ -1455,7 +1476,8 @@ async function main() {
   }
   // The Python arm's prompt, and Monty's version, which a results file is held to as well.
   if (o.languages.includes("python")) {
-    const told = createHash("sha256").update(`${PY_SYSTEM}\n${PY_PRELUDE}`).digest("hex").slice(0, 12);
+    // The task's prompt too: it said "TypeScript" for Python until the review of 20 December 2026.
+    const told = createHash("sha256").update(`${PY_SYSTEM}\n${PY_PRELUDE}\n${codemodePrompt("", "", "", "python")}`).digest("hex").slice(0, 12);
     if (results.run.python !== undefined && results.run.python !== told) fail(`${out} was made with a different Python prompt: start a new file`);
     results.run.python = told;
     results.run.monty = "pydantic-monty 1.7.0";

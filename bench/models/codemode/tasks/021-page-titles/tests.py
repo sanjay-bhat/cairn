@@ -8,4 +8,4 @@ async def _():
 async def _():
     w = FakeWeb([("https://a.example", "intro\n# Getting started\n# Second"), ("https://b.example", "no title here"), ("https://c.example", "# Hello")])
     assert_equal(await page_titles(w, []), [])
-    assert_equal(w.fetched, [])
+    assert_equal(_bench_log(w, "fetched"), [])

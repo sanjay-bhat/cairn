@@ -23,7 +23,7 @@ const lineOf = (frames) => {
  * the program had taken, and resolves to its answer as JSON text, or rejects with what to
  * throw into the program. Resolves to how it ended: `{ outcome, output, steps, ... }`.
  */
-export async function execute({ loader, wasm, steps, output: cap, grant, servers, call, onOutput }) {
+export async function execute({ loader, wasm, steps, output: cap, grant, servers, granted = [], call, onOutput }) {
   const { instantiate, asPanic, cairnFrames } = await import(`data:text/javascript;base64,${Buffer.from(loader).toString("base64")}`);
   let printed = "";
   const add = (s) => {
@@ -37,14 +37,23 @@ export async function execute({ loader, wasm, steps, output: cap, grant, servers
   // A module for each server, filled with its tools and nothing else: no property is read
   // from a prototype, so the program can bind nothing the host didn't name.
   const modules = new Map();
+  // What the program shows of how it ended goes back to the model too, so it keeps to the
+  // output's cap (review of 20 December 2026: a panic's message didn't).
+  const capped = (s) => (String(s).length > cap ? `${String(s).slice(0, cap)}... (cut at ${cap} characters)` : String(s));
   let made;
   for (const [module, methods] of Object.entries(servers)) {
     const tools = Object.create(null);
-    for (const method of methods) tools[method] = (args) => call(module, method, args, made?.stepsTaken() ?? 0);
+    for (const method of methods) {
+      tools[method] = granted.includes(`${module} ${method}`)
+        ? (args) => call(module, method, args, made?.stepsTaken() ?? 0)
+        : () => Promise.reject(new Error(`\`${method}\` isn't granted to this run`));
+    }
     modules.set(module, tools);
   }
   try {
-    made = await instantiate({ bytes: wasm, output, modules, grant, steps });
+    // Its logs go nowhere: a code-mode run's output is what it printed, and a log written to
+    // the host's own output, inline, had no cap (review of 20 December 2026).
+    made = await instantiate({ bytes: wasm, output, modules, grant, steps, log: () => {} });
   } catch (error) {
     return { outcome: "refused", output: printed, steps: 0, refused: [{ reason: "host", message: error.message }] };
   }
@@ -55,14 +64,14 @@ export async function execute({ loader, wasm, steps, output: cap, grant, servers
   } catch (error) {
     if (error instanceof OutputLimit) return { outcome: "budget", output: printed, steps: taken(), budget: { limit: "output", max: cap } };
     const panic = asPanic(error);
-    if (!panic) return { outcome: "panicked", output: printed, steps: taken(), panic: { message: String(error?.message ?? error), frames: [] } };
+    if (!panic) return { outcome: "panicked", output: printed, steps: taken(), panic: { message: capped(error?.message ?? error), frames: [] } };
     const frames = cairnFrames(panic);
     if (panic.name === "CairnSteps") return { outcome: "budget", output: printed, steps: taken(), budget: { limit: "steps", max: Number(steps), line: lineOf(frames) } };
     if (panic.name === "CairnEnded") {
       const value = panic.message.replace(/^a `\?` ended the program: /, "");
-      return { outcome: "ended", output: printed, steps: taken(), ended: { value, line: lineOf(frames) } };
+      return { outcome: "ended", output: printed, steps: taken(), ended: { value: capped(value), line: lineOf(frames) } };
     }
-    return { outcome: "panicked", output: printed, steps: taken(), panic: { message: panic.message, frames, line: lineOf(frames) } };
+    return { outcome: "panicked", output: printed, steps: taken(), panic: { message: capped(panic.message), frames, line: lineOf(frames) } };
   }
 }
 

@@ -12,10 +12,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 process.env.SOURCE_DATE_EPOCH = "1797724800";
-const { createRunner, declareTools, fromMcp, fromFunctions, DEFAULT_BUDGET, TRACE_VERSION } = await import(join(root, "npm/cairn-lang/codemode.mjs"));
+const { createRunner, declareTools, fromMcp, fromFunctions, DEFAULT_BUDGET, TRACE_VERSION } = await import(pathToFileURL(join(root, "npm/cairn-lang/codemode.mjs")).href);
 const list = JSON.parse(readFileSync(join(root, "tests/tools/tracker.json"), "utf8"));
 
 let passed = 0;

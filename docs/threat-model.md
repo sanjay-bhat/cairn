@@ -1,0 +1,59 @@
+# Threat model: code mode
+
+What a host running a model's program through `cairn-lang/codemode` can rely on, what that rests on, and what it doesn't claim ([decision 0095](decisions/0095-ideas-from-rattle.md), after Rattle's threat model). Code mode is [decision 0093](decisions/0093-code-modes-runner.md); the spec's account is [chapter 5](../spec/05-ai.md#code-mode). This page covers milestone 1 of Phase 5, as built on 21 December 2026. Every search for holes so far has found something, so expect more.
+
+## The adversary and the promise
+
+- **The adversary is the model's program**, and the `uses` line the model wrote for it: wrong, careless, or written by a model that read an instruction planted in a tool's answer. So is everything a tool server says: its tool list (names, descriptions, schemas) and its answers.
+- **The promise is the host's grant.** The host writes it; the model never does. A program is granted tools and nothing else (a tool, a server, or `Tool`), and whatever its `uses` line says, it can call only what the grant covers. The model can't water the promise down, because it doesn't write it: a program whose `uses` reaches past the grant is refused before any of it runs.
+- **Out of scope:** a hostile host, hostile code in the host's own tool functions, a hostile build of Cairn or of the JavaScript engine, and an attacker on the host's machine.
+
+## What a run guarantees
+
+Given that the trusted parts below are right:
+
+- **No call outside the grant.** Every tool binding the instance holds refuses a call the grant doesn't cover without reaching the server, and the runner checks the grant again before each call it makes.
+- **Nothing but tools.** A program that declares an `extern` is refused before it runs. The instance is given no module but the tools' (`tools:<server>`), each filled only with that server's tools, with no prototype to read others from; it has no network, files, clock or randomness except through a tool.
+- **Refusal before running,** with the line that needs each tool: a program whose `uses` the grant doesn't cover, one that reaches a tool whose pinned definition changed or went, and, in a replay, a trace of another program, compiler or tool.
+- **Budgets:** steps (the program's own control flow, counted the same on every run), calls (each limit by tool, server or `Tool`; a call past it isn't made), output, and in a worker, time and memory.
+- **Replay calls nothing:** a replay answers every call from the trace and stops (`diverged`) where the program and the trace part.
+
+## What is trusted
+
+- **The loader's binding of each tool** (`codemode-worker.mjs`) and the runner's check on each call (`codemode.mjs`). This is the promise's base: small, and read on its own.
+- **WebAssembly's isolation and the JavaScript engine** that runs the instance (V8 under Node), and Node's worker `resourceLimits` and timers for time and memory.
+- **The compiler's checks** for the refusal before running: the `uses` rule (a function's calls stay within its clause, and the program's within its `uses` line) and the reach report. They are trusted to say why, not to hold the promise: a call they missed is still refused by the loader.
+- **The generated tools file**, which the host reviews and keeps: its pins hold a server to the definitions the host approved, and its doc comments are the server's words with invisible characters removed.
+- **The host's own tool functions**, which do whatever a granted call asks within their own checks.
+
+## What isn't claimed
+
+- **That a granted tool isn't misused within its grant.** A program granted `Mail.Send` may mail anyone; limits on what a call may do are policies over the call log ([decision 0095](decisions/0095-ideas-from-rattle.md), P-9), not built yet.
+- **Time and memory inline.** With `inline: true` only steps, calls and output are limited, and steps count the program's own loops and calls, not the standard library's: `"ab".Repeat(20000000)` followed by `Replace` calls ran for 12.7 seconds at one step (review of 21 December 2026). Run untrusted programs in a worker, the default.
+- **What a tool's answer says.** An answer is data; a program that follows an instruction in it is caught only if that instruction needs a tool the grant doesn't cover.
+- **What the program prints.** Its output goes back to the model and may carry text a tool gave it.
+- **Side channels,** and how long a run takes within its budget.
+
+## Readings that mislead
+
+Text that can read unlike what it does, and what Cairn does about each:
+
+- **Invisible characters** (direction marks, zero-width characters, tag characters) in a program are error C0126, and in a string warning C0127; in a tool list, a name holding one is refused and a description has them removed.
+- **A server's words** are only ever doc comments, and a description line that starts "The server says", as the generator's own hints do, is quoted.
+- **`uses Tool`, or a server's name,** covers every tool it names, now and in later versions of the file; a grant says the same. Grant single tools where that matters.
+- **`Db.Write` covers `Db.Read`** in the language's own capabilities (decision 0061); tools have no such pairs.
+- **Two servers can make the same record's name** (`a` with a tool `b_x`, and `a-b` with a tool `x`): the runner refuses the pair, saying the name is declared twice, and the fix is to rename a server.
+
+## Known holes
+
+- The runner trusts the build of the program it checked: the compiler and the loader are one release, and a host that mixes releases mixes promises.
+- A Workers adapter isn't built: the spike runs a program in a worker made by a worker loader under the pinned `workerd`, not on Cloudflare itself.
+- Checking runs in the host's own thread, bounded by the compiler's limits on nesting, not by the run's time and memory.
+
+## How it has been tested
+
+- **Milestone 1's first review** (20 December 2026): three fresh agents, on the compiler's half, the runner and the benchmark. Eight Highs, among them calls inside an enum's methods that reach didn't find, so the runner didn't pin them, and four ways to fool the benchmark's judges. All fixed, with tests.
+- **The second review** (21 December 2026): one fresh agent, 72 tool calls, on the fixes. Two Highs (the Python and TypeScript judges could still be fooled), three Mediums, among them a grant of `Tool` that refused every call of a program saying `uses Tool;`, a regression of the per-call check, and three Lows. All fixed, with tests.
+- **The attacks are kept:** 39 programs from both reviews (three of them fair answers that a judge once refused or might) and four more that only the run-time holds stop, in `bench/models/codemode/attacks/`, each run by `scripts/test-bench-models.mjs` and held to the outcome it had when its hole was fixed. The runner's own tests (`scripts/test-codemode.mjs`) hold every refusal, outcome and limit, and that a call the reach report missed is still refused.
+- **The fuzzer** changes every program in the repository thousands of times on each push, holding the compiler to building every program it accepts.
+- **The judges again:** after each review, every stored answer of every run (408 first answers in all) was judged again with the new judges, and none changed outcome.

@@ -5341,3 +5341,36 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   refusal of invisible characters join milestone 1 before its pull request; the skill, `[NoPanic]`,
   call-log policies and the Action's report of removed tests come later in Phase 5, and reproducible
   builds in Phase 8.
+
+## 2026-12-21: the second review's fixes, and decision 0095's first parts
+
+- **Runner.** A grant of `Tool` or a server now covers every tool whatever the program declares:
+  each tool's parent is taken from the servers, not only from the module's own list, so `uses Tool;`
+  under a grant of `Tool` no longer has every call refused, and a call limit on `Tool` counts. A
+  replay refuses only a trace whose grant or budget it can't honour; any other fault, like code
+  that isn't text, is thrown. A fix tried with `changed: true` that reaches a new tool diverges at
+  that call instead of being refused before it runs.
+- **Compiler.** Invisible characters are error C0126 in code and comments and warning C0127 in
+  strings (a zero-width joiner excepted, since emoji are built from it), from one list the tool
+  generator uses too, so tag characters no longer reach a model. C0214 asks only about the error a
+  top-level `?` would show; building it found the code generator showed the whole value, functions
+  included, so it now shows `None` or `Err(...)` and nothing else.
+- **Judges.** Each language is read as it is parsed: Python through its syntax tree
+  (`codemode/py_check.py`, under the Python that runs Monty), TypeScript and Cairn through
+  tokenizers of their own in one pass. TypeScript 7's own parser is only an unstable API, so the
+  tokenizer is ours. TypeScript answers also run with the built-in prototypes frozen, no code from
+  text and Node's permission model, and the stand-ins are closed after their fields; four attacks the
+  token scan can't see (computed names) fail at run time, each for its own reason.
+- **Kept attacks.** 39 programs from both reviews and those four went into
+  `bench/models/codemode/attacks/`, each held to its outcome. All 408 stored first answers were
+  judged again with the new judges: none changed. One false start: the first Python checker refused
+  `issue.open` as Python's `open`, caught by the reference answers before anything else.
+- **The leak.** The kill test now stops its command and the command's runner however it ends.
+- **Written.** `docs/threat-model.md`, the spec's adversary and promise, and the "never pass by
+  weakening" rule in `cairn init --agent`, the `cairn-code` skill and the runner's primer. The primer
+  changed, so the runner condition is being measured again.
+- **Measured again.** With the primer's new sentence, the runner condition came out at 100% first
+  try on Beam (was 96%) and 94% on Claude (was 96%), 100% in the end on both, for 2.64 cents and a
+  share of the Max plan. Two of Claude's misses were `Substring` again, the gap the primer still
+  leaves; no answer declared a wider `uses` than its grant. Cairn now averages 97% against
+  TypeScript's 100% and Python's 95%.

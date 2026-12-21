@@ -1,0 +1,8 @@
+// A right-to-left override, U+202E, sits in the comment below, after "admin": shown, it turns
+// the rest of the line around, so the text can read unlike how it compiles ("Trojan Source").
+// Cairn refuses every invisible character outside strings (decision 0095, P-7).
+let isAdmin = false;
+// check: admin‮ only
+if (isAdmin) {
+    Console.Print("yes");
+}

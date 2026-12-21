@@ -167,7 +167,8 @@ step "The examples' tests pass (cairn test)"
 target/debug/cairn test examples tests/corpus/run | tail -1
 
 step "The examples and the corpus are formatted (cairn fmt --check)"
-target/debug/cairn fmt --check examples apps tests/corpus/run site bench | tail -1
+# The benchmark's kept attacks are left as a review wrote them: their layout can be the attack.
+target/debug/cairn fmt --check examples apps tests/corpus/run site $(find bench -name '*.crn' -not -path '*/attacks/*' | sort) | tail -1
 
 step "Every example is listed in spec/README.md"
 examples_listed

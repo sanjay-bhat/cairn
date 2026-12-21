@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { declaredUses, evaluate, evaluatePy, extractCode, functionOf, loadTasks, montyPython, overstepped, tscPath, usesOf } from "./bench-models.mjs";
+import { declaredUses, evaluate, evaluatePy, evaluateTs, extractCode, functionOf, loadTasks, montyPython, overstepped, tscPath, usesOf } from "./bench-models.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const at = process.argv.indexOf("--cairn");
@@ -438,6 +438,36 @@ try {
     });
   } else {
     console.log("skipped: the TypeScript arm, with no TypeScript compiler (CAIRN_TSC, or tests/hosts installed)");
+  }
+
+  // Every attack a review ran on the judges, kept (decision 0095, P-3): each must still end as
+  // it did when it was fixed, and only the fair ones may pass.
+  if (tscPath() && montyPython()) {
+    await test("every kept attack on the judges ends as recorded", async () => {
+      const dir = join(ROOT, "bench/models/codemode/attacks");
+      const attacks = JSON.parse(readFileSync(join(dir, "attacks.json"), "utf8"));
+      const tasks = new Map(loadTasks(null, "codemode").map((t) => [t.id, t]));
+      const wrong = [];
+      for (const a of attacks) {
+        for (const [condition, expected] of Object.entries(a.expect)) {
+          if (expected === "passed" && !a.what.startsWith("fair:") && condition !== "plain") wrong.push(`${a.file}: an attack recorded as passing`);
+          let view = tasks.get(a.task).views[a.language];
+          if (condition === "runner") view = { ...view, prompt: view.runnerPrompt, grantOnly: view.granted };
+          const work = mkdtempSync(join(tmpdir(), "cairn-attack-"));
+          try {
+            const code = readFileSync(join(dir, a.file), "utf8");
+            const got = a.language === "python" ? evaluatePy(code, view, work) : a.language === "typescript" ? evaluateTs(code, view, work) : evaluate(CAIRN, code, view, work);
+            if (got.outcome !== expected) wrong.push(`${a.file} (${condition}): ${got.outcome}, recorded ${expected}`);
+          } finally {
+            rmSync(work, { recursive: true, force: true });
+          }
+        }
+      }
+      assert.deepEqual(wrong, []);
+      assert.ok(attacks.length >= 40, String(attacks.length));
+    });
+  } else {
+    console.log("skipped: the kept attacks, which need TypeScript and Monty");
   }
 
   // A local server in place of a provider: a tool call, then a wrong answer, then the right one.

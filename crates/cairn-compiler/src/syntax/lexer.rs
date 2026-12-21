@@ -262,6 +262,56 @@ pub struct Token {
     pub doc: Option<String>,
 }
 
+/// A character that changes how text is shown, or shows nothing, without being whitespace a
+/// reader would see: Unicode's format characters (category Cf: direction marks and overrides,
+/// zero-width spaces and joiners, tag characters), the line and paragraph separators, and the
+/// fillers that render as nothing (decision 0095, P-7). Text holding one can read unlike how it
+/// compiles ("Trojan Source"), and a model reads tag characters a person can't see.
+pub fn invisible(c: char) -> bool {
+    matches!(
+        c as u32,
+        0xad | 0x34f
+            | 0x600..=0x605
+            | 0x61c
+            | 0x6dd
+            | 0x70f
+            | 0x890..=0x891
+            | 0x8e2
+            | 0x115f..=0x1160
+            | 0x17b4..=0x17b5
+            | 0x180b..=0x180f
+            | 0x200b..=0x200f
+            | 0x2028..=0x202e
+            | 0x2060..=0x2064
+            | 0x2066..=0x206f
+            | 0x3164
+            | 0xfeff
+            | 0xffa0
+            | 0xfff9..=0xfffb
+            | 0x110bd
+            | 0x110cd
+            | 0x13430..=0x1343f
+            | 0x1bca0..=0x1bca3
+            | 0x1d173..=0x1d17a
+            | 0xe0001
+            | 0xe0020..=0xe007f
+    )
+}
+
+/// How an invisible character is named in a message: its code, and what it does where that
+/// is the reason it is dangerous.
+fn invisible_name(c: char) -> String {
+    let what = match c as u32 {
+        0x202a..=0x202e | 0x2066..=0x2069 | 0x200e | 0x200f | 0x61c => {
+            " (it changes the direction text is shown in)"
+        }
+        0xe0000..=0xe007f => " (a tag character, which a model reads and a person can't see)",
+        0x200b..=0x200d | 0x2060 | 0xfeff => " (it shows nothing)",
+        _ => "",
+    };
+    format!("U+{:04X}{what}", c as u32)
+}
+
 pub fn lex(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
     lex_range(src, 0, src.len(), 0)
 }
@@ -372,6 +422,9 @@ impl<'a> Lexer<'a> {
             {
                 self.pos += text.len();
                 self.push(TokenKind::Punct(*p), start);
+            } else if invisible(c) {
+                self.bump();
+                self.invisible_in_code(c, start);
             } else {
                 self.bump();
                 let span = self.span(start, self.pos);
@@ -424,13 +477,18 @@ impl<'a> Lexer<'a> {
         loop {
             match self.peek() {
                 Some(c) if c.is_whitespace() => {
+                    let start = self.pos;
                     self.bump();
+                    if invisible(c) {
+                        self.invisible_in_code(c, start);
+                    }
                 }
                 Some('/') if self.peek_at(1) == Some('/') => {
                     let start = self.pos;
                     while !matches!(self.peek(), None | Some('\n')) {
                         self.bump();
                     }
+                    self.invisible_in_comment(start, self.pos);
                     let line = &self.src[start..self.pos];
                     if line.starts_with("///") && !line.starts_with("////") {
                         let text = line[3..].strip_prefix(' ').unwrap_or(&line[3..]);
@@ -441,7 +499,10 @@ impl<'a> Lexer<'a> {
                     let start = self.pos;
                     self.pos += 2;
                     match self.rest().find("*/") {
-                        Some(i) => self.pos += i + 2,
+                        Some(i) => {
+                            self.pos += i + 2;
+                            self.invisible_in_comment(start, self.pos);
+                        }
                         None => {
                             self.pos = self.end;
                             self.error(
@@ -454,6 +515,39 @@ impl<'a> Lexer<'a> {
                 }
                 _ => return,
             }
+        }
+    }
+
+    /// An invisible character in the code itself or a comment is an error (C0126): the text
+    /// can read unlike how it compiles. Removing it is the fix.
+    fn invisible_in_code(&mut self, c: char, at: usize) {
+        let span = self.span(at, at + c.len_utf8());
+        let d = Diagnostic::error(
+            "C0126",
+            format!(
+                "an invisible character, {}, in the code: it can make the text read differently from how it compiles",
+                invisible_name(c)
+            ),
+            span,
+        )
+        .with_certain_fix(
+            "remove it",
+            vec![Edit {
+                span,
+                replacement: String::new(),
+            }],
+        );
+        self.diags.push(d);
+    }
+
+    /// The first invisible character in a comment, said as one in the code: a comment is where
+    /// such a character hides what follows it on the line.
+    fn invisible_in_comment(&mut self, start: usize, end: usize) {
+        if let Some((i, c)) = self.src[start..end]
+            .char_indices()
+            .find(|(_, c)| invisible(*c))
+        {
+            self.invisible_in_code(c, start + i);
         }
     }
 
@@ -561,6 +655,7 @@ impl<'a> Lexer<'a> {
         let mut parts: Vec<StrPart> = Vec::new();
         let mut text = String::new();
         let mut closed = false;
+        let mut warned = false;
         while let Some(c) = self.peek() {
             if raw && self.rest().starts_with("\"\"\"") {
                 self.pos += 3;
@@ -606,6 +701,33 @@ impl<'a> Lexer<'a> {
                 self.pos += 2;
                 text.push('}');
                 continue;
+            }
+            // An invisible character written as itself is said once a string (C0127), with its
+            // escape as the fix, so it can be seen; a joiner, which emoji are made of, isn't.
+            if invisible(c) && c != '\u{200d}' && !warned {
+                warned = true;
+                let span = self.span(self.pos, self.pos + c.len_utf8());
+                let escape = format!("\\u{{{:x}}}", c as u32);
+                let d = Diagnostic::warning(
+                    "C0127",
+                    format!(
+                        "an invisible character, {}, in a string: write it as `{escape}` so it can be seen",
+                        invisible_name(c)
+                    ),
+                    span,
+                );
+                let d = if raw {
+                    d
+                } else {
+                    d.with_certain_fix(
+                        format!("write it as `{escape}`"),
+                        vec![Edit {
+                            span,
+                            replacement: escape,
+                        }],
+                    )
+                };
+                self.diags.push(d);
             }
             text.push(c);
             self.bump();

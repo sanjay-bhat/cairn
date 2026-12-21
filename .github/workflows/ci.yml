@@ -55,7 +55,8 @@ jobs:
       - name: The examples' and the corpus's test blocks pass
         run: cargo run --quiet --locked -- test examples tests/corpus/run
       - name: The examples and the corpus are formatted
-        run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site bench
+        # The benchmark's kept attacks are left as a review wrote them (decision 0095).
+        run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site $(find bench -name '*.crn' -not -path '*/attacks/*' | sort)
       # Decision 0074: a stale example in the spec teaches every model the wrong thing.
       - name: Every code block in the spec, the guide and the primer checks
         run: python3 scripts/check-spec-code.py target/debug/cairn

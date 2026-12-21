@@ -1,4 +1,4 @@
-error[C0214]: a `?` here ends the program and shows what it met, and `Result<int, Func<int, int>>` holds a function, which can't be shown
+error[C0214]: a `?` here ends the program and shows what it met, and the error of `Result<int, Func<int, int>>` holds a function, which can't be shown
   --> errors/C0214-top-level-unshowable.crn:6:9
    |
  6 | let n = Make()?;

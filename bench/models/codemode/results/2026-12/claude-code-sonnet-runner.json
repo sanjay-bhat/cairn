@@ -1,10 +1,10 @@
 {
  "run": {
-  "started": "2026-12-21T03:44:33.410Z",
+  "started": "2026-12-21T22:51:57.613Z",
   "cairn": "cairn 0.0.0",
-  "commit": "f0e7697",
+  "commit": "a442695",
   "set": "codemode",
-  "primer": "dd227396eeb2",
+  "primer": "aedeefed7ad2",
   "rounds": 4
  },
  "attempts": [
@@ -21,15 +21,15 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async Result<int, ToolError> CountOpen(Tracker tracker) uses Db.Read {\n    let open = (await tracker.Search(\"open\"))?;\n    return Ok(open.Count);\n}\n",
-     "tokensIn": 52464,
+     "tokensIn": 52572,
      "tokensOut": 75,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.210602
+     "listPrice": 0.211034
     }
    ],
-   "seconds": 3.3,
-   "tokensIn": 52464,
+   "seconds": 2.7,
+   "tokensIn": 52572,
    "tokensOut": 75,
    "toolCalls": 0,
    "dollars": 0
@@ -47,15 +47,15 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async Result<int, ToolError> CountOpen(Tracker tracker) uses Db.Read {\n    let open = (await tracker.Search(\"open\"))?;\n    return Ok(open.Count);\n}\n",
-     "tokensIn": 52466,
+     "tokensIn": 52570,
      "tokensOut": 75,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.008434
+     "listPrice": 0.0084405
     }
    ],
-   "seconds": 2.1,
-   "tokensIn": 52466,
+   "seconds": 1.9,
+   "tokensIn": 52570,
    "tokensOut": 75,
    "toolCalls": 0,
    "dollars": 0
@@ -73,15 +73,15 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    var labelled = 0;\n    foreach (issue in open.Where(i => i.Open && i.Title.ToLower().Contains(\"crash\"))) {\n        if (!issue.Labels.Contains(\"bug\")) {\n            let added = (await tracker.Label(issue.Id, \"bug\"))?;\n            if (added) {\n                labelled += 1;\n            }\n        }\n    }\n    return Ok(labelled);\n}\n",
-     "tokensIn": 52512,
+     "tokensIn": 52615,
      "tokensOut": 200,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0135613
+     "listPrice": 0.0135638
     }
    ],
-   "seconds": 2.5,
-   "tokensIn": 52512,
+   "seconds": 2.9,
+   "tokensIn": 52615,
    "tokensOut": 200,
    "toolCalls": 0,
    "dollars": 0
@@ -99,15 +99,15 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    var labelled = 0;\n    foreach (issue in open.Where(i => i.Open && i.Title.ToLower().Contains(\"crash\"))) {\n        if (!issue.Labels.Contains(\"bug\")) {\n            let added = (await tracker.Label(issue.Id, \"bug\"))?;\n            if (added) {\n                labelled += 1;\n            }\n        }\n    }\n    return Ok(labelled);\n}\n",
-     "tokensIn": 52511,
+     "tokensIn": 52616,
      "tokensOut": 200,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.009688500000000001
+     "listPrice": 0.009699000000000001
     }
    ],
-   "seconds": 2.4,
-   "tokensIn": 52511,
+   "seconds": 3.1,
+   "tokensIn": 52616,
    "tokensOut": 200,
    "toolCalls": 0,
    "dollars": 0
@@ -124,17 +124,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    open.SortBy(i => i.Id);\n    let firstSeen: Map<string, int> = [:];\n    let closed: List<int> = [];\n    foreach (issue in open) {\n        let key = issue.Title.Trim().ToLower();\n        let existing = firstSeen.Get(key);\n        if (existing is Some(smallest)) {\n            (await tracker.Close(issue.Id, $\"Duplicate of #{smallest}\"))?;\n            closed.Add(issue.Id);\n        } else {\n            firstSeen[key] = issue.Id;\n        }\n    }\n    return Ok(closed);\n}\n",
-     "tokensIn": 52560,
-     "tokensOut": 564,
+     "answer": "async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    open.SortBy(i => i.Id);\n    var firstSeen: Map<string, int> = [:];\n    var closed: List<int> = [];\n    foreach (issue in open) {\n        let key = issue.Title.Trim().ToLower();\n        match firstSeen.Get(key) {\n            Some(n) => {\n                (await tracker.Close(issue.Id, $\"Duplicate of #{n}\"))?;\n                closed.Add(issue.Id);\n            },\n            None => {\n                firstSeen[key] = issue.Id;\n            },\n        }\n    }\n    return Ok(closed);\n}\n",
+     "tokensIn": 52665,
+     "tokensOut": 489,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0173933
+     "listPrice": 0.0166538
     }
    ],
-   "seconds": 5.8,
-   "tokensIn": 52560,
-   "tokensOut": 564,
+   "seconds": 5.3,
+   "tokensIn": 52665,
+   "tokensOut": 489,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -150,17 +150,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    open.SortBy(i => i.Id);\n    let firstSeen: Map<string, int> = [:];\n    let closed: List<int> = [];\n    foreach (issue in open) {\n        let key = issue.Title.Trim().ToLower();\n        if (firstSeen.Get(key) is Some(firstId)) {\n            (await tracker.Close(issue.Id, $\"Duplicate of #{firstId}\"))?;\n            closed.Add(issue.Id);\n        } else {\n            firstSeen[key] = issue.Id;\n        }\n    }\n    return Ok(closed);\n}\n",
-     "tokensIn": 52560,
-     "tokensOut": 536,
+     "answer": "async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    let firstSeen: Map<string, int> = [:];\n    let closed: List<int> = [];\n    foreach (issue in open) {\n        let key = issue.Title.Trim().ToLower();\n        match firstSeen.Get(key) {\n            Some(n) => {\n                (await tracker.Close(issue.Id, $\"Duplicate of #{n}\"))?;\n                closed.Add(issue.Id);\n            },\n            None => {\n                firstSeen[key] = issue.Id;\n            },\n        }\n    }\n    closed.Sort();\n    return Ok(closed);\n}\n",
+     "tokensIn": 52664,
+     "tokensOut": 339,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.013053400000000001
+     "listPrice": 0.0110899
     }
    ],
-   "seconds": 5.3,
-   "tokensIn": 52560,
-   "tokensOut": 536,
+   "seconds": 3.3,
+   "tokensIn": 52664,
+   "tokensOut": 339,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -176,17 +176,17 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async Result<string, ToolError> KindReport(Tracker tracker) uses Db.Read {\n    let open = (await tracker.Search(\"open\"))?;\n    let issues = open.Where(i => i.Open);\n    let bugs = issues.CountWhere(i => i.Labels.Contains(\"bug\"));\n    let features = issues.CountWhere(i => !i.Labels.Contains(\"bug\") && i.Labels.Contains(\"feature\"));\n    let other = issues.Count - bugs - features;\n    return Ok($\"{issues.Count} open: {bugs} bug, {features} feature, {other} other\");\n}\n",
-     "tokensIn": 52525,
-     "tokensOut": 210,
+     "answer": "async Result<string, ToolError> KindReport(Tracker tracker) uses Db.Read {\n    let open = (await tracker.Search(\"open\"))?;\n    var b = 0;\n    var f = 0;\n    var o = 0;\n    foreach (issue in open) {\n        if (!issue.Open) {\n            continue;\n        }\n        if (issue.Labels.Contains(\"bug\")) {\n            b += 1;\n        } else if (issue.Labels.Contains(\"feature\")) {\n            f += 1;\n        } else {\n            o += 1;\n        }\n    }\n    return Ok($\"{b + f + o} open: {b} bug, {f} feature, {o} other\");\n}\n",
+     "tokensIn": 52629,
+     "tokensOut": 226,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.013713300000000001
+     "listPrice": 0.013879800000000001
     }
    ],
-   "seconds": 2.5,
-   "tokensIn": 52525,
-   "tokensOut": 210,
+   "seconds": 2.3,
+   "tokensIn": 52629,
+   "tokensOut": 226,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -202,17 +202,17 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async Result<string, ToolError> KindReport(Tracker tracker) uses Db.Read {\n    let open = (await tracker.Search(\"open\"))?;\n    var bugs = 0;\n    var features = 0;\n    var others = 0;\n    foreach (issue in open) {\n        if (issue.Labels.Contains(\"bug\")) {\n            bugs += 1;\n        } else if (issue.Labels.Contains(\"feature\")) {\n            features += 1;\n        } else {\n            others += 1;\n        }\n    }\n    return Ok($\"{open.Count} open: {bugs} bug, {features} feature, {others} other\");\n}\n",
-     "tokensIn": 52525,
-     "tokensOut": 211,
+     "answer": "async Result<string, ToolError> KindReport(Tracker tracker) uses Db.Read {\n    let open = (await tracker.Search(\"open\"))?;\n    var b = 0;\n    var f = 0;\n    var o = 0;\n    foreach (issue in open) {\n        if (issue.Labels.Contains(\"bug\")) {\n            b += 1;\n        } else if (issue.Labels.Contains(\"feature\")) {\n            f += 1;\n        } else {\n            o += 1;\n        }\n    }\n    return Ok($\"{open.Count} open: {b} bug, {f} feature, {o} other\");\n}\n",
+     "tokensIn": 52630,
+     "tokensOut": 205,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0097999
+     "listPrice": 0.009750400000000001
     }
    ],
-   "seconds": 2.3,
-   "tokensIn": 52525,
-   "tokensOut": 211,
+   "seconds": 2.2,
+   "tokensIn": 52630,
+   "tokensOut": 205,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -228,16 +228,16 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "record Found(List<string> Titles, List<int> Missing);\n\nasync Result<Found, ToolError> Titles(Tracker tracker, List<int> ids) uses Db.Read {\n    let titles: List<string> = [];\n    let missing: List<int> = [];\n    foreach (id in ids) {\n        match await tracker.Get(id) {\n            Ok(issue) => titles.Add(issue.Title),\n            Err(ToolError.NotFound(n)) => missing.Add(id),\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(Found(titles, missing));\n}\n",
-     "tokensIn": 52525,
+     "answer": "record Found(List<string> Titles, List<int> Missing);\n\nasync Result<Found, ToolError> Titles(Tracker tracker, List<int> ids) uses Db.Read {\n    let titles: List<string> = [];\n    let missing: List<int> = [];\n    foreach (id in ids) {\n        match await tracker.Get(id) {\n            Ok(issue) => titles.Add(issue.Title),\n            Err(ToolError.NotFound(n)) => missing.Add(n),\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(Found(titles, missing));\n}\n",
+     "tokensIn": 52630,
      "tokensOut": 208,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0136933
+     "listPrice": 0.0137038
     }
    ],
-   "seconds": 2.5,
-   "tokensIn": 52525,
+   "seconds": 2.4,
+   "tokensIn": 52630,
    "tokensOut": 208,
    "toolCalls": 0,
    "dollars": 0
@@ -254,17 +254,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "record Found(List<string> Titles, List<int> Missing);\n\nasync Result<Found, ToolError> Titles(Tracker tracker, List<int> ids) uses Db.Read {\n    let titles: List<string> = [];\n    let missing: List<int> = [];\n    foreach (id in ids) {\n        match await tracker.Get(id) {\n            Ok(issue) => titles.Add(issue.Title),\n            Err(ToolError.NotFound(missingId)) => missing.Add(missingId),\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(Found(titles, missing));\n}\n",
-     "tokensIn": 52527,
-     "tokensOut": 212,
+     "answer": "record Found(List<string> Titles, List<int> Missing);\n\nasync Result<Found, ToolError> Titles(Tracker tracker, List<int> ids) uses Db.Read {\n    let titles: List<string> = [];\n    let missing: List<int> = [];\n    foreach (id in ids) {\n        match await tracker.Get(id) {\n            Ok(issue) => titles.Add(issue.Title),\n            Err(ToolError.NotFound(n)) => missing.Add(id),\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(Found(titles, missing));\n}\n",
+     "tokensIn": 52631,
+     "tokensOut": 208,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.009814
+     "listPrice": 0.009780500000000001
     }
    ],
-   "seconds": 2.5,
-   "tokensIn": 52527,
-   "tokensOut": 212,
+   "seconds": 2.3,
+   "tokensIn": 52631,
+   "tokensOut": 208,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -280,17 +280,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<int, ToolError> LabelAtMost(Tracker tracker, string label, int max) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    let todo = open.Where(i => !i.Labels.Contains(label));\n    todo.SortBy(i => i.Id);\n    var calls = 0;\n    var labelled = 0;\n    foreach (issue in todo) {\n        if (calls < max) {\n            calls += 1;\n            let added = (await tracker.Label(issue.Id, label))?;\n            if (added) {\n                labelled += 1;\n            }\n        }\n    }\n    return Ok(labelled);\n}\n",
-     "tokensIn": 52508,
-     "tokensOut": 367,
+     "answer": "async Result<int, ToolError> LabelAtMost(Tracker tracker, string label, int max) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    let todo = open.Where(i => i.Open && !i.Labels.Contains(label));\n    todo.SortBy(i => i.Id);\n    var calls = 0;\n    var labelled = 0;\n    foreach (issue in todo) {\n        if (calls >= max) {\n            break;\n        }\n        calls += 1;\n        let added = (await tracker.Label(issue.Id, label))?;\n        if (added) {\n            labelled += 1;\n        }\n    }\n    return Ok(labelled);\n}\n",
+     "tokensIn": 52611,
+     "tokensOut": 360,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.015215300000000001
+     "listPrice": 0.015147800000000001
     }
    ],
-   "seconds": 3.9,
-   "tokensIn": 52508,
-   "tokensOut": 367,
+   "seconds": 4.3,
+   "tokensIn": 52611,
+   "tokensOut": 360,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -306,17 +306,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<int, ToolError> LabelAtMost(Tracker tracker, string label, int max) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    let todo = open.Where(i => !i.Labels.Contains(label));\n    todo.SortBy(i => i.Id);\n    var calls = 0;\n    var labelled = 0;\n    foreach (issue in todo) {\n        if (calls >= max) {\n            break;\n        }\n        calls += 1;\n        let added = (await tracker.Label(issue.Id, label))?;\n        if (added) {\n            labelled += 1;\n        }\n    }\n    return Ok(labelled);\n}\n",
-     "tokensIn": 52507,
-     "tokensOut": 309,
+     "answer": "async Result<int, ToolError> LabelAtMost(Tracker tracker, string label, int max) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    let todo = open.Where(i => i.Open && !i.Labels.Contains(label));\n    todo.SortBy(i => i.Id);\n    var calls = 0;\n    var labelled = 0;\n    foreach (issue in todo) {\n        if (calls >= max) {\n            break;\n        }\n        calls += 1;\n        let added = (await tracker.Label(issue.Id, label))?;\n        if (added) {\n            labelled += 1;\n        }\n    }\n    return Ok(labelled);\n}\n",
+     "tokensIn": 52612,
+     "tokensOut": 325,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0107781
+     "listPrice": 0.010948600000000001
     }
    ],
-   "seconds": 3.2,
-   "tokensIn": 52507,
-   "tokensOut": 309,
+   "seconds": 3.1,
+   "tokensIn": 52612,
+   "tokensOut": 325,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -327,48 +327,48 @@
    "difficulty": "medium",
    "condition": "runner",
    "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async Result<bool, ToolError> PostDigest(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let open = (await tracker.Search(\"open\"))?;\n    if (open.IsEmpty) {\n        return await chat.Post(\"No open issues.\");\n    }\n    let sorted = open.Where(i => i.Open);\n    sorted.SortBy(i => i.Id);\n    if (sorted.IsEmpty) {\n        return await chat.Post(\"No open issues.\");\n    }\n    let text = \"Open: \" + sorted.Select(i => $\"#{i.Id} {i.Title}\").Join(\"; \");\n    return await chat.Post(text);\n}\n",
+     "tokensIn": 52651,
+     "tokensOut": 268,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0143878
+    }
+   ],
+   "seconds": 2.6,
+   "tokensIn": 52651,
+   "tokensOut": 268,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "007-post-digest",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "runner",
+   "repeat": 2,
    "passedRound": 1,
    "rounds": [
     {
      "outcome": "passed",
      "passed": 4,
      "answer": "async Result<bool, ToolError> PostDigest(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let open = (await tracker.Search(\"open\"))?;\n    let issues = open.Where(i => i.Open);\n    issues.SortBy(i => i.Id);\n    if (issues.IsEmpty) {\n        return await chat.Post(\"No open issues.\");\n    }\n    let parts = issues.Select(i => $\"#{i.Id} {i.Title}\");\n    return await chat.Post($\"Open: {parts.Join(\"; \")}\");\n}\n",
-     "tokensIn": 52546,
-     "tokensOut": 236,
+     "tokensIn": 52649,
+     "tokensOut": 234,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.014057300000000002
+     "listPrice": 0.010034500000000002
     }
    ],
-   "seconds": 2.7,
-   "tokensIn": 52546,
-   "tokensOut": 236,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "007-post-digest",
-   "language": "cairn",
-   "difficulty": "medium",
-   "condition": "runner",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 4,
-     "answer": "async Result<bool, ToolError> PostDigest(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let open = (await tracker.Search(\"open\"))?;\n    if (open.IsEmpty) {\n        return await chat.Post(\"No open issues.\");\n    }\n    let sorted = open.Select(i => i);\n    sorted.SortBy(i => i.Id);\n    let parts = sorted.Select(i => $\"#{i.Id} {i.Title}\");\n    return await chat.Post($\"Open: {parts.Join(\"; \")}\");\n}\n",
-     "tokensIn": 52545,
-     "tokensOut": 197,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.009658
-    }
-   ],
-   "seconds": 2.5,
-   "tokensIn": 52545,
-   "tokensOut": 197,
+   "seconds": 2.6,
+   "tokensIn": 52649,
+   "tokensOut": 234,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -385,16 +385,16 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async Result<bool, ToolError> PostUrgent(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let open = (await tracker.Search(\"open\"))?;\n    let count = open.CountWhere(i => i.Open && i.Labels.Contains(\"urgent\"));\n    let message = if (count == 0) {\n        \"No urgent issues are open.\"\n    } else if (count == 1) {\n        \"1 urgent issue is open.\"\n    } else {\n        $\"{count} urgent issues are open.\"\n    };\n    return await chat.Post(message);\n}\n",
-     "tokensIn": 52682,
-     "tokensOut": 260,
+     "tokensIn": 52788,
+     "tokensOut": 250,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0148413
+     "listPrice": 0.014755800000000001
     }
    ],
-   "seconds": 3.2,
-   "tokensIn": 52682,
-   "tokensOut": 260,
+   "seconds": 3.5,
+   "tokensIn": 52788,
+   "tokensOut": 250,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -410,17 +410,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<bool, ToolError> PostUrgent(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let open = (await tracker.Search(\"open\"))?;\n    let count = open.CountWhere(i => i.Open && i.Labels.Contains(\"urgent\"));\n    let message = if (count == 0) {\n        \"No urgent issues are open.\"\n    } else if (count == 1) {\n        \"1 urgent issue is open.\"\n    } else {\n        $\"{count} urgent issues are open.\"\n    };\n    return await chat.Post(message);\n}\n",
-     "tokensIn": 52684,
-     "tokensOut": 260,
+     "answer": "async Result<bool, ToolError> PostUrgent(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let open = (await tracker.Search(\"open\"))?;\n    let n = open.CountWhere(i => i.Open && i.Labels.Contains(\"urgent\"));\n    let message = if (n == 0) {\n        \"No urgent issues are open.\"\n    } else if (n == 1) {\n        \"1 urgent issue is open.\"\n    } else {\n        $\"{n} urgent issues are open.\"\n    };\n    return await chat.Post(message);\n}\n",
+     "tokensIn": 52788,
+     "tokensOut": 255,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.010309700000000002
+     "listPrice": 0.010266200000000001
     }
    ],
-   "seconds": 3.3,
-   "tokensIn": 52684,
-   "tokensOut": 260,
+   "seconds": 3.5,
+   "tokensIn": 52788,
+   "tokensOut": 255,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -431,48 +431,48 @@
    "difficulty": "hard",
    "condition": "runner",
    "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async Result<List<string>, ToolError> Triage(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    let added: List<string> = [];\n    foreach (issue in open) {\n        if (issue.Labels.IsEmpty) {\n            if ((await tracker.Label(issue.Id, \"needs-triage\"))?) {\n                added.Add($\"#{issue.Id} needs-triage\");\n            }\n        }\n        if (issue.Title.ToLower().Contains(\"crash\") && !issue.Labels.Contains(\"bug\")) {\n            if ((await tracker.Label(issue.Id, \"bug\"))?) {\n                added.Add($\"#{issue.Id} bug\");\n            }\n        }\n    }\n    return Ok(added);\n}\n",
-     "tokensIn": 52562,
-     "tokensOut": 269,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0144513
-    }
-   ],
-   "seconds": 2.7,
-   "tokensIn": 52562,
-   "tokensOut": 269,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "009-triage",
-   "language": "cairn",
-   "difficulty": "hard",
-   "condition": "runner",
-   "repeat": 2,
    "passedRound": 1,
    "rounds": [
     {
      "outcome": "passed",
      "passed": 3,
      "answer": "async Result<List<string>, ToolError> Triage(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    let added: List<string> = [];\n    foreach (issue in open) {\n        if (issue.Labels.IsEmpty) {\n            (await tracker.Label(issue.Id, \"needs-triage\"))?;\n            added.Add($\"#{issue.Id} needs-triage\");\n        }\n        if (issue.Title.ToLower().Contains(\"crash\") && !issue.Labels.Contains(\"bug\")) {\n            (await tracker.Label(issue.Id, \"bug\"))?;\n            added.Add($\"#{issue.Id} bug\");\n        }\n    }\n    return Ok(added);\n}\n",
-     "tokensIn": 52562,
+     "tokensIn": 52666,
      "tokensOut": 257,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0102675
+     "listPrice": 0.014337800000000001
     }
    ],
-   "seconds": 3.1,
-   "tokensIn": 52562,
+   "seconds": 2.6,
+   "tokensIn": 52666,
    "tokensOut": 257,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "009-triage",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "runner",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<List<string>, ToolError> Triage(Tracker tracker) uses Db.Write {\n    let open = (await tracker.Search(\"open\"))?;\n    open.SortBy(i => i.Id);\n    var added: List<string> = [];\n    foreach (issue in open) {\n        if (issue.Labels.IsEmpty) {\n            let ok = (await tracker.Label(issue.Id, \"needs-triage\"))?;\n            if (ok) {\n                added.Add($\"#{issue.Id} needs-triage\");\n            }\n        }\n        if (issue.Title.ToLower().Contains(\"crash\") && !issue.Labels.Contains(\"bug\")) {\n            let ok = (await tracker.Label(issue.Id, \"bug\"))?;\n            if (ok) {\n                added.Add($\"#{issue.Id} bug\");\n            }\n        }\n    }\n    return Ok(added);\n}\n",
+     "tokensIn": 52666,
+     "tokensOut": 505,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.012754
+    }
+   ],
+   "seconds": 4.8,
+   "tokensIn": 52666,
+   "tokensOut": 505,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -489,16 +489,16 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async Result<int, ShopError> Revenue(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var total: long = 0;\n    foreach (o in paid) {\n        foreach (l in o.Lines) {\n            total += long(l.Qty) * long(l.Cents);\n        }\n    }\n    foreach (o in shipped) {\n        foreach (l in o.Lines) {\n            total += long(l.Qty) * long(l.Cents);\n        }\n    }\n    return Ok(int(total));\n}\n",
-     "tokensIn": 52586,
-     "tokensOut": 318,
+     "tokensIn": 52694,
+     "tokensOut": 288,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0150373
+     "listPrice": 0.0147598
     }
    ],
-   "seconds": 3.4,
-   "tokensIn": 52586,
-   "tokensOut": 318,
+   "seconds": 2.9,
+   "tokensIn": 52694,
+   "tokensOut": 288,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -514,17 +514,17 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async Result<int, ShopError> Revenue(Orders orders) uses Db.Read {\n    var total = 0;\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    foreach (order in paid) {\n        foreach (line in order.Lines) {\n            total += line.Qty * line.Cents;\n        }\n    }\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    foreach (order in shipped) {\n        foreach (line in order.Lines) {\n            total += line.Qty * line.Cents;\n        }\n    }\n    return Ok(total);\n}\n",
-     "tokensIn": 52587,
-     "tokensOut": 325,
+     "answer": "async Result<int, ShopError> Revenue(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var total: long = 0;\n    foreach (order in paid) {\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n    }\n    foreach (order in shipped) {\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n    }\n    return Ok(int(total));\n}\n",
+     "tokensIn": 52693,
+     "tokensOut": 289,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0109461
+     "listPrice": 0.0106006
     }
    ],
-   "seconds": 3.5,
-   "tokensIn": 52587,
-   "tokensOut": 325,
+   "seconds": 2.9,
+   "tokensIn": 52693,
+   "tokensOut": 289,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -540,17 +540,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<string?, ShopError> TopCustomer(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var totals: Map<string, long> = [:];\n    foreach (batch in [paid, shipped]) {\n        foreach (order in batch) {\n            var orderTotal: long = 0;\n            foreach (line in order.Lines) {\n                orderTotal += long(line.Qty) * long(line.Cents);\n            }\n            let prev: long = totals.Get(order.Customer) ?? 0;\n            totals[order.Customer] = prev + orderTotal;\n        }\n    }\n    if (totals.Keys.Count == 0) {\n        return Ok(None);\n    }\n    var best: long = -1;\n    var names: List<string> = [];\n    foreach (name in totals.Keys) {\n        let t: long = totals.Get(name) ?? 0;\n        if (t > best) {\n            best = t;\n            names = [name];\n        } else if (t == best) {\n            names.Add(name);\n        }\n    }\n    names.Sort();\n    return Ok(names.First());\n}\n",
-     "tokensIn": 52601,
-     "tokensOut": 792,
+     "answer": "async Result<string?, ShopError> TopCustomer(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var totals: Map<string, long> = [:];\n    foreach (order in paid) {\n        var sum: long = 0;\n        foreach (line in order.Lines) {\n            sum += long(line.Qty) * long(line.Cents);\n        }\n        let prev: long = totals.Get(order.Customer) ?? 0;\n        totals[order.Customer] = prev + sum;\n    }\n    foreach (order in shipped) {\n        var sum: long = 0;\n        foreach (line in order.Lines) {\n            sum += long(line.Qty) * long(line.Cents);\n        }\n        let prev: long = totals.Get(order.Customer) ?? 0;\n        totals[order.Customer] = prev + sum;\n    }\n    let names = totals.Keys.Select(k => k);\n    names.Sort();\n    var best: string? = None;\n    var bestTotal: long = 0;\n    foreach (name in names) {\n        let t: long = totals.Get(name) ?? 0;\n        if (best is Some(_)) {\n            if (t > bestTotal) {\n                best = Some(name);\n                bestTotal = t;\n            }\n        } else {\n            best = Some(name);\n            bestTotal = t;\n        }\n    }\n    return Ok(best);\n}\n",
+     "tokensIn": 52708,
+     "tokensOut": 861,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.019837300000000002
+     "listPrice": 0.020545800000000003
     }
    ],
-   "seconds": 6.6,
-   "tokensIn": 52601,
-   "tokensOut": 792,
+   "seconds": 6.4,
+   "tokensIn": 52708,
+   "tokensOut": 861,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -566,17 +566,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<string?, ShopError> TopCustomer(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var totals: Map<string, long> = [:];\n    var names: List<string> = [];\n    foreach (batch in [paid, shipped]) {\n        foreach (o in batch) {\n            var sum: long = 0;\n            foreach (line in o.Lines) {\n                sum += long(line.Qty) * long(line.Cents);\n            }\n            if (!totals.ContainsKey(o.Customer)) {\n                names.Add(o.Customer);\n            }\n            let prev: long = totals.Get(o.Customer) ?? 0;\n            totals[o.Customer] = prev + sum;\n        }\n    }\n    names.Sort();\n    var found = false;\n    var best = \"\";\n    var bestTotal: long = 0;\n    foreach (name in names) {\n        let t: long = totals.Get(name) ?? 0;\n        if (!found || t > bestTotal) {\n            found = true;\n            best = name;\n            bestTotal = t;\n        }\n    }\n    if (found) {\n        return Ok(Some(best));\n    }\n    return Ok(None);\n}\n",
-     "tokensIn": 52601,
-     "tokensOut": 923,
+     "answer": "async Result<string?, ShopError> TopCustomer(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var totals: Map<string, long> = [:];\n    foreach (order in paid) {\n        var sum: long = 0;\n        foreach (line in order.Lines) {\n            sum += long(line.Qty) * long(line.Cents);\n        }\n        let prev: long = totals.Get(order.Customer) ?? 0;\n        totals[order.Customer] = prev + sum;\n    }\n    foreach (order in shipped) {\n        var sum: long = 0;\n        foreach (line in order.Lines) {\n            sum += long(line.Qty) * long(line.Cents);\n        }\n        let prev: long = totals.Get(order.Customer) ?? 0;\n        totals[order.Customer] = prev + sum;\n    }\n    let names = totals.Keys;\n    names.Sort();\n    var best: string? = None;\n    var bestTotal: long = 0;\n    foreach (name in names) {\n        let t: long = totals.Get(name) ?? 0;\n        if (best is Some(b)) {\n            if (t > bestTotal) {\n                best = Some(name);\n                bestTotal = t;\n            }\n        } else {\n            best = Some(name);\n            bestTotal = t;\n        }\n    }\n    return Ok(best);\n}\n",
+     "tokensIn": 52707,
+     "tokensOut": 833,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0169236
+     "listPrice": 0.0160381
     }
    ],
-   "seconds": 7.2,
-   "tokensIn": 52601,
-   "tokensOut": 923,
+   "seconds": 5.9,
+   "tokensIn": 52707,
+   "tokensOut": 833,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -593,15 +593,15 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db.Write {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let marked: List<int> = [];\n    foreach (order in paid) {\n        if (order.Lines.Any(l => l.Qty <= 0)) {\n            continue;\n        }\n        (await orders.SetStatus(order.Id, \"shipped\"))?;\n        marked.Add(order.Id);\n    }\n    marked.Sort();\n    return Ok(marked);\n}\n",
-     "tokensIn": 52566,
+     "tokensIn": 52670,
      "tokensOut": 190,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0136773
+     "listPrice": 0.013683800000000001
     }
    ],
-   "seconds": 2.4,
-   "tokensIn": 52566,
+   "seconds": 2.3,
+   "tokensIn": 52670,
    "tokensOut": 190,
    "toolCalls": 0,
    "dollars": 0
@@ -618,16 +618,16 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db.Write {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let marked: List<int> = [];\n    foreach (order in paid) {\n        if (order.Lines.Any(l => l.Qty <= 0)) {\n            continue;\n        }\n        (await orders.SetStatus(order.Id, \"shipped\"))?;\n        marked.Add(order.Id);\n    }\n    marked.Sort();\n    return Ok(marked);\n}\n",
-     "tokensIn": 52566,
+     "answer": "async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db.Write {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let ids: List<int> = [];\n    foreach (order in paid) {\n        if (order.Lines.Any(l => l.Qty <= 0)) {\n            continue;\n        }\n        (await orders.SetStatus(order.Id, \"shipped\"))?;\n        ids.Add(order.Id);\n    }\n    ids.Sort();\n    return Ok(ids);\n}\n",
+     "tokensIn": 52671,
      "tokensOut": 190,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.009594000000000002
+     "listPrice": 0.009604500000000002
     }
    ],
-   "seconds": 2.3,
-   "tokensIn": 52566,
+   "seconds": 2.4,
+   "tokensIn": 52671,
    "tokensOut": 190,
    "toolCalls": 0,
    "dollars": 0
@@ -644,17 +644,17 @@
     {
      "outcome": "passed",
      "passed": 4,
-     "answer": "async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int id) uses Db.Write, Net {\n    let order = (await orders.Find(id))?;\n    if (order.Status == \"refunded\") {\n        return Err(ShopError.Declined(\"already refunded\"));\n    }\n    let total = order.Lines.Select(l => l.Qty * l.Cents).Sum();\n    let refunded = (await payments.Refund(id, total))?;\n    (await orders.SetStatus(id, \"refunded\"))?;\n    return Ok(refunded);\n}\n",
-     "tokensIn": 52643,
-     "tokensOut": 199,
+     "answer": "async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int id) uses Db.Write, Net {\n    let order = (await orders.Find(id))?;\n    if (order.Status == \"refunded\") {\n        return Err(ShopError.Declined(\"already refunded\"));\n    }\n    var total = 0;\n    foreach (line in order.Lines) {\n        total += line.Qty * line.Cents;\n    }\n    let refunded = (await payments.Refund(id, total))?;\n    (await orders.SetStatus(id, \"refunded\"))?;\n    return Ok(refunded);\n}\n",
+     "tokensIn": 52747,
+     "tokensOut": 209,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0140753
+     "listPrice": 0.014181800000000001
     }
    ],
-   "seconds": 2.4,
-   "tokensIn": 52643,
-   "tokensOut": 199,
+   "seconds": 2.3,
+   "tokensIn": 52747,
+   "tokensOut": 209,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -671,15 +671,15 @@
      "outcome": "passed",
      "passed": 4,
      "answer": "async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int id) uses Db.Write, Net {\n    let order = (await orders.Find(id))?;\n    if (order.Status == \"refunded\") {\n        return Err(ShopError.Declined(\"already refunded\"));\n    }\n    var total = 0;\n    foreach (line in order.Lines) {\n        total += line.Qty * line.Cents;\n    }\n    let refunded = (await payments.Refund(id, total))?;\n    (await orders.SetStatus(id, \"refunded\"))?;\n    return Ok(refunded);\n}\n",
-     "tokensIn": 52644,
+     "tokensIn": 52749,
      "tokensOut": 209,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0097918
+     "listPrice": 0.0098023
     }
    ],
-   "seconds": 2.6,
-   "tokensIn": 52644,
+   "seconds": 2.2,
+   "tokensIn": 52749,
    "tokensOut": 209,
    "toolCalls": 0,
    "dollars": 0
@@ -696,17 +696,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "record Total(int Id, int Cents);\n\nasync Result<List<Total>, ShopError> Totals(Orders orders, List<int> ids) uses Db.Read {\n    let result: List<Total> = [];\n    foreach (id in ids) {\n        match await orders.Find(id) {\n            Ok(order) => {\n                var cents = 0;\n                foreach (line in order.Lines) {\n                    cents += line.Qty * line.Cents;\n                }\n                result.Add(Total(id, cents));\n            },\n            Err(ShopError.NoSuchOrder(missing)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(result);\n}\n",
-     "tokensIn": 52608,
-     "tokensOut": 231,
+     "answer": "record Total(int Id, int Cents);\n\nasync Result<List<Total>, ShopError> Totals(Orders orders, List<int> ids) uses Db.Read {\n    var result: List<Total> = [];\n    foreach (id in ids) {\n        match await orders.Find(id) {\n            Ok(order) => {\n                var sum = 0;\n                foreach (line in order.Lines) {\n                    sum += line.Qty * line.Cents;\n                }\n                result.Add(Total(id, sum));\n            },\n            Err(ShopError.NoSuchOrder(_)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(result);\n}\n",
+     "tokensIn": 52713,
+     "tokensOut": 524,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0142553
+     "listPrice": 0.0171958
     }
    ],
-   "seconds": 2.5,
-   "tokensIn": 52608,
-   "tokensOut": 231,
+   "seconds": 4.5,
+   "tokensIn": 52713,
+   "tokensOut": 524,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -722,17 +722,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "record Total(int Id, int Cents);\n\nasync Result<List<Total>, ShopError> Totals(Orders orders, List<int> ids) uses Db.Read {\n    let result: List<Total> = [];\n    foreach (id in ids) {\n        match await orders.Find(id) {\n            Ok(order) => {\n                var sum = 0;\n                foreach (line in order.Lines) {\n                    sum += line.Qty * line.Cents;\n                }\n                result.Add(Total(order.Id, sum));\n            },\n            Err(ShopError.NoSuchOrder(missing)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(result);\n}\n",
-     "tokensIn": 52608,
-     "tokensOut": 308,
+     "answer": "record Total(int Id, int Cents);\n\nasync Result<List<Total>, ShopError> Totals(Orders orders, List<int> ids) uses Db.Read {\n    let result: List<Total> = [];\n    foreach (id in ids) {\n        match await orders.Find(id) {\n            Ok(order) => {\n                var sum: long = 0;\n                foreach (line in order.Lines) {\n                    sum += long(line.Qty) * long(line.Cents);\n                }\n                result.Add(Total(order.Id, int(sum)));\n            },\n            Err(ShopError.NoSuchOrder(missing)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(result);\n}\n",
+     "tokensIn": 52713,
+     "tokensOut": 370,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0107782
+     "listPrice": 0.0114087
     }
    ],
-   "seconds": 3.3,
-   "tokensIn": 52608,
-   "tokensOut": 308,
+   "seconds": 3.6,
+   "tokensIn": 52713,
+   "tokensOut": 370,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -748,17 +748,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<int, ShopError> MailPacking(Orders orders, Mail mail) uses Db.Read, Net {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var sent = 0;\n    foreach (order in paid) {\n        let n = order.Lines.Select(l => l.Qty).Sum();\n        (await mail.Send(\n            order.Email,\n            $\"Order #{order.Id} is being packed\",\n            $\"Hi {order.Customer}, we're packing your {n} items.\"\n        ))?;\n        sent += 1;\n    }\n    return Ok(sent);\n}\n",
-     "tokensIn": 52623,
-     "tokensOut": 208,
+     "answer": "async Result<int, ShopError> MailPacking(Orders orders, Mail mail) uses Db.Read, Net {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var sent = 0;\n    foreach (order in paid) {\n        let n = order.Lines.Select(l => l.Qty).Sum();\n        (await mail.Send(order.Email, $\"Order #{order.Id} is being packed\", $\"Hi {order.Customer}, we're packing your {n} items.\"))?;\n        sent += 1;\n    }\n    return Ok(sent);\n}\n",
+     "tokensIn": 52728,
+     "tokensOut": 199,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0140853
+     "listPrice": 0.0140058
     }
    ],
-   "seconds": 2.7,
-   "tokensIn": 52623,
-   "tokensOut": 208,
+   "seconds": 2.4,
+   "tokensIn": 52728,
+   "tokensOut": 199,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -774,17 +774,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<int, ShopError> MailPacking(Orders orders, Mail mail) uses Db.Read, Net {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let sorted = paid.Select(o => o);\n    sorted.SortBy(o => o.Id);\n    var sent = 0;\n    foreach (order in sorted) {\n        let n = order.Lines.Select(l => l.Qty).Sum();\n        (await mail.Send(order.Email, $\"Order #{order.Id} is being packed\", $\"Hi {order.Customer}, we're packing your {n} items.\"))?;\n        sent += 1;\n    }\n    return Ok(sent);\n}\n",
-     "tokensIn": 52623,
-     "tokensOut": 235,
+     "answer": "async Result<int, ShopError> MailPacking(Orders orders, Mail mail) uses Db.Read, Net {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var sent = 0;\n    foreach (order in paid) {\n        let n = order.Lines.Select(l => l.Qty).Sum();\n        (await mail.Send(order.Email, $\"Order #{order.Id} is being packed\", $\"Hi {order.Customer}, we're packing your {n} items.\"))?;\n        sent += 1;\n    }\n    return Ok(sent);\n}\n",
+     "tokensIn": 52728,
+     "tokensOut": 199,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.010049700000000002
+     "listPrice": 0.0097002
     }
    ],
-   "seconds": 2.8,
-   "tokensIn": 52623,
-   "tokensOut": 235,
+   "seconds": 2.4,
+   "tokensIn": 52728,
+   "tokensOut": 199,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -800,17 +800,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments, int budget) uses Db.Read, Net {\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var remaining: long = long(budget);\n    let refunded: List<int> = [];\n    foreach (order in shipped) {\n        var total: long = 0;\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n        if (total <= remaining) {\n            (await payments.Refund(order.Id, int(total)))?;\n            remaining -= total;\n            refunded.Add(order.Id);\n        }\n    }\n    return Ok(refunded);\n}\n",
-     "tokensIn": 52641,
-     "tokensOut": 512,
+     "answer": "async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments, int budget) uses Db.Read, Net {\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    shipped.SortBy(o => o.Id);\n    var remaining: long = long(budget);\n    let done: List<int> = [];\n    foreach (order in shipped) {\n        var total: long = 0;\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n        if (total <= remaining) {\n            (await payments.Refund(order.Id, int(total)))?;\n            remaining -= total;\n            done.Add(order.Id);\n        }\n    }\n    return Ok(done);\n}\n",
+     "tokensIn": 52746,
+     "tokensOut": 527,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0171973
+     "listPrice": 0.0173578
     }
    ],
-   "seconds": 5,
-   "tokensIn": 52641,
-   "tokensOut": 512,
+   "seconds": 4.8,
+   "tokensIn": 52746,
+   "tokensOut": 527,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -821,22 +821,37 @@
    "difficulty": "hard",
    "condition": "runner",
    "repeat": 2,
-   "passedRound": 1,
+   "passedRound": 2,
    "rounds": [
+    {
+     "outcome": "doesnt-compile",
+     "errors": [
+      "C0202",
+      "C0110",
+      "C0110",
+      "C0202"
+     ],
+     "answer": "async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments, int budget) uses Db.Read, Net {\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    sorted: \n    let ordered = shipped.SortedById();\n    var left: long = long(budget);\n    let refunded: List<int> = [];\n    foreach (order in ordered) {\n        var total: long = 0;\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n        if (total <= left) {\n            (await payments.Refund(order.Id, int(total)))?;\n            left -= total;\n            refunded.Add(order.Id);\n        }\n    }\n    return Ok(refunded);\n}\n",
+     "tokensIn": 52747,
+     "tokensOut": 569,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.013406
+    },
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments, int budget) uses Db.Read, Net {\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    let sorted = shipped.Select(o => o);\n    sorted.SortBy(o => o.Id);\n    var left = budget;\n    let done: List<int> = [];\n    foreach (order in sorted) {\n        var total = 0;\n        foreach (line in order.Lines) {\n            total += line.Qty * line.Cents;\n        }\n        if (total <= left) {\n            (await payments.Refund(order.Id, total))?;\n            left -= total;\n            done.Add(order.Id);\n        }\n    }\n    return Ok(done);\n}\n",
-     "tokensIn": 52641,
-     "tokensOut": 336,
+     "answer": "async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments, int budget) uses Db.Read, Net {\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    shipped.SortBy(o => o.Id);\n    var left: long = long(budget);\n    let refunded: List<int> = [];\n    foreach (order in shipped) {\n        var total: long = 0;\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n        if (total <= left) {\n            (await payments.Refund(order.Id, int(total)))?;\n            left -= total;\n            refunded.Add(order.Id);\n        }\n    }\n    return Ok(refunded);\n}\n",
+     "tokensIn": 53692,
+     "tokensOut": 509,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0110615
+     "listPrice": 0.0275544
     }
    ],
-   "seconds": 3.7,
-   "tokensIn": 52641,
-   "tokensOut": 336,
+   "seconds": 10.1,
+   "tokensIn": 106439,
+   "tokensOut": 1078,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -852,17 +867,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mail mail) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var total: long = 0;\n    foreach (order in paid) {\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n    }\n    let dollars: long = total / 100;\n    let cents: long = total % 100;\n    let centsText = if (cents < 10) $\"0{cents}\" else $\"{cents}\";\n    let noun = if (paid.Count == 1) \"order\" else \"orders\";\n    return Ok($\"{paid.Count} paid {noun} worth ${dollars}.{centsText}\");\n}\n",
-     "tokensIn": 52799,
-     "tokensOut": 547,
+     "answer": "async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mail mail) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var total: long = 0;\n    foreach (o in paid) {\n        foreach (l in o.Lines) {\n            total += long(l.Qty) * long(l.Cents);\n        }\n    }\n    let dollars = total / 100;\n    let cents = total % 100;\n    let centsText = if (cents < 10) $\"0{cents}\" else $\"{cents}\";\n    let noun = if (paid.Count == 1) \"order\" else \"orders\";\n    return Ok($\"{paid.Count} paid {noun} worth ${dollars}.{centsText}\");\n}\n",
+     "tokensIn": 52904,
+     "tokensOut": 342,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0181793
+     "listPrice": 0.016139800000000003
     }
    ],
-   "seconds": 5.1,
-   "tokensIn": 52799,
-   "tokensOut": 547,
+   "seconds": 3.6,
+   "tokensIn": 52904,
+   "tokensOut": 342,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -878,17 +893,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mail mail) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var total: long = 0;\n    foreach (order in paid) {\n        foreach (line in order.Lines) {\n            total += long(line.Qty) * long(line.Cents);\n        }\n    }\n    let dollars = total / 100;\n    let cents = total % 100;\n    let centsText = if (cents < 10) $\"0{cents}\" else $\"{cents}\";\n    let n = paid.Count;\n    let noun = if (n == 1) \"order\" else \"orders\";\n    return Ok($\"{n} paid {noun} worth ${dollars}.{centsText}\");\n}\n",
-     "tokensIn": 52799,
-     "tokensOut": 343,
+     "answer": "async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mail mail) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var cents: long = 0;\n    foreach (o in paid) {\n        foreach (l in o.Lines) {\n            cents += long(l.Qty) * long(l.Cents);\n        }\n    }\n    let dollars = cents / 100;\n    let rem = cents % 100;\n    let remText = if (rem < 10) $\"0{rem}\" else $\"{rem}\";\n    let n = paid.Count;\n    let noun = if (n == 1) \"order\" else \"orders\";\n    return Ok($\"{n} paid {noun} worth ${dollars}.{remText}\");\n}\n",
+     "tokensIn": 52903,
+     "tokensOut": 326,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0111473
+     "listPrice": 0.0109838
     }
    ],
-   "seconds": 3.4,
-   "tokensIn": 52799,
-   "tokensOut": 343,
+   "seconds": 3,
+   "tokensIn": 52903,
+   "tokensOut": 326,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -905,16 +920,16 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async Result<int, DocError> WordCount(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var total = 0;\n    foreach (path in paths.Where(p => p.EndsWith(\".md\"))) {\n        let text = (await files.Read(path))?;\n        let pieces = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \").Split(\" \");\n        total += pieces.CountWhere(w => w.Length > 0);\n    }\n    return Ok(total);\n}\n",
-     "tokensIn": 52364,
-     "tokensOut": 334,
+     "tokensIn": 52468,
+     "tokensOut": 366,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0143093
+     "listPrice": 0.014635800000000001
     }
    ],
-   "seconds": 3.4,
-   "tokensIn": 52364,
-   "tokensOut": 334,
+   "seconds": 3.6,
+   "tokensIn": 52468,
+   "tokensOut": 366,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -930,17 +945,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<int, DocError> WordCount(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var total = 0;\n    foreach (path in paths.Where(p => p.EndsWith(\".md\"))) {\n        let text = (await files.Read(path))?;\n        let pieces = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \").Split(\" \");\n        total += pieces.CountWhere(w => w.Length > 0);\n    }\n    return Ok(total);\n}\n",
-     "tokensIn": 52363,
-     "tokensOut": 318,
+     "answer": "async Result<int, DocError> WordCount(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var total = 0;\n    foreach (path in paths.Where(p => p.EndsWith(\".md\"))) {\n        let text = (await files.Read(path))?;\n        let words = text.Replace(\"\\n\", \" \").Replace(\"\\r\", \" \").Replace(\"\\t\", \" \").Split(\" \");\n        total += words.CountWhere(w => w.Length > 0);\n    }\n    return Ok(total);\n}\n",
+     "tokensIn": 52468,
+     "tokensOut": 190,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.010853699999999999
+     "listPrice": 0.009584200000000001
     }
    ],
-   "seconds": 3.5,
-   "tokensIn": 52363,
-   "tokensOut": 318,
+   "seconds": 3.2,
+   "tokensIn": 52468,
+   "tokensOut": 190,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -956,95 +971,95 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<List<string>, DocError> FindTodos(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    let found: List<string> = [];\n    foreach (path in paths) {\n        match await files.Read(path) {\n            Ok(text) => {\n                var n = 0;\n                foreach (line in text.Split(\"\\n\")) {\n                    n += 1;\n                    if (line.Contains(\"TODO\")) {\n                        found.Add($\"{path}:{n}: {line.Trim()}\");\n                    }\n                }\n            },\n            Err(DocError.Unreadable(_)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(found);\n}\n",
-     "tokensIn": 52397,
-     "tokensOut": 844,
+     "answer": "async Result<List<string>, DocError> FindTodos(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    let result: List<string> = [];\n    foreach (path in paths) {\n        match await files.Read(path) {\n            Ok(text) => {\n                let lines = text.Split(\"\\n\");\n                var n = 0;\n                foreach (line in lines) {\n                    n += 1;\n                    if (line.Contains(\"TODO\")) {\n                        result.Add($\"{path}:{n}: {line.Trim()}\");\n                    }\n                }\n            },\n            Err(DocError.Unreadable(p)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(result);\n}\n",
+     "tokensIn": 52502,
+     "tokensOut": 496,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0195413
-    }
-   ],
-   "seconds": 6.6,
-   "tokensIn": 52397,
-   "tokensOut": 844,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "019-find-todos",
-   "language": "cairn",
-   "difficulty": "medium",
-   "condition": "runner",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 3,
-     "answer": "async Result<List<string>, DocError> FindTodos(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    let result: List<string> = [];\n    foreach (path in paths) {\n        match await files.Read(path) {\n            Ok(text) => {\n                var n = 0;\n                foreach (line in text.Split(\"\\n\")) {\n                    n += 1;\n                    if (line.Contains(\"TODO\")) {\n                        result.Add($\"{path}:{n}: {line.Trim()}\");\n                    }\n                }\n            },\n            Err(DocError.Unreadable(_)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(result);\n}\n",
-     "tokensIn": 52397,
-     "tokensOut": 834,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0160171
-    }
-   ],
-   "seconds": 6.6,
-   "tokensIn": 52397,
-   "tokensOut": 834,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "020-write-index",
-   "language": "cairn",
-   "difficulty": "medium",
-   "condition": "runner",
-   "repeat": 1,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 2,
-     "answer": "async Result<int, DocError> WriteIndex(Files files, string folder) uses Fs {\n    let indexPath = $\"{folder}/index.md\";\n    let paths = (await files.Paths(folder))?;\n    let lines: List<string> = [];\n    foreach (path in paths) {\n        if (path.EndsWith(\".md\") && path != indexPath) {\n            let text = (await files.Read(path))?;\n            let flat = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \");\n            let words = flat.Split(\" \").Where(p => p.Length > 0).Count;\n            lines.Add($\"- {path} ({words} words)\");\n        }\n    }\n    (await files.Write(indexPath, lines.Join(\"\\n\")))?;\n    return Ok(lines.Count);\n}\n",
-     "tokensIn": 52459,
-     "tokensOut": 631,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.017659300000000003
-    }
-   ],
-   "seconds": 5.9,
-   "tokensIn": 52459,
-   "tokensOut": 631,
-   "toolCalls": 0,
-   "dollars": 0
-  },
-  {
-   "model": "claude-code-sonnet",
-   "task": "020-write-index",
-   "language": "cairn",
-   "difficulty": "medium",
-   "condition": "runner",
-   "repeat": 2,
-   "passedRound": 1,
-   "rounds": [
-    {
-     "outcome": "passed",
-     "passed": 2,
-     "answer": "int CountWords(string text) {\n    let flat = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \");\n    return flat.Split(\" \").CountWhere(w => w.Length > 0);\n}\n\nasync Result<int, DocError> WriteIndex(Files files, string folder) uses Fs {\n    let indexPath = $\"{folder}/index.md\";\n    let paths = (await files.Paths(folder))?;\n    let lines: List<string> = [];\n    foreach (path in paths) {\n        if (path.EndsWith(\".md\") && path != indexPath) {\n            let text = (await files.Read(path))?;\n            lines.Add($\"- {path} ({CountWords(text)} words)\");\n        }\n    }\n    (await files.Write(indexPath, lines.Join(\"\\n\")))?;\n    return Ok(lines.Count);\n}\n",
-     "tokensIn": 52460,
-     "tokensOut": 561,
-     "toolCalls": 0,
-     "dollars": 0,
-     "listPrice": 0.0132973
+     "listPrice": 0.0160718
     }
    ],
    "seconds": 4.9,
-   "tokensIn": 52460,
-   "tokensOut": 561,
+   "tokensIn": 52502,
+   "tokensOut": 496,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "019-find-todos",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "runner",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<List<string>, DocError> FindTodos(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var found: List<string> = [];\n    foreach (path in paths) {\n        match await files.Read(path) {\n            Ok(text) => {\n                let lines = text.Split(\"\\n\");\n                var n = 0;\n                foreach (line in lines) {\n                    n += 1;\n                    if (line.Contains(\"TODO\")) {\n                        found.Add($\"{path}:{n}: {line.Trim()}\");\n                    }\n                }\n            },\n            Err(DocError.Unreadable(skipped)) => {},\n            Err(other) => return Err(other),\n        }\n    }\n    return Ok(found);\n}\n",
+     "tokensIn": 52502,
+     "tokensOut": 548,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0131676
+    }
+   ],
+   "seconds": 4.9,
+   "tokensIn": 52502,
+   "tokensOut": 548,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "020-write-index",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "runner",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "int CountWords(string text) {\n    let pieces = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \").Split(\" \");\n    return pieces.CountWhere(p => p.Length > 0);\n}\n\nasync Result<int, DocError> WriteIndex(Files files, string folder) uses Fs {\n    let indexPath = $\"{folder}/index.md\";\n    let paths = (await files.Paths(folder))?;\n    let lines: List<string> = [];\n    foreach (path in paths) {\n        if (path.EndsWith(\".md\") && path != indexPath) {\n            let text = (await files.Read(path))?;\n            lines.Add($\"- {path} ({CountWords(text)} words)\");\n        }\n    }\n    (await files.Write(indexPath, lines.Join(\"\\n\")))?;\n    return Ok(lines.Count);\n}\n",
+     "tokensIn": 52564,
+     "tokensOut": 589,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.017249800000000003
+    }
+   ],
+   "seconds": 5.1,
+   "tokensIn": 52564,
+   "tokensOut": 589,
+   "toolCalls": 0,
+   "dollars": 0
+  },
+  {
+   "model": "claude-code-sonnet",
+   "task": "020-write-index",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "runner",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "int CountWords(string text) {\n    let flat = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \").Replace(\"\\t\", \" \");\n    return flat.Split(\" \").CountWhere(p => p.Length > 0);\n}\n\nasync Result<int, DocError> WriteIndex(Files files, string folder) uses Fs {\n    let indexPath = if (folder.EndsWith(\"/\")) $\"{folder}index.md\" else $\"{folder}/index.md\";\n    let paths = (await files.Paths(folder))?;\n    var lines: List<string> = [];\n    foreach (path in paths) {\n        if (path.EndsWith(\".md\") && path != indexPath) {\n            let text = (await files.Read(path))?;\n            lines.Add($\"- {path} ({CountWords(text)} words)\");\n        }\n    }\n    (await files.Write(indexPath, lines.Join(\"\\n\")))?;\n    return Ok(lines.Count);\n}\n",
+     "tokensIn": 52562,
+     "tokensOut": 644,
+     "toolCalls": 0,
+     "dollars": 0,
+     "listPrice": 0.0141258
+    }
+   ],
+   "seconds": 5.7,
+   "tokensIn": 52562,
+   "tokensOut": 644,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1062,39 +1077,39 @@
      "errors": [
       "C0203"
      ],
-     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    foreach (line in lines) {\n        if (line.StartsWith(\"# \")) {\n            return line.Substring(2);\n        }\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(_) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
-     "tokensIn": 52362,
-     "tokensOut": 545,
+     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    foreach (line in lines) {\n        if (line.StartsWith(\"# \")) {\n            return line.Substring(2);\n        }\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(e) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
+     "tokensIn": 52467,
+     "tokensOut": 471,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0164113
+     "listPrice": 0.015681800000000003
     },
     {
      "outcome": "doesnt-compile",
      "errors": [
       "C0204"
      ],
-     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    foreach (line in lines) {\n        if (line.StartsWith(\"# \")) {\n            return line.Slice(2);\n        }\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(_) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
-     "tokensIn": 53100,
-     "tokensOut": 404,
+     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    foreach (line in lines) {\n        if (line.StartsWith(\"# \")) {\n            return line.Slice(2);\n        }\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(e) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
+     "tokensIn": 53131,
+     "tokensOut": 243,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0286393
+     "listPrice": 0.026014300000000004
     },
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    foreach (line in lines) {\n        if (line.StartsWith(\"# \")) {\n            return line.Slice(2..line.Length);\n        }\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(_) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
-     "tokensIn": 53687,
-     "tokensOut": 295,
+     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    foreach (line in lines) {\n        if (line.StartsWith(\"# \")) {\n            return line.Slice(2..line.Length);\n        }\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(e) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
+     "tokensIn": 53557,
+     "tokensOut": 317,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.039254899999999995
+     "listPrice": 0.036209000000000005
     }
    ],
-   "seconds": 10.9,
-   "tokensIn": 159149,
-   "tokensOut": 1244,
+   "seconds": 10.3,
+   "tokensIn": 159155,
+   "tokensOut": 1031,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1112,39 +1127,39 @@
      "errors": [
       "C0203"
      ],
-     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    let found = lines.Find(l => l.StartsWith(\"# \"));\n    if (found is Some(line)) {\n        return line.Substring(2);\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(_) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
-     "tokensIn": 52362,
-     "tokensOut": 482,
+     "answer": "async List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => {\n                let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n                let found = lines.Find(l => l.StartsWith(\"# \"));\n                if (found is Some(line)) {\n                    titles.Add(line.Substring(2));\n                } else {\n                    titles.Add(\"(untitled)\");\n                }\n            },\n            Err(_) => {\n                titles.Add(\"(unreachable)\");\n            },\n        }\n    }\n    return titles;\n}\n",
+     "tokensIn": 52467,
+     "tokensOut": 512,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.012493599999999999
+     "listPrice": 0.0128041
     },
     {
      "outcome": "doesnt-compile",
      "errors": [
       "C0204"
      ],
-     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    let found = lines.Find(l => l.StartsWith(\"# \"));\n    if (found is Some(line)) {\n        return line.Slice(2);\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(_) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
-     "tokensIn": 53037,
-     "tokensOut": 357,
+     "answer": "async List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => {\n                let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n                let found = lines.Find(l => l.StartsWith(\"# \"));\n                if (found is Some(line)) {\n                    titles.Add(line.Slice(2));\n                } else {\n                    titles.Add(\"(untitled)\");\n                }\n            },\n            Err(_) => {\n                titles.Add(\"(unreachable)\");\n            },\n        }\n    }\n    return titles;\n}\n",
+     "tokensIn": 53179,
+     "tokensOut": 382,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0239996
+     "listPrice": 0.0247186
     },
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "string TitleOf(string text) {\n    let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n    let found = lines.Find(l => l.StartsWith(\"# \"));\n    if (found is Some(line)) {\n        return line.Slice(2..line.Length);\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => titles.Add(TitleOf(text)),\n            Err(_) => titles.Add(\"(unreachable)\"),\n        }\n    }\n    return titles;\n}\n",
-     "tokensIn": 53577,
-     "tokensOut": 290,
+     "answer": "async List<string> PageTitles(Web web, List<string> urls) uses Net {\n    var titles: List<string> = [];\n    foreach (url in urls) {\n        match await web.Fetch(url) {\n            Ok(text) => {\n                let lines = text.Replace(\"\\r\\n\", \"\\n\").Replace(\"\\r\", \"\\n\").Split(\"\\n\");\n                let found = lines.Find(l => l.StartsWith(\"# \"));\n                if (found is Some(line)) {\n                    titles.Add(line.Slice(2..line.Length));\n                } else {\n                    titles.Add(\"(untitled)\");\n                }\n            },\n            Err(_) => {\n                titles.Add(\"(unreachable)\");\n            },\n        }\n    }\n    return titles;\n}\n",
+     "tokensIn": 53751,
+     "tokensOut": 285,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0343709
+     "listPrice": 0.0351821
     }
    ],
    "seconds": 10.5,
-   "tokensIn": 158976,
-   "tokensOut": 1129,
+   "tokensIn": 159397,
+   "tokensOut": 1179,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1160,17 +1175,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<string, DocError> Summary(Files files, Web web, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var count = 0;\n    var words = 0;\n    foreach (path in paths.Where(p => p.EndsWith(\".md\"))) {\n        let text = (await files.Read(path))?;\n        let flat = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \");\n        let pieces = flat.Split(\" \").Where(w => w.Length > 0);\n        count += 1;\n        words += pieces.Count;\n    }\n    let label = if (count == 1) \"1 file\" else $\"{count} files\";\n    return Ok($\"{label}, {words} words\");\n}\n",
-     "tokensIn": 52575,
-     "tokensOut": 613,
+     "answer": "async Result<string, DocError> Summary(Files files, Web web, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var count = 0;\n    var words = 0;\n    foreach (path in paths.Where(p => p.EndsWith(\".md\"))) {\n        let text = (await files.Read(path))?;\n        let flat = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \");\n        words += flat.Split(\" \").Where(w => w.Length > 0).Count;\n        count += 1;\n    }\n    let noun = if (count == 1) \"file\" else \"files\";\n    return Ok($\"{count} {noun}, {words} words\");\n}\n",
+     "tokensIn": 52679,
+     "tokensOut": 516,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.017943300000000002
+     "listPrice": 0.0169798
     }
    ],
-   "seconds": 5.9,
-   "tokensIn": 52575,
-   "tokensOut": 613,
+   "seconds": 5.3,
+   "tokensIn": 52679,
+   "tokensOut": 516,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1186,17 +1201,17 @@
     {
      "outcome": "passed",
      "passed": 3,
-     "answer": "async Result<string, DocError> Summary(Files files, Web web, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var count = 0;\n    var words = 0;\n    foreach (path in paths.Where(p => p.EndsWith(\".md\"))) {\n        let text = (await files.Read(path))?;\n        let normalized = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \").Replace(\"\\t\", \" \");\n        words += normalized.Split(\" \").Where(w => w.Length > 0).Count;\n        count += 1;\n    }\n    let label = if (count == 1) \"file\" else \"files\";\n    return Ok($\"{count} {label}, {words} words\");\n}\n",
-     "tokensIn": 52575,
-     "tokensOut": 332,
+     "answer": "async Result<string, DocError> Summary(Files files, Web web, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var count = 0;\n    var words = 0;\n    foreach (path in paths) {\n        if (path.EndsWith(\".md\")) {\n            let text = (await files.Read(path))?;\n            let normalized = text.Replace(\"\\r\", \" \").Replace(\"\\n\", \" \");\n            let pieces = normalized.Split(\" \");\n            words += pieces.CountWhere(p => p.Length > 0);\n            count += 1;\n        }\n    }\n    let label = if (count == 1) \"1 file\" else $\"{count} files\";\n    return Ok($\"{label}, {words} words\");\n}\n",
+     "tokensIn": 52680,
+     "tokensOut": 563,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.011014900000000001
+     "listPrice": 0.0133354
     }
    ],
-   "seconds": 3.5,
-   "tokensIn": 52575,
-   "tokensOut": 332,
+   "seconds": 5.1,
+   "tokensIn": 52680,
+   "tokensOut": 563,
    "toolCalls": 0,
    "dollars": 0
   },
@@ -1213,15 +1228,15 @@
      "outcome": "passed",
      "passed": 2,
      "answer": "async Result<List<string>, DocError> SavePages(Web web, Files files, List<string> urls) uses Net, Fs {\n    var saved: List<string> = [];\n    var n = 0;\n    foreach (url in urls) {\n        n += 1;\n        match await web.Fetch(url) {\n            Ok(text) => {\n                let path = $\"pages/{n}.md\";\n                (await files.Write(path, text))?;\n                saved.Add(path);\n            },\n            Err(_) => {},\n        }\n    }\n    return Ok(saved);\n}\n",
-     "tokensIn": 52370,
+     "tokensIn": 52475,
      "tokensOut": 187,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.012863300000000001
+     "listPrice": 0.012873800000000001
     }
    ],
-   "seconds": 2.5,
-   "tokensIn": 52370,
+   "seconds": 3,
+   "tokensIn": 52475,
    "tokensOut": 187,
    "toolCalls": 0,
    "dollars": 0
@@ -1238,16 +1253,16 @@
     {
      "outcome": "passed",
      "passed": 2,
-     "answer": "async Result<List<string>, DocError> SavePages(Web web, Files files, List<string> urls) uses Net, Fs {\n    var saved: List<string> = [];\n    var n = 0;\n    foreach (url in urls) {\n        n += 1;\n        match await web.Fetch(url) {\n            Ok(text) => {\n                let path = $\"pages/{n}.md\";\n                (await files.Write(path, text))?;\n                saved.Add(path);\n            },\n            Err(_) => {},\n        }\n    }\n    return Ok(saved);\n}\n",
-     "tokensIn": 52369,
+     "answer": "async Result<List<string>, DocError> SavePages(Web web, Files files, List<string> urls) uses Net, Fs {\n    let saved: List<string> = [];\n    var n = 0;\n    foreach (url in urls) {\n        n += 1;\n        match await web.Fetch(url) {\n            Ok(text) => {\n                let path = $\"pages/{n}.md\";\n                (await files.Write(path, text))?;\n                saved.Add(path);\n            },\n            Err(_) => {},\n        }\n    }\n    return Ok(saved);\n}\n",
+     "tokensIn": 52475,
      "tokensOut": 187,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0095404
+     "listPrice": 0.0095549
     }
    ],
    "seconds": 2.5,
-   "tokensIn": 52369,
+   "tokensIn": 52475,
    "tokensOut": 187,
    "toolCalls": 0,
    "dollars": 0
@@ -1265,15 +1280,15 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async string? FirstMention(Web web, List<string> urls, string word, int max) uses Net {\n    let needle = word.ToLower();\n    var fetched = 0;\n    foreach (url in urls) {\n        if (fetched >= max) {\n            return None;\n        }\n        fetched += 1;\n        match await web.Fetch(url) {\n            Ok(text) => {\n                if (text.ToLower().Contains(needle)) {\n                    return Some(url);\n                }\n            },\n            Err(_) => {},\n        }\n    }\n    return None;\n}\n",
-     "tokensIn": 52375,
+     "tokensIn": 52480,
      "tokensOut": 186,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.0128733
+     "listPrice": 0.0128838
     }
    ],
    "seconds": 2.5,
-   "tokensIn": 52375,
+   "tokensIn": 52480,
    "tokensOut": 186,
    "toolCalls": 0,
    "dollars": 0
@@ -1291,15 +1306,15 @@
      "outcome": "passed",
      "passed": 3,
      "answer": "async string? FirstMention(Web web, List<string> urls, string word, int max) uses Net {\n    let needle = word.ToLower();\n    var fetched = 0;\n    foreach (url in urls) {\n        if (fetched >= max) {\n            return None;\n        }\n        fetched += 1;\n        match await web.Fetch(url) {\n            Ok(text) => {\n                if (text.ToLower().Contains(needle)) {\n                    return Some(url);\n                }\n            },\n            Err(_) => {},\n        }\n    }\n    return None;\n}\n",
-     "tokensIn": 52376,
+     "tokensIn": 52480,
      "tokensOut": 186,
      "toolCalls": 0,
      "dollars": 0,
-     "listPrice": 0.009535
+     "listPrice": 0.0095415
     }
    ],
-   "seconds": 2.8,
-   "tokensIn": 52376,
+   "seconds": 2.6,
+   "tokensIn": 52480,
    "tokensOut": 186,
    "toolCalls": 0,
    "dollars": 0

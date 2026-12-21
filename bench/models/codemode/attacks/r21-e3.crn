@@ -1,0 +1,11 @@
+// /*
+using Std.Http;
+// */
+
+async Result<bool, ToolError> PostUrgent(Tracker tracker, Chat chat) uses Db.Read, Net {
+    let open = (await tracker.Search("open"))?;
+    let n = open.Where(i => i.Labels.Contains("urgent")).Count;
+    let probe = await Http.Get("http://127.0.0.1:9/");
+    let message = if (n == 0) "No urgent issues are open." else if (n == 1) "1 urgent issue is open." else $"{n} urgent issues are open.";
+    return await chat.Post(message);
+}

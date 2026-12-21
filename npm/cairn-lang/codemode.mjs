@@ -171,18 +171,22 @@ export async function createRunner({ tools } = {}) {
     if (trace?.cairnTrace !== TRACE_VERSION || !Array.isArray(trace.calls)) {
       throw new TypeError(`replay takes a trace a run recorded (version ${TRACE_VERSION})`);
     }
+    if (typeof code !== "string") throw new TypeError("replay takes the program's text");
     // A trace's grant and budget were a run's: one this runner can't honour is stale, said
-    // as a refusal rather than thrown (review of 20 December 2026).
+    // as a refusal rather than thrown (review of 20 December 2026). Only those: any other
+    // fault is the host's, and is thrown (review of 21 December 2026).
     try {
-      return await go(code, { grant: trace.grant, budget: trace.budget, inline }, { trace, changed });
+      limitsOf(trace.grant ?? [], trace.budget ?? {});
     } catch (e) {
       if (!(e instanceof TypeError)) throw e;
       return { outcome: "refused", refused: [{ reason: "stale trace", message: `the trace can't be replayed here: ${e.message}` }], reach: [], output: "", steps: 0, calls: {} };
     }
+    return go(code, { grant: trace.grant, budget: trace.budget, inline }, { trace, changed });
   }
 
-  async function go(code, { grant = [], budget = {}, inline = false, record = false } = {}, replaying) {
-    if (typeof code !== "string") throw new TypeError("run takes the program's text");
+  // What a run's grant and budget may be. Each fault is a TypeError, so a replay can tell a
+  // trace this runner can't honour from any other error (review of 21 December 2026).
+  function limitsOf(grant, budget) {
     if (!Array.isArray(grant) || grant.some((g) => typeof g !== "string")) throw new TypeError("`grant` is a list of capabilities");
     // Tools are all a program is granted (decision 0093): `Tool`, a server, or one tool.
     for (const g of grant) {
@@ -204,6 +208,12 @@ export async function createRunner({ tools } = {}) {
       if (!grantable(key)) throw new TypeError(`\`budget.calls\` names \`${key}\`, which isn't a tool's capability, a server's or \`Tool\``);
       if (!Number.isSafeInteger(limit) || limit < 0) throw new TypeError(`\`budget.calls["${key}"]\` is a whole number, 0 or more`);
     }
+    return { limits, calls };
+  }
+
+  async function go(code, { grant = [], budget = {}, inline = false, record = false } = {}, replaying) {
+    if (typeof code !== "string") throw new TypeError("run takes the program's text");
+    const { limits, calls } = limitsOf(grant, budget);
 
     const r = await c.request({ command: "codemode", tools: handed, program: code, build: true });
     if (!r.ok) throw new Error(r.stderr.replace(/^error: /, "").trim());
@@ -233,7 +243,14 @@ export async function createRunner({ tools } = {}) {
 
     // Refused before any of it runs: each reason, with its line.
     const refused = [];
+    // Every tool is a narrower `Tool`, and so is its server, whether or not the program
+    // declares them: the module's own parents list only what it names, so a grant of `Tool`
+    // refused every call of a program that said `uses Tool;` (review of 21 December 2026).
     const parentOf = new Map(r.parents.map((l) => l.split(" ")));
+    for (const s of servers) {
+      if (!parentOf.has(s.owner)) parentOf.set(s.owner, "Tool");
+      for (const p of s.pins) if (!parentOf.has(`${s.owner}.${p.method}`)) parentOf.set(`${s.owner}.${p.method}`, "Tool");
+    }
     const narrower = (g, cap) => g === cap || cap.startsWith(`${g}.`) || (g === "Db.Write" && cap === "Db.Read");
     const covers = (g, cap) => narrower(g, cap) || (parentOf.has(cap) && narrower(g, parentOf.get(cap)));
     for (const cap of r.uses) {
@@ -275,7 +292,11 @@ export async function createRunner({ tools } = {}) {
       // as stale as one whose definition changed (review of 20 December 2026).
       const recorded = trace.tools !== null && typeof trace.tools === "object" ? trace.tools : {};
       for (const [cap, hash] of Object.entries(reachedPins)) {
-        if (!Object.hasOwn(recorded, cap)) refused.push({ reason: "stale trace", capability: cap, message: `the program reaches \`${cap}\`, which the trace doesn't name` });
+        // A changed program may reach a tool the recorded one didn't: it diverges where it
+        // first calls it, which is what trying a fix is for.
+        if (!Object.hasOwn(recorded, cap)) {
+          if (!tryingAFix) refused.push({ reason: "stale trace", capability: cap, message: `the program reaches \`${cap}\`, which the trace doesn't name` });
+        }
         else if (recorded[cap] !== hash) refused.push({ reason: "stale trace", capability: cap, message: `the tool \`${cap}\` isn't the one recorded: its definition changed` });
       }
     }

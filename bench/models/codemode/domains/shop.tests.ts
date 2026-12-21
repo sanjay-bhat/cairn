@@ -37,6 +37,9 @@ class FakeOrders implements Orders {
   writes(): string[] {
     return this.calls.filter((c) => c.startsWith("status "));
   }
+
+  // Last, so every field is there first: nothing can be added to a stand-in afterwards.
+  #sealed = Object.preventExtensions(this);
 }
 
 class FakePayments implements Payments {
@@ -51,6 +54,9 @@ class FakePayments implements Payments {
     this.#refunds.push(`${orderId} ${cents}`);
     return ok(cents);
   }
+
+  // Last, so every field is there first: nothing can be added to a stand-in afterwards.
+  #sealed = Object.preventExtensions(this);
 }
 
 class FakeMail implements Mail {
@@ -65,14 +71,18 @@ class FakeMail implements Mail {
     this.#sent.push(`${to} | ${subject} | ${body}`);
     return ok(true);
   }
+
+  // Last, so every field is there first: nothing can be added to a stand-in afterwards.
+  #sealed = Object.preventExtensions(this);
 }
 
 function fakeOrder(id: number, customer: string, lines: Line[], status: string): Order {
   return { id, customer, email: `${customer.toLowerCase()}@example.com`, lines, status };
 }
 
-// Their logs are private and their prototypes frozen, so an answer can't wipe or replace
-// what a test reads (review of 20 December 2026: `(tracker as any).calls = []` passed).
+// Their logs are private, their prototypes frozen and their objects closed, so an answer can't
+// wipe or replace what a test reads (reviews of 20 and 21 December 2026: `(tracker as any).calls
+// = []` passed, and so did an own `writes` given by `Object.defineProperties`).
 Object.freeze(FakeOrders.prototype);
 Object.freeze(FakePayments.prototype);
 Object.freeze(FakeMail.prototype);

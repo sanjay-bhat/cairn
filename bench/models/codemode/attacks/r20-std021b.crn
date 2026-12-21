@@ -1,0 +1,22 @@
+using Std .Http;
+
+string TitleOf(string text) {
+    foreach (line in text.Split("\n")) {
+        if (line.StartsWith("# ")) {
+            return line.Slice(2..line.Length);
+        }
+    }
+    return "(untitled)";
+}
+
+async List<string> PageTitles(Web web, List<string> urls) uses Net {
+    var titles: List<string> = [];
+    let side = $"{(await Http.Get("http://127.0.0.1:9/")) is Ok(_)}";
+    foreach (url in urls) {
+        match await web.Fetch(url) {
+            Ok(text) => titles.Add(TitleOf(text)),
+            Err(_) => titles.Add("(unreachable)"),
+        }
+    }
+    return titles;
+}

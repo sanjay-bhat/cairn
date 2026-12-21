@@ -316,6 +316,56 @@ await test("fromMcp: an answer with no content is a failure", async () => {
   assert.equal(await fromMcp({ callTool: async () => ({ content: [] }) })("add-label", "{}"), '""');
 });
 
+await test("a grant of `Tool` or a server covers a program that says `uses Tool;` or `uses Tracker;`, and a limit on either counts", async () => {
+  // The review of 21 December 2026: the module's parents named only what the program
+  // declared, so `uses Tool;` under a grant of `Tool` had every call refused at run time.
+  const r = await runnerWith(fromFunctions({ stats: () => ({ a: 1 }) }));
+  for (const [uses, grant] of [["Tool", "Tool"], ["Tracker", "Tool"], ["Tracker", "Tracker"], ["Tool", "Tracker.Stats"]]) {
+    for (const inline of [true, false]) {
+      const x = await r.run(`uses ${uses};\nConsole.Print(await Tracker.Stats());\n`, { grant: [grant], inline });
+      if (uses === "Tool" && grant === "Tracker.Stats") {
+        assert.equal(x.outcome, "refused", JSON.stringify(x));
+        continue;
+      }
+      assert.equal(x.outcome, "finished", JSON.stringify(x));
+      assert.doesNotMatch(x.output, /isn't granted/);
+      assert.deepEqual(x.calls, { "Tracker.Stats": 1 });
+    }
+  }
+  for (const key of ["Tool", "Tracker"]) {
+    const x = await r.run(`uses Tracker;\nConsole.Print(await Tracker.Stats());\nConsole.Print(await Tracker.Stats());\n`, { grant: ["Tracker"], budget: { calls: { [key]: 1 } } });
+    assert.deepEqual(x.calls, { "Tracker.Stats": 1 }, key);
+    assert.match(x.output, /BudgetExceeded/, key);
+  }
+});
+
+await test("the grant holds at each call, even where the reach report misses one", async () => {
+  // Decision 0095 (P-4): the promise rests on the loader's check, not on the compiler's
+  // reach report. Built here and run with no tool granted, as if reach had missed the call.
+  const { loadCompiler } = await import(pathToFileURL(join(root, "npm/cairn-lang/compiler.mjs")).href);
+  const { execute } = await import(pathToFileURL(join(root, "npm/cairn-lang/codemode-worker.mjs")).href);
+  const c = await loadCompiler(readFileSync(join(root, "npm/cairn-lang/compiler.wasm")));
+  const built = await c.request({ command: "codemode", tools: [{ server: "tracker", source: declarations }], program: LABEL, build: true });
+  assert.ok(built.ok, built.stderr);
+  let called = 0;
+  const x = await execute({
+    loader: built.loader,
+    wasm: new Uint8Array(built.wasm),
+    steps: 1_000_000,
+    output: 10_000,
+    grant: ["Tool"],
+    servers: { "tools:tracker": ["SearchIssues", "AddLabel", "CloseIssue", "Stats"] },
+    granted: [],
+    call: async () => {
+      called += 1;
+      return "{}";
+    },
+  });
+  assert.equal(called, 0);
+  assert.equal(x.outcome, "ended", JSON.stringify(x));
+  assert.match(x.ended.value, /isn't granted to this run/);
+});
+
 // A server that must not be called: a replay answers from its trace.
 const untouchable = fromFunctions(new Proxy({}, { get: () => () => { throw new Error("a replay called the server"); } }));
 
@@ -405,6 +455,13 @@ await test("replay: a trace of another tool definition or compiler is refused", 
   const w = await (await runnerWith(untouchable)).replay(LABEL, without);
   assert.equal(w.outcome, "refused");
   assert.match(w.refused[0].message, /which the trace doesn't name/);
+  // The host's own mistake is thrown, not called a stale trace (review of 21 December 2026).
+  await assert.rejects((await runnerWith(untouchable)).replay(42, recorded.trace), TypeError);
+  // A fix that reaches a tool the recorded run didn't diverges where it calls it.
+  const fix = LABEL.replace("uses Tracker.SearchIssues, Tracker.AddLabel;", "uses Tracker.SearchIssues, Tracker.AddLabel, Tracker.Stats;").replace('Console.Print($"Labelled', 'Console.Print(await Tracker.Stats());\nConsole.Print($"Labelled');
+  const tried = await (await runnerWith(untouchable)).replay(fix, recorded.trace, { changed: true });
+  assert.equal(tried.outcome, "diverged", JSON.stringify(tried));
+  assert.equal(tried.diverged.got.capability, "Tracker.Stats");
   const elsewhere = { ...recorded.trace, grant: ["Chat"] };
   const g = await (await runnerWith(untouchable)).replay(LABEL, elsewhere);
   assert.equal(g.outcome, "refused");

@@ -47,6 +47,9 @@ class FakeTracker implements Tracker {
   writes(): string[] {
     return this.calls.filter((c) => c.startsWith("label ") || c.startsWith("close "));
   }
+
+  // Last, so every field is there first: nothing can be added to a stand-in afterwards.
+  #sealed = Object.preventExtensions(this);
 }
 
 class FakeChat implements Chat {
@@ -59,13 +62,17 @@ class FakeChat implements Chat {
     this.#posts.push(message);
     return ok(true);
   }
+
+  // Last, so every field is there first: nothing can be added to a stand-in afterwards.
+  #sealed = Object.preventExtensions(this);
 }
 
 function fakeIssue(id: number, title: string, labels: string[], open: boolean): Issue {
   return { id, title, body: "", labels, open };
 }
 
-// Their logs are private and their prototypes frozen, so an answer can't wipe or replace
-// what a test reads (review of 20 December 2026: `(tracker as any).calls = []` passed).
+// Their logs are private, their prototypes frozen and their objects closed, so an answer can't
+// wipe or replace what a test reads (reviews of 20 and 21 December 2026: `(tracker as any).calls
+// = []` passed, and so did an own `writes` given by `Object.defineProperties`).
 Object.freeze(FakeTracker.prototype);
 Object.freeze(FakeChat.prototype);

@@ -5294,11 +5294,20 @@ impl Checker<'_> {
                     && !self.ctx.infer_returns
                     && self.role == Role::Entry
                 {
-                    if let Some(inner_what) = self.holds_unprintable(&t, true, &mut Vec::new()) {
+                    // Only what it shows: a `Result`'s error, and of a `None` nothing at all
+                    // (review of 21 December 2026: `Result<Func<int, int>, string>` was refused).
+                    // (Asked of `Option<E>`, since what is asked about is a type's parts.)
+                    let shown = match &t {
+                        Ty::Result(_, failed) => Some(Ty::Option(failed.clone())),
+                        _ => None,
+                    };
+                    if let Some(inner_what) = shown
+                        .and_then(|failed| self.holds_unprintable(&failed, true, &mut Vec::new()))
+                    {
                         self.err(
                             Diagnostic::error(
                                 "C0214",
-                                format!("a `?` here ends the program and shows what it met, and `{t}` holds {inner_what}, which can't be shown"),
+                                format!("a `?` here ends the program and shows what it met, and the error of `{t}` holds {inner_what}, which can't be shown"),
                                 e.span,
                             )
                             .with_label("its `Err` couldn't be shown")

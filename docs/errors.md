@@ -30,6 +30,8 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0123 | An emoji's name in a string that GitHub's list doesn't have (`"\:frogg:"`), or one with no closing `:` (decision 0053). The nearest names are offered as fixes | Use the nearest name | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0124 | A list pattern with two `..`: `[.., x, ..]` doesn't say how many items each takes (decision 0056) | | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0125 | A name after a list pattern's `..` (`[first, ..rest]`, Rust's, or `[first, .. var rest]`, C#'s): `..` binds nothing, so the rest is taken with a slice, `xs[1..]`, where its copy can be seen (decision 0056) | Write `..` | [Pattern matching](../spec/02-types.md#pattern-matching) |
+| C0126 | An invisible character in code or a comment: one that changes the direction text is shown in (U+202E and the other bidirectional controls), shows nothing (U+200B, U+2060, U+FEFF) or is a tag character (U+E0000 to U+E007F), so the text can read unlike how it compiles (decision 0095) | Remove it | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
+| C0127 | **Warning:** an invisible character written as itself inside a string (a zero-width joiner, which emoji are built from, excepted): the string looks like another one (decision 0095) | Write it as its escape, `\u{200b}` | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 
 ## Names and types (C02xx)
 

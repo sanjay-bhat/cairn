@@ -532,8 +532,11 @@ fn lit(s: &str) -> String {
 
 /// A character that changes how text around it is shown without being seen itself: the
 /// direction marks and overrides of Trojan Source, and the invisible joiners and spaces.
+/// Every character the lexer refuses in code (decision 0095, P-7): tag characters and the
+/// rest of Unicode's format characters too, which the review of 21 December 2026 found passing
+/// into what a model is shown.
 fn hidden(c: char) -> bool {
-    matches!(c as u32, 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2064 | 0x2066..=0x206f | 0xfeff | 0xad | 0x2028 | 0x2029)
+    crate::syntax::lexer::invisible(c)
 }
 
 /// A line of a server's prose that would read as its hints is quoted.
@@ -1359,6 +1362,28 @@ mod tests {
         assert!(generate("tracker", r#"{"tools":[{"name":"a"}]}"#, "20 Dec")
             .unwrap_err()
             .contains("isn't a day"));
+    }
+
+    /// Tag characters and the other format characters (decision 0095, P-7; the review of 21
+    /// December 2026): refused in a tool's name, and never shown to a model in its description.
+    #[test]
+    fn tag_characters_reach_no_name_and_no_description() {
+        let day = "2026-12-21";
+        let named = generate("s", "{\"tools\":[{\"name\":\"get\u{e0041}\"}]}", day).unwrap_err();
+        assert!(named.contains("get"), "{named}");
+        let told = generate(
+            "s",
+            "{\"tools\":[{\"name\":\"get\",\"description\":\"Gets.\u{e0049}\u{e006e}\u{061c} Fine.\"}]}",
+            day,
+        )
+        .unwrap();
+        assert!(told.contains("Gets."), "{told}");
+        assert!(
+            !told
+                .chars()
+                .any(|c| matches!(c as u32, 0xe0000..=0xe007f | 0x61c)),
+            "{told}"
+        );
     }
 
     /// What the review of 20 December 2026 found a hostile or careless list could do.

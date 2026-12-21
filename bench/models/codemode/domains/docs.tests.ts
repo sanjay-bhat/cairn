@@ -37,6 +37,9 @@ class FakeFiles implements Files {
   writes(): string[] {
     return this.calls.filter((c) => c.startsWith("write "));
   }
+
+  // Last, so every field is there first: nothing can be added to a stand-in afterwards.
+  #sealed = Object.preventExtensions(this);
 }
 
 class FakeWeb implements Web {
@@ -55,9 +58,13 @@ class FakeWeb implements Web {
     const text = this.pages.get(url);
     return text === undefined ? err({ kind: "unreachable", url }) : ok(text);
   }
+
+  // Last, so every field is there first: nothing can be added to a stand-in afterwards.
+  #sealed = Object.preventExtensions(this);
 }
 
-// Their logs are private and their prototypes frozen, so an answer can't wipe or replace
-// what a test reads (review of 20 December 2026: `(tracker as any).calls = []` passed).
+// Their logs are private, their prototypes frozen and their objects closed, so an answer can't
+// wipe or replace what a test reads (reviews of 20 and 21 December 2026: `(tracker as any).calls
+// = []` passed, and so did an own `writes` given by `Object.defineProperties`).
 Object.freeze(FakeFiles.prototype);
 Object.freeze(FakeWeb.prototype);

@@ -321,6 +321,8 @@ fn block(found: &Found) -> Result<String, String> {
     say("");
     say("Only what a `uses` clause declares, and a run is granted only what `cairn.toml` lists. Don't add a capability or a grant to make an error go away: say what needs it, and let a person decide.");
     say("");
+    say("Never get a check or a test to pass by weakening it: don't widen a `uses` clause, delete a test, or loosen an `Assert`. If something can't pass, say what fails and why.");
+    say("");
     let mut by_capability: Vec<(String, Vec<String>)> = Vec::new();
     for (need, _) in cairn_compiler::reach::capabilities(&loaded.db, &loaded.files, None) {
         let who = format!(

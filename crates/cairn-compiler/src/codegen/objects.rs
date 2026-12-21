@@ -2389,10 +2389,22 @@ impl FnGen<'_, '_> {
             self.has_value(&t, v);
             self.emit(I::I32Eqz);
             self.emit(I::If(BlockType::Empty));
-            self.string_const("a `?` ended the program: ");
-            self.emit(I::LocalGet(v));
-            self.stringify(&t, span)?;
-            self.import(Import::Concat);
+            // Only what it ends on is shown: `None`, or the error inside `Err(...)`, so a
+            // value the other side holds needn't be one that can be shown (review of 21
+            // December 2026).
+            match &t {
+                Ty::Result(_, failed) => {
+                    self.string_const("a `?` ended the program: Err(");
+                    let failed = (**failed).clone();
+                    if self.held(&t, v, 1, span)? != Ty::Void {
+                        self.stringify_inside(&failed)?;
+                        self.import(Import::Concat);
+                    }
+                    self.string_const(")");
+                    self.import(Import::Concat);
+                }
+                _ => self.string_const("a `?` ended the program: None"),
+            }
             self.import(Import::Ended);
             self.emit(I::Unreachable);
             self.emit(I::End);

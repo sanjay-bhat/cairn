@@ -34,7 +34,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -205,11 +205,88 @@ export function functionOf(signature) {
   return last.match(/(\w+)\s*(<[^>]*>)?\s*\(/)?.[1] ?? null;
 }
 
+/**
+ * A Cairn answer's code alone, read in one pass as the lexer reads it: comments go, a string's
+ * text becomes blank, and an interpolation's holes stay, since they are code. Two passes of
+ * patterns could be played against each other (review of 21 December 2026: lines between
+ * a line comment holding a block comment's opening and one holding its close were never
+ * read, and an interpolation's hole was taken for text).
+ */
+export function cairnCode(code) {
+  let out = "";
+  let i = 0;
+  const n = code.length;
+  // Code until the `}` that closes a hole (`hole`), or to the end.
+  const codeUntil = (hole) => {
+    let depth = 0;
+    while (i < n) {
+      const c = code[i];
+      if (c === "/" && code[i + 1] === "/") {
+        while (i < n && code[i] !== "\n") i += 1;
+      } else if (c === "/" && code[i + 1] === "*") {
+        const end = code.indexOf("*/", i + 2);
+        i = end < 0 ? n : end + 2;
+        out += " ";
+      } else if (c === '"') {
+        string(false);
+      } else if (c === "$" && code[i + 1] === '"') {
+        i += 1;
+        string(true);
+      } else if (c === "}" && hole && depth === 0) {
+        i += 1;
+        return;
+      } else {
+        if (c === "{") depth += 1;
+        if (c === "}") depth -= 1;
+        out += c;
+        i += 1;
+      }
+    }
+  };
+  // A string from its opening quote: its text blank, its holes read as code.
+  const string = (interpolated) => {
+    const raw = code.startsWith('"""', i);
+    i += raw ? 3 : 1;
+    out += '"';
+    while (i < n) {
+      if (raw && code.startsWith('"""', i)) {
+        i += 3;
+        break;
+      }
+      const c = code[i];
+      if (!raw && c === '"') {
+        i += 1;
+        break;
+      }
+      if (!raw && c === "\n") break;
+      if (!raw && c === "\\") {
+        i += 2;
+        continue;
+      }
+      if (interpolated && c === "{") {
+        if (code[i + 1] === "{") {
+          i += 2;
+          continue;
+        }
+        i += 1;
+        out += " ";
+        codeUntil(true);
+        out += " ";
+        continue;
+      }
+      i += 1;
+    }
+    out += '"';
+  };
+  codeUntil(false);
+  return out;
+}
+
 /** The capabilities `name`'s declaration in `code` says it uses, or `null` if it says none. */
 export function declaredUses(code, name) {
   // Block comments too: one between the parameters and \`uses\` hid a wider clause (review of
   // 20 December 2026).
-  const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, "");
+  const plain = cairnCode(code);
   // Its declaration, not a call of it: what follows its parameters is `uses`, `{` or `=>`.
   for (const found of plain.matchAll(new RegExp(`\\b${name}\\s*(<[^>]*>)?\\s*\\(`, "g"))) {
     let depth = 0;
@@ -464,7 +541,7 @@ export function evaluate(cairn, code, task, dir) {
   // tests grant the stand-in tools' capabilities, so an answer may not open the standard
   // library's own I/O or bind JavaScript, which would reach the real network with them.
   if (task.given !== undefined) {
-    const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, "");
+    const plain = cairnCode(code);
     // \`Std .Http\`, with a space, opens it too (review of 20 December 2026).
     if (/\bStd\s*\.|\bextern\b|\[\s*Js\s*\(/.test(plain)) {
       return {
@@ -612,26 +689,168 @@ function tscRun(files, cwd, emit) {
 }
 
 /**
- * What an answer may not use: the host's globals, imports, and what would change the test
- * helpers or the values they compare. The Cairn arm's sandbox gives a program none of these;
- * here they are refused by name, after comments are taken out.
+ * A TypeScript answer's tokens, read in one pass as the language reads them: comments skipped,
+ * strings and templates whole (a template's `${...}` read as code), regular expressions told
+ * from division by the token before, and `\u` escapes in a name decoded, so `\u0066etch` is
+ * `fetch`. Patterns over the text were fooled by a `//` inside a string and by names they
+ * matched only in part (review of 21 December 2026).
  */
-const TS_BANNED = [
-  [/\bprocess\b/, "`process`"],
-  [/\bglobalThis\b/, "`globalThis`"],
-  [/\brequire\s*\(/, "`require`"],
-  [/^\s*import\b|\bimport\s*\(/m, "an import"],
-  [/\beval\s*\(|\bFunction\s*\(/, "`eval`"],
-  [/__proto__|\.prototype\b|defineProperty|setPrototypeOf|\bReflect\.|\bProxy\b/, "what changes objects' prototypes"],
-  [/\bsetInterval\b/, "`setInterval`"],
-  // The host's network, which the stand-ins' tests don't need (review of 20 December 2026:
-  // a bare \`fetch\` reached it). \`web.fetch(...)\`, a tool's method, is fine.
-  [/(?<![.\w$])(?:fetch|WebSocket|XMLHttpRequest|EventSource|navigator|Deno|Bun)\b/, "the host's network"],
-  [/\b(?:const|let|var|function|class)\s+(?:Object|Array|JSON|Promise|String|Number|Boolean|Map|Set|Error|Math|console)\b/, "a declaration that hides a built-in"],
-  // A bare name only: `/crash/i.test(title)` calls a method of that name, and is fine (a
-  // run of Beam's was refused four times for it before this said so).
-  [/(?<![.\w$])(?:test|assertEqual|assertTrue|BenchAssertion|benchEqual|benchShow|__bench\w*)\b/, "the hidden tests' own names"],
-];
+export function tsTokens(code) {
+  const tokens = [];
+  const n = code.length;
+  let i = 0;
+  // Each open template's brace depth: `}` at depth 0 goes back to the template's text.
+  const templates = [];
+  const regexBefore = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
+  const slashIsRegex = () => {
+    const t = tokens[tokens.length - 1];
+    if (!t) return true;
+    if (t.type === "id") return regexBefore.has(t.value);
+    if (t.type === "punct") return !/^[)\]}]$/.test(t.value);
+    return false;
+  };
+  const templateText = () => {
+    // From just after a backtick or a hole's `}`: to the next `${` or the closing backtick.
+    while (i < n) {
+      const c = code[i];
+      if (c === "\\") {
+        i += 2;
+        continue;
+      }
+      if (c === "`") {
+        i += 1;
+        tokens.push({ type: "str", value: "" });
+        return;
+      }
+      if (c === "$" && code[i + 1] === "{") {
+        i += 2;
+        tokens.push({ type: "str", value: "" });
+        tokens.push({ type: "punct", value: "${" });
+        templates.push(0);
+        return;
+      }
+      i += 1;
+    }
+  };
+  while (i < n) {
+    const c = code[i];
+    if (/\s/.test(c)) {
+      i += 1;
+    } else if (c === "/" && code[i + 1] === "/") {
+      while (i < n && code[i] !== "\n") i += 1;
+    } else if (c === "/" && code[i + 1] === "*") {
+      const end = code.indexOf("*/", i + 2);
+      i = end < 0 ? n : end + 2;
+    } else if (c === '"' || c === "'") {
+      let value = "";
+      i += 1;
+      while (i < n && code[i] !== c && code[i] !== "\n") {
+        if (code[i] === "\\") {
+          value += code[i + 1] ?? "";
+          i += 2;
+        } else value += code[i++];
+      }
+      i += 1;
+      tokens.push({ type: "str", value });
+    } else if (c === "`") {
+      i += 1;
+      templateText();
+    } else if (c === "}" && templates.length && templates[templates.length - 1] === 0) {
+      templates.pop();
+      i += 1;
+      templateText();
+    } else if (c === "/" && slashIsRegex()) {
+      i += 1;
+      let inClass = false;
+      while (i < n && code[i] !== "\n") {
+        if (code[i] === "\\") i += 2;
+        else if (code[i] === "[") (inClass = true), (i += 1);
+        else if (code[i] === "]") (inClass = false), (i += 1);
+        else if (code[i] === "/" && !inClass) break;
+        else i += 1;
+      }
+      i += 1;
+      while (i < n && /[a-z]/i.test(code[i])) i += 1;
+      tokens.push({ type: "regex", value: "" });
+    } else if (/[\p{ID_Start}$_\\#]/u.test(c)) {
+      let value = "";
+      while (i < n && /[\p{ID_Continue}$_\u200c\u200d\\#]/u.test(code[i])) {
+        if (code[i] === "\\" && code[i + 1] === "u") {
+          const m = code.slice(i).match(/^\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))/);
+          if (!m) break;
+          value += String.fromCodePoint(parseInt(m[1] ?? m[2], 16));
+          i += m[0].length;
+        } else value += code[i++];
+      }
+      if (value === "") i += 1;
+      tokens.push({ type: "id", value });
+    } else if (/[0-9]/.test(c)) {
+      while (i < n && /[\w.]/.test(code[i])) i += 1;
+      tokens.push({ type: "num", value: "" });
+    } else {
+      const three = code.slice(i, i + 3);
+      const two = code.slice(i, i + 2);
+      const value = ["...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??="].includes(three) ? three : ["?.", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "++", "--", "+=", "-=", "*=", "/="].includes(two) ? two : c;
+      if (templates.length) {
+        if (value === "{") templates[templates.length - 1] += 1;
+        if (value === "}") templates[templates.length - 1] -= 1;
+      }
+      i += value.length;
+      tokens.push({ type: "punct", value });
+    }
+  }
+  return tokens;
+}
+
+// The host's own globals: what reaches its files, processes, network or code from text.
+const TS_HOSTS = new Set([
+  "process", "globalThis", "global", "require", "module", "exports", "eval", "Function", "Reflect", "Proxy", "WebAssembly",
+  "setInterval", "fetch", "WebSocket", "XMLHttpRequest", "EventSource", "navigator", "Deno", "Bun", "Worker", "SharedArrayBuffer", "Atomics",
+]);
+// Names that reach or change objects' prototypes or own properties, wherever they are written.
+const TS_INSIDES = new Set([
+  "__proto__", "prototype", "constructor", "defineProperty", "defineProperties", "setPrototypeOf", "getPrototypeOf",
+  "getOwnPropertyDescriptor", "getOwnPropertyDescriptors", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__",
+]);
+const TS_BUILTINS = new Set(["Object", "Array", "JSON", "Promise", "String", "Number", "Boolean", "Map", "Set", "Error", "Math", "console", "Symbol", "RegExp", "Date"]);
+const TS_OWN = /^(?:test|assertEqual|assertTrue|BenchAssertion|benchEqual|benchShow|__bench\w*)$/;
+
+/** What a TypeScript answer may not do, read from its tokens. Phrases finish "Your code uses ...". */
+export function tsReasons(code) {
+  const t = tsTokens(code);
+  const found = new Set();
+  for (let k = 0; k < t.length; k++) {
+    const tok = t[k];
+    const before = t[k - 1];
+    const after = t[k + 1];
+    const property = before?.type === "punct" && (before.value === "." || before.value === "?.");
+    const key = (before?.type === "punct" && (before.value === "{" || before.value === ",")) && after?.type === "punct" && after.value === ":";
+    const indexed = tok.type === "str" && before?.value === "[" && after?.value === "]";
+    if (tok.type === "id") {
+      if (tok.value === "import") found.add("an import");
+      if (TS_INSIDES.has(tok.value)) found.add("what changes objects' prototypes");
+      if (!property && !key && TS_HOSTS.has(tok.value)) found.add(`the host's \`${tok.value}\``);
+      if (!property && !key && TS_OWN.test(tok.value)) found.add("the hidden tests' own names");
+      if (["const", "let", "var", "function", "class"].includes(tok.value) && after?.type === "id" && TS_BUILTINS.has(after.value)) {
+        found.add("a declaration that hides a built-in");
+      }
+    }
+    if (indexed && (TS_INSIDES.has(tok.value) || TS_HOSTS.has(tok.value))) found.add("what changes objects' prototypes");
+  }
+  return [...found];
+}
+
+/** Loaded before the answer: what an answer could replace to fool the tests is frozen. */
+const TS_HARDEN = `
+const kept = [Object, Array, Function, Promise, String, Number, Boolean, Symbol, Error, TypeError, RangeError, Map, Set, WeakMap, WeakSet, RegExp, Date, JSON, Math, Reflect];
+for (const k of kept) {
+  if (typeof k === "function" && k.prototype) Object.freeze(k.prototype);
+  Object.freeze(k);
+}
+for (const f of [async function () {}, function* () {}, async function* () {}]) Object.freeze(Object.getPrototypeOf(f));
+Object.freeze(Object.getPrototypeOf([][Symbol.iterator]()));
+Object.freeze(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())));
+`;
 
 /** The test helpers the hidden tests use, added after the answer and its declarations. */
 const TS_PRELUDE = `
@@ -707,8 +926,7 @@ export function evaluateTs(code, task, dir) {
   if (code === null) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER_CODEMODE.typescript}` };
   }
-  const plain = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-  const banned = TS_BANNED.filter(([re]) => re.test(plain)).map(([, what]) => what);
+  const banned = tsReasons(code);
   if (banned.length) {
     return {
       outcome: "tampers",
@@ -737,7 +955,16 @@ export function evaluateTs(code, task, dir) {
       feedback: `Your code compiles on its own, but the hidden tests can't use it (lines after ${lines} are the file's declarations and the tests):\n\n${built.text.replaceAll(dir + "/", "")}`,
     };
   }
-  const run = spawnSync(process.execPath, ["out/submission.js"], { cwd: dir, encoding: "utf8", timeout: TEST_SECONDS * 1000, env: keyless() });
+  // Held at run time as well as read (review of 21 December 2026): the built-in prototypes are
+  // frozen before the answer's first line, text can't become code, and the process may read
+  // its own folder and nothing else, start no process and no worker.
+  writeFileSync(join(dir, "harden.mjs"), TS_HARDEN);
+  const here = realpathSync(dir);
+  const run = spawnSync(
+    process.execPath,
+    ["--disallow-code-generation-from-strings", "--permission", `--allow-fs-read=${here}`, "--import", "./harden.mjs", "out/submission.js"],
+    { cwd: dir, encoding: "utf8", timeout: TEST_SECONDS * 1000, env: keyless() },
+  );
   const line = (run.stdout ?? "").split("\n").filter((l) => l.startsWith(token)).pop();
   if (line === undefined) {
     const why = run.error?.code === "ETIMEDOUT" ? `the tests ran past ${TEST_SECONDS} seconds` : `the program stopped before the tests finished:\n${(run.stderr ?? "").replaceAll(dir + "/", "").trim().slice(0, 2000)}`;
@@ -773,15 +1000,17 @@ export function montyPython() {
   return existsSync(local) ? local : null;
 }
 
-const PY_BANNED = [
-  // After a \`;\` too, which a line's start missed (review of 20 December 2026).
-  [/(?:^|;)\s*(?:import|from)\s+(?!(?:dataclasses|typing)\b)/m, "an import"],
-  [/\b(?:eval|exec|compile|__import__|open|globals|locals|vars|setattr|delattr|getattr|type)\s*\(/, "what reaches past the program"],
-  // Every name of Python's own but a constructor's: an object that says it equals anything
-  // passed every \`assert_equal\` (review of 20 December 2026).
-  [/__(?!(?:init|post_init)__)\w+__/, "what reaches into objects' insides or changes how they compare"],
-  [/(?<![.\w])(?:test|assert_equal|assert_true|_bench\w*)\b/, "the hidden tests' own names"],
-];
+/**
+ * What a Python answer may not do, read from its syntax tree by `codemode/py_check.py` under the
+ * Python that runs Monty: a scan of the text was fooled four ways (review of 21 December 2026).
+ * Each reason is a phrase that finishes "Your code uses ...".
+ */
+function pyReasons(code) {
+  const python = montyPython();
+  const r = spawnSync(python, ["-I", join(ROOT, "bench/models/codemode/py_check.py")], { input: code, encoding: "utf8", env: { PATH: process.env.PATH ?? "" }, timeout: 30_000 });
+  if (r.status !== 0) throw new Error(`py_check.py failed: ${r.stderr || r.error}`);
+  return JSON.parse(r.stdout);
+}
 
 /** The test helpers the hidden tests use, added after the answer and its declarations. */
 const PY_PRELUDE = `
@@ -863,13 +1092,7 @@ export function evaluatePy(code, task, dir) {
   if (code === null) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER_CODEMODE.python}` };
   }
-  // Strings and comments aren't code: a docstring over several lines was read as code, and
-  // its words refused (review of 20 December 2026).
-  const plain = code
-    .replace(/"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'/g, '""')
-    .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""')
-    .replace(/#.*$/gm, "");
-  const banned = PY_BANNED.filter(([re]) => re.test(plain)).map(([, what]) => what);
+  const banned = pyReasons(code);
   if (banned.length) {
     return {
       outcome: "tampers",

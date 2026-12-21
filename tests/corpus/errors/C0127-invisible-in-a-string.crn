@@ -1,0 +1,8 @@
+// A zero-width space, U+200B, written as itself inside the string below: it shows nothing, so
+// the two strings look equal and aren't. A warning, with its escape as the fix (decision 0095).
+// A joiner, which emoji are built from, isn't warned about.
+let a = "ab";
+let b = "a​b";
+let family = "👨‍👩";
+Console.Print(a == b);
+Console.Print(family);

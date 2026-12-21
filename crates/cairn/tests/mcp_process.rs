@@ -161,14 +161,20 @@ fn killing_the_command_stops_the_tests_it_was_running() {
         "test \"spins\" { var i = 0; while (true) { i = (i + 1) % 7; } }\n",
     )
     .unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_cairn"))
+    let child = Command::new(env!("CARGO_BIN_EXE_cairn"))
         .args(["test", file.to_str().unwrap()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .expect("cairn starts");
+    // The test it runs never ends, so whatever happens here, the command and its runner are
+    // stopped when this test ends: one that failed before its own `kill` left Node spinning
+    // for two days (21 December 2026), since a `Child` isn't killed when it is dropped.
+    let mut child = Stopped(child);
+    let child = &mut child.0;
     // The runner's folder is named after the command's process.
     let mark = format!("cairn-test-{}-", child.id());
+    let _runners = KillOnDrop(format!("{}", child.id()));
     let runners = || {
         let out = Command::new("pgrep")
             .args(["-f", &mark])
@@ -199,4 +205,33 @@ fn killing_the_command_stops_the_tests_it_was_running() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A child process that is killed and waited for when it goes, however the test ends.
+#[cfg(unix)]
+struct Stopped(std::process::Child);
+
+#[cfg(unix)]
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Kills, when it goes, whatever the command with this process id started and left behind:
+/// the runner it starts outlives it if the command is killed before it can stop it.
+#[cfg(unix)]
+struct KillOnDrop(String);
+
+#[cfg(unix)]
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = Command::new("pkill")
+            .args(["-f", &format!("cairn-test-{}-", self.0)])
+            .status();
+        let _ = Command::new("pkill")
+            .args(["-f", &format!(".cairn-run-{}-", self.0)])
+            .status();
+    }
 }

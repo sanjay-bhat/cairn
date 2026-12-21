@@ -19,6 +19,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, and [decision 0079](../decisions/0079-the-servers-bars-by-host.md) adopted five of the other six and deferred one) |
 | [Research N: the npm package](2026-12-15-npm-package.md) | How can the `cairn-lang` npm package be improved further, against what comparable packages do and what went wrong for them? (asked 15 December 2026, after milestone 7's steps 1 to 7 were built; [decision 0086](../decisions/0086-milestone-7-scope-and-order.md) adopted eight of its fifteen proposals, and [decision 0089](../decisions/0089-research-batch-three.md) adopted four more, deferred two and found one already adopted) |
 | [Research O: the wedge](2026-12-17-wedge.md) | Is "the safest way to run code a model wrote" the right wedge for Cairn, who needs it, what is the smallest convincing milestone, and how do MoonBit, Gleam, Kotlin, Swift, C# and Roc compare? (asked 16 December 2026, handed back 17 December; [decision 0090](../decisions/0090-the-wedge.md) adopted eleven of its fifteen proposals, one in part, and deferred two, correcting three of its claims) |
+| [Research P: Rattle](2026-12-21-rattle.md) | What can Cairn adopt from Anthropic's Rattle, a Rust-like language whose programs must be proved before they build? (asked 21 December 2026; written by the agent working on Phase 5, not an independent one; [decision 0095](../decisions/0095-ideas-from-rattle.md) adopted all ten proposals) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -364,3 +365,20 @@ Asked on 16 December 2026, with MoonBit added at the maintainer's request, and h
 | O-13 | Reach out to the TACIT authors and the AgentDojo community for a comparison, through public channels | Phase 5 | Deferred until the benchmark has numbers; any message from the maintainer himself ([0090](../decisions/0090-the-wedge.md)) |
 | O-14 | A Workers starter: a `search`/`execute` MCP server whose `execute` runs Cairn | Phase 5 | Deferred until the spike says what workers need ([0090](../decisions/0090-the-wedge.md)) |
 | O-15 | Lead the positioning with permissions, and present syntax as familiarity for models and people | Phase 4 | Adopted ([0090](../decisions/0090-the-wedge.md)) |
+
+## Report P: Rattle
+
+Asked on 21 December 2026, with a video about Rattle. Written in the session working on Phase 5, so not independent; it read Rattle's guides, threat model and skill through GitHub's API and the video's transcript, built nothing, and searched the web for nothing.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| P-1 | A threat model for code mode: guarantees, adversary, trusted base, what isn't claimed, known holes, how it was tested | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-2 | Name the adversary (the model's program and its own `uses`) and the promise (the host's grant), in the spec and on the site | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-3 | Keep every reviewer's attack program as a regression test, and record each campaign's count | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-4 | Hold the security promise to the loader's per-call grant check, not the reach report, with a test where reach misses a call | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-5 | "Never pass by weakening" for agents (`uses`, tests, asserts), and the reach Action reports removed tests and assertions | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-6 | A Cairn skill in the open Agent Skills format with "habits that fail" from the benchmark's misses | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-7 | Refuse invisible format characters (bidi controls, tags) in source and tool lists; a "readings that mislead" list | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-8 | A `[NoPanic]` mark checked through the ledger, which a runner can require | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-9 | Policies over the runner's call log, checked before each call, generalising `budget.calls` | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-10 | Reproducible builds of the compiler and npm package, compared byte for byte in CI | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |

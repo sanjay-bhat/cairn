@@ -1047,6 +1047,12 @@ Record: [0093](../decisions/0093-code-modes-runner.md).
 
 Record: [0094](../decisions/0094-question-mark-ends-the-program.md).
 
+### 0095: ten ideas from Rattle
+
+**Decided** on 21 December 2026, four days after Anthropic open-sourced Rattle, a Rust-like language whose contracts are proved in a proof assistant, AnTT, before anything builds. The maintainer asked what Cairn could adopt; [Research P](../research/2026-12-21-rattle.md), written in the session working on Phase 5 rather than by an independent agent, read its guides, threat model and skill and a video about it. **The point taken:** checking, not writing, is now the bottleneck, and Rattle's threat model admits that "a contract can say less than it appears to", so an agent can cheat by weakening the claim rather than the proof. In code mode the host writes the grant and the model only the program, so **all ten proposals were adopted** to make that hold for a reader: a threat model for code mode with the count of every attack campaign; the adversary and the promise named in the spec; every reviewer's attack kept as a test; the promise held to the loader's per-call check, not the reach report; never pass by weakening a `uses`, a test or an `Assert`; a Cairn skill in the open Agent Skills format; invisible format characters refused in source and tool lists; a checked `[NoPanic]`; policies over the call log; reproducible builds compared in CI. **Found on the way:** the compiler accepted a right-to-left override in a comment without a word, the "Trojan Source" attack that Rust refuses by default. **Rejected:** dependent types and proofs, against the size budget and the gate's first-try rate (Rattle's own skill tells an agent to expect twenty runs of its prover a function), linear types by default, a Rust dialect and Bazel.
+
+Record: [0095](../decisions/0095-ideas-from-rattle.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

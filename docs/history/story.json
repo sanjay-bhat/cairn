@@ -4263,6 +4263,31 @@
       "decision:0094",
       "decision:0093"
      ]
+    },
+    {
+     "id": "d0095-rattle",
+     "title": "Somebody else's homework",
+     "scene": "fork",
+     "caption": "A new language from the people who make Claude proves every program before it builds. Its own notes admit a promise can say less than it looks. Cairn borrows ten habits, not the proofs.",
+     "options": [
+      {
+       "label": "Take the habits, keep the language small",
+       "chosen": true
+      },
+      {
+       "label": "Add proofs to Cairn"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "In code mode the host writes the grant and the model writes only the program, so the model can't weaken the promise."
+      }
+     ],
+     "sources": [
+      "decision:0095",
+      "decision:0093"
+     ]
     }
    ]
   },

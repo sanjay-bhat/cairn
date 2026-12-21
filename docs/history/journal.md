@@ -5317,3 +5317,27 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   prompt, 100% in the end on both. The models had written Python either way; the misses moved
   between the same two tasks that ask for a record, so the difference is noise. Python now
   averages 95%, TypeScript 100%, Cairn 96%.
+
+## 2026-12-21: a test left running for two days, and Rattle
+
+- **Found.** Asked to stop everything, a `cairn test` and its Node child were still running from
+  about two days before, the Node process at 100% of a core the whole time. They came from
+  `killing_the_command_stops_the_tests_it_was_running` in `crates/cairn/tests/mcp_process.rs`,
+  which starts a test that loops forever on purpose: if the test fails or is cut short before its
+  own `kill`, nothing stops the program, since a `Child` isn't killed when it is dropped. The laptop's
+  heat had other causes too, but this one ran unseen. To fix: a guard that kills it however the test ends.
+- **Second review of milestone 1.** It found two Highs (Python and TypeScript answers can still forge
+  the stand-ins' logs or reach the host's globals, by shadowing `id` or `type`, a `# '''` comment,
+  fullwidth letters, `Object.defineProperties`, `Array.prototype.push` and the async function
+  constructor: regexes over the text are no boundary), three Mediums (a grant of `Tool` refused every
+  call of a program declaring `uses Tool;`, a regression of the per-call check; tag characters in tool
+  descriptions; C0214 refusing valid programs) and three Lows. Not yet fixed.
+- **Rattle.** Anthropic open-sourced Rattle on 17 December 2026, a Rust-like language whose programs
+  must be proved before they build. Reviewed at the maintainer's request (`docs/research/2026-12-21-rattle.md`):
+  ten proposals, To validate. Trying one of its threat model's points on Cairn found that the compiler
+  accepts a right-to-left override (U+202E) in a comment without a word.
+- **Decided.** The maintainer adopted all ten of Research P's proposals (decision 0095). The
+  threat model, the kept attacks, the per-call rule, the agents' "never pass by weakening" and the
+  refusal of invisible characters join milestone 1 before its pull request; the skill, `[NoPanic]`,
+  call-log policies and the Action's report of removed tests come later in Phase 5, and reproducible
+  builds in Phase 8.

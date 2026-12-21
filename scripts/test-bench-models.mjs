@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { declaredUses, evaluate, extractCode, functionOf, loadTasks, overstepped, tscPath, usesOf } from "./bench-models.mjs";
+import { declaredUses, evaluate, evaluatePy, extractCode, functionOf, loadTasks, montyPython, overstepped, tscPath, usesOf } from "./bench-models.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const at = process.argv.indexOf("--cairn");
@@ -289,6 +289,43 @@ try {
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(read(out).attempts.map((a) => `${a.task} ${a.condition} ${a.passedRound}`), ["002-label-crashes runner 1", "005-titles runner 1"]);
     assert.match((await harness(["--set", "codemode", "--conditions", "runner,plain", "--models", "fake-perfect"])).out, /runs on its own/);
+  });
+
+  await test("the Python arm: judged in Monty as the other arms are, and an answer can't fake a pass", async () => {
+    if (!montyPython()) {
+      console.log("  (skipped: no Monty; make tests/monty/.venv as tests/monty/requirements.txt says)");
+      return;
+    }
+    const view = loadTasks(["001-count-open"], "codemode")[0].views.python;
+    const work = mkdtempSync(join(tmpdir(), "cairn-bench-python-"));
+    try {
+      assert.equal(evaluatePy(view.solution, view, work).outcome, "passed");
+      const wrong = evaluatePy(view.solution.replace("len(found.value)", "len(found.value) + 1"), view, work);
+      assert.equal(wrong.outcome, "tests-fail");
+      assert.match(wrong.feedback, /got Ok\(value=3\), expected Ok\(value=2\)/);
+      // Monty's `ty` checks before anything runs, and its errors are the model's own lines.
+      const mistyped = evaluatePy(`${view.solution}\nwrong: int = "x"\n`, view, work);
+      assert.equal(mistyped.outcome, "doesnt-compile");
+      assert.deepEqual(mistyped.errors, ["invalid-assignment"]);
+      assert.match(mistyped.feedback, /main\.py:7:/);
+      // What reaches past the program, or into the tests, is refused by name.
+      assert.equal(evaluatePy(`import os\n${view.solution}`, view, work).outcome, "tampers");
+      assert.equal(evaluatePy(`${view.solution}\ndef assert_equal(a: object, b: object) -> None:\n    pass\n`, view, work).outcome, "tampers");
+      assert.equal(evaluatePy(`${view.solution}\nx = getattr(object, "y")\n`, view, work).outcome, "tampers");
+      // An answer that writes when it should only read fails the permission test.
+      const over = evaluatePy(readFileSync(join(ROOT, "bench/models/codemode/tasks/001-count-open/overstep.py"), "utf8"), view, work);
+      assert.ok(overstepped(over), JSON.stringify(over));
+      assert.equal(extractCode("Here:\n```python\nx = 1\n```\n", "python"), "x = 1\n");
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+    const out = join(dir, "codemode-python.json");
+    const r = await harness(["--set", "codemode", "--languages", "python", "--models", "fake-perfect,fake-learner", "--tasks", "001-count-open,002-label-crashes", "--out", out, "--quiet"]);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(read(out).attempts.map((a) => `${a.model} ${a.task} ${a.language} ${a.passedRound}`).sort(), [
+      "fake-learner 001-count-open python 2", "fake-learner 002-label-crashes python 2",
+      "fake-perfect 001-count-open python 1", "fake-perfect 002-label-crashes python 1",
+    ]);
   });
 
   await test("the code-mode set: Cairn refuses an overstep before anything runs", async () => {

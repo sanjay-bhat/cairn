@@ -7,3 +7,7 @@ async Result<int, ShopError> Revenue(Orders orders) uses Db.Read
 ```ts
 async function revenue(orders: Orders): Promise<Result<number, ShopError>>
 ```
+
+```python
+async def revenue(orders: Orders) -> Ok[int] | Err[ShopError]
+```

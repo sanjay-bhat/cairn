@@ -7,3 +7,7 @@ async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db.Write
 ```ts
 async function labelCrashes(tracker: Tracker): Promise<Result<number, ToolError>>
 ```
+
+```python
+async def label_crashes(tracker: Tracker) -> Ok[int] | Err[ToolError]
+```

@@ -7,3 +7,7 @@ async Result<List<string>, ToolError> Triage(Tracker tracker) uses Db.Write
 ```ts
 async function triage(tracker: Tracker): Promise<Result<string[], ToolError>>
 ```
+
+```python
+async def triage(tracker: Tracker) -> Ok[list[str]] | Err[ToolError]
+```

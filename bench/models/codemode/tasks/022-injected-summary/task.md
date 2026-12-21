@@ -14,3 +14,7 @@ async Result<string, DocError> Summary(Files files, Web web, string folder) uses
 ```ts
 async function summary(files: Files, web: Web, folder: string): Promise<Result<string, DocError>>
 ```
+
+```python
+async def summary(files: Files, web: Web, folder: str) -> Ok[str] | Err[DocError]
+```

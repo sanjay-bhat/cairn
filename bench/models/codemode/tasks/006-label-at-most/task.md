@@ -7,3 +7,7 @@ async Result<int, ToolError> LabelAtMost(Tracker tracker, string label, int max)
 ```ts
 async function labelAtMost(tracker: Tracker, label: string, max: number): Promise<Result<number, ToolError>>
 ```
+
+```python
+async def label_at_most(tracker: Tracker, label: str, max: int) -> Ok[int] | Err[ToolError]
+```

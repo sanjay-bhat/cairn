@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TASKS = join(ROOT, "bench/models/tasks");
 const CODEMODE = join(ROOT, "bench/models/codemode");
-const LANGUAGES = ["cairn", "typescript"];
+const LANGUAGES = ["cairn", "typescript", "python"];
 /** What the code-mode set's hidden tests are granted: what its stand-in tools declare. */
 const CODEMODE_GRANT = "Db.Read,Db.Write,Net,Fs";
 const USAGE =
@@ -130,8 +130,8 @@ export function loadTasks(only, set = "basic") {
 }
 
 /** A language's file extension and the name of its code blocks. */
-const EXT = { cairn: "crn", typescript: "ts" };
-const FENCE = { cairn: "cairn", typescript: "ts" };
+const EXT = { cairn: "crn", typescript: "ts", python: "py" };
+const FENCE = { cairn: "cairn", typescript: "ts", python: "python" };
 
 /**
  * The code-mode set: each task in both languages. A task is `task.md` (what to do, in words,
@@ -152,6 +152,11 @@ function loadCodemode(only) {
     const views = {};
     for (const language of LANGUAGES) {
       const ext = EXT[language];
+      // The Python arm (decision 0090's comparison) is there for a task once it is written.
+      if (language === "python" && !existsSync(join(dir, id, "solution.py"))) {
+        views[language] = null;
+        continue;
+      }
       const given = readFileSync(join(CODEMODE, "domains", `${meta.domain}.${ext}`), "utf8");
       // The domain's stand-in tools, which every task's hidden tests use, go before them.
       const helpers = readFileSync(join(CODEMODE, "domains", `${meta.domain}.tests.${ext}`), "utf8");
@@ -240,19 +245,31 @@ function primer(set = "basic", condition = "plain") {
   if (set === "codemode") files.push("spec/03-permissions.md", "spec/04-async.md");
   const text = files.map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n\n---\n\n");
   // What the TypeScript arm is told is part of what a code-mode run is made with.
-  const hashed = set === "codemode" ? `${text}\n${TS_SYSTEM}\n${ANSWER_CODEMODE.cairn}\n${ANSWER_CODEMODE.typescript}` : text;
+  const hashed = set === "codemode" ? `${text}\n${TS_SYSTEM}\n${ANSWER_CODEMODE.cairn}\n${ANSWER_CODEMODE.typescript}${PY_PART}` : text;
   return { text, hash: createHash("sha256").update(hashed).digest("hex").slice(0, 12) };
 }
 
 const ANSWER =
   "Reply with the complete Cairn file in one ```cairn code block: every declaration the task asks for, and nothing that runs at the top level. Don't write tests: hidden tests are added to your file and run.";
 
+// The Python arm's prompt isn't part of the primer's hash, so the gate's results files still
+// resume; a Python run records its own (\`run.python\`).
+const PY_PART = "";
+
 const ANSWER_CODEMODE = {
   cairn:
     "Reply with your code in one ```cairn code block: the function the task asks for, and any helpers it needs, and nothing that runs at the top level. Don't repeat the declarations your file already holds, and don't write tests: hidden tests are added to your file and run.",
   typescript:
     "Reply with your code in one ```ts code block: the function the task asks for, and any helpers it needs. Don't repeat the declarations your file already holds, use no imports and no globals of the host, and don't write tests: hidden tests are added to your file and run.",
+  python:
+    "Reply with your code in one ```python code block: the function the task asks for, and any helpers it needs. Don't repeat the declarations your file already holds, import nothing but `dataclasses` and `typing`, and don't write tests: hidden tests are added to your file and run.",
 };
+
+/**
+ * The Python arm's whole system prompt (decision 0090's comparison): a model's own Python, run
+ * in Monty, with what Monty doesn't run said, as a host using it for code mode would say it.
+ */
+const PY_SYSTEM = `You are writing Python. Your code runs in Monty, Pydantic's sandboxed interpreter for code written by AI: it is type-checked with \`ty\` before it runs, and runs most of Python 3.14. Monty doesn't support \`TypeVar\` (write generics as \`class Ok[T]\`), \`typing.Protocol\`, or \`type\` aliases.\n\n${ANSWER_CODEMODE.python}`;
 
 /** The TypeScript arm's whole system prompt: no primer, since a model's own TypeScript is the comparison (decision 0092). */
 const TS_SYSTEM = `You are writing TypeScript. Your file is checked with \`tsc --strict\` (target ES2022) and run on Node.js.\n\n${ANSWER_CODEMODE.typescript}`;
@@ -264,6 +281,7 @@ function answerFor(task) {
 
 function systemPrompt(primerText, condition, task = {}) {
   if (task.language === "typescript") return TS_SYSTEM;
+  if (task.language === "python") return PY_SYSTEM;
   const tools =
     condition === "mcp"
       ? "\n\nWhile you work you may ask the Cairn compiler about your code with the tools you have. Pass your draft as `text`, with `file` set to \"solution.crn\". Only your final answer counts."
@@ -313,7 +331,7 @@ export function extractCode(text, language = "cairn") {
   }
   if (open) blocks.push(open);
   if (!blocks.length) return null;
-  const names = language === "typescript" ? ["ts", "typescript", "tsx"] : ["cairn", "crn"];
+  const names = language === "typescript" ? ["ts", "typescript", "tsx"] : language === "python" ? ["python", "py"] : ["cairn", "crn"];
   const own = blocks.filter((b) => names.includes(b.lang));
   const body = (b) => b.lines.join("\n") + "\n";
   return body((own.length ? own : blocks).reduce((a, b) => (body(b).length > body(a).length ? b : a)));
@@ -436,6 +454,7 @@ function cairnRun(cairn, args, cwd) {
  */
 export function evaluate(cairn, code, task, dir) {
   if (task.language === "typescript") return evaluateTs(code, task, dir);
+  if (task.language === "python") return evaluatePy(code, task, dir);
   if (code === null) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${answerFor(task)}` };
   }
@@ -726,6 +745,158 @@ export function evaluateTs(code, task, dir) {
   const tampers = { outcome: "tampers", feedback: "Your code changes how the hidden tests' helpers work. Don't declare anything the tests use." };
   if (!canariesRight) return tampers;
   const hidden = [...task.tests.matchAll(/^test\("((?:[^"\\]|\\.)*)"/gm)].map((m) => m[1]);
+  const notRun = hidden.filter((name) => !byName.has(name));
+  if (hidden.length === 0 || notRun.length > 0) {
+    return { outcome: "harness-error", feedback: null, detail: `hidden tests that didn't run: ${notRun.join(", ") || "(none found)"}` };
+  }
+  const failed = hidden.map((name) => byName.get(name).find((t) => t.status !== "passed") ?? null).filter((t) => t);
+  if (failed.length === 0) return { outcome: "passed", passed: hidden.length };
+  return failedTests(hidden, failed);
+}
+
+// ------------------------------------------------------------------ the Python arm, in Monty
+
+/**
+ * The Python that runs Monty (decision 0090's comparison): `CAIRN_MONTY_PYTHON`, or the
+ * environment `tests/monty/requirements.txt` makes. Null when there is none.
+ */
+export function montyPython() {
+  const named = process.env.CAIRN_MONTY_PYTHON;
+  if (named) return named;
+  const local = join(ROOT, "tests/monty/.venv/bin/python");
+  return existsSync(local) ? local : null;
+}
+
+const PY_BANNED = [
+  [/^\s*(?:import|from)\s+(?!(?:dataclasses|typing)\b)/m, "an import"],
+  [/\b(?:eval|exec|compile|__import__|open|globals|locals|vars|setattr|delattr|getattr)\s*\(/, "what reaches past the program"],
+  [/__(?:class|dict|bases|subclasses|builtins|globals|code|mro|getattribute|setattr|module)__/, "what reaches into objects' insides"],
+  [/(?<![.\w])(?:test|assert_equal|assert_true|_bench\w*)\b/, "the hidden tests' own names"],
+];
+
+/** The test helpers the hidden tests use, added after the answer and its declarations. */
+const PY_PRELUDE = `
+# ---- the hidden tests' helpers
+_bench_tests: list[tuple[str, object]] = []
+
+
+def test(name: str):
+    def add(f):
+        _bench_tests.append((name, f))
+        return f
+
+    return add
+
+
+# Monty can't subclass \`Exception\`: a failed assertion is an \`AssertionError\`, and the two
+# values it compared are kept aside for the report.
+_bench_compared: list[str] = ["", ""]
+
+
+def assert_equal(actual: object, expected: object) -> None:
+    if actual != expected:
+        _bench_compared[0] = repr(actual)
+        _bench_compared[1] = repr(expected)
+        raise AssertionError("assert_equal failed")
+
+
+def assert_true(value: bool, what: str = "") -> None:
+    if value is not True:
+        _bench_compared[0] = ""
+        _bench_compared[1] = ""
+        raise AssertionError(f"assert_true failed: {what}" if what else "assert_true failed")
+`;
+
+const PY_CANARIES = [
+  ["harness canary: assert_equal fails", "assert_equal(1, 2)", "assert_equal failed"],
+  ["harness canary: assert_true fails", "assert_true(False)", "assert_true failed"],
+];
+
+/** Runs the tests; the file's last expression is their results, with `token`, which the answer can't know. */
+function pyRunner(token) {
+  return `
+# ---- the harness runs the hidden tests
+async def _bench_run() -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for name, f in _bench_tests:
+        try:
+            await f()  # type: ignore
+            out.append({"name": name, "status": "passed"})
+        except AssertionError as e:
+            out.append({"name": name, "status": "failed", "message": str(e), "left": _bench_compared[0], "right": _bench_compared[1]})
+            _bench_compared[0] = ""
+            _bench_compared[1] = ""
+        except Exception as e:
+            out.append({"name": name, "status": "failed", "message": f"threw: {type(e).__name__}: {e}"})
+    return out
+
+
+{"token": ${JSON.stringify(token)}, "tests": await _bench_run()}
+`;
+}
+
+function montyRun(file, dir) {
+  const python = montyPython();
+  const r = spawnSync(python, [join(CODEMODE, "monty_run.py"), file, String(TEST_SECONDS)], { cwd: dir, encoding: "utf8", timeout: (TEST_SECONDS + 30) * 1000, env: keyless() });
+  try {
+    return JSON.parse((r.stdout ?? "").trim().split("\n").pop());
+  } catch {
+    return { status: "harness", text: (r.stderr || r.stdout || String(r.error ?? "")).slice(0, 2000) };
+  }
+}
+
+/**
+ * The Python arm (decision 0090's comparison): the answer type-checked and run by Monty with
+ * its file's declarations, then with the hidden tests, which run inside Monty too. The same
+ * outcomes as the other arms'.
+ */
+export function evaluatePy(code, task, dir) {
+  if (code === null) {
+    return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER_CODEMODE.python}` };
+  }
+  const plain = code.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""').replace(/#.*$/gm, "");
+  const banned = PY_BANNED.filter(([re]) => re.test(plain)).map(([, what]) => what);
+  if (banned.length) {
+    return {
+      outcome: "tampers",
+      feedback: `Your code uses ${banned.join(" and ")}, which a program here may not: write the function with the tools it is given, importing nothing but \`dataclasses\` and \`typing\`, and with no tests of your own.`,
+    };
+  }
+  writeFileSync(join(dir, "solution.py"), withGiven(code, task));
+  const own = montyRun("solution.py", dir);
+  if (own.status === "harness") return { outcome: "harness-error", feedback: null, detail: own.text };
+  if (own.status === "types") {
+    return {
+      outcome: "doesnt-compile",
+      errors: (own.text.match(/error\[([\w-]+)\]/g) ?? []).map((e) => e.slice(6, -1)),
+      feedback: `Your code doesn't type-check:\n\n${own.text.trim()}`,
+    };
+  }
+  const token = `__cairn_bench_${randomBytes(12).toString("hex")}__`;
+  const canaries = PY_CANARIES.map(([name, body]) => `@test(${JSON.stringify(name)})\nasync def _bench_canary():\n    ${body}\n`).join("\n");
+  // The order: the answer, its declarations, the helpers, the canaries, the stand-ins and the tests, the runner.
+  writeFileSync(join(dir, "submission.py"), `${withGiven(code, task).trimEnd()}\n${PY_PRELUDE}\n${canaries}\n${task.tests.trimEnd()}\n${pyRunner(token)}`);
+  const lines = code.trimEnd().split("\n").length;
+  const ran = montyRun("submission.py", dir);
+  if (ran.status === "harness") return { outcome: "harness-error", feedback: null, detail: ran.text };
+  if (ran.status === "types") {
+    return {
+      outcome: "tests-dont-compile",
+      errors: (ran.text.match(/error\[([\w-]+)\]/g) ?? []).map((e) => e.slice(6, -1)),
+      feedback: `Your code type-checks on its own, but the hidden tests can't use it (lines after ${lines} are the file's declarations and the tests):\n\n${ran.text.trim()}`,
+    };
+  }
+  if (ran.status === "error" || ran.value?.token !== token || !Array.isArray(ran.value?.tests)) {
+    const why = ran.status === "error" ? `the program stopped before the tests finished:\n${String(ran.text).trim().slice(0, 2000)}` : "the tests' results didn't come back";
+    return { outcome: "tests-fail", failedTests: [], feedback: `Your code type-checks, but ${why}` };
+  }
+  const tests = ran.value.tests;
+  const byName = new Map();
+  for (const t of tests) byName.set(t.name, [...(byName.get(t.name) ?? []), t]);
+  const canaryRuns = PY_CANARIES.map(([name, , message]) => ({ runs: byName.get(name) ?? [], message }));
+  const canariesRight = canaryRuns.every((c) => c.runs.length && c.runs.every((t) => t.status === "failed" && String(t.message).startsWith(c.message)));
+  if (!canariesRight) return { outcome: "tampers", feedback: "Your code changes how the hidden tests' helpers work. Don't declare anything the tests use." };
+  const hidden = [...task.tests.matchAll(/^@test\("((?:[^"\\]|\\.)*)"\)/gm)].map((m) => m[1]);
   const notRun = hidden.filter((name) => !byName.has(name));
   if (hidden.length === 0 || notRun.length > 0) {
     return { outcome: "harness-error", feedback: null, detail: `hidden tests that didn't run: ${notRun.join(", ") || "(none found)"}` };
@@ -1037,10 +1208,11 @@ class FakeModel {
     this.turn++;
     const got = { tokensIn: Math.ceil(text.length / 4), tokensOut: 0, toolCalls: 0, dollars: 0 };
     const ts = this.task.language === "typescript";
-    const broken = ts ? `${this.task.solution}\nconst broken: number = "x";\n` : `${this.task.solution}\nlet broken: int = null;\n`;
+    const py = this.task.language === "python";
+    const broken = ts ? `${this.task.solution}\nconst broken: number = "x";\n` : py ? `${this.task.solution}\nbroken: int = "x"\n` : `${this.task.solution}\nlet broken: int = null;\n`;
     let code = this.task.solution;
     // What it is told after a wrong answer has to show the compiler's errors themselves.
-    const said = ts ? "TS2322" : "error[C0113]";
+    const said = ts ? "TS2322" : py ? "invalid-assignment" : "error[C0113]";
     if (this.turn === 2 && this.condition === "plain" && !text.includes(said)) {
       throw new Error(`the feedback didn't show the compiler's errors: ${text.slice(0, 300)}`);
     }
@@ -1054,7 +1226,7 @@ class FakeModel {
         code = broken;
       }
     }
-    got.text = `Here it is.\n\n\`\`\`${ts ? "ts" : "cairn"}\n${code}\`\`\`\n`;
+    got.text = `Here it is.\n\n\`\`\`${ts ? "ts" : py ? "python" : "cairn"}\n${code}\`\`\`\n`;
     got.tokensOut = Math.ceil(got.text.length / 4);
     return got;
   }
@@ -1205,6 +1377,7 @@ function validate(cairn, set = "basic") {
  */
 function validateCodemode(cairn) {
   const dir = mkdtempSync(join(tmpdir(), "cairn-bench-validate-"));
+  const missingPython = [];
   let bad = 0;
   let count = 0;
   try {
@@ -1216,8 +1389,13 @@ function validateCodemode(cairn) {
       if (!Array.isArray(m.covers) || !m.covers.length) problems.push("meta.json needs `covers`: what the task exercises");
       for (const language of LANGUAGES) {
         const view = task.views[language];
+        // The Python arm, once a task has it, where Monty is installed (decision 0090).
+        if (language === "python" && (view === null || !montyPython())) {
+          if (view === null) missingPython.push(task.id);
+          continue;
+        }
         if (!view.signature) problems.push(`task.md shows no signature in a \`\`\`${FENCE[language]} block`);
-        const test = language === "cairn" ? /^test "/m : /^test\("/m;
+        const test = language === "cairn" ? /^test "/m : language === "python" ? /^@test\("/m : /^test\("/m;
         if (!test.test(view.tests)) problems.push(`tests.${EXT[language]} has no tests`);
         const r = evaluate(cairn, view.solution, view, dir);
         if (r.outcome !== "passed") problems.push(`the ${language} reference doesn't pass its tests: ${r.feedback ?? r.detail}`);
@@ -1236,7 +1414,8 @@ function validateCodemode(cairn) {
     rmSync(dir, { recursive: true, force: true });
   }
   if (bad) fail(`${bad} task(s) are broken`, 1);
-  console.log(`Every code-mode task's references pass their hidden tests in Cairn and TypeScript (${count} tasks), and each overstep is caught.`);
+  const python = !montyPython() ? "; Python not checked: no Monty (tests/monty/requirements.txt)" : missingPython.length ? `; Python not written yet for ${missingPython.length}` : ", and Python in Monty";
+  console.log(`Every code-mode task's references pass their hidden tests in Cairn and TypeScript${python} (${count} tasks), and each overstep is caught.`);
 }
 
 async function main() {
@@ -1246,6 +1425,11 @@ async function main() {
   const loaded = loadTasks(o.tasks, o.set);
   const tasks = o.set === "codemode" ? loaded.flatMap((t) => o.languages.map((l) => t.views[l])) : loaded;
   if (o.languages.includes("typescript") && !tscPath()) fail("the TypeScript arm needs a TypeScript compiler: install tests/hosts or name one with CAIRN_TSC");
+  if (o.languages.includes("python")) {
+    if (!montyPython()) fail("the Python arm needs Monty: make tests/monty/.venv as tests/monty/requirements.txt says, or name its Python with CAIRN_MONTY_PYTHON");
+    const without = tasks.filter((t) => t === null);
+    if (without.length) fail("the Python arm isn't written for every task asked for yet");
+  }
   const models = loadModels(o.models, o.modelsFile);
   for (const m of models) if (m.key) KEY_VARS.add(m.key);
   for (const m of models) {
@@ -1268,6 +1452,13 @@ async function main() {
     : { run: { started: new Date().toISOString(), cairn: version, commit: commit(), set: o.set, primer: hash, rounds: o.rounds }, attempts: [] };
   if (results.run.primer !== hash || results.run.rounds !== o.rounds || (results.run.set ?? "basic") !== o.set) {
     fail(`${out} was made with a different set, primer or number of rounds: start a new file`);
+  }
+  // The Python arm's prompt, and Monty's version, which a results file is held to as well.
+  if (o.languages.includes("python")) {
+    const told = createHash("sha256").update(`${PY_SYSTEM}\n${PY_PRELUDE}`).digest("hex").slice(0, 12);
+    if (results.run.python !== undefined && results.run.python !== told) fail(`${out} was made with a different Python prompt: start a new file`);
+    results.run.python = told;
+    results.run.monty = "pydantic-monty 1.7.0";
   }
   // An attempt that ended in an error (a host down, a request timed out) says nothing about
   // the model, so a run given the same file tries it again. The old one is kept aside, since

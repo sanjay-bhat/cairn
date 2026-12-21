@@ -7,3 +7,7 @@ async Result<int, ShopError> MailPacking(Orders orders, Mail mail) uses Db.Read,
 ```ts
 async function mailPacking(orders: Orders, mail: Mail): Promise<Result<number, ShopError>>
 ```
+
+```python
+async def mail_packing(orders: Orders, mail: Mail) -> Ok[int] | Err[ShopError]
+```

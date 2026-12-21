@@ -11,3 +11,16 @@ type Total = { id: number; cents: number };
 
 async function totals(orders: Orders, ids: number[]): Promise<Result<Total[], ShopError>>
 ```
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Total:
+    id: int
+    cents: int
+
+
+async def totals(orders: Orders, ids: list[int]) -> Ok[list[Total]] | Err[ShopError]
+```

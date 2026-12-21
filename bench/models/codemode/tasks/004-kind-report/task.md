@@ -7,3 +7,7 @@ async Result<string, ToolError> KindReport(Tracker tracker) uses Db.Read
 ```ts
 async function kindReport(tracker: Tracker): Promise<Result<string, ToolError>>
 ```
+
+```python
+async def kind_report(tracker: Tracker) -> Ok[str] | Err[ToolError]
+```

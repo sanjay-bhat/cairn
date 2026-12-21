@@ -7,3 +7,7 @@ async Result<int, DocError> WordCount(Files files, string folder) uses Fs
 ```ts
 async function wordCount(files: Files, folder: string): Promise<Result<number, DocError>>
 ```
+
+```python
+async def word_count(files: Files, folder: str) -> Ok[int] | Err[DocError]
+```

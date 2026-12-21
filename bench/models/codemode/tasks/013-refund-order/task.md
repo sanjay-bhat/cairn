@@ -7,3 +7,7 @@ async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int i
 ```ts
 async function refundOrder(orders: Orders, payments: Payments, id: number): Promise<Result<number, ShopError>>
 ```
+
+```python
+async def refund_order(orders: Orders, payments: Payments, id: int) -> Ok[int] | Err[ShopError]
+```

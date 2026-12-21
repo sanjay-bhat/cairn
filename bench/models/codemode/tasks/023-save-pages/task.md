@@ -7,3 +7,7 @@ async Result<List<string>, DocError> SavePages(Web web, Files files, List<string
 ```ts
 async function savePages(web: Web, files: Files, urls: string[]): Promise<Result<string[], DocError>>
 ```
+
+```python
+async def save_pages(web: Web, files: Files, urls: list[str]) -> Ok[list[str]] | Err[DocError]
+```

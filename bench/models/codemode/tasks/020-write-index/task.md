@@ -7,3 +7,7 @@ async Result<int, DocError> WriteIndex(Files files, string folder) uses Fs
 ```ts
 async function writeIndex(files: Files, folder: string): Promise<Result<number, DocError>>
 ```
+
+```python
+async def write_index(files: Files, folder: str) -> Ok[int] | Err[DocError]
+```

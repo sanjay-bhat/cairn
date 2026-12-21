@@ -7,3 +7,7 @@ async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Writ
 ```ts
 async function closeDuplicates(tracker: Tracker): Promise<Result<number[], ToolError>>
 ```
+
+```python
+async def close_duplicates(tracker: Tracker) -> Ok[list[int]] | Err[ToolError]
+```

@@ -7,3 +7,7 @@ async string? FirstMention(Web web, List<string> urls, string word, int max) use
 ```ts
 async function firstMention(web: Web, urls: string[], word: string, max: number): Promise<string | null>
 ```
+
+```python
+async def first_mention(web: Web, urls: list[str], word: str, max: int) -> str | None
+```

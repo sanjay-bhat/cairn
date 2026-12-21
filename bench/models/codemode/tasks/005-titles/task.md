@@ -11,3 +11,16 @@ type Found = { titles: string[]; missing: number[] };
 
 async function titles(tracker: Tracker, ids: number[]): Promise<Result<Found, ToolError>>
 ```
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Found:
+    titles: list[str]
+    missing: list[int]
+
+
+async def titles(tracker: Tracker, ids: list[int]) -> Ok[Found] | Err[ToolError]
+```

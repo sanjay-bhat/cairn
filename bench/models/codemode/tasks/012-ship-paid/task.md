@@ -7,3 +7,7 @@ async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db.Write
 ```ts
 async function shipPaid(orders: Orders): Promise<Result<number[], ShopError>>
 ```
+
+```python
+async def ship_paid(orders: Orders) -> Ok[list[int]] | Err[ShopError]
+```

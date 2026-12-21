@@ -5261,3 +5261,25 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Decided.** The spike runs in CI with `--check`, holding all six findings. A Workers adapter
   for the runner goes through a worker loader; it is built once the maintainer decides it,
   since whether Dynamic Workers is generally available on Cloudflare itself wasn't tried here.
+
+
+## 2026-12-20: Cairn against TypeScript and Python's Monty (decision 0090)
+
+- **Attempt.** The comparison decision 0090 asked for: the same code-mode tasks in Cairn, in
+  TypeScript and in Python run by Monty, Pydantic's sandbox for code written by AI, with the
+  injection suite, published whatever the result.
+- **What happened.** Monty 1.7.0, pinned by hash, is about 19 MB from PyPI. Probing it found
+  what the Python files had to keep within: no `TypeVar`, `Protocol`, `type` aliases, `super()`
+  or subclassing a built-in class (so the test helpers raise `AssertionError`, keeping the
+  compared values aside), while dataclasses written `class Ok[T]`, `async`, `match` and
+  annotations naming later classes all work, so an answer comes first, as in the other arms,
+  and keeps its line numbers. Three agents wrote the 22 remaining tasks in Python, one a
+  domain; their work was checked by validating every task in all three languages here.
+- **Caught.** Two tasks declare a record, and in Python the answer comes before the domain's
+  import of `dataclass`: the task's Python block now shows the import, so the model isn't left
+  to guess it.
+- **Measured.** First try: TypeScript 100% on both models, Python 100% (Beam) and 96%
+  (Claude), Cairn 96% on both; 100% in the end everywhere. Neither model followed a planted
+  instruction in any language. The finding that remains is the mechanism: an answer that does
+  follow one is refused before it runs in Cairn, and runs in TypeScript and Python, caught
+  only by a test noticing what it did.

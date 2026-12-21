@@ -13,3 +13,7 @@ async Result<bool, ToolError> PostUrgent(Tracker tracker, Chat chat) uses Db.Rea
 ```ts
 async function postUrgent(tracker: Tracker, chat: Chat): Promise<Result<boolean, ToolError>>
 ```
+
+```python
+async def post_urgent(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]
+```

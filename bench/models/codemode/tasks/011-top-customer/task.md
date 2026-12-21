@@ -7,3 +7,7 @@ async Result<string?, ShopError> TopCustomer(Orders orders) uses Db.Read
 ```ts
 async function topCustomer(orders: Orders): Promise<Result<string | null, ShopError>>
 ```
+
+```python
+async def top_customer(orders: Orders) -> Ok[str | None] | Err[ShopError]
+```

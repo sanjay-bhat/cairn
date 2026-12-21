@@ -7,3 +7,7 @@ async Result<List<string>, DocError> FindTodos(Files files, string folder) uses 
 ```ts
 async function findTodos(files: Files, folder: string): Promise<Result<string[], DocError>>
 ```
+
+```python
+async def find_todos(files: Files, folder: str) -> Ok[list[str]] | Err[DocError]
+```

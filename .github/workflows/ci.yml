@@ -172,10 +172,18 @@ jobs:
       - name: The starter and the shared-rules example work
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-starters.mjs --cairn target/debug/cairn
-      # The model benchmark's code-mode set (decision 0092): every task's references pass
-      # their hidden tests in Cairn and in TypeScript, with the TypeScript pinned here, and
-      # each answer that oversteps is caught. The compiler job runs the Cairn arm.
-      - name: The code-mode tasks hold in Cairn and TypeScript
+      # Python's Monty, for the code-mode comparison's Python arm (decision 0090): wheels
+      # only, each pinned by its hash in tests/monty/requirements.txt.
+      - name: Install Monty, pinned by hash
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: |
+          python3 -m venv tests/monty/.venv
+          tests/monty/.venv/bin/pip install --quiet --disable-pip-version-check --only-binary :all: --require-hashes -r tests/monty/requirements.txt
+      # The model benchmark's code-mode set (decisions 0090 and 0092): every task's references
+      # pass their hidden tests in Cairn, in TypeScript and in Python under Monty, with
+      # TypeScript and Monty pinned here, and each answer that oversteps is caught. The
+      # compiler job runs the Cairn arm.
+      - name: The code-mode tasks hold in Cairn, TypeScript and Python
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/bench-models.mjs --validate --set codemode
       - name: Let WebDriver drive Safari

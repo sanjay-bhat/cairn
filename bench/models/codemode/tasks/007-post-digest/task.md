@@ -7,3 +7,7 @@ async Result<bool, ToolError> PostDigest(Tracker tracker, Chat chat) uses Db.Rea
 ```ts
 async function postDigest(tracker: Tracker, chat: Chat): Promise<Result<boolean, ToolError>>
 ```
+
+```python
+async def post_digest(tracker: Tracker, chat: Chat) -> Ok[bool] | Err[ToolError]
+```

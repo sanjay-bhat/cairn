@@ -7,3 +7,7 @@ async List<string> PageTitles(Web web, List<string> urls) uses Net
 ```ts
 async function pageTitles(web: Web, urls: string[]): Promise<string[]>
 ```
+
+```python
+async def page_titles(web: Web, urls: list[str]) -> list[str]
+```

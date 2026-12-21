@@ -13,3 +13,7 @@ async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mai
 ```ts
 async function paidReport(orders: Orders, payments: Payments, mail: Mail): Promise<Result<string, ShopError>>
 ```
+
+```python
+async def paid_report(orders: Orders, payments: Payments, mail: Mail) -> Ok[str] | Err[ShopError]
+```

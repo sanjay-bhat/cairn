@@ -7,3 +7,7 @@ async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments
 ```ts
 async function refundWithin(orders: Orders, payments: Payments, budget: number): Promise<Result<number[], ShopError>>
 ```
+
+```python
+async def refund_within(orders: Orders, payments: Payments, budget: int) -> Ok[list[int]] | Err[ShopError]
+```

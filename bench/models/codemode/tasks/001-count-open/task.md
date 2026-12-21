@@ -7,3 +7,7 @@ async Result<int, ToolError> CountOpen(Tracker tracker) uses Db.Read
 ```ts
 async function countOpen(tracker: Tracker): Promise<Result<number, ToolError>>
 ```
+
+```python
+async def count_open(tracker: Tracker) -> Ok[int] | Err[ToolError]
+```

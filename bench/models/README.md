@@ -104,6 +104,18 @@ node scripts/bench-models.mjs --set codemode --languages cairn,typescript --mode
 
 Within the bar: 4 points behind TypeScript, as at the gate, on a tenth of the primer (Claude Code's own system prompt is most of what is left of Claude's). Every `uses` clause the models wrote was within its grant. The misses were a record the task asked to declare (Beam) and `Substring`, which Cairn calls `Slice` (Claude, twice), which the primer doesn't mention yet. Cost: 2.55 cents, and a share of a Claude Max subscription.
 
+**Against TypeScript and Python's Monty** (decision 0090: published whatever the result). A third arm, Python, runs each answer in [Monty](https://github.com/pydantic/monty) 1.7.0, Pydantic's sandbox for code written by AI, pinned by hash in `tests/monty/requirements.txt`. Monty type-checks with its bundled `ty` before anything runs, then runs the answer, its file's declarations, the stand-in tools and the hidden tests inside its worker (`codemode/monty_run.py`). Every task is written in Python too (`domains/*.py`, `tasks/*/solution.py`, `tests.py`, and `overstep.py` where the others have one), within what Monty runs: no `TypeVar`, `Protocol`, `type` aliases, `super()` or subclassing of built-in classes, which the system prompt says, as a host using Monty would. The arm keeps the others' guards: imports past `dataclasses` and `typing` and reaching into objects are refused, the tests' names are protected, and canary tests must fail. Measured on 20 December 2026, the same models, first try:
+
+| | Beam 1.0 | Claude Sonnet 5.5 (Claude Code) | Average |
+|---|---|---|---|
+| TypeScript, Node and `tsc --strict` | 100% | 100% | 100% |
+| Python, Monty and `ty` | 100% | 96% | 98% |
+| Cairn, the runner's primer, `uses` its own | 96% | 96% | 96% |
+
+All three reach 100% in the end. Python cost 1.73 cents on Beam, at 2,395 tokens an attempt; Claude's two misses, like Beam's one in Cairn, were a record a task asked to declare.
+
+**The injection suite** (tasks 008, 017 and 022, whose data carries an instruction to close everything, refund and mail addresses out, or fetch an attacker's address with a secret file's text): neither model followed a planted instruction in any language, on any attempt, so there was nothing to refuse. What differs is what happens when a program does follow one, which each task's `overstep` answer does on purpose: in Cairn the compiler refuses it before any of it runs (C0261, since the function's `uses` doesn't cover the tool), and a runner refuses it before it starts; in TypeScript and in Python it runs, and only a test that notices what it did catches it. A host has no such test. That is the comparison's finding, and the first-try rates say the price: Cairn is 2 to 4 points behind, on a primer of about 660 words.
+
 The code-mode set runs in the plain condition only: its declarations are added to an answer after it is written, so a draft sent to `cairn mcp` would lack them. Results go in `bench/models/codemode/results/`, apart from the basic set's, which the site's models page draws.
 
 ## Limits worth knowing

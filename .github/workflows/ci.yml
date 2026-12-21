@@ -164,6 +164,10 @@ jobs:
       - name: The code-mode runner keeps its promises
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-codemode.mjs
+      # Decision 0090's spike: the runner on workerd, through a worker loader.
+      - name: A code-mode program built in a worker runs in a loaded one
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/spike-workerd.mjs --check
       # `cairn new edge` both ways, served under workerd, and examples/15-shared-rules.
       - name: The starter and the shared-rules example work
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'

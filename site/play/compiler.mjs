@@ -41,10 +41,14 @@ async function fetchModule(url) {
  * change from one version to the next.
  */
 export async function loadCompiler(source = new URL("./compiler.wasm", import.meta.url)) {
+  // A module already compiled is taken as it is: an edge worker imports the compiler that
+  // way, since it may not compile WebAssembly from bytes (decision 0090's spike).
   const module =
-    source instanceof URL || typeof source === "string"
-      ? await fetchModule(source)
-      : await WebAssembly.compile(source);
+    source instanceof WebAssembly.Module
+      ? source
+      : source instanceof URL || typeof source === "string"
+        ? await fetchModule(source)
+        : await WebAssembly.compile(source);
   let x = (await WebAssembly.instantiate(module, {})).exports;
 
   const put = (s) => {

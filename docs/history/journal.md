@@ -5241,3 +5241,23 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Decided.** No design question: the spec settles it. The shared check now calls the
   compiler's own rule, and the JavaScript ones carry the same one line, with a test at each
   level and the npm command held to the native one on it.
+
+
+## 2026-12-20: the spike on edge workers (decision 0090; decision 0089's N-13)
+
+- **Attempt.** Find out whether code mode's runner can work on Cloudflare's workers, where
+  compiling WebAssembly from bytes may be forbidden, before promising it there.
+- **What happened.** The pinned `workerd` refuses `WebAssembly.compile(bytes)` and
+  `new WebAssembly.Module(bytes)` alike ("code generation disallowed by embedder"). The first
+  run failed earlier than that: `loadCompiler` compiled whatever it was given, so a worker
+  that imported the compiler as a module, as workers may, had it compiled again from bytes.
+  It now takes a compiled module as it is, after which the compiler loaded in 10 ms and
+  checked and built a code-mode program inside the worker in 140 ms.
+- **Found.** `workerd` has a worker loader, the local form of Cloudflare's Dynamic Workers:
+  a worker made at run time from modules handed over then, a WebAssembly module among them.
+  A program compiled inside the worker ran that way to its end, in 43 ms, taking the same 6
+  steps it takes on Node, and the loaded worker, given no outbound access, couldn't reach the
+  network. Its modules had to be named `.js`, not `.mjs`.
+- **Decided.** The spike runs in CI with `--check`, holding all six findings. A Workers adapter
+  for the runner goes through a worker loader; it is built once the maintainer decides it,
+  since whether Dynamic Workers is generally available on Cloudflare itself wasn't tried here.

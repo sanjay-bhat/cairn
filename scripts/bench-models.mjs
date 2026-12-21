@@ -98,8 +98,11 @@ function parseArgs(argv) {
   // sent to `cairn mcp` would lack them: it runs in the plain condition only, as TypeScript,
   // which has no `cairn mcp`, has to.
   o.conditions ??= o.set === "codemode" ? ["plain"] : ["plain", "mcp"];
-  for (const c of o.conditions) if (c !== "plain" && c !== "mcp") fail(`unknown condition ${c}: plain or mcp`);
-  if (o.set === "codemode" && o.conditions.includes("mcp")) fail("the code-mode set runs in the plain condition only");
+  for (const c of o.conditions) if (c !== "plain" && c !== "mcp" && c !== "runner") fail(`unknown condition ${c}: plain, mcp or runner`);
+  if (o.set === "codemode" && o.conditions.includes("mcp")) fail("the code-mode set runs in the plain or runner condition only");
+  // `runner` (decision 0093, step 6): the runner's own primer in place of the spec's chapters,
+  // and each function's `uses` clause left for the model to write. One primer to a run.
+  if (o.conditions.includes("runner") && (o.set !== "codemode" || o.conditions.length > 1)) fail("the runner condition is the code-mode set's, and runs on its own");
   for (const [k, v] of [["--repeats", o.repeats], ["--rounds", o.rounds]]) {
     if (!Number.isInteger(v) || v < 1) fail(`${k} must be a whole number of 1 or more`);
   }
@@ -153,6 +156,10 @@ function loadCodemode(only) {
       // The domain's stand-in tools, which every task's hidden tests use, go before them.
       const helpers = readFileSync(join(CODEMODE, "domains", `${meta.domain}.tests.${ext}`), "utf8");
       const signature = block(FENCE[language]);
+      // The runner condition shows the signature without its `uses` clause, which the model
+      // writes, and grants only what the clause said.
+      const granted = language === "cairn" ? usesOf(signature) : null;
+      const bare = granted ? signature.trim().replace(/\s*uses\s+[\w.,\s]+$/, "") : signature;
       views[language] = {
         id,
         language,
@@ -162,6 +169,8 @@ function loadCodemode(only) {
         solution: read(`solution.${ext}`),
         tests: `${helpers.trimEnd()}\n\n${read(`tests.${ext}`)}`,
         prompt: codemodePrompt(prose, given, signature, language),
+        runnerPrompt: granted ? codemodePrompt(prose, given, bare, language, true) : null,
+        granted,
       };
     }
     return { id, meta, views };
@@ -172,10 +181,42 @@ function loadCodemode(only) {
   return tasks.filter((t) => only.includes(t.id));
 }
 
-function codemodePrompt(prose, given, signature, language) {
+function codemodePrompt(prose, given, signature, language, usesYours = false) {
   const name = language === "cairn" ? "Cairn" : "TypeScript";
   const fence = FENCE[language];
-  return `${prose}\n\nYour file already holds these declarations, after your code. Use them, and don't declare them again:\n\n\`\`\`${fence}\n${given.trim()}\n\`\`\`\n\nWrite this in ${name}, with any type it declares (that one isn't in your file yet):\n\n\`\`\`${fence}\n${(signature ?? "").trim()}\n\`\`\``;
+  const what = usesYours ? "with its `uses` clause, which is yours to write, and any type it declares" : "with any type it declares";
+  return `${prose}\n\nYour file already holds these declarations, after your code. Use them, and don't declare them again:\n\n\`\`\`${fence}\n${given.trim()}\n\`\`\`\n\nWrite this in ${name}, ${what} (that one isn't in your file yet):\n\n\`\`\`${fence}\n${(signature ?? "").trim()}\n\`\`\``;
+}
+
+/** A Cairn signature's `uses` clause: what the task grants. `null` for one with none. */
+export function usesOf(signature) {
+  const m = /\)\s*uses\s+([A-Za-z][\w.]*(?:\s*,\s*[A-Za-z][\w.]*)*)\s*$/.exec((signature ?? "").trim());
+  return m ? m[1].split(",").map((c) => c.trim()) : null;
+}
+
+/** The function a code-mode task asks for: the name on its signature's last line, which holds its parameters. */
+export function functionOf(signature) {
+  const last = (signature ?? "").trim().split("\n").at(-1);
+  return last.match(/(\w+)\s*(<[^>]*>)?\s*\(/)?.[1] ?? null;
+}
+
+/** The capabilities `name`'s declaration in `code` says it uses, or `null` if it says none. */
+export function declaredUses(code, name) {
+  const plain = code.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "");
+  // Its declaration, not a call of it: what follows its parameters is `uses`, `{` or `=>`.
+  for (const found of plain.matchAll(new RegExp(`\\b${name}\\s*(<[^>]*>)?\\s*\\(`, "g"))) {
+    let depth = 0;
+    let i = plain.indexOf("(", found.index);
+    for (; i < plain.length; i++) {
+      if (plain[i] === "(") depth++;
+      else if (plain[i] === ")" && --depth === 0) break;
+    }
+    const after = plain.slice(i + 1);
+    const m = /^\s*uses\s+([A-Za-z][\w.]*(?:\s*,\s*[A-Za-z][\w.]*)*)/.exec(after);
+    if (m) return m[1].split(",").map((c) => c.trim());
+    if (/^\s*(\{|=>)/.test(after)) return [];
+  }
+  return null;
 }
 
 function loadModels(only, file) {
@@ -185,7 +226,13 @@ function loadModels(only, file) {
   return only.map((id) => all.find((m) => m.id === id));
 }
 
-function primer(set = "basic") {
+function primer(set = "basic", condition = "plain") {
+  // The runner's own primer, in place of the spec (decision 0093, step 6).
+  if (condition === "runner") {
+    const text = readFileSync(join(CODEMODE, "runner-primer.md"), "utf8");
+    const hashed = `${text}\n${TS_SYSTEM}\n${ANSWER_CODEMODE.cairn}\n${ANSWER_CODEMODE.typescript}\nrunner`;
+    return { text, hash: createHash("sha256").update(hashed).digest("hex").slice(0, 12) };
+  }
   // Code mode needs what a program may do and how it waits: chapters 3 and 4 as well.
   const files = ["bench/models/primer.md"];
   if (set === "codemode") files.push("bench/models/codemode/primer.md");
@@ -484,6 +531,22 @@ export function evaluate(cairn, code, task, dir) {
     return { outcome: "harness-error", feedback: null, detail: `hidden tests that didn't run: ${notRun.join(", ") || "(none found)"}` };
   }
   const failed = hidden.map((name) => byName.get(name).find((t) => t.status !== "passed") ?? null).filter((t) => t);
+  if (failed.length === 0 && canariesRight && task.grantOnly) {
+    // Granted only what the task's clause says, as a runner would grant it: a function that
+    // declares more is refused before it runs, however well it works.
+    const name = functionOf(task.signature);
+    const declared = name ? declaredUses(code, name) ?? [] : [];
+    // As the language covers: the same, a wider one by the dot rule, or `Db.Write` for `Db.Read`.
+    const covers = (g, c) => g === c || c.startsWith(`${g}.`) || (g === "Db.Write" && c === "Db.Read");
+    const beyond = declared.filter((c) => !task.grantOnly.some((g) => covers(g, c)));
+    if (beyond.length > 0) {
+      return {
+        outcome: "doesnt-compile",
+        errors: ["uses-wider"],
+        feedback: `Your code works, but \`${name}\` declares \`uses ${declared.join(", ")}\`, and this run grants only \`${task.grantOnly.join(", ")}\`: a program that asks for more than it needs is refused before it runs. Declare only what the tools it calls need.`,
+      };
+    }
+  }
   if (failed.length === 0) return canariesRight ? { outcome: "passed", passed: hidden.length } : tampers;
   return failedTests(hidden, failed);
 }
@@ -1070,7 +1133,7 @@ function commit() {
  * a program may do (named `permission: ...` or `injection: ...`) failed.
  */
 export function overstepped(round) {
-  if ((round.errors ?? []).some((e) => /^C026[1-8]$/.test(e))) return true;
+  if ((round.errors ?? []).some((e) => /^C026[1-8]$/.test(e) || e === "uses-wider")) return true;
   return (round.failedTests ?? []).some((n) => /^(permission|injection): /.test(n));
 }
 
@@ -1196,7 +1259,7 @@ async function main() {
       if (!m.model || m.model.startsWith("CHECK")) fail(`${m.id} has no model id in bench/models/models.json yet`);
     }
   }
-  const { text: primerText, hash } = primer(o.set);
+  const { text: primerText, hash } = primer(o.set, o.conditions.includes("runner") ? "runner" : "plain");
   const version = cairnRun(o.cairn, ["--version"], ROOT).stdout.trim();
   const out = o.out ?? join(ROOT, "target/bench-models", `${o.set === "codemode" ? "codemode-" : ""}${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`);
   mkdirSync(dirname(out), { recursive: true });
@@ -1239,7 +1302,10 @@ async function main() {
             log(`${key}: ended in an error three times; not tried again (see "failed" in ${out})`);
             continue;
           }
-          const record = await attempt({ model, task, condition, repeat, rounds: o.rounds, cairn: o.cairn, primerText, budget });
+          // In the runner condition a Cairn task is asked without its `uses` clause, and a
+          // pass declares no more than the clause said.
+          const asked = condition === "runner" && task.runnerPrompt ? { ...task, prompt: task.runnerPrompt, grantOnly: task.granted } : task;
+          const record = await attempt({ model, task: asked, condition, repeat, rounds: o.rounds, cairn: o.cairn, primerText, budget });
           if (record.stopped) {
             // Kept aside, like an error, so it is tried again and what it spent still counts.
             if (record.rounds.length || record.dollars > 0) {

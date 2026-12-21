@@ -5206,3 +5206,26 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   wrapper is a function of the project and entering it counts, as entering any function does.
   The runner was right. And a test's "changed program" changed the wrong `"bug"`, so it parted
   at the third call, which the runner also had right.
+
+
+## 2026-12-20: the runner's primer, held to the gate (decision 0093, step 6)
+
+- **Attempt.** Teach Cairn for code mode in a fraction of the gate's primer, about 20,000
+  tokens of the spec, and hold it to the gate: the same 24 tasks, first tries within 10 points
+  of TypeScript. And measure what the gate didn't: whether models write `uses` themselves.
+- **Decided.** A new condition, `runner`: the primer (about 660 words, aimed at the mistakes
+  models made: `?` and its parentheses, `Some` for an optional argument, no `ToList()`, `uses`
+  on every function that calls a tool), each signature shown without its `uses` clause, and a
+  pass that declares more than the task's clause refused, as a runner refuses a program that
+  asks for more than its grant. TypeScript is unchanged, so its gate results stand.
+- **Caught.** Checking every claim of the draft primer by compiling it found two that were
+  wrong: `long total = 0;` isn't Cairn (`let total: long = 0;` is), and `SortBy` sorts in
+  place and gives nothing back. And the harness first took a task's record, `Found(...)`, for
+  its function.
+- **Found.** The compiler lets `Db.Write` cover `Db.Read`, and a run's grant doesn't: a run
+  granted `Db.Write` refuses a program that declares `Db.Read`. The harness follows the
+  compiler, as the primer does; the two should agree, which is a question for the maintainer.
+- **Measured.** Beam 96% first try (23 of 24) for 2.55 cents; Claude Sonnet 5.5 96% (46 of 48)
+  on the Max plan; both 100% in the end. The same as the gate, on a tenth of the primer, with
+  every `uses` clause the models wrote within its grant. The misses: a record left undeclared,
+  and `Substring` twice, which Cairn calls `Slice` and the primer doesn't mention yet.

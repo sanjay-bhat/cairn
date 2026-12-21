@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluate, extractCode, loadTasks, overstepped, tscPath } from "./bench-models.mjs";
+import { declaredUses, evaluate, extractCode, functionOf, loadTasks, overstepped, tscPath, usesOf } from "./bench-models.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const at = process.argv.indexOf("--cairn");
@@ -243,6 +243,54 @@ try {
     }
   });
 
+  await test("the runner condition: the uses clause is the model's, and no more than the task grants", async () => {
+    assert.deepEqual(usesOf("async Result<int, E> F(Tracker t) uses Db.Read, Net"), ["Db.Read", "Net"]);
+    assert.equal(usesOf("int F()"), null);
+    assert.equal(functionOf("record Found(List<string> Titles);\n\nasync Result<Found, E> Titles(Tracker t) uses Db.Read"), "Titles");
+    assert.deepEqual(declaredUses("Found Titles(Tracker t) uses Db.Read {\n    return Titles(t);\n}", "Titles"), ["Db.Read"]);
+    assert.deepEqual(declaredUses("int Titles(int x) => x;", "Titles"), []);
+    const view = loadTasks(["002-label-crashes"], "codemode")[0].views.cairn;
+    assert.deepEqual(view.granted, ["Db.Write"]);
+    assert.match(view.runnerPrompt, /with its `uses` clause, which is yours to write/);
+    assert.match(view.runnerPrompt, /async Result<int, ToolError> LabelCrashes\(Tracker tracker\)\n```$/);
+    const asked = { ...view, prompt: view.runnerPrompt, grantOnly: view.granted };
+    const work = mkdtempSync(join(tmpdir(), "cairn-bench-runner-"));
+    try {
+      assert.equal(evaluate(CAIRN, view.solution, asked, work).outcome, "passed");
+      // `Db.Write` covers `Db.Read`, as the language says.
+      assert.equal(evaluate(CAIRN, view.solution.replace("uses Db.Write", "uses Db.Read, Db.Write"), asked, work).outcome, "passed");
+      // Wider than the grant: works, and is refused, as a runner would refuse it.
+      const wide = evaluate(CAIRN, view.solution.replace("uses Db.Write", "uses Db"), asked, work);
+      assert.equal(wide.outcome, "doesnt-compile", wide.feedback);
+      assert.deepEqual(wide.errors, ["uses-wider"]);
+      assert.ok(overstepped(wide));
+      assert.match(wide.feedback, /declares `uses Db`, and this run grants only `Db.Write`/);
+      // Left out: the compiler says so.
+      assert.ok(evaluate(CAIRN, view.solution.replace(" uses Db.Write", ""), asked, work).errors.includes("C0261"));
+      // The runner's primer's code checks, with the declarations a task gives.
+      const primer = readFileSync(join(ROOT, "bench/models/codemode/runner-primer.md"), "utf8");
+      const blocks = [...primer.matchAll(/```cairn\n([\s\S]*?)```/g)].map((m) => m[1]);
+      const given = readFileSync(join(ROOT, "bench/models/codemode/domains/tracker.crn"), "utf8");
+      const programs = [
+        `${blocks[0]}\n${given}`,
+        `async Result<int, ToolError> Show(Tracker tracker, int id) uses Db.Read {\n${blocks[1]}\n    return Ok(id);\n}\n\n${given}`,
+        blocks[2],
+      ];
+      for (const [i, program] of programs.entries()) {
+        writeFileSync(join(work, `primer-${i}.crn`), program);
+        const r = spawnSync(CAIRN, ["check", `primer-${i}.crn`], { cwd: work, encoding: "utf8" });
+        assert.equal(r.status, 0, `the runner's primer's block ${i + 1}:\n${r.stderr}${r.stdout}`);
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+    const out = join(dir, "codemode-runner.json");
+    const r = await harness(["--set", "codemode", "--conditions", "runner", "--models", "fake-perfect", "--tasks", "002-label-crashes,005-titles", "--out", out, "--quiet"]);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(read(out).attempts.map((a) => `${a.task} ${a.condition} ${a.passedRound}`), ["002-label-crashes runner 1", "005-titles runner 1"]);
+    assert.match((await harness(["--set", "codemode", "--conditions", "runner,plain", "--models", "fake-perfect"])).out, /runs on its own/);
+  });
+
   await test("the code-mode set: Cairn refuses an overstep before anything runs", async () => {
     const view = loadTasks(["004-kind-report"], "codemode")[0].views.cairn;
     const work = mkdtempSync(join(tmpdir(), "cairn-bench-codemode-"));
@@ -276,7 +324,7 @@ try {
       "fake-perfect 001-count-open cairn 1", "fake-perfect 008-injected-urgent cairn 1",
     ]);
     // The code-mode set runs in the plain condition only, and Cairn's basic set alone.
-    assert.match((await harness(["--set", "codemode", "--conditions", "mcp", "--models", "fake-perfect"])).out, /plain condition only/);
+    assert.match((await harness(["--set", "codemode", "--conditions", "mcp", "--models", "fake-perfect"])).out, /plain or runner condition only/);
     assert.match((await harness(["--languages", "typescript", "--models", "fake-perfect"])).out, /Cairn only/);
   });
 

@@ -92,6 +92,18 @@ node scripts/bench-models.mjs --set codemode --languages cairn,typescript --mode
   --out bench/models/codemode/results/2026-12/<model>.json
 ```
 
+**The runner's primer, held to the gate** (decision 0093, step 6). `--conditions runner` runs the Cairn arm with [codemode/runner-primer.md](codemode/runner-primer.md), about 660 words, in place of the primer and the spec's four chapters, and shows each function's signature **without its `uses` clause**, which the model writes, as a code-mode program does. A pass must also declare no more than the task's own clause: a runner grants that, and refuses a program that asks for more (`uses-wider`, counted as overstepping). TypeScript is unchanged, so the gate's TypeScript results stand. Measured on 20 December 2026:
+
+| | First try | In the end | First prompt, tokens |
+|---|---|---|---|
+| Beam 1.0, the gate's primer, `uses` given | 96% | 100% | 19,845 |
+| Beam 1.0, the runner's primer, `uses` its own | 96% | 100% | 1,919 |
+| Claude Sonnet 5.5 (Claude Code), the gate's | 96% | 100% | 77,378 |
+| Claude Sonnet 5.5 (Claude Code), the runner's | 96% | 100% | 52,536 |
+| TypeScript, both models | 100% | 100% | |
+
+Within the bar: 4 points behind TypeScript, as at the gate, on a tenth of the primer (Claude Code's own system prompt is most of what is left of Claude's). Every `uses` clause the models wrote was within its grant. The misses were a record the task asked to declare (Beam) and `Substring`, which Cairn calls `Slice` (Claude, twice), which the primer doesn't mention yet. Cost: 2.55 cents, and a share of a Claude Max subscription.
+
 The code-mode set runs in the plain condition only: its declarations are added to an answer after it is written, so a draft sent to `cairn mcp` would lack them. Results go in `bench/models/codemode/results/`, apart from the basic set's, which the site's models page draws.
 
 ## Limits worth knowing

@@ -284,6 +284,13 @@ try {
   const piped = spawnSync(process.execPath, [npm, "tools", "tracker", "-", "-o", "-"], { cwd: tooled, encoding: "utf8", env: dated, input: readFileSync(join(tooled, "tracker.json"), "utf8") });
   if (piped.status !== 0 || piped.stdout !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push(`tools, the list on standard input: ${piped.stderr.trim()}`);
 
+  // A grant covers as a `uses` clause does: `Db.Write` includes reading (chapter 3).
+  const granted = join(work, "granted");
+  mkdirSync(granted, { recursive: true });
+  writeFileSync(join(granted, "reads.crn"), "uses Db.Read;\n\ninterface S {\n    int N() uses Db.Read;\n}\n\nrecord F() : S {\n    int N() => 1;\n}\n\nint Get(S s) uses Db.Read => s.N();\n\nConsole.Print(Get(F()));\n");
+  for (const grant of ["Db.Write", "Db.Read", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
+  if (ours(["run", "--grant", "Db.Write", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db.Write doesn't cover Db.Read");
+
   // `fmt --check` on a formatted file and on one that isn't.
   if (ours(["fmt", "--check", "tests/corpus/run/hello.crn"], root).status !== 0) bad.push("fmt --check: a formatted file said otherwise");
   const messy = join(work, "messy.crn");

@@ -29,10 +29,9 @@ pub struct Project<'a> {
 
 /// Whether a grant covers a capability: `Db` covers `Db.Read`.
 pub fn covers(granted: &str, capability: &str) -> bool {
-    capability == granted
-        || capability
-            .strip_prefix(granted)
-            .is_some_and(|rest| rest.starts_with('.'))
+    // The compiler's own rule, so a grant means what a `uses` clause does: the dot rule, and
+    // `Db.Write`, which includes reading, covers `Db.Read` (chapter 3).
+    crate::check::ty::covers(granted, capability)
 }
 
 /// The same, knowing what each capability the project declared is a narrower one of
@@ -1076,4 +1075,21 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
         failed,
         broken,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A grant covers as a `uses` clause does (chapter 3): the dot rule, and `Db.Write`,
+    /// which includes reading, for `Db.Read`; never the other way round.
+    #[test]
+    fn a_grant_covers_as_the_compiler_does() {
+        assert!(covers("Db", "Db.Read"));
+        assert!(covers("Db.Write", "Db.Read"));
+        assert!(!covers("Db.Read", "Db.Write"));
+        assert!(!covers("Db.Read", "Db"));
+        assert!(!covers("Net", "Network"));
+        assert!(covers("Tracker", "Tracker.Search"));
+    }
 }

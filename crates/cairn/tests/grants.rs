@@ -382,3 +382,26 @@ fn a_global_needs_the_host_to_grant_ffi_whatever_the_module_says() {
         "{said}"
     );
 }
+
+/// A grant means what a `uses` clause does (chapter 3): `Db.Write`, which includes reading,
+/// covers `Db.Read`, and not the other way round. The compiler always held it; a run's grant
+/// refused it until 20 December 2026.
+#[test]
+fn a_grant_of_writing_covers_reading() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    let reads = "uses Db.Read;\n\ninterface S {\n    int N() uses Db.Read;\n}\n\nrecord F() : S {\n    int N() => 1;\n}\n\nint Get(S s) uses Db.Read => s.N();\n\nConsole.Print(Get(F()));\n";
+    let writes = "uses Db.Write;\n\ninterface S {\n    void W() uses Db.Write;\n}\n\nrecord F() : S {\n    void W() {}\n}\n\nvoid Put(S s) uses Db.Write => s.W();\n\nPut(F());\n";
+    let dir = folder("db-write", &[("reads.crn", reads), ("writes.crn", writes)]);
+    let (code, out, err) = cairn(&dir, &["run", "--grant", "Db.Write", "reads.crn"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "1\n");
+    let (code, _, err) = cairn(&dir, &["run", "--grant", "Db.Read", "writes.crn"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains("uses `Db.Write`, which this run doesn't grant"),
+        "{err}"
+    );
+}

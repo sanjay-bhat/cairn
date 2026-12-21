@@ -192,7 +192,7 @@ export async function createRunner({ tools } = {}) {
     // Refused before any of it runs: each reason, with its line.
     const refused = [];
     const parentOf = new Map(r.parents.map((l) => l.split(" ")));
-    const narrower = (g, cap) => g === cap || cap.startsWith(`${g}.`);
+    const narrower = (g, cap) => g === cap || cap.startsWith(`${g}.`) || (g === "Db.Write" && cap === "Db.Read");
     const covers = (g, cap) => narrower(g, cap) || (parentOf.has(cap) && narrower(g, parentOf.get(cap)));
     for (const cap of r.uses) {
       if (grant.some((g) => covers(g, cap))) continue;

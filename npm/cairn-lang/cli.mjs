@@ -281,7 +281,7 @@ const commands = {
     // A capability the project declared is covered by what it is a narrower one of, as the
     // module's `cairn.parents` says (decision 0093): `Tool` covers `Tracker.Search`.
     const parentOf = new Map((reply.parents ?? []).map((l) => l.split(" ")));
-    const narrower = (g, c) => g === c || c.startsWith(`${g}.`);
+    const narrower = (g, c) => g === c || c.startsWith(`${g}.`) || (g === "Db.Write" && c === "Db.Read");
     const covers = (g, c) => narrower(g, c) || (parentOf.has(c) && narrower(g, parentOf.get(c)));
     for (const name of reply.binds) {
       const given = root ? reply.modules.some(([n]) => n === name) : handed.includes(name);

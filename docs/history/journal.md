@@ -5229,3 +5229,15 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   on the Max plan; both 100% in the end. The same as the gate, on a tenth of the primer, with
   every `uses` clause the models wrote within its grant. The misses: a record left undeclared,
   and `Substring` twice, which Cairn calls `Slice` and the primer doesn't mention yet.
+
+
+## 2026-12-20: a grant of `Db.Write` covers `Db.Read`, as the spec says
+
+- **What happened.** Measuring the primer found that the compiler and a run disagreed: the
+  spec says `Db.Write` includes reading, and the compiler let a function declaring `Db.Write`
+  call a `Db.Read` tool, but a run granted `Db.Write` refused a program that declared
+  `Db.Read`. Four grant checks (the shared one the native run and `cairn test` use, the
+  loader's, the npm command's and the runner's) knew only the dot rule.
+- **Decided.** No design question: the spec settles it. The shared check now calls the
+  compiler's own rule, and the JavaScript ones carry the same one line, with a test at each
+  level and the npm command held to the native one on it.

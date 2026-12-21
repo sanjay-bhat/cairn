@@ -125,7 +125,8 @@ function parentsOf(module) {
  * or one the project declared under it (`Tool` covers `Tracker.Search`).
  */
 function covers(granted, capability, parents) {
-  const under = (g, c) => g === c || c.startsWith(g + ".");
+  // As the compiler covers: the dot rule, and `Db.Write`, which includes reading (chapter 3).
+  const under = (g, c) => g === c || c.startsWith(g + ".") || (g === "Db.Write" && c === "Db.Read");
   if (under(granted, capability)) return true;
   const parent = parents?.get(capability);
   return parent !== undefined && under(granted, parent);

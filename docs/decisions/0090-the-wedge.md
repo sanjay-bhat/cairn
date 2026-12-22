@@ -22,7 +22,7 @@ Research O ([docs/research/2026-12-17-wedge.md](../research/2026-12-17-wedge.md)
 - **Unverified:** JEP 486's page refused every fetch (HTTP 403), so Java's Security Manager is cited only as the report reported it; Roc's wiki page didn't open; Gleam's 70% "admired" and Rust's 41.6% sit in chart images. E2B says "94 of the Fortune 100 have signed up", which is sign-ups, not use.
 - **A risk the report missed.** Cloudflare's documentation says `WebAssembly.instantiate()` in a worker "only supports pre-compiled modules". A runner that compiles a model's Cairn program inside a worker, then runs it, may not work there without Cloudflare's Dynamic Worker Loader. Node and browsers compile bytes freely.
 
-The questions that reorder the roadmap went to the maintainer. The five rows he wasn't asked (O-1, O-10, O-12, O-13 and O-15) were put to him as recommendations, and he accepted them the same day.
+The questions that reorder the roadmap went to the maintainer. The five rows they weren't asked (O-1, O-10, O-12, O-13 and O-15) were put to them as recommendations, and they accepted them the same day.
 
 ## Decision
 
@@ -61,7 +61,7 @@ Asked and answered on 18 December 2026:
 | O-10 | Name TACIT, Monty and Dynamic Workers in the records and on the site, and answer the Java and .NET history | **Adopted.** This record names them; the site's comparison waits for the benchmark's numbers. The answer to Java and .NET: a Cairn grant is an import the module never receives, enforced by the engine, not a check a shared runtime makes on its own stack (decision 0068, item 8) |
 | O-11 | `Std.Db`, `Std.Kv`, Datadog export, durable runs, receipts and the full Manager chain after the wedge | **Adopted** by the maintainer as later milestones of Phase 5, still in v0.1 (decision 2) |
 | O-12 | Phase 5's AI preview release recast as the injection, budget and replay demo | **Adopted.** The preview shows the first cut: an MCP server, a task, an injected instruction refused before anything ran, a runaway loop stopped at the same step every run, and the trace replayed offline. The agent that can't delete production comes when `Std.Db` does |
-| O-13 | Reach out to TACIT's authors and the AgentDojo community for a comparison | **Deferred** until the benchmark has numbers to share. Any message goes out from the maintainer himself |
+| O-13 | Reach out to TACIT's authors and the AgentDojo community for a comparison | **Deferred** until the benchmark has numbers to share. Any message goes out from the maintainer in person |
 | O-14 | A Workers starter: a `search`/`execute` MCP server whose `execute` runs Cairn | **Deferred** by the maintainer's answer, until the spike says what workers need (decision 3) |
 | O-15 | Positioning led by permissions, with syntax presented as familiarity | **Adopted.** Readable, safe syntax is offered by Kotlin, Swift, Gleam, MoonBit and C#; checked `uses`, enforced by which imports exist, is not |
 

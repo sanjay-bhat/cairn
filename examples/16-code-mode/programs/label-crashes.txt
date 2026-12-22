@@ -1,0 +1,11 @@
+uses Tracker.SearchIssues, Tracker.AddLabel;
+
+let found = (await Tracker.SearchIssues("open"))?;
+var labelled = 0;
+foreach (issue in found.Issues) {
+    if (issue.Title.ToLower().Contains("crash") && !issue.Labels.Contains("bug")) {
+        (await Tracker.AddLabel(issue.Id, "bug"))?;
+        labelled += 1;
+    }
+}
+Console.Print($"Labelled {labelled} of {found.Issues.Count} open issues.");

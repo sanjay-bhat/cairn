@@ -67,8 +67,8 @@ jobs:
           persist-credentials: false
       - shell: bash
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install "$(cat .github/rust-version)" --profile minimal
+          rustup default "$(cat .github/rust-version)"
           for pair in ${{ matrix.targets }}; do rustup target add "${pair%%:*}"; done
           if [ "${{ matrix.build }}" = zigbuild ]; then pip install --quiet --require-hashes -r .github/release-requirements.txt; fi
       - name: Build and package
@@ -134,9 +134,8 @@ jobs:
           path: editors/vscode/cairn-vscode-*.vsix
 
   # The npm package, as a file of the release (decision 0086, as Sanjay adjusted it on 16
-  # December 2026): npm installs it from the release's address, held to its checksum, and
-  # nothing goes on npm's registry until Phase 8. Its name starts `cairn-`, so it is in
-  # SHA256SUMS and the signed statement with the rest.
+  # December 2026): npm installs it from the release's address, held to its checksum. Its name
+  # starts `cairn-`, so it is in SHA256SUMS and the signed statement with the rest.
   npm:
     needs: version
     if: needs.version.outputs.skip != 'true'
@@ -148,7 +147,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal --target wasm32-unknown-unknown && rustup default "$(cat .github/rust-version)"
       - name: Build the package
         run: |
           node scripts/build-npm.mjs --version "${{ needs.version.outputs.version }}"
@@ -160,8 +159,39 @@ jobs:
           name: npm
           path: cairn-lang-*.tgz
 
+  # The package built a second time, in another folder on another machine, has to be the same
+  # file (decisions 0095 and 0096): what is published is what this source makes, and anyone can
+  # check it (npm/PUBLISHING.md says how). The Rust version is .github/rust-version's.
+  npm-again:
+    needs: [version, npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: built/somewhere/else
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: built/somewhere/else
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal --target wasm32-unknown-unknown && rustup default "$(cat .github/rust-version)"
+      - run: |
+          node scripts/build-npm.mjs --version "${{ needs.version.outputs.version }}"
+          cd npm/cairn-lang && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm
+          path: first
+      - name: The two are the same file
+        run: |
+          sha256sum "$GITHUB_WORKSPACE"/first/cairn-lang-*.tgz "$RUNNER_TEMP"/cairn-lang-*.tgz
+          cmp "$GITHUB_WORKSPACE"/first/cairn-lang-*.tgz "$RUNNER_TEMP"/cairn-lang-*.tgz
+
   publish:
-    needs: [version, cli, spec, vscode, npm]
+    needs: [version, cli, spec, vscode, npm, npm-again]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release
@@ -190,3 +220,30 @@ jobs:
           gh release create "${{ needs.version.outputs.tag }}" dist/cairn-* dist/SHA256SUMS $pre \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "Cairn ${{ needs.version.outputs.tag }}" --notes-file dist/release-notes.md
+
+  # npm's registry (decision 0096). This only stages a version: it goes public when the
+  # maintainer approves it on npmjs.com with their passkey, so no merge publishes by itself. Off
+  # until the repository's variable NPM_STAGE is `on`, which is set with the trusted publisher on
+  # npm and the `npm` environment here, which only `main` may use (npm/PUBLISHING.md). It holds
+  # no token: npm trusts this workflow's identity, and says so as the package's provenance. It
+  # sends the file the release has, and runs nothing of ours.
+  npm-stage:
+    needs: [version, publish]
+    if: vars.NPM_STAGE == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write # npm's trusted publishing
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm
+      - name: Stage it for approval
+        run: |
+          npm stage --help > /dev/null 2>&1 || { echo "::error::npm $(npm --version) can't stage a version: it needs 11.15 or later"; exit 1; }
+          npm stage publish ./cairn-lang-*.tgz --access public --ignore-scripts

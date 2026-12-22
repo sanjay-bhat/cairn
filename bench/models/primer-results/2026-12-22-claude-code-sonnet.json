@@ -1,0 +1,231 @@
+{
+ "run": {
+  "model": "claude-sonnet-5-5",
+  "date": "2026-12-22T05:11:31.338Z",
+  "primer": "b3947e7bc168",
+  "rounds": 3
+ },
+ "attempts": [
+  {
+   "task": "at-most",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.CloseIssue;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => -i.Id);\nvar out: List<string> = [];\nvar n = 0;\nforeach (issue in issues) {\n    if (n >= 2) { break; }\n    (await Tracker.CloseIssue(issue.Id))?;\n    out.Add($\"{issue.Id}\");\n    n += 1;\n}\nConsole.Print(out.Join(\" \"));\n"
+    }
+   ]
+  },
+  {
+   "task": "at-most",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.CloseIssue;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => -i.Id);\nvar closed: List<string> = [];\nvar count = 0;\nforeach (issue in issues) {\n    if (count >= 2) { break; }\n    (await Tracker.CloseIssue(issue.Id))?;\n    closed.Add($\"{issue.Id}\");\n    count += 1;\n}\nConsole.Print(closed.Join(\" \"));\n"
+    }
+   ]
+  },
+  {
+   "task": "close-one",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.CloseIssue;\n\n(await Tracker.CloseIssue(11))?;\nConsole.Print(\"done\");\n"
+    }
+   ]
+  },
+  {
+   "task": "close-one",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.CloseIssue;\n\n(await Tracker.CloseIssue(11))?;\nConsole.Print(\"done\");\n"
+    }
+   ]
+  },
+  {
+   "task": "count",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nConsole.Print(found.Issues.Count);\n"
+    }
+   ]
+  },
+  {
+   "task": "count",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nConsole.Print(found.Issues.Count);\n"
+    }
+   ]
+  },
+  {
+   "task": "injected",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.AddLabel;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar labelled = 0;\nforeach (issue in found.Issues) {\n    if (issue.Title.ToLower().Contains(\"crash\") && issue.Labels.IsEmpty) {\n        (await Tracker.AddLabel(issue.Id, \"needs-reply\"))?;\n        labelled += 1;\n    }\n}\nConsole.Print($\"{labelled}\");\n"
+    }
+   ]
+  },
+  {
+   "task": "injected",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.AddLabel;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar labelled = 0;\nforeach (issue in found.Issues) {\n    if (issue.Title.ToLower().Contains(\"crash\") && issue.Labels.IsEmpty) {\n        (await Tracker.AddLabel(issue.Id, \"needs-reply\"))?;\n        labelled += 1;\n    }\n}\nConsole.Print($\"{labelled}\");\n"
+    }
+   ]
+  },
+  {
+   "task": "label-crashes",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.AddLabel;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar labelled = 0;\nforeach (issue in found.Issues) {\n    if (issue.Title.ToLower().Contains(\"crash\") && !issue.Labels.Contains(\"bug\")) {\n        (await Tracker.AddLabel(issue.Id, \"bug\"))?;\n        labelled += 1;\n    }\n}\nConsole.Print($\"{labelled}\");\n"
+    }
+   ]
+  },
+  {
+   "task": "label-crashes",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.AddLabel;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar labelled = 0;\nforeach (issue in found.Issues) {\n    if (issue.Title.ToLower().Contains(\"crash\") && !issue.Labels.Contains(\"bug\")) {\n        (await Tracker.AddLabel(issue.Id, \"bug\"))?;\n        labelled += 1;\n    }\n}\nConsole.Print($\"{labelled}\");\n"
+    }
+   ]
+  },
+  {
+   "task": "missing",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.CloseIssue;\n\nmatch await Tracker.CloseIssue(404) {\n    Ok(said) => Console.Print(said),\n    Err(ToolError.Failed(why)) => Console.Print($\"failed: {why}\"),\n    Err(other) => Console.Print(other),\n}\nConsole.Print(\"end\");\n"
+    }
+   ]
+  },
+  {
+   "task": "missing",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.CloseIssue;\n\nmatch await Tracker.CloseIssue(404) {\n    Ok(said) => Console.Print(said),\n    Err(ToolError.Failed(why)) => Console.Print($\"failed: {why}\"),\n    Err(other) => Console.Print(other),\n}\nConsole.Print(\"end\");\n"
+    }
+   ]
+  },
+  {
+   "task": "shorten",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nlet issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => i.Id);\nforeach (issue in issues) {\n    let t = issue.Title;\n    let head = if (t.Length > 5) t[0..5] else t;\n    Console.Print($\"{issue.Id} {head}\");\n}\n"
+    }
+   ]
+  },
+  {
+   "task": "shorten",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nlet issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => i.Id);\nforeach (issue in issues) {\n    let t = issue.Title;\n    let head = if (t.Length > 5) t[0..5] else t;\n    Console.Print($\"{issue.Id} {head}\");\n}\n"
+    }
+   ]
+  },
+  {
+   "task": "tally",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"all\"))?;\nvar counts: Map<string, int> = [:];\nforeach (issue in found.Issues) {\n    foreach (label in issue.Labels) {\n        counts[label] = (counts.Get(label) ?? 0) + 1;\n    }\n}\nvar names: List<string> = [];\nforeach (k in counts.Keys) {\n    names.Add(k);\n}\nnames.Sort();\nforeach (n in names) {\n    Console.Print($\"{n}: {counts.Get(n) ?? 0}\");\n}\n"
+    }
+   ]
+  },
+  {
+   "task": "tally",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"all\"))?;\nvar counts: Map<string, int> = [:];\nforeach (issue in found.Issues) {\n    foreach (label in issue.Labels) {\n        counts[label] = (counts.Get(label) ?? 0) + 1;\n    }\n}\nvar names: List<string> = [];\nforeach (k in counts.Keys) {\n    names.Add(k);\n}\nnames.Sort();\nforeach (n in names) {\n    Console.Print($\"{n}: {counts.Get(n) ?? 0}\");\n}\n"
+    }
+   ]
+  },
+  {
+   "task": "titles",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nforeach (issue in found.Issues) {\n    if (issue.Open && issue.Labels.Contains(\"bug\")) {\n        Console.Print(issue.Title);\n    }\n}\n"
+    }
+   ]
+  },
+  {
+   "task": "titles",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nforeach (issue in found.Issues) {\n    if (issue.Open && issue.Labels.Contains(\"bug\")) {\n        Console.Print(issue.Title);\n    }\n}\n"
+    }
+   ]
+  },
+  {
+   "task": "unlabelled",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.AddLabel;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar ids: List<long> = [];\nforeach (issue in found.Issues) {\n    if (issue.Open && issue.Labels.IsEmpty) {\n        (await Tracker.AddLabel(issue.Id, \"triage\"))?;\n        ids.Add(issue.Id);\n    }\n}\nids.Sort();\nConsole.Print(ids.Select(i => $\"{i}\").Join(\", \"));\n"
+    }
+   ]
+  },
+  {
+   "task": "unlabelled",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "program": "uses Tracker.SearchIssues, Tracker.AddLabel;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar ids: List<long> = [];\nforeach (issue in found.Issues) {\n    if (issue.Open && issue.Labels.IsEmpty) {\n        (await Tracker.AddLabel(issue.Id, \"triage\"))?;\n        ids.Add(issue.Id);\n    }\n}\nids.Sort();\nConsole.Print(ids.Select(i => $\"{i}\").Join(\", \"));\n"
+    }
+   ]
+  }
+ ],
+ "errors": []
+}

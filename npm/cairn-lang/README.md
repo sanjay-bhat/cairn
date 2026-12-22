@@ -12,18 +12,22 @@ npx cairn test                  # every test of the project, each on a fresh ins
 npx cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
 ```
 
-**Until Phase 5's npm preview it isn't on npm's registry**: each of Cairn's
-[GitHub releases](https://github.com/sanjay-bhat/cairn/releases) carries it as
-`cairn-lang-<version>.tgz`, listed in the release's `SHA256SUMS` and its signed statement of
-where it was built. Install that file into a project, and run it as `npx cairn` from there:
+Those run in a project that has this package. **Install it before the first `npx`**, since npm has
+another package called `cairn`, someone else's, which `npx` would offer in its place
+(`npx --no-install cairn` never does).
+
+Each of Cairn's [GitHub releases](https://github.com/sanjay-bhat/cairn/releases) carries the
+package as `cairn-lang-<version>.tgz`, listed in the release's `SHA256SUMS` and its signed
+statement of where it was built. Put the newest release's number in place of each X:
 
 ```sh
 npm install --save-dev --ignore-scripts https://github.com/sanjay-bhat/cairn/releases/download/v0.0.X/cairn-lang-0.0.X.tgz
 ```
 
-npm records the file's checksum in `package-lock.json`, so the next install is held to it. (The
-`cairn-lang` on npm's registry is a placeholder holding the name; the one called `cairn` is
-someone else's.)
+npm records the file's checksum in `package-lock.json`, so the next install is held to it. On npm's
+registry, `cairn-lang` 0.0.0 is only a placeholder that holds the name; any later version there is
+the same file as that release's (`npm view cairn-lang version` says which is newest).
+[How to rebuild one and compare](https://github.com/sanjay-bhat/cairn/blob/main/npm/PUBLISHING.md#checking-that-a-package-is-what-the-source-makes).
 
 - **No dependencies, and nothing runs when it is installed.** The package is one WebAssembly
   file, the compiler the playground runs, and the small JavaScript that runs it.
@@ -86,16 +90,22 @@ say: `cairn why` marks each one.
 `cairn-lang/codemode` runs a program a model wrote against your tools (decision 0093): it checks it, refuses it before any of it runs if it reaches a tool you didn't grant, and runs it in a worker thread with limits on steps, tool calls, time, memory and output.
 
 ```js
-import { createRunner, declareTools, fromMcp } from "cairn-lang/codemode";
+import { PRIMER, createRunner, declareTools, explain, fromMcp } from "cairn-lang/codemode";
 
 const declarations = await declareTools("tracker", await client.listTools()); // or the file `cairn tools` wrote
 const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
-// Show the model `runner.signatures`; then, with what it wrote:
+// Tell the model `${PRIMER}\n\n${runner.signatures}` and the task; then, with what it wrote:
 const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker.AddLabel"], budget: { steps: 1_000_000 } });
 // result.outcome: "errors", "refused", "finished", "panicked", "ended" or "budget"
+// result.failures: calls that failed or weren't allowed, though the program may have finished
+// explain(result): any of it as text to send back to the model
 ```
 
-`run(code, { record: true })` keeps a trace of every tool call; `runner.replay(code, result.trace)` runs it again exactly, calling nothing, which is how a failure seen once is seen again. A trace holds whatever your tools returned.
+`run(code, { record: true })` keeps a trace of every tool call; `runner.replay(code, result.trace)` runs it again exactly, its answers in the order they came, calling nothing, which is how a failure seen once is seen again. A trace holds whatever your tools returned.
+
+`run(code, { grant, approve })` asks you before each call, with the tool and the arguments as they will be sent: `approve: async ({ tool, arguments: args }) => tool !== "close_issue" || (await askSomeone(tool, args))`. Only `true` is a yes, and a text is a no with that reason, which the program reads. The run's time doesn't run out while someone thinks. Show the arguments as text: a model wrote them, and they are exactly what is sent (a call whose arguments could be read two ways, or hold a number JavaScript can't, isn't made). A program can ask as often as its budget of calls allows, and two of its tasks can ask at once.
+
+A whole example, with a server, a planted instruction and a replay, is [`examples/16-code-mode`](https://github.com/sanjay-bhat/cairn/tree/main/examples/16-code-mode).
 
 A tool's description is the server's word: it is shown to the model as a doc comment and decides nothing. Keep the generated file in your repository and review it; pass the server's list as `live` and a tool whose definition changed since is refused.
 

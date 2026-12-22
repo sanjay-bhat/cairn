@@ -1897,8 +1897,8 @@ impl<'a> Parser<'a> {
                     if matches!(self.peek(), TokenKind::Int { .. } | TokenKind::Float { .. }) {
                         let number = self.bump().span;
                         self.diags.push(
-                            Diagnostic::error("C0121", "Cairn has no `.0`: a tuple's parts aren't numbered", number)
-                                .with_label("not a name")
+                            Diagnostic::error("C0121", "a tuple's parts aren't numbered in Cairn", number)
+                                .with_label("a number where a name goes")
                                 .with_note(
                                     "take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach`",
                                 ),

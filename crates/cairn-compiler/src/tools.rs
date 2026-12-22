@@ -12,7 +12,7 @@
 //! and direction characters taken out, and every name the program sees is made here from
 //! letters and digits, never copied.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::json::{self, Value};
 
@@ -257,6 +257,7 @@ pub fn generate(server: &str, list: &str, date: &str) -> Result<String, String> 
         owner: owner.clone(),
         records: Vec::new(),
         taken: reserved(&owner),
+        numbered: BTreeMap::new(),
         methods: Vec::new(),
     };
     let mut seen: Vec<(String, String)> = Vec::new();
@@ -664,6 +665,109 @@ fn kind(schema: &Value) -> (Kind<'_>, bool) {
     (k, nullable)
 }
 
+/// What a schema says of a value beyond its type, a sentence each: its description, cut at
+/// `max`, the texts it may be (its own, or its items'), its range, its format and its default.
+fn about(schema: &Value, max: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(d) = schema.get("description").as_str() {
+        let lines: Vec<String> = doc_text(d, max).into_iter().map(unspoofed).collect();
+        if !lines.is_empty() {
+            out.push(lines.join(" "));
+        }
+    }
+    // What is said of the value may be under the `anyOf` that only adds `null` to it.
+    let mut layers = vec![schema];
+    while let [.., last] = layers[..] {
+        match options(last)[..] {
+            [only] => layers.push(only),
+            _ => break,
+        }
+    }
+    let of = |key: &str| {
+        layers
+            .iter()
+            .map(|s| s.get(key))
+            .find(|v| **v != Value::Null)
+    };
+    let mut said = choices(schema).map(|c| ("One of", c));
+    if said.is_none() {
+        said = of("items").and_then(choices).map(|c| ("Each is one of", c));
+    }
+    if let Some((says, all)) = said.filter(|(_, all)| !all.is_empty()) {
+        // As many as fit, whole: one cut in the middle is a text the server never had.
+        let mut room = 400usize;
+        let shown: Vec<&str> = all
+            .iter()
+            .map(String::as_str)
+            .take_while(|c| {
+                let fits = c.len() + 2 <= room;
+                room = room.saturating_sub(c.len() + 2);
+                fits
+            })
+            .collect();
+        let more = match all.len() - shown.len() {
+            0 => String::new(),
+            n if shown.is_empty() => format!(" {n} texts, too long to list"),
+            n => format!(", and {n} more"),
+        };
+        out.push(format!("{says} {}{more}.", shown.join(", ")).replace("  ", " "));
+    }
+    for (key, says) in [
+        ("minimum", "At least"),
+        ("maximum", "At most"),
+        ("exclusiveMinimum", "More than"),
+        ("exclusiveMaximum", "Less than"),
+    ] {
+        if let Some(v @ Value::Num(_)) = of(key) {
+            let n = v.to_json();
+            // JavaScript's own limits, which zod writes of every whole number, are no news.
+            if !n.trim_start_matches('-').starts_with("900719925474099") {
+                out.push(format!("{says} {n}."));
+            }
+        }
+    }
+    if let Some(f) = of("format").and_then(Value::as_str) {
+        out.push(format!("Its format is {}.", lit(f)));
+    }
+    if schema.has("default") {
+        out.push(format!(
+            "The server's default is {}.",
+            schema.get("default").to_json()
+        ));
+    }
+    out
+}
+
+/// The shapes a schema gives a choice of, but for `null`.
+fn options(schema: &Value) -> Vec<&Value> {
+    ["anyOf", "oneOf"]
+        .iter()
+        .flat_map(|c| schema.get(c).as_array())
+        .filter(|o| o.get("type").as_str() != Some("null"))
+        .collect()
+}
+
+/// The values a schema allows, when it lists them all: a choice of shapes does only when each
+/// of them does.
+fn choices(schema: &Value) -> Option<Vec<String>> {
+    if schema.has("enum") {
+        return Some(
+            schema
+                .get("enum")
+                .as_array()
+                .iter()
+                .map(Value::to_json)
+                .collect(),
+        );
+    }
+    let shapes = options(schema);
+    if shapes.is_empty() {
+        return None;
+    }
+    let all: Option<Vec<Vec<String>>> = shapes.into_iter().map(choices).collect();
+    all.map(|a| a.concat())
+}
+
 /// Which way a type crosses: an argument, written; or an answer, read.
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
@@ -680,6 +784,9 @@ struct Record {
     fields: Vec<Field>,
     /// Properties a record leaves out, since they have no Cairn type yet.
     left_out: Vec<String>,
+    /// Has a property that must be there and may be `null`. A record's `None` is left out when
+    /// it is written, so as an argument it couldn't say `null`: it is written as JSON instead.
+    needs_null: bool,
 }
 
 struct Field {
@@ -713,14 +820,20 @@ struct Method {
 }
 
 enum Read {
-    Typed { strict: bool },
+    Typed {
+        strict: bool,
+    },
     Raw,
+    /// It declares no answer, so whatever it gives is taken, as text.
+    Text,
 }
 
 struct Gen {
     owner: String,
     records: Vec<Record>,
     taken: BTreeSet<String>,
+    /// The next number to try for a name that is taken.
+    numbered: BTreeMap<String, u32>,
     methods: Vec<Method>,
 }
 
@@ -763,32 +876,12 @@ impl Gen {
                 Some((t, _)) => (t, false),
                 None => ("string".to_string(), true),
             };
-            let mut about: Vec<String> = Vec::new();
-            if let Some(d) = schema.get("description").as_str() {
-                let lines: Vec<String> = doc_text(d, 500).into_iter().map(unspoofed).collect();
-                if !lines.is_empty() {
-                    about.push(lines.join(" "));
-                }
-            }
-            let choices: Vec<String> = schema
-                .get("enum")
-                .as_array()
-                .iter()
-                .map(|v| v.to_json())
-                .collect();
-            if !choices.is_empty() {
-                about.push(format!("One of {}.", choices.join(", ")));
-            }
-            if schema.has("default") {
-                about.push(format!(
-                    "The server's default is {}.",
-                    schema.get("default").to_json()
-                ));
-            }
+            let mut about = doc_text(&about(schema, 500).join(" "), 1_000);
+            // After the cut, so however long a server goes on, this is said.
             if raw {
                 about.push("JSON text, as the server's schema describes it: there is no Cairn type for it yet.".into());
             }
-            let about = (!about.is_empty()).then(|| doc_text(&about.join(" "), 600).join(" "));
+            let about = (!about.is_empty()).then(|| about.join(" "));
             params.push(Param {
                 name: pname,
                 wire: wire.clone(),
@@ -819,7 +912,7 @@ impl Gen {
                 }
             }
         } else {
-            ("string".to_string(), Read::Typed { strict: true })
+            ("string".to_string(), Read::Text)
         };
         let hints = tool.get("annotations");
         let mut said = Vec::new();
@@ -875,10 +968,11 @@ impl Gen {
         let shape = canonical(schema).to_json();
         if let Some(r) = self.records.iter_mut().find(|r| r.shape == shape) {
             r.way_in |= way == Way::In;
-            if way == Way::In && !r.left_out.is_empty() {
+            let name = r.name.clone();
+            if way == Way::In && self.reaches(&name, |r| r.needs_null || !r.left_out.is_empty()) {
                 return None;
             }
-            return Some(r.name.clone());
+            return Some(name);
         }
         let wanted = schema
             .get("title")
@@ -908,6 +1002,8 @@ impl Gen {
             .collect();
         let mut fields = Vec::new();
         let mut left_out = Vec::new();
+        let mut needs_null = false;
+        let mut about_fields = Vec::new();
         for (wire, prop) in schema.get("properties").as_obj().unwrap_or(&[]) {
             // A property with no name can't be a field's JSON name.
             if wire.is_empty() {
@@ -930,7 +1026,14 @@ impl Gen {
                     left_out.push(wire.clone());
                 }
                 Some((t, nullable)) => {
-                    let optional = nullable || !required.contains(&wire.as_str());
+                    let must = required.contains(&wire.as_str());
+                    needs_null |= nullable && must;
+                    let optional = nullable || !must;
+                    let about = about(prop, 200);
+                    if !about.is_empty() {
+                        let said = doc_text(&about.join(" "), 1_000).join(" ");
+                        about_fields.push(format!("`{fname}`: {said}"));
+                    }
                     fields.push(Field {
                         name: fname,
                         wire: wire.clone(),
@@ -941,7 +1044,8 @@ impl Gen {
             }
         }
         // An argument can't leave out a property the server needs.
-        if way == Way::In && left_out.iter().any(|w| required.contains(&w.as_str())) {
+        if way == Way::In && (needs_null || left_out.iter().any(|w| required.contains(&w.as_str())))
+        {
             self.taken.remove(&name);
             return None;
         }
@@ -954,9 +1058,10 @@ impl Gen {
             .as_str()
             .map(|d| doc_text(d, 600))
             .unwrap_or_default();
+        doc.extend(about_fields);
         if !left_out.is_empty() {
             doc.push(format!(
-                "Left out, with no Cairn type yet: {}.",
+                "Left out, with no Cairn type yet, so a program can't use them: {}.",
                 left_out
                     .iter()
                     .map(|w| lit(w))
@@ -971,11 +1076,12 @@ impl Gen {
             doc,
             fields,
             left_out,
+            needs_null,
         });
         Some(name)
     }
 
-    fn free_name(&self, wanted: &str, method: &str) -> String {
+    fn free_name(&mut self, wanted: &str, method: &str) -> String {
         if !self.taken.contains(wanted) {
             return wanted.to_string();
         }
@@ -987,15 +1093,26 @@ impl Gen {
         if !self.taken.contains(&prefixed) {
             return prefixed;
         }
-        (2..)
-            .map(|n| format!("{prefixed}{n}"))
-            .find(|n| !self.taken.contains(n))
-            .unwrap_or(prefixed)
+        // From where the last one of this name stopped: a list with thousands of one title
+        // took seconds to count from 2 each time (review of 22 December 2026).
+        let next = self.numbered.entry(prefixed.clone()).or_insert(2);
+        loop {
+            let name = format!("{prefixed}{next}");
+            *next += 1;
+            if !self.taken.contains(&name) {
+                return name;
+            }
+        }
     }
 
     /// Whether every record a type reaches kept all its properties, so it can be read
     /// exactly.
     fn all_kept(&self, ty: &str) -> bool {
+        !self.reaches(ty, |r| !r.left_out.is_empty())
+    }
+
+    /// Whether a type reaches a record that is so.
+    fn reaches(&self, ty: &str, so: impl Fn(&Record) -> bool) -> bool {
         // The records named in the type, and in their fields, and so on, by whole names.
         let names = |t: &str| -> Vec<String> {
             t.split(|c: char| !c.is_ascii_alphanumeric())
@@ -1011,15 +1128,15 @@ impl Gen {
             }
             seen.push(n.clone());
             if let Some(r) = self.records.iter().find(|r| r.name == n) {
-                if !r.left_out.is_empty() {
-                    return false;
+                if so(r) {
+                    return true;
                 }
                 for f in &r.fields {
                     todo.extend(names(&f.ty));
                 }
             }
         }
-        true
+        false
     }
 
     fn finish(self, server: &str, date: &str) -> String {
@@ -1132,6 +1249,7 @@ impl Gen {
                     m.result
                 )),
                 Read::Raw => out.push_str(&format!("        return Tools.Raw({answer});\n")),
+                Read::Text => out.push_str(&format!("        return Tools.Text({answer});\n")),
             }
             out.push_str("    }\n");
         }
@@ -1364,6 +1482,71 @@ mod tests {
             .contains("isn't a day"));
     }
 
+    /// What a schema says beyond a type (decision 0099, and the review of its own fixes).
+    #[test]
+    fn a_doc_comment_says_what_a_schema_does_and_no_more() {
+        let of = |schema: &str| {
+            let list = format!(
+                r#"{{"tools":[{{"name":"set","inputSchema":{{"type":"object","properties":{{"v":{schema}}}}}}}]}}"#
+            );
+            let text = generate("s", &list, "2026-12-22").unwrap();
+            text.lines()
+                .find_map(|l| l.trim().strip_prefix("/// `v`: "))
+                .unwrap_or("")
+                .to_string()
+        };
+        // Under the `anyOf` that only adds `null`, as Pydantic writes what may be left out.
+        assert_eq!(
+            of(
+                r#"{"anyOf":[{"type":"integer","minimum":1,"maximum":100},{"type":"null"}],"default":5}"#
+            ),
+            "At least 1. At most 100. The server's default is 5."
+        );
+        assert_eq!(
+            of(
+                r#"{"anyOf":[{"type":"array","items":{"type":"string","enum":["a","b"]}},{"type":"null"}]}"#
+            ),
+            r#"Each is one of "a", "b"."#
+        );
+        // Any text will do, so the two named aren't all there is.
+        let any = of(r#"{"anyOf":[{"enum":["red","blue"]},{"type":"string"}]}"#);
+        assert!(!any.contains("One of"), "{any}");
+        // However many choices, what is said of its form is still there, and none is cut short.
+        let many: Vec<String> = (0..90).map(|n| format!(r#""status_{n}""#)).collect();
+        let raw = of(&format!(
+            r#"{{"anyOf":[{{"enum":[{}]}},{{"type":"object","enum":[{{}}]}}]}}"#,
+            many.join(",")
+        ));
+        assert!(
+            raw.contains(r#""status_0", "#) && raw.contains(" more."),
+            "{raw}"
+        );
+        assert!(raw.contains("JSON text, as the server's schema"), "{raw}");
+        assert!(!raw.contains("(cut)"), "{raw}");
+    }
+
+    /// Thousands of parameters of one title are numbered without counting from the start.
+    #[test]
+    fn many_records_of_one_title_get_names_of_their_own() {
+        let params: Vec<String> = (0..300)
+            .map(|n| {
+                format!(
+                    r#""p{n}":{{"type":"object","title":"T","properties":{{"f{n}":{{"type":"string"}}}}}}"#
+                )
+            })
+            .collect();
+        let list = format!(
+            r#"{{"tools":[{{"name":"set","inputSchema":{{"type":"object","properties":{{{}}}}}}}]}}"#,
+            params.join(",")
+        );
+        let text = generate("s", &list, "2026-12-22").unwrap();
+        let names: BTreeSet<&str> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("public record ")?.split('(').next())
+            .collect();
+        assert_eq!(names.len(), 300);
+    }
+
     /// Tag characters and the other format characters (decision 0095, P-7; the review of 21
     /// December 2026): refused in a tool's name, and never shown to a model in its description.
     #[test]
@@ -1412,7 +1595,9 @@ mod tests {
             "{odd}"
         );
         assert!(
-            odd.contains("Left out, with no Cairn type yet: \"\", \"ID\"."),
+            odd.contains(
+                "Left out, with no Cairn type yet, so a program can't use them: \"\", \"ID\"."
+            ),
             "{odd}"
         );
         // A key given twice is refused, and a name that hides characters.

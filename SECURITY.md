@@ -35,6 +35,8 @@ gh attestation verify cairn-vX.Y.Z-macos-arm64.tar.gz --repo sanjay-bhat/cairn \
 
 The second command needs the GitHub CLI. It fails unless the file was built by this repository's release workflow, from `main`. Keep the last two options: with `--repo` alone it would also accept a file signed by any other workflow in this repository, on any branch.
 
+Since 22 December 2026 no release tag can be moved or deleted, and the files of releases after v0.0.61 can't be replaced once they are out (GitHub's immutable releases). Earlier releases' files have only the check above.
+
 ## Supported versions
 
 Until v0.1.0, only the latest pre-release gets fixes.

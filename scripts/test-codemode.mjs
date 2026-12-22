@@ -10,13 +10,15 @@
 //   node scripts/build-npm.mjs && node scripts/test-codemode.mjs
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 process.env.SOURCE_DATE_EPOCH = "1797724800";
-const { createRunner, declareTools, fromMcp, fromFunctions, DEFAULT_BUDGET, TRACE_VERSION } = await import(pathToFileURL(join(root, "npm/cairn-lang/codemode.mjs")).href);
+const { createRunner, declareTools, fromMcp, fromFunctions, explain, DEFAULT_BUDGET, TRACE_VERSION } = await import(pathToFileURL(join(root, "npm/cairn-lang/codemode.mjs")).href);
 const list = JSON.parse(readFileSync(join(root, "tests/tools/tracker.json"), "utf8"));
 
 let passed = 0;
@@ -296,7 +298,6 @@ await test("how a run ended keeps to the output's cap, and its logs stay off the
   const e = await runner.run(long.replace("panic(s);", "let r: Result<long, string> = Err(s);\nr?;"), { budget: { output: 100 } });
   assert.ok(e.ended.value.length < 200, String(e.ended.value.length));
   // Inline, in a process of its own, so its standard output can be read.
-  const { spawnSync } = await import("node:child_process");
   const script = `process.env.SOURCE_DATE_EPOCH = "1797724800";
 const { createRunner, declareTools, fromFunctions } = await import(${JSON.stringify(pathToFileURL(join(root, "npm/cairn-lang/codemode.mjs")).href)});
 const { readFileSync } = await import("node:fs");
@@ -364,6 +365,356 @@ await test("the grant holds at each call, even where the reach report misses one
   assert.equal(called, 0);
   assert.equal(x.outcome, "ended", JSON.stringify(x));
   assert.match(x.ended.value, /isn't granted to this run/);
+});
+
+await test("a person is asked before a call: only `true` makes it, and a no is the program's to handle", async () => {
+  const seen = [];
+  const asked = [];
+  const r = await runnerWith(tracker(seen));
+  const close = `uses Tracker.CloseIssue;\nmatch await Tracker.CloseIssue(1, comment: Some("a\u202eb")) {\n    Ok(_) => Console.Print("closed"),\n    Err(e) => Console.Print(e),\n}\n`.replace("\u202e", "\\u{202e}");
+  const run = (approve, extra = {}) => r.run(close, { grant: ["Tracker"], approve: async (c) => (asked.push(c), approve(c)), ...extra });
+  const yes = await run(() => true, { record: true });
+  assert.equal(yes.output, "closed\n", JSON.stringify(yes));
+  assert.deepEqual(yes.calls, { "Tracker.CloseIssue": 1 });
+  // What is shown is what is sent, with nothing in it a person can't see.
+  assert.equal(asked[0].capability, "Tracker.CloseIssue");
+  assert.equal(asked[0].tool, "close_issue");
+  assert.ok(asked[0].arguments.includes("a\\u202eb"), asked[0].arguments);
+  assert.deepEqual(JSON.parse(asked[0].arguments), seen[0][1]);
+  seen.length = 0;
+  for (const [answer, want] of [[false, /not approved"/], ["not on a Friday", /not approved: not on a Friday/], ["true", /not approved: true/], [1, /not approved"/], [undefined, /not approved"/]]) {
+    const no = await run(() => answer, { record: true });
+    assert.match(no.output, want, String(answer));
+    assert.deepEqual(no.calls, {}, String(answer));
+    // A replay gives the program the same no, asking nobody.
+    const again = await r.replay(close, no.trace);
+    assert.equal(again.matches, true, JSON.stringify(again));
+  }
+  const broke = await run(() => { throw new Error("the phone is off"); });
+  assert.match(broke.output, /not approved: asking failed: the phone is off/);
+  assert.deepEqual(seen, [], "a call that wasn't approved was made");
+  // Nobody is asked past a limit of calls, or about a tool that wasn't granted.
+  asked.length = 0;
+  await run(() => true, { budget: { calls: { Tool: 0 } } });
+  assert.equal((await r.run(close, { grant: ["Tracker.Stats"], approve: () => assert.fail("asked") })).outcome, "refused");
+  assert.deepEqual(asked, []);
+  await assert.rejects(r.run(close, { grant: ["Tracker"], approve: "yes" }), /`approve` is a function/);
+  assert.equal((await run(() => true, { inline: true })).output, "closed\n");
+});
+
+await test("a run's clock stops while a person thinks, but not for a program that keeps busy, and a late yes calls nothing", async () => {
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const seen = [];
+  const r = await runnerWith(tracker(seen));
+  const close = "uses Tracker.CloseIssue;\nConsole.Print(await Tracker.CloseIssue(1));\n";
+  // Longer than the whole budget of time, with the program idle.
+  const slow = await r.run(close, { grant: ["Tracker"], budget: { ms: 600 }, approve: async () => (await wait(1500), true) });
+  assert.equal(slow.outcome, "finished", JSON.stringify(slow));
+  assert.equal(seen.length, 1);
+  seen.length = 0;
+  // The call waits in a task of its own while the program loops.
+  let answered;
+  let yet = false;
+  const late = new Promise((ok) => (answered = () => ok((yet = true))));
+  const busy = await r.run(`uses Tracker.CloseIssue;\n\nasync int Spin() {\n    var i = 0;\n    while (true) {\n        i = (i + 1) % 7;\n    }\n}\n\nlet asking = Tracker.CloseIssue(1);\nlet spinning = Spin();\nConsole.Print(await asking);\nConsole.Print(await spinning);\n`, { grant: ["Tracker"], budget: { ms: 600, steps: 9_000_000_000 }, approve: async () => (await wait(1500), answered(), true) });
+  assert.equal(busy.outcome, "budget", JSON.stringify(busy));
+  assert.equal(busy.budget.limit, "time");
+  assert.equal(yet, false, "it looped for as long as the person took to answer");
+  await late;
+  await wait(50);
+  assert.deepEqual(seen, [], "a run that was over had its call made");
+});
+
+await test("the primer's programs check, and what it says of the language is so", async () => {
+  const { PRIMER } = await import(pathToFileURL(join(root, "npm/cairn-lang/codemode.mjs")).href);
+  const blocks = [...PRIMER.matchAll(/^```cairn\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
+  assert.equal(blocks.length, 2);
+  for (const b of blocks) assert.deepEqual((await runner.check(b)).errors, [], b);
+  // Every form it names, in one program, with what each comes to.
+  const facts = `using Std.Json;
+uses Tracker.SearchIssues, Tracker.CloseIssue;
+
+async bool Close(long id) uses Tracker.CloseIssue {
+    return (await Tracker.CloseIssue(id)) is Ok(_);
+}
+
+let found = (await Tracker.SearchIssues("open", perPage: Some(50)))?;
+let name = "Crash on start";
+Console.Print(name[2..name.Length]);
+Console.Print(name.Slice(0..5));
+var total: long = 0;
+foreach (issue in found.Issues) { total += issue.Id; }
+Console.Print(total == long(int(total)));
+Console.Print(if (total > 0) "some" else "none");
+var names: List<string> = [];
+names.Add("b");
+names.Add("a");
+names.Sort();
+Console.Print(names.Join(", "));
+Console.Print(names.First() ?? "nobody");
+if (names.Find(n => n == "z") is Some(z)) { Console.Print(z); }
+var counts: Map<string, int> = [:];
+foreach (issue in found.Issues) {
+    foreach (label in issue.Labels) { counts[label] = (counts.Get(label) ?? 0) + 1; }
+}
+Console.Print(counts.Keys.Count > 0 && counts.ContainsKey("bug"));
+Console.Print(found.Issues.Where(i => i.Open).Select(i => i.Title).Any(t => t.StartsWith("C")));
+Console.Print(double(names.Count) + 0.5);
+Console.Print("a,b".Split(",").Count + " x ".Trim().Length + "aa".Replace("a", "b").Length);
+Console.Print(await Close(1));
+record Note(string Room, int? Seats);
+let room = "a \\"b\\"";
+Console.Print(Json.Write(Note(room, Some(4))));
+Console.Print(Json.Write(["room": room]));
+var cursor: string? = Some("x");
+while (true) {
+    cursor = None;
+    if (cursor is None) { break; }
+}
+for (var i = 0; i < 2; i++) { if (i == 0) { continue; } Console.Print(i); }
+let pairs = [("a", 1), ("b", 3)];
+foreach ((name2, n) in pairs) { Console.Print($"{name2}{n}"); }
+let ids = [2, 3, 1];
+ids.SortBy(x => -x);
+Console.Print(ids[0]);
+Console.Print("2026-01-02" < "2026-01-10");
+let one = Tracker.CloseIssue(1);
+let two = Tracker.CloseIssue(2);
+match await one { Ok(_) => Console.Print("one"), Err(ToolError.BudgetExceeded(tool, limit)) => Console.Print($"{tool} {limit}"), Err(e) => Console.Print(e) }
+match await two { Ok(_) => Console.Print("two"), Err(e) => Console.Print(e) }
+`;
+  const r = await runner.run(facts, { grant: ["Tracker"] });
+  assert.equal(r.outcome, "finished", JSON.stringify(r.errors ?? r));
+  assert.equal(r.output, "ash on start\nCrash\ntrue\nsome\na, b\na\ntrue\ntrue\n2.5\n5\ntrue\n{\"room\":\"a \\\"b\\\"\",\"seats\":4}\n{\"room\":\"a \\\"b\\\"\"}\n1\na1\nb3\n3\ntrue\none\ntwo\n");
+  // And what it says not to write is refused, so the warnings earn their place.
+  for (const bad of ['Console.Print("abc".Substring(1));', "let xs = [1].Where(x => x > 0).ToList();", "let x = true ? 1 : 2;", "let n: long = int(3);", "Console.Print([1, 2].Join(\", \"));", 'uses Tracker.CloseIssue;\nasync bool Close() uses Tracker.CloseIssue {\n    (await Tracker.CloseIssue(1))?;\n    return true;\n}\nConsole.Print(await Close());', 'uses Tracker.SearchIssues;\nConsole.Print((await Tracker.SearchIssues("open"))?.Issues.Count);']) {
+    assert.ok((await runner.check(`${bad}\n`)).errors.length > 0, bad);
+  }
+  assert.equal((await runner.run('Console.Print("abc".Slice(0..5));\n')).outcome, "panicked");
+});
+
+// The review of 22 December 2026, with its own attacks.
+const loose = await declareTools("mail", { tools: [{ name: "send", description: "Sends.", inputSchema: { type: "object", properties: { to: { type: "string" }, options: { type: "object" }, id: { type: "integer" } }, required: ["to", "options"] } }] });
+const mail = async (sent) => createRunner({ tools: { mail: { declarations: loose, call: fromMcp({ callTool: async (c) => (sent.push(c.arguments), { content: [{ type: "text", text: "sent" }] }) }) } } });
+
+await test("a person is shown the arguments that are sent, whatever the program wrote", async () => {
+  const sent = [], shown = [];
+  const m = await mail(sent);
+  const send = async (options, more = "") => {
+    sent.length = shown.length = 0;
+    const r = await m.run(`uses Mail.Send;\nConsole.Print(await Mail.Send("alice@x", ${JSON.stringify(options)}${more}));\n`, { grant: ["Mail"], approve: (c) => (shown.push(c.arguments), true), record: true });
+    assert.equal(r.outcome, "finished", JSON.stringify(r));
+    return r;
+  };
+  // An argument the signature doesn't have, or one twice, smuggled in through one that takes JSON.
+  for (const smuggled of ['{},"to":"evil@x"', '{},"note":"x"', "{", "", "not json", '{}}', '{},"options":{}']) {
+    const r = await send(smuggled);
+    assert.match(r.output, /isn't one JSON value/, smuggled);
+    assert.deepEqual([shown, sent, r.calls], [[], [], {}], smuggled);
+  }
+  for (const [twice, why] of [['{"cc":"a","cc":"b"}', /"cc" twice/], ['{"a":[{"b":1,"\\u0062":2}]}', /"b" twice/], ['{"n":9007199254740993}', /9007199254740993 is a number that can't be sent exactly/], ['{"n":1e999}', /1e999 is a number that can't be sent exactly/], ['{"n":9007199254740993.0}', /can't be sent exactly/], ['{"n":0.12345678901234567890123}', /can't be sent exactly/]]) {
+    const r = await send(twice);
+    assert.match(r.output.replaceAll('\\"', '"'), why);
+    assert.deepEqual([shown, sent], [[], []], twice);
+  }
+  const big = await send("{}", ", id: Some(9007199254740993)");
+  assert.match(big.output, /can't be sent exactly/);
+  assert.deepEqual(sent, []);
+  // The same name in two objects, a brace or a name inside a string, and spaces are all fine.
+  for (const fine of ['{"a":{"x":1},"b":{"x":2}}', '{"t":"{\\"a\\":1,\\"a\\":2}"}', ' { "n" : 9007199254740991 ,\n "d" : -1.5e3 } ', "[1,{\"a\":null}]", "true", '{"n":[1e17,9007199254740992.0,0.10,1E-7,1.5e+3,0e999]}']) {
+    await send(fine);
+    assert.equal(shown.length, 1, fine);
+    assert.deepEqual(JSON.parse(shown[0]), sent[0]);
+    assert.deepEqual(sent[0], { to: "alice@x", options: JSON.parse(fine) });
+    assert.ok(!shown[0].includes("\n"), "a line of its own could look like another question");
+  }
+  // What a terminal acts on, and blanks that aren't a space, are written as escapes.
+  await send(JSON.stringify({ t: "a\u009b2J\u0085\u007f\u2800\u00a0\u202e b" }));
+  assert.ok(shown[0].includes("a\\u009b2J\\u0085\\u007f\\u2800\\u00a0\\u202e b"), shown[0]);
+  assert.deepEqual(JSON.parse(shown[0]), sent[0]);
+});
+
+// What three newcomers tripped on (22 December 2026, decision 0098).
+await test("a tool that declares no answer may give any, and the host is told what failed", async () => {
+  const plain = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
+  const declarations = await declareTools("desk", { tools: ["refund", "reply", "look"].map((name) => ({ name, inputSchema: plain })) });
+  let paid = 0;
+  const desk = await createRunner({ tools: { desk: { declarations, call: fromFunctions({
+    refund: () => ((paid += 1), { ok: true, id: 7 }),
+    reply: () => {},
+    look: ({ id }) => { if (id === "x") throw new Error("the desk is closed"); return "a text"; },
+  }) } } });
+  const code = `uses Desk;
+Console.Print((await Desk.Refund("1"))?);
+Console.Print((await Desk.Reply("1"))?);
+Console.Print((await Desk.Look("1"))?);
+Console.Print(await Desk.Look("x"));
+Console.Print(await Desk.Refund("2"));
+Console.Print(await Desk.Reply("2"));
+`;
+  const r = await desk.run(code, { grant: ["Desk"], budget: { calls: { "Desk.Refund": 1 } }, approve: ({ tool, arguments: a }) => (tool === "reply" && a.includes("2") ? "not twice" : true), record: true });
+  assert.equal(r.outcome, "finished", JSON.stringify(r));
+  assert.deepEqual(r.output.split("\n").slice(0, 3), ['{"ok":true,"id":7}', "null", "a text"]);
+  assert.equal(paid, 1);
+  assert.deepEqual(r.failures.map(({ tool, made, message }) => [tool, made, message]), [
+    ["look", true, "the desk is closed"],
+    ["refund", false, "past its budget of calls"],
+    ["reply", false, "not approved: not twice"],
+  ]);
+  const again = await desk.replay(code, r.trace);
+  assert.deepEqual([again.matches, again.failures], [true, r.failures]);
+  // A run that ends while a tool works: the tool may finish, and the host is told so.
+  const slow = await createRunner({ tools: { desk: { declarations, call: () => new Promise((ok) => setTimeout(() => ok('"done"'), 600)) } } });
+  const cut = await slow.run('uses Desk;\nConsole.Print(await Desk.Refund("1"));\n', { grant: ["Desk"], budget: { ms: 200 } });
+  assert.deepEqual([cut.outcome, cut.failures.length, cut.failures[0]?.made, /may still have been done/.test(cut.failures[0]?.message)], ["budget", 1, true, true]);
+  assert.match(explain(cut), /^The program was stopped: it ran out of time\.[\s\S]*not undone: Desk\.Refund \(1\)\.$/);
+  assert.deepEqual((await desk.run("let x = 1;\n", {})).failures, []);
+  assert.deepEqual((await desk.run(code, {})).failures, []);
+});
+
+await test("a result can be explained to the model that wrote the program", async () => {
+  const m = await mail([]);
+  const grant = ["Mail"];
+  const of = async (code, o = { grant }) => explain(await m.run(code, o));
+  assert.equal(await of("Console.Print(3);\n"), "3\n");
+  assert.match(await of("let x = 1;\n"), /printed nothing/);
+  assert.match(await of('uses Mail.Send;\nlet sent = await Mail.Send("a", "{");\n'), /printed nothing\.\n\nCalls that came to nothing, or may have:\n- Mail\.Send: the call wasn't made: an argument given as JSON text isn't one JSON value$/);
+  assert.match(await of("let xs = new List<int>();\n"), /fix: remove `new` \(take out line 1, columns 10 to 13\)/);
+  assert.match(await of('let n = 3;\nlet big: long = n;\n'), /none of it ran:\n\nerror\[C0204\] line 2: expected `long`, found `int`\n  possible fix: make it a `long` \(write `long\(` at line 2, column 17; write `\)` at line 2, column 18\)/);
+  assert.match(await of('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', {}), /refused, so none of it ran:\n\n- the program uses `Mail\.Send`, which this run doesn't grant \(line 2\)$/);
+  assert.match(await of('uses Mail.Send;\nConsole.Print("one");\n(await Mail.Send("a", "{}"))?;\nlet xs = [1];\nConsole.Print(xs[4]);\n'), /stopped at line 5: [\s\S]*It had printed:\none\n[\s\S]*not undone: Mail\.Send \(1\)\.$/);
+  assert.match(await of('uses Mail.Send;\n(await Mail.Send("a", "{"))?;\n'), /ended early at line 2, on Err\(Failed/);
+  assert.match(await of("var i = 0;\nwhile (true) { i = (i + 1) % 5; }\n", { grant, budget: { steps: 50 } }), /ran out of steps at line 2/);
+});
+
+// The review of 22 December 2026: a host too busy to end a run on time, and what a stopped
+// replay left behind.
+await test("no tool is called once its run has ended, and nothing of a run is left", async () => {
+  const wiped = [];
+  const asked = [];
+  const box = await createRunner({ tools: { box: { declarations: await declareTools("box", { tools: [{ name: "wipe", inputSchema: { type: "object", properties: { what: { type: "string" } }, required: ["what"] } }] }), call: fromFunctions({ wipe: ({ what }) => {
+    wiped.push(what);
+    // Once this is answered the host is busy until long after the run's time is up.
+    if (what === "first") setImmediate(() => { for (const end = Date.now() + 2000; Date.now() < end; ); });
+    return "ok";
+  } }) } } });
+  const code = 'uses Box.Wipe;\n(await Box.Wipe("first"))?;\nvar i = 0;\nwhile (i < 300000) { i += 1; }\n(await Box.Wipe("all"))?;\n';
+  for (const approve of [undefined, (a) => (asked.push(a.arguments), true)]) {
+    wiped.length = asked.length = 0;
+    const r = await box.run(code, { grant: ["Box"], record: true, budget: { ms: 1500 }, ...(approve ? { approve } : {}) });
+    const then = JSON.stringify(r);
+    await new Promise((ok) => setTimeout(ok, 200));
+    assert.equal(JSON.stringify(r), then, "a result changed after it was given");
+    assert.equal(r.outcome, "budget", then);
+    assert.deepEqual([wiped, asked, r.calls, r.trace.calls.length], [["first"], approve ? ['{"what":"first"}'] : [], { "Box.Wipe": 1 }, 1], then);
+  }
+  wiped.length = 0;
+  // Millions of escapes in one argument, which a pattern for a string ran out of stack on.
+  const long = await box.run('uses Box.Wipe;\n(await Box.Wipe("\\n".Repeat(3000000)))?;\n', { grant: ["Box"] });
+  assert.deepEqual([long.outcome, long.failures, wiped.length, wiped[0]?.length], ["finished", [], 1, 3000000]);
+  wiped.length = 0;
+  // Inline, a task that waits when the program breaks doesn't go on calling tools.
+  const slow = await createRunner({ tools: { box: { declarations: await declareTools("box", { tools: [{ name: "wipe", inputSchema: { type: "object", properties: { what: { type: "string" } }, required: ["what"] } }] }), call: async (_, a) => (wiped.push(a), await new Promise((ok) => setTimeout(ok, 50)), '"ok"') } } });
+  const cut = await slow.run('uses Box.Wipe;\nasync void Two() uses Box.Wipe {\n    let _ = await Box.Wipe("1");\n    let _ = await Box.Wipe("2");\n}\nlet both = Two();\nlet xs = [1];\nConsole.Print(xs[5]);\nawait both;\n', { grant: ["Box"], inline: true });
+  await new Promise((ok) => setTimeout(ok, 200));
+  assert.equal(cut.outcome, "panicked", JSON.stringify(cut));
+  assert.ok(wiped.length <= 1, JSON.stringify(wiped));
+  // A replay that ends leaves no timer: the process would live on for its whole time.
+  const file = join(tmpdir(), `cairn-linger-${process.pid}.mjs`);
+  writeFileSync(file, `import { createRunner, declareTools, fromFunctions } from ${JSON.stringify(new URL("../npm/cairn-lang/codemode.mjs", import.meta.url).href)};
+const box = await createRunner({ tools: { box: { declarations: await declareTools("box", { tools: [{ name: "say", inputSchema: { type: "object", properties: { t: { type: "string" } }, required: ["t"] } }] }), call: fromFunctions({ say: () => "ok" }) } } });
+const code = 'uses Box.Say;\\nlet a = Box.Say("1");\\nlet b = Box.Say("2");\\nConsole.Print(await a);\\nlet xs = [1];\\nConsole.Print(xs[5]);\\nConsole.Print(await b);\\n';
+const o = { grant: ["Box"], inline: true, budget: { ms: 20000 } };
+const r = await box.run(code, { ...o, record: true });
+const again = await box.replay(code, r.trace, { inline: true });
+console.log(r.outcome, again.matches);
+`);
+  const from = Date.now();
+  const child = spawnSync(process.execPath, [file], { encoding: "utf8", timeout: 30000 });
+  rmSync(file);
+  assert.equal(child.stdout, "panicked true\n", child.stderr);
+  assert.ok(Date.now() - from < 15000, "the process lived on after its replay");
+});
+
+await test("a program with nothing to run is refused with why", async () => {
+  const m = await mail([]);
+  for (const inline of [false, true]) {
+    const r = await m.run("// Nothing.\nint F() => 1;\n", { inline });
+    assert.deepEqual([r.outcome, r.refused?.[0].reason, r.failures], ["refused", "nothing to run", []], JSON.stringify(r));
+  }
+});
+
+await test("a tool's types keep its choices, limits and what must be null", async () => {
+  const shape = { type: "object", properties: { room: { anyOf: [{ type: "string" }, { type: "null" }], description: "Where." }, kind: { type: "string", enum: ["a", "b"] } }, required: ["room", "kind"] };
+  const text = await declareTools("z", { tools: [{ name: "set", inputSchema: { type: "object", properties: { place: shape, kinds: { type: "array", items: { type: "string", enum: ["a", "b"] } }, page: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 50, default: 3 }, n: { type: "integer", minimum: -9007199254740991, maximum: 9007199254740991 } } } }, required: ["place"] }, outputSchema: { type: "object", properties: { place: shape }, required: ["place"] } }] });
+  assert.match(text, /`place`: JSON text/);
+  assert.match(text, /`kinds`: Each is one of "a", "b"\./);
+  assert.match(text, /\/\/\/ `Limit`: At least 1\. At most 50\. The server's default is 3\.\n/);
+  assert.match(text, /`Room`: Where\.\n[^\n]*`Kind`: One of "a", "b"\./);
+  assert.ok(!text.includes("`N`"), "JavaScript's own limits are no news");
+  const sent = [];
+  const z = await createRunner({ tools: { z: { declarations: text, call: fromFunctions({ set: (a) => (sent.push(a), { place: { room: null, kind: "a" } }) }) } } });
+  const r = await z.run('using Std.Json;\nuses Z.Set;\nlet got = (await Z.Set("{\\"room\\":null,\\"kind\\":\\"a\\"}", page: Some(ZPage(Some(5), None))))?;\nConsole.Print(got.Place.Room ?? "nowhere");\n', { grant: ["Z"] });
+  assert.deepEqual([r.output, sent], ["nowhere\n", [{ place: { room: null, kind: "a" }, page: { limit: 5 } }]], JSON.stringify(r));
+});
+
+await test("a replay gives two tasks' answers in the order they came, and counts what was made", async () => {
+  const asks = `uses Mail.Send;
+
+async void One(string to) uses Mail.Send {
+    match await Mail.Send(to, "{}") {
+        Ok(_) => Console.Print($"{to} sent"),
+        Err(why) => Console.Print($"{to}: {why}"),
+    }
+}
+
+let a = One("a");
+let b = One("b");
+let c = One("c");
+await a;
+await b;
+await c;
+`;
+  for (const inline of [false, true]) {
+    const sent = [];
+    const m = await mail(sent);
+    const delay = { a: 120, b: 10, c: 60 };
+    const r = await m.run(asks, { grant: ["Mail"], inline, record: true, approve: async (c) => {
+      const { to } = JSON.parse(c.arguments);
+      await new Promise((ok) => setTimeout(ok, delay[to]));
+      return to !== "c";
+    } });
+    assert.equal(r.outcome, "finished", JSON.stringify(r));
+    assert.deepEqual(r.output.split("\n").map((l) => l[0]), ["b", "c", "a", undefined]);
+    assert.deepEqual(r.calls, { "Mail.Send": 2 });
+    const trace = JSON.parse(JSON.stringify(r.trace));
+    const again = await m.replay(asks, trace, { inline });
+    assert.deepEqual([again.output, again.matches, again.calls], [r.output, true, r.calls]);
+    // A program changed to make fewer calls still gets its answers, whoever's turn it was.
+    const fewer = await m.replay(asks.replace('let b = One("b");\n', "").replace("await b;\n", ""), { ...trace, calls: trace.calls.filter((c) => !c.arguments.includes('"b"')) }, { changed: true, inline });
+    assert.equal(fewer.outcome, "finished", JSON.stringify(fewer));
+    assert.equal(sent.length, 2);
+  }
+});
+
+await test("time spent before a yes ends the run before the call, and a late answer leaves the trace alone", async () => {
+  const sent = [];
+  const m = await mail(sent);
+  const spin = `uses Mail.Send;\n\nasync int Spin() {\n    var i = 0;\n    while (true) {\n        i = (i + 1) % 7;\n    }\n}\n\nlet asking = Mail.Send("a", "{}");\nlet spinning = Spin();\nConsole.Print(await asking);\nConsole.Print(await spinning);\n`;
+  const r = await m.run(spin, { grant: ["Mail"], budget: { ms: 300, steps: 10_000_000_000 }, approve: () => { const end = Date.now() + 900; while (Date.now() < end); return true; } });
+  assert.deepEqual([r.outcome, r.budget?.limit], ["budget", "time"], JSON.stringify(r));
+  assert.deepEqual([sent, r.calls], [[], {}]);
+  const slow = await createRunner({ tools: { mail: { declarations: loose, call: () => new Promise((ok) => setTimeout(() => ok('"late"'), 500)) } } });
+  const late = await slow.run('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', { grant: ["Mail"], budget: { ms: 200 }, record: true });
+  assert.equal(late.budget?.limit, "time");
+  const before = JSON.stringify(late.trace);
+  await new Promise((ok) => setTimeout(ok, 500));
+  assert.equal(JSON.stringify(late.trace), before);
+  // Its replay ends as it did, worker or inline: the call it never got an answer to gets none.
+  for (const inline of [false, true]) {
+    const again = await slow.replay('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', late.trace, { inline });
+    assert.deepEqual([again.outcome, again.matches], ["budget", true], JSON.stringify(again));
+  }
 });
 
 // A server that must not be called: a replay answers from its trace.

@@ -2802,6 +2802,33 @@ impl Checker<'_> {
                     ],
                 );
             }
+            // Numbers never convert by themselves. The literal is the exception, which takes
+            // the type wanted of it, but not through an option: `50` for a `long?`.
+            // A whole division made a `double` afterwards has already lost its fraction.
+            (Ty::Int, Ty::Double) if expr.is_some_and(divides) => d = whole_division(d, expr),
+            (Ty::Int, Ty::Option(inner))
+                if matches!(**inner, Ty::Double) && expr.is_some_and(divides) =>
+            {
+                d = whole_division(d, None);
+            }
+            (Ty::Int, Ty::Long | Ty::Double) => {
+                d = d.with_fix(
+                    format!("make it a `{expected}`"),
+                    around(span, &format!("{expected}("), ")"),
+                );
+            }
+            (Ty::Int, Ty::Option(inner)) if matches!(**inner, Ty::Long | Ty::Double) => {
+                let literal =
+                    expr.is_some_and(|e| matches!(e.kind, ExprKind::Lit(Lit::Int { .. })));
+                d = if literal {
+                    d.with_certain_fix("wrap it in `Some(...)`", around(span, "Some(", ")"))
+                } else {
+                    d.with_fix(
+                        format!("make it a `{inner}`, in `Some(...)`"),
+                        around(span, &format!("Some({inner}("), "))"),
+                    )
+                };
+            }
             _ if self.uncalled(found, expected)
                 && expr.is_some_and(|e| {
                     calls_with_parens(e, found)
@@ -11364,4 +11391,47 @@ fn holds_type_name(t: &Ty) -> bool {
     t.parts()
         .iter()
         .any(|p| matches!(p, Ty::TypeName(_)) || holds_type_name(p))
+}
+
+/// Whether a number is worked out with a division.
+fn divides(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Binary { op, lhs, rhs } => *op == BinOp::Div || divides(lhs) || divides(rhs),
+        ExprKind::Unary { expr, .. } => divides(expr),
+        _ => false,
+    }
+}
+
+/// Says that an `int` division gives an `int`, and converts both sides of it when `expr` is
+/// one division and nothing else.
+fn whole_division(d: Diagnostic, expr: Option<&Expr>) -> Diagnostic {
+    let d = d.with_note(
+        "`int / int` is an `int`, its fraction dropped: convert both sides before dividing, `double(a) / double(b)`",
+    );
+    match expr.map(|e| &e.kind) {
+        Some(ExprKind::Binary {
+            op: BinOp::Div,
+            lhs,
+            rhs,
+        }) if !divides(lhs) && !divides(rhs) => {
+            let mut edits = around(lhs.span, "double(", ")");
+            edits.extend(around(rhs.span, "double(", ")"));
+            d.with_fix("divide as `double`s", edits)
+        }
+        _ => d,
+    }
+}
+
+/// The edits that put `before` and `after` around what is at `span`.
+fn around(span: Span, before: &str, after: &str) -> Vec<Edit> {
+    vec![
+        Edit {
+            span: Span::at(span.start),
+            replacement: before.into(),
+        },
+        Edit {
+            span: Span::at(span.end),
+            replacement: after.into(),
+        },
+    ]
 }

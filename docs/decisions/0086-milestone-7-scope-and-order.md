@@ -214,7 +214,7 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   Sanjay publishes by hand (`npm/reserve/`: a README and nothing else). The trusted
   publisher and the locked environment (research N, item 1) come at Phase 8, just before the
   first publication, since npm drops a trusted-publisher setup that publishes nothing for
-  two days. Added the same day, at his word: `cairn audit` in the npm command, which asks
+  two days. Added the same day, at their word: `cairn audit` in the npm command, which asks
   npm's registry about every package the pins bring (the advisories against each version,
   failing on a high or critical one) and refuses a pinned version younger than a wait, seven
   days unless `--wait` says otherwise, since most poisoned versions are found and pulled

@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
       # The WebAssembly target is for the playground: the compiler itself, built for the browser.
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable && rustup target add wasm32-unknown-unknown
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal --component rustfmt,clippy && rustup default "$(cat .github/rust-version)" && rustup target add wasm32-unknown-unknown
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       # Wasm GC and JS String Builtins for the tests that run programs, and Binaryen's
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)"
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --locked -p cairn
       - run: node scripts/build-npm.mjs
@@ -112,6 +112,8 @@ jobs:
         run: node scripts/test-plugin.mjs --no-browser
       - name: The code-mode runner keeps its promises
         run: node scripts/test-codemode.mjs
+      - name: The quick start works as it is written
+        run: node scripts/test-quick-start.mjs
 
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The
@@ -133,7 +135,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ matrix.node }}
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)"
       - run: cargo build --locked -p cairn
       - name: Install the pinned runtimes
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
@@ -170,6 +172,13 @@ jobs:
       - name: The code-mode runner keeps its promises
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-codemode.mjs
+      # The quick start followed word for word from a packed package (decision 0096), and the
+      # tasks the shipped primer is measured on, with known answers and no model.
+      - name: The quick start works as it is written
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: |
+          node scripts/test-quick-start.mjs
+          node scripts/measure-primer.mjs --validate
       # Decision 0090's spike: the runner on workerd, through a worker loader.
       - name: A code-mode program built in a worker runs in a loaded one
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
@@ -214,7 +223,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # the tags, and the commits since the last one (`Bench-slower:`)
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)" && rustup target add wasm32-unknown-unknown
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
@@ -270,7 +279,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)"
       - run: cargo build --locked -p cairn
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:

@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)"
       - run: cargo build --locked -p cairn
       - uses: ./action
         with:

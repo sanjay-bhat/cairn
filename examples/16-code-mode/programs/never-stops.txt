@@ -1,0 +1,9 @@
+uses Tracker.SearchIssues;
+
+// Waits for every issue to be closed, which nobody is doing.
+var open = 1;
+while (open > 0) {
+    let found = (await Tracker.SearchIssues("open"))?;
+    open = found.Issues.Count;
+}
+Console.Print("Every issue is closed.");

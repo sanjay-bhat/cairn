@@ -1,6 +1,6 @@
 # Threat model: code mode
 
-What a host running a model's program through `cairn-lang/codemode` can rely on, what that rests on, and what it doesn't claim ([decision 0095](decisions/0095-ideas-from-rattle.md), after Rattle's threat model). Code mode is [decision 0093](decisions/0093-code-modes-runner.md); the spec's account is [chapter 5](../spec/05-ai.md#code-mode). This page covers milestone 1 of Phase 5, as built on 21 December 2026. Every search for holes so far has found something, so expect more.
+What a host running a model's program through `cairn-lang/codemode` can rely on, what that rests on, and what it doesn't claim ([decision 0095](decisions/0095-ideas-from-rattle.md), after Rattle's threat model). Code mode is [decision 0093](decisions/0093-code-modes-runner.md); the spec's account is [chapter 5](../spec/05-ai.md#code-mode). This page covers Phase 5's first two milestones, as built on 22 December 2026. Every search for holes so far has found something, so expect more.
 
 ## The adversary and the promise
 
@@ -16,7 +16,8 @@ Given that the trusted parts below are right:
 - **Nothing but tools.** A program that declares an `extern` is refused before it runs. The instance is given no module but the tools' (`tools:<server>`), each filled only with that server's tools, with no prototype to read others from; it has no network, files, clock or randomness except through a tool.
 - **Refusal before running,** with the line that needs each tool: a program whose `uses` the grant doesn't cover, one that reaches a tool whose pinned definition changed or went, and, in a replay, a trace of another program, compiler or tool.
 - **Budgets:** steps (the program's own control flow, counted the same on every run), calls (each limit by tool, server or `Tool`; a call past it isn't made), output, and in a worker, time and memory.
-- **Replay calls nothing:** a replay answers every call from the trace and stops (`diverged`) where the program and the trace part.
+- **A call the host asked about is made only on a yes** (`approve`, [decision 0097](decisions/0097-a-host-approves-a-call.md)): anything but `true` is a no, the arguments shown are the ones sent, as one text that every reader reads the same (one that names a property twice, or holds a number JavaScript can't, is refused), with every character that can't be seen written as its escape, and a yes that comes after the run has ended, or its time has, calls nothing. How often a person is asked is bounded only by `budget.calls`. The run's clock waits for the answer, but not for a program that keeps busy meanwhile.
+- **Replay calls nothing:** a replay answers every call from the trace, in the order the answers came, and stops (`diverged`) where the program and the trace part.
 
 ## What is trusted
 
@@ -28,10 +29,13 @@ Given that the trusted parts below are right:
 
 ## What isn't claimed
 
-- **That a granted tool isn't misused within its grant.** A program granted `Mail.Send` may mail anyone; limits on what a call may do are policies over the call log ([decision 0095](decisions/0095-ideas-from-rattle.md), P-9), not built yet.
+- **That a granted tool isn't misused within its grant,** where the host doesn't ask. A program granted `Mail.Send` may mail anyone unless `approve` is given and says no; limits on what a call may do are policies over the call log ([decision 0095](decisions/0095-ideas-from-rattle.md), P-9), not built yet.
 - **Time and memory inline.** With `inline: true` only steps, calls and output are limited, and steps count the program's own loops and calls, not the standard library's: `"ab".Repeat(20000000)` followed by `Replace` calls ran for 12.7 seconds at one step (review of 21 December 2026). Run untrusted programs in a worker, the default.
 - **What a tool's answer says.** An answer is data; a program that follows an instruction in it is caught only if that instruction needs a tool the grant doesn't cover.
+- **That a call can be called back.** A run that is stopped (time, memory, a panic) stops waiting; a tool already working goes on. `result.failures` lists such calls, marked `made`.
+- **What a tool's error says.** Its text goes to the program as it was thrown, and so can the reason a person gave for a no. A host that puts a secret in an error has given it to the program, and to the model.
 - **What the program prints.** Its output goes back to the model and may carry text a tool gave it.
+- **How a server reads two names that differ only in case.** `{"to":"a","To":"b"}` inside an argument given as JSON text is sent as written, and a server that ignores case may take either. A person asked to approve it sees both.
 - **Side channels,** and how long a run takes within its budget.
 
 ## Readings that mislead
@@ -57,6 +61,8 @@ Text that can read unlike what it does, and what Cairn does about each:
 - **The second review** (21 December 2026): one fresh agent, 72 tool calls, on the fixes. Two Highs (the Python and TypeScript judges could still be fooled), three Mediums, among them a grant of `Tool` that refused every call of a program saying `uses Tool;`, a regression of the per-call check, and three Lows. All fixed, with tests.
 - **The third review** (21 December 2026): one fresh agent, 65 tool calls. Five Highs, all ways past the benchmark's judges, each through a gap between a reader of the text and the language itself (a `:=` in a comprehension, `typing.get_type_hints`, a replaced `console.log`, `if (1) /'/` read as a division, a `//` inside an interpolation), and one Medium: variation selectors weren't refused. Fixed by making the judges hold without their readers: a Cairn answer is judged by what its build imports and its `uses` by the compiler's reach report, a TypeScript answer runs in a realm of its own with no host globals, and the Python stand-ins' logs are kept by the host, outside Monty, where nothing can take from them.
 - **The fourth review** (21 December 2026): one fresh agent, 53 tool calls, on the new structures themselves. Two Highs: a TypeScript answer that declared `function* JSON` had the bridge between the realms hide the main realm's own `JSON` from the tests, and a Python answer that ran a stand-in's `__init__` again pointed it at an empty log. One Medium, a rule of the third review's fixes that refused two fair stored answers. All fixed.
+- **Milestone 2's review** (22 December 2026): one fresh agent, on what people will run. Two Highs: a program could have a person shown one set of arguments and another sent, by naming a property twice inside an argument that takes JSON, or with a whole number past 2^53; and the quick start, followed after a failed install, led to a stranger's npm package. Five Mediums, among them two questions at once hanging the example, and a replay that gave two tasks' answers in another order. All fixed, with tests.
+- **Its fixes' review** (22 December 2026): one more fresh agent, on those fixes and the ones three newcomers asked for. One High: a host too busy to end a run on time could make a call that was still waiting, after it had been given a result that said nothing of it. Nothing is called, asked or added to a result once a run is over ([decision 0099](decisions/0099-what-a-call-that-failed-tells.md)).
 - **The attacks are kept:** 56 programs from the four reviews (three of them fair answers that a judge once refused or might) and four more that only the run-time holds stop, in `bench/models/codemode/attacks/`, each run by `scripts/test-bench-models.mjs` and held to the outcome it had when its hole was fixed. The runner's own tests (`scripts/test-codemode.mjs`) hold every refusal, outcome and limit, and that a call the reach report missed is still refused.
 - **The fuzzer** changes every program in the repository thousands of times on each push, holding the compiler to building every program it accepts.
 - **The judges again:** after each review, every stored answer was judged again with the new judges. The last time, after the fourth review's fixes, that was 480 first answers from every run, and none changed outcome; the third review's fixes had changed two, which the fourth review caught.

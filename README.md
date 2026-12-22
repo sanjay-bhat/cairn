@@ -57,6 +57,8 @@ error: this program uses `Clock` and `Db`, which this run doesn't grant
 help: grant them for this run: `cairn run --grant Clock,Db app.crn`
 ```
 
+**Want to run a model's programs against your own tools?** The [quick start](docs/quick-start.md) takes ten minutes, and [the threat model](docs/threat-model.md) says what it does and doesn't protect you from.
+
 That's the whole idea. Models write a lot of code, quickly, and you run it with your keys on your machines. Cairn is built so a model gets it right more often, and so that when it doesn't, the damage has a ceiling you chose.
 
 ## Why another language?
@@ -180,7 +182,7 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 2 | Heap data on Wasm GC ✅ | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks ✅ | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
-| **5** | **Permissions, code mode and v0.1** ← now | Someone outside the project installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
+| **5** | **Permissions, code mode and v0.1** ← now | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
 | 6 | AI standard library, after v0.1 | A tool-using agent with typed output in 50 lines |
 | 7 | Evals and replay, after v0.1 | CI runs evals offline from recordings |
 | 8 | Packages, after v0.1 | A Cairn library installs from npm into a TypeScript project |

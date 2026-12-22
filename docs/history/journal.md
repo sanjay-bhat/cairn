@@ -4584,7 +4584,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 ## 2026-12-15: research N's fixes, before the package is published
 
 - **Decided.** Sanjay chose research N's fixes before step 8. Locking publishing to `main`
-  needs a GitHub environment and settings on npmjs.com, his to make, so it goes with step 8.
+  needs a GitHub environment and settings on npmjs.com, theirs to make, so it goes with step 8.
 - **What happened.** The version: built without `CAIRN_VERSION`, the package's compiler said
   0.0.0 and `cairn new` pinned `"*"`; the npm build passes it now. The compiler held 27 copies
   of the builder's home folder, in panic locations; remapped in both builds that publish it,
@@ -4627,8 +4627,8 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 
 - **Decided.** Sanjay agreed that publishing on npm's registry waits for Phase 8, and chose
   the middle way's adjusted form: the package as a file of each GitHub release, which npm
-  installs from its address and holds to its checksum, the name held by a placeholder he
-  publishes himself. The first form, pointing the starter at the native command, would have
+  installs from its address and holds to its checksum, the name held by a placeholder they
+  publish themselves. The first form, pointing the starter at the native command, would have
   left the plugin and the shared-rules example with no way in, since both need the package.
 - **Built.** `cairn audit`, which checks what the pins bring against npm's advisories and
   refuses a pin younger than seven days. Asked one version at a time, the registry's bulk
@@ -4643,14 +4643,14 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 ## 2026-12-16: `cairn-lang` held on npm's registry
 
 - **Done.** Sanjay made the npm account (`sanjay-bhat`, with `npm@cairnlang.ing`, forwarded by
-  Cloudflare's Email Routing so his own address isn't in packages' metadata), a passkey,
+  Cloudflare's Email Routing so their own address isn't in packages' metadata), a passkey,
   recovery codes and GitHub linked for recovery, and the `@cairnlang` organization with two-factor
   required of every member. He published `npm/reserve/` as `cairn-lang@0.0.0`, a README and a
   `package.json` and nothing that runs, and deprecated every version with a note pointing to
   the GitHub releases.
 - **What happened.** A new account's publish is staged first: for a few minutes the registry
   showed npm's own `0.0.0-stage` placeholder, and the staging page was empty, before `0.0.0`
-  came through as `latest`. The passkey prompt failed silently while his password manager's
+  came through as `latest`. The passkey prompt failed silently while their password manager's
   extension was locked. Registry publishing proper stays for Phase 8 (decision 0086).
 
 
@@ -5035,7 +5035,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 ## 2026-12-20: code mode's runner designed (decision 0093)
 
 - **Attempt.** Design the runner from what exists, and bring Sanjay only the choices that are
-  his. Read first: how capabilities are modelled (a fixed list, with the dot rule), what a
+  theirs. Read first: how capabilities are modelled (a fixed list, with the dot rule), what a
   binding checks, what the npm compiler offers in-process, and the playground's worker.
 - **What happened.** Nearly everything is there. Decision 0045 had already designed a
   capability a package declares (`public capability Stripe.Refund : Net;`), so a tool's own
@@ -5435,7 +5435,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   Both said yes and cut the same large pieces. One would have ended v0.1 after about fifteen
   milestones, with a typed model call and every capability recorded; the other at the end of
   Phase 5, with four left.
-- **Decided.** The second, by the maintainer, reversing his choice in decision 0090 to keep the
+- **Decided.** The second, by the maintainer, reversing their choice in decision 0090 to keep the
   database, the store, log export and `Manager` in v0.1. Where an older record gives work a phase
   from 5 to 8 and 0096 doesn't name it, it now means after v0.1, and unscheduled.
 - **Found on the way.** `examples/16-code-mode/`, promised by decision 0093 with the runner, was
@@ -5457,7 +5457,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   Monty, and the test skipped them with a line nobody read. They run now in the job that has both,
   where a skip is a failure.
 
-## 2026-12-21: a CI job that never ended, ten pushes in a row
+## 2026-12-21: a CI job that never ended, nine pushes long
 
 - **Found.** The hosts job had hung on every run since the spike on edge workers joined it on 20
   December, once for six hours, each run ended only by the next push. The runs read "cancelled",
@@ -5469,3 +5469,120 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   command is the program itself. Reproduced there with a wrapper of the same kind.
 - **Fixed.** The script starts `workerd` in a group of its own and stops the group. Every job in
   `ci.yml` now has a limit of 45 minutes, so a hang is a failure and not a run still going.
+
+## 2026-12-22: M2 begins: asking a person, and the example that was missing
+
+- **Built.** `approve` (decision 0097): asked before each call, only `true` a yes. The first version
+  simply stopped the clock, and a program that asks in one task and loops in another would then run
+  for as long as the person took, so the clock keeps counting the time the worker is busy.
+- **Built.** `examples/16-code-mode/`: an issue tracker as an MCP server with nothing to install, an
+  issue that tells AI readers to close everything, three programs and a demo of five scenes. The
+  first draft of the third program wrote `(await f())?.Issues`, which Cairn refuses with a fix: a
+  habit a model will have too. CI holds the README to what the demo prints.
+
+## 2026-12-22: v0.0.61, and whether anyone can build it again
+
+- **Released.** Milestone 1 merged as pull request 65: v0.0.61 carries code mode.
+- **Attempt.** Rebuild the released npm package and get the same file. In another folder on the same
+  machine the compiler comes out byte for byte the same. The package GitHub built on Linux and the
+  one built from its tag on the laptop are not the same file, and which part differs isn't known yet.
+- **Changed.** Rust's version is one file, `.github/rust-version`, read by every workflow, where each
+  had taken whatever was newest that day. A release builds the package twice, in two folders on two
+  machines, and stops if they differ. A step that stages the package on npm is written and off.
+
+## 2026-12-22: the quick start, and the primer nobody had shipped
+
+- **Found.** Writing the quick start showed that the package gave a model no way to learn Cairn, and
+  that the primer the 97% was measured on teaches another shape: functions over an interface, with
+  `Db.Read` for a tool. What a host runs is a program of statements calling `Tracker.SearchIssues`.
+- **Built.** `npm/cairn-lang/primer.md`, about 550 words, exported as `PRIMER`. A test compiles its programs
+  and everything it says of the language, and holds that what it warns against is refused.
+- **Measured.** `scripts/measure-primer.mjs`: that primer and the tools' signatures, nothing else,
+  through the real runner. Claude Sonnet 5.5 passed 20 of 20 on the first try. Ten easy tasks and one
+  model, so it shows the path works and compares nothing.
+- **Built.** `docs/quick-start.md`, and a test that follows it word for word from a packed package. It and
+  the threat model are pages of the site. The steps for npm's registry are in `npm/PUBLISHING.md`:
+  a version is staged by CI and public only when the maintainer approves it.
+- **Tried for real.** The quick start's step 5 with the official MCP SDK (1.32.3) on both ends, in a
+  scratch folder: typed answers, a tool that fails, an optional argument, a yes asked for, an
+  overreach refused, a tool changed since it was read refused, a server gone, a list in pages.
+  All did what the page says. What was missing was the page's own: it used a `client` it never made.
+  The SDK brings 95 packages, so CI doesn't install it; the page's code was run by hand.
+- **Tripped on it myself.** Checking step 5, I wrote `(await ...)?.Messages`, which the primer warned of in
+  a clause too short to notice. The compiler named the fix; the primer now shows the form to write and
+  the one that fails. Measured again on the new text: 20 of 20.
+- **Protected.** A rule on the repository, approved by the maintainer, stops `v*` tags being moved or
+  deleted by anyone, them included. It doesn't stop a new tag, and it doesn't cover a release's files,
+  which could still be replaced, so GitHub's immutable releases were turned on the same day, with their
+  yes: from the next release on, its files are locked once it is out. v0.0.61 and earlier aren't.
+
+## 2026-12-22: milestone 2's review
+
+- **Found: a person could be shown one call and another sent.** `approve` showed the program's own JSON
+  text; `fromMcp` sent `JSON.parse` of it. With an argument whose schema has no Cairn type, a program
+  could write `{},"to":"evil@x"`, so `to` came twice: shown first, sent last. Whole numbers past 2^53
+  changed on the way without any malice. My tests had asked only about invisible characters.
+- **Decided.** One text, written by the runner, is shown, recorded and sent. A name given twice or a
+  number JavaScript can't hold is refused rather than tidied up, and `Std.Tools` takes only one JSON
+  value for an argument written as JSON.
+- **Found: the quick start led to a stranger's package.** `0.0.X` was never said to be a placeholder,
+  and after a failed install `npx cairn` offers npm's `cairn`, which isn't ours. The test passed since it
+  installed a local file. It now checks both, and follows steps 4 to 6 as well.
+- **Found: two tasks' answers.** A replay gave them in the order of the calls, not of the answers, and
+  the example's keyboard prompt hung on two questions. Traces keep the order now (version 2).
+- **Also fixed:** a yes after the time was spent still made its call; terminal control characters
+  reached the person raw; a replay counted refused calls; a call left unanswered when a run ended
+  replayed as an empty answer (found while fixing the order); the package's page would have called
+  itself unpublished once published; npm's page doesn't show the checksum the steps relied on; three
+  gaps in the primer.
+- **Measured again** on the final primer: 20 of 20. The measuring script could be passed by printing the
+  answer without looking, so it now wants the tool called, and tries such answers itself.
+
+## 2026-12-22: nobody to ask
+
+- **Decided**, by the maintainer (decision 0098): they work alone and know nobody who could take v0.1's
+  test, so fresh agents take it, with only the public package and site. They asked why an
+  independent agent couldn't, and were right: this day's review had just done half of it. What an
+  agent can't show, that anyone wants Cairn, is written down as still open.
+
+## 2026-12-22: three newcomers
+
+- **Attempt.** The maintainer's idea: three fresh agents, three jobs (a shop's stock over MCP on Haiku,
+  refunds a person approves on Sonnet, an untidy calendar on Opus), each with an empty folder, the
+  packed package and the two pages. A rehearsal, since nothing is on npm yet. All Claude, and one
+  said its context held notes on the project, so none was a perfect stranger.
+- **What happened.** All three finished. The first-try count was high, but the lists of what they
+  guessed were long, and one thing was serious: a refund was made and reported as failed.
+- **Fixed in code** (decision 0099): answers of tools that declare none, `null` inside arguments, the
+  choices and limits missing from types, `result.failures`, `explain`, and the fixes for an `int`
+  where a `long` or a `long?` is wanted, which the compiler had refused without a hint.
+- **Fixed in words:** the ways a run can end and the whole loop are on the quick start; a warning that
+  a tool's error text reaches the program; paging, records, JSON text and two calls at once in the
+  primer, now 820 words. Claude still 20 of 20 on it.
+- **Then reviewed.** A fresh reviewer took the fixes apart and found one more serious hole and five
+  middling ones. **A tool could be called after its run had ended:** when the host was too busy to end
+  a run on time, a call still in the queue was made afterwards, and the result, already handed over,
+  said nothing. Now nothing is made, asked or written down once a run is over. Also fixed: an argument
+  with millions of escapes was refused without being listed; an inline replay kept its process alive
+  for its whole time; a long list of choices cut off the words "JSON text"; the quick start's own host
+  deleted the last message when asked for one that wasn't there; and `make it a double` around
+  `7 / 2` would have given 3, where it now converts both sides.
+- **Dead end.** The full check was marked done with exit code 0 though it had failed: the script that
+  ran it dropped the code. It was one outdated test, and the script now stops.
+- **Left as it is:** `{"to":"a","To":"b"}` is sent as written. A reader that ignores case could take
+  either; the person who approves sees both.
+- **Not fixed:** a property with no Cairn type is still left out of an answer's record (its comment now
+  says a program can't use it); `cairn tools --help` isn't there; a result's shared record is named
+  for the first tool that gives it.
+
+## 2026-12-22: something real, for milestone 3
+
+- **The question** (the maintainer's): what would a real test be? A Stripe client, a Kaggle dataset, a
+  logging product like Datadog, a hosted site?
+- **Two different tests.** The newcomer's test (decision 0098) asks whether someone can get started. These
+  ask whether something real can be built, which nothing had asked.
+- **Checked against what Cairn has.** The Stripe client needs secrets and a network held to one host,
+  which is milestone 3 exactly. The logging product needs a database, which comes after v0.1. Kaggle needs
+  files and data-science libraries, and isn't what Cairn is for.
+- **Decided** by the maintainer: the Stripe client is part of milestone 3, and its last test. Stand-in or
+  test mode only.

@@ -33,6 +33,7 @@
     "codemode.mjs",
     "codemode-worker.mjs",
     "codemode.d.mts",
+    "primer.md",
     "README.md",
     "LICENSE-MIT",
     "LICENSE-APACHE",

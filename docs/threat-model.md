@@ -61,11 +61,14 @@ Code mode's programs get neither. This is what `cairn run`, or a host that calls
 
 - **A program without `Reveal` can't read a key the host holds.** It has the key's name; the text is put in as a request leaves. Printed, logged, compared, written as JSON or handed to JavaScript, the value is refused or shows as `Secret(***)`.
 - **The key goes only to the hosts named for it,** in the header named for it, over `https`, and not on to another origin in a redirect.
+- **How an answer arrives says nothing of the key.** Every answer from a host named for a key is cleared of it, and is cut into pieces by a rule that doesn't look at the key. Parts of answers (`Range`) and codings the host can't undo are refused there.
+- **One program's connections are its own.** Two instances, with different grants, never share one, and a program can't write the headers that say where a request ends or which site it is for.
 - **The program reaches only the hosts granted,** redirects included, and no private address unless one is named. On Node, Deno and Bun the address is checked as the connection is made; on an edge worker and in a page, what a name leads to is left to the platform.
 
 What it can't promise:
 
-- **A service that gives the key back in a form the host doesn't look for.** The host removes the key's text, its `Basic` form, and both as JSON or a URL writes them. A service that reverses it, or splits it over two fields, gets past that. Name only hosts you would give the key to.
+- **A service that gives the key back in a form the host doesn't look for.** The host removes the key's text, its `Basic` form, and both as JSON or a URL writes them. A service that reverses it, or splits it over two fields, gets past that, and so does one that offers its answers in parts by a way of its own (`?from=10&to=20`). Name only hosts you would give the key to.
+- **What a program without the key is shown.** A program is cleared of the keys its own host named. Another one, granted the same service and no key, sees whatever that service shows anyone.
 - **What a key can do at its own host.** A program can use it for anything the service allows it. Give a key that can do little.
 - **Guessing by effect.** A program can learn that a key works, and its name; not its text.
 - **Keys of fewer than eight characters** aren't removed from answers.

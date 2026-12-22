@@ -209,8 +209,8 @@ fn a_test_run_reaches_only_the_hosts_it_is_granted() {
     )
     .unwrap();
     let env = [("PORT", "8080")];
-    let grant = format!("Net(127.0.0.1:{port}),Env(PORT)");
-    let (code, out, err) = cairn(&dir, &["test", "--grant", &grant, "t.crn"], &env);
+    let grant = format!("--grant=Net(127.0.0.1:{port}),Env(PORT)");
+    let (code, out, err) = cairn(&dir, &["test", &grant, "t.crn"], &env);
     assert!(
         code == Some(0) && out.contains("3 tests: all passed"),
         "{out}{err}"

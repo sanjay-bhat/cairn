@@ -742,9 +742,22 @@ struct BuildOptions {
     steps: Option<u64>,
 }
 
+/// `--grant=Net` as `--grant Net`, for the options that take a value: the npm command reads
+/// both, and so does most of what people type every day.
+fn equals_apart(args: &[String]) -> Vec<String> {
+    let valued = ["--grant", "--secret", "--module", "--listen", "--steps"];
+    args.iter()
+        .flat_map(|a| match a.split_once('=') {
+            Some((name, value)) if valued.contains(&name) => vec![name.into(), value.into()],
+            _ => vec![a.clone()],
+        })
+        .collect()
+}
+
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
     let mut o = BuildOptions::default();
     let mut file = None;
+    let args = equals_apart(args);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {

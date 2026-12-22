@@ -1801,7 +1801,12 @@ function makeLogs(module, options, context = () => null) {
 // the origin changes. A failure is an `Error` whose `name` is the `HttpError` case.
 // A page's script can't see a redirect, so in a browser the browser follows them.
 const HTTP_TEXT = /^(text\/|application\/([a-z0-9.-]+\+)?(json|xml)\b|application\/(javascript|x-www-form-urlencoded)\b)/i;
-const HTTP_METHOD = /^[A-Za-z]+$/;
+const HTTP_METHOD = /^(?!(?:connect|trace|track)$)[A-Za-z]+$/i;
+// The headers that say where a request goes and where it ends, which are the host's to
+// write. A program that chose its own `Host` would reach another site at the address it was
+// granted, and one that chose its own length would put a second request inside the first,
+// whose answer the next request on that connection takes for its own (decision 0100).
+const HTTP_FRAMING = new Set(["host", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-connection", "upgrade", "te", "trailer", "expect"]);
 
 const httpFail = (name, message) => {
   const e = new Error(message);
@@ -1927,7 +1932,10 @@ const netPolicy = (hooks) => {
     if (rule === null) throw new CairnHostError(`the grant \`${g}\` doesn't name a host: write one as in \`Net(api.example.com)\`, \`Net(*.example.com)\` or \`Net(localhost:8080)\``);
     rules.push(rule);
   }
-  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings };
+  // Its connections and the forms its keys were sent in are its own: no other instance's
+  // request goes down a connection this one has used.
+  const agents = { __proto__: null };
+  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, forms: new Map() };
 };
 // Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
 // which the host has vouched for wherever its name leads, and `"public"` otherwise.
@@ -1991,26 +1999,54 @@ const refusedWithin = (e) => {
 // One request, with its connection held to `kind`. Node's `fetch` takes the agent that
 // connects; Bun's and Deno's take none, so there the request is Node's own `request`. A
 // page's and an edge worker's connections are their platform's to hold.
-const agents = { __proto__: null };
-async function httpConnect(at, init, kind) {
-  if (HOST === "bun" || HOST === "deno") return httpRequest(at, init, kind);
+async function httpConnect(at, init, kind, agents) {
+  if (HOST === "bun" || HOST === "deno") return httpRequest(at, init, kind, agents);
   if (HOST !== "node" || IN_WORKERD) return fetch(at, init);
   const shared = globalThis[Symbol.for("undici.globalDispatcher.1")];
   // A host that set a dispatcher of its own, a proxy's, resolves names there.
   if (shared !== undefined && shared.constructor?.name !== "Agent") return fetch(at, init);
   if (agents[kind] === undefined) {
     const lookup = await lookupFor(kind);
-    if (shared === undefined) return httpRequest(at, init, kind);
+    if (shared === undefined) return httpRequest(at, init, kind, agents);
     agents[kind] ??= new shared.constructor({ connect: { lookup } });
   }
   return fetch(at, { ...init, dispatcher: agents[kind] });
 }
-async function httpRequest(at, { method, headers, body, signal }, kind) {
+// What undoes a coding an answer was sent in, as Node's own `fetch` does: one that ends
+// early, or holds nothing, gives what there was. `deflate` is sent with a header or without.
+const httpDecoder = (zlib, Transform, coding) => {
+  const { Z_SYNC_FLUSH: flush, BROTLI_OPERATION_FLUSH: brotli } = zlib.constants;
+  const options = { flush, finishFlush: flush };
+  if (coding === "gzip" || coding === "x-gzip") return zlib.createGunzip(options);
+  if (coding === "br") return zlib.createBrotliDecompress({ flush: brotli, finishFlush: brotli });
+  if (coding === "zstd") return zlib.createZstdDecompress?.() ?? null;
+  if (coding !== "deflate") return null;
+  let inflate = null;
+  return new Transform({
+    transform(chunk, _, done) {
+      if (chunk.length === 0) return done();
+      if (inflate === null) {
+        inflate = (chunk[0] & 15) === 8 ? zlib.createInflate(options) : zlib.createInflateRaw(options);
+        inflate.on("data", (d) => this.push(d));
+        inflate.on("end", () => this.push(null));
+        inflate.on("error", (e) => this.destroy(e));
+      }
+      inflate.write(chunk, done);
+    },
+    final(done) {
+      if (inflate === null) this.push(null);
+      else inflate.end();
+      done();
+    },
+  });
+};
+async function httpRequest(at, { method, headers, body, signal }, kind, agents) {
   const { request, Agent } = await import(at.protocol === "https:" ? "node:https" : "node:http");
   const lookup = await lookupFor(kind);
-  // Connections kept open are kept apart by what they were held to when they were made.
+  // Connections kept open are kept apart by instance and by what they were held to.
   const agent = (agents[`${kind} ${at.protocol}`] ??= new Agent({ keepAlive: true }));
-  const { Readable } = await import("node:stream");
+  const { Readable, Transform, pipeline } = await import("node:stream");
+  const { default: zlib } = await import("node:zlib");
   const sent = { __proto__: null, accept: "*/*", "accept-encoding": "identity" };
   headers.forEach((value, name) => (sent[name] = value));
   const bytes = body === undefined ? null : typeof body === "string" ? new TextEncoder().encode(body) : body;
@@ -2024,10 +2060,14 @@ async function httpRequest(at, { method, headers, body, signal }, kind) {
           got.append(r.rawHeaders[i], r.rawHeaders[i + 1]);
         } catch {}
       }
-      let stream = Readable.toWeb(r);
-      const coding = got.get("content-encoding")?.trim().toLowerCase();
-      if (coding === "gzip" || coding === "deflate") stream = stream.pipeThrough(new DecompressionStream(coding));
-      resolve({ status: r.statusCode, type: "basic", headers: got, body: stream });
+      let from = r;
+      const codings = (got.get("content-encoding") ?? "").split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
+      const bare = method.toUpperCase() === "HEAD" || r.statusCode === 204 || r.statusCode === 304;
+      if (codings.length > 0 && codings.length <= 5 && !bare) {
+        const ways = codings.reverse().map((c) => httpDecoder(zlib, Transform, c));
+        if (!ways.includes(null)) from = pipeline([r, ...ways], () => {});
+      }
+      resolve({ status: r.statusCode, type: "basic", headers: got, body: Readable.toWeb(from) });
     });
     q.on("error", reject);
     q.end(bytes ?? undefined);
@@ -2051,11 +2091,7 @@ const authFor = (policy, auth, at) => {
     const rule = policy.secrets.get(key);
     text = secretText(policy, key);
     if (text === undefined) throw fail(`this run has no secret \`${key}\``);
-    const fits = rule.hosts.some((h) => {
-      const r = netRule(h);
-      return r !== null && netFits(r, at);
-    });
-    if (!fits) throw fail(`\`${key}\` goes only to ${rule.hosts.map((h) => `\`${h}\``).join(", ")}, not to \`${at.host}\``);
+    if (!keysFor(policy, at).includes(key)) throw fail(`\`${key}\` goes only to ${rule.hosts.map((h) => `\`${h}\``).join(", ")}, not to \`${at.host}\``);
     if (header !== rule.header) throw fail(`\`${key}\` is sent in \`${rule.header}\`, as its host named it, not in \`${header}\``);
   }
   if (at.protocol !== "https:" && !isLoopback(at.hostname)) throw fail("a secret isn't sent over plain `http`");
@@ -2066,80 +2102,103 @@ const authFor = (policy, auth, at) => {
     if (/[^\x20-\x7e]/.test(text)) throw fail(`${whose === "held" ? `\`${key}\`` : "a secret"} holds a character no header can`);
   }
   const whole = how === "bearer" ? `Bearer ${text}` : how === "basic" ? `Basic ${base64Of(`${user}:${text}`)}` : text;
-  if (whose !== "held") return { header, whole, hide: [] };
-  // What an answer that repeats the request would show: the key, `basic`'s form of it, and
-  // either as JSON (with `/` escaped or not) or a URL writes it.
-  const shown = how === "basic" ? [text, text.trim(), base64Of(`${user}:${text}`)] : [text];
-  const json = shown.map((t) => JSON.stringify(t).slice(1, -1));
-  const url = shown.map((t) => encodeURIComponent(t.isWellFormed?.() === false ? "" : t));
-  return { header, whole, hide: [...new Set([...shown, ...json, ...json.map((t) => t.replaceAll("/", "\\/")), ...url])] };
+  // `basic`'s form of a key the host holds, beside those `keyForms` knows.
+  if (whose === "held" && how === "basic") addForms(keyForms(policy, key), base64Of(`${user}:${text}`));
+  return { header, whole };
 };
+// What an answer that repeats a key would show: the key, and it as JSON (with `/` escaped or
+// not) or a URL writes it. Kept by the key's name, with `basic`'s form once it was sent.
+const addForms = (forms, text) => {
+  const json = JSON.stringify(text).slice(1, -1);
+  const url = encodeURIComponent(text.isWellFormed?.() === false ? "" : text);
+  for (const form of [text, json, json.replaceAll("/", "\\/"), url, url.replace(/%../g, (x) => x.toLowerCase())]) {
+    // Shorter ones are left, since taking those out would spoil answers that have nothing
+    // to do with them.
+    if (form.length >= 8) forms.add(form);
+  }
+};
+const keyForms = (policy, name) => {
+  if (!policy.forms.has(name)) policy.forms.set(name, new Set());
+  const forms = policy.forms.get(name);
+  // Read again each time: a host may change a key while the program runs.
+  const text = secretText(policy, name)?.trim();
+  if (text !== undefined && !forms.has(text)) addForms(forms, text);
+  return forms;
+};
+// The keys a host is named for. Every request to it is one whose answer may hold them,
+// whether or not this one carries them: a service can show what it was sent before.
+const keysFor = (policy, at) =>
+  [...policy.secrets].filter(([, { hosts }]) => hosts.some((h) => {
+    const rule = netRule(h);
+    return rule !== null && netFits(rule, at);
+  })).map(([name]) => name);
 const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 
-// An answer to a request that carried a key the host holds, with the key's exact text taken
-// out: a server that shows what it was sent would otherwise tell the program. Keys of under
-// eight characters are left, since taking those out would spoil answers that have nothing
-// to do with them.
+// An answer from a host that is named for a key, with the key's exact text taken out: a
+// server that shows what it was sent would otherwise tell the program.
 const HIDDEN = "***";
-const hideText = (text, hide) => hide.reduce((t, key) => (key.length < 8 ? t : t.split(key).join(HIDDEN)), text);
+const hideText = (text, hide) => [...hide].reduce((t, key) => t.split(key).join(HIDDEN), text);
 const hideReader = (reader, hide) => {
-  const keys = hide.filter((k) => k.length >= 8).map((k) => new TextEncoder().encode(k));
+  const keys = [...hide].map((k) => new TextEncoder().encode(k));
   if (reader === undefined || reader === null || keys.length === 0) return reader;
   const mark = new TextEncoder().encode(HIDDEN);
+  // A piece may end in the middle of a key, so the end of each is kept back until the next
+  // has come. How much is kept says nothing of the key: never whether the text there looks
+  // like the start of one, which would tell a program that wrote the text how much of the
+  // key it had guessed. It is what follows the last line break, which no key holds, so
+  // lines and events arrive when they are sent; and at most a size that is the same for
+  // every key of an ordinary length.
+  const most = Math.ceil(Math.max(...keys.map((k) => k.length)) / 256) * 256 - 1;
+  const lines = keys.every((k) => !k.includes(10));
   let held = new Uint8Array(0);
   let ended = false;
-  const same = (bytes, i, key, n) => {
-    for (let k = 0; k < n; k++) if (bytes[i + k] !== key[k]) return false;
-    return true;
+  const isAt = (bytes, i, key) => i + key.length <= bytes.length && key.every((b, k) => bytes[i + k] === b);
+  const joined = (parts) => {
+    const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let n = 0;
+    for (const p of parts) {
+      whole.set(p, n);
+      n += p.length;
+    }
+    return whole;
+  };
+  const cleared = (all) => {
+    const out = [];
+    let from = 0;
+    for (let i = 0; ; ) {
+      // The next place a key could start; most of an answer is passed over here.
+      i = Math.min(...keys.map((k) => all.indexOf(k[0], i)).filter((at) => at >= 0));
+      if (i === Infinity) break;
+      const key = keys.find((k) => isAt(all, i, k));
+      if (key === undefined) {
+        i++;
+        continue;
+      }
+      out.push(all.subarray(from, i), mark);
+      i += key.length;
+      from = i;
+    }
+    if (from === 0) return all;
+    out.push(all.subarray(from));
+    return joined(out);
   };
   return {
     cancel: (why) => reader.cancel(why),
-    // A piece may end in the middle of a key, so what could be the start of one is kept
-    // back until the next piece says.
     read: async () => {
       for (;;) {
         if (ended) return { done: true, value: undefined };
         const { done, value } = await reader.read();
         ended = done;
-        const all = done ? held : new Uint8Array(held.length + value.length);
-        if (!done) {
-          all.set(held);
-          all.set(value, held.length);
-        }
-        const out = [];
-        let i = 0;
-        let from = 0;
-        for (;;) {
-          // The next place a key could start; most of an answer is passed over here.
-          const next = Math.min(...keys.map((k) => all.indexOf(k[0], i)).filter((at) => at >= 0));
-          if (next === Infinity) {
-            i = all.length;
-            break;
-          }
-          i = next;
-          const key = keys.find((k) => k[0] === all[i] && (i + k.length <= all.length ? same(all, i, k, k.length) : !done && same(all, i, k, all.length - i)));
-          if (key === undefined) i++;
-          else if (i + key.length > all.length) break;
-          else {
-            out.push(all.subarray(from, i), mark);
-            i += key.length;
-            from = i;
-          }
-        }
-        out.push(all.subarray(from, i));
-        held = all.slice(i);
-        const given = new Uint8Array(out.reduce((n, o) => n + o.length, 0));
-        let n = 0;
-        for (const o of out) {
-          given.set(o, n);
-          n += o.length;
-        }
-        if (given.length > 0) return { done: false, value: given };
+        const all = cleared(done ? held : joined([held, value]));
+        const upTo = done ? all.length : Math.max(lines ? all.lastIndexOf(10) + 1 : 0, all.length - most);
+        held = all.slice(Math.max(upTo, 0));
+        if (upTo > 0) return { done: false, value: all.slice(0, upTo) };
       }
     },
   };
 };
 
+const PARTS = (at) => `a secret goes to \`${at.host}\`, and part of an answer from there could hold part of it: ask for the whole`;
 async function httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null) {
   // A body sent as bytes goes as they are (decision 0082).
   if (raw !== undefined) body = raw;
@@ -2159,13 +2218,28 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
   }, Number(timeoutMs));
   if (signal.aborted) controller.abort();
   else signal.addEventListener("abort", () => controller.abort(), { once: true });
-  let headerNames = names;
-  let headerValues = values;
-  let hide = [];
+  let headerNames = [];
+  let headerValues = [];
+  // Every form of every key any host of this request's is named for.
+  const hide = new Set();
   // A secret put in a header's text, or an address, is `Secret(***)`, which a server would
   // only call a wrong key.
   if (url.includes("Secret(***)") || values.some((v) => String(v).includes("Secret(***)"))) {
     throw fail("Refused", "a secret can't be put into a header or an address as text: send it with `auth: Auth.Bearer(key)`");
+  }
+  const length = body === undefined ? 0 : typeof body === "string" ? new TextEncoder().encode(body).length : body.length;
+  for (let i = 0; i < names.length; i++) {
+    const name = String(names[i]).trim().toLowerCase();
+    if (!HTTP_FRAMING.has(name)) {
+      headerNames.push(names[i]);
+      headerValues.push(values[i]);
+      continue;
+    }
+    // What the host would write itself is only said twice.
+    const value = String(values[i]).trim().toLowerCase();
+    if (value !== (name === "host" ? at.host : name === "content-length" ? String(length) : null)) {
+      throw fail("Refused", `the header \`${name}\` is written by the host, from the address and the body`);
+    }
   }
   // A program that sets `traceparent` itself has chosen to; the host adds none.
   const ownTrace = names.some((n) => String(n).toLowerCase() === "traceparent");
@@ -2184,7 +2258,13 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       if (credential !== null) {
         if (headers.has(credential.header)) throw fail("Refused", `the request already has the header \`${credential.header}\`, which \`auth:\` writes`);
         headers.set(credential.header, credential.whole);
-        hide = credential.hide;
+      }
+      const keys = keysFor(policy, at);
+      if (keys.length > 0) {
+        for (const name of keys) for (const form of keyForms(policy, name)) hide.add(form);
+        // A key cut in two is in neither part.
+        if (headers.has("range") || headers.has("if-range")) throw fail("Refused", PARTS(at));
+        headers.set("accept-encoding", "identity");
       }
       // Each hop is held to the list again, so a listed host that redirects elsewhere
       // doesn't pass the trace on.
@@ -2198,7 +2278,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       }
       let response;
       try {
-        response = await httpConnect(at, { method, headers, body, redirect: "manual", signal: controller.signal }, kind);
+        response = await httpConnect(at, { method, headers, body, redirect: "manual", signal: controller.signal }, kind, policy.agents);
         if (response.type === "opaqueredirect") {
           // A page can't see where a redirect goes, so it can't be held to a list.
           if (!policy.open || credential !== null) throw fail("Refused", "a redirect, which a page can't see the end of, and this run may reach only the hosts it names");
@@ -2248,6 +2328,15 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
         at = next;
         continue;
       }
+      if (hide.size > 0) {
+        // Its key would go unseen in a part, or in a coding nobody undid.
+        const coding = (response.headers.get("content-encoding") ?? "").trim().toLowerCase();
+        const why = response.status === 206 ? PARTS(at) : ["", "identity", "gzip", ...(IN_WORKERD ? [] : ["br", "deflate"])].includes(coding) ? null : `\`${at.host}\` answered in the coding \`${coding}\`, in which a secret it repeats can't be found`;
+        if (why !== null) {
+          controller.abort();
+          throw fail("Refused", why);
+        }
+      }
       return { response, controller, hide, timedOut: () => timedOut, settle: () => clearTimeout(timer) };
     }
   } catch (e) {
@@ -2260,7 +2349,10 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
 function httpHeaders(response, hide) {
   const names = [];
   const values = [];
+  // How long an answer was when compressed says how alike its parts are, a key among them.
+  const coded = hide.size > 0 && response.headers.has("content-encoding");
   response.headers.forEach((value, name) => {
+    if (coded && name === "content-length") return;
     names.push(name);
     values.push(hideText(value, hide));
   });

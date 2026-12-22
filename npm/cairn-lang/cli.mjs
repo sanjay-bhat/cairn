@@ -55,7 +55,7 @@ function read(command, args, { flags = [], valued = [] } = {}) {
     const a = args[i];
     const [name, inline] = a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
     if (valued.includes(name)) {
-      const value = inline ?? args[++i];
+      const value = inline ?? args[++i] ?? (name === "--secret" ? "" : undefined);
       if (value === undefined) throw new Usage(`error: \`${name}\` needs a value\n`);
       given.push([name, value]);
     } else if (flags.includes(a)) given.push([a, true]);

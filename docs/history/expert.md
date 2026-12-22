@@ -1083,6 +1083,8 @@ Record: [0099](../decisions/0099-what-a-call-that-failed-tells.md).
 
 **Built** the same day. The first run of the attacks on it found a leak: a key whose variable ends in a line break is sent without the break, so the text looked for in the answer wasn't the text sent, and a server that repeats its headers handed the key over. It is trimmed before both now. Node's own `fetch` turned out to take the agent that connects, so only Deno and Bun make requests the other way.
 
+**Reviewed** the same day, and broken: the whole key, in 2.5 seconds, from a server that never repeats it. A streamed answer was held back where its end looked like the start of the key, which told a program that wrote the text how much it had guessed. `Range` gave the key in halves, and on Deno and Bun one instance could read another's answer from a shared connection. **Changed:** nothing a program can observe depends on the key, short of the whole of it.
+
 Record: [0100](../decisions/0100-a-key-is-used-not-read.md).
 
 ## Where it stands

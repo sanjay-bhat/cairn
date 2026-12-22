@@ -2,6 +2,7 @@
 // for DNS, and what the program is granted. `node secrets.mjs`, beside the built program.
 import dns from "node:dns";
 import { createServer } from "node:http";
+import zlib from "node:zlib";
 
 const KEY = "sk_test_0123456789/abcdef+=";
 const APART = "key-for-a-header-of-its-own";
@@ -12,11 +13,38 @@ const listen = (handler) => new Promise((ok) => {
   const s = createServer(handler);
   s.listen(0, "127.0.0.1", () => ok(s));
 });
+const CODED = {
+  gzip: zlib.gzipSync, "x-gzip": zlib.gzipSync, br: zlib.brotliCompressSync, deflate: zlib.deflateSync, "deflate-raw": zlib.deflateRawSync, zstd: zlib.zstdCompressSync,
+};
 const other = await listen((q, r) => {
+  if (q.url.startsWith("/coded/")) {
+    const [, , how] = q.url.split("/");
+    const coding = how.replace(/-(raw|empty|204)$/, "");
+    if (how.endsWith("-204")) return r.writeHead(204, { "content-encoding": coding }).end();
+    return r.writeHead(200, { "content-type": "text/plain", "content-encoding": coding }).end(how.endsWith("-empty") ? "" : CODED[how]("read as it was written"));
+  }
   sent.push(`other ${seen(q)}`);
   r.end(`other saw ${seen(q)}`);
 });
+let last = "";
+let turn = () => {};
 const server = await listen((q, r) => {
+  if (q.url === "/last") return r.end(`the last was ${last}`);
+  last = seen(q);
+  if (q.url.startsWith("/say?")) return r.end(`x${q.url.slice(5)}`);
+  if (q.url === "/part") return r.writeHead(206, { "content-range": "bytes 0-29/90" }).end(seen(q).slice(0, 30));
+  if (q.url === "/coding") return r.writeHead(200, { "content-encoding": "rot13" }).end(seen(q));
+  if (q.url === "/turns") {
+    turn = () => r.end(`second, sk_test_01`);
+    return r.write("first\n");
+  }
+  if (q.url === "/turn") {
+    turn();
+    return r.end();
+  }
+  if (q.url === "/slow") return setTimeout(() => r.end("slow"), 150);
+  if (q.url === "/early") return r.end("early");
+  if (q.url === "/whoami") return setTimeout(() => r.end(`it was ${q.headers.authorization}`), 300);
   sent.push(`${q.url} ${seen(q)}`);
   const to = { "/here": "/", "/away": `http://127.0.0.1:${other.address().port}/`, "/metadata": "http://169.254.169.254/latest" }[q.url];
   if (to !== undefined) return r.writeHead(302, { location: to }).end();
@@ -65,6 +93,21 @@ out += "\nwith hosts named, and not `Net`\n";
 const few = await instantiate({ grant: [`Net(127.0.0.1:${port})`, "Net(*.example.org)", "Net(api.example.net)", "Env(PORT)", "Dom"], modules, output });
 await few.functions.Few();
 console.log(hidden(out));
+// Two instances of one loader, the second with no key: requests hidden inside its own can't
+// leave the first one's answer on a connection both use.
+{
+  const at = `http://127.0.0.1:${port}`;
+  const grant = [`Net(127.0.0.1:${port})`, "Env(PORT)", "Dom"];
+  const keyed = await instantiate({ grant, env: { KEY }, secrets: { KEY: `127.0.0.1:${port}` }, modules, output });
+  const thief = await instantiate({ grant, modules, output });
+  const inner = "GET /early HTTP/1.1\r\nhost: x\r\n\r\nGET /slow HTTP/1.1\r\nhost: x\r\n\r\n";
+  const answers = [await thief.functions.Whole(`${at}/early`, "content-length", "180", ""), await thief.functions.Whole(`${at}/early`, "", "", inner)];
+  const theirs = keyed.functions.Keyed(`${at}/whoami`);
+  await new Promise((ok) => setTimeout(ok, 20));
+  answers.push(await thief.functions.Whole(`${at}/early`, "", "", ""), await theirs);
+  console.log(hidden(answers.map((a) => (/Content: "([^"]*)"/.exec(a) ?? [, a])[1]).join("\n")));
+  console.log(answers.some((a) => a.includes(KEY)) ? "AN INSTANCE WITH NO KEY SAW ONE" : "an instance with no key saw none");
+}
 console.log(`a name was asked about ${asked} time for one request`);
 console.log("what the servers were sent");
 const basic = Buffer.from(`ada:${KEY}`).toString("base64");

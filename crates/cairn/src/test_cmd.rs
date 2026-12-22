@@ -145,6 +145,7 @@ pub fn test_command(args: &[String]) -> Outcome {
     let mut granted: Vec<String> = Vec::new();
     let mut paths = Vec::new();
     let mut i = 0;
+    let args = &crate::equals_apart(args)[..];
     while i < args.len() {
         match args[i].as_str() {
             // What this run grants the tests that allow themselves a capability (decision

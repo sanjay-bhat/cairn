@@ -5659,3 +5659,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   judge's own rule catches it now, as it does its neighbours.
 - **Left:** a default value that isn't a literal still doesn't compile (C0301), and an error that says a type
   and a method share a name would have saved the agent a while.
+
+## 2026-12-22: the review works a key out without seeing it
+
+- **What happened.** A fresh agent recovered the whole key in 2.5 seconds, on every host, from a server that
+  never repeats one. A streamed answer was held back where its end looked like the start of the key, and the
+  program could count the pieces.
+- **Two more.** `Range` fetched an answer in halves, half a key in each. On Deno and Bun two instances shared
+  connections, and one with no key read the other's answer.
+- **Decided.** What a program can observe may not depend on the key at all, short of a whole match: pieces
+  end at a line break or a fixed distance from the end. Parts, and codings nobody undoes, are refused at a
+  host named for a key. Connections belong to an instance, and the framing headers to the host.
+- **Found by following them.** A second request with no key could read what a service kept of the first, and
+  a program's own `Host` header reached another site at a granted address.
+- **What held.** Every way of turning a `Secret<T>` into text, and every spelling of an address.
+- **Also fixed.** Deno and Bun gave `br` and `zstd` answers as raw bytes and failed on an empty `gzip` one
+  since the network moved to `node:http`; the chat page's instructions; `--secret=NAME=host` in the native
+  command.

@@ -16,17 +16,15 @@ Those run in a project that has this package. **Install it before the first `npx
 another package called `cairn`, someone else's, which `npx` would offer in its place
 (`npx --no-install cairn` never does).
 
-Each of Cairn's [GitHub releases](https://github.com/sanjay-bhat/cairn/releases) carries the
-package as `cairn-lang-<version>.tgz`, listed in the release's `SHA256SUMS` and its signed
-statement of where it was built. Put the newest release's number in place of each X:
-
 ```sh
-npm install --save-dev --ignore-scripts https://github.com/sanjay-bhat/cairn/releases/download/v0.0.X/cairn-lang-0.0.X.tgz
+npm install --save-dev --ignore-scripts cairn-lang
 ```
 
-npm records the file's checksum in `package-lock.json`, so the next install is held to it. On npm's
-registry, `cairn-lang` 0.0.0 is only a placeholder that holds the name; any later version there is
-the same file as that release's (`npm view cairn-lang version` says which is newest).
+Each version here is the same file as `cairn-lang-<version>.tgz` in Cairn's
+[GitHub release](https://github.com/sanjay-bhat/cairn/releases) of that number, which lists its
+checksum. It is built and signed on GitHub from the public source: `npm audit signatures` checks that
+for what you installed. A person approves each version before it is public, so npm can be a release or
+two behind. The versions numbered 0.0.0 only held the name.
 [How to rebuild one and compare](https://github.com/sanjay-bhat/cairn/blob/main/npm/PUBLISHING.md#checking-that-a-package-is-what-the-source-makes).
 
 - **No dependencies, and nothing runs when it is installed.** The package is one WebAssembly

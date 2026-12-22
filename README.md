@@ -141,12 +141,13 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | Running a model's program under a grant and a budget, with replay: code mode, built and coming in the next release (Phase 5) |
-| Programs of many files, with namespaces and `opaque` types | `cairn-lang` on npm's registry, secrets, a network grant that names hosts, and **v0.1** (Phase 5) |
-| `async` and `await`, tasks that can't outlive their owner, streams | After v0.1: model calls, tools and agents (Phase 6), files, a database |
-| `uses` checked by the compiler; a host gives a program only what it granted | After v0.1: evals, and replay of every call (Phase 7) |
-| HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | After v0.1: packages (Phase 8) |
-| Calling JavaScript through checked `extern` bindings, TypeScript types, the `cairn-lang` package and a Vite plugin | |
+| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Secrets, a network grant that names hosts, and **v0.1** (Phase 5) |
+| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | After v0.1: model calls, tools and agents (Phase 6), files, a database |
+| Programs of many files, with namespaces and `opaque` types | After v0.1: evals, and replay of every call (Phase 7) |
+| `async` and `await`, tasks that can't outlive their owner, streams | After v0.1: packages (Phase 8) |
+| `uses` checked by the compiler; a host gives a program only what it granted | |
+| HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |
+| Calling JavaScript through checked `extern` bindings, TypeScript types, [`cairn-lang` on npm](https://www.npmjs.com/package/cairn-lang) and a Vite plugin | |
 | Eight hosts in CI, five tested editors, a language server, an MCP server, a playground | |
 
 Today a program reaches only what its host grants: the network with `Net`, a server on this machine with `Serve`, the page with `Dom`, the host's own globals with `Ffi`. What it can't do yet is be held to a budget, so don't hand code you don't trust more than it needs. [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet.

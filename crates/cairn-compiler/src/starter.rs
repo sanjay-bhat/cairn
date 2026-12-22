@@ -88,8 +88,9 @@ pub fn starter(kind: &str, name: &str, version: &str) -> Result<Vec<(String, Str
     crate::manifest::manifest(&manifest)
         .map_err(|why| format!("`{name}` can't name the project: {why}"))?;
     // The package this compiler's release carries, from the release itself: npm installs a
-    // file at an address, held to its checksum in the lock, and nothing is on npm's
-    // registry until Phase 8 (decision 0086). A build of no release asks for any.
+    // file at an address, held to its checksum in the lock. Not npm's registry: a
+    // version is there only once a person has approved it, and this one may not be. A build
+    // of no release asks for any.
     let asked = if version.is_empty() || version == "0.0.0" {
         "*".to_string()
     } else {

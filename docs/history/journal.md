@@ -5611,3 +5611,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Tried:** a key in an opaque record is shown whole by printing, lists, options, enum cases, a log's
   message and a printed `Request`. Only JSON refused it.
 - **Designed:** decision 0100. A program sends a key it can't read, to the hosts named for it.
+
+## 2026-12-22: Cairn is on npm
+
+- **Set up by the maintainer:** a GitHub environment only `main` may use, a trusted publisher at npm that
+  may only stage, and the switch. No token exists to steal.
+- **Pull request 64's merge made v0.0.63 and staged it.** npm reviewed it by itself for some minutes, with
+  its approve button off, and then the maintainer approved it with a passkey.
+- **Checked as a stranger would:** `npm install cairn-lang` in an empty folder gives 0.0.63, not deprecated,
+  with its signed statement verified by `npm audit signatures`, and the files are the GitHub release's,
+  byte for byte.
+- **The pinning rule** let the release call our own `ci.yml`, which couldn't be tried before a merge.
+- **To remember:** every merge to `main` stages a version, and npm shows only approved ones. The site
+  follows `main`, so it can describe something npm doesn't have yet.

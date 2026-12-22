@@ -4,7 +4,8 @@ The release workflow can stage each release's package on npm. A staged version i
 it goes out when the maintainer approves it on npmjs.com with their passkey. Nothing on GitHub
 holds an npm token, and no merge publishes by itself ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)).
 
-The step is off until the four things below are done. **Do them on the day of the first
+The four things below were done on 22 December 2026, and 0.0.63 was the first version to go out this
+way. They are kept for when a trusted publisher has to be made again. **Do them on the day of a
 publish:** npm drops a trusted publisher that hasn't published within two days of being made.
 
 ## Once, by the maintainer

@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       # The WebAssembly target is for the playground: the compiler itself, built for the browser.
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)" && rustup target add wasm32-unknown-unknown
       # The benchmarks on the site need a Node that runs Wasm GC and TypeScript.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:

@@ -5479,3 +5479,13 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   issue that tells AI readers to close everything, three programs and a demo of five scenes. The
   first draft of the third program wrote `(await f())?.Issues`, which Cairn refuses with a fix: a
   habit a model will have too. CI holds the README to what the demo prints.
+
+## 2026-12-22: v0.0.61, and whether anyone can build it again
+
+- **Released.** Milestone 1 merged as pull request 65: v0.0.61 carries code mode.
+- **Attempt.** Rebuild the released npm package and get the same file. In another folder on the same
+  machine the compiler comes out byte for byte the same. The package GitHub built on Linux and the
+  one built from its tag on the laptop are not the same file, and which part differs isn't known yet.
+- **Changed.** Rust's version is one file, `.github/rust-version`, read by every workflow, where each
+  had taken whatever was newest that day. A release builds the package twice, in two folders on two
+  machines, and stops if they differ. A step that stages the package on npm is written and off.

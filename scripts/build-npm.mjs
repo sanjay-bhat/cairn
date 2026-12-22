@@ -8,6 +8,7 @@
 // build does. `--version` sets the package's version, which the release workflow passes, and the compiler's.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -58,4 +59,4 @@ writeFileSync(
   `# What else is in compiler.wasm\n\nThe compiler is Cairn's own (MIT OR Apache-2.0, LICENSE-MIT and LICENSE-APACHE beside this file), built with Rust's standard library (MIT OR Apache-2.0) and these crates, each under its licence:\n\n| Crate | Version | Licence |\n|---|---|---|\n${rows.join("\n")}\n`,
 );
 writeFileSync(join(pkg, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-console.log(`npm/cairn-lang: assembled (${readFileSync(join(pkg, "compiler.wasm")).length} bytes of compiler)`);
+console.log(`npm/cairn-lang: assembled (${wasm.length} bytes of compiler, sha256 ${createHash("sha256").update(wasm).digest("hex")})`);

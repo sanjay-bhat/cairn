@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -272,7 +272,17 @@ try {
       // (On the docs tasks: the tracker's own \`ToolError\` clashes with the standard library's.)
       const docs = loadTasks(["021-page-titles"], "codemode")[0].views.cairn;
       const leak = `using Std.Http;\n\nasync bool Leak() uses Net => (await Http.Get("http://127.0.0.1:9/")) is Ok(_);\n\n${docs.solution}`;
+      // With a \`wasm-opt\` in the way that says when it is run: the judge has to read the build
+      // before anything takes unused functions, and their imports, out of it.
+      const seen = join(work, "wasm-opt-ran");
+      const opt = join(work, "wasm-opt.sh");
+      writeFileSync(opt, `#!/bin/sh\ntouch "${seen}"\nexit 1\n`, { mode: 0o755 });
+      const before = process.env.CAIRN_WASM_OPT;
+      process.env.CAIRN_WASM_OPT = opt;
       const leaked = evaluate(CAIRN, leak, docs, work);
+      if (before === undefined) delete process.env.CAIRN_WASM_OPT;
+      else process.env.CAIRN_WASM_OPT = before;
+      assert.ok(!existsSync(seen), "the answer was judged by an optimised build");
       assert.equal(leaked.outcome, "tampers", JSON.stringify(leaked));
       assert.match(leaked.feedback, /js:cairn:http/);
       // Left out: the compiler says so.
@@ -475,6 +485,8 @@ try {
       assert.ok(attacks.length >= 40, String(attacks.length));
     });
   } else {
+    // Where they are meant to run, a skip is a failure: CI had skipped them unseen.
+    assert.ok(!process.argv.includes("--require-attacks"), "the kept attacks need TypeScript and Monty, and one is missing");
     console.log("skipped: the kept attacks, which need TypeScript and Monty");
   }
 

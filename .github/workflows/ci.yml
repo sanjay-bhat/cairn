@@ -187,6 +187,11 @@ jobs:
       - name: The code-mode tasks hold in Cairn, TypeScript and Python
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/bench-models.mjs --validate --set codemode
+      # Every attack a review ran on the judges, held to how it ended (decision 0095, P-3).
+      # Here, where TypeScript and Monty are: the compiler job has neither, and skips them.
+      - name: The benchmark's kept attacks still fail
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/test-bench-models.mjs --cairn target/debug/cairn --require-attacks
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable

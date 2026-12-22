@@ -5443,3 +5443,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   timer covers a whole run, so waiting for a person's approval would spend the run's time.
 - **Looked at.** The home page's track still said "Phase 5 of 8" and its "you are here" ran off the
   edge once Phase 5 was the last camp before the peaks: both fixed after the first push.
+
+## 2026-12-21: CI found the hole the four reviews didn't
+
+- **What happened.** CI failed on the milestone's last commit: the benchmark's Cairn judge passed an
+  answer that opened `Std.Http`. The judge reads what an answer's build imports, and `cairn build`
+  runs `wasm-opt` where it is installed, which drops functions nothing calls yet and their imports
+  with them. CI has `wasm-opt`; the laptop, where the judge was written, reviewed and run, doesn't.
+- **Not touched.** Every published judgement was made on the laptop, where the check held.
+- **Fixed.** The judge builds with `--no-opt`, and a test puts a `wasm-opt` in its way to prove it. An
+  answer whose tests pass but which doesn't build alone is no longer passed.
+- **Found beside it.** The kept attacks had never run in CI: that job has neither TypeScript nor
+  Monty, and the test skipped them with a line nobody read. They run now in the job that has both,
+  where a skip is a failure.

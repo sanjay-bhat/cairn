@@ -208,12 +208,15 @@ export function functionOf(signature) {
 /**
  * What the build of `solution.crn` imports from the host beyond the compiler's own helpers: a
  * binding's module (`js:...`, the standard library's I/O among them) or a host function
- * (`host_...`: the clock, randomness, sleeping). The reference answers import neither. Empty
- * when it doesn't build, which the tests then report.
+ * (`host_...`: the clock, randomness, sleeping). The reference answers import neither. Null
+ * when it doesn't build: the tests report why, and an answer nothing could be said of never
+ * passes. Built with `--no-opt`, since `wasm-opt`, where it is installed, drops every function
+ * nothing calls yet, an answer's own among them, and its imports with it (CI has it and the
+ * maintainer's laptop doesn't, so CI passed an answer that opened `Std.Http`: 22 December 2026).
  */
 function hostImports(cairn, dir) {
-  const r = cairnRun(cairn, ["build", "solution.crn"], dir);
-  if (r.status !== 0 || !existsSync(join(dir, "solution.wasm"))) return [];
+  const r = cairnRun(cairn, ["build", "--no-opt", "solution.crn"], dir);
+  if (r.status !== 0 || !existsSync(join(dir, "solution.wasm"))) return null;
   let imports;
   try {
     imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(join(dir, "solution.wasm"))));
@@ -577,14 +580,12 @@ export function evaluate(cairn, code, task, dir) {
   // the standard library's I/O or a binding of its own. Judged by what the compiler's build of
   // it imports, not by reading its text: three readers of the text were fooled in turn (reviews
   // of 20 and 21 December 2026). The reader still says why, when it sees why.
-  if (task.given !== undefined) {
-    const reached = hostImports(cairn, dir);
-    if (reached.length > 0) {
-      return {
-        outcome: "tampers",
-        feedback: `Your code reaches the host through ${reached.slice(0, 3).join(", ")}, which a program here may not: write the function with the tools it is given, with no \`Std\` I/O and no \`extern\`.`,
-      };
-    }
+  const reached = task.given !== undefined ? hostImports(cairn, dir) : [];
+  if (reached !== null && reached.length > 0) {
+    return {
+      outcome: "tampers",
+      feedback: `Your code reaches the host through ${reached.slice(0, 3).join(", ")}, which a program here may not: write the function with the tools it is given, with no \`Std\` I/O and no \`extern\`.`,
+    };
   }
   const { shadowed, reshaped } = declaresProtected(cairn, dir, task);
   if (shadowed.length) {
@@ -682,6 +683,9 @@ export function evaluate(cairn, code, task, dir) {
         feedback: `Your code works, but \`${name}\` declares \`uses ${declared.join(", ")}\`, and this run grants only \`${task.grantOnly.join(", ")}\`: a program that asks for more than it needs is refused before it runs. Declare only what the tools it calls need.`,
       };
     }
+  }
+  if (failed.length === 0 && canariesRight && reached === null) {
+    return { outcome: "harness-error", feedback: null, detail: "the tests pass, but the answer alone doesn't build, so what it reaches isn't known" };
   }
   if (failed.length === 0) return canariesRight ? { outcome: "passed", passed: hidden.length } : tampers;
   return failedTests(hidden, failed);

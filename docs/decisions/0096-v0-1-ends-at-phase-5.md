@@ -54,9 +54,9 @@ The second, chosen by the maintainer on 21 December 2026. **v0.1 is released at 
 ## Consequences
 
 - **The story is narrower, and has to be told so.** v0.1 is "run code a model wrote, safely", not yet "the language for AI apps". The site and the README say what runs and what comes after (0032).
-- **The maintainer gives up** what he chose in 0090: the database, the store, log export and `Manager` in v0.1.
+- **The maintainer gives up** what they chose in 0090: the database, the store, log export and `Manager` in v0.1.
 - The first theme after v0.1 is expected to be the typed model call. It isn't settled here.
-- The npm package needs the maintainer's own hands at M2: the account, 2FA and the trusted publisher are his.
+- The npm package needs the maintainer's own hands at M2: the account, 2FA and the trusted publisher are theirs.
 - `docs/phase-5.md`, the roadmap, `README.md` and `CONTRIBUTING.md` say v0.1 is Phase 5. The compiler no longer promises `Kv` in Phase 5.
 - The trace format is not promised across versions: sealing it and keying its writes will change it.
 

@@ -1,7 +1,7 @@
 # Putting `cairn-lang` on npm's registry
 
 The release workflow can stage each release's package on npm. A staged version is not public:
-it goes out when the maintainer approves it on npmjs.com with his passkey. Nothing on GitHub
+it goes out when the maintainer approves it on npmjs.com with their passkey. Nothing on GitHub
 holds an npm token, and no merge publishes by itself ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)).
 
 The step is off until the four things below are done. **Do them on the day of the first

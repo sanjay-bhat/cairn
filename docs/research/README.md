@@ -364,7 +364,7 @@ Asked on 16 December 2026, with MoonBit added at the maintainer's request, and h
 | O-10 | Name TACIT, Monty and Dynamic Workers in decision records and on the site, and answer the Java and .NET history (grants are missing imports, not stack inspection) | Phase 4 | Adopted: named in decision 0090; the site's comparison waits for the benchmark ([0090](../decisions/0090-the-wedge.md)) |
 | O-11 | Move `Std.Db`, `Std.Kv`, Datadog export, durable runs, receipts and the full Manager chain after the wedge | Phase 4 | Adopted as later milestones of Phase 5, still in v0.1 ([0090](../decisions/0090-the-wedge.md)) |
 | O-12 | Recast Phase 5's AI preview release as the injection, budget and replay demo | Phase 4 | Adopted: the AI preview shows the first cut ([0090](../decisions/0090-the-wedge.md)) |
-| O-13 | Reach out to the TACIT authors and the AgentDojo community for a comparison, through public channels | Phase 5 | Deferred until the benchmark has numbers; any message from the maintainer himself ([0090](../decisions/0090-the-wedge.md)) |
+| O-13 | Reach out to the TACIT authors and the AgentDojo community for a comparison, through public channels | Phase 5 | Deferred until the benchmark has numbers; any message from the maintainer in person ([0090](../decisions/0090-the-wedge.md)) |
 | O-14 | A Workers starter: a `search`/`execute` MCP server whose `execute` runs Cairn | Phase 5 | Deferred until the spike says what workers need ([0090](../decisions/0090-the-wedge.md)) |
 | O-15 | Lead the positioning with permissions, and present syntax as familiarity for models and people | Phase 4 | Adopted ([0090](../decisions/0090-the-wedge.md)) |
 

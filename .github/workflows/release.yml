@@ -222,7 +222,7 @@ jobs:
             --title "Cairn ${{ needs.version.outputs.tag }}" --notes-file dist/release-notes.md
 
   # npm's registry (decision 0096). This only stages a version: it goes public when the
-  # maintainer approves it on npmjs.com with his passkey, so no merge publishes by itself. Off
+  # maintainer approves it on npmjs.com with their passkey, so no merge publishes by itself. Off
   # until the repository's variable NPM_STAGE is `on`, which is set with the trusted publisher on
   # npm and the `npm` environment here, which only `main` may use (npm/PUBLISHING.md). It holds
   # no token: npm trusts this workflow's identity, and says so as the package's provenance. It

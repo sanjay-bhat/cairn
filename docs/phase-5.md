@@ -47,7 +47,7 @@ Tried on 18 December 2026 with the compiler as released: such a task builds, its
 
 **Two arms, the same tasks.** In Cairn, with the primer extended by chapter 3's rule and by `async`. In TypeScript, with the tools as an interface, checked with strict `tsc` and run on Node, with no primer, since that is what a model's own TypeScript is. In TypeScript a function that oversteps is caught only by a test; in Cairn the compiler refuses it. Both count as a failed first answer, and the report says how many of each there were.
 
-**Which models, and what it may spend,** were decided when the run was ready: what the maintainer could spare, $0.98 on OpenRouter and his Claude Max plan. So two models: Beam 1.0, the cheapest open-weight model of the last run, and Claude Sonnet 5.5 through Claude Code on the Max plan, every task twice.
+**Which models, and what it may spend,** were decided when the run was ready: what the maintainer could spare, $0.98 on OpenRouter and their Claude Max plan. So two models: Beam 1.0, the cheapest open-weight model of the last run, and Claude Sonnet 5.5 through Claude Code on the Max plan, every task twice.
 
 **The result** (20 December 2026):
 

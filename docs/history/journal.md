@@ -4584,7 +4584,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 ## 2026-12-15: research N's fixes, before the package is published
 
 - **Decided.** Sanjay chose research N's fixes before step 8. Locking publishing to `main`
-  needs a GitHub environment and settings on npmjs.com, his to make, so it goes with step 8.
+  needs a GitHub environment and settings on npmjs.com, theirs to make, so it goes with step 8.
 - **What happened.** The version: built without `CAIRN_VERSION`, the package's compiler said
   0.0.0 and `cairn new` pinned `"*"`; the npm build passes it now. The compiler held 27 copies
   of the builder's home folder, in panic locations; remapped in both builds that publish it,
@@ -4627,8 +4627,8 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 
 - **Decided.** Sanjay agreed that publishing on npm's registry waits for Phase 8, and chose
   the middle way's adjusted form: the package as a file of each GitHub release, which npm
-  installs from its address and holds to its checksum, the name held by a placeholder he
-  publishes himself. The first form, pointing the starter at the native command, would have
+  installs from its address and holds to its checksum, the name held by a placeholder they
+  publish themselves. The first form, pointing the starter at the native command, would have
   left the plugin and the shared-rules example with no way in, since both need the package.
 - **Built.** `cairn audit`, which checks what the pins bring against npm's advisories and
   refuses a pin younger than seven days. Asked one version at a time, the registry's bulk
@@ -4643,14 +4643,14 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 ## 2026-12-16: `cairn-lang` held on npm's registry
 
 - **Done.** Sanjay made the npm account (`sanjay-bhat`, with `npm@cairnlang.ing`, forwarded by
-  Cloudflare's Email Routing so his own address isn't in packages' metadata), a passkey,
+  Cloudflare's Email Routing so their own address isn't in packages' metadata), a passkey,
   recovery codes and GitHub linked for recovery, and the `@cairnlang` organization with two-factor
   required of every member. He published `npm/reserve/` as `cairn-lang@0.0.0`, a README and a
   `package.json` and nothing that runs, and deprecated every version with a note pointing to
   the GitHub releases.
 - **What happened.** A new account's publish is staged first: for a few minutes the registry
   showed npm's own `0.0.0-stage` placeholder, and the staging page was empty, before `0.0.0`
-  came through as `latest`. The passkey prompt failed silently while his password manager's
+  came through as `latest`. The passkey prompt failed silently while their password manager's
   extension was locked. Registry publishing proper stays for Phase 8 (decision 0086).
 
 
@@ -5035,7 +5035,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 ## 2026-12-20: code mode's runner designed (decision 0093)
 
 - **Attempt.** Design the runner from what exists, and bring Sanjay only the choices that are
-  his. Read first: how capabilities are modelled (a fixed list, with the dot rule), what a
+  theirs. Read first: how capabilities are modelled (a fixed list, with the dot rule), what a
   binding checks, what the npm compiler offers in-process, and the playground's worker.
 - **What happened.** Nearly everything is there. Decision 0045 had already designed a
   capability a package declares (`public capability Stripe.Refund : Net;`), so a tool's own
@@ -5435,7 +5435,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   Both said yes and cut the same large pieces. One would have ended v0.1 after about fifteen
   milestones, with a typed model call and every capability recorded; the other at the end of
   Phase 5, with four left.
-- **Decided.** The second, by the maintainer, reversing his choice in decision 0090 to keep the
+- **Decided.** The second, by the maintainer, reversing their choice in decision 0090 to keep the
   database, the store, log export and `Manager` in v0.1. Where an older record gives work a phase
   from 5 to 8 and 0096 doesn't name it, it now means after v0.1, and unscheduled.
 - **Found on the way.** `examples/16-code-mode/`, promised by decision 0093 with the runner, was
@@ -5512,8 +5512,8 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   a clause too short to notice. The compiler named the fix; the primer now shows the form to write and
   the one that fails. Measured again on the new text: 20 of 20.
 - **Protected.** A rule on the repository, approved by the maintainer, stops `v*` tags being moved or
-  deleted by anyone, him included. It doesn't stop a new tag, and it doesn't cover a release's files,
-  which could still be replaced, so GitHub's immutable releases were turned on the same day, with his
+  deleted by anyone, them included. It doesn't stop a new tag, and it doesn't cover a release's files,
+  which could still be replaced, so GitHub's immutable releases were turned on the same day, with their
   yes: from the next release on, its files are locked once it is out. v0.0.61 and earlier aren't.
 
 ## 2026-12-22: milestone 2's review

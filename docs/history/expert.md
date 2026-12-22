@@ -1059,6 +1059,12 @@ Record: [0095](../decisions/0095-ideas-from-rattle.md).
 
 Record: [0096](../decisions/0096-v0-1-ends-at-phase-5.md).
 
+### 0097: a host can be asked before each call
+
+**Decided** on 22 December 2026, the first piece of the npm preview. With `Manager` past v0.1, a person's approval had to live in the host's own call function, where the run's time ran out while they read, and a yes that came too late still made the call. **Chosen:** `approve`, given to a run and asked before each call; **over** a way for the host's function to stop the clock itself. Only `true` is a yes. **The builder's part:** the clock isn't simply stopped, since a program could ask in one task and loop in another for as long as the person took, so it goes on counting the time the worker's event loop is busy; without that rule the test's program ran 3.7 seconds on a budget of 0.6. The arguments are shown with every invisible character as its escape, following [0095](#0095-ten-ideas-from-rattle).
+
+Record: [0097](../decisions/0097-a-host-approves-a-call.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -366,6 +366,64 @@ await test("the grant holds at each call, even where the reach report misses one
   assert.match(x.ended.value, /isn't granted to this run/);
 });
 
+await test("a person is asked before a call: only `true` makes it, and a no is the program's to handle", async () => {
+  const seen = [];
+  const asked = [];
+  const r = await runnerWith(tracker(seen));
+  const close = `uses Tracker.CloseIssue;\nmatch await Tracker.CloseIssue(1, comment: Some("a\u202eb")) {\n    Ok(_) => Console.Print("closed"),\n    Err(e) => Console.Print(e),\n}\n`.replace("\u202e", "\\u{202e}");
+  const run = (approve, extra = {}) => r.run(close, { grant: ["Tracker"], approve: async (c) => (asked.push(c), approve(c)), ...extra });
+  const yes = await run(() => true, { record: true });
+  assert.equal(yes.output, "closed\n", JSON.stringify(yes));
+  assert.deepEqual(yes.calls, { "Tracker.CloseIssue": 1 });
+  // What is shown is what is sent, with nothing in it a person can't see.
+  assert.equal(asked[0].capability, "Tracker.CloseIssue");
+  assert.equal(asked[0].tool, "close_issue");
+  assert.ok(asked[0].arguments.includes("a\\u202eb"), asked[0].arguments);
+  assert.deepEqual(JSON.parse(asked[0].arguments), seen[0][1]);
+  seen.length = 0;
+  for (const [answer, want] of [[false, /not approved"/], ["not on a Friday", /not approved: not on a Friday/], ["true", /not approved: true/], [1, /not approved"/], [undefined, /not approved"/]]) {
+    const no = await run(() => answer, { record: true });
+    assert.match(no.output, want, String(answer));
+    assert.deepEqual(no.calls, {}, String(answer));
+    // A replay gives the program the same no, asking nobody.
+    const again = await r.replay(close, no.trace);
+    assert.equal(again.matches, true, JSON.stringify(again));
+  }
+  const broke = await run(() => { throw new Error("the phone is off"); });
+  assert.match(broke.output, /not approved: asking failed: the phone is off/);
+  assert.deepEqual(seen, [], "a call that wasn't approved was made");
+  // Nobody is asked past a limit of calls, or about a tool that wasn't granted.
+  asked.length = 0;
+  await run(() => true, { budget: { calls: { Tool: 0 } } });
+  assert.equal((await r.run(close, { grant: ["Tracker.Stats"], approve: () => assert.fail("asked") })).outcome, "refused");
+  assert.deepEqual(asked, []);
+  await assert.rejects(r.run(close, { grant: ["Tracker"], approve: "yes" }), /`approve` is a function/);
+  assert.equal((await run(() => true, { inline: true })).output, "closed\n");
+});
+
+await test("a run's clock stops while a person thinks, but not for a program that keeps busy, and a late yes calls nothing", async () => {
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const seen = [];
+  const r = await runnerWith(tracker(seen));
+  const close = "uses Tracker.CloseIssue;\nConsole.Print(await Tracker.CloseIssue(1));\n";
+  // Longer than the whole budget of time, with the program idle.
+  const slow = await r.run(close, { grant: ["Tracker"], budget: { ms: 600 }, approve: async () => (await wait(1500), true) });
+  assert.equal(slow.outcome, "finished", JSON.stringify(slow));
+  assert.equal(seen.length, 1);
+  seen.length = 0;
+  // The call waits in a task of its own while the program loops.
+  let answered;
+  let yet = false;
+  const late = new Promise((ok) => (answered = () => ok((yet = true))));
+  const busy = await r.run(`uses Tracker.CloseIssue;\n\nasync int Spin() {\n    var i = 0;\n    while (true) {\n        i = (i + 1) % 7;\n    }\n}\n\nlet asking = Tracker.CloseIssue(1);\nlet spinning = Spin();\nConsole.Print(await asking);\nConsole.Print(await spinning);\n`, { grant: ["Tracker"], budget: { ms: 600, steps: 9_000_000_000 }, approve: async () => (await wait(1500), answered(), true) });
+  assert.equal(busy.outcome, "budget", JSON.stringify(busy));
+  assert.equal(busy.budget.limit, "time");
+  assert.equal(yet, false, "it looped for as long as the person took to answer");
+  await late;
+  await wait(50);
+  assert.deepEqual(seen, [], "a run that was over had its call made");
+});
+
 // A server that must not be called: a replay answers from its trace.
 const untouchable = fromFunctions(new Proxy({}, { get: () => () => { throw new Error("a replay called the server"); } }));
 

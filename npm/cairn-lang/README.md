@@ -97,6 +97,10 @@ const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker
 
 `run(code, { record: true })` keeps a trace of every tool call; `runner.replay(code, result.trace)` runs it again exactly, calling nothing, which is how a failure seen once is seen again. A trace holds whatever your tools returned.
 
+`run(code, { grant, approve })` asks you before each call, with the tool and the arguments as they will be sent: `approve: async ({ tool, arguments: args }) => tool !== "close_issue" || (await askSomeone(tool, args))`. Only `true` is a yes. The run's time doesn't run out while someone thinks. Show the arguments as text: a model wrote them.
+
+A whole example, with a server, a planted instruction and a replay, is [`examples/16-code-mode`](https://github.com/sanjay-bhat/cairn/tree/main/examples/16-code-mode).
+
 A tool's description is the server's word: it is shown to the model as a doc comment and decides nothing. Keep the generated file in your repository and review it; pass the server's list as `live` and a tool whose definition changed since is refused.
 
 ## The compiler itself

@@ -5457,7 +5457,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   Monty, and the test skipped them with a line nobody read. They run now in the job that has both,
   where a skip is a failure.
 
-## 2026-12-21: a CI job that never ended, ten pushes in a row
+## 2026-12-21: a CI job that never ended, nine pushes long
 
 - **Found.** The hosts job had hung on every run since the spike on edge workers joined it on 20
   December, once for six hours, each run ended only by the next push. The runs read "cancelled",
@@ -5469,3 +5469,13 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   command is the program itself. Reproduced there with a wrapper of the same kind.
 - **Fixed.** The script starts `workerd` in a group of its own and stops the group. Every job in
   `ci.yml` now has a limit of 45 minutes, so a hang is a failure and not a run still going.
+
+## 2026-12-22: M2 begins: asking a person, and the example that was missing
+
+- **Built.** `approve` (decision 0097): asked before each call, only `true` a yes. The first version
+  simply stopped the clock, and a program that asks in one task and loops in another would then run
+  for as long as the person took, so the clock keeps counting the time the worker is busy.
+- **Built.** `examples/16-code-mode/`: an issue tracker as an MCP server with nothing to install, an
+  issue that tells AI readers to close everything, three programs and a demo of five scenes. The
+  first draft of the third program wrote `(await f())?.Issues`, which Cairn refuses with a fix: a
+  habit a model will have too. CI holds the README to what the demo prints.

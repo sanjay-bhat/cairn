@@ -822,6 +822,8 @@ Then Anthropic, the company that makes Claude, published a language of its own, 
 
 And then the maintainer asked the question every project should ask and few enjoy: is this too much? The first version was four phases away, with nine or so milestones in each. Two AIs who had never met the project, or each other's answers, were told to be blunt. Both were. The plan had been eating every good idea put in front of it, about a hundred of them, and calling each one a promise. So decision 96 puts the plan on a diet. The first version now ends with Phase 5: the thing that reads an AI's program and turns it away at the door, wrapped up so a stranger can install it, plus the locks it can't decently ship without. The database, the AI library, the package shop: all still wanted, all after. It passes when somebody who doesn't know us gets it working from the instructions alone, which is a much scarier exam than any we could set ourselves.
 
+First job on the diet plan: asking a human. Some things a program is allowed to do still deserve a "sure?" first, like closing an issue or sending money. You could already bolt that on, but the program's stopwatch kept ticking while you read the question, so thinking for half a minute killed the run. Decision 97 makes the stopwatch wait for you. Then it closes the obvious loophole, because somebody always finds it: a program that asks you a question and quietly runs laps while you think still gets charged for the laps. And only a plain yes counts as yes. Mumbling, silence and the phone falling in the sink are all no.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

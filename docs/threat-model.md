@@ -16,6 +16,7 @@ Given that the trusted parts below are right:
 - **Nothing but tools.** A program that declares an `extern` is refused before it runs. The instance is given no module but the tools' (`tools:<server>`), each filled only with that server's tools, with no prototype to read others from; it has no network, files, clock or randomness except through a tool.
 - **Refusal before running,** with the line that needs each tool: a program whose `uses` the grant doesn't cover, one that reaches a tool whose pinned definition changed or went, and, in a replay, a trace of another program, compiler or tool.
 - **Budgets:** steps (the program's own control flow, counted the same on every run), calls (each limit by tool, server or `Tool`; a call past it isn't made), output, and in a worker, time and memory.
+- **A call the host asked about is made only on a yes** (`approve`, [decision 0097](decisions/0097-a-host-approves-a-call.md)): anything but `true` is a no, the arguments shown are the ones sent, with every invisible character written as its escape, and a yes that comes after the run has ended calls nothing. The run's clock waits for the answer, but not for a program that keeps busy meanwhile.
 - **Replay calls nothing:** a replay answers every call from the trace and stops (`diverged`) where the program and the trace part.
 
 ## What is trusted
@@ -28,7 +29,7 @@ Given that the trusted parts below are right:
 
 ## What isn't claimed
 
-- **That a granted tool isn't misused within its grant.** A program granted `Mail.Send` may mail anyone; limits on what a call may do are policies over the call log ([decision 0095](decisions/0095-ideas-from-rattle.md), P-9), not built yet.
+- **That a granted tool isn't misused within its grant,** where the host doesn't ask. A program granted `Mail.Send` may mail anyone unless `approve` is given and says no; limits on what a call may do are policies over the call log ([decision 0095](decisions/0095-ideas-from-rattle.md), P-9), not built yet.
 - **Time and memory inline.** With `inline: true` only steps, calls and output are limited, and steps count the program's own loops and calls, not the standard library's: `"ab".Repeat(20000000)` followed by `Replace` calls ran for 12.7 seconds at one step (review of 21 December 2026). Run untrusted programs in a worker, the default.
 - **What a tool's answer says.** An answer is data; a program that follows an instruction in it is caught only if that instruction needs a tool the grant doesn't cover.
 - **What the program prints.** Its output goes back to the model and may carry text a tool gave it.

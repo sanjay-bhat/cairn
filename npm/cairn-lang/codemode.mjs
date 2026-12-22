@@ -211,8 +211,9 @@ export async function createRunner({ tools } = {}) {
     return { limits, calls };
   }
 
-  async function go(code, { grant = [], budget = {}, inline = false, record = false } = {}, replaying) {
+  async function go(code, { grant = [], budget = {}, inline = false, record = false, approve } = {}, replaying) {
     if (typeof code !== "string") throw new TypeError("run takes the program's text");
+    if (approve !== undefined && typeof approve !== "function") throw new TypeError("`approve` is a function: it is asked before each call, and only `true` lets the call be made");
     const { limits, calls } = limitsOf(grant, budget);
 
     const r = await c.request({ command: "codemode", tools: handed, program: code, build: true });
@@ -312,6 +313,8 @@ export async function createRunner({ tools } = {}) {
     // within all of them; or, in a replay, answered from the trace.
     const made = {};
     const counted = {};
+    // Whether the run is over, and its clock, which stops while a call waits for a yes.
+    const clock = { hold() {}, release() {}, over: false };
     const callTool = async (module, method, args, step) => {
       const s = servers.find((x) => `tools:${x.server}` === module);
       const pin = s?.pins.find((p) => p.method === method);
@@ -347,6 +350,22 @@ export async function createRunner({ tools } = {}) {
         }
       }
       for (const key of Object.keys(calls)) if (covers(key, cap)) counted[key] = (counted[key] ?? 0) + 1;
+      // Asked for within its budget, so a program can't ask a person more often than that
+      // either. Only `true` is a yes; an error while asking is a no (decision 0097).
+      if (approve !== undefined) {
+        let said;
+        clock.hold();
+        try {
+          said = await approve({ server: s.server, tool: pin.tool, capability: cap, arguments: visible(args), step });
+        } catch (e) {
+          said = `asking failed: ${e?.message ?? e}`;
+        } finally {
+          clock.release();
+        }
+        // The run may have ended while a person thought: nothing is called for it then.
+        if (clock.over) throw new Error("the run ended before the call was approved");
+        if (said !== true) throw failed(new Error(`not approved${typeof said === "string" && said !== "" ? `: ${said}` : ""}`));
+      }
       made[cap] = (made[cap] ?? 0) + 1;
       let answer;
       try {
@@ -370,7 +389,8 @@ export async function createRunner({ tools } = {}) {
       // refuses, so the program loads and the server is never reached.
       granted: servers.flatMap((s) => s.pins.filter((p) => grant.some((g) => covers(g, `${s.owner}.${p.method}`))).map((p) => `tools:${s.server} ${p.method}`)),
     };
-    const ended = inline ? await runInline(job, callTool, stopped) : await runInWorker(job, limits, callTool, stopped);
+    const ended = inline ? await runInline(job, callTool, stopped) : await runInWorker(job, limits, callTool, stopped, clock);
+    clock.over = true;
     const result = { ...ended, reach, calls: made, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
     if (record) {
       result.trace = {
@@ -403,7 +423,52 @@ async function runInline(job, callTool, stopped) {
   return Promise.race([execute({ ...job, call: callTool, onOutput }), stopped.then((result) => ({ ...result, output: printed }))]);
 }
 
-function runInWorker(job, limits, callTool, stopped) {
+/**
+ * JSON text with every invisible character in it written as its escape: the same value, and
+ * what a person is shown before they say yes is what will be sent (decision 0095, P-7).
+ */
+function visible(json) {
+  return json.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu, (c) =>
+    Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""),
+  );
+}
+
+/**
+ * The time a run has: `ms` from its start, a tool's own time included. While a call waits for
+ * a person (`hold`), only the time the program is busy counts, read from the worker's event loop: a program that asked and then looped in another task
+ * would otherwise loop for as long as the person took to answer.
+ */
+function makeClock(ms, worker, ended) {
+  const idle = () => worker.performance.eventLoopUtilization().idle;
+  let left = ms;
+  let at = performance.now();
+  let idleAt = 0;
+  let waiting = 0;
+  let timer;
+  const charge = () => {
+    const now = performance.now();
+    const idleNow = idle();
+    left -= waiting > 0 ? Math.max(0, now - at - (idleNow - idleAt)) : now - at;
+    at = now;
+    idleAt = idleNow;
+  };
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      charge();
+      if (left <= 0) ended();
+      else arm();
+    }, Math.max(left, waiting > 0 ? 50 : 1));
+  };
+  arm();
+  return {
+    hold: () => (charge(), (waiting += 1), arm()),
+    release: () => (charge(), (waiting -= 1), arm()),
+    stop: () => clearTimeout(timer),
+  };
+}
+
+function runInWorker(job, limits, callTool, stopped, clock) {
   return new Promise((resolve) => {
     stopped.then((result) => finish({ ...result, output: printed }));
     let settled = false;
@@ -423,11 +488,16 @@ function runInWorker(job, limits, callTool, stopped) {
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      time.stop();
+      // Nothing holds or releases a clock that has stopped.
+      clock.hold = clock.release = () => {};
+      clock.over = true;
       resolve(result);
       worker.terminate();
     };
-    const timer = setTimeout(() => finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "time", max: limits.ms } }), limits.ms);
+    const time = makeClock(limits.ms, worker, () => finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "time", max: limits.ms } }));
+    clock.hold = time.hold;
+    clock.release = time.release;
     worker.on("message", async (m) => {
       if (m.type === "done") return finish(m.done);
       if (m.type === "printed") {

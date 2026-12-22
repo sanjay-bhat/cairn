@@ -46,10 +46,27 @@ export interface Budget {
   output?: number;
 }
 
+/** A call that waits for a yes: what would be sent, and to whom. */
+export interface Asked {
+  server: string;
+  tool: string;
+  capability: string;
+  /** The arguments, as the JSON text that will be sent, every invisible character in it written as its escape. The model wrote it: show it as text. */
+  arguments: string;
+  step: number;
+}
+
 export interface RunOptions {
   /** Capabilities granted: tools only, as `Tracker.SearchIssues`, `Tracker` or `Tool`. */
   grant?: string[];
   budget?: Budget;
+  /**
+   * Asked before each call the grant and the budget allow. Only `true` lets it be made: anything
+   * else, or an error, is a no, which the program gets as a `ToolError.Failed` with the reason if
+   * a string was given. While it waits, the run's `ms` counts only the time the program is busy.
+   * It waits as long as you do: give up by answering. Never asked in a replay.
+   */
+  approve?: (call: Asked) => boolean | string | Promise<boolean | string>;
   /** In the host's own thread: steps, calls and output are limited, time and memory aren't. */
   inline?: boolean;
   /** Keep a trace of every tool call, which `replay` answers from. Off unless asked for: it holds whatever the tools returned. */
@@ -103,7 +120,7 @@ export interface RunResult {
   output: string;
   /** Steps taken; `null` where the host ended the worker. */
   steps: number | null;
-  /** Calls made, by tool capability. */
+  /** Calls made, by tool capability; one that wasn't approved wasn't made. */
   calls: Record<string, number>;
   reach: Reached[];
   errors?: Diagnostic[];

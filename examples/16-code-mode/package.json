@@ -1,0 +1,10 @@
+{
+  "name": "code-mode-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tools": "node mcp-client.mjs | cairn tools tracker - -o tracker.tools.crn",
+    "demo": "node demo.mjs",
+    "ask": "node demo.mjs --ask"
+  }
+}

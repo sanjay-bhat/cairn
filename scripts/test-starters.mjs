@@ -110,6 +110,23 @@ const w :Workerd.Worker = (
     console.log("starters: no workerd in tests/hosts, so the worker isn't served");
   }
 
+  // examples/16-code-mode: the demo prints what its README says, twice over, and the tools file
+  // is what `cairn tools` makes of the server's list today, but for the day it was made.
+  const demo = join(work, "code-mode");
+  cpSync(join(root, "examples/16-code-mode"), demo, { recursive: true });
+  mkdirSync(join(demo, "node_modules"));
+  symlinkSync(join(root, "npm/cairn-lang"), join(demo, "node_modules/cairn-lang"), "junction");
+  const shown = /```text\n([\s\S]*?)```/.exec(readFileSync(join(demo, "README.md"), "utf8"))[1].trim();
+  for (const time of ["", ", again"]) {
+    const ran = spawnSync(process.execPath, ["demo.mjs"], { cwd: demo, encoding: "utf8", timeout: 60_000 });
+    expect(`the code-mode demo prints what its README says${time}`, `${ran.stdout.trim()}${ran.stderr}`, shown);
+  }
+  const listed = spawnSync(process.execPath, ["mcp-client.mjs"], { cwd: demo, encoding: "utf8", timeout: 60_000 });
+  writeFileSync(join(demo, "tracker.json"), listed.stdout);
+  expect("the code-mode example's tools file generates", ours(["tools", "tracker", "tracker.json", "-o", "again.tools.crn"], demo).status, 0);
+  const undated = (f) => readFileSync(join(demo, f), "utf8").replace(/^\/\/ cairn:tools tracker \S+/, "");
+  expect("the code-mode example's tools file is current", undated("again.tools.crn"), undated("tracker.tools.crn"));
+
   // examples/15-shared-rules: the server's side.
   const shared = join(work, "shared-rules");
   cpSync(join(root, "examples/15-shared-rules"), shared, { recursive: true });

@@ -4313,6 +4313,31 @@
       "decision:0096",
       "decision:0090"
      ]
+    },
+    {
+     "id": "d0097-the-stopwatch-waits",
+     "title": "The stopwatch waits",
+     "scene": "fork",
+     "caption": "A program may be allowed to do a thing and still be asked first. The clock stops while a person thinks, unless the program is running laps meanwhile.",
+     "options": [
+      {
+       "label": "The run asks, and its clock waits",
+       "chosen": true
+      },
+      {
+       "label": "The host asks, and the clock runs"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Only true is a yes."
+      }
+     ],
+     "sources": [
+      "decision:0097",
+      "decision:0093"
+     ]
     }
    ]
   },

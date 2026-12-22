@@ -2044,7 +2044,18 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
   const { request, Agent } = await import(at.protocol === "https:" ? "node:https" : "node:http");
   const lookup = await lookupFor(kind);
   // Connections kept open are kept apart by instance and by what they were held to.
-  const agent = (agents[`${kind} ${at.protocol}`] ??= new Agent({ keepAlive: true }));
+  const pool = (agents[`${kind} ${at.protocol}`] ??= { agent: new Agent({ keepAlive: true }), busy: 0, idle: undefined });
+  const { agent } = pool;
+  // They are closed once none has been used for a few seconds: an instance may be gone by
+  // then, and a server may never hang up.
+  clearTimeout(pool.idle);
+  pool.busy++;
+  let over = () => {
+    over = () => {};
+    if (--pool.busy > 0) return;
+    pool.idle = setTimeout(() => agent.destroy(), 4000);
+    pool.idle.unref?.();
+  };
   const { Readable, Transform, pipeline } = await import("node:stream");
   const { default: zlib } = await import("node:zlib");
   const sent = { __proto__: null, accept: "*/*", "accept-encoding": "identity" };
@@ -2060,6 +2071,7 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
           got.append(r.rawHeaders[i], r.rawHeaders[i + 1]);
         } catch {}
       }
+      r.on("close", () => over());
       let from = r;
       const codings = (got.get("content-encoding") ?? "").split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
       const bare = method.toUpperCase() === "HEAD" || r.statusCode === 204 || r.statusCode === 304;
@@ -2069,7 +2081,10 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
       }
       resolve({ status: r.statusCode, type: "basic", headers: got, body: Readable.toWeb(from) });
     });
-    q.on("error", reject);
+    q.on("error", (e) => {
+      over();
+      reject(e);
+    });
     q.end(bytes ?? undefined);
   });
 }
@@ -2152,7 +2167,11 @@ const hideReader = (reader, hide) => {
   const lines = keys.every((k) => !k.includes(10));
   let held = new Uint8Array(0);
   let ended = false;
-  const isAt = (bytes, i, key) => i + key.length <= bytes.length && key.every((b, k) => bytes[i + k] === b);
+  const isAt = (bytes, i, key) => {
+    if (i + key.length > bytes.length) return false;
+    for (let k = 0; k < key.length; k++) if (bytes[i + k] !== key[k]) return false;
+    return true;
+  };
   const joined = (parts) => {
     const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let n = 0;
@@ -2165,11 +2184,20 @@ const hideReader = (reader, hide) => {
   const cleared = (all) => {
     const out = [];
     let from = 0;
+    // The next place each key could start, looked for again only once it is passed: most of
+    // an answer is passed over here.
+    const next = keys.map(() => -1);
     for (let i = 0; ; ) {
-      // The next place a key could start; most of an answer is passed over here.
-      i = Math.min(...keys.map((k) => all.indexOf(k[0], i)).filter((at) => at >= 0));
+      for (let k = 0; k < keys.length; k++) {
+        if (next[k] >= i) continue;
+        const at = all.indexOf(keys[k][0], i);
+        next[k] = at < 0 ? Infinity : at;
+      }
+      i = Infinity;
+      for (const at of next) if (at < i) i = at;
       if (i === Infinity) break;
-      const key = keys.find((k) => isAt(all, i, k));
+      let key;
+      for (let k = 0; key === undefined && k < keys.length; k++) if (next[k] === i && isAt(all, i, keys[k])) key = keys[k];
       if (key === undefined) {
         i++;
         continue;
@@ -2198,6 +2226,7 @@ const hideReader = (reader, hide) => {
   };
 };
 
+const OURS = (name) => `the header \`${name}\` is written by the host, from the address and the body`;
 const PARTS = (at) => `a secret goes to \`${at.host}\`, and part of an answer from there could hold part of it: ask for the whole`;
 async function httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null) {
   // A body sent as bytes goes as they are (decision 0082).
@@ -2238,7 +2267,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
     // What the host would write itself is only said twice.
     const value = String(values[i]).trim().toLowerCase();
     if (value !== (name === "host" ? at.host : name === "content-length" ? String(length) : null)) {
-      throw fail("Refused", `the header \`${name}\` is written by the host, from the address and the body`);
+      throw fail("Refused", OURS(name));
     }
   }
   // A program that sets `traceparent` itself has chosen to; the host adds none.
@@ -2259,6 +2288,10 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
         if (headers.has(credential.header)) throw fail("Refused", `the request already has the header \`${credential.header}\`, which \`auth:\` writes`);
         headers.set(credential.header, credential.whole);
       }
+      // Whichever way a header came, `auth:`'s own among them: here is where it leaves.
+      headers.forEach((_, name) => {
+        if (HTTP_FRAMING.has(name)) throw fail("Refused", OURS(name));
+      });
       const keys = keysFor(policy, at);
       if (keys.length > 0) {
         for (const name of keys) for (const form of keyForms(policy, name)) hide.add(form);

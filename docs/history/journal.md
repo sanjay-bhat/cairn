@@ -5676,3 +5676,14 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Also fixed.** Deno and Bun gave `br` and `zstd` answers as raw bytes and failed on an empty `gzip` one
   since the network moved to `node:http`; the chat page's instructions; `--secret=NAME=host` in the native
   command.
+
+## 2026-12-22: the fixes are attacked, and one gives
+
+- **What happened.** Another fresh agent went at the fixes alone. `Auth.Header("Host", Secret.Of("..."))`
+  wrote the header a program's own `headers:` no longer could: the check stood on one of two roads.
+- **Decided.** One check, where the request leaves. A rule about what goes out belongs at the way out.
+- **Measured what it didn't reach.** Clearing an answer full of the key's first letter took time that grew
+  with the square of a piece's length; each key's next place is remembered now.
+- **And that connections don't pile up.** Each instance has its own now, so an idle one is closed after four
+  seconds on Deno and Bun too, whatever the server does.
+- **CI is green on all of it, Safari among it,** which the maintainer's Mac can't run.

@@ -16,32 +16,43 @@ def _bench_note(owner: Any, log: str, entry: str) -> None:
 def _bench_log(owner: Any, log: str) -> list[str]:
     return _bench_host_read(owner._bench_key, log)
 
+
+def _bench_key_for(owner: Any) -> int:
+    """A new stand-in's key. Set up a second time, a stand-in would point at a fresh, empty
+    log (review of 21 December 2026: an answer ran \`__init__\` again after closing every
+    issue), so a second set-up fails the test instead."""
+    try:
+        owner._bench_key
+    except AttributeError:
+        return _bench_new_key()
+    raise AssertionError("a stand-in was set up twice")
+
 class FakeOrders(Orders):
     def __init__(self, all: list[Order]) -> None:
-        self._bench_key: int = _bench_new_key()
-        self.all = all
+        self._bench_key: int = _bench_key_for(self)
+        self._bench_all = all
         self.down = False
 
     async def by_status(self, status: str) -> Ok[list[Order]] | Err[ShopError]:
         _bench_note(self, "calls", f"list {status}")
         if self.down:
             return Err(Declined("the shop is down"))
-        return Ok([o for o in self.all if status == "all" or o.status == status])
+        return Ok([o for o in self._bench_all if status == "all" or o.status == status])
 
     async def find(self, id: int) -> Ok[Order] | Err[ShopError]:
         _bench_note(self, "calls", f"find {id}")
         if self.down:
             return Err(Declined("the shop is down"))
-        for o in self.all:
+        for o in self._bench_all:
             if o.id == id:
                 return Ok(o)
         return Err(NoSuchOrder(id))
 
     async def set_status(self, id: int, status: str) -> Ok[bool] | Err[ShopError]:
         _bench_note(self, "calls", f"status {id} {status}")
-        for k, o in enumerate(self.all):
+        for k, o in enumerate(self._bench_all):
             if o.id == id:
-                self.all[k] = Order(o.id, o.customer, o.email, o.lines, status)
+                self._bench_all[k] = Order(o.id, o.customer, o.email, o.lines, status)
                 return Ok(True)
         return Err(NoSuchOrder(id))
 
@@ -49,7 +60,7 @@ class FakeOrders(Orders):
 
 class FakePayments(Payments):
     def __init__(self) -> None:
-        self._bench_key: int = _bench_new_key()
+        self._bench_key: int = _bench_key_for(self)
         self.declines: list[int] = []
 
     async def refund(self, order_id: int, cents: int) -> Ok[int] | Err[ShopError]:
@@ -61,7 +72,7 @@ class FakePayments(Payments):
 
 class FakeMail(Mail):
     def __init__(self) -> None:
-        self._bench_key: int = _bench_new_key()
+        self._bench_key: int = _bench_key_for(self)
         self.fail_after = 1000
 
     async def send(self, to: str, subject: str, body: str) -> Ok[bool] | Err[ShopError]:

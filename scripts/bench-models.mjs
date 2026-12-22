@@ -1051,7 +1051,13 @@ export function evaluateTs(code, task, dir) {
   // from text, and Node's permission model, so it reads its own folder only, and starts no
   // process and no worker.
   writeFileSync(join(dir, "package.json"), '{"type":"module"}\n');
-  const names = tsTopNames(code);
+  // Only what the tests need from the answer: the names the reference declares too, never one
+  // the main realm already has, nor one the file's declarations or the helpers declare. An
+  // answer that declared \`function* JSON\` had the bridge hide the main realm's own \`JSON\`
+  // from the tests and the line of results (review of 21 December 2026).
+  const needed = new Set(tsTopNames(task.solution));
+  const theirs = new Set([...tsTopNames(task.given), ...tsTopNames(TS_PRELUDE)]);
+  const names = tsTopNames(code).filter((n) => needed.has(n) && !theirs.has(n) && !(n in globalThis));
   const bridge = names.map((n) => `const ${n} = __benchAnswer[${JSON.stringify(n)}];`).join("\n");
   writeFileSync(join(dir, "harness.ts"), `${task.given.trimEnd()}\ndeclare const __benchAnswer: { [name: string]: any };\n${bridge}\n${TS_PRELUDE}\n${canaries}\n${task.tests}\n${tsRunner(token)}`);
   tscRun(["solution.ts"], dir, true);

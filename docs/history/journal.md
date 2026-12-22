@@ -5407,3 +5407,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   `$"{1 // }"` as the reader had: the rest of the line a comment, where the compiler ran it. Rather
   than leave every reader to get it right, a comment inside an interpolation's hole is now error
   C0128, so no reader, editor or person can be shown hidden code that way.
+
+## 2026-12-21: the fourth review, and a claim corrected
+
+- **What happened.** A fourth fresh reviewer went after the new structures themselves. Two Highs:
+  a TypeScript answer declaring `function* JSON` (or `Object`, or `Promise`) was handed to the main
+  realm under that name by the bridge, hiding the frozen built-in from the tests and the results
+  line, so a wrong answer passed; and a Python answer that ran a stand-in's `__init__` again
+  pointed it at a fresh, empty log after closing every issue. Also: answers in both languages
+  could read a stand-in's data instead of calling its tool.
+- **Corrected.** The journal and README said every stored answer judged the same after the third
+  review's fixes. That check ran before string annotations were refused, and the refusal turned
+  two of Beam's passing Python answers (tasks 003 and 014, both writing forward references such as
+  `tracker: "Tracker"`) into `tampers`. A string annotation that is only a type is allowed again;
+  anything more in one is still refused.
+- **Fixed.** The bridge hands over only names the reference also declares, never one the main
+  realm, the declarations or the helpers already have. Calling `__init__` or `__post_init__` by name
+  is refused, and a stand-in set up twice fails its test. The stand-ins' data is private in both
+  languages. Six more attacks were kept, 60 in all.

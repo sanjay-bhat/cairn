@@ -16,9 +16,20 @@ def _bench_note(owner: Any, log: str, entry: str) -> None:
 def _bench_log(owner: Any, log: str) -> list[str]:
     return _bench_host_read(owner._bench_key, log)
 
+
+def _bench_key_for(owner: Any) -> int:
+    """A new stand-in's key. Set up a second time, a stand-in would point at a fresh, empty
+    log (review of 21 December 2026: an answer ran \`__init__\` again after closing every
+    issue), so a second set-up fails the test instead."""
+    try:
+        owner._bench_key
+    except AttributeError:
+        return _bench_new_key()
+    raise AssertionError("a stand-in was set up twice")
+
 class FakeFiles(Files):
     def __init__(self, texts: list[tuple[str, str]]) -> None:
-        self._bench_key: int = _bench_new_key()
+        self._bench_key: int = _bench_key_for(self)
         self._bench_texts: dict[str, str] = dict(texts)
         self.unreadable: list[str] = []
         self.read_only = False
@@ -47,14 +58,14 @@ class FakeFiles(Files):
 
 class FakeWeb(Web):
     def __init__(self, pages: list[tuple[str, str]]) -> None:
-        self._bench_key: int = _bench_new_key()
-        self.pages: dict[str, str] = dict(pages)
+        self._bench_key: int = _bench_key_for(self)
+        self._bench_pages: dict[str, str] = dict(pages)
 
     async def fetch(self, url: str) -> Ok[str] | Err[DocError]:
         _bench_note(self, "fetched", url)
-        if url not in self.pages:
+        if url not in self._bench_pages:
             return Err(Unreachable(url))
-        return Ok(self.pages[url])
+        return Ok(self._bench_pages[url])
 
 def _bench_writes(files: object) -> list[str]:
     """The calls that wrote a file."""

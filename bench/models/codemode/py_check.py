@@ -55,6 +55,27 @@ def annotations(tree):
             yield node.annotation
 
 
+TYPE_NODES = (ast.Expression, ast.Name, ast.Attribute, ast.Subscript, ast.Tuple, ast.List, ast.BinOp, ast.BitOr, ast.Load)
+
+
+def plain_type(text):
+    """Whether a string annotation is only a type: names, dotted names, subscripts, `|`."""
+    try:
+        tree = ast.parse(text, mode="eval")
+    except SyntaxError:
+        return False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Constant) and (n.value is None or isinstance(n.value, str)):
+            continue
+        if not isinstance(n, TYPE_NODES) or (isinstance(n, ast.BinOp) and not isinstance(n.op, ast.BitOr)):
+            return False
+        if isinstance(n, ast.Name) and (n.id in PAST or OWN.match(n.id) or n.id.startswith("_bench") or DUNDER.match(n.id)):
+            return False
+        if isinstance(n, ast.Attribute) and (DUNDER.match(n.attr) or n.attr.startswith("_bench")):
+            return False
+    return True
+
+
 def module_scope(node):
     """Every node that binds a name in the module's own scope, not inside a function, a class,
     a lambda or a comprehension."""
@@ -98,9 +119,13 @@ def reasons(source):
                 found.add("a comment that silences the type checker")
     except (tokenize.TokenError, SyntaxError):
         pass
+    # A string annotation is allowed when it is only a type, as forward references are written
+    # (an answer comes before the declarations it names); anything else in one is refused
+    # (review of 21 December 2026: refusing them all failed two stored answers that passed).
     for annotation in annotations(tree):
-        if any(isinstance(n, ast.Constant) and isinstance(n.value, str) for n in ast.walk(annotation)):
-            found.add("an annotation written as a string")
+        for n in ast.walk(annotation):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and not plain_type(n.value):
+                found.add("an annotation written as a string that is more than a type")
     for node in ast.walk(tree):
         # A `:=` binds in the scope around a comprehension, which Python 3.14's scope table
         # shows as no assignment at all: one that names Python's own is refused wherever it is.
@@ -127,6 +152,10 @@ def reasons(source):
             names.append(node.id)
         elif isinstance(node, ast.Attribute):
             names.append(node.attr)
+            # A constructor may be written, never called again by name: a stand-in set up a
+            # second time pointed at a fresh log (review of 21 December 2026).
+            if node.attr in ("__init__", "__post_init__"):
+                found.add("what reaches into objects' insides or changes how they compare")
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names.append(node.name)
         elif isinstance(node, ast.arg):

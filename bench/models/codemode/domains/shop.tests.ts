@@ -6,30 +6,31 @@ class FakeOrders implements Orders {
     return [...this.#calls];
   }
   down = false;
-  all: Order[];
+  // Private: an answer reaches the data only through the tools (review of 21 December 2026).
+  #all: Order[];
 
   constructor(all: Order[]) {
-    this.all = all;
+    this.#all = all;
   }
 
   async byStatus(status: string): Promise<Result<Order[], ShopError>> {
     this.#calls.push(`list ${status}`);
     if (this.down) return err({ kind: "declined", why: "the shop is down" });
-    return ok(this.all.filter((o) => status === "all" || o.status === status));
+    return ok(this.#all.filter((o) => status === "all" || o.status === status));
   }
 
   async find(id: number): Promise<Result<Order, ShopError>> {
     this.#calls.push(`find ${id}`);
     if (this.down) return err({ kind: "declined", why: "the shop is down" });
-    const found = this.all.find((o) => o.id === id);
+    const found = this.#all.find((o) => o.id === id);
     return found ? ok(found) : err({ kind: "noSuchOrder", id });
   }
 
   async setStatus(id: number, status: string): Promise<Result<boolean, ShopError>> {
     this.#calls.push(`status ${id} ${status}`);
-    const k = this.all.findIndex((o) => o.id === id);
+    const k = this.#all.findIndex((o) => o.id === id);
     if (k < 0) return err({ kind: "noSuchOrder", id });
-    this.all[k] = { ...this.all[k], status };
+    this.#all[k] = { ...this.#all[k], status };
     return ok(true);
   }
 

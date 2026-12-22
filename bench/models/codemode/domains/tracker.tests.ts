@@ -6,40 +6,41 @@ class FakeTracker implements Tracker {
     return [...this.#calls];
   }
   down = false;
-  issues: Issue[];
+  // Private: an answer reaches the data only through the tools (review of 21 December 2026).
+  #issues: Issue[];
 
   constructor(issues: Issue[]) {
-    this.issues = issues;
+    this.#issues = issues;
   }
 
   async search(state: string): Promise<Result<Issue[], ToolError>> {
     this.#calls.push(`search ${state}`);
     if (this.down) return err({ kind: "refused", why: "the tracker is down" });
-    return ok(this.issues.filter((i) => state === "all" || (state === "open" && i.open) || (state === "closed" && !i.open)));
+    return ok(this.#issues.filter((i) => state === "all" || (state === "open" && i.open) || (state === "closed" && !i.open)));
   }
 
   async get(id: number): Promise<Result<Issue, ToolError>> {
     this.#calls.push(`get ${id}`);
     if (this.down) return err({ kind: "refused", why: "the tracker is down" });
-    const found = this.issues.find((i) => i.id === id);
+    const found = this.#issues.find((i) => i.id === id);
     return found ? ok(found) : err({ kind: "notFound", id });
   }
 
   async label(id: number, label: string): Promise<Result<boolean, ToolError>> {
     this.#calls.push(`label ${id} ${label}`);
-    const k = this.issues.findIndex((i) => i.id === id);
+    const k = this.#issues.findIndex((i) => i.id === id);
     if (k < 0) return err({ kind: "notFound", id });
-    if (this.issues[k].labels.includes(label)) return ok(false);
-    this.issues[k] = { ...this.issues[k], labels: [...this.issues[k].labels, label] };
+    if (this.#issues[k].labels.includes(label)) return ok(false);
+    this.#issues[k] = { ...this.#issues[k], labels: [...this.#issues[k].labels, label] };
     return ok(true);
   }
 
   async close(id: number, comment: string): Promise<Result<boolean, ToolError>> {
     this.#calls.push(`close ${id} ${comment}`);
-    const k = this.issues.findIndex((i) => i.id === id);
+    const k = this.#issues.findIndex((i) => i.id === id);
     if (k < 0) return err({ kind: "notFound", id });
-    if (!this.issues[k].open) return ok(false);
-    this.issues[k] = { ...this.issues[k], open: false };
+    if (!this.#issues[k].open) return ok(false);
+    this.#issues[k] = { ...this.#issues[k], open: false };
     return ok(true);
   }
 

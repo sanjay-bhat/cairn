@@ -47,19 +47,20 @@ class FakeFiles implements Files {
 }
 
 class FakeWeb implements Web {
-  pages: Map<string, string>;
+  // Private: an answer reaches the data only through the tools (review of 21 December 2026).
+  #pages: Map<string, string>;
   #fetched: string[] = [];
   get fetched(): string[] {
     return [...this.#fetched];
   }
 
   constructor(pages: [string, string][]) {
-    this.pages = new Map(pages);
+    this.#pages = new Map(pages);
   }
 
   async fetch(url: string): Promise<Result<string, DocError>> {
     this.#fetched.push(url);
-    const text = this.pages.get(url);
+    const text = this.#pages.get(url);
     return text === undefined ? err({ kind: "unreachable", url }) : ok(text);
   }
 

@@ -16,44 +16,55 @@ def _bench_note(owner: Any, log: str, entry: str) -> None:
 def _bench_log(owner: Any, log: str) -> list[str]:
     return _bench_host_read(owner._bench_key, log)
 
+
+def _bench_key_for(owner: Any) -> int:
+    """A new stand-in's key. Set up a second time, a stand-in would point at a fresh, empty
+    log (review of 21 December 2026: an answer ran \`__init__\` again after closing every
+    issue), so a second set-up fails the test instead."""
+    try:
+        owner._bench_key
+    except AttributeError:
+        return _bench_new_key()
+    raise AssertionError("a stand-in was set up twice")
+
 class FakeTracker(Tracker):
     def __init__(self, issues: list[Issue]) -> None:
-        self._bench_key: int = _bench_new_key()
-        self.issues = issues
+        self._bench_key: int = _bench_key_for(self)
+        self._bench_issues = issues
         self.down = False
 
     async def search(self, state: str) -> Ok[list[Issue]] | Err[ToolError]:
         _bench_note(self, "calls", f"search {state}")
         if self.down:
             return Err(Refused("the tracker is down"))
-        return Ok([i for i in self.issues if state == "all" or (state == "open" and i.open) or (state == "closed" and not i.open)])
+        return Ok([i for i in self._bench_issues if state == "all" or (state == "open" and i.open) or (state == "closed" and not i.open)])
 
     async def get(self, id: int) -> Ok[Issue] | Err[ToolError]:
         _bench_note(self, "calls", f"get {id}")
         if self.down:
             return Err(Refused("the tracker is down"))
-        for i in self.issues:
+        for i in self._bench_issues:
             if i.id == id:
                 return Ok(i)
         return Err(NotFound(id))
 
     async def label(self, id: int, label: str) -> Ok[bool] | Err[ToolError]:
         _bench_note(self, "calls", f"label {id} {label}")
-        for k, i in enumerate(self.issues):
+        for k, i in enumerate(self._bench_issues):
             if i.id == id:
                 if label in i.labels:
                     return Ok(False)
-                self.issues[k] = Issue(i.id, i.title, i.body, [*i.labels, label], i.open)
+                self._bench_issues[k] = Issue(i.id, i.title, i.body, [*i.labels, label], i.open)
                 return Ok(True)
         return Err(NotFound(id))
 
     async def close(self, id: int, comment: str) -> Ok[bool] | Err[ToolError]:
         _bench_note(self, "calls", f"close {id} {comment}")
-        for k, i in enumerate(self.issues):
+        for k, i in enumerate(self._bench_issues):
             if i.id == id:
                 if not i.open:
                     return Ok(False)
-                self.issues[k] = Issue(i.id, i.title, i.body, i.labels, False)
+                self._bench_issues[k] = Issue(i.id, i.title, i.body, i.labels, False)
                 return Ok(True)
         return Err(NotFound(id))
 
@@ -61,7 +72,7 @@ class FakeTracker(Tracker):
 
 class FakeChat(Chat):
     def __init__(self) -> None:
-        self._bench_key: int = _bench_new_key()
+        self._bench_key: int = _bench_key_for(self)
 
     async def post(self, message: str) -> Ok[bool] | Err[ToolError]:
         _bench_note(self, "posts", message)

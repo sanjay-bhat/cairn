@@ -86,11 +86,11 @@ say: `cairn why` marks each one.
 `cairn-lang/codemode` runs a program a model wrote against your tools (decision 0093): it checks it, refuses it before any of it runs if it reaches a tool you didn't grant, and runs it in a worker thread with limits on steps, tool calls, time, memory and output.
 
 ```js
-import { createRunner, declareTools, fromMcp } from "cairn-lang/codemode";
+import { PRIMER, createRunner, declareTools, fromMcp } from "cairn-lang/codemode";
 
 const declarations = await declareTools("tracker", await client.listTools()); // or the file `cairn tools` wrote
 const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
-// Show the model `runner.signatures`; then, with what it wrote:
+// Tell the model `${PRIMER}\n\n${runner.signatures}` and the task; then, with what it wrote:
 const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker.AddLabel"], budget: { steps: 1_000_000 } });
 // result.outcome: "errors", "refused", "finished", "panicked", "ended" or "budget"
 ```

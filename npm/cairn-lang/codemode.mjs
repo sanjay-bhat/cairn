@@ -83,6 +83,12 @@ export function fromMcp(client) {
   };
 }
 
+/**
+ * What a model that has never seen Cairn is told, before `runner.signatures`: about 600 words,
+ * for a program that calls tools. Every block of it is checked by scripts/test-codemode.mjs.
+ */
+export const PRIMER = readFileSync(join(here, "primer.md"), "utf8");
+
 /** Tool calls made by plain functions, one for each tool by its name, given the arguments. */
 export function fromFunctions(functions) {
   return async (tool, args) => {

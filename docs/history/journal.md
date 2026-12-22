@@ -5489,3 +5489,29 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Changed.** Rust's version is one file, `.github/rust-version`, read by every workflow, where each
   had taken whatever was newest that day. A release builds the package twice, in two folders on two
   machines, and stops if they differ. A step that stages the package on npm is written and off.
+
+## 2026-12-22: the quick start, and the primer nobody had shipped
+
+- **Found.** Writing the quick start showed that the package gave a model no way to learn Cairn, and
+  that the primer the 97% was measured on teaches another shape: functions over an interface, with
+  `Db.Read` for a tool. What a host runs is a program of statements calling `Tracker.SearchIssues`.
+- **Built.** `npm/cairn-lang/primer.md`, about 550 words, exported as `PRIMER`. A test compiles its programs
+  and everything it says of the language, and holds that what it warns against is refused.
+- **Measured.** `scripts/measure-primer.mjs`: that primer and the tools' signatures, nothing else,
+  through the real runner. Claude Sonnet 5.5 passed 20 of 20 on the first try. Ten easy tasks and one
+  model, so it shows the path works and compares nothing.
+- **Built.** `docs/quick-start.md`, and a test that follows it word for word from a packed package. It and
+  the threat model are pages of the site. The steps for npm's registry are in `npm/PUBLISHING.md`:
+  a version is staged by CI and public only when the maintainer approves it.
+- **Tried for real.** The quick start's step 5 with the official MCP SDK (1.32.3) on both ends, in a
+  scratch folder: typed answers, a tool that fails, an optional argument, a yes asked for, an
+  overreach refused, a tool changed since it was read refused, a server gone, a list in pages.
+  All did what the page says. What was missing was the page's own: it used a `client` it never made.
+  The SDK brings 95 packages, so CI doesn't install it; the page's code was run by hand.
+- **Tripped on it myself.** Checking step 5, I wrote `(await ...)?.Messages`, which the primer warned of in
+  a clause too short to notice. The compiler named the fix; the primer now shows the form to write and
+  the one that fails. Measured again on the new text: 20 of 20.
+- **Protected.** A rule on the repository, approved by the maintainer, stops `v*` tags being moved or
+  deleted by anyone, him included. It doesn't stop a new tag, and it doesn't cover a release's files,
+  which could still be replaced, so GitHub's immutable releases were turned on the same day, with his
+  yes: from the next release on, its files are locked once it is out. v0.0.61 and earlier aren't.

@@ -33,7 +33,17 @@ SITE_PAGES = {
     "docs/history/story.json": "history/story/",
     "docs/history/README.md": "history/",
     "docs/roadmap.html": "roadmap/",
+    "docs/quick-start.md": "quick-start/",
+    "docs/threat-model.md": "threat-model/",
 }
+
+# Documents that are pages of the site as they are: (file, title, description).
+DOCUMENTS = [
+    ("docs/quick-start.md", "Cairn quick start: run a program a model wrote",
+     "Install Cairn with npm, give a program some tools, and watch one that reaches too far be refused before any of it runs."),
+    ("docs/threat-model.md", "Cairn's threat model: what a run of a model's program guarantees",
+     "What a host can rely on when it runs a model's program in Cairn, what that rests on, what it doesn't claim, and how it was tested."),
+]
 
 # What the search index is cut to, so a file that grows can't make the page slow. The
 # page's own limits (LIMITS in search.mjs) are a little above these.
@@ -1065,6 +1075,8 @@ def write_history(data, out):
         depth = path.strip("/").count("/")  # history/ is 0, history/expert/ is 1
         home = "../" * (depth + 1)
         here = "../" * depth
+        if not path.startswith("history/"):
+            here = home + "history/"  # the pages' stylesheet and scripts stay where they are
         fill = {"title": esc(title), "description": esc(description), "path": path, "home": home, "here": here or "./",
                 "csp": CSP,  # nothing in it needs escaping, and quotes written as entities are harder to read
                 "main": main, "class": body_class,
@@ -1154,6 +1166,20 @@ def write_history(data, out):
             f.write(text)
         made.append("history/journal/")
 
+    # The quick start and the threat model. The address the quick start installs from names the
+    # newest release, as the home page's does; in the repository it says 0.0.X.
+    for source, title, description in DOCUMENTS:
+        check_links(source)
+        text = read(source)
+        if data.get("release"):
+            text = text.replace("0.0.X", data["release"].lstrip("v"))
+        path = SITE_PAGES[source]
+        body, headings = markdown(text, source, "../")
+        bar = f'<p class="formats">Also in <a href="{REPO}/blob/main/{source}">the repository</a>, as plain Markdown.</p>'
+        page(path, title, description,
+             f'<div class="doc">{toc_html(headings)}<article class="prose">{bar}{body}</article></div>', "written")
+        made.append(path)
+
     data["history"] = {"entries": len(entries), "panels": count, "chapters": len(story["chapters"])}
     return made
 
@@ -1174,6 +1200,8 @@ if __name__ == "__main__":
         story_html(story, "../../")
         if journal_entries():
             check_links(JOURNAL)
+        for source, _, _ in DOCUMENTS:
+            check_links(source)
         build_index(story)
         print(f"The histories are current: {len(decision_records())} decisions in all three, "
               f"{sum(len(c['panels']) for c in story['chapters'])} panels, {len(journal_entries())} journal entries.")

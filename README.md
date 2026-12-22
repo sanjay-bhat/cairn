@@ -57,6 +57,8 @@ error: this program uses `Clock` and `Db`, which this run doesn't grant
 help: grant them for this run: `cairn run --grant Clock,Db app.crn`
 ```
 
+**Want to run a model's programs against your own tools?** The [quick start](docs/quick-start.md) takes ten minutes, and [the threat model](docs/threat-model.md) says what it does and doesn't protect you from.
+
 That's the whole idea. Models write a lot of code, quickly, and you run it with your keys on your machines. Cairn is built so a model gets it right more often, and so that when it doesn't, the damage has a ceiling you chose.
 
 ## Why another language?

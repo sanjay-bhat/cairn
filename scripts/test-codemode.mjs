@@ -424,6 +424,52 @@ await test("a run's clock stops while a person thinks, but not for a program tha
   assert.deepEqual(seen, [], "a run that was over had its call made");
 });
 
+await test("the primer's programs check, and what it says of the language is so", async () => {
+  const { PRIMER } = await import(pathToFileURL(join(root, "npm/cairn-lang/codemode.mjs")).href);
+  const blocks = [...PRIMER.matchAll(/^```cairn\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
+  assert.equal(blocks.length, 2);
+  for (const b of blocks) assert.deepEqual((await runner.check(b)).errors, [], b);
+  // Every form it names, in one program, with what each comes to.
+  const facts = `uses Tracker.SearchIssues, Tracker.CloseIssue;
+
+async bool Close(long id) uses Tracker.CloseIssue {
+    return (await Tracker.CloseIssue(id)) is Ok(_);
+}
+
+let found = (await Tracker.SearchIssues("open", perPage: Some(50)))?;
+let name = "Crash on start";
+Console.Print(name[2..name.Length]);
+Console.Print(name.Slice(0..5));
+var total: long = 0;
+foreach (issue in found.Issues) { total += issue.Id; }
+Console.Print(total == long(int(total)));
+Console.Print(if (total > 0) "some" else "none");
+var names: List<string> = [];
+names.Add("b");
+names.Add("a");
+names.Sort();
+Console.Print(names.Join(", "));
+Console.Print(names.First() ?? "nobody");
+if (names.Find(n => n == "z") is Some(z)) { Console.Print(z); }
+var counts: Map<string, int> = [:];
+foreach (issue in found.Issues) {
+    foreach (label in issue.Labels) { counts[label] = (counts.Get(label) ?? 0) + 1; }
+}
+Console.Print(counts.Keys.Count > 0 && counts.ContainsKey("bug"));
+Console.Print(found.Issues.Where(i => i.Open).Select(i => i.Title).Any(t => t.StartsWith("C")));
+Console.Print(double(names.Count) + 0.5);
+Console.Print("a,b".Split(",").Count + " x ".Trim().Length + "aa".Replace("a", "b").Length);
+Console.Print(await Close(1));
+`;
+  const r = await runner.run(facts, { grant: ["Tracker"] });
+  assert.equal(r.outcome, "finished", JSON.stringify(r.errors ?? r));
+  assert.equal(r.output, "ash on start\nCrash\ntrue\nsome\na, b\na\ntrue\ntrue\n2.5\n5\ntrue\n");
+  // And what it says not to write is refused, so the warnings earn their place.
+  for (const bad of ['Console.Print("abc".Substring(1));', "let xs = [1].Where(x => x > 0).ToList();", "let x = true ? 1 : 2;", "let n: long = int(3);", 'uses Tracker.SearchIssues;\nConsole.Print((await Tracker.SearchIssues("open"))?.Issues.Count);']) {
+    assert.ok((await runner.check(`${bad}\n`)).errors.length > 0, bad);
+  }
+});
+
 // A server that must not be called: a replay answers from its trace.
 const untouchable = fromFunctions(new Proxy({}, { get: () => () => { throw new Error("a replay called the server"); } }));
 

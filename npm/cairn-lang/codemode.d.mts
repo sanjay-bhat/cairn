@@ -152,6 +152,9 @@ export interface Runner {
 
 export declare const TRACE_VERSION: 1;
 
+/** What to tell a model that has never seen Cairn, before `runner.signatures`. */
+export declare const PRIMER: string;
+
 export declare const DEFAULT_BUDGET: Readonly<Required<Omit<Budget, "calls">>>;
 export declare function createRunner(options: { tools: Record<string, Server> }): Promise<Runner>;
 export declare function declareTools(server: string, list: unknown): Promise<string>;

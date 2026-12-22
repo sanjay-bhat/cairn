@@ -1,0 +1,49 @@
+// A project declares capabilities of its own, each a narrower one of the language's
+// (decision 0093): one for each tool, under `Tool`. A group (`Tracker`) needs no
+// declaration and covers its members, and `Tool` covers them all, in a `uses` clause and
+// in a grant: this run is granted `Tool`, and the module says what each declared
+// capability is a narrower one of, so the host can tell it covers `Tracker.Search`.
+//@ grant: Tool
+capability Tracker.Search : Tool;
+capability Tracker.Label : Tool;
+
+uses Tool;
+
+interface Tools {
+    async Result<List<string>, string> Search(string state) uses Tracker.Search;
+    async Result<bool, string> Label(string title, string label) uses Tracker.Label;
+}
+
+class Canned : Tools {
+    public List<string> Labelled = [];
+
+    async Result<List<string>, string> Search(string state) => Ok(["Crash on start", "Typo", "crash when saving"]);
+
+    async Result<bool, string> Label(string title, string label) {
+        Labelled.Add($"{title}: {label}");
+        return Ok(true);
+    }
+}
+
+async Result<int, string> CountOpen(Tools t) uses Tracker.Search {
+    let open = (await t.Search("open"))?;
+    return Ok(open.Count);
+}
+
+async Result<int, string> LabelCrashes(Tools t) uses Tracker {
+    var n = 0;
+    foreach (title in (await t.Search("open"))?) {
+        if (title.ToLower().Contains("crash")) {
+            let _ = (await t.Label(title, "bug"))?;
+            n += 1;
+        }
+    }
+    return Ok(n);
+}
+
+async Result<int, string> Everything(Tools t) uses Tool => await LabelCrashes(t);
+
+let tools = Canned();
+Console.Print(await CountOpen(tools));
+Console.Print(await Everything(tools));
+Console.Print(tools.Labelled);

@@ -61,6 +61,9 @@
 (attribute_item name: (identifier) @attribute)
 (uses_clause (identifier) @attribute)
 (uses_directive (identifier) @attribute)
+(capability_declaration "capability" @keyword)
+(capability_declaration name: (qualified_name (identifier) @attribute))
+(capability_declaration parent: (identifier) @attribute)
 
 ; What the language and its library provide.
 ((identifier) @constant.builtin

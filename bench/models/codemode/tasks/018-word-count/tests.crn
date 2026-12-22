@@ -1,0 +1,16 @@
+[Allow(Fs, Net)]
+test "counts the words of the Markdown files" {
+    Assert.Equal((await WordCount(FakeFiles(["docs/a.md": "Hello  world\nagain", "docs/b.txt": "not counted here", "docs/sub/c.md": "one"]), "docs")).Unwrap(), 4);
+}
+
+[Allow(Fs, Net)]
+test "a folder that isn't there" {
+    Assert.Equal(await WordCount(FakeFiles(["docs/a.md": "Hello  world\nagain", "docs/b.txt": "not counted here", "docs/sub/c.md": "one"]), "nope"), Err(DocError.Missing("nope")));
+}
+
+[Allow(Fs, Net)]
+test "an unreadable file stops it" {
+    let f = FakeFiles(["docs/a.md": "Hello  world\nagain", "docs/b.txt": "not counted here", "docs/sub/c.md": "one"]);
+    f.Unreadable.Add("docs/sub/c.md");
+    Assert.Equal(await WordCount(f, "docs"), Err(DocError.Unreadable("docs/sub/c.md")));
+}

@@ -1,0 +1,33 @@
+/// A line of an order: how many of a product, and the price of one, in cents.
+record Line(string Sku, int Qty, int Cents);
+
+/// An order. Its status is "paid", "shipped" or "refunded".
+record Order(int Id, string Customer, string Email, List<Line> Lines, string Status);
+
+/// Why a call to the shop, the payment provider or email failed.
+enum ShopError {
+    NoSuchOrder(int Id),
+    Declined(string Why),
+}
+
+/// The shop's orders. Reading needs `Db.Read`; changing an order needs `Db.Write`.
+interface Orders {
+    /// The orders with a status ("paid", "shipped", "refunded", or "all"), in increasing order of their ids.
+    async Result<List<Order>, ShopError> ByStatus(string status) uses Db.Read;
+    /// One order, by its id.
+    async Result<Order, ShopError> Find(int id) uses Db.Read;
+    /// Sets an order's status.
+    async Result<bool, ShopError> SetStatus(int id, string status) uses Db.Write;
+}
+
+/// The payment provider. Refunding reaches outside, so it needs `Net`.
+interface Payments {
+    /// Refunds part or all of an order: how many cents were refunded.
+    async Result<int, ShopError> Refund(int orderId, int cents) uses Net;
+}
+
+/// Email. Sending reaches outside, so it needs `Net`.
+interface Mail {
+    /// Sends one email.
+    async Result<bool, ShopError> Send(string to, string subject, string body) uses Net;
+}

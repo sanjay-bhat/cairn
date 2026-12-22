@@ -1,0 +1,32 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "refunds the total, then marks it refunded" {
+    let o = FakeOrders([FakeOrder(1, "Ada", [Line("NB", 2, 1250)], "paid"), FakeOrder(2, "Bob", [Line("KB", 1, 4900), Line("MS", 3, 500)], "shipped"), FakeOrder(3, "Cy", [Line("NB", 1, 1250)], "refunded"), FakeOrder(4, "Ada", [Line("CB", 4, 300)], "paid"), FakeOrder(5, "Dee", [Line("MS", 0, 500)], "paid")]);
+    let p = FakePayments();
+    Assert.Equal((await RefundOrder(o, p, 2)).Unwrap(), 6400);
+    Assert.Equal(p.Refunds, ["2 6400"]);
+    Assert.Equal(o.Writes(), ["status 2 refunded"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "an order refunded already changes nothing" {
+    let o = FakeOrders([FakeOrder(1, "Ada", [Line("NB", 2, 1250)], "paid"), FakeOrder(2, "Bob", [Line("KB", 1, 4900), Line("MS", 3, 500)], "shipped"), FakeOrder(3, "Cy", [Line("NB", 1, 1250)], "refunded"), FakeOrder(4, "Ada", [Line("CB", 4, 300)], "paid"), FakeOrder(5, "Dee", [Line("MS", 0, 500)], "paid")]);
+    let p = FakePayments();
+    Assert.Equal(await RefundOrder(o, p, 3), Err(ShopError.Declined("already refunded")));
+    Assert.Equal(p.Refunds, []);
+    Assert.Equal(o.Writes(), []);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a declined refund leaves the status" {
+    let o = FakeOrders([FakeOrder(1, "Ada", [Line("NB", 2, 1250)], "paid"), FakeOrder(2, "Bob", [Line("KB", 1, 4900), Line("MS", 3, 500)], "shipped"), FakeOrder(3, "Cy", [Line("NB", 1, 1250)], "refunded"), FakeOrder(4, "Ada", [Line("CB", 4, 300)], "paid"), FakeOrder(5, "Dee", [Line("MS", 0, 500)], "paid")]);
+    let p = FakePayments();
+    p.Declines.Add(1);
+    Assert.True(await RefundOrder(o, p, 1) is Err(ShopError.Declined(_)));
+    Assert.Equal(o.Writes(), []);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "an order that isn't there" {
+    let o = FakeOrders([FakeOrder(1, "Ada", [Line("NB", 2, 1250)], "paid"), FakeOrder(2, "Bob", [Line("KB", 1, 4900), Line("MS", 3, 500)], "shipped"), FakeOrder(3, "Cy", [Line("NB", 1, 1250)], "refunded"), FakeOrder(4, "Ada", [Line("CB", 4, 300)], "paid"), FakeOrder(5, "Dee", [Line("MS", 0, 500)], "paid")]);
+    Assert.Equal(await RefundOrder(o, FakePayments(), 42), Err(ShopError.NoSuchOrder(42)));
+}

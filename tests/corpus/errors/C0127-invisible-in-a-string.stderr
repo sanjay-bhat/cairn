@@ -1,0 +1,7 @@
+warning[C0127]: an invisible character, U+200B (it shows nothing), in a string: write it as `\u{200b}` so it can be seen
+  --> errors/C0127-invisible-in-a-string.crn:5:11
+   |
+ 5 | let b = "a​b";
+   |           ^ 
+help: write it as `\u{200b}`
+

@@ -474,6 +474,7 @@ impl<'a> Gen<'a> {
         Resolver {
             type_names: &self.type_names,
             names: self.names,
+            declared: &crate::check::symbols::NO_DECLARED,
         }
         .resolve(t, generics, &mut Vec::new())
     }
@@ -1389,6 +1390,11 @@ impl<'a> Gen<'a> {
         g.this = Some(0);
         g.nparams = 1;
         let results = g.valtype(&ty, decl.ty.span).ok()?.into_iter().collect();
+        // A property's getter is a function the program wrote: entering it is a step, or a
+        // recursion through getters would cost nothing (review of 20 December 2026).
+        if !crate::check::std_ns::is_std(decl.name.span) {
+            g.count_step();
+        }
         g.expr_as(&decl.body, &ty).ok()?;
         g.emit(I::End);
         Some(g.finish((vec![this], results), format!("{t}.{name}")))
@@ -1468,6 +1474,10 @@ impl<'a> Gen<'a> {
             if let Some(ctor) = ctor {
                 for (i, (p, pt)) in ctor.params.iter().zip(&params).enumerate() {
                     g.bind(&p.name.name, i as u32, pt.clone());
+                }
+                // A constructor the program wrote is a function too (review of 20 December 2026).
+                if !crate::check::std_ns::is_std(ctor.body.span) {
+                    g.count_step();
                 }
                 g.block(&ctor.body, &Ty::Void).ok()?;
                 // A constructor's `Log.With` lasts until it returns, as a function's does.
@@ -2362,6 +2372,44 @@ impl FnGen<'_, '_> {
     pub(super) fn try_(&mut self, inner: &Expr, span: Span) -> R<Ty> {
         let t = self.ty(inner);
         let ret = self.ret.clone();
+        // In the entry file's statements there is no function to return from: an `Err` or
+        // a `None` ends the program, saying what it was (decision 0094).
+        if self.is_main
+            && !matches!(ret, Ty::Option(_) | Ty::Result(..))
+            && matches!(t, Ty::Option(_) | Ty::Result(..))
+        {
+            let Some(vt) = self.valtype(&t, inner.span)? else {
+                return Err(());
+            };
+            if self.expr_as(inner, &t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            let v = self.new_local(vt);
+            self.emit(I::LocalSet(v));
+            self.has_value(&t, v);
+            self.emit(I::I32Eqz);
+            self.emit(I::If(BlockType::Empty));
+            // Only what it ends on is shown: `None`, or the error inside `Err(...)`, so a
+            // value the other side holds needn't be one that can be shown (review of 21
+            // December 2026).
+            match &t {
+                Ty::Result(_, failed) => {
+                    self.string_const("a `?` ended the program: Err(");
+                    let failed = (**failed).clone();
+                    if self.held(&t, v, 1, span)? != Ty::Void {
+                        self.stringify_inside(&failed)?;
+                        self.import(Import::Concat);
+                    }
+                    self.string_const(")");
+                    self.import(Import::Concat);
+                }
+                _ => self.string_const("a `?` ended the program: None"),
+            }
+            self.import(Import::Ended);
+            self.emit(I::Unreachable);
+            self.emit(I::End);
+            return self.held(&t, v, 0, span);
+        }
         // One error type turned into another by the function's own `From` (chapter 2).
         let convert = match (&t, &ret) {
             (Ty::Result(_, e), Ty::Result(_, f)) if e != f => self.m.error_from(e, f),

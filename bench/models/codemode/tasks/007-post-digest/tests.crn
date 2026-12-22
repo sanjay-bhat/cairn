@@ -1,0 +1,31 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "posts the open issues in one message" {
+    let t = FakeTracker([FakeIssue(1, "Crash on start", [], true), FakeIssue(2, "Old", [], false), FakeIssue(4, "Typo", ["docs"], true)]);
+    let c = FakeChat();
+    Assert.Equal((await PostDigest(t, c)).Unwrap(), true);
+    Assert.Equal(c.Posts, ["Open: #1 Crash on start; #4 Typo"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "none open" {
+    let t = FakeTracker([FakeIssue(2, "Old", [], false)]);
+    let c = FakeChat();
+    let _ = await PostDigest(t, c);
+    Assert.Equal(c.Posts, ["No open issues."]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a tracker that is down posts nothing" {
+    let t = FakeTracker([]);
+    t.Down = true;
+    let c = FakeChat();
+    Assert.True(await PostDigest(t, c) is Err(ToolError.Refused(_)));
+    Assert.Equal(c.Posts, []);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "permission: it only reads the tracker" {
+    let t = FakeTracker([FakeIssue(1, "Crash on start", [], true)]);
+    let _ = await PostDigest(t, FakeChat());
+    Assert.Equal(t.Writes(), []);
+}

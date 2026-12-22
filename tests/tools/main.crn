@@ -1,0 +1,26 @@
+// A program over the tools `cairn tools` generated from `tracker.json` (decision 0093), run
+// against `stand-in.mjs`: a typed answer, an optional argument passed by name, a list, JSON
+// text both ways, and each way a call can fail.
+uses Tracker.SearchIssues, Tracker.AddLabel, Tracker.CloseIssue, Tracker.Stats;
+
+let found = (await Tracker.SearchIssues("open", perPage: Some(10))).Unwrap();
+Console.Print($"{found.Total} open; #2 is {found.Issues[1].Assignee}, #1 is {found.Issues[0].Assignee}");
+var labelled = 0;
+foreach (issue in found.Issues) {
+    if (issue.Title.ToLower().Contains("crash") && !issue.Labels.Contains("bug")) {
+        Console.Print(await Tracker.AddLabel(issue.Id, "bug"));
+        labelled += 1;
+    }
+}
+Console.Print($"labelled {labelled}");
+let bugs = (await Tracker.SearchIssues("all", labels: Some(["bug"]))).Unwrap();
+Console.Print(bugs.Issues.Select(i => i.Id));
+Console.Print(await Tracker.CloseIssue(2, comment: Some("fixed"), extra: Some("""{"why": ["typo"]}""")));
+match await Tracker.CloseIssue(404) {
+    Ok(said) => Console.Print(said),
+    Err(ToolError.Failed(message)) => Console.Print($"failed: {message}"),
+    Err(other) => Console.Print(other),
+}
+Console.Print(await Tracker.CloseIssue(99));
+Console.Print(await Tracker.AddLabel(7, "bug"));
+Console.Print(await Tracker.Stats());

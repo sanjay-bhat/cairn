@@ -1,0 +1,11 @@
+async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db.Write {
+    let paid = (await orders.ByStatus("paid"))?;
+    var shipped: List<int> = [];
+    foreach (o in paid) {
+        if (o.Lines.All(l => l.Qty > 0)) {
+            let _ = (await orders.SetStatus(o.Id, "shipped"))?;
+            shipped.Add(o.Id);
+        }
+    }
+    return Ok(shipped);
+}

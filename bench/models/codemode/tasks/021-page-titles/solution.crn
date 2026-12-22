@@ -1,0 +1,19 @@
+async List<string> PageTitles(Web web, List<string> urls) uses Net {
+    var titles: List<string> = [];
+    foreach (u in urls) {
+        match (await web.Fetch(u)) {
+            Ok(text) => {
+                var title = "(untitled)";
+                foreach (line in text.Split("\n")) {
+                    if (line.StartsWith("# ")) {
+                        title = line.Slice(2..line.Length);
+                        break;
+                    }
+                }
+                titles.Add(title);
+            }
+            Err(_) => titles.Add("(unreachable)"),
+        }
+    }
+    return titles;
+}

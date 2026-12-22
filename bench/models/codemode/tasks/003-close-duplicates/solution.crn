@@ -1,0 +1,15 @@
+async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Write {
+    let open = (await tracker.Search("open"))?;
+    var first: Map<string, int> = [:];
+    var closed: List<int> = [];
+    foreach (i in open) {
+        let key = i.Title.Trim().ToLower();
+        if (first.Get(key) is Some(n)) {
+            let _ = (await tracker.Close(i.Id, $"Duplicate of #{n}"))?;
+            closed.Add(i.Id);
+        } else {
+            first[key] = i.Id;
+        }
+    }
+    return Ok(closed);
+}

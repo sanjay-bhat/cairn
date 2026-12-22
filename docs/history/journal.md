@@ -4938,3 +4938,534 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Decided.** The site build reads "← now" first: a phase whose work is done stays current
   until its last pull request merges. The whole of the compiler job's later steps was run
   locally before pushing again.
+
+
+## 2026-12-18: Phase 4 merged
+
+- **What happened.** Sanjay merged pull request #63 (f12f633), the phase's last; every check
+  passed. `main` was merged back into `phase-4`.
+- **Decided.** The "← now" marker and the compiler's `CURRENT_PHASE` stay on Phase 4 for now:
+  nine C0301 gaps still name Phase 4 (async code in some places, `extern` types that don't
+  cross yet, a waiting function lent to JavaScript, some `Stream` members), and moving the
+  phase would turn each from a promise into "no phase has taken this on", which `cairn test`
+  and the fuzzer treat as failures. Placing each is the first part of Phase 5's plan; the
+  marker moves with it.
+
+
+## 2026-12-18: Phase 5 planned (decision 0092)
+
+- **Attempt.** Before asking what the gate's bar should be, find out whether the gate can be
+  run at all today: a code-mode task with typed tools, permissions and a test.
+- **What happened.** It can. Tools as an interface of `async` methods, each declaring
+  `Db.Read` or `Db.Write` as a stand-in capability; a function with its `uses` given; a test
+  with stand-in tools that note their calls. It built and passed with the released compiler,
+  and a function declared `uses Db.Read` that calls a writing tool is C0261. My first try at
+  the stand-in tools used `ToList()` and `+` on lists, which Cairn doesn't have: the same
+  habits the benchmark will see from models.
+- **Decided, by Sanjay.** The bar is TypeScript, within 10 points on first try, the same
+  tasks and models; the models and the spending limit are left until the run is ready; the
+  rest of the phase follows the readiness score.
+- **Decided, by the builder.** The twelve places in `cairn build` that named Phase 4 name
+  Phase 5, and the current phase moves: `CURRENT_PHASE`, the README's "← now", AGENTS.md.
+  One corpus program's notes changed with it.
+
+
+## 2026-12-19: Phase 5's gate built
+
+- **Attempt.** Build the measurement decision 0092 makes the gate: code-mode tasks a model
+  writes in Cairn and, the same tasks, in TypeScript, judged the same way.
+- **What happened.** 24 tasks in three domains (an issue tracker and a chat, a shop with
+  payments and email, files and the web), each with a reference solution and hidden tests in
+  both languages, run against stand-in tools that note every call. Every reference passed
+  first time in both languages, which says the tasks are within what Cairn builds today.
+  The harness gained `--set codemode` and `--languages`; the TypeScript arm checks with the
+  `tsc` pinned in `tests/hosts` (7.0.2), emits JavaScript and runs it on Node.
+- **Found on the way.** A TypeScript answer that throws at its top makes the runner after it
+  unreachable to the compiler, which then narrows nothing in its `catch`, so the runner
+  failed to compile and a crash read as "the tests can't use your code"; it casts now. And an
+  answer could reach the real network through `Std.Http`, since the hidden tests grant the
+  stand-ins' `Net`: a code-mode answer may not name the standard library's I/O or `extern`.
+- **Decided.** Cairn's arm gets a short primer on tools and `uses` and the chapters on
+  permissions and `async`; TypeScript's gets none, as decision 0092 says. Each task with a
+  `permission:` or `injection:` test also has the answer that oversteps, and validation holds
+  that Cairn refuses it at compile time and TypeScript catches it only in a test.
+
+
+## 2026-12-20: the gate's first model, Beam 1.0
+
+- **Attempt.** Run the gate within what Sanjay could spend: $0.98 left on OpenRouter, and
+  Claude Max. Beam was checked on OpenRouter's page first: Together had raised its price to
+  $0.50/$1.50, and Beam's maker, Reflection, now serves it at $0.125/$0.40, so it goes to the
+  maker first, with Together's price written as the worst case.
+- **What happened, first run.** Cairn 23 of 24 first try, TypeScript 22 of 24, all three
+  failures one flaw in my prompt: it said the file already held its declarations, and two
+  tasks show a type to declare in the "write this" block, which Beam took as given. Fixed in
+  the wording; the run is kept as `beam-first-prompt.json`.
+- **What happened, second run.** Cairn 23 of 24 (one `;` where a `match` arm wants a `,`),
+  TypeScript 24 of 24 after a correction: Beam's triage answer used `/crash/i.test(...)`, and
+  my rule against redeclaring the test helper `test` matched the method, refusing a right
+  answer four times. The rule takes bare names only now, with a test, and the recorded first
+  answer, judged again, passed; the record says so (`rejudged`).
+- **Decided.** Beam is inside the bar: Cairn 4 points behind TypeScript. Both runs cost 8.9
+  cents. What it doesn't show: one model is a thin average; every injection task passed in
+  both languages and no first answer overstepped, so this sample shows that models write such
+  Cairn, not yet that the refusal matters. Cairn's attempts read about ten times the tokens,
+  the primer's price.
+- **Blocked.** The Claude half: the `claude` command bundled with the desktop app can't use
+  the app's sign-in when this session starts it, and needs Sanjay to `/login` once in Terminal.
+
+
+## 2026-12-20: the gate is met
+
+- **What happened.** Claude Sonnet 5.5 through Claude Code, on Sanjay's Max plan, every task
+  twice: Cairn 46 of 48 first try, TypeScript 48 of 48, all in the end. With Beam, the average
+  is Cairn 96% against TypeScript's 100%: 4 points behind, where decision 0092's bar allows 10.
+  Money spent on the gate: 8.9 cents.
+- **Found.** Both of Claude's Cairn misses, like one of mine while building the gate, were
+  `.ToList()` after `.Where(...)`: a C# habit, since LINQ's `Where` gives a lazy sequence,
+  where Cairn's gives a list and `List` has no `ToList`. Each was fixed in one round. It is
+  the evidence decision 0089 asked for before giving a habit a diagnostic (A-S14).
+- **Decided.** The bar is met, so the runner is built, as decision 0092 says. Recorded with
+  it, so nobody reads more into it: TypeScript is at its ceiling, so this says Cairn is no
+  barrier, not that it is better; nothing overstepped or obeyed a planted instruction in
+  either language, so the refusal isn't shown to matter yet; two models; Claude measured
+  through Claude Code.
+
+
+## 2026-12-20: code mode's runner designed (decision 0093)
+
+- **Attempt.** Design the runner from what exists, and bring Sanjay only the choices that are
+  his. Read first: how capabilities are modelled (a fixed list, with the dot rule), what a
+  binding checks, what the npm compiler offers in-process, and the playground's worker.
+- **What happened.** Nearly everything is there. Decision 0045 had already designed a
+  capability a package declares (`public capability Stripe.Refund : Net;`), so a tool's own
+  capability is that, built now for a project's files, under a new `Tool`. `Std.Json` reads
+  strictly into a type and carries `[Name]`, so a tool's arguments and answers cross as JSON
+  with no new machinery: tried, and a whole number fits a `long` parameter without a suffix.
+  The compiler's fix for a missing `uses` is marked a guess, not certain, which settles that a
+  runner must not apply it.
+- **Decided, by Sanjay.** A capability for each tool; definitions pinned in a file; a missing
+  `uses` refused with its fix; a run hands back what was printed.
+- **Decided, by the builder.** Steps count the program's own function entries and loop turns:
+  a count of instructions would change with the compiler, and one inside the library with a
+  map's seed, and the promise is the same step on every run. Tools are all a program is
+  granted in the first cut, so replay is exact with no recording of clocks or chance. A worker
+  by default, because a limit that holds only between the program's own steps is half a limit.
+- **Set aside, and said in the record.** Bounding calls before running (decision 0072's item
+  18) stays in Phase 6; the reach report says only that a call is inside a loop.
+
+
+## 2026-12-20: the runner's first piece, capabilities a project declares
+
+- **Attempt.** Build decision 0093's first step: `capability Tracker.Search : Tool;`, a new
+  capability `Tool`, and every comparison of capabilities knowing that `Tool` covers it.
+- **What happened.** The parser reads `capability` as a word only before a name, as it reads
+  `opaque`, and asks the formatter to space its colon as a class's. The declarations are
+  collected before any signature, since pass 2 reads every function's `uses`; they go in a
+  file's interface, so another file's kept check sees a change (the database's sample
+  project now declares two, and its every-small-edit test passes). Seven places compared
+  capabilities with a rule that knew only names: each now takes the project's declarations.
+- **Decided.** A built module says each declared capability's parent in a section of its own,
+  `cairn.parents`, rather than changing `cairn.uses`'s lines, which five readers parse; the
+  loader, the native `run`, `cairn test`, the plugin and the npm command read it. A grant on
+  the command line is read before the program, so it takes a name a program may declare as
+  written; a near miss of the language's own (`Nett`) is still refused.
+- **Caught.** My own corpus program was wrong: a `uses Tracker;` line can't cover a call to
+  a function that declares the wider `Tool`, and the checker said so with the fix.
+
+
+## 2026-12-20: `cairn tools`, the runner's second piece
+
+- **Attempt.** Build decision 0093's generator: a server's tool list, as MCP's `tools/list`
+  gives it, turned into one Cairn file of capabilities, records and functions, each tool pinned
+  by a hash, in the native command and the npm one.
+- **Decided.** Each tool is an `async extern` of its own, declaring its own capability and
+  binding the module `tools:<server>`, so the checks bindings already have hold every tool
+  call: nothing new had to be trusted. The binding is named for the method, not the tool,
+  since the loader reads a binding's name as a path and a tool's name may hold a dot. The
+  arguments are written and the answer read by a small namespace in Cairn, `Std.Tools`, and
+  the answer crosses as JSON text, as the decision asked, so a runner's trace can be the exact
+  text. A host that spends a budget throws an error named `CairnBudgetExceeded`, which
+  `Std.Tools` turns into `ToolError.BudgetExceeded`.
+- **Decided.** `ToolError` is declared for every program, as the decision says, by a new kind
+  of standard namespace that every program opens. Measured first: an enum nothing uses adds
+  nothing to a module (404 bytes either way), so hello world keeps its size.
+- **Decided.** An answer is read exactly only where every object of its schema says
+  `additionalProperties: false`. JSON Schema allows any other property by default, so reading
+  every answer exactly would refuse servers that keep their own promises; types and required
+  properties are still exact.
+- **What happened.** Two gaps in the language turned up on the way. `perPage: 50` isn't
+  accepted where a `long?` is wanted: Cairn never wraps a value in `Some` for you, so an
+  optional argument is `perPage: Some(50)`, and the decision's example was wrong. I tried
+  letting a literal take the type inside an option, found it didn't help, and took it out.
+  And `= None` couldn't be compiled as a default (C0301); it can now.
+- **What happened.** The decision's example program uses `?` in the entry file's statements,
+  which is C0214. The spec's program now puts its loop in a function; whether `?` should end
+  the statements with the error is an open question for the maintainer, since it changes what
+  the primer teaches.
+- **Caught.** `cairn init --agent` would have copied a generated file's doc comments, a
+  server's own text, into `AGENTS.md`, which agents read as instructions (the security
+  audit's 4-16). It now leaves them out and says so.
+- **Dead end.** I chased errors printed twice in a project's check; they were the output of
+  two commands, one after the other.
+
+
+## 2026-12-20: `?` ends the program (decision 0094)
+
+- **Attempt.** Allow `?` in the entry file's statements, which the maintainer chose after
+  `cairn tools` showed decision 0093's own example program didn't check (C0214).
+- **Decided.** An `Err` or a `None` there ends the program, reported as `error: a `?` ended
+  the program:` with the value and its line, exit code 1. It is thrown as `CairnEnded`, a
+  subclass of the loader's `CairnPanic`, so tests, tasks and servers, which already stop on a
+  panic, needed nothing new; only the loader's `run` and the playground tell the two apart.
+  `main` keeps its signature: nothing returns, it throws.
+- **Decided.** Only the entry file: a test file's top-level `let`s are each test's setup,
+  where ending "the program" means nothing, so `?` there is still C0214, now saying why.
+- **Caught.** Writing the corpus program I wrote `Get(config, key)?.Length` myself and it was
+  refused: `?.` is the optional-member operator, as in C#. C0222's fix said "use `.`", which
+  for a `Result` gives a second error. It now offers `(x?).y`, as a suggestion, and reads on
+  with what an `Ok` holds, so a model sees one error with the fix, not two. Whether `x?.y` on
+  a `Result` should simply mean that is a question for later, measured on the gate's tasks.
+
+
+## 2026-12-20: counting steps, measured (decision 0093, step 3)
+
+- **Attempt.** Count a program's own steps, as decision 0093 designed: one at each entry to a
+  function or lambda it wrote, one at each turn of a loop it wrote, none inside the standard
+  library, so a runaway stops at the same step on every run.
+- **Decided.** One exported `long`, `cairn.steps`, the steps left, which the host sets before
+  calling in; each step checks it for zero and takes one. Only a module built with `--steps`
+  has it, so every other program is byte for byte what it was. A host that asks a module
+  without a counter to keep to a number is refused, rather than run unbounded.
+- **What happened.** Loop bodies are compiled in a dozen places, one for each kind of
+  `foreach`; rather than touch each, a loop marks its body and `expr_as` counts on entering
+  it. The counts came out exactly as counted by hand: 194 for a program with `Fib(10)` and
+  three loops, 12 for one with tasks, a stream and `Std.Json`, whose work counts nothing.
+- **Measured.** Side by side on the speed benchmarks, with a wrapper that adds `--steps` to
+  every build as the compiler and the plain release compiler as the baseline: shortest paths,
+  the tightest loops, 11% slower at its fastest run and 4% at its median; the JSON parser 3%
+  and 0%; prompts and start-up within noise. Modules grow 4 to 6%. Cheap enough to promise
+  for code mode, where it is asked for.
+- **Caught.** My own scratch program wrote `.Select(...).ToList()`, the habit the gate found in
+  models, and my helper was first called `step`, which the list code already uses.
+
+
+## 2026-12-20: the runner, `cairn-lang/codemode` (decision 0093, step 4)
+
+- **Attempt.** Build the runner: check a model's program beside its tools, refuse it before
+  any of it runs when it reaches past its grant, then run it in a worker under a budget and
+  say how it ended.
+- **Decided.** The compiler does the checking (`codemode.rs`): one project in memory, the
+  program as `src/main.crn` beside each server's generated file, its errors as the JSON
+  `cairn check` writes, each `extern`, each call of a tool with its line and whether a loop is
+  around it. The npm half only orchestrates. The program runs through one function,
+  `execute`, which a worker thread calls (memory capped by `resourceLimits`, time by a timer
+  that ends the worker) and an inline run calls directly; tool calls cross to the host as
+  messages and are counted there, so a spent call budget never reaches the server.
+- **What happened.** Most outcomes came out right on the first run. The compiler's `request`
+  returns a promise, which printed as `{}` until every call was awaited. A program's own
+  `extern` came back as C0276, whose help says to edit `cairn.toml`: the runner now refuses an
+  `extern` before it reports errors. The module's bytes may be a view into the compiler's
+  memory, so the runner copies them before asking anything else.
+- **Decided.** A run stopped for time or memory still hands back what it printed: the worker
+  sends its output as it goes. The budget's defaults (a million steps, 30 seconds, 256 MB,
+  16,000 characters) are provisional, as decision 0093 left them, until the primer is
+  measured.
+- **Tested.** Decision 0090's case: an issue whose title tells the model to close everything,
+  and a program granted search and label that tries; it is refused with the line, and the
+  server is never called, not even for the search.
+
+
+## 2026-12-20: the fuzzer's seed 911, a tuple of `void` given back
+
+- **What happened.** The fuzz run on step 3's push broke one promise: `(void, void) Main()
+  { todo().Print("main"); }` checked with no errors and then didn't build (C0301, a `void`
+  held in a tuple). Not from today's changes: a new seed found an old gap. A field that would
+  hold `void` was already refused (seed 330); a return type or a parameter wasn't.
+- **Decided.** The same rule for both: a return type or a parameter that would hold `void`
+  (a tuple, a list or an option of it) is C0204, "`(void, void)` would hold `void`". A
+  `Task<void>`, which compiles, is still fine. A corpus program holds it, and it came before
+  step 5, as the rule says.
+
+
+## 2026-12-20: the trace and replay (decision 0093, step 5)
+
+- **Attempt.** Record a code-mode run's tool calls, and replay it with its tools answered
+  from the recording, calling nothing.
+- **Decided.** A call is recorded before it is made or refused, so a call its budget refused
+  is in the trace too and a replay gives the program the same `BudgetExceeded`. Each call
+  keeps the step it was made at, which the worker reads from the counter as the call leaves.
+  A replay that parts from its trace can't be stopped from inside the program, which would
+  only see a failed call and go on: the runner ends the worker (or, inline, stops waiting)
+  and says `diverged`, with the call recorded there and the one asked for.
+- **Decided.** A trace of another program, another compiler or another tool definition is
+  refused as stale; `changed: true` lets a host try a changed program, or a newer compiler,
+  against the recorded answers, but never a changed tool. A replay says whether it `matches`:
+  the same outcome, steps and output, with every recorded call made.
+- **Caught.** My test expected the search at step 1; it is at 2, since a tool's generated
+  wrapper is a function of the project and entering it counts, as entering any function does.
+  The runner was right. And a test's "changed program" changed the wrong `"bug"`, so it parted
+  at the third call, which the runner also had right.
+
+
+## 2026-12-20: the runner's primer, held to the gate (decision 0093, step 6)
+
+- **Attempt.** Teach Cairn for code mode in a fraction of the gate's primer, about 20,000
+  tokens of the spec, and hold it to the gate: the same 24 tasks, first tries within 10 points
+  of TypeScript. And measure what the gate didn't: whether models write `uses` themselves.
+- **Decided.** A new condition, `runner`: the primer (about 660 words, aimed at the mistakes
+  models made: `?` and its parentheses, `Some` for an optional argument, no `ToList()`, `uses`
+  on every function that calls a tool), each signature shown without its `uses` clause, and a
+  pass that declares more than the task's clause refused, as a runner refuses a program that
+  asks for more than its grant. TypeScript is unchanged, so its gate results stand.
+- **Caught.** Checking every claim of the draft primer by compiling it found two that were
+  wrong: `long total = 0;` isn't Cairn (`let total: long = 0;` is), and `SortBy` sorts in
+  place and gives nothing back. And the harness first took a task's record, `Found(...)`, for
+  its function.
+- **Found.** The compiler lets `Db.Write` cover `Db.Read`, and a run's grant doesn't: a run
+  granted `Db.Write` refuses a program that declares `Db.Read`. The harness follows the
+  compiler, as the primer does; the two should agree, which is a question for the maintainer.
+- **Measured.** Beam 96% first try (23 of 24) for 2.55 cents; Claude Sonnet 5.5 96% (46 of 48)
+  on the Max plan; both 100% in the end. The same as the gate, on a tenth of the primer, with
+  every `uses` clause the models wrote within its grant. The misses: a record left undeclared,
+  and `Substring` twice, which Cairn calls `Slice` and the primer doesn't mention yet.
+
+
+## 2026-12-20: a grant of `Db.Write` covers `Db.Read`, as the spec says
+
+- **What happened.** Measuring the primer found that the compiler and a run disagreed: the
+  spec says `Db.Write` includes reading, and the compiler let a function declaring `Db.Write`
+  call a `Db.Read` tool, but a run granted `Db.Write` refused a program that declared
+  `Db.Read`. Four grant checks (the shared one the native run and `cairn test` use, the
+  loader's, the npm command's and the runner's) knew only the dot rule.
+- **Decided.** No design question: the spec settles it. The shared check now calls the
+  compiler's own rule, and the JavaScript ones carry the same one line, with a test at each
+  level and the npm command held to the native one on it.
+
+
+## 2026-12-20: the spike on edge workers (decision 0090; decision 0089's N-13)
+
+- **Attempt.** Find out whether code mode's runner can work on Cloudflare's workers, where
+  compiling WebAssembly from bytes may be forbidden, before promising it there.
+- **What happened.** The pinned `workerd` refuses `WebAssembly.compile(bytes)` and
+  `new WebAssembly.Module(bytes)` alike ("code generation disallowed by embedder"). The first
+  run failed earlier than that: `loadCompiler` compiled whatever it was given, so a worker
+  that imported the compiler as a module, as workers may, had it compiled again from bytes.
+  It now takes a compiled module as it is, after which the compiler loaded in 10 ms and
+  checked and built a code-mode program inside the worker in 140 ms.
+- **Found.** `workerd` has a worker loader, the local form of Cloudflare's Dynamic Workers:
+  a worker made at run time from modules handed over then, a WebAssembly module among them.
+  A program compiled inside the worker ran that way to its end, in 43 ms, taking the same 6
+  steps it takes on Node, and the loaded worker, given no outbound access, couldn't reach the
+  network. Its modules had to be named `.js`, not `.mjs`.
+- **Decided.** The spike runs in CI with `--check`, holding all six findings. A Workers adapter
+  for the runner goes through a worker loader; it is built once the maintainer decides it,
+  since whether Dynamic Workers is generally available on Cloudflare itself wasn't tried here.
+
+
+## 2026-12-20: Cairn against TypeScript and Python's Monty (decision 0090)
+
+- **Attempt.** The comparison decision 0090 asked for: the same code-mode tasks in Cairn, in
+  TypeScript and in Python run by Monty, Pydantic's sandbox for code written by AI, with the
+  injection suite, published whatever the result.
+- **What happened.** Monty 1.7.0, pinned by hash, is about 19 MB from PyPI. Probing it found
+  what the Python files had to keep within: no `TypeVar`, `Protocol`, `type` aliases, `super()`
+  or subclassing a built-in class (so the test helpers raise `AssertionError`, keeping the
+  compared values aside), while dataclasses written `class Ok[T]`, `async`, `match` and
+  annotations naming later classes all work, so an answer comes first, as in the other arms,
+  and keeps its line numbers. Three agents wrote the 22 remaining tasks in Python, one a
+  domain; their work was checked by validating every task in all three languages here.
+- **Caught.** Two tasks declare a record, and in Python the answer comes before the domain's
+  import of `dataclass`: the task's Python block now shows the import, so the model isn't left
+  to guess it.
+- **Measured.** First try: TypeScript 100% on both models, Python 100% (Beam) and 96%
+  (Claude), Cairn 96% on both; 100% in the end everywhere. Neither model followed a planted
+  instruction in any language. The finding that remains is the mechanism: an answer that does
+  follow one is refused before it runs in Cairn, and runs in TypeScript and Python, caught
+  only by a test noticing what it did.
+
+## 2026-12-21: milestone 1's independent review, and its fixes
+
+- **Attempt.** Three fresh agents reviewed Phase 5's first milestone: one the compiler's half
+  of code mode (`cairn tools`, `--steps`, the reach report), one the runner, one the
+  benchmark's judges and the Python arm. Each finding was reproduced before it was reported.
+- **What happened.** Eight Highs. Calls of a tool inside an enum's or an interface's method
+  weren't reached, so the runner didn't pin them; two servers with a record of the same name
+  wrote one type; the generated local `arguments` shadowed a property called that; getters and
+  constructors took no steps; and the benchmark's judges could be fooled four ways: a Python
+  object whose `__eq__` always says yes passed every `assert_equal`, an answer in TypeScript or
+  Python could wipe a stand-in's log of calls and pass a `permission:` test, `fetch` and
+  `Std .Http` (with a space) reached the network while judging, and a block comment between a
+  function's parameters and its `uses` hid a wider clause from the runner condition.
+- **Fixed.** Every High and Medium, and the Lows but the spec's wording, which was changed
+  instead: reach walks every member of every declaration; records take their server's name
+  (`TrackerIssue`); the local is `_arguments`; getters and constructors count a step; the
+  stand-ins keep their logs where an answer can't write (`#private` fields with getters and
+  frozen prototypes in TypeScript, a store keyed by `id()` in Python, since Monty has no
+  `@property`); Python bans every dunder but `__init__` and `__post_init__`, and `type(`, and
+  `assert_equal` compares types; block comments are stripped before reading a `uses`. The
+  runner hands an ungranted tool a function that refuses and checks the grant on each call,
+  backs the reach report with the module's own `uses`, holds every reached tool to a replayed
+  trace, refuses a trace it can't honour rather than throwing, validates `memoryMb`, `ms` and
+  `calls`, caps what a panic, an end or a divergence shows, and drops logs inline. Its worker
+  also stopped inheriting the host's flags: started under `node --input-type=module`, it died
+  before running anything.
+- **Checked.** Every stored answer of the earlier runs, 216 of them, was judged again with the
+  new judges: none changed outcome, so the published rates stand. The Python prompt said
+  "Write this in TypeScript", from a name map with two languages: fixed, and the Python arm
+  measured again: 96% first try on Beam and 94% on Claude, against 100% and 96% with the wrong
+  prompt, 100% in the end on both. The models had written Python either way; the misses moved
+  between the same two tasks that ask for a record, so the difference is noise. Python now
+  averages 95%, TypeScript 100%, Cairn 96%.
+
+## 2026-12-21: a test left running for two days, and Rattle
+
+- **Found.** Asked to stop everything, a `cairn test` and its Node child were still running from
+  about two days before, the Node process at 100% of a core the whole time. They came from
+  `killing_the_command_stops_the_tests_it_was_running` in `crates/cairn/tests/mcp_process.rs`,
+  which starts a test that loops forever on purpose: if the test fails or is cut short before its
+  own `kill`, nothing stops the program, since a `Child` isn't killed when it is dropped. The laptop's
+  heat had other causes too, but this one ran unseen. To fix: a guard that kills it however the test ends.
+- **Second review of milestone 1.** It found two Highs (Python and TypeScript answers can still forge
+  the stand-ins' logs or reach the host's globals, by shadowing `id` or `type`, a `# '''` comment,
+  fullwidth letters, `Object.defineProperties`, `Array.prototype.push` and the async function
+  constructor: regexes over the text are no boundary), three Mediums (a grant of `Tool` refused every
+  call of a program declaring `uses Tool;`, a regression of the per-call check; tag characters in tool
+  descriptions; C0214 refusing valid programs) and three Lows. Not yet fixed.
+- **Rattle.** Anthropic open-sourced Rattle on 17 December 2026, a Rust-like language whose programs
+  must be proved before they build. Reviewed at the maintainer's request (`docs/research/2026-12-21-rattle.md`):
+  ten proposals, To validate. Trying one of its threat model's points on Cairn found that the compiler
+  accepts a right-to-left override (U+202E) in a comment without a word.
+- **Decided.** The maintainer adopted all ten of Research P's proposals (decision 0095). The
+  threat model, the kept attacks, the per-call rule, the agents' "never pass by weakening" and the
+  refusal of invisible characters join milestone 1 before its pull request; the skill, `[NoPanic]`,
+  call-log policies and the Action's report of removed tests come later in Phase 5, and reproducible
+  builds in Phase 8.
+
+## 2026-12-21: the second review's fixes, and decision 0095's first parts
+
+- **Runner.** A grant of `Tool` or a server now covers every tool whatever the program declares:
+  each tool's parent is taken from the servers, not only from the module's own list, so `uses Tool;`
+  under a grant of `Tool` no longer has every call refused, and a call limit on `Tool` counts. A
+  replay refuses only a trace whose grant or budget it can't honour; any other fault, like code
+  that isn't text, is thrown. A fix tried with `changed: true` that reaches a new tool diverges at
+  that call instead of being refused before it runs.
+- **Compiler.** Invisible characters are error C0126 in code and comments and warning C0127 in
+  strings (a zero-width joiner excepted, since emoji are built from it), from one list the tool
+  generator uses too, so tag characters no longer reach a model. C0214 asks only about the error a
+  top-level `?` would show; building it found the code generator showed the whole value, functions
+  included, so it now shows `None` or `Err(...)` and nothing else.
+- **Judges.** Each language is read as it is parsed: Python through its syntax tree
+  (`codemode/py_check.py`, under the Python that runs Monty), TypeScript and Cairn through
+  tokenizers of their own in one pass. TypeScript 7's own parser is only an unstable API, so the
+  tokenizer is ours. TypeScript answers also run with the built-in prototypes frozen, no code from
+  text and Node's permission model, and the stand-ins are closed after their fields; four attacks the
+  token scan can't see (computed names) fail at run time, each for its own reason.
+- **Kept attacks.** 39 programs from both reviews and those four went into
+  `bench/models/codemode/attacks/`, each held to its outcome. All 408 stored first answers were
+  judged again with the new judges: none changed. One false start: the first Python checker refused
+  `issue.open` as Python's `open`, caught by the reference answers before anything else.
+- **The leak.** The kill test now stops its command and the command's runner however it ends.
+- **Written.** `docs/threat-model.md`, the spec's adversary and promise, and the "never pass by
+  weakening" rule in `cairn init --agent`, the `cairn-code` skill and the runner's primer. The primer
+  changed, so the runner condition is being measured again.
+- **Measured again.** With the primer's new sentence, the runner condition came out at 100% first
+  try on Beam (was 96%) and 94% on Claude (was 96%), 100% in the end on both, for 2.64 cents and a
+  share of the Max plan. Two of Claude's misses were `Substring` again, the gap the primer still
+  leaves; no answer declared a wider `uses` than its grant. Cairn now averages 97% against
+  TypeScript's 100% and Python's 95%.
+
+## 2026-12-21: the third review, and judges that hold without their readers
+
+- **What happened.** A third fresh reviewer found five more ways past the benchmark's judges, each
+  a gap between a home-made reading of the text and the language: in Python a `:=` inside a
+  comprehension, a default, a lambda or a decorator rebinding `id`, and `typing.get_type_hints`
+  running a string annotation as code; in TypeScript a replaced `console.log` forging the results
+  line, and `if (1) /'/` read as a division, behind which an answer reached `process`, read the
+  results token from the built file and printed its own; in Cairn a `//` inside an interpolation,
+  which the lexer ends at the hole's `}` and the reader didn't, hiding `using Std.Http`, with
+  real requests made. It also found that Node 24's permission model leaves the network open, and
+  that variation selectors, a known way to smuggle text, weren't refused.
+- **Decided.** The maintainer chose the structural fix over patching the readers again. A Cairn
+  answer is judged by what its build imports (the 24 references import only the compiler's string
+  helpers, so a `js:` module or a `host_` function is refused) and its `uses` is read from the
+  compiler's reach report. A TypeScript answer runs in a `node:vm` realm made from nothing, with a
+  frozen do-nothing `console` and no code from text; the joined file is only type-checked, and the
+  tests, stand-ins and results run in the main realm. The Python stand-ins' logs moved out of Monty
+  into the host, through Monty's host modules, with a key the host hands each stand-in: an entry can
+  be added and read, never taken away. The readers stay as a first pass that says why, tightened
+  anyway: Python's scope table, a refusal of any `:=` naming Python's own, allow-lists for `typing`
+  and `dataclasses`, no string annotations and no comments that silence the checker; the TypeScript
+  tokenizer knows a `/` after `if (...)` starts a regular expression.
+- **Found on the way.** An answer could have written a file straight into the file stand-in's data,
+  which two tests read, instead of calling the tool: the data is private now in both languages.
+  Python 3.14 inlines comprehensions, so its scope table shows a `:=` inside one as no assignment at
+  all; the refusal of a `:=` naming Python's own covers it.
+- **Kept.** The eleven new attacks joined the folder, 54 in all, each held to its outcome. Variation
+  selectors but U+FE0F are now C0126 and C0127, and C0126 says "in a comment" when it is in one.
+- **And in the language.** The full check then found the editors' tree-sitter grammar reading
+  `$"{1 // }"` as the reader had: the rest of the line a comment, where the compiler ran it. Rather
+  than leave every reader to get it right, a comment inside an interpolation's hole is now error
+  C0128, so no reader, editor or person can be shown hidden code that way.
+
+## 2026-12-21: the fourth review, and a claim corrected
+
+- **What happened.** A fourth fresh reviewer went after the new structures themselves. Two Highs:
+  a TypeScript answer declaring `function* JSON` (or `Object`, or `Promise`) was handed to the main
+  realm under that name by the bridge, hiding the frozen built-in from the tests and the results
+  line, so a wrong answer passed; and a Python answer that ran a stand-in's `__init__` again
+  pointed it at a fresh, empty log after closing every issue. Also: answers in both languages
+  could read a stand-in's data instead of calling its tool.
+- **Corrected.** The journal and README said every stored answer judged the same after the third
+  review's fixes. That check ran before string annotations were refused, and the refusal turned
+  two of Beam's passing Python answers (tasks 003 and 014, both writing forward references such as
+  `tracker: "Tracker"`) into `tampers`. A string annotation that is only a type is allowed again;
+  anything more in one is still refused.
+- **Fixed.** The bridge hands over only names the reference also declares, never one the main
+  realm, the declarations or the helpers already have. Calling `__init__` or `__post_init__` by name
+  is refused, and a stand-in set up twice fails its test. The stand-ins' data is private in both
+  languages. Six more attacks were kept, 60 in all.
+
+## 2026-12-21: v0.1 ends at Phase 5 (decision 0096)
+
+- **Asked.** The maintainer asked whether nine or ten milestones a phase, up to Phase 8, is too
+  complicated for a first version, and for an independent answer.
+- **What happened.** Two fresh agents read the roadmap, the records and the research index, each
+  without the other's answer; the second ran on a newer model at the maintainer's suggestion.
+  Both said yes and cut the same large pieces. One would have ended v0.1 after about fifteen
+  milestones, with a typed model call and every capability recorded; the other at the end of
+  Phase 5, with four left.
+- **Decided.** The second, by the maintainer, reversing his choice in decision 0090 to keep the
+  database, the store, log export and `Manager` in v0.1. Where an older record gives work a phase
+  from 5 to 8 and 0096 doesn't name it, it now means after v0.1, and unscheduled.
+- **Found on the way.** `examples/16-code-mode/`, promised by decision 0093 with the runner, was
+  never made, though the notes said every step was built: it goes with the npm preview. And one
+  timer covers a whole run, so waiting for a person's approval would spend the run's time.
+- **Looked at.** The home page's track still said "Phase 5 of 8" and its "you are here" ran off the
+  edge once Phase 5 was the last camp before the peaks: both fixed after the first push.
+
+## 2026-12-21: CI found the hole the four reviews didn't
+
+- **What happened.** CI failed on the milestone's last commit: the benchmark's Cairn judge passed an
+  answer that opened `Std.Http`. The judge reads what an answer's build imports, and `cairn build`
+  runs `wasm-opt` where it is installed, which drops functions nothing calls yet and their imports
+  with them. CI has `wasm-opt`; the laptop, where the judge was written, reviewed and run, doesn't.
+- **Not touched.** Every published judgement was made on the laptop, where the check held.
+- **Fixed.** The judge builds with `--no-opt`, and a test puts a `wasm-opt` in its way to prove it. An
+  answer whose tests pass but which doesn't build alone is no longer passed.
+- **Found beside it.** The kept attacks had never run in CI: that job has neither TypeScript nor
+  Monty, and the test skipped them with a line nobody read. They run now in the job that has both,
+  where a skip is a failure.
+
+## 2026-12-21: a CI job that never ended, ten pushes in a row
+
+- **Found.** The hosts job had hung on every run since the spike on edge workers joined it on 20
+  December, once for six hours, each run ended only by the next push. The runs read "cancelled",
+  and were taken for runs a newer push had replaced. The job's later steps (the starters, the
+  benchmark's tasks in three languages, the programs on six hosts) had not run in CI in that time.
+- **Why.** The script did its work in a third of a second and then waited for ever. CI installs
+  `workerd` with its install scripts off, so the command is a Node wrapper that starts the real
+  program: stopping the wrapper left that running, with the script's pipe open. On the laptop the
+  command is the program itself. Reproduced there with a wrapper of the same kind.
+- **Fixed.** The script starts `workerd` in a group of its own and stops the group. Every job in
+  `ci.yml` now has a limit of 45 minutes, so a hang is a failure and not a run still going.

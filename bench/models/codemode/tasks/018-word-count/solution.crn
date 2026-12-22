@@ -1,0 +1,11 @@
+async Result<int, DocError> WordCount(Files files, string folder) uses Fs {
+    let paths = (await files.Paths(folder))?;
+    var words = 0;
+    foreach (p in paths) {
+        if (p.EndsWith(".md")) {
+            let text = (await files.Read(p))?;
+            words += text.Replace("\n", " ").Split(" ").Where(w => w != "").Count;
+        }
+    }
+    return Ok(words);
+}

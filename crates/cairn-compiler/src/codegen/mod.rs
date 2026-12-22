@@ -80,6 +80,17 @@ pub fn compile(file: &File, analysis: &Analysis) -> Result<Vec<u8>, Vec<Diagnost
     compile_with(file, analysis, false, None).map(|(wasm, _)| wasm)
 }
 
+/// The module for a program that counts its steps (decision 0093), with its lines: one at
+/// each entry to a function or lambda it wrote, and one at each turn of a loop it wrote.
+/// It exports `cairn.steps`, the steps left, which its host sets.
+pub fn compile_counting(
+    file: &File,
+    analysis: &Analysis,
+    source: &SourceFile,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    compile_options(file, analysis, false, Some(source), true).map(|(bytes, _)| bytes)
+}
+
 /// The module `cairn test` runs: the program's top-level `let`s are its entry (other
 /// statements and `Main` are left out), and each `test` block is an exported function.
 pub fn compile_tests(
@@ -111,6 +122,8 @@ pub struct Whole<'a> {
     pub package: Option<&'a (String, String)>,
     /// `[log]`'s settings, and whether this is a release build (decision 0087).
     pub log: &'a crate::project::LogSettings,
+    /// Whether the module counts its steps (decision 0093).
+    pub steps: bool,
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
@@ -120,6 +133,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
     crate::with_big_stack(|| {
         let mut m = Gen::new(whole.file, whole.types, whole.syms);
         m.test_mode = tests;
+        m.steps = whole.steps;
         m.names = Some(whole.names);
         m.consts = Some(whole.consts);
         m.sources = whole.sources;
@@ -143,6 +157,16 @@ fn compile_with(
     tests: bool,
     source: Option<&SourceFile>,
 ) -> Result<TestBuild, Vec<Diagnostic>> {
+    compile_options(file, analysis, tests, source, false)
+}
+
+fn compile_options(
+    file: &File,
+    analysis: &Analysis,
+    tests: bool,
+    source: Option<&SourceFile>,
+    steps: bool,
+) -> Result<TestBuild, Vec<Diagnostic>> {
     crate::with_big_stack(|| {
         // The standard library's namespaces the program opens are compiled with it: their
         // declarations joined to its, and their bodies' types from their own check.
@@ -162,6 +186,7 @@ fn compile_with(
         };
         let mut m = Gen::new(file, types, &analysis.syms);
         m.test_mode = tests;
+        m.steps = steps;
         m.sources = source.map(std::slice::from_ref).unwrap_or(&[]);
         finish_program(m)
     })
@@ -216,6 +241,10 @@ pub fn validate(bytes: &[u8]) -> Result<(), String> {
 /// Lowercase name of the exported entry point that runs the top-level statements or `Main`.
 pub const ENTRY: &str = "main";
 
+/// The global a module built to count steps exports (decision 0093): the steps left, which
+/// its host sets before calling in. When it is zero, the next step stops the program.
+pub const STEPS: &str = "cairn.steps";
+
 /// Whether a module built by `compile` has something to run: top-level statements or `Main`.
 pub fn has_entry(wasm: &[u8]) -> bool {
     wasmparser::Parser::new(0).parse_all(wasm).any(|p| match p {
@@ -260,6 +289,32 @@ pub const USES: &str = "cairn.uses";
 /// lists them.
 pub fn declared_uses(wasm: &[u8]) -> Vec<String> {
     section_lines(wasm, USES)
+}
+
+/// The section that says, for each capability the program declares that its project
+/// declared (decision 0093), the capability of the language it is a narrower one of, one
+/// to a line: `Tracker.Search Tool`. So a host that grants `Tool` covers it.
+pub const PARENTS: &str = "cairn.parents";
+
+/// The `cairn.parents` section's lines.
+pub fn parents_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, PARENTS)
+}
+
+/// What each capability a module declares is a narrower one of, from its `cairn.parents`.
+pub fn declared_parents(wasm: &[u8]) -> crate::check::ty::Declared {
+    crate::check::ty::Declared(
+        parents_lines(wasm)
+            .iter()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(n, p)| (n.to_string(), p.to_string()))
+            .collect(),
+    )
+}
+
+/// The `cairn.parents` section, for a module that lost its own.
+pub fn parents_section(lines: &[String]) -> Vec<u8> {
+    lines_of(PARENTS, lines)
 }
 
 /// The `cairn.externs` section's lines, and the section again for a module that lost it.
@@ -467,6 +522,9 @@ enum GlobalKey {
     /// its innermost owner, 0 for none yet (1), and whether it is unwinding (2). Saved
     /// before every pause and put back after it, since other stacks run in between.
     Task(u8),
+    /// The steps left (decision 0093), a `long` the host sets before it calls in, exported
+    /// as `cairn.steps`: only in a module built to count them.
+    Steps,
 }
 
 /// A function type: parameters and results.
@@ -491,7 +549,7 @@ const NO_PLACE: u32 = u32::MAX;
 
 /// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
 /// same). A C0301 gap from an earlier phase names no phase to bring it.
-const CURRENT_PHASE: u8 = 4;
+const CURRENT_PHASE: u8 = 5;
 
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";
@@ -611,6 +669,9 @@ struct Gen<'a> {
     /// Building for `cairn test`: `test` blocks are compiled, and only the top-level
     /// `let`s run first.
     test_mode: bool,
+    /// Whether to count the program's steps (decision 0093): one at each entry to a
+    /// function or lambda the program wrote, and one at each turn of a loop it wrote.
+    steps: bool,
     tests: Vec<TestInfo>,
     test_decls: Vec<&'a TestDecl>,
     /// The function the entry export points at: `Main` for top-level statements, or the
@@ -657,11 +718,14 @@ impl<'a> Gen<'a> {
         }
         out.sort();
         out.dedup();
-        // One that a wider one covers says nothing more: `Db` and `Db.Read`.
+        // One that a wider one covers says nothing more: `Db` and `Db.Read`, and `Tool` and
+        // a capability the project declares under it.
         let wider = out.clone();
+        let declared = &self.syms.capabilities;
         out.retain(|c| {
             !wider.iter().any(|w| {
-                c.len() > w.len() && c.starts_with(w.as_str()) && c.as_bytes()[w.len()] == b'.'
+                (c.len() > w.len() && c.starts_with(w.as_str()) && c.as_bytes()[w.len()] == b'.')
+                    || (w != c && declared.parent(c).is_some_and(|p| p == w))
             })
         });
         out
@@ -795,6 +859,7 @@ impl<'a> Gen<'a> {
             host_exports: Vec::new(),
             offered: Vec::new(),
             test_mode: false,
+            steps: false,
             tests: Vec::new(),
             test_decls: Vec::new(),
             entry: None,
@@ -926,7 +991,7 @@ impl<'a> Gen<'a> {
                     export,
                     offset: item.span.start,
                     setup: None,
-                    allows: crate::check::uses::allows(&item.attrs),
+                    allows: crate::check::uses::allows(&item.attrs, &self.syms.capabilities),
                 });
             }
             if self.names.is_some() {
@@ -1152,6 +1217,8 @@ impl<'a> Gen<'a> {
         let mut g = FnGen::new(self, ret, true);
         // The program's statements own what they start, as an `async` call does.
         g.open_owner(false);
+        // Entering the program is its first step (decision 0093).
+        g.count_step();
         for s in stmts {
             match g.stmt(s) {
                 Ok(true) => {}
@@ -1242,6 +1309,12 @@ impl<'a> Gen<'a> {
         }
         for (v, k) in self.global_keys.iter().enumerate() {
             if matches!(k, GlobalKey::Task(_)) {
+                final_global[v] = next;
+                next += 1;
+            }
+        }
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if matches!(k, GlobalKey::Steps) {
                 final_global[v] = next;
                 next += 1;
             }
@@ -1417,7 +1490,27 @@ impl<'a> Gen<'a> {
             }
         }
 
+        // Then the steps left: as many as a `long` holds until the host says otherwise.
+        let mut steps_global = None;
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if matches!(k, GlobalKey::Steps) {
+                globals.global(
+                    GlobalType {
+                        val_type: ValType::I64,
+                        mutable: true,
+                        shared: false,
+                    },
+                    &ConstExpr::i64_const(i64::MAX),
+                );
+                global_names.append(final_global[v], STEPS);
+                steps_global = Some(final_global[v]);
+            }
+        }
+
         let mut exports = ExportSection::new();
+        if let Some(g) = steps_global {
+            exports.export(STEPS, ExportKind::Global, g);
+        }
         if let Some(entry) = self.entry {
             exports.export(
                 ENTRY,
@@ -1558,6 +1651,10 @@ impl<'a> Gen<'a> {
         }
         if !uses.is_empty() {
             bytes.extend(uses_section(&uses));
+        }
+        let parents = self.syms.capabilities.lines_for(&uses);
+        if !parents.is_empty() {
+            bytes.extend(parents_section(&parents));
         }
         if !self.externs.is_empty() {
             let mut lines: Vec<String> = self
@@ -1743,7 +1840,7 @@ fn type_feature(t: &Ty) -> (String, u8) {
         Ty::Map(..) => ("maps", 2),
         Ty::Set(_) => ("sets", 2),
         Ty::Tuple(_) => ("tuples stored as values", 2),
-        Ty::Task(_) => ("async code", 4),
+        Ty::Task(_) => ("async code", 5),
         Ty::Func(..) => ("functions used as values", 2),
         Ty::Named(_, args) if !args.is_empty() => {
             ("a generic type whose type arguments aren't all known", 2)
@@ -1822,6 +1919,9 @@ struct FnGen<'g, 'a> {
     at: u32,
     marks: Vec<(u32, u32)>,
     ret: Ty,
+    /// The bodies of the loops the program wrote in this function, as spans: entering one
+    /// is a turn, which counts a step when the module counts them (decision 0093).
+    turns: std::collections::HashSet<(u32, u32)>,
     /// True for the top-level statements, whose top-level `let`s are globals.
     is_main: bool,
     nparams: u32,
@@ -1888,6 +1988,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         FnGen {
             m,
             ret,
+            turns: Default::default(),
             is_main,
             nparams: 0,
             at: NO_PLACE,
@@ -1931,6 +2032,33 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Binds a function's parameters after `first` (the Wasm types of any parameters
     /// before them, such as `this`) and generates its body. Returns its signature.
+    /// One step (decision 0093): with none left the program stops, at this line; otherwise
+    /// one fewer. Nothing in a module that doesn't count them.
+    pub(super) fn count_step(&mut self) {
+        if !self.m.steps {
+            return;
+        }
+        use Instruction as I;
+        let g = self.m.global(GlobalKey::Steps);
+        self.emit(I::GlobalGet(g));
+        self.emit(I::I64Eqz);
+        self.emit(I::If(BlockType::Empty));
+        self.import(Import::StepsSpent);
+        self.emit(I::Unreachable);
+        self.emit(I::End);
+        self.emit(I::GlobalGet(g));
+        self.emit(I::I64Const(1));
+        self.emit(I::I64Sub);
+        self.emit(I::GlobalSet(g));
+    }
+
+    /// Marks `body` as a loop's, the program's own, so entering it counts a turn.
+    fn turn(&mut self, body: &Expr) {
+        if self.m.steps && !crate::check::std_ns::is_std(body.span) {
+            self.turns.insert((body.span.start, body.span.end));
+        }
+    }
+
     fn function(&mut self, decl: &FnDecl, params: &[Ty], ret: &Ty, first: Vec<ValType>) -> R<Sig> {
         let mut param_types = first;
         self.nparams = param_types.len() as u32;
@@ -1961,6 +2089,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             self.make_stream(key, &stack, &item, decl.name.span)?;
             self.code.push(Instruction::End);
             return Ok((param_types, vec![ValType::EXTERNREF]));
+        }
+        // An entry to a function the program wrote, not the standard library's (decision 0093).
+        if !crate::check::std_ns::is_std(decl.name.span) {
+            self.count_step();
         }
         if decl.is_async {
             // A producer hands on what its items hold; any other function, what it returns.
@@ -2032,13 +2164,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.m.js_types = types;
                     return self.unsupported(
                         "a function JavaScript keeps (its type says what it uses)",
-                        4,
+                        5,
                         at,
                     );
                 }
                 if matches!(&**r, Ty::Task(_)) {
                     self.m.js_types = types;
-                    return self.unsupported("a waiting function lent to JavaScript", 4, at);
+                    return self.unsupported("a waiting function lent to JavaScript", 5, at);
                 }
                 let mut each = Vec::new();
                 for p in ps.iter().chain(std::iter::once(&**r)) {
@@ -2081,7 +2213,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::Stream(item) if decl.is_async => {
                 self.m.js_types = types;
                 if let Some((part, span)) = failed {
-                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span);
                 }
                 return self.host_stream(decl, &key, binds, params, descs, item, &param_types);
             }
@@ -2104,11 +2236,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         self.m.js_types = types;
         if let Some((part, span)) = failed {
-            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span);
         }
         let ret_desc = match ret_desc {
             Ok(d) => d,
-            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, decl.ret.span),
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, decl.ret.span),
         };
         // An `async extern`'s import is told which task waits, before its arguments.
         let import_params: Vec<ValType> = decl
@@ -2199,7 +2331,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.js_types = types;
         let desc = match desc {
             Ok(d) => d,
-            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span),
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span),
         };
         let raw = crosses_as_itself(item) || self.m.is_host(item);
         let import_params: Vec<ValType> = params
@@ -2273,7 +2405,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
             if matches!(t, Ty::Func(..)) {
-                return self.unsupported("a function lent to a stream from the host", 4, span);
+                return self.unsupported("a function lent to a stream from the host", 5, span);
             }
             if !crosses_as_itself(t) && !self.m.is_host(t) {
                 self.plain_out(t);
@@ -2306,7 +2438,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Err(part) => {
                 return self.unsupported(
                     &format!("`As<{ok}>()`, where `{part}` doesn't yet cross from JavaScript"),
-                    4,
+                    5,
                     span,
                 )
             }
@@ -2997,6 +3129,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// Generates `e` and leaves a value of type `want` on the stack (nothing for `void`).
     /// Returns the type `e` produced.
     fn expr_as(&mut self, e: &Expr, want: &Ty) -> R<Ty> {
+        // A turn of a loop the program wrote: its body (decision 0093).
+        if self.m.steps && self.turns.contains(&(e.span.start, e.span.end)) {
+            self.count_step();
+        }
         // A number literal the checker typed differently from what's needed here.
         if want.is_numeric() && literal_number(e) && self.ty(e) != *want {
             self.number_as(e, want)?;
@@ -3250,6 +3386,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, &t, e.span),
             ExprKind::While { cond, body } => {
+                self.turn(body);
                 self.scopes.push(HashMap::new());
                 let r = self.loop_(Some(cond), None, body, &[]);
                 self.scopes.pop();
@@ -3262,6 +3399,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 step,
                 body,
             } => {
+                self.turn(body);
                 // Each turn of the loop has its own `var` (decision 0068): a lambda made in
                 // one turn keeps that turn's value. Captured, it lives in a box, and a new
                 // box holding the same value is made before each step.
@@ -3298,6 +3436,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 iter,
                 body,
             } => {
+                self.turn(body);
                 if *is_await {
                     self.await_foreach(pat, iter, body)?;
                     return Ok(Ty::Void);
@@ -4396,7 +4535,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ok(k) => k,
             Err(part) => {
                 let what = format!("JSON for a `{part}`");
-                return self.unsupported(&what, 4, span);
+                return self.unsupported(&what, 5, span);
             }
         };
         if !read {
@@ -4986,6 +5125,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.lit(lit, t, d.span, false)
             }
             ExprKind::Lit(lit) if !matches!(lit, Lit::Str(_)) => self.lit(lit, t, d.span, false),
+            // `long? perPage = None`, as a generated tool's optional parameter is (decision
+            // 0093): `None` needs none of the callee's names, nor the caller's.
+            ExprKind::Name(id) if id.name == "None" && matches!(t, Ty::Option(_)) => {
+                let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+                let made = self.expr_as(d, t);
+                self.scopes = scopes;
+                made.map(|_| ())
+            }
             ExprKind::Unary {
                 op: UnOp::Neg,
                 expr,

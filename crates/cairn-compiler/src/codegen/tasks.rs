@@ -738,7 +738,7 @@ impl FnGen<'_, '_> {
             ("Where", [f]) => (0, self.ty(&f.value)),
             ("Select", [f]) => (1, self.ty(&f.value)),
             ("Take", [_]) => (2, Ty::Int),
-            (other, _) => return self.unsupported(&format!("`Stream.{other}`"), 4, name.span),
+            (other, _) => return self.unsupported(&format!("`Stream.{other}`"), 5, name.span),
         };
         let wvt = self.valtype(&with, span)?.ok_or(())?;
         if self.expr_as(base, bt)? == Ty::Never || self.expr_as(&args[0].value, &with)? == Ty::Never

@@ -16,6 +16,10 @@
       "types": "./vite.d.mts",
       "default": "./vite.mjs"
     },
+    "./codemode": {
+      "types": "./codemode.d.mts",
+      "default": "./codemode.mjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -26,6 +30,9 @@
     "compiler.mjs",
     "compiler.d.mts",
     "compiler.wasm",
+    "codemode.mjs",
+    "codemode-worker.mjs",
+    "codemode.d.mts",
     "README.md",
     "LICENSE-MIT",
     "LICENSE-APACHE",

@@ -1,0 +1,7 @@
+// A test file's top-level code doesn't run as a program, so a `?` here has nowhere to go:
+// C0214 (decision 0094).
+let two = Half(4)?;
+
+test "halves" {
+    Assert.Equal(two, 2);
+}

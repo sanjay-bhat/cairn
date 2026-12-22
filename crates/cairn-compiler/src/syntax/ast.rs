@@ -50,9 +50,22 @@ pub enum TopDecl {
     Using(Path, Span),
     /// `uses Net, Llm;` at the top of an entry file.
     Uses(Vec<Ident>, Span),
+    /// `capability Tracker.Search : Tool;`: a capability the project declares, a narrower
+    /// one of the language's (decision 0093).
+    Capability(CapabilityDecl),
     Item(Item),
     /// A top-level statement in an entry file.
     Stmt(Stmt),
+}
+
+/// `capability Tracker.Search : Tool;` (decision 0093): `name` has two parts or more, and
+/// `parent` is the capability of the language it is a narrower one of. Each is one `Ident`
+/// whose name holds the dots, as a `uses` clause's names do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CapabilityDecl {
+    pub name: Ident,
+    pub parent: Ident,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -9,6 +9,11 @@ pub fn outline(file: &File) -> String {
         match decl {
             TopDecl::Using(path, _) => line(&mut out, 0, &format!("using {}", path)),
             TopDecl::Uses(caps, _) => line(&mut out, 0, &format!("uses {}", names(caps))),
+            TopDecl::Capability(c) => line(
+                &mut out,
+                0,
+                &format!("capability {} : {}", c.name.name, c.parent.name),
+            ),
             TopDecl::Item(item) => item_outline(&mut out, 0, item),
             TopDecl::Stmt(stmt) => line(&mut out, 0, &format!("statement: {}", stmt_summary(stmt))),
         }
@@ -37,6 +42,12 @@ pub fn interface(file: &File, role: crate::project::Role) -> String {
     for decl in &file.decls {
         match decl {
             TopDecl::Using(path, _) => line(&mut out, 0, &format!("using {path}")),
+            // What `uses` clauses in every file may name, and what covers it (decision 0093).
+            TopDecl::Capability(c) => line(
+                &mut out,
+                0,
+                &format!("capability {} : {};", c.name.name, c.parent.name),
+            ),
             TopDecl::Item(item) => {
                 if matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_)) {
                     continue;
@@ -223,7 +234,7 @@ pub fn top_level_names(file: &File) -> Vec<(&'static str, String)> {
                     bound(pat, &mut names);
                 }
             }
-            TopDecl::Using(..) | TopDecl::Uses(..) => {}
+            TopDecl::Using(..) | TopDecl::Uses(..) | TopDecl::Capability(_) => {}
         }
     }
     names
@@ -584,6 +595,15 @@ pub fn declarations(file: &File, public_only: bool) -> String {
                 };
                 let public = if *public { "public " } else { "" };
                 dline(&mut out, 0, &format!("{public}let {}: {of};", name.name));
+                out.push('\n');
+            }
+            // What a namespace offers its project: the tools a program may name (decision 0093).
+            TopDecl::Capability(c) => {
+                dline(
+                    &mut out,
+                    0,
+                    &format!("capability {} : {};", c.name.name, c.parent.name),
+                );
                 out.push('\n');
             }
             TopDecl::Using(..) | TopDecl::Uses(..) => {}

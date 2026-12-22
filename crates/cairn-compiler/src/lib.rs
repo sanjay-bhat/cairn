@@ -2,6 +2,7 @@
 
 pub mod check;
 pub mod codegen;
+pub mod codemode;
 pub mod db;
 pub mod deprecated;
 pub mod diag;
@@ -14,6 +15,7 @@ pub mod reach;
 pub mod starter;
 pub mod syntax;
 pub mod testing;
+pub mod tools;
 
 /// Runs `f` on a thread with a large stack. The parser and checker recurse once per level of
 /// nesting, and generated or pathological code can nest deeply; a big stack (reserved, not

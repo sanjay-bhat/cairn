@@ -386,6 +386,10 @@ impl FnGen<'_, '_> {
                 let hands = g.m.holds_work(&body_ret);
                 g.open_owner(hands);
             }
+            // An entry to a lambda the program wrote (decision 0093).
+            if !crate::check::std_ns::is_std(body.span) {
+                g.count_step();
+            }
             let r = match &body.kind {
                 ExprKind::Block(b) => {
                     let mut inside = HashSet::new();

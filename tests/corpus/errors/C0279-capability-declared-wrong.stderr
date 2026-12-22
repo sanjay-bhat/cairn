@@ -1,0 +1,36 @@
+error[C0279]: a capability a project declares has two parts or more, and `Search` has one
+  --> errors/C0279-capability-declared-wrong.crn:4:12
+   |
+ 4 | capability Search : Tool;
+   |            ^^^^^^ one part
+   = note: name it under what it belongs to, as in `capability Tracker.Search : Tool;`: the first part is a group a grant can name
+
+error[C0279]: `Net.Mine` would be a narrower capability of the language's `Net`
+  --> errors/C0279-capability-declared-wrong.crn:5:12
+   |
+ 5 | capability Net.Mine : Tool;
+   |            ^^^^^^^^ the language's
+   = note: a project's capabilities start with a name of its own, as in `capability Tracker.Search : Tool;`
+
+error[C0279]: `Toll` isn't a capability of the language
+  --> errors/C0279-capability-declared-wrong.crn:6:29
+   |
+ 6 | capability Tracker.Search : Toll;
+   |                             ^^^^ not the language's
+   = note: a declared capability is a narrower one of the language's: Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool
+help: change it to `Tool`
+
+error[C0279]: the capability `Tracker.Get` is declared twice
+  --> errors/C0279-capability-declared-wrong.crn:8:12
+   |
+ 8 | capability Tracker.Get : Tool;
+   |            ^^^^^^^^^^^ second declaration
+   = note: a capability is declared once in a project: the first declaration stands, and this one can go
+
+error[C0279]: `Tracker.Post` is a narrower capability of `Net`, and `Tracker.Get`, in the same group `Tracker`, of `Tool`
+  --> errors/C0279-capability-declared-wrong.crn:9:27
+   |
+ 9 | capability Tracker.Post : Net;
+   |                           ^^^ a second parent for the group
+   = note: every capability under `Tracker` is a narrower one of the same capability, so that a grant of `Tracker` means one thing
+

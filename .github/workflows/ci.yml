@@ -15,9 +15,12 @@ concurrency:
 permissions:
   contents: read
 
+# Every job has a time limit: without one, a script that never ended sat for six hours looking
+# like a run still going (22 December 2026).
 jobs:
   compiler:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -55,7 +58,8 @@ jobs:
       - name: The examples' and the corpus's test blocks pass
         run: cargo run --quiet --locked -- test examples tests/corpus/run
       - name: The examples and the corpus are formatted
-        run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site bench
+        # The benchmark's kept attacks are left as a review wrote them (decision 0095).
+        run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site $(find bench -name '*.crn' -not -path '*/attacks/*' | sort)
       # Decision 0074: a stale example in the spec teaches every model the wrong thing.
       - name: Every code block in the spec, the guide and the primer checks
         run: python3 scripts/check-spec-code.py target/debug/cairn
@@ -87,6 +91,7 @@ jobs:
   # native command built there. Node only; the browsers run on Linux.
   npm-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -105,6 +110,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: The plugin builds in Rollup and Vite
         run: node scripts/test-plugin.mjs --no-browser
+      - name: The code-mode runner keeps its promises
+        run: node scripts/test-codemode.mjs
 
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The
@@ -118,6 +125,7 @@ jobs:
           - { os: ubuntu-latest, node: 22, hosts: "node" }
           - { os: macos-latest, node: 24, hosts: "safari" }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -158,10 +166,37 @@ jobs:
       - name: The plugin builds in Rollup and Vite
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-plugin.mjs
+      # Code mode's runner (decision 0093): every outcome, every refusal, every limit.
+      - name: The code-mode runner keeps its promises
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/test-codemode.mjs
+      # Decision 0090's spike: the runner on workerd, through a worker loader.
+      - name: A code-mode program built in a worker runs in a loaded one
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/spike-workerd.mjs --check
       # `cairn new edge` both ways, served under workerd, and examples/15-shared-rules.
       - name: The starter and the shared-rules example work
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-starters.mjs --cairn target/debug/cairn
+      # Python's Monty, for the code-mode comparison's Python arm (decision 0090): wheels
+      # only, each pinned by its hash in tests/monty/requirements.txt.
+      - name: Install Monty, pinned by hash
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: |
+          python3 -m venv tests/monty/.venv
+          tests/monty/.venv/bin/pip install --quiet --disable-pip-version-check --only-binary :all: --require-hashes -r tests/monty/requirements.txt
+      # The model benchmark's code-mode set (decisions 0090 and 0092): every task's references
+      # pass their hidden tests in Cairn, in TypeScript and in Python under Monty, with
+      # TypeScript and Monty pinned here, and each answer that oversteps is caught. The
+      # compiler job runs the Cairn arm.
+      - name: The code-mode tasks hold in Cairn, TypeScript and Python
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/bench-models.mjs --validate --set codemode
+      # Every attack a review ran on the judges, held to how it ended (decision 0095, P-3).
+      # Here, where TypeScript and Monty are: the compiler job has neither, and skips them.
+      - name: The benchmark's kept attacks still fail
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/test-bench-models.mjs --cairn target/debug/cairn --require-attacks
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable
@@ -173,6 +208,7 @@ jobs:
   # and the two results run side by side on this machine, so its speed doesn't matter.
   bench:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -229,6 +265,7 @@ jobs:
   # runs them yet, and editors/README.md says so.
   editors:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -284,6 +321,7 @@ jobs:
   # with a journal entry (or a `no-journal:` line in its commit message).
   history:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -300,6 +338,7 @@ jobs:
 
   spec:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

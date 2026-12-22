@@ -31,9 +31,31 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Dom` | The browser page, pointed only at its own site: an address on another site, in anything that loads or sends one, needs `Net` too |
 | `Spawn` | Starting workers |
 | `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
-| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |
+| `Tool` | Calling a tool the host handed the program, such as an MCP server's. Each tool has a capability of its own, a narrower one of `Tool` ([Capabilities a file declares](#capabilities-a-file-declares), [decision 0093](../docs/decisions/0093-code-modes-runner.md)) |
+| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), after v0.1) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.
+
+## Capabilities a file declares
+
+Built in Phase 5's first milestone ([decision 0093](../docs/decisions/0093-code-modes-runner.md), from [decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)), for tools, whose capabilities and functions `cairn tools` generates ([chapter 5](05-ai.md#code-mode)).
+
+<!-- unchecked: a fragment: the function `Tracker.Search` is a tools file's, which `cairn tools` generates (decision 0093) -->
+```cairn
+capability Tracker.Search : Tool;
+capability Tracker.Label : Tool;
+
+async Result<int, ToolError> CountOpen() uses Tracker.Search {
+    let open = (await Tracker.Search("open"))?;
+    return Ok(open.Count);
+}
+```
+
+- A file declares a capability with a name of two parts or more and, after the colon, the capability of the language it is a narrower one of. Whatever is granted or declared for the wider one covers it: a function that declares `Tool` may call one that uses `Tracker.Search`.
+- The dot rule holds for a declared name as for the language's: `Tracker` covers `Tracker.Search` and `Tracker.Label`, in a `uses` clause and in a grant, and needs no declaration of its own.
+- A declared capability is seen by the whole project. One that a package offers others, written `public`, comes with packages (Phase 8).
+- A name of one part, one whose first part is the language's (`Net.Mine`), a parent that isn't the language's, the same name twice, and two parents in one group are each an error (C0279).
+- **A tool's capability is declared by the file generated from its server's tool list** (`cairn tools`, [chapter 5](05-ai.md#code-mode)): one for each tool, each a narrower one of `Tool`, so that a grant names exactly the tools a program may call.
 
 ## Checking rules
 
@@ -54,7 +76,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 
 Smaller rules:
 
-- A `uses` clause names capabilities that exist; an unknown name is an error.
+- A `uses` clause names capabilities that exist, the language's or ones the project declares; an unknown name is an error.
 - A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round. `Db.Write` includes reading.
 - Declaring a capability the body doesn't use is a warning, with a fix that removes it. An interface's method, an `extern` and a function with a hole in it are left alone. The entry file's `uses` line is held to the same; a capability one of the file's tests or evals uses isn't called unused.
 - Where a value may be either of two functions, it needs what either does: the branches of an `if` or a `match`, and the items of a list nobody gave a type.
@@ -154,11 +176,11 @@ The same error is available as JSON for tools and coding agents (`cairn check --
 | C0267 | A test or an eval needs a capability tests aren't given. The fix writes `[Allow(...)]` |
 | C0268 | Code that declares nothing needs a capability |
 
-Until the standard library's own files declare what they use (Phase 5), the compiler holds a table for its namespaces: `Http.Serve` uses `Serve` and the rest of `Http` uses `Net`; `Llm`, `Agent`, `Chat` and `Score.Judge` use `Llm`; `Dataset` uses `Fs`, except in a test or an eval, where the runner reads it ([chapter 5](05-ai.md)); `Time` uses `Clock`; `Random` uses `Random`; `Dom` uses `Dom`. A call the compiler can't yet see into, a method of a value one of those gave back, is charged nothing.
+Until the standard library's own files declare what they use, the compiler holds a table for its namespaces: `Http.Serve` uses `Serve` and the rest of `Http` uses `Net`; `Llm`, `Agent`, `Chat` and `Score.Judge` use `Llm`; `Dataset` uses `Fs`, except in a test or an eval, where the runner reads it ([chapter 5](05-ai.md)); `Time` uses `Clock`; `Random` uses `Random`; `Dom` uses `Dom`. A call the compiler can't yet see into, a method of a value one of those gave back, is charged nothing.
 
 ## At run time
 
-- The compiler writes the program's capabilities into a custom section of the Wasm module, `cairn.uses`, one to a line, and turns each one into a set of imports. A program that doesn't declare `Net` doesn't import any network function. The list is the entry file's `uses` line and `Main`'s clause, and for a library the clauses of its exported functions; a capability a wider one in the list covers is left out (`Db` and not `Db.Read`).
+- The compiler writes the program's capabilities into a custom section of the Wasm module, `cairn.uses`, one to a line, and turns each one into a set of imports. For each one the project declared, a second section, `cairn.parents`, says what it is a narrower one of (`Tracker.Search Tool`), so that a host granting `Tool`, or the group `Tracker`, covers it. A program that doesn't declare `Net` doesn't import any network function. The list is the entry file's `uses` line and `Main`'s clause, and for a library the clauses of its exported functions; a capability a wider one in the list covers is left out (`Db` and not `Db.Read`).
 - **The host grants capabilities at load time, and grants nothing it isn't told to** ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). If it grants fewer than the program declares, loading fails with an error that names the missing ones, and a host that runs from a command line exits with code 2. Nothing fails halfway through a run. A grant covers what is narrower, as a `uses` clause does: `Db` grants `Db.Read`.
 - **`cairn run` is a host like any other.** It grants nothing by default: `cairn run --grant Net app.crn` grants a capability (the flag can be given more than once, or with a list, `--grant Net,Db.Read`), and so does `[run] grant = ["Net"]` in a project's manifest ([chapter 6](06-modules-and-packages.md#a-package)); the two add up. A program a run doesn't grant enough is refused before it is started, with the command that would run it. A built program started directly takes the same flag: `node app.mjs --grant Net`.
 - **`cairn test` gives every test its four** (`Clock`, `Random`, `Llm` and `Db`, each a stand-in) with no flag. A test's `[Allow(Net)]` asks for more, and the run has to grant it, with `cairn test --grant Net` or `[test] grant = ["Net"]`. A test that asks for a capability the run doesn't grant isn't run: it is named in the report with the flag that would run it, counted in the summary (`"status": "not_run"` and a top-level `"not_run"` in `--format json`), and doesn't fail the run.
@@ -173,6 +195,12 @@ Whoever grants a capability can limit it: the host when it loads a program, or c
 - A call past its budget returns a typed `BudgetExceeded` error, like a network failure, so the program can handle it.
 - The syntax is designed in Phase 5, together with scoped capabilities (below), which narrow a grant the same way.
 
+Phase 5's first milestone builds the first of these, for a program a host runs in code mode ([chapter 5](05-ai.md#code-mode), [decision 0093](../docs/decisions/0093-code-modes-runner.md)):
+
+- **Steps.** The compiler, asked to, counts the program's own control flow: one step at each entry to a function or a lambda the program wrote, and one at each turn of a loop. At the host's limit the program stops. The count depends only on the program and on what its tools answered, never on time, the host or the engine, so a program that runs away stops at the same step on every run. Work inside one call of the standard library isn't counted; limits of time and memory bound it. Built: `cairn build --steps` makes a module that counts, which exports `cairn.steps`, the steps left, for its host to set (`instantiate({ steps })`, and `stepsTaken()` after); `cairn run --steps 1000000` runs one with that many and says how many it took. Entering the program is its first step. With none left, the next stops it, reported as `error: the program took all N of its steps` with the line, exit code 1. A module built without `--steps` counts nothing and costs nothing, and a host that asks it to keep to a number is refused. Measured on the speed benchmarks (20 December 2026): up to 11% slower on the tightest loops, nothing measurable elsewhere, and modules 4 to 6% larger.
+- **Calls.** A limit on the calls of a tool's capability, or of a server's. A call past it isn't made, and gives `Err(ToolError.BudgetExceeded(capability, limit))`.
+- **Time, memory and what is printed**, each with a limit the host sets.
+
 ## Record and replay
 
 Every source of difference between two runs goes through a capability, so a host can record what each capability call returned and play it back:
@@ -184,11 +212,13 @@ cairn replay run.trace
 
 A replayed run makes no model calls or network requests and behaves exactly as the recorded one did, so a failure seen once can be reproduced as often as needed. `Ffi` results are recorded when they're plain data; a program that passes functions or live objects through `Ffi` can't be replayed exactly, and `cairn replay` says so. Traces hold whatever the program read, including secrets, so recording is off unless asked for (decision 0016).
 
+**Tool calls are recorded first** (Phase 5's first milestone, [decision 0093](../docs/decisions/0093-code-modes-runner.md)). A program a host runs in code mode is granted tools and nothing else, so its run is decided by its text and what its tools answered. Its trace holds a hash of the program, the pinned hash of each tool it reached, and each call in order with its arguments and its answer; replaying it calls nothing, stops where the program and the recording part, and refuses a program or a tool that isn't the one recorded, saying what changed. The trace has a version: milestone 3 widens it to every capability. Built (20 December 2026) in `cairn-lang/codemode`: `run(code, { record: true })` gives the run's `trace` (the compiler's version, the program's hash, each reached tool's pinned hash, the grant and the budget, then each call with its arguments, its answer or its failure, a call refused by its budget included, and the step it was made at, then how it ended, its steps and a hash of what it printed), and `replay(code, trace)` runs it again answered from the trace, calling nothing, and says whether it `matches`. A replay that parts from its trace ends as `diverged`, saying which call, what was recorded there and what was asked. A trace of another program, compiler or tool definition is refused as stale; `changed: true` tries a changed program, or a newer compiler, against the recorded answers.
+
 Decision 0045 adds to this, each built in the phase named:
 
 - **Shadow replay** (Phase 7): `cairn replay run.trace --live Llm` answers every capability from the recording except those named, which run for real. A new model or prompt meets recorded inputs with no side effects.
 - **Durable runs** (Phase 7): a `[Durable]` function saves its trace at each capability call and resumes by replaying it, after a crash or a wait of days. A function without `uses` that keeps no state is pure, so what runs between calls is the same each time; the trace holds a hash of the function's code, and resuming on changed code is an error.
-- **A key for each write** (the trace format, Phase 5): the runtime gives each write a key made from the run and the call's place in it, and a resumed run doesn't send again a write that was recorded as sent.
+- **A key for each write** (the trace format, after v0.1): the runtime gives each write a key made from the run and the call's place in it, and a resumed run doesn't send again a write that was recorded as sent.
 - **Where a value came from** (Phases 5 to 7): the host tags values that came from `Net`, `Fs`, a tool or a model, and a grant's policy can refuse a tagged value at a call ("the `to` of `SendEmail` may not come from fetched content").
 - **Spans** (Phases 5 and 6): the same layer emits OpenTelemetry spans for every capability call, with secrets redacted.
 
@@ -196,12 +226,14 @@ Decision 0045 adds to this, each built in the phase named:
 
 A function marked `[Tool]` exposes its capabilities to the agent loop (chapter 5). A host can require human approval before a model triggers any tool that uses `Net`, `Fs` or `Ffi`.
 
+A tool a host hands a program is the other direction: a function the program calls, under a capability of its own that is a narrower one of `Tool` ([above](#capabilities-a-file-declares)).
+
 ## Packages
 
 A package's manifest lists the capabilities its public API uses, and the JavaScript modules its bindings name (chapter 7). The lockfile records them for every dependency, and `cairn add` and upgrades show them. An upgrade that adds a capability fails until it's approved (decision 0008).
 
 ## Not in v0
 
-- Scoped capabilities: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved, and is designed with budgets in Phase 5.
+- Scoped capabilities: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved. A `Net` that names its hosts is designed in Phase 5; the rest comes after v0.1 ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)).
 - Named capability variables (`Func<T, U> uses C f ... uses C`). Borrowed parameters cover a function that is called and not kept; one that is kept names what it uses.
-- Capabilities a package declares, each a narrower one of the language's (`public capability Stripe.Refund : Net;`), so that a grant can allow a client's reads and refuse its refunds. Designed with scoped capabilities in Phase 5 ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)).
+- Capabilities a package offers others, each a narrower one of the language's (`public capability Stripe.Refund : Net;`), so that a grant can allow a client's reads and refuse its refunds ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)). A project's own files declare them from Phase 5 ([above](#capabilities-a-file-declares)); a package's come with packages.

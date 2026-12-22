@@ -1,0 +1,18 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "titles in the ids' order, and the missing apart" {
+    let t = FakeTracker([FakeIssue(1, "one", [], true), FakeIssue(2, "two", [], false), FakeIssue(3, "three", [], true)]);
+    Assert.Equal((await Titles(t, [3, 9, 1, 7, 2])).Unwrap(), Found(["three", "one", "two"], [9, 7]));
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "no ids" {
+    let t = FakeTracker([FakeIssue(1, "one", [], true)]);
+    Assert.Equal((await Titles(t, [])).Unwrap(), Found([], []));
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "another error stops it" {
+    let t = FakeTracker([FakeIssue(1, "one", [], true)]);
+    t.Down = true;
+    Assert.True(await Titles(t, [1, 2]) is Err(ToolError.Refused(_)));
+}

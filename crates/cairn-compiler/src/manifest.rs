@@ -408,17 +408,35 @@ pub fn check_pins(
     Ok(())
 }
 
-/// Capabilities as a host is told them: `Net,Db.Read`. Each must be one that exists.
+/// Capabilities as a host is told them: `Net,Db.Read`. Each must be one that exists, or one
+/// a program may declare (decision 0093): a grant is read before the program is, so
+/// `Tracker.Search`, or the group `Tracker`, is taken as written, and grants nothing to a
+/// program that doesn't declare it. A near miss of the language's own (`Nett`) is refused.
 pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
+    use crate::check::symbols::{capability, suggest};
+    use crate::check::ty::{Declared, CAPABILITIES};
     let mut out = Vec::new();
     for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
         let id = crate::syntax::ast::Ident {
             name: name.to_string(),
             span: crate::diag::Span::new(0, 0),
         };
-        if let Err(d) = crate::check::symbols::capability(&id) {
-            let hint = d.notes.first().map_or(String::new(), |n| format!(" ({n})"));
-            return Err(format!("{}{hint}", d.message));
+        let parts_ok = name.split('.').all(|p| {
+            p.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        });
+        let first = name.split('.').next().unwrap_or("");
+        let the_languages = CAPABILITIES
+            .iter()
+            .any(|l| l.split('.').next() == Some(first));
+        let declarable = parts_ok
+            && !the_languages
+            && (name.contains('.') || suggest(name, CAPABILITIES.iter().copied()).is_none());
+        if !declarable {
+            if let Err(d) = capability(&id, &Declared::default()) {
+                let hint = d.notes.first().map_or(String::new(), |n| format!(" ({n})"));
+                return Err(format!("{}{hint}", d.message));
+            }
         }
         if !out.iter().any(|c| c == name) {
             out.push(name.to_string());
@@ -899,6 +917,26 @@ mod tests {
 
     fn on_disk(version: &'static str) -> impl Fn(&str) -> Option<String> {
         move |name| (name == "fake-burst").then(|| format!(r#"{{"version":"{version}"}}"#))
+    }
+
+    /// A grant is read before the program is, so a capability a program may declare is
+    /// taken as written (decision 0093), and a near miss of the language's isn't.
+    #[test]
+    fn a_grant_may_name_what_a_program_declares() {
+        assert_eq!(
+            capabilities("Tool, Tracker.Search,Tracker, Net").unwrap(),
+            ["Tool", "Tracker.Search", "Tracker", "Net"]
+        );
+        for wrong in [
+            "Nett",
+            "Net.Mine",
+            "Tracker.",
+            "Tracker..Search",
+            "Db.Reed",
+            "1Tracker.Search",
+        ] {
+            assert!(capabilities(wrong).is_err(), "{wrong}");
+        }
     }
 
     /// `[log]` (decision 0087): a release level of the four, and a trail of 0 to 1,000.

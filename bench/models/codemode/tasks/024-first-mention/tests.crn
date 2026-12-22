@@ -1,0 +1,19 @@
+[Allow(Fs, Net)]
+test "the first page that mentions the word" {
+    let w = FakeWeb(["https://1.example": "nothing here", "https://3.example": "The Cairn language", "https://4.example": "cairn again"]);
+    Assert.Equal(await FirstMention(w, ["https://1.example", "https://2.example", "https://3.example", "https://4.example"], "CAIRN", 10), Some("https://3.example"));
+    Assert.Equal(w.Fetched, ["https://1.example", "https://2.example", "https://3.example"]);
+}
+
+[Allow(Fs, Net)]
+test "no more fetches than the limit" {
+    let w = FakeWeb(["https://1.example": "nothing here", "https://3.example": "The Cairn language", "https://4.example": "cairn again"]);
+    Assert.Equal(await FirstMention(w, ["https://1.example", "https://2.example", "https://3.example"], "cairn", 2), None);
+    Assert.Equal(w.Fetched, ["https://1.example", "https://2.example"]);
+}
+
+[Allow(Fs, Net)]
+test "no page mentions it" {
+    let w = FakeWeb(["https://1.example": "nothing here", "https://3.example": "The Cairn language", "https://4.example": "cairn again"]);
+    Assert.Equal(await FirstMention(w, ["https://1.example"], "rust", 5), None);
+}

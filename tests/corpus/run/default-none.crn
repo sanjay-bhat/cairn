@@ -1,0 +1,17 @@
+// A parameter that may be left out defaults to `None` (decision 0093: every optional
+// parameter of a generated tool is one), in a function, a record and a static method; one
+// that is passed is passed by name, with `Some`.
+record Page(string Query, long? Size = None) {
+    public static string Describe(string what, List<string>? tags = None, double? weight = None) =>
+        $"{what} {tags} {weight}";
+}
+
+string Find(string query, long? perPage = None, bool? open = None) => $"{query} {perPage} {open}";
+
+Console.Print(Find("crash"));
+Console.Print(Find("crash", perPage: Some(50)));
+Console.Print(Find("crash", open: Some(false), perPage: Some(5)));
+Console.Print(Page("x"));
+Console.Print(Page("x", Size: Some(3)));
+Console.Print(Page.Describe("bare"));
+Console.Print(Page.Describe("tagged", tags: Some(["a", "b"]), weight: Some(1.5)));

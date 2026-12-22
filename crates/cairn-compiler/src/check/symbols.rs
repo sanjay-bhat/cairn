@@ -1,7 +1,7 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
-use super::ty::{Caps, Ty, CAPABILITIES, PRIMITIVE_NAMES, STD_TYPES};
+use super::ty::{Caps, Declared, Ty, CAPABILITIES, PRIMITIVE_NAMES, STD_TYPES};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
 use std::collections::HashMap;
@@ -247,6 +247,9 @@ pub struct Symbols {
     /// The fields given another name on the wire with `[Name("...")]` (decision 0078), by
     /// `Type.Field`, or `Type.Case.Field` for a field of an enum's case.
     pub wire: HashMap<String, String>,
+    /// The capabilities the project declares, `capability Tracker.Search : Tool;`
+    /// (decision 0093).
+    pub capabilities: Declared,
 }
 
 impl Symbols {
@@ -288,7 +291,14 @@ pub struct Resolver<'a> {
     pub type_names: &'a HashMap<String, (DefKind, usize)>,
     /// What a name written in each file of a project means (decision 0039).
     pub names: Option<&'a crate::project::Names>,
+    /// The capabilities the project declares, which a function type's `uses` may name
+    /// (decision 0093).
+    pub declared: &'a Declared,
 }
+
+/// What a resolver is given where no capability a project declares can matter (the code
+/// generator, which sees one type whatever its capabilities).
+pub static NO_DECLARED: Declared = Declared(Vec::new());
 
 impl Resolver<'_> {
     pub fn resolve(&self, t: &ast::Type, generics: &[String], diags: &mut Vec<Diagnostic>) -> Ty {
@@ -324,7 +334,7 @@ impl Resolver<'_> {
                 }
                 continue;
             }
-            match capability(u) {
+            match capability(u, self.declared) {
                 Ok(()) => names.push(u.name.clone()),
                 Err(d) => diags.push(*d),
             }
@@ -635,10 +645,10 @@ fn loose_snake(name: &str) -> String {
     out
 }
 
-/// Is this a capability that exists? If not, the error that says so (C0262), with the
-/// nearest one that does.
-pub fn capability(u: &ast::Ident) -> Result<(), Box<Diagnostic>> {
-    if CAPABILITIES.contains(&u.name.as_str()) {
+/// Is this a capability that exists, the language's or one the project declares? If not, the
+/// error that says so (C0262), with the nearest one that does.
+pub fn capability(u: &ast::Ident, declared: &Declared) -> Result<(), Box<Diagnostic>> {
+    if declared.knows(&u.name) {
         return Ok(());
     }
     let mut d = Diagnostic::error(
@@ -648,6 +658,22 @@ pub fn capability(u: &ast::Ident) -> Result<(), Box<Diagnostic>> {
     )
     .with_label("not a capability")
     .with_note(format!("the capabilities are {}", CAPABILITIES.join(", ")));
+    if !declared.0.is_empty() {
+        let names: Vec<&str> = declared.0.iter().map(|(n, _)| n.as_str()).collect();
+        d = d.with_note(format!("this project declares {}", names.join(", ")));
+    } else if u.name.contains('.')
+        && !CAPABILITIES.contains(&u.name.split('.').next().unwrap_or(""))
+    {
+        d = d.with_note(format!(
+            "a tool's capability is declared first, as in `capability {} : Tool;` (decision 0093)",
+            u.name
+        ));
+    }
+    let candidates: Vec<&str> = CAPABILITIES
+        .iter()
+        .copied()
+        .chain(declared.0.iter().map(|(n, _)| n.as_str()))
+        .collect();
     if u.name == "Nothing" {
         d = Diagnostic::error(
             "C0262",
@@ -656,7 +682,7 @@ pub fn capability(u: &ast::Ident) -> Result<(), Box<Diagnostic>> {
         )
         .with_label("a function that uses nothing has no `uses` clause")
         .with_note("on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`");
-    } else if let Some(s) = suggest(&u.name, CAPABILITIES.iter().copied()) {
+    } else if let Some(s) = suggest(&u.name, candidates.iter().copied()) {
         d = d.with_fix(
             format!("change it to `{s}`"),
             vec![Edit {
@@ -668,11 +694,108 @@ pub fn capability(u: &ast::Ident) -> Result<(), Box<Diagnostic>> {
     Err(Box::new(d))
 }
 
+/// The capabilities a project declares (decision 0093), each held to the rules: a name of
+/// two parts or more whose first isn't the language's, a parent that is one of the
+/// language's, no name twice, and one parent for each group (so that what covers `Tracker`
+/// is known). What is wrong is C0279, and the declaration is left out.
+pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut at: HashMap<String, Span> = HashMap::new();
+    let wrong = |message: String, span: Span, label: &str, note: &str| {
+        Diagnostic::error("C0279", message, span)
+            .with_label(label.to_string())
+            .with_note(note.to_string())
+    };
+    for d in &file.decls {
+        let TopDecl::Capability(c) = d else { continue };
+        let name = &c.name.name;
+        let first = name.split('.').next().unwrap_or("");
+        if !name.contains('.') {
+            diags.push(wrong(
+                format!("a capability a project declares has two parts or more, and `{name}` has one"),
+                c.name.span,
+                "one part",
+                "name it under what it belongs to, as in `capability Tracker.Search : Tool;`: the first part is a group a grant can name",
+            ));
+            continue;
+        }
+        if CAPABILITIES
+            .iter()
+            .any(|l| l.split('.').next() == Some(first))
+        {
+            diags.push(wrong(
+                format!("`{name}` would be a narrower capability of the language's `{first}`"),
+                c.name.span,
+                "the language's",
+                "a project's capabilities start with a name of its own, as in `capability Tracker.Search : Tool;`",
+            ));
+            continue;
+        }
+        if !CAPABILITIES.contains(&c.parent.name.as_str()) {
+            let mut e = wrong(
+                format!("`{}` isn't a capability of the language", c.parent.name),
+                c.parent.span,
+                "not the language's",
+                &format!(
+                    "a declared capability is a narrower one of the language's: {}",
+                    CAPABILITIES.join(", ")
+                ),
+            );
+            if let Some(s) = suggest(&c.parent.name, CAPABILITIES.iter().copied()) {
+                e = e.with_fix(
+                    format!("change it to `{s}`"),
+                    vec![Edit {
+                        span: c.parent.span,
+                        replacement: s,
+                    }],
+                );
+            }
+            diags.push(e);
+            continue;
+        }
+        if let Some(&first_at) = at.get(name) {
+            diags.push(
+                wrong(
+                    format!("the capability `{name}` is declared twice"),
+                    c.name.span,
+                    "second declaration",
+                    "a capability is declared once in a project: the first declaration stands, and this one can go",
+                ),
+            );
+            let _ = first_at;
+            continue;
+        }
+        // A group (`Tracker`) has one parent, or nobody could say what covers it.
+        if let Some((other, parent)) = out
+            .iter()
+            .find(|(n, p)| n.split('.').next() == Some(first) && *p != c.parent.name)
+        {
+            diags.push(wrong(
+                format!(
+                    "`{name}` is a narrower capability of `{}`, and `{other}`, in the same group `{first}`, of `{parent}`",
+                    c.parent.name
+                ),
+                c.parent.span,
+                "a second parent for the group",
+                &format!("every capability under `{first}` is a narrower one of the same capability, so that a grant of `{first}` means one thing"),
+            ));
+            continue;
+        }
+        at.insert(name.clone(), c.name.span);
+        out.push((name.clone(), c.parent.name.clone()));
+    }
+    Declared(out)
+}
+
 /// The capabilities a `uses` clause names, each one that exists.
-pub fn declared(uses: &[ast::Ident], diags: &mut Vec<Diagnostic>) -> Vec<String> {
+pub fn declared(
+    uses: &[ast::Ident],
+    declared: &Declared,
+    diags: &mut Vec<Diagnostic>,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for u in uses {
-        match capability(u) {
+        match capability(u, declared) {
             Ok(()) if out.contains(&u.name) => {}
             Ok(()) => out.push(u.name.clone()),
             Err(d) => diags.push(*d),
@@ -812,9 +935,12 @@ pub fn collect_in(
         first_span.insert(name.name.clone(), name.span);
         type_names.insert(name.name.clone(), (kind, n));
     }
+    // The capabilities the project declares, before any signature's `uses` is read.
+    let caps = capabilities(file, diags);
     let resolver = Resolver {
         type_names: &type_names,
         names,
+        declared: &caps,
     };
     let mut symbols = Symbols::default();
 
@@ -1196,6 +1322,7 @@ pub fn collect_in(
             .hosts
             .insert(JS_VALUE.to_string(), Default::default());
     }
+    symbols.capabilities = caps;
     symbols
 }
 
@@ -1310,7 +1437,7 @@ pub fn fn_sig(
                 (w.param.name.clone(), tys)
             })
             .collect(),
-        uses: declared(&f.uses, diags),
+        uses: declared(&f.uses, r.declared, diags),
         span: f.name.span,
     }
 }

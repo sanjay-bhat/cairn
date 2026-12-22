@@ -1,0 +1,6 @@
+// Variation selectors other than U+FE0F draw nothing: a run of them after the word "fine" in
+// the comment below spells out text a person can't see and a model can read ("emoji
+// smuggling"). Refused like the other invisible characters (decision 0095, review of 21
+// December 2026). U+FE0F, which asks for an emoji's colour picture, is allowed: ⚠️
+let fine = true; // fine󠅃󠅌󠅏󠅓󠅅
+Console.Print(fine);

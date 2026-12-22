@@ -12,7 +12,7 @@
 //! it is to another borrowed parameter, and nothing else ([`Checker::mention`]).
 
 use super::symbols;
-use super::ty::{covers, Ty};
+use super::ty::{Declared, Ty};
 use super::Checker;
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
@@ -81,8 +81,8 @@ impl Under {
         self.needed.clone()
     }
 
-    fn allows(&self, cap: &str) -> bool {
-        self.declared.iter().any(|d| covers(d, cap))
+    fn allows(&self, cap: &str, declared: &Declared) -> bool {
+        self.declared.iter().any(|d| declared.covers(d, cap))
     }
 }
 
@@ -97,8 +97,8 @@ pub(super) enum Why<'a> {
 /// The capabilities a test or an eval allows itself with `[Allow(...)]`, for whoever runs
 /// it to grant (decision 0063). A name that isn't one was reported by the check, and one
 /// of the four every test has anyway needs no grant.
-pub fn allows(attrs: &[Attribute]) -> Vec<String> {
-    let mut out = allowed(attrs, &mut Vec::new());
+pub fn allows(attrs: &[Attribute], declared: &Declared) -> Vec<String> {
+    let mut out = allowed(attrs, declared, &mut Vec::new());
     out.retain(|c| {
         !GRANTED_IN_TESTS
             .iter()
@@ -108,7 +108,7 @@ pub fn allows(attrs: &[Attribute]) -> Vec<String> {
 }
 
 /// The names in `[Allow(Net, Fs)]`, each one a capability that exists.
-fn allowed(attrs: &[Attribute], diags: &mut Vec<Diagnostic>) -> Vec<String> {
+fn allowed(attrs: &[Attribute], declared: &Declared, diags: &mut Vec<Diagnostic>) -> Vec<String> {
     let mut out = Vec::new();
     for a in attrs.iter().filter(|a| a.path.to_string() == "Allow") {
         for arg in &a.args {
@@ -128,7 +128,7 @@ fn allowed(attrs: &[Attribute], diags: &mut Vec<Diagnostic>) -> Vec<String> {
                 name,
                 span: arg.value.span,
             };
-            match symbols::capability(&id) {
+            match symbols::capability(&id, declared) {
                 Ok(()) => out.push(id.name),
                 Err(d) => diags.push(*d),
             }
@@ -237,7 +237,11 @@ impl Checker<'_> {
     /// The entry file's statements: held to its `uses` line.
     pub(super) fn under_statements(&mut self, line: Option<&[Ident]>) -> Under {
         let mut diags = Vec::new();
-        let declared = symbols::declared(line.unwrap_or_default(), &mut diags);
+        let declared = symbols::declared(
+            line.unwrap_or_default(),
+            &self.syms.capabilities,
+            &mut diags,
+        );
         self.diags.extend(diags);
         let add_at = match line.and_then(|l| l.last()) {
             Some(last) => (Span::at(last.span.end), true),
@@ -256,7 +260,7 @@ impl Checker<'_> {
     pub(super) fn under_test(&mut self, what: &str, attrs: &[Attribute], start: Span) -> Under {
         let mut diags = Vec::new();
         let mut declared: Vec<String> = GRANTED_IN_TESTS.iter().map(|c| c.to_string()).collect();
-        declared.extend(allowed(attrs, &mut diags));
+        declared.extend(allowed(attrs, &self.syms.capabilities, &mut diags));
         self.diags.extend(diags);
         Under {
             kind: Kind::Test,
@@ -280,7 +284,10 @@ impl Checker<'_> {
             if !under.needed.contains(c) {
                 under.needed.push(c.clone());
             }
-            if under.kind != Kind::Lambda && !under.allows(c) && !under.reported.contains(c) {
+            if under.kind != Kind::Lambda
+                && !under.allows(c, &self.syms.capabilities)
+                && !under.reported.contains(c)
+            {
                 under.reported.push(c.clone());
                 missing.push(c.clone());
             }
@@ -417,7 +424,8 @@ impl Checker<'_> {
         {
             return;
         }
-        let spare = |name: &str| !under.needed.iter().any(|n| covers(name, n));
+        let declared = &self.syms.capabilities;
+        let spare = |name: &str| !under.needed.iter().any(|n| declared.covers(name, n));
         let (kept, dropped): (Vec<&Ident>, Vec<&Ident>) =
             f.uses.iter().partition(|u| !spare(&u.name));
         let (Some(first), Some(last)) = (f.uses.first(), f.uses.last()) else {
@@ -426,7 +434,7 @@ impl Checker<'_> {
         // A name that isn't a capability has its own error.
         let dropped: Vec<&Ident> = dropped
             .into_iter()
-            .filter(|u| symbols::capability(u).is_ok())
+            .filter(|u| symbols::capability(u, declared).is_ok())
             .collect();
         if dropped.is_empty() {
             return;
@@ -493,10 +501,11 @@ impl Checker<'_> {
             .iter()
             .chain(&self.tests_needed)
             .collect();
+        let declared = &self.syms.capabilities;
         let dropped: Vec<&Ident> = caps
             .iter()
-            .filter(|u| symbols::capability(u).is_ok())
-            .filter(|u| !needed.iter().any(|n| covers(&u.name, n)))
+            .filter(|u| symbols::capability(u, declared).is_ok())
+            .filter(|u| !needed.iter().any(|n| declared.covers(&u.name, n)))
             .collect();
         let (Some(first), Some(last)) = (caps.first(), caps.last()) else {
             return;
@@ -613,11 +622,12 @@ impl Checker<'_> {
             if have.open {
                 return None;
             }
-            if !have.within(allowed) {
+            let declared = &self.syms.capabilities;
+            if !have.within(allowed, declared) {
                 let extra: Vec<&str> = have
                     .names
                     .iter()
-                    .filter(|n| !allowed.names.iter().any(|a| covers(a, n)))
+                    .filter(|n| !allowed.names.iter().any(|a| declared.covers(a, n)))
                     .map(String::as_str)
                     .collect();
                 let wanted = if allowed.names.is_empty() {

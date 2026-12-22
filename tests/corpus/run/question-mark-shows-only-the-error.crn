@@ -1,0 +1,9 @@
+// A `?` in the entry file's statements shows only what it ends on: a `Result`'s error, or
+// nothing for a `None` (decision 0094). So a value that holds a function is fine on the side
+// that is never shown (found by the review of 21 December 2026, which C0214 had refused).
+Result<Func<int, int>, string> Get() => Ok((x) => x + 1);
+Option<Func<int, int>> Find() => Some((x) => x * 2);
+
+let add = Get()?;
+let twice = Find()?;
+Console.Print(add(1) + twice(4));

@@ -1,0 +1,19 @@
+record Total(int Id, int Cents);
+
+async Result<List<Total>, ShopError> Totals(Orders orders, List<int> ids) uses Db.Read {
+    var found: List<Total> = [];
+    foreach (id in ids) {
+        match (await orders.Find(id)) {
+            Ok(o) => {
+                var cents = 0;
+                foreach (l in o.Lines) {
+                    cents += l.Qty * l.Cents;
+                }
+                found.Add(Total(id, cents));
+            }
+            Err(ShopError.NoSuchOrder(_)) => { }
+            Err(e) => return Err(e),
+        }
+    }
+    return Ok(found);
+}

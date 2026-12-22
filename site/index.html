@@ -1315,8 +1315,8 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
   addEventListener("scroll", walk, { passive: true });
   new ResizeObserver(drawTrail).observe(main);
 
-  // Camp 4: the roadmap as a climb up a ridge of this landscape. Phases 0 to 8 are camps,
-  // a small cairn at each one done, a flag where it's at; 9 to 13 are peaks in the mist.
+  // Camp 4: the roadmap as a climb up a ridge of this landscape. Phases 0 to 5 are camps,
+  // a small cairn at each one done, a flag where it's at; 6 to 13 are peaks in the mist (decision 0096).
   function drawCamp() {
     const fns = art.fns, seedNow = art.info().seed, svg = $("#campsvg");
     const W = 1000, H = 230, ridgeY = (x) => H - 34 - x * 120 - fns.Ridge(seedNow, 2, x) * 46;
@@ -1326,10 +1326,10 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
       far += `${i ? "L" : "M"}${(x * W).toFixed(1)} ${(H - 70 - x * 60 - fns.Ridge(seedNow, 0, x) * 120).toFixed(1)}`;
       near += `${i ? "L" : "M"}${(x * W).toFixed(1)} ${ridgeY(x).toFixed(1)}`;
     }
-    let html = `<path class="far" d="${far}L${W} ${H}L0 ${H}Z"/><text class="mist" x="${W - 18}" y="34" text-anchor="end">phases 9 to 13, after v0.1</text>`;
+    let html = `<path class="far" d="${far}L${W} ${H}L0 ${H}Z"/><text class="mist" x="${W - 18}" y="22" text-anchor="end">phases 6 to 13, after v0.1</text>`;
     html += `<path class="ridge" d="${near}L${W} ${H}L0 ${H}Z"/>`;
-    data.phases.filter((p) => p.n <= 8).forEach((p, k) => {
-      const x = (k + 0.5) / 9, cx = x * W, cy = ridgeY(x) - 2;
+    data.phases.filter((p) => p.n <= 5).forEach((p, k) => {
+      const x = (k + 0.5) / 7.4, cx = x * W, cy = ridgeY(x) - 2;
       let mark = "";
       if (p.state === "done") {
         let sy = cy, stones = "";
@@ -1405,7 +1405,7 @@ showWhy(data.examples[0].id);
 const PEBBLES = {
   null: ["There is no <code>null</code>. Missing is <code>None</code>, and the compiler makes you handle it. Runs today.",
     "let city = user?.Address?.City;   // string?\nConsole.Print(city ?? \"nowhere\");"],
-  uses: ["A function says what it may touch: the compiler checks it, the host enforces it in Phase 5.",
+  uses: ["A function says what it may touch: the compiler checks it, and the host enforces it.",
     "async Result<Order, NotFound> GetOrder(string id) uses Net {\n    // only this may reach the network\n}"],
   fixes: ["Every fix is an exact edit, marked certain or a guess; <code>cairn fix</code> applies the certain ones. Runs today.",
     "$ cairn fix src/\nFixed 3 problems in 2 files."],
@@ -1431,7 +1431,7 @@ $("#pebbles").onclick = (e) => {
 };
 
 // ------------------------------------------------------------------------------- progress
-$("#track").innerHTML = data.phases.filter((p) => p.n <= 8).map((p) =>
+$("#track").innerHTML = data.phases.filter((p) => p.n <= 5).map((p) =>
   `<div class="phase ${esc(p.state)}"><span class="n">PHASE ${esc(String(p.n))}</span><b>${esc(p.name)}</b><span class="st">${p.state === "done" ? "✓ done" : p.state === "now" ? "● now" : "planned"}</span></div>`).join("");
 const now = data.phases.find((p) => p.state === "now");
 // "Done", or "Built and reviewed": done either way, and the plan has the rest.

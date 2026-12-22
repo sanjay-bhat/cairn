@@ -83,11 +83,17 @@ export default grammar({
   ],
 
   rules: {
-    source_file: ($) => repeat(choice($.using_directive, $.uses_directive, $._declaration, $._statement)),
+    source_file: ($) =>
+      repeat(choice($.using_directive, $.uses_directive, $.capability_declaration, $._declaration, $._statement)),
 
     using_directive: ($) => seq("using", choice($.identifier, $.qualified_name), ";"),
     // A capability may have a dot: `Db.Read` (chapter 3).
     uses_directive: ($) => seq("uses", commaSep1(choice($.identifier, $.qualified_name)), ";"),
+
+    // `capability Tracker.Search : Tool;`: a capability the project declares, a narrower one
+    // of the language's (decision 0093). `capability` is a word only here.
+    capability_declaration: ($) =>
+      seq("capability", field("name", $.qualified_name), ":", field("parent", choice($.identifier, $.qualified_name)), ";"),
 
     // ------------------------------------------------------------------ declarations
 
@@ -262,6 +268,8 @@ export default grammar({
         // declaration could start it is read as that word first, so a variable of
         // the name is let back in here.
         alias("opaque", $.identifier),
+        // `capability` likewise: a word only before a capability's name.
+        alias("capability", $.identifier),
         $.number,
         $.string,
         $.boolean,

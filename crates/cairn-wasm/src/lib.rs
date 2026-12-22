@@ -153,6 +153,122 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(format!("error: {why}\n")),
         };
     }
+    // Code mode's runner (decision 0093): a program checked beside its tools, what it reaches,
+    // and, when it checks and `build` is asked, its module counting steps, with a loader that
+    // never runs itself. And what a model is shown of the tools.
+    if command == "codemode" {
+        let tools: Vec<(String, String)> = req
+            .get("tools")
+            .as_array()
+            .iter()
+            .map(|t| {
+                (
+                    t.get("server").as_str().unwrap_or("").to_string(),
+                    t.get("source").as_str().unwrap_or("").to_string(),
+                )
+            })
+            .collect();
+        if req.get("signatures").as_bool() == Some(true) {
+            let shown: Vec<String> = tools
+                .iter()
+                .map(|(s, t)| {
+                    format!(
+                        "[{},{}]",
+                        json_str(s),
+                        json_str(&cairn_compiler::tools::signatures(t))
+                    )
+                })
+                .collect();
+            return Reply {
+                json: format!("{{\"ok\":true,\"signatures\":[{}]}}", shown.join(",")),
+                wasm: Vec::new(),
+            };
+        }
+        // A server's live list, held to its pins: what changed, for the runner to refuse a
+        // tool the program reaches.
+        if req.has("live") {
+            let mut changed = Vec::new();
+            for l in req.get("live").as_array() {
+                let server = l.get("server").as_str().unwrap_or("");
+                let Some((_, source)) = tools.iter().find(|(s, _)| s == server) else {
+                    return fail(format!("error: no tools are handed over as `{server}`\n"));
+                };
+                match cairn_compiler::tools::changed(source, l.get("list").as_str().unwrap_or("")) {
+                    Ok(list) => changed.extend(list.into_iter().map(|(tool, method, why)| {
+                        format!(
+                            "{{\"server\":{},\"tool\":{},\"method\":{},\"why\":{}}}",
+                            json_str(server),
+                            json_str(&tool),
+                            json_str(&method),
+                            json_str(why)
+                        )
+                    })),
+                    Err(why) => return fail(format!("error: `{server}`: {why}\n")),
+                }
+            }
+            return Reply {
+                json: format!("{{\"ok\":true,\"changed\":[{}]}}", changed.join(",")),
+                wasm: Vec::new(),
+            };
+        }
+        let program = req.get("program").as_str().unwrap_or("");
+        let build = req.get("build").as_bool() == Some(true);
+        return match cairn_compiler::codemode::check(&tools, program, build) {
+            Ok(c) => {
+                let report = c.to_json();
+                match c.wasm {
+                    Some(wasm) => {
+                        const MAIN: &str = "if (await isMainModule()) {";
+                        let loader = codegen::loader_js_for("program.wasm", &wasm).replacen(
+                            MAIN,
+                            "if (false) {",
+                            1,
+                        );
+                        let list = |l: Vec<String>| {
+                            l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",")
+                        };
+                        Reply {
+                            json: format!(
+                                "{{\"ok\":true,\"report\":{report},\"loader\":{},\"uses\":[{}],\"parents\":[{}]}}",
+                                json_str(&loader),
+                                list(codegen::declared_uses(&wasm)),
+                                list(codegen::parents_lines(&wasm))
+                            ),
+                            wasm,
+                        }
+                    }
+                    None => Reply {
+                        json: format!("{{\"ok\":true,\"report\":{report}}}"),
+                        wasm: Vec::new(),
+                    },
+                }
+            }
+            Err(why) => fail(format!("error: {why}\n")),
+        };
+    }
+    // `cairn tools` (decision 0093): the file to write and what to say, from the tool list
+    // and what is at the path now, which the JavaScript read.
+    if command == "tools" {
+        let there = req.get("there").as_str();
+        return match cairn_compiler::tools::command(
+            req.get("server").as_str().unwrap_or(""),
+            req.get("list").as_str().unwrap_or(""),
+            req.get("day").as_str().unwrap_or(""),
+            req.get("path").as_str().unwrap_or(""),
+            req.get("exists").as_bool().unwrap_or(false),
+            there,
+        ) {
+            Ok((source, said)) => Reply {
+                json: format!(
+                    "{{\"ok\":true,\"source\":{},\"said\":{}}}",
+                    json_str(&source),
+                    json_str(&said)
+                ),
+                wasm: Vec::new(),
+            },
+            Err(why) => fail(format!("error: {why}\n")),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {
@@ -344,7 +460,27 @@ pub fn request(input: &str) -> Reply {
         return fail(stderr);
     }
     // Each with the file it is about: a project's are sorted to their files.
+    // A module that counts its steps (decision 0093), for a host that holds it to a number.
+    let counting = req.get("steps").as_bool() == Some(true);
     let built = match &name {
+        Some(_) if counting => db.build_project_counting().map_err(|files| {
+            files
+                .into_iter()
+                .flat_map(|(path, d)| {
+                    d.iter()
+                        .map(|d| (path.clone(), d.clone()))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        }),
+        None if counting => db
+            .build_counting(&paths[0])
+            .map(|w| w.to_vec())
+            .map_err(|d| {
+                d.iter()
+                    .map(|d| (paths[0].clone(), d.clone()))
+                    .collect::<Vec<_>>()
+            }),
         Some(_) => db.build_project(false).map(|(w, _)| w).map_err(|files| {
             files
                 .into_iter()
@@ -426,8 +562,9 @@ pub fn request(input: &str) -> Reply {
             let quoted =
                 |l: Vec<String>| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
             granted.push_str(&format!(
-                ",\"uses\":[{}],\"binds\":[{}]",
+                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}]",
                 quoted(codegen::declared_uses(&wasm)),
+                quoted(codegen::parents_lines(&wasm)),
                 quoted(codegen::extern_modules(&wasm))
             ));
             let types = cairn_compiler::dts::declarations(
@@ -476,6 +613,7 @@ pub fn request(input: &str) -> Reply {
                     &db,
                     &own,
                     &codegen::declared_uses(&wasm),
+                    &codegen::declared_parents(&wasm),
                     &given,
                     &how,
                 ) {

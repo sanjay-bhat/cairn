@@ -142,21 +142,29 @@ async function runTests(reply, limit) {
 
 // `pins`: the command needs the project's npm modules, so what npm installed is held to
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
-async function ask(command, target, pins = false) {
+async function ask(command, target, pins = false, extra = {}) {
   const { request, root, only } = program(target);
   const c = await compile();
   if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
-  return { reply: await c.request({ command, pins, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
+  return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
+}
+
+// `--steps 1000`: how many steps a run may take (decision 0093), as the native command reads it.
+function stepsOf(value) {
+  const n = /^[0-9_]+$/.test(value) ? BigInt(value.replaceAll("_", "")) : -1n;
+  if (n < 0n || n >= 2n ** 63n) throw new Usage("error: `--steps` needs how many the run may take, like `--steps 1000000`\n");
+  return n;
 }
 
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
 
 cairn check [file.crn or project folder]
-cairn build <file.crn>
-cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>
+cairn build [--steps] <file.crn>
+cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>
 cairn fmt [--check] <file.crn>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
+cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...
 
@@ -208,14 +216,14 @@ const commands = {
       err(`error: \`--release\` optimises with wasm-opt, which this package doesn't carry: use the native cairn (${RELEASES})\n`);
       return 2;
     }
-    const { paths } = read("build", args);
+    const { paths, given: built } = read("build", args, { flags: ["--steps"] });
     if (paths.length > 1) {
       err("error: `cairn build` builds one program: name one file or project\n");
       return 1;
     }
     const target = paths[0];
     if (!target) return usage();
-    const { reply, root } = await ask("build", target);
+    const { reply, root } = await ask("build", target, false, built.length > 0 ? { steps: true } : {});
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -234,15 +242,18 @@ const commands = {
   },
 
   async run(args) {
-    const { paths, given } = read("run", args, { valued: ["--grant", "--module", "--listen"] });
+    if (args.at(-1) === "--steps") stepsOf("");
+    const { paths, given } = read("run", args, { valued: ["--grant", "--module", "--listen", "--steps"] });
     if (paths.length > 1) {
       err("error: `cairn run` runs one program: name one file or project\n");
       return 1;
     }
-    const flags = given.flat();
+    const steps = given.filter(([f]) => f === "--steps").map(([, v]) => stepsOf(v)).at(-1);
+    const flags = given.filter(([f]) => f !== "--steps").flat();
+    if (steps !== undefined) flags.push("--steps", String(steps));
     const target = paths[0];
     if (!target) return usage();
-    const { reply, root } = await ask("build", target, true);
+    const { reply, root } = await ask("build", target, true, steps === undefined ? {} : { steps: true });
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -267,9 +278,19 @@ const commands = {
       const q = names.map((n) => `\`${n}\``);
       return q.length === 1 ? q[0] : `${q.slice(0, -1).join(", ")} and ${q.at(-1)}`;
     };
-    const covers = (g, c) => g === c || c.startsWith(`${g}.`);
+    // A capability the project declared is covered by what it is a narrower one of, as the
+    // module's `cairn.parents` says (decision 0093): `Tool` covers `Tracker.Search`.
+    const parentOf = new Map((reply.parents ?? []).map((l) => l.split(" ")));
+    const narrower = (g, c) => g === c || c.startsWith(`${g}.`) || (g === "Db.Write" && c === "Db.Read");
+    const covers = (g, c) => narrower(g, c) || (parentOf.has(c) && narrower(g, parentOf.get(c)));
     for (const name of reply.binds) {
       const given = root ? reply.modules.some(([n]) => n === name) : handed.includes(name);
+      // A server's tools, which a code-mode runner hands over (decision 0093).
+      if (!given && name.startsWith("tools:")) {
+        const server = name.slice("tools:".length);
+        err(`error: this program calls the tools of \`${server}\`, which this run wasn't handed\nhelp: a code-mode runner hands a server's tools over; to run the program here, list a stand-in under \`[modules]\` in \`cairn.toml\`, \`"${name}" = "./stand-ins/${server}.mjs"\`, which exports a function for each tool, named as its method is, taking the arguments and giving the answer, each as JSON text\n`);
+        return 2;
+      }
       if (!given) {
         const how = root
           ? `list it under \`[modules]\` in \`cairn.toml\`: \`"${name}" = "./path/to/${name}.mjs"\``
@@ -620,6 +641,57 @@ const commands = {
       writeFileSync(join(folder, path), text);
     }
     out(reply.said);
+    return 0;
+  },
+
+  // `cairn tools <server> <tools.json>` (decision 0093): the file and what to say are the
+  // compiler's, as the native command's; this reads and writes.
+  async tools(args) {
+    const usage = "usage: cairn tools <server> <tools.json or -> [-o <file.crn or ->]";
+    let path;
+    const plain = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (a === "-o" || a === "--out") {
+        if (i + 1 >= args.length) throw new Usage(`error: \`${a}\` takes a file\n${usage}\n`);
+        path = args[++i];
+      } else if (a.startsWith("-") && a !== "-") {
+        throw new Usage(`error: \`cairn tools\` doesn't take \`${a}\`; it takes \`-o <file>\`\n${usage}\n`);
+      } else plain.push(a);
+    }
+    if (plain.length !== 2) throw new Usage(`${usage}\n`);
+    const [server, from] = plain;
+    let list;
+    try {
+      list = from === "-" ? readFileSync(0, "utf8") : readFileSync(from, "utf8");
+    } catch (e) {
+      throw new Usage(from === "-" ? `error: can't read the tool list from standard input: ${e.message}\n` : `error: can't read ${from}: ${e.message}\n`);
+    }
+    // `SOURCE_DATE_EPOCH` makes the file the same on every run, as the native command's.
+    const epoch = /^\s*-?\d+\s*$/.test(process.env.SOURCE_DATE_EPOCH ?? "") ? Number(process.env.SOURCE_DATE_EPOCH) : Math.floor(Date.now() / 1000);
+    const day = new Date(epoch * 1000).toISOString().slice(0, 10);
+    path ??= `${server}.tools.crn`;
+    const exists = path !== "-" && existsSync(path);
+    let there = null;
+    try {
+      if (exists) there = readFileSync(path, "utf8");
+    } catch {}
+    const reply = await (await compile()).request({ command: "tools", server, list, day, path, exists, there });
+    if (!reply.ok) {
+      err(reply.stderr);
+      return 1;
+    }
+    if (path === "-") {
+      out(reply.source);
+      return 0;
+    }
+    try {
+      writeFileSync(path, reply.source);
+    } catch (e) {
+      err(`error: can't write ${path}: ${e.message}\n`);
+      return 1;
+    }
+    out(`${reply.said}\n`);
     return 0;
   },
 

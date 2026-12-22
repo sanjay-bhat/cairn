@@ -1,0 +1,76 @@
+// Std.Tools (decision 0093): what the files `cairn tools` generates are written over. A
+// tool's arguments go to its host as JSON text, and its answer comes back as JSON text,
+// read into the type the tool promised where it lands, so an answer that doesn't fit never
+// reaches the program as a value.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Tools;`. `Host.X(...)` calls the loader's own functions,
+// and only a file of the standard library may.
+
+using Std.Json;
+
+/// How a host says it didn't make a call because a budget was spent: what it throws is
+/// named `CairnBudgetExceeded`, and its message is this, as JSON.
+record BudgetSpent(string Capability, int Limit);
+
+/// The halves of a generated tool's body: its arguments written as one JSON object, a
+/// property at a time, and its answer read.
+public opaque record Tools() {
+    /// `"name":value`, added to a tool's arguments.
+    public static void Add<T>(List<string> arguments, string name, T value) {
+        arguments.Add(Host.JsonWrite(name) + ":" + Host.JsonWrite(value));
+    }
+
+    /// The same for an argument that may be left out, as `None` is.
+    public static void AddSome<T>(List<string> arguments, string name, T? value) {
+        match value {
+            Some(v) => Tools.Add(arguments, name, v),
+            None => {}
+        }
+    }
+
+    /// An argument the program wrote as JSON text itself, where its schema has no Cairn
+    /// type yet. Its host refuses arguments that aren't JSON.
+    public static void AddJson(List<string> arguments, string name, string json) {
+        arguments.Add(Host.JsonWrite(name) + ":" + json);
+    }
+
+    public static void AddSomeJson(List<string> arguments, string name, string? json) {
+        match json {
+            Some(j) => Tools.AddJson(arguments, name, j),
+            None => {}
+        }
+    }
+
+    /// The arguments, as the JSON text of one object.
+    public static string Object(List<string> arguments) => "{" + arguments.Join(",") + "}";
+
+    /// What a tool's binding gave, read as the `T` the tool promised: exactly, or with
+    /// `strict: false` passing over properties the type doesn't have, as JSON Schema allows
+    /// unless a schema says otherwise. What the host threw is the tool's failure, or a spent
+    /// budget.
+    public static Result<T, ToolError> Read<T>(Result<string, JsError> answer, bool strict) => match answer {
+        Ok(text) => match Host.JsonRead<T>(text, strict) {
+            Ok(value) => Ok(value),
+            Err(why) => Err(ToolError.Malformed(why.Path, why.Wanted, why.Found)),
+        },
+        Err(thrown) => Err(Tools.Failure(thrown)),
+    };
+
+    /// What a tool's binding gave, as the JSON text it is, for an answer whose schema has no
+    /// Cairn type yet.
+    public static Result<string, ToolError> Raw(Result<string, JsError> answer) => match answer {
+        Ok(text) => Ok(text),
+        Err(thrown) => Err(Tools.Failure(thrown)),
+    };
+
+    static ToolError Failure(JsError thrown) {
+        if (thrown.Name == "CairnBudgetExceeded") {
+            match Host.JsonRead<BudgetSpent>(thrown.Message, true) {
+                Ok(spent) => return ToolError.BudgetExceeded(spent.Capability, spent.Limit),
+                Err(_) => {}
+            }
+        }
+        return ToolError.Failed(thrown.Message);
+    }
+}

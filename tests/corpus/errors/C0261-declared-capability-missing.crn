@@ -1,0 +1,24 @@
+// A capability a project declares is checked as the language's are (decision 0093): a
+// report declared to search may not call the tool that labels, and the group `Tracker`
+// doesn't cover a capability outside it.
+capability Tracker.Search : Tool;
+capability Tracker.Label : Tool;
+capability Chat.Post : Tool;
+
+interface Tools {
+    async Result<int, string> Search(string q) uses Tracker.Search;
+    async Result<bool, string> Label(int id) uses Tracker.Label;
+    async Result<bool, string> Post(string text) uses Chat.Post;
+}
+
+async Result<int, string> Report(Tools t) uses Tracker.Search {
+    let n = (await t.Search("open"))?;
+    let _ = await t.Label(n);
+    return Ok(n);
+}
+
+async Result<int, string> Announce(Tools t) uses Tracker {
+    let n = (await t.Search("open"))?;
+    let _ = await t.Post($"{n} open");
+    return Ok(n);
+}

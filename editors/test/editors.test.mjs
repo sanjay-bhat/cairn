@@ -27,12 +27,14 @@ const PROGRAM = "record Cell(int Row, int Col);\n\n/// Twice the number.\nint Do
 writeFileSync(join(work, "main.crn"), PROGRAM);
 
 // Every program in the repository that `cairn fmt` keeps formatted: indenting one of
-// them again in an editor has to change nothing.
+// them again in an editor has to change nothing. The benchmark's kept attacks are left as a
+// review wrote them, since their layout can be the attack (decision 0095).
 function programs(dir, out = []) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) programs(path, out);
-    else if (name.endsWith(".crn")) out.push(path);
+    if (statSync(path).isDirectory()) {
+      if (name !== "attacks") programs(path, out);
+    } else if (name.endsWith(".crn")) out.push(path);
   }
   return out;
 }

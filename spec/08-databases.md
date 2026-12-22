@@ -1,6 +1,6 @@
 # 8. Databases
 
-Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.md); built in Phase 5 (SQLite) and after it (Postgres). Nothing here compiles yet.
+Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.md); built after v0.1 ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)), SQLite first and then Postgres. Nothing here compiles yet.
 
 ## One `Db`, two dialects
 
@@ -10,7 +10,7 @@ Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.m
 
 ## Queries are SQL, checked when compiling
 
-<!-- unchecked: `Std.Db` comes in Phase 5 -->
+<!-- unchecked: `Std.Db` comes after v0.1 -->
 ```cairn
 using Std.Db;
 
@@ -68,7 +68,7 @@ db/
 - A grant can cap the rows one statement may change; going past the cap rolls the statement back and returns the `DbError` case that carries `BudgetExceeded`.
 - `db.Preview(...)` needs `Db.Write`. It runs a statement in a transaction it rolls back, and gives the rows it would change and whether cascades or triggers would change more.
 
-How a capability is narrowed (`Db.Read`) is settled with scoped capabilities in Phase 5; the names here are a sketch.
+How a capability is narrowed (`Db.Read`) is settled with scoped capabilities; the names here are a sketch.
 
 ## Tests and agents
 

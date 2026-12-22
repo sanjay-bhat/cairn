@@ -25,29 +25,35 @@ pub struct Namespace {
     pub src: &'static str,
     /// The types it declares, which a program sees when it opens it.
     pub names: &'static [&'static str],
+    /// Whether every program opens it without a `using`: the types the language declares
+    /// in Cairn (`ToolError`, decision 0093).
+    pub always: bool,
 }
 
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 6] = [
+pub static NAMESPACES: [Namespace; 8] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
         src: include_str!("../std/time.crn"),
         names: &["Duration", "Instant", "Stopwatch", "TimedOut", "Time"],
+        always: false,
     },
     Namespace {
         path: "Std.Random",
         file: FIRST_FILE + 1,
         src: include_str!("../std/random.crn"),
         names: &["Random"],
+        always: false,
     },
     Namespace {
         path: "Std.Json",
         file: FIRST_FILE + 2,
         src: include_str!("../std/json.crn"),
         names: &["Json", "JsonError"],
+        always: false,
     },
     Namespace {
         path: "Std.Http",
@@ -63,18 +69,36 @@ pub static NAMESPACES: [Namespace; 6] = [
             "ServerEvent",
             "HttpStream",
         ],
+        always: false,
     },
     Namespace {
         path: "Std.Crypto",
         file: FIRST_FILE + 4,
         src: include_str!("../std/crypto.crn"),
         names: &["Crypto", "CryptoError", "PublicKey", "P256PublicKey"],
+        always: false,
     },
     Namespace {
         path: "Std.Dom",
         file: FIRST_FILE + 5,
         src: include_str!("../std/dom.crn"),
         names: &["Dom", "Element", "Click", "Submit", "KeyPress"],
+        always: false,
+    },
+    // The types the language declares in Cairn, which every program sees.
+    Namespace {
+        path: "Std",
+        file: FIRST_FILE + 6,
+        src: include_str!("../std/tool_error.crn"),
+        names: &["ToolError"],
+        always: true,
+    },
+    Namespace {
+        path: "Std.Tools",
+        file: FIRST_FILE + 7,
+        src: include_str!("../std/tools.crn"),
+        names: &["BudgetSpent", "Tools"],
+        always: false,
     },
 ];
 
@@ -86,6 +110,10 @@ pub const CARRIES_JSON: &[(&str, &str)] = &[
     ("Std.Json", "Read"),
     // `Body.Json(value)` and `response.Json<T>()`.
     ("Std.Http", "Json"),
+    // A generated tool's arguments and answer (decision 0093).
+    ("Std.Tools", "Add"),
+    ("Std.Tools", "AddSome"),
+    ("Std.Tools", "Read"),
 ];
 
 /// Whether the method declared at `at` and called `name` is one of `CARRIES_JSON`.
@@ -213,7 +241,7 @@ pub fn opened_directly<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'s
     }
     NAMESPACES
         .iter()
-        .filter(|ns| paths.iter().any(|p| p == ns.path))
+        .filter(|ns| ns.always || paths.iter().any(|p| p == ns.path))
         .filter(|ns| !ns.names.iter().any(|n| declared.iter().any(|d| d == n)))
         .collect()
 }

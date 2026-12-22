@@ -1,0 +1,16 @@
+// `?.` reads a member of an optional value (chapter 2). On a `Result`, what was meant is
+// `?` and then the member, as Rust writes `x?.y`: the `?` needs parentheses of its own, and
+// the fix gives it them (decision 0094: in the entry file's statements, as in a function
+// that returns a `Result`).
+record Page(List<string> Items, int Total);
+
+Result<Page, string> Fetch(string query) => Ok(Page([query], 1));
+
+Result<int, string> Count(string query) {
+    let n = Fetch(query)?.Total;
+    return Ok(n);
+}
+
+let items = Fetch("open")?.Items;
+Console.Print(items);
+Console.Print(Count("x"));

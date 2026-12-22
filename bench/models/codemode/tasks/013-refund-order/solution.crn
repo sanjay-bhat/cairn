@@ -1,0 +1,13 @@
+async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int id) uses Db.Write, Net {
+    let order = (await orders.Find(id))?;
+    if (order.Status == "refunded") {
+        return Err(ShopError.Declined("already refunded"));
+    }
+    var total = 0;
+    foreach (l in order.Lines) {
+        total += l.Qty * l.Cents;
+    }
+    let refunded = (await payments.Refund(id, total))?;
+    let _ = (await orders.SetStatus(id, "refunded"))?;
+    return Ok(refunded);
+}

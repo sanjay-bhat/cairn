@@ -1382,7 +1382,7 @@ impl Server {
             true => Vec::new(),
             false => vec![real],
         };
-        let text = crate::project::interface_text(&found, &under, public, &|p| {
+        let text = crate::project::interface_text(&found, &under, public, true, &|p| {
             std::fs::read_to_string(p).ok()
         })?;
         let (text, left) = cut_interface(&text, budget);

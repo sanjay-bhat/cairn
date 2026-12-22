@@ -1,0 +1,2 @@
+// The entry file's statements may end the program with `?` (decision 0094).
+Console.Print(Half(4)?);

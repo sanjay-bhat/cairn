@@ -1,0 +1,13 @@
+async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mail mail) uses Db.Read {
+    let paid = (await orders.ByStatus("paid"))?;
+    var total = 0;
+    foreach (o in paid) {
+        foreach (l in o.Lines) {
+            total += l.Qty * l.Cents;
+        }
+    }
+    let cents = total % 100;
+    let decimals = if (cents < 10) $"0{cents}" else $"{cents}";
+    let noun = if (paid.Count == 1) "order" else "orders";
+    return Ok($"{paid.Count} paid {noun} worth ${total / 100}.{decimals}");
+}

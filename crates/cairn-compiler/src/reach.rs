@@ -432,12 +432,17 @@ pub fn refused(
     db: &Database,
     files: &[String],
     uses: &[String],
+    parents: &crate::check::ty::Declared,
     granted: &[String],
     how: &dyn Fn(&[String]) -> String,
 ) -> Option<String> {
     let missing: Vec<String> = uses
         .iter()
-        .filter(|c| !granted.iter().any(|g| crate::testing::covers(g, c)))
+        .filter(|c| {
+            !granted
+                .iter()
+                .any(|g| crate::testing::covers_with(parents, g, c))
+        })
         .cloned()
         .collect();
     if missing.is_empty() {

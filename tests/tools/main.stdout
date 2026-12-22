@@ -1,0 +1,9 @@
+3 open; #2 is Some("sam"), #1 is None
+Ok("labelled #1 bug")
+labelled 1
+[1, 3]
+Ok("closed #2 with {\"id\":2,\"comment\":\"fixed\",\"extra\":{\"why\":[\"typo\"]}}")
+failed: there is no issue #404
+Err(BudgetExceeded(Capability: "Tracker.CloseIssue", Limit: 2))
+Err(Malformed(Path: "$", Wanted: "string", Found: "an object"))
+Ok("{\"bug\":1,\"docs\":1}")

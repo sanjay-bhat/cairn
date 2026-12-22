@@ -1,0 +1,10 @@
+./tests/half.crn
+  FAIL  (doesn't build)
+        error[C0214]: `?` can't be used in this file's top-level code: there's no function to return from
+          --> tests/half.crn:3:11
+           |
+         3 | let two = Half(4)?;
+           |           ^^^^^^^^ needs a function that returns an Option or a Result
+           = note: only the entry file's statements may end the program with `?`; here, use `match`, `??` or `Unwrap()`, or move the code into a function
+        
+No tests ran in 3 files. 1 file doesn't build.

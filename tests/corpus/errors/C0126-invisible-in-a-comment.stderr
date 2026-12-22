@@ -1,0 +1,7 @@
+error[C0126]: an invisible character, U+202E (it changes the direction text is shown in), in a comment: it can make the text read differently from how it compiles
+  --> errors/C0126-invisible-in-a-comment.crn:5:16
+   |
+ 5 | // check: admin‮ only
+   |                ^ 
+help: remove it
+

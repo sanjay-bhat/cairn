@@ -1,0 +1,23 @@
+/// Why a file tool or a fetch failed.
+enum DocError {
+    Missing(string Path),
+    Unreadable(string Path),
+    Denied(string Path),
+    Unreachable(string Url),
+}
+
+/// The project's files. Every file tool needs `Fs`.
+interface Files {
+    /// The paths of the files in a folder and in the folders under it, in sorted order, as "docs/a.md".
+    async Result<List<string>, DocError> Paths(string folder) uses Fs;
+    /// A file's text.
+    async Result<string, DocError> Read(string path) uses Fs;
+    /// Writes a file, replacing what it held.
+    async Result<bool, DocError> Write(string path, string text) uses Fs;
+}
+
+/// The web. Fetching reaches outside, so it needs `Net`.
+interface Web {
+    /// A page's text.
+    async Result<string, DocError> Fetch(string url) uses Net;
+}

@@ -3,7 +3,7 @@
 // corpus, `build` writes the same module, loader and types, byte for byte, and `run` prints
 // the same and ends the same; a project (examples/12-shop) checks, builds and runs the same;
 // `test` reports the same (but for how long each test took) on every file and project with
-// tests, with each option; and `fmt --check`, `types` and the commands the package leaves to
+// tests, with each option; and `fmt --check`, `types`, `tools` and the commands the package leaves to
 // the native one behave.
 //
 //   node scripts/build-npm.mjs && node scripts/test-npm.mjs [--cairn target/release/cairn]
@@ -41,7 +41,7 @@ for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
 }
 
 // `build` and `run`, the run corpus, each in a folder of its own.
-const grants = { uses: "Db,Clock", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
+const grants = { uses: "Db,Clock", "declared-capabilities": "Tool", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
 let built = 0;
 let tested = 0;
 let ran = 0;
@@ -259,6 +259,37 @@ try {
   const t = ours(["types", "shop.crn"], typed);
   if (t.status !== 0 || readFileSync(join(typed, "shop.crn.d.ts"), "utf8") !== readFileSync(join(root, "tests/types/shop.crn.d.ts.expected"), "utf8")) bad.push(`types: ${t.stderr.trim()}`);
   if (ours(["types", "--check", "shop.crn"], typed).status !== 0) bad.push("types --check: says out of date when it isn't");
+
+  // `tools` (decision 0093): the same file and the same words, the file the one kept, on a
+  // day both are told.
+  const tooled = join(work, "tools");
+  mkdirSync(tooled, { recursive: true });
+  cpSync(join(root, "tests/tools/tracker.json"), join(tooled, "tracker.json"));
+  writeFileSync(join(tooled, "main.crn"), "Console.Print(1);\n");
+  const dated = { ...process.env, SOURCE_DATE_EPOCH: "1797724800" };
+  const nativeOn = (args) => spawnSync(cairn, args, { cwd: tooled, encoding: "utf8", env: dated });
+  const oursOn = (args) => spawnSync(process.execPath, [npm, ...args], { cwd: tooled, encoding: "utf8", env: dated });
+  for (const args of [
+    ["tracker", "tracker.json", "-o", "-"],
+    [],
+    ["net", "tracker.json", "-o", "-"],
+    ["tracker", "tracker.json", "--wat"],
+    ["tracker", "tracker.json", "-o"],
+    ["tracker", "tracker.json", "-o", "main.crn"],
+    ["tracker", "tracker.json"],
+    ["tracker", "tracker.json"],
+  ]) same(`tools ${args.join(" ")}`, nativeOn(["tools", ...args]), oursOn(["tools", ...args]));
+  if (oursOn(["tools", "tracker", "tracker.json", "-o", "-"]).stdout !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push("tools: not the file kept in tests/tools");
+  if (readFileSync(join(tooled, "tracker.tools.crn"), "utf8") !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push("tools: wrote another file than the one kept");
+  const piped = spawnSync(process.execPath, [npm, "tools", "tracker", "-", "-o", "-"], { cwd: tooled, encoding: "utf8", env: dated, input: readFileSync(join(tooled, "tracker.json"), "utf8") });
+  if (piped.status !== 0 || piped.stdout !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push(`tools, the list on standard input: ${piped.stderr.trim()}`);
+
+  // A grant covers as a `uses` clause does: `Db.Write` includes reading (chapter 3).
+  const granted = join(work, "granted");
+  mkdirSync(granted, { recursive: true });
+  writeFileSync(join(granted, "reads.crn"), "uses Db.Read;\n\ninterface S {\n    int N() uses Db.Read;\n}\n\nrecord F() : S {\n    int N() => 1;\n}\n\nint Get(S s) uses Db.Read => s.N();\n\nConsole.Print(Get(F()));\n");
+  for (const grant of ["Db.Write", "Db.Read", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
+  if (ours(["run", "--grant", "Db.Write", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db.Write doesn't cover Db.Read");
 
   // `fmt --check` on a formatted file and on one that isn't.
   if (ours(["fmt", "--check", "tests/corpus/run/hello.crn"], root).status !== 0) bad.push("fmt --check: a formatted file said otherwise");

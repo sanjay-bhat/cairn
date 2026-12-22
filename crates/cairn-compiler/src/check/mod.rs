@@ -829,6 +829,7 @@ impl Checker<'_> {
         let r = Resolver {
             type_names: &self.type_names,
             names: self.names,
+            declared: &self.syms.capabilities,
         };
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
@@ -841,6 +842,7 @@ impl Checker<'_> {
         let r = Resolver {
             type_names: &self.type_names,
             names: self.names,
+            declared: &self.syms.capabilities,
         };
         let generics = self.ctx.generics.clone();
         let ty = r.resolve_param(t, &generics, &mut self.diags);
@@ -2712,7 +2714,7 @@ impl Checker<'_> {
                     && self.assignable_as(ra, rb, inner)
                     && match rule {
                         CapsRule::Ignored => true,
-                        CapsRule::Outermost => ca.within(cb),
+                        CapsRule::Outermost => ca.within(cb, &self.syms.capabilities),
                         CapsRule::Exact => ca.same(cb),
                     }
             }
@@ -3090,6 +3092,7 @@ impl Checker<'_> {
                     let r = Resolver {
                         type_names: &self.type_names,
                         names: self.names,
+                        declared: &self.syms.capabilities,
                     };
                     r.resolve(&x.target, &[], &mut Vec::new())
                 };
@@ -3103,6 +3106,7 @@ impl Checker<'_> {
                             let r = Resolver {
                                 type_names: &self.type_names,
                                 names: self.names,
+                                declared: &self.syms.capabilities,
                             };
                             symbols::fn_sig(&r, f, m.is_static, &[], &mut d)
                         };
@@ -3122,6 +3126,7 @@ impl Checker<'_> {
                             let r = Resolver {
                                 type_names: &self.type_names,
                                 names: self.names,
+                                declared: &self.syms.capabilities,
                             };
                             r.resolve(&p.ty, &[], &mut Vec::new())
                         };
@@ -3467,7 +3472,7 @@ impl Checker<'_> {
         let extra: Vec<&str> = x
             .uses
             .iter()
-            .filter(|u| !m.uses.iter().any(|a| ty::covers(a, u)))
+            .filter(|u| !m.uses.iter().any(|a| self.syms.capabilities.covers(a, u)))
             .map(String::as_str)
             .collect();
         // A call may name its arguments, so an implementation names its parameters as the
@@ -3617,11 +3622,28 @@ impl Checker<'_> {
                     Diagnostic::error("C0204", "a parameter can't be `void`", ast_p.span)
                         .with_label("there is no value to pass"),
                 );
+            } else if holds_void(&p.ty) {
+                self.err(
+                    Diagnostic::error("C0204", format!("`{}` would hold `void`", p.ty), ast_p.span)
+                        .with_label("there is no value to pass"),
+                );
             }
             if let Some(d) = &ast_p.default {
                 let found = self.value(d, Some(&p.ty));
                 self.expect_expr(d, &found, &p.ty);
             }
+        }
+        // `(void, void) Main()`: a value that would hold `void` is no value to give back, as it
+        // is none to keep in a field (the fuzzer's seed 911).
+        if holds_void(&sig.ret) {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`{}` would hold `void`", sig.ret),
+                    f.ret.span,
+                )
+                .with_label("there is no value to give back"),
+            );
         }
         let returns_value = sig.ret != Ty::Void && !sig.ret.is_vague();
         match body {
@@ -4289,7 +4311,7 @@ impl Checker<'_> {
                 .or_else(|| self.crosses(v, incoming, caps, seen)),
             Ty::Tuple(xs) => xs.iter().find_map(|x| self.crosses(x, incoming, caps, seen)),
             Ty::Func(ps, r, fcaps) => {
-                if incoming && (fcaps.open || !caps.within(fcaps)) {
+                if incoming && (fcaps.open || !caps.within(fcaps, &self.syms.capabilities)) {
                     let need = if caps.names.is_empty() { "`uses`".to_string() } else { format!("`uses {}`", caps.list()) };
                     return Some((
                         format!("a function that comes from JavaScript needs {need} on its type: `{t}` doesn't say what it uses"),
@@ -4626,6 +4648,7 @@ impl Checker<'_> {
                         let r = Resolver {
                             type_names: &self.type_names,
                             names: self.names,
+                            declared: &self.syms.capabilities,
                         };
                         symbols::fn_sig(&r, f, false, &self.ctx.generics, &mut d)
                     };
@@ -5044,7 +5067,7 @@ impl Checker<'_> {
                     },
                     t if t.is_vague() => Ty::Unknown,
                     t => {
-                        self.not_optional(&t, *op);
+                        let t = self.not_optional(t, *op, base.span);
                         self.member(&t, name)
                     }
                 }
@@ -5264,6 +5287,34 @@ impl Checker<'_> {
                 let t = self.value(inner, None);
                 // `None?`, `Err([])?`: what comes out has to have a type.
                 self.open_type(inner, &t);
+                // In the entry file's statements a `?` ends the program and shows what it met
+                // (decision 0094), which a function can't be (review of 20 December 2026).
+                if self.ctx.ret.is_none()
+                    && self.ctx.top_level
+                    && !self.ctx.infer_returns
+                    && self.role == Role::Entry
+                {
+                    // Only what it shows: a `Result`'s error, and of a `None` nothing at all
+                    // (review of 21 December 2026: `Result<Func<int, int>, string>` was refused).
+                    // (Asked of `Option<E>`, since what is asked about is a type's parts.)
+                    let shown = match &t {
+                        Ty::Result(_, failed) => Some(Ty::Option(failed.clone())),
+                        _ => None,
+                    };
+                    if let Some(inner_what) = shown
+                        .and_then(|failed| self.holds_unprintable(&failed, true, &mut Vec::new()))
+                    {
+                        self.err(
+                            Diagnostic::error(
+                                "C0214",
+                                format!("a `?` here ends the program and shows what it met, and the error of `{t}` holds {inner_what}, which can't be shown"),
+                                e.span,
+                            )
+                            .with_label("its `Err` couldn't be shown")
+                            .with_note("use `match` here, or `.MapErr(...)` to an error that can be shown"),
+                        );
+                    }
+                }
                 match t {
                     Ty::Option(v) => {
                         self.check_try_context(e.span, true);
@@ -7389,17 +7440,18 @@ impl Checker<'_> {
 
     fn check_try_context(&mut self, span: Span, is_option: bool) {
         let Some(ret) = &self.ctx.ret else {
-            // Top-level code has nothing to return to.
-            if self.ctx.top_level && !self.ctx.infer_returns {
+            // The entry file's statements are the program: an `Err` or a `None` there ends
+            // it (decision 0094). Another file's top-level code doesn't run as one.
+            if self.ctx.top_level && !self.ctx.infer_returns && self.role != Role::Entry {
                 self.err(
                     Diagnostic::error(
                         "C0214",
-                        "`?` can't be used in top-level code: there's no function to return from",
+                        "`?` can't be used in this file's top-level code: there's no function to return from",
                         span,
                     )
                     .with_label("needs a function that returns an Option or a Result")
                     .with_note(
-                        "use `match`, `??` or `Unwrap()` here, or move the code into a function",
+                        "only the entry file's statements may end the program with `?`; here, use `match`, `??` or `Unwrap()`, or move the code into a function",
                     ),
                 );
             }
@@ -7654,7 +7706,7 @@ impl Checker<'_> {
         // Where a function that may use more is wanted, this is one: `x => x + 1` as a
         // `Func<int, int> uses Net`.
         if let Some(Ty::Func(_, _, allowed)) = expected {
-            if !allowed.open && caps.within(allowed) {
+            if !allowed.open && caps.within(allowed, &self.syms.capabilities) {
                 caps = allowed.clone();
             }
         }
@@ -8274,7 +8326,7 @@ impl Checker<'_> {
                         Ty::Unknown
                     }
                     t => {
-                        self.not_optional(&t, *op);
+                        let t = self.not_optional(t, *op, base.span);
                         self.method_call(t, name, args, expected, span)
                     }
                 }
@@ -8742,8 +8794,34 @@ impl Checker<'_> {
         Some(target)
     }
 
-    /// `x?.y` on a value that isn't optional.
-    fn not_optional(&mut self, t: &Ty, op: Span) {
+    /// `x?.y` on a value that isn't optional. Gives the type to read the member of: for a
+    /// `Result`, what an `Ok` holds, since `(x?).y` is what was meant, as Rust writes it.
+    fn not_optional(&mut self, t: Ty, op: Span, base: Span) -> Ty {
+        if let Ty::Result(ok, _) = &t {
+            self.err(
+                Diagnostic::error(
+                    "C0222",
+                    format!("`?.` reads a member of an optional value, but this is `{t}`"),
+                    op,
+                )
+                .with_label("not optional")
+                .with_note("to pass the `Err` on and then read the member, give the `?` parentheses of its own")
+                .with_fix(
+                    "pass the `Err` on first",
+                    vec![
+                        Edit {
+                            span: Span::at(base.start),
+                            replacement: "(".into(),
+                        },
+                        Edit {
+                            span: op,
+                            replacement: "?).".into(),
+                        },
+                    ],
+                ),
+            );
+            return (**ok).clone();
+        }
         self.err(
             Diagnostic::error(
                 "C0222",
@@ -8758,6 +8836,7 @@ impl Checker<'_> {
                 }],
             ),
         );
+        t
     }
 
     /// `let folded: int? = xs.Fold(None, (acc, x) => ...)`: the seed says nothing of `U`,
@@ -10507,6 +10586,7 @@ impl Checker<'_> {
                             let r = Resolver {
                                 type_names: &self.type_names,
                                 names: self.names,
+                                declared: &self.syms.capabilities,
                             };
                             // Every name before the case's is the type's: with only the
                             // first resolved, `Kind.One.Two(x)` passed when `Kind` was a

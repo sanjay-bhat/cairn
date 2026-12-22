@@ -80,4 +80,4 @@ export interface Compiler {
  * Loads the compiler: from `compiler.wasm` beside this module by default (a `file:` URL in
  * Node, fetched in a page), or from a URL, or from its bytes.
  */
-export declare function loadCompiler(source?: URL | string | BufferSource): Promise<Compiler>;
+export declare function loadCompiler(source?: URL | string | BufferSource | WebAssembly.Module): Promise<Compiler>;

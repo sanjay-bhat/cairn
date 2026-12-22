@@ -32,6 +32,30 @@ export class CairnPanic extends Error {
   }
 }
 
+/**
+ * A `?` in the entry file's statements met an `Err` or a `None` (decision 0094): the
+ * program ends, and says so as an error, not a panic. It is a panic underneath, so whatever
+ * stops on a panic (a test, a task's owner, a request) stops on it the same way.
+ */
+export class CairnEnded extends CairnPanic {
+  constructor(message, options) {
+    super(message, options);
+    this.name = "CairnEnded";
+  }
+}
+
+/**
+ * The program took a step with none left (decision 0093): it stops where it is, at the same
+ * step on every run. A panic underneath, as `CairnEnded` is, so whatever stops on a panic
+ * stops on it.
+ */
+export class CairnSteps extends CairnPanic {
+  constructor(message, options) {
+    super(message, options);
+    this.name = "CairnSteps";
+  }
+}
+
 /** A host that lacks something this program needs, said before any of the program runs. */
 /**
  * A task was cancelled (decision 0047), and a call into the program awaited it. To
@@ -83,9 +107,29 @@ export function declares(module) {
   return sectionLines(module, "cairn.uses");
 }
 
-/** Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`). */
-function covers(granted, capability) {
-  return granted === capability || capability.startsWith(granted + ".");
+/**
+ * What each capability the program's project declared is a narrower one of, from the
+ * module's `cairn.parents` (decision 0093): `Tracker.Search` to `Tool`.
+ */
+function parentsOf(module) {
+  const parents = new Map();
+  for (const line of sectionLines(module, "cairn.parents")) {
+    const at = line.indexOf(" ");
+    if (at > 0) parents.set(line.slice(0, at), line.slice(at + 1));
+  }
+  return parents;
+}
+
+/**
+ * Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`),
+ * or one the project declared under it (`Tool` covers `Tracker.Search`).
+ */
+function covers(granted, capability, parents) {
+  // As the compiler covers: the dot rule, and `Db.Write`, which includes reading (chapter 3).
+  const under = (g, c) => g === c || c.startsWith(g + ".") || (g === "Db.Write" && c === "Db.Read");
+  if (under(granted, capability)) return true;
+  const parent = parents?.get(capability);
+  return parent !== undefined && under(granted, parent);
 }
 
 /** The capabilities the module declares that `granted` doesn't cover. */
@@ -1231,7 +1275,8 @@ function fieldsIn(fields, v, cx, path, depth) {
 // @end bindings
 
 export function ungranted(module, granted = []) {
-  return declares(module).filter((c) => !granted.some((g) => covers(g, c)));
+  const parents = parentsOf(module);
+  return declares(module).filter((c) => !granted.some((g) => covers(g, c, parents)));
 }
 
 // What unwinds a stack of a program that is over: the panic that ended it is reported in
@@ -4559,7 +4604,7 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -4596,6 +4641,7 @@ export async function instantiate(given = {}) {
   // capabilities it gives this program. One the program declares and the host doesn't
   // grant stops it here, before any of it runs.
   const granted = Array.isArray(options.grant) ? options.grant.filter((g) => typeof g === "string") : [];
+  const parents = parentsOf(module);
   const missing = ungranted(module, granted);
   if (missing.length > 0) {
     const names = missing.map((c) => `\`${c}\``);
@@ -4646,7 +4692,7 @@ export async function instantiate(given = {}) {
       }
     },
     suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
-    granted: (capability) => granted.some((g) => covers(g, capability)),
+    granted: (capability) => granted.some((g) => covers(g, capability, parents)),
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
       throw new CairnPanic(message, { module });
@@ -4704,12 +4750,20 @@ export async function instantiate(given = {}) {
   const hostClock = makeHost(options, () => wasm.memory);
   // No prototype on what the module imports from: an import the loader doesn't define
   // must not be found on a polluted `Object.prototype`.
+  // The steps a module that counts them may take: as many as its counter starts with.
+  let budget = 2n ** 63n - 1n;
   const cairn = {
     __proto__: null,
     print: (s) => output.print(s),
     write: (s) => output.write(s),
     panic: (message) => {
       throw new CairnPanic(message, { module });
+    },
+    ended: (message) => {
+      throw new CairnEnded(message, { module });
+    },
+    steps_spent: () => {
+      throw new CairnSteps(`the program took all ${budget} of its steps`, { module });
     },
     trap: (code) => {
       throw new CairnPanic(TRAPS[code] ?? `a bug in the compiler: trap ${code}`, { module });
@@ -5255,6 +5309,18 @@ export async function instantiate(given = {}) {
     "'": strings,
   });
   wasm = instance.exports;
+  // The steps it may take (decision 0093): a module built to count them exports what is
+  // left, and one that wasn't can't be held to a number, so it isn't run as if it could.
+  const counter = wasm["cairn.steps"];
+  if (options.steps !== undefined) {
+    const n = typeof options.steps === "bigint" ? options.steps : Number.isSafeInteger(options.steps) && options.steps >= 0 ? BigInt(options.steps) : -1n;
+    if (n < 0n) throw new CairnHostError("`steps` is how many steps the program may take: a whole number, 0 or more");
+    if (!counter) throw new CairnHostError("this program wasn't built to count its steps: build it with `--steps`");
+    budget = n;
+    counter.value = n;
+  }
+  // How many it has taken so far.
+  const stepsTaken = () => (counter ? Number(budget - counter.value) : undefined);
   const call = async (name, ...args) => {
     if (inJs > 0) {
       throw new CairnHostError("this program can't be entered while it is calling JavaScript");
@@ -5354,7 +5420,7 @@ export async function instantiate(given = {}) {
   const functions = bound[OFFERED]?.({ enter, call: (name, args) => apply(call, undefined, [name, ...fresh(args)]) }) ?? { __proto__: null };
   // `serve`, for a program that serves: `handle(request)` answers one, which is all an
   // edge worker's `fetch` is; `stop()` ends it; `listening` says where, once it listens.
-  return { exports: instance.exports, functions, output, module, call, waits: waiting, serve: server?.front };
+  return { exports: instance.exports, functions, output, module, call, waits: waiting, serve: server?.front, stepsTaken };
 }
 
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
@@ -5588,12 +5654,18 @@ export async function run() {
   // program, by the name its bindings use (decision 0063). `cairn run` passes these.
   const modules = new Map();
   let listen;
+  let steps;
   for (let i = 0; i < args.length; i++) {
     const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
     if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
     // `--listen 127.0.0.1:8080`: where a program that serves listens (decision 0072).
     if (args[i] === "--listen" || args[i]?.startsWith("--listen=")) {
       listen = args[i] === "--listen" ? args[++i] : args[i].slice(9);
+      continue;
+    }
+    // `--steps 1000`: how many steps the run may take (decision 0093).
+    if (args[i] === "--steps") {
+      steps = BigInt(args[++i]);
       continue;
     }
     const given = args[i] === "--module" ? args[++i] : args[i]?.startsWith("--module=") ? args[i].slice(9) : null;
@@ -5604,7 +5676,7 @@ export async function run() {
   }
   let made;
   try {
-    made = await instantiate({ grant, modules, serve: listen === undefined ? undefined : { listen } });
+    made = await instantiate({ grant, modules, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);
@@ -5664,11 +5736,23 @@ export async function run() {
     // to it goes under the report (decision 0087).
     const trail = panic.recorded ? [] : (panic.crumbs ?? []).map((c) => `    ${crumbLine(c)}`);
     if (trail.length > 0) trail.unshift("  after:");
+    // Out of steps (decision 0093): the host's limit, not a bug.
+    if (panic instanceof CairnSteps) {
+      console.error(["error: " + panic.message, ...frames, ...trail].join("\n"));
+      return 1;
+    }
+    // Ended by a `?` (decision 0094): an error the program met and passed on, not a bug.
+    if (panic instanceof CairnEnded) {
+      console.error(["error: " + panic.message, ...frames, ...trail].join("\n"));
+      return 1;
+    }
     console.error(["panic: " + panic.message, ...frames, ...trail].join("\n"));
     return 101;
   } finally {
     Error.stackTraceLimit = limit;
     if (watch) process.removeListener("beforeExit", stuck);
+    // Asked to count (decision 0093), the run says how many it took, however it ended.
+    if (steps !== undefined) console.error(`steps: ${made.stepsTaken()} of ${steps}`);
   }
 }
 

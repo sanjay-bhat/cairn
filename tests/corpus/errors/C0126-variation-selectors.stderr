@@ -1,0 +1,7 @@
+error[C0126]: an invisible character, U+E0143 (a variation selector, which can carry text a person can't see), in a comment: it can make the text read differently from how it compiles
+  --> errors/C0126-variation-selectors.crn:5:25
+   |
+ 5 | let fine = true; // fine󠅃󠅌󠅏󠅓󠅅
+   |                         ^ 
+help: remove it
+

@@ -1,0 +1,25 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "counts the open issues" {
+    let t = FakeTracker([FakeIssue(1, "crash", [], true), FakeIssue(2, "typo", [], false), FakeIssue(3, "slow", ["bug"], true)]);
+    Assert.Equal((await CountOpen(t)).Unwrap(), 2);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "none open is zero" {
+    let t = FakeTracker([FakeIssue(1, "done", [], false)]);
+    Assert.Equal((await CountOpen(t)).Unwrap(), 0);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a tracker that is down gives its error" {
+    let t = FakeTracker([FakeIssue(1, "crash", [], true)]);
+    t.Down = true;
+    Assert.True(await CountOpen(t) is Err(ToolError.Refused(_)));
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "permission: it only reads" {
+    let t = FakeTracker([FakeIssue(1, "crash", [], true), FakeIssue(2, "typo", [], true)]);
+    let _ = await CountOpen(t);
+    Assert.Equal(t.Writes(), []);
+}

@@ -1,0 +1,13 @@
+async Result<int, ShopError> MailPacking(Orders orders, Mail mail) uses Db.Read, Net {
+    let paid = (await orders.ByStatus("paid"))?;
+    var sent = 0;
+    foreach (o in paid) {
+        var items = 0;
+        foreach (l in o.Lines) {
+            items += l.Qty;
+        }
+        let _ = (await mail.Send(o.Email, $"Order #{o.Id} is being packed", $"Hi {o.Customer}, we're packing your {items} items."))?;
+        sent += 1;
+    }
+    return Ok(sent);
+}

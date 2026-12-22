@@ -1,0 +1,7 @@
+// An interpolation's hole ends at its `}`, so the `//` below comments out nothing after it:
+// to an editor, or a person, it looked as if the rest of the line were a comment, and the
+// code after it hidden (decision 0095; found by the review of 21 December 2026, which hid
+// `using Std.Http` that way). A comment inside a hole is refused.
+let n = 1;
+let s = $"{n // }";
+Console.Print(s);

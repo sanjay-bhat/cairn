@@ -1,0 +1,16 @@
+// A value that would hold `void` is no value to give back or to pass, as it is none to keep
+// in a field: a tuple, a list or an option of `void` (found by the fuzzer's seed 911, which
+// cut a program down to `(void, void) Main()`). A task of `void` is a task like any other.
+(void, void) Main() {
+    todo().Print("main");
+}
+
+List<void> Nothing() => [];
+
+void Take((int, void) pair) {}
+
+async void Each(List<string> items, Func<string, Task<void>> f) {
+    foreach (item in items) {
+        await f(item);
+    }
+}

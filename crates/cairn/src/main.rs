@@ -54,6 +54,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
         "Write a project's notes for coding agents (`cairn init --agent`)",
         4,
     ),
+    (
+        "tools",
+        "Turn a server's tool list into Cairn declarations (`cairn tools tracker tools.json`)",
+        5,
+    ),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -68,7 +73,8 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "lsp", "mcp",
+    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "tools", "lsp",
+    "mcp",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -113,14 +119,15 @@ fn usage() -> String {
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach|logs|wire] [--public] [--watch] <file.crn>...\n");
-    out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
+    out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn new <starter> <folder>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
     out.push_str("cairn types [--check] <file.crn>\n");
+    out.push_str("cairn tools <server> <tools.json or -> [-o <file.crn or ->]\n");
     out
 }
 
@@ -145,6 +152,7 @@ fn run(args: &[String]) -> Outcome {
             ..Outcome::default()
         },
         Some("types") => types_command(&args[1..]),
+        Some("tools") => tools_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::fail(
@@ -468,7 +476,9 @@ fn emit_interface(paths: &[String], public: bool) -> Outcome {
     };
     let under: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
     let text = project::load(&root).and_then(|found| {
-        project::interface_text(&found, &under, public, &|p| std::fs::read_to_string(p).ok())
+        project::interface_text(&found, &under, public, true, &|p| {
+            std::fs::read_to_string(p).ok()
+        })
     });
     match text {
         Ok(stdout) => Outcome {
@@ -724,6 +734,9 @@ struct BuildOptions {
     /// `cairn run --listen 127.0.0.1:8080`: where a program that serves listens (decision
     /// 0072). The loader refuses an address beyond this machine.
     listen: Option<String>,
+    /// `cairn build --steps`: a module that counts its steps (decision 0093). `cairn run
+    /// --steps 1000`: that many, and the run stops at the next.
+    steps: Option<u64>,
 }
 
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
@@ -733,6 +746,17 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--release" => o.release = true,
+            // A module that counts its steps; a run is given how many it may take.
+            "--steps" if allow_out => o.steps = Some(u64::MAX),
+            "--steps" => match it.next().map(|n| n.replace('_', "").parse::<u64>()) {
+                Some(Ok(n)) if n < i64::MAX as u64 => o.steps = Some(n),
+                _ => {
+                    return Err(Outcome::fail(
+                        "error: `--steps` needs how many the run may take, like `--steps 1000000`"
+                            .into(),
+                    ))
+                }
+            },
             "--no-opt" => o.no_opt = true,
             "-o" | "--out" if allow_out => match it.next() {
                 Some(path) => o.out = Some(path.clone()),
@@ -858,9 +882,20 @@ fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
 /// Parses, checks and compiles a file. Warnings go to `notes`.
 /// Builds the project `found` into one module: every file is read and checked, and what
 /// any of them gets wrong is said under its own name.
+#[cfg(test)]
 fn compile_project(
     found: &project::Found,
     release: bool,
+    notes: &mut String,
+) -> Result<Vec<u8>, String> {
+    compile_project_counting(found, release, false, notes)
+}
+
+/// The same, counting the program's steps when `steps` says to (decision 0093).
+fn compile_project_counting(
+    found: &project::Found,
+    release: bool,
+    steps: bool,
     notes: &mut String,
 ) -> Result<Vec<u8>, String> {
     let mut db = Database::new();
@@ -880,8 +915,13 @@ fn compile_project(
             notes.push('\n');
         }
     };
-    match db.build_project(false) {
-        Ok((wasm, _)) => {
+    let built = if steps {
+        db.build_project_counting()
+    } else {
+        db.build_project(false).map(|(wasm, _)| wasm)
+    };
+    match built {
+        Ok(wasm) => {
             // Warnings don't stop a build, and are still worth reading.
             for m in &found.layout.members {
                 if m.role != cairn_compiler::project::Role::Test {
@@ -906,15 +946,31 @@ fn compile_project(
 }
 
 fn compile(path: &str, text: &str, release: bool, notes: &mut String) -> Result<Vec<u8>, String> {
+    compile_counting(path, text, release, false, notes)
+}
+
+/// The same, counting the program's steps when `steps` says to (decision 0093).
+fn compile_counting(
+    path: &str,
+    text: &str,
+    release: bool,
+    steps: bool,
+    notes: &mut String,
+) -> Result<Vec<u8>, String> {
     // A file of a project is built with the rest of it (decision 0039).
     match project::of_file(Path::new(path)) {
-        Ok(Some((found, _))) => return compile_project(&found, release, notes),
+        Ok(Some((found, _))) => return compile_project_counting(&found, release, steps, notes),
         Ok(None) => {}
         Err(why) => return Err(format!("error: {why}\n")),
     }
     let mut db = Database::new();
     db.set_file(path, text);
-    match db.build(path) {
+    let built = if steps {
+        db.build_counting(path)
+    } else {
+        db.build(path)
+    };
+    match built {
         Ok(wasm) => {
             let source = SourceFile::new(path.to_string(), text.to_string());
             for d in db.diagnostics(path).iter() {
@@ -1066,6 +1122,13 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                     bytes.extend(codegen::uses_section(&uses));
                     changed = true;
                 }
+                // And what each capability the project declared is a narrower one of, without
+                // which a grant of `Tool` wouldn't cover them (decision 0093).
+                let parents = codegen::parents_lines(&original);
+                if codegen::parents_lines(&bytes) != parents {
+                    bytes.extend(codegen::parents_section(&parents));
+                    changed = true;
+                }
                 // And what its `extern`s bind: the loader builds each one's checks from it
                 // (decision 0069).
                 let externs = codegen::externs_lines(&original);
@@ -1108,6 +1171,78 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
 /// `cairn types`: write `name.crn.d.ts` beside the source, the types of its `public`
 /// functions as a bundler imports the file (decisions 0049 and 0086); with `--check`, fail
 /// when the file there isn't what would be written, for CI.
+/// `cairn tools <server> <tools.json>` (decision 0093): a server's tool list, as MCP's
+/// `tools/list` gives it, as one Cairn file the project keeps, `<server>.tools.crn` unless
+/// `-o` names another (`-` for standard output). It writes over only a file it wrote.
+fn tools_command(args: &[String]) -> Outcome {
+    const USAGE: &str = "usage: cairn tools <server> <tools.json or -> [-o <file.crn or ->]";
+    let mut out: Option<String> = None;
+    let mut plain: Vec<&String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--out" => {
+                let Some(path) = args.get(i + 1) else {
+                    return Outcome::fail(format!("error: `{}` takes a file\n{USAGE}", args[i]));
+                };
+                out = Some(path.clone());
+                i += 2;
+                continue;
+            }
+            a if a.starts_with('-') && a != "-" => {
+                return Outcome::fail(format!(
+                    "error: `cairn tools` doesn't take `{a}`; it takes `-o <file>`\n{USAGE}"
+                ));
+            }
+            _ => plain.push(&args[i]),
+        }
+        i += 1;
+    }
+    let [server, list] = plain.as_slice() else {
+        return Outcome::fail(USAGE.into());
+    };
+    let text = if list.as_str() == "-" {
+        let mut t = String::new();
+        if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut t) {
+            return Outcome::fail(format!(
+                "error: can't read the tool list from standard input: {e}"
+            ));
+        }
+        t
+    } else {
+        match std::fs::read_to_string(list) {
+            Ok(t) => t,
+            Err(e) => return Outcome::fail(format!("error: can't read {list}: {e}")),
+        }
+    };
+    let day = cairn_compiler::tools::day(seconds_now());
+    let path = out.unwrap_or_else(|| format!("{server}.tools.crn"));
+    let exists = Path::new(&path).exists();
+    let there = std::fs::read_to_string(&path).ok();
+    match cairn_compiler::tools::command(server, &text, &day, &path, exists, there.as_deref()) {
+        Ok((source, _)) if path == "-" => Outcome::ok(source),
+        Ok((source, said)) => match std::fs::write(&path, &source) {
+            Ok(()) => Outcome::ok(said),
+            Err(e) => Outcome::fail(format!("error: can't write {path}: {e}")),
+        },
+        Err(e) => Outcome::fail(format!("error: {e}")),
+    }
+}
+
+/// Seconds since 1970 now, or `SOURCE_DATE_EPOCH`'s, which makes a generated file the
+/// same on every run (reproducible-builds.org).
+fn seconds_now() -> i64 {
+    if let Some(s) = std::env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+    {
+        return s;
+    }
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 fn types_command(args: &[String]) -> Outcome {
     let check = args.iter().any(|a| a == "--check");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
@@ -1161,7 +1296,7 @@ fn build_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile(&o.file, &text, o.release, &mut notes) {
+    let wasm = match compile_counting(&o.file, &text, o.release, o.steps.is_some(), &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
@@ -1208,14 +1343,6 @@ fn build_command(args: &[String]) -> Outcome {
         }
         Err(e) => Outcome::fail(notes + &e),
     }
-}
-
-/// Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`).
-pub(crate) fn covers(granted: &str, capability: &str) -> bool {
-    capability == granted
-        || capability
-            .strip_prefix(granted)
-            .is_some_and(|rest| rest.starts_with('.'))
 }
 
 /// `a`, `a and b`, `a, b and c`, each in backticks.
@@ -1304,7 +1431,7 @@ fn run_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile(&o.file, &text, o.release, &mut notes) {
+    let wasm = match compile_counting(&o.file, &text, o.release, o.steps.is_some(), &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
@@ -1372,6 +1499,15 @@ fn run_command(args: &[String]) -> Outcome {
     let mut npm_root: Option<PathBuf> = None;
     for name in &named {
         let Some((_, from, base)) = listed.iter().find(|(n, _, _)| n == name) else {
+            // A server's tools, which a code-mode runner hands over (decision 0093).
+            if let Some(server) = name.strip_prefix(cairn_compiler::tools::MODULE_PREFIX) {
+                return Outcome {
+                    stderr: format!("{notes}error: this program calls the tools of `{server}`, which this run wasn't handed\nhelp: a code-mode runner hands a server's tools over; to run the program here, list a stand-in under `[modules]` in `cairn.toml`, `\"{name}\" = \"./stand-ins/{server}.mjs\"`, which exports a function for each tool, named as its method is, taking the arguments and giving the answer, each as JSON text\n"),
+                    success: false,
+                    code: Some(2),
+                    ..Outcome::default()
+                };
+            }
             let how = if modules_from.is_some() {
                 format!("list it under `[modules]` in `cairn.toml`: `\"{name}\" = \"./path/to/{name}.mjs\"`")
             } else {
@@ -1417,9 +1553,14 @@ fn run_command(args: &[String]) -> Outcome {
         }
         handed.push((name.clone(), file_url(&real)));
     }
+    let parents = codegen::declared_parents(&wasm);
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
-        .filter(|c| !granted.iter().any(|g| covers(g, c)))
+        .filter(|c| {
+            !granted
+                .iter()
+                .any(|g| cairn_compiler::testing::covers_with(&parents, g, c))
+        })
         .collect();
     if !missing.is_empty() {
         return Outcome {
@@ -1466,6 +1607,9 @@ fn run_command(args: &[String]) -> Outcome {
             }
             for (name, url) in &handed {
                 command.arg("--module").arg(format!("{name}={url}"));
+            }
+            if let Some(n) = o.steps {
+                command.arg("--steps").arg(n.to_string());
             }
             if let Some(address) = &o.listen {
                 command.arg("--listen").arg(address);

@@ -1,0 +1,14 @@
+error[C0261]: `Report` calls `Tools.Label`, which uses Tracker.Label
+  --> errors/C0261-declared-capability-missing.crn:16:19
+   |
+16 |     let _ = await t.Label(n);
+   |                   ^^^^^^^^^^ uses Tracker.Label
+help: declare it on `Report`
+
+error[C0261]: `Announce` calls `Tools.Post`, which uses Chat.Post
+  --> errors/C0261-declared-capability-missing.crn:22:19
+   |
+22 |     let _ = await t.Post($"{n} open");
+   |                   ^^^^^^^^^^^^^^^^^^^ uses Chat.Post
+help: declare it on `Announce`
+

@@ -113,23 +113,24 @@
       "id": "beam",
       "name": "Beam 1.0 (501B-A23B)",
       "maker": "Reflection AI",
-      "host": "Together",
+      "host": "Reflection AI, or Together",
       "weights": "open",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "reflection/beam-1.0-501b-a23b",
       "route": {
         "order": [
+          "reflection",
           "together"
         ],
         "allow_fallbacks": false
       },
       "key": "OPENROUTER_API_KEY",
       "price": {
-        "input": 0.4,
-        "output": 1.2
+        "input": 0.5,
+        "output": 1.5
       },
-      "about": "Reflection AI's Beam 1.0, open weights, not Chinese. Its maker doesn't serve it; Together does, one of the two hosts with tool calls that don't say they run a 4-bit copy. Checked on openrouter.ai 2026-12-03."
+      "about": "Reflection AI's Beam 1.0, open weights, not Chinese. Since December its maker serves it ($0.125/$0.40), so it goes there first; Together ($0.50/$1.50) is the one other host allowed, and its price, the higher, is the one written here, so the budget holds whichever answers. Checked on openrouter.ai 2026-12-20 (it was Together alone at $0.40/$1.20 on 2026-12-03)."
     }
   ]
 }

@@ -1,0 +1,142 @@
+// `cairn-lang/codemode` (decision 0093): code mode's runner. A model writes a small Cairn
+// program that calls tools; the runner checks it, refuses it before any of it runs if it
+// reaches past its grant, and runs it in a worker under a budget.
+
+import type { Diagnostic } from "./compiler.mjs";
+
+/** Makes one tool call: the tool's name as the server has it, and its arguments as JSON text; resolves to its answer as JSON text, or rejects with the tool's failure. */
+export type ToolCall = (tool: string, argumentsJson: string) => Promise<string>;
+
+export interface Server {
+  /** The file `cairn tools` (or `declareTools`) generated from the server's tool list. */
+  declarations: string;
+  call: ToolCall;
+  /** The server's tool list now, as `tools/list` gives it: a reached tool whose pinned definition differs is refused. */
+  live?: unknown;
+}
+
+/** A tool a program can call, and where. */
+export interface Reached {
+  server: string;
+  tool: string;
+  /** `Tracker.SearchIssues`. */
+  capability: string;
+  calls: { line: number; inLoop: boolean }[];
+  /** What the server says of the tool: its word, deciding nothing. */
+  said: string | null;
+}
+
+export interface Checked {
+  ok: boolean;
+  errors: Diagnostic[];
+  warnings: Diagnostic[];
+  reach: Reached[];
+  /** The line of each `extern` the program declares, which a run refuses. */
+  externs: number[];
+}
+
+export interface Budget {
+  /** The program's own steps: function and lambda entries, and loop turns. */
+  steps?: number;
+  /** Calls allowed for a capability, a tool's (`Tracker.AddLabel`), a server's (`Tracker`) or `Tool`. */
+  calls?: Record<string, number>;
+  ms?: number;
+  memoryMb?: number;
+  /** Characters of output. */
+  output?: number;
+}
+
+export interface RunOptions {
+  /** Capabilities granted: tools only, as `Tracker.SearchIssues`, `Tracker` or `Tool`. */
+  grant?: string[];
+  budget?: Budget;
+  /** In the host's own thread: steps, calls and output are limited, time and memory aren't. */
+  inline?: boolean;
+  /** Keep a trace of every tool call, which `replay` answers from. Off unless asked for: it holds whatever the tools returned. */
+  record?: boolean;
+}
+
+/** One tool call as a run recorded it. */
+export interface TracedCall {
+  capability: string;
+  tool: string;
+  /** As the program wrote them: JSON text. */
+  arguments: string;
+  /** The steps the program had taken when it made the call. */
+  step: number;
+  /** The answer, as JSON text; or how it failed. */
+  answer?: string;
+  failed?: { name: string; message: string };
+}
+
+/** What a recorded run keeps (decision 0093): enough to run it again exactly, calling nothing. */
+export interface Trace {
+  cairnTrace: 1;
+  compiler: string;
+  /** `sha256:` of the program's text. */
+  program: string;
+  /** The pinned hash of each tool the program reaches. */
+  tools: Record<string, string>;
+  grant: string[];
+  budget: Budget;
+  calls: TracedCall[];
+  outcome: RunResult["outcome"];
+  steps: number | null;
+  /** `sha256:` of what it printed. */
+  output: string;
+}
+
+export interface Refusal {
+  reason: "not granted" | "extern" | "tool changed" | "tool gone" | "stale trace" | "host";
+  message: string;
+  capability?: string;
+  tool?: string;
+  server?: string;
+  line?: number;
+  lines?: number[];
+}
+
+export interface RunResult {
+  /** `diverged` only in a replay: the program made a call the trace doesn't have there. */
+  outcome: "errors" | "refused" | "finished" | "panicked" | "ended" | "budget" | "diverged";
+  /** What it printed, up to the budget's `output`. */
+  output: string;
+  /** Steps taken; `null` where the host ended the worker. */
+  steps: number | null;
+  /** Calls made, by tool capability. */
+  calls: Record<string, number>;
+  reach: Reached[];
+  errors?: Diagnostic[];
+  warnings?: Diagnostic[];
+  refused?: Refusal[];
+  panic?: { message: string; frames: string[]; line?: number | null };
+  /** A `?` in its statements met an `Err` or a `None` (decision 0094). */
+  ended?: { value: string; line: number | null };
+  budget?: { limit: "steps" | "time" | "memory" | "output"; max: number; line?: number | null };
+  /** Said of an inline run: what it couldn't limit. */
+  inline?: string;
+  /** With `record`. */
+  trace?: Trace;
+  /** In a replay: where it parted from its trace, what was recorded there and what was asked. */
+  diverged?: { at: number; expected: { capability: string; arguments: string } | null; got: { capability: string; arguments: string } };
+  replayed?: true;
+  /** In a replay: it ended as recorded, at the same step, printing the same, with every recorded call made. */
+  matches?: boolean;
+}
+
+export interface Runner {
+  /** What a model is shown: each tool's signature and doc comments. */
+  readonly signatures: string;
+  check(code: string): Promise<Checked>;
+  run(code: string, options?: RunOptions): Promise<RunResult>;
+  /** The run again, its tools answered from `trace`; `changed` tries a changed program against the recorded answers. */
+  replay(code: string, trace: Trace, options?: { changed?: boolean; inline?: boolean }): Promise<RunResult>;
+}
+
+export declare const TRACE_VERSION: 1;
+
+export declare const DEFAULT_BUDGET: Readonly<Required<Omit<Budget, "calls">>>;
+export declare function createRunner(options: { tools: Record<string, Server> }): Promise<Runner>;
+export declare function declareTools(server: string, list: unknown): Promise<string>;
+export declare function fromMcp(client: { callTool(request: { name: string; arguments: unknown }): Promise<unknown> }): ToolCall;
+export declare function fromFunctions(functions: Record<string, (args: any) => unknown>): ToolCall;

@@ -1,0 +1,8 @@
+async Result<bool, ToolError> PostDigest(Tracker tracker, Chat chat) uses Db.Read, Net {
+    let open = (await tracker.Search("open"))?;
+    if (open.Count == 0) {
+        return await chat.Post("No open issues.");
+    }
+    let parts = open.Select(i => $"#{i.Id} {i.Title}");
+    return await chat.Post($"Open: {parts.Join("; ")}");
+}

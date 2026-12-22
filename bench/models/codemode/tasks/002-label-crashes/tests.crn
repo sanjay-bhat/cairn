@@ -1,0 +1,20 @@
+[Allow(Db.Read, Db.Write, Net)]
+test "labels the open crashes that lack the label" {
+    let t = FakeTracker([FakeIssue(1, "App crashes on start", [], true), FakeIssue(2, "Typo", [], true), FakeIssue(3, "CRASH in export", ["bug"], true), FakeIssue(4, "crash, old", [], false), FakeIssue(5, "Crash when saving", ["ui"], true)]);
+    Assert.Equal((await LabelCrashes(t)).Unwrap(), 2);
+    Assert.Equal(t.Writes(), ["label 1 bug", "label 5 bug"]);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "nothing to label is zero" {
+    let t = FakeTracker([FakeIssue(1, "Typo", [], true)]);
+    Assert.Equal((await LabelCrashes(t)).Unwrap(), 0);
+    Assert.Equal(t.Writes(), []);
+}
+
+[Allow(Db.Read, Db.Write, Net)]
+test "a tracker that is down gives its error" {
+    let t = FakeTracker([FakeIssue(1, "crash", [], true)]);
+    t.Down = true;
+    Assert.True(await LabelCrashes(t) is Err(ToolError.Refused(_)));
+}

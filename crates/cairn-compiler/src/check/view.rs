@@ -152,6 +152,7 @@ impl Local<'_> {
         };
         let syms = &analysis.syms;
         let local = Symbols {
+            capabilities: syms.capabilities.clone(),
             types: syms
                 .types
                 .values()

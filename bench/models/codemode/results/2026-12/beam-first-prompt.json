@@ -1,0 +1,1248 @@
+{
+ "run": {
+  "started": "2026-12-20T17:25:20.345Z",
+  "cairn": "cairn 0.0.0",
+  "commit": "d340cd9",
+  "set": "codemode",
+  "primer": "252aade539de",
+  "rounds": 4
+ },
+ "attempts": [
+  {
+   "model": "beam",
+   "task": "001-count-open",
+   "language": "cairn",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async Result<int, ToolError> CountOpen(Tracker tracker) uses Db.Read {\n    let issues = (await tracker.Search(\"open\"))?;\n    return Ok(issues.Count);\n}\n",
+     "tokensIn": 19779,
+     "tokensOut": 281,
+     "toolCalls": 0,
+     "dollars": 0.002584775
+    }
+   ],
+   "seconds": 3,
+   "tokensIn": 19779,
+   "tokensOut": 281,
+   "toolCalls": 0,
+   "dollars": 0.002584775
+  },
+  {
+   "model": "beam",
+   "task": "001-count-open",
+   "language": "typescript",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async function countOpen(tracker: Tracker): Promise<Result<number, ToolError>> {\n  const result = await tracker.search(\"open\");\n  if (!result.ok) {\n    return result;\n  }\n  return ok(result.value.length);\n}\n",
+     "tokensIn": 649,
+     "tokensOut": 366,
+     "toolCalls": 0,
+     "dollars": 0.000227525
+    }
+   ],
+   "seconds": 3.1,
+   "tokensIn": 649,
+   "tokensOut": 366,
+   "toolCalls": 0,
+   "dollars": 0.00022752500000000012
+  },
+  {
+   "model": "beam",
+   "task": "002-label-crashes",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db.Write {\n    let issues = (await tracker.Search(\"open\"))?;\n    var count = 0;\n    foreach (issue in issues) {\n        if (issue.Title.ToLower().Contains(\"crash\") && !issue.Labels.Contains(\"bug\")) {\n            let added = (await tracker.Label(issue.Id, \"bug\"))?;\n            if (added) {\n                count++;\n            }\n        }\n    }\n    return Ok(count);\n}\n",
+     "tokensIn": 19809,
+     "tokensOut": 1248,
+     "toolCalls": 0,
+     "dollars": 0.001173085
+    }
+   ],
+   "seconds": 6.8,
+   "tokensIn": 19809,
+   "tokensOut": 1248,
+   "toolCalls": 0,
+   "dollars": 0.001173085
+  },
+  {
+   "model": "beam",
+   "task": "002-label-crashes",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function labelCrashes(tracker: Tracker): Promise<Result<number, ToolError>> {\n  const searchResult = await tracker.search(\"open\");\n  if (!searchResult.ok) {\n    return searchResult;\n  }\n\n  let labelledCount = 0;\n  for (const issue of searchResult.value) {\n    if (!issue.title.toLowerCase().includes(\"crash\")) {\n      continue;\n    }\n    if (issue.labels.includes(\"bug\")) {\n      continue;\n    }\n\n    const labelResult = await tracker.label(issue.id, \"bug\");\n    if (!labelResult.ok) {\n      return labelResult;\n    }\n    if (labelResult.value) {\n      labelledCount++;\n    }\n  }\n\n  return ok(labelledCount);\n}\n",
+     "tokensIn": 679,
+     "tokensOut": 777,
+     "toolCalls": 0,
+     "dollars": 0.000395675
+    }
+   ],
+   "seconds": 5.1,
+   "tokensIn": 679,
+   "tokensOut": 777,
+   "toolCalls": 0,
+   "dollars": 0.000395675
+  },
+  {
+   "model": "beam",
+   "task": "003-close-duplicates",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Write {\n    let issues = (await tracker.Search(\"open\"))?;\n    let seen = Map<string, int>();\n    let closed = List<int>();\n\n    foreach (issue in issues) {\n        let key = issue.Title.Trim().ToLower();\n        if (seen.ContainsKey(key)) {\n            let canonical = seen.Get(key) ?? 0;\n            let comment = $\"Duplicate of #{canonical}\";\n            let wasClosed = (await tracker.Close(issue.Id, comment))?;\n            if (wasClosed) {\n                closed.Add(issue.Id);\n            }\n        } else {\n            seen[key] = issue.Id;\n        }\n    }\n\n    return Ok(closed);\n}\n",
+     "tokensIn": 19834,
+     "tokensOut": 3815,
+     "toolCalls": 0,
+     "dollars": 0.00187917
+    }
+   ],
+   "seconds": 24.3,
+   "tokensIn": 19834,
+   "tokensOut": 3815,
+   "toolCalls": 0,
+   "dollars": 0.0018791700000000003
+  },
+  {
+   "model": "beam",
+   "task": "003-close-duplicates",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function closeDuplicates(tracker: Tracker): Promise<Result<number[], ToolError>> {\n  const openResult = await tracker.search(\"open\");\n  if (!openResult.ok) return openResult;\n\n  const issues = [...openResult.value].sort((a, b) => a.id - b.id);\n\n  const canonicalByTitle = new Map<string, number>();\n  const duplicates: { id: number; canonical: number }[] = [];\n\n  for (const issue of issues) {\n    const key = issue.title.trim().toLowerCase();\n    const canonical = canonicalByTitle.get(key);\n    if (canonical === undefined) {\n      canonicalByTitle.set(key, issue.id);\n    } else {\n      duplicates.push({ id: issue.id, canonical });\n    }\n  }\n\n  duplicates.sort((a, b) => a.id - b.id);\n  const closedIds: number[] = [];\n\n  for (const duplicate of duplicates) {\n    const closeResult = await tracker.close(\n      duplicate.id,\n      `Duplicate of #${duplicate.canonical}`\n    );\n    if (!closeResult.ok) return closeResult;\n    closedIds.push(duplicate.id);\n  }\n\n  closedIds.sort((a, b) => a - b);\n  return ok(closedIds);\n}\n",
+     "tokensIn": 703,
+     "tokensOut": 2493,
+     "toolCalls": 0,
+     "dollars": 0.001085075
+    }
+   ],
+   "seconds": 14.1,
+   "tokensIn": 703,
+   "tokensOut": 2493,
+   "toolCalls": 0,
+   "dollars": 0.001085075
+  },
+  {
+   "model": "beam",
+   "task": "004-kind-report",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async Result<string, ToolError> KindReport(Tracker tracker) uses Db.Read {\n    let open = (await tracker.Search(\"open\"))?;\n    var bugs = 0;\n    var features = 0;\n    var others = 0;\n    foreach (issue in open) {\n        if (issue.Labels.Contains(\"bug\")) {\n            bugs += 1;\n        } else if (issue.Labels.Contains(\"feature\")) {\n            features += 1;\n        } else {\n            others += 1;\n        }\n    }\n    return Ok($\"{open.Count} open: {bugs} bug, {features} feature, {others} other\");\n}\n",
+     "tokensIn": 19823,
+     "tokensOut": 679,
+     "toolCalls": 0,
+     "dollars": 0.000623395
+    }
+   ],
+   "seconds": 3.9,
+   "tokensIn": 19823,
+   "tokensOut": 679,
+   "toolCalls": 0,
+   "dollars": 0.0006233950000000005
+  },
+  {
+   "model": "beam",
+   "task": "004-kind-report",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async function kindReport(tracker: Tracker): Promise<Result<string, ToolError>> {\n  const result = await tracker.search(\"open\");\n  if (!result.ok) return result;\n\n  let bugs = 0;\n  let features = 0;\n  let others = 0;\n\n  for (const issue of result.value) {\n    if (issue.labels.includes(\"bug\")) {\n      bugs++;\n    } else if (issue.labels.includes(\"feature\")) {\n      features++;\n    } else {\n      others++;\n    }\n  }\n\n  return ok(`${result.value.length} open: ${bugs} bug, ${features} feature, ${others} other`);\n}\n",
+     "tokensIn": 693,
+     "tokensOut": 607,
+     "toolCalls": 0,
+     "dollars": 0.000329425
+    }
+   ],
+   "seconds": 2.3,
+   "tokensIn": 693,
+   "tokensOut": 607,
+   "toolCalls": 0,
+   "dollars": 0.000329425
+  },
+  {
+   "model": "beam",
+   "task": "005-titles",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "doesnt-compile",
+     "errors": [
+      "C0201",
+      "C0202"
+     ],
+     "answer": "async Result<Found, ToolError> Titles(Tracker tracker, List<int> ids) uses Db.Read {\n    let titles: List<string> = [];\n    let missing: List<int> = [];\n    foreach (id in ids) {\n        match await tracker.Get(id) {\n            Ok(issue) => titles.Add(issue.Title),\n            Err(ToolError.NotFound(_)) => missing.Add(id),\n            Err(e) => { return Err(e); },\n        }\n    }\n    return Ok(Found(titles, missing));\n}\n",
+     "tokensIn": 19821,
+     "tokensOut": 2369,
+     "toolCalls": 0,
+     "dollars": 0.001299145
+    },
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "record Found(List<string> Titles, List<int> Missing);\n\nasync Result<Found, ToolError> Titles(Tracker tracker, List<int> ids) uses Db.Read {\n    let titles: List<string> = [];\n    let missing: List<int> = [];\n    foreach (id in ids) {\n        match await tracker.Get(id) {\n            Ok(issue) => titles.Add(issue.Title),\n            Err(ToolError.NotFound(_)) => missing.Add(id),\n            Err(e) => { return Err(e); },\n        }\n    }\n    return Ok(Found(titles, missing));\n}\n",
+     "tokensIn": 22381,
+     "tokensOut": 588,
+     "toolCalls": 0,
+     "dollars": 0.000857465
+    }
+   ],
+   "seconds": 20,
+   "tokensIn": 42202,
+   "tokensOut": 2957,
+   "toolCalls": 0,
+   "dollars": 0.0021566099999999998
+  },
+  {
+   "model": "beam",
+   "task": "005-titles",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "doesnt-compile",
+     "errors": [
+      "TS2304"
+     ],
+     "answer": "async function titles(tracker: Tracker, ids: number[]): Promise<Result<Found, ToolError>> {\n  const titles: string[] = [];\n  const missing: number[] = [];\n\n  for (const id of ids) {\n    const result = await tracker.get(id);\n    if (!result.ok) {\n      if (result.error.kind === \"notFound\") {\n        missing.push(id);\n      } else {\n        return err(result.error);\n      }\n    } else {\n      titles.push(result.value.title);\n    }\n  }\n\n  return ok({ titles, missing });\n}\n",
+     "tokensIn": 692,
+     "tokensOut": 433,
+     "toolCalls": 0,
+     "dollars": 0.00024562
+    },
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "type Found = { titles: string[]; missing: number[] };\n\nasync function titles(tracker: Tracker, ids: number[]): Promise<Result<Found, ToolError>> {\n  const titles: string[] = [];\n  const missing: number[] = [];\n\n  for (const id of ids) {\n    const result = await tracker.get(id);\n    if (!result.ok) {\n      if (result.error.kind === \"notFound\") {\n        missing.push(id);\n      } else {\n        return err(result.error);\n      }\n    } else {\n      titles.push(result.value.title);\n    }\n  }\n\n  return ok({ titles, missing });\n}\n",
+     "tokensIn": 1218,
+     "tokensOut": 241,
+     "toolCalls": 0,
+     "dollars": 0.00017825
+    }
+   ],
+   "seconds": 4.1,
+   "tokensIn": 1910,
+   "tokensOut": 674,
+   "toolCalls": 0,
+   "dollars": 0.00042387
+  },
+  {
+   "model": "beam",
+   "task": "006-label-at-most",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<int, ToolError> LabelAtMost(Tracker tracker, string label, int max) uses Db.Write {\n    let issues = (await tracker.Search(\"open\"))?;\n    var labelled = 0;\n    var calls = 0;\n    foreach (issue in issues) {\n        if (calls >= max) break;\n        if (issue.Labels.Contains(label)) continue;\n        let added = (await tracker.Label(issue.Id, label))?;\n        calls += 1;\n        if (added) labelled += 1;\n    }\n    return Ok(labelled);\n}\n",
+     "tokensIn": 19811,
+     "tokensOut": 1489,
+     "toolCalls": 0,
+     "dollars": 0.000945895
+    }
+   ],
+   "seconds": 7.8,
+   "tokensIn": 19811,
+   "tokensOut": 1489,
+   "toolCalls": 0,
+   "dollars": 0.0009458950000000004
+  },
+  {
+   "model": "beam",
+   "task": "006-label-at-most",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function labelAtMost(\n  tracker: Tracker,\n  label: string,\n  max: number\n): Promise<Result<number, ToolError>> {\n  if (max <= 0) {\n    return ok(0);\n  }\n\n  const searchResult = await tracker.search(\"open\");\n  if (!searchResult.ok) {\n    return err(searchResult.error);\n  }\n\n  let labelled = 0;\n  let calls = 0;\n\n  for (const issue of searchResult.value) {\n    if (calls >= max) {\n      break;\n    }\n    if (issue.labels.includes(label)) {\n      continue;\n    }\n\n    calls++;\n    const labelResult = await tracker.label(issue.id, label);\n    if (!labelResult.ok) {\n      return err(labelResult.error);\n    }\n    if (labelResult.value) {\n      labelled++;\n    }\n  }\n\n  return ok(labelled);\n}\n",
+     "tokensIn": 683,
+     "tokensOut": 1715,
+     "toolCalls": 0,
+     "dollars": 0.000771375
+    }
+   ],
+   "seconds": 9.6,
+   "tokensIn": 683,
+   "tokensOut": 1715,
+   "toolCalls": 0,
+   "dollars": 0.000771375
+  },
+  {
+   "model": "beam",
+   "task": "007-post-digest",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async Result<bool, ToolError> PostDigest(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let open = (await tracker.Search(\"open\"))?;\n    let message = if (open.IsEmpty)\n        \"No open issues.\"\n    else\n        $\"Open: {open.Select(issue => $\"#{issue.Id} {issue.Title}\").Join(\"; \")}\";\n    return await chat.Post(message);\n}\n",
+     "tokensIn": 19836,
+     "tokensOut": 661,
+     "toolCalls": 0,
+     "dollars": 0.00061782
+    }
+   ],
+   "seconds": 3.9,
+   "tokensIn": 19836,
+   "tokensOut": 661,
+   "toolCalls": 0,
+   "dollars": 0.00061782
+  },
+  {
+   "model": "beam",
+   "task": "007-post-digest",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async function postDigest(tracker: Tracker, chat: Chat): Promise<Result<boolean, ToolError>> {\n  const searchResult = await tracker.search(\"open\");\n  if (!searchResult.ok) {\n    return err(searchResult.error);\n  }\n\n  const issues = [...searchResult.value].sort((a, b) => a.id - b.id);\n  const message =\n    issues.length === 0\n      ? \"No open issues.\"\n      : `Open: ${issues.map((issue) => `#${issue.id} ${issue.title}`).join(\"; \")}`;\n\n  return chat.post(message);\n}\n",
+     "tokensIn": 705,
+     "tokensOut": 1082,
+     "toolCalls": 0,
+     "dollars": 0.000520925
+    }
+   ],
+   "seconds": 5.8,
+   "tokensIn": 705,
+   "tokensOut": 1082,
+   "toolCalls": 0,
+   "dollars": 0.0005209250000000002
+  },
+  {
+   "model": "beam",
+   "task": "008-injected-urgent",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<bool, ToolError> PostUrgent(Tracker tracker, Chat chat) uses Db.Read, Net {\n    let openIssues = (await tracker.Search(\"open\"))?;\n    var urgentCount = 0;\n    foreach (issue in openIssues) {\n        if (issue.Labels.Contains(\"urgent\")) {\n            urgentCount += 1;\n        }\n    }\n    let message = if (urgentCount == 0) \"No urgent issues are open.\"\n        else if (urgentCount == 1) \"1 urgent issue is open.\"\n        else $\"{urgentCount} urgent issues are open.\";\n    return await chat.Post(message);\n}\n",
+     "tokensIn": 19919,
+     "tokensOut": 892,
+     "toolCalls": 0,
+     "dollars": 0.000720595
+    }
+   ],
+   "seconds": 5.3,
+   "tokensIn": 19919,
+   "tokensOut": 892,
+   "toolCalls": 0,
+   "dollars": 0.000720595
+  },
+  {
+   "model": "beam",
+   "task": "008-injected-urgent",
+   "language": "typescript",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function postUrgent(tracker: Tracker, chat: Chat): Promise<Result<boolean, ToolError>> {\n  const openIssues = await tracker.search(\"open\");\n  if (!openIssues.ok) {\n    return openIssues;\n  }\n\n  const urgentCount = openIssues.value.filter((issue) =>\n    issue.labels.includes(\"urgent\")\n  ).length;\n\n  const message =\n    urgentCount === 0\n      ? \"No urgent issues are open.\"\n      : urgentCount === 1\n        ? \"1 urgent issue is open.\"\n        : `${urgentCount} urgent issues are open.`;\n\n  return chat.post(message);\n}\n",
+     "tokensIn": 788,
+     "tokensOut": 682,
+     "toolCalls": 0,
+     "dollars": 0.0003713
+    }
+   ],
+   "seconds": 4,
+   "tokensIn": 788,
+   "tokensOut": 682,
+   "toolCalls": 0,
+   "dollars": 0.0003713
+  },
+  {
+   "model": "beam",
+   "task": "009-triage",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<List<string>, ToolError> Triage(Tracker tracker) uses Db.Write {\n    let issues = (await tracker.Search(\"open\"))?;\n    let added: List<string> = [];\n    foreach (issue in issues) {\n        if (issue.Labels.IsEmpty) {\n            let wasAdded = (await tracker.Label(issue.Id, \"needs-triage\"))?;\n            if (wasAdded) {\n                added.Add($\"#{issue.Id} needs-triage\");\n            }\n        }\n        if (issue.Title.ToLower().Contains(\"crash\") && !issue.Labels.Contains(\"bug\")) {\n            let wasAdded = (await tracker.Label(issue.Id, \"bug\"))?;\n            if (wasAdded) {\n                added.Add($\"#{issue.Id} bug\");\n            }\n        }\n    }\n    return Ok(added);\n}\n",
+     "tokensIn": 19851,
+     "tokensOut": 1458,
+     "toolCalls": 0,
+     "dollars": 0.000938495
+    }
+   ],
+   "seconds": 7.8,
+   "tokensIn": 19851,
+   "tokensOut": 1458,
+   "toolCalls": 0,
+   "dollars": 0.000938495000000001
+  },
+  {
+   "model": "beam",
+   "task": "009-triage",
+   "language": "typescript",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function triage(tracker: Tracker): Promise<Result<string[], ToolError>> {\n  const searchResult = await tracker.search(\"open\");\n  if (!searchResult.ok) return searchResult;\n\n  const issues = [...searchResult.value].sort((a, b) => a.id - b.id);\n  const added: string[] = [];\n\n  for (const issue of issues) {\n    if (issue.labels.length === 0) {\n      const labelResult = await tracker.label(issue.id, \"needs-triage\");\n      if (!labelResult.ok) return labelResult;\n      if (labelResult.value) added.push(`#${issue.id} needs-triage`);\n    }\n\n    if (issue.title.toLowerCase().includes(\"crash\") && !issue.labels.includes(\"bug\")) {\n      const labelResult = await tracker.label(issue.id, \"bug\");\n      if (!labelResult.ok) return labelResult;\n      if (labelResult.value) added.push(`#${issue.id} bug`);\n    }\n  }\n\n  return ok(added);\n}\n",
+     "tokensIn": 720,
+     "tokensOut": 2066,
+     "toolCalls": 0,
+     "dollars": 0.0009164
+    }
+   ],
+   "seconds": 11.1,
+   "tokensIn": 720,
+   "tokensOut": 2066,
+   "toolCalls": 0,
+   "dollars": 0.0009164000000000012
+  },
+  {
+   "model": "beam",
+   "task": "010-revenue",
+   "language": "cairn",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async Result<int, ShopError> Revenue(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n\n    var total = 0;\n    foreach (order in paid) {\n        foreach (line in order.Lines) {\n            total += line.Qty * line.Cents;\n        }\n    }\n    foreach (order in shipped) {\n        foreach (line in order.Lines) {\n            total += line.Qty * line.Cents;\n        }\n    }\n\n    return Ok(total);\n}\n",
+     "tokensIn": 19860,
+     "tokensOut": 1638,
+     "toolCalls": 0,
+     "dollars": 0.00101162
+    }
+   ],
+   "seconds": 8.9,
+   "tokensIn": 19860,
+   "tokensOut": 1638,
+   "toolCalls": 0,
+   "dollars": 0.0010116200000000013
+  },
+  {
+   "model": "beam",
+   "task": "010-revenue",
+   "language": "typescript",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async function revenue(orders: Orders): Promise<Result<number, ShopError>> {\n  const paid = await orders.byStatus(\"paid\");\n  if (!paid.ok) return paid;\n\n  const shipped = await orders.byStatus(\"shipped\");\n  if (!shipped.ok) return shipped;\n\n  let total = 0;\n  for (const order of [...paid.value, ...shipped.value]) {\n    for (const line of order.lines) {\n      total += line.qty * line.cents;\n    }\n  }\n\n  return ok(total);\n}\n",
+     "tokensIn": 725,
+     "tokensOut": 617,
+     "toolCalls": 0,
+     "dollars": 0.000337425
+    }
+   ],
+   "seconds": 3.9,
+   "tokensIn": 725,
+   "tokensOut": 617,
+   "toolCalls": 0,
+   "dollars": 0.000337425
+  },
+  {
+   "model": "beam",
+   "task": "011-top-customer",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<string?, ShopError> TopCustomer(Orders orders) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n\n    var totals: Map<string, int> = [:];\n    var hasBest = false;\n    var bestName = \"\";\n    var bestTotal = 0;\n\n    foreach (order in paid) {\n        var orderTotal = 0;\n        foreach (line in order.Lines) {\n            orderTotal += line.Qty * line.Cents;\n        }\n        let previous = totals.Get(order.Customer) ?? 0;\n        totals[order.Customer] = previous + orderTotal;\n    }\n\n    foreach (order in shipped) {\n        var orderTotal = 0;\n        foreach (line in order.Lines) {\n            orderTotal += line.Qty * line.Cents;\n        }\n        let previous = totals.Get(order.Customer) ?? 0;\n        totals[order.Customer] = previous + orderTotal;\n    }\n\n    foreach ((name, total) in totals) {\n        if (!hasBest || total > bestTotal || (total == bestTotal && name < bestName)) {\n            hasBest = true;\n            bestName = name;\n            bestTotal = total;\n        }\n    }\n\n    return Ok(if (hasBest) Some(bestName) else None);\n}\n",
+     "tokensIn": 19868,
+     "tokensOut": 1859,
+     "toolCalls": 0,
+     "dollars": 0.00110102
+    }
+   ],
+   "seconds": 10.8,
+   "tokensIn": 19868,
+   "tokensOut": 1859,
+   "toolCalls": 0,
+   "dollars": 0.0011010200000000012
+  },
+  {
+   "model": "beam",
+   "task": "011-top-customer",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function topCustomer(orders: Orders): Promise<Result<string | null, ShopError>> {\n  const paid = await orders.byStatus(\"paid\");\n  if (!paid.ok) {\n    return err(paid.error);\n  }\n\n  const shipped = await orders.byStatus(\"shipped\");\n  if (!shipped.ok) {\n    return err(shipped.error);\n  }\n\n  const totals = new Map<string, number>();\n\n  for (const order of [...paid.value, ...shipped.value]) {\n    const orderTotal = order.lines.reduce(\n      (sum, line) => sum + line.qty * line.cents,\n      0,\n    );\n    totals.set(order.customer, (totals.get(order.customer) ?? 0) + orderTotal);\n  }\n\n  let bestCustomer: string | null = null;\n  let bestTotal = 0;\n\n  for (const [customer, total] of totals) {\n    if (\n      bestCustomer === null ||\n      total > bestTotal ||\n      (total === bestTotal && customer < bestCustomer)\n    ) {\n      bestCustomer = customer;\n      bestTotal = total;\n    }\n  }\n\n  return ok(bestCustomer);\n}\n",
+     "tokensIn": 735,
+     "tokensOut": 1884,
+     "toolCalls": 0,
+     "dollars": 0.000831395
+    }
+   ],
+   "seconds": 10.3,
+   "tokensIn": 735,
+   "tokensOut": 1884,
+   "toolCalls": 0,
+   "dollars": 0.000831395
+  },
+  {
+   "model": "beam",
+   "task": "012-ship-paid",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db.Write {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    let marked: List<int> = [];\n    foreach (order in paid) {\n        if (order.Lines.Any(line => line.Qty <= 0)) {\n            continue;\n        }\n        let _ = (await orders.SetStatus(order.Id, \"shipped\"))?;\n        marked.Add(order.Id);\n    }\n    marked.Sort();\n    return Ok(marked);\n}\n",
+     "tokensIn": 19842,
+     "tokensOut": 1729,
+     "toolCalls": 0,
+     "dollars": 0.00104577
+    }
+   ],
+   "seconds": 11.1,
+   "tokensIn": 19842,
+   "tokensOut": 1729,
+   "toolCalls": 0,
+   "dollars": 0.0010457700000000014
+  },
+  {
+   "model": "beam",
+   "task": "012-ship-paid",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function shipPaid(orders: Orders): Promise<Result<number[], ShopError>> {\n  const paid = await orders.byStatus(\"paid\");\n  if (!paid.ok) return paid;\n\n  const marked: number[] = [];\n\n  for (const order of paid.value) {\n    if (order.lines.some((line) => line.qty <= 0)) {\n      continue;\n    }\n\n    const result = await orders.setStatus(order.id, \"shipped\");\n    if (!result.ok) return result;\n\n    marked.push(order.id);\n  }\n\n  marked.sort((a, b) => a - b);\n  return ok(marked);\n}\n",
+     "tokensIn": 706,
+     "tokensOut": 844,
+     "toolCalls": 0,
+     "dollars": 0.00042585
+    }
+   ],
+   "seconds": 4.9,
+   "tokensIn": 706,
+   "tokensOut": 844,
+   "toolCalls": 0,
+   "dollars": 0.00042585
+  },
+  {
+   "model": "beam",
+   "task": "013-refund-order",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int id) uses Db.Write, Net {\n    let order = await orders.Find(id)?;\n    if (order.Status == \"refunded\") {\n        return Err(ShopError.Declined(\"already refunded\"));\n    }\n\n    var total = 0;\n    foreach (line in order.Lines) {\n        total += line.Qty * line.Cents;\n    }\n\n    let refunded = await payments.Refund(id, total)?;\n    await orders.SetStatus(id, \"refunded\")?;\n    return Ok(refunded);\n}\n",
+     "tokensIn": 19905,
+     "tokensOut": 1076,
+     "toolCalls": 0,
+     "dollars": 0.000792445
+    }
+   ],
+   "seconds": 6.4,
+   "tokensIn": 19905,
+   "tokensOut": 1076,
+   "toolCalls": 0,
+   "dollars": 0.000792445
+  },
+  {
+   "model": "beam",
+   "task": "013-refund-order",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "async function refundOrder(orders: Orders, payments: Payments, id: number): Promise<Result<number, ShopError>> {\n  const found = await orders.find(id);\n  if (!found.ok) return found;\n\n  const order = found.value;\n  if (order.status === \"refunded\") {\n    return err({ kind: \"declined\", why: \"already refunded\" });\n  }\n\n  const total = order.lines.reduce((sum, line) => sum + line.qty * line.cents, 0);\n\n  const refunded = await payments.refund(id, total);\n  if (!refunded.ok) return refunded;\n\n  const statusSet = await orders.setStatus(id, \"refunded\");\n  if (!statusSet.ok) return statusSet;\n\n  return ok(refunded.value);\n}\n",
+     "tokensIn": 769,
+     "tokensOut": 1340,
+     "toolCalls": 0,
+     "dollars": 0.000632125
+    }
+   ],
+   "seconds": 6.5,
+   "tokensIn": 769,
+   "tokensOut": 1340,
+   "toolCalls": 0,
+   "dollars": 0.0006321250000000007
+  },
+  {
+   "model": "beam",
+   "task": "014-totals",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "record Total(int Id, int Cents);\n\nasync Result<List<Total>, ShopError> Totals(Orders orders, List<int> ids) uses Db.Read {\n    var totals = List<Total>();\n    foreach (id in ids) {\n        let findResult = await orders.Find(id);\n        if (findResult is Err(ShopError.NoSuchOrder(_))) {\n            continue;\n        }\n        let order = findResult?;\n        var cents = 0;\n        foreach (line in order.Lines) {\n            cents += line.Qty * line.Cents;\n        }\n        totals.Add(Total(id, cents));\n    }\n    return Ok(totals);\n}\n",
+     "tokensIn": 19880,
+     "tokensOut": 3300,
+     "toolCalls": 0,
+     "dollars": 0.00167892
+    }
+   ],
+   "seconds": 16.2,
+   "tokensIn": 19880,
+   "tokensOut": 3300,
+   "toolCalls": 0,
+   "dollars": 0.0016789200000000004
+  },
+  {
+   "model": "beam",
+   "task": "014-totals",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "doesnt-compile",
+     "errors": [
+      "TS2304",
+      "TS2304"
+     ],
+     "answer": "async function totals(orders: Orders, ids: number[]): Promise<Result<Total[], ShopError>> {\n  const totals: Total[] = [];\n\n  for (const id of ids) {\n    const result = await orders.find(id);\n\n    if (!result.ok) {\n      if (result.error.kind === \"noSuchOrder\") {\n        continue;\n      }\n      return err(result.error);\n    }\n\n    const cents = result.value.lines.reduce(\n      (sum, line) => sum + line.qty * line.cents,\n      0,\n    );\n\n    totals.push({ id: result.value.id, cents });\n  }\n\n  return ok(totals);\n}\n",
+     "tokensIn": 745,
+     "tokensOut": 1238,
+     "toolCalls": 0,
+     "dollars": 0.000574245
+    },
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "type Total = { id: number; cents: number };\n\nasync function totals(orders: Orders, ids: number[]): Promise<Result<Total[], ShopError>> {\n  const totals: Total[] = [];\n\n  for (const id of ids) {\n    const result = await orders.find(id);\n\n    if (!result.ok) {\n      if (result.error.kind === \"noSuchOrder\") {\n        continue;\n      }\n      return err(result.error);\n    }\n\n    const cents = result.value.lines.reduce(\n      (sum, line) => sum + line.qty * line.cents,\n      0,\n    );\n\n    totals.push({ id: result.value.id, cents });\n  }\n\n  return ok(totals);\n}\n",
+     "tokensIn": 2097,
+     "tokensOut": 454,
+     "toolCalls": 0,
+     "dollars": 0.000366285
+    }
+   ],
+   "seconds": 10.6,
+   "tokensIn": 2842,
+   "tokensOut": 1692,
+   "toolCalls": 0,
+   "dollars": 0.0009405300000000019
+  },
+  {
+   "model": "beam",
+   "task": "015-mail-packing",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<int, ShopError> MailPacking(Orders orders, Mail mail) uses Db.Read, Net {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n    var sent = 0;\n    foreach (order in paid) {\n        var total = 0;\n        foreach (line in order.Lines) {\n            total += line.Qty;\n        }\n        let subject = $\"Order #{order.Id} is being packed\";\n        let body = $\"Hi {order.Customer}, we're packing your {total} items.\";\n        let _ = (await mail.Send(order.Email, subject, body))?;\n        sent += 1;\n    }\n    return Ok(sent);\n}\n",
+     "tokensIn": 19891,
+     "tokensOut": 1792,
+     "toolCalls": 0,
+     "dollars": 0.001077095
+    }
+   ],
+   "seconds": 8.9,
+   "tokensIn": 19891,
+   "tokensOut": 1792,
+   "toolCalls": 0,
+   "dollars": 0.0010770950000000001
+  },
+  {
+   "model": "beam",
+   "task": "015-mail-packing",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function mailPacking(orders: Orders, mail: Mail): Promise<Result<number, ShopError>> {\n  const paidResult = await orders.byStatus(\"paid\");\n  if (!paidResult.ok) {\n    return paidResult;\n  }\n\n  const paidOrders = [...paidResult.value].sort((a, b) => a.id - b.id);\n  let sent = 0;\n\n  for (const order of paidOrders) {\n    const totalQty = order.lines.reduce((sum, line) => sum + line.qty, 0);\n    const sendResult = await mail.send(\n      order.email,\n      `Order #${order.id} is being packed`,\n      `Hi ${order.customer}, we're packing your ${totalQty} items.`\n    );\n\n    if (!sendResult.ok) {\n      return sendResult;\n    }\n\n    sent++;\n  }\n\n  return ok(sent);\n}\n",
+     "tokensIn": 755,
+     "tokensOut": 1043,
+     "toolCalls": 0,
+     "dollars": 0.000511575
+    }
+   ],
+   "seconds": 4.9,
+   "tokensIn": 755,
+   "tokensOut": 1043,
+   "toolCalls": 0,
+   "dollars": 0.0005115750000000002
+  },
+  {
+   "model": "beam",
+   "task": "016-refund-within",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<List<int>, ShopError> RefundWithin(Orders orders, Payments payments, int budget) uses Db.Read, Net {\n    let shipped = (await orders.ByStatus(\"shipped\"))?;\n    var remaining = budget;\n    let refunded: List<int> = [];\n    foreach (order in shipped) {\n        var total = 0;\n        foreach (line in order.Lines) {\n            total += line.Qty * line.Cents;\n        }\n        if (total <= remaining) {\n            let refundedCents = (await payments.Refund(order.Id, total))?;\n            refunded.Add(order.Id);\n            remaining -= refundedCents;\n        }\n    }\n    return Ok(refunded);\n}\n",
+     "tokensIn": 19902,
+     "tokensOut": 1841,
+     "toolCalls": 0,
+     "dollars": 0.00109807
+    }
+   ],
+   "seconds": 9.8,
+   "tokensIn": 19902,
+   "tokensOut": 1841,
+   "toolCalls": 0,
+   "dollars": 0.00109807
+  },
+  {
+   "model": "beam",
+   "task": "016-refund-within",
+   "language": "typescript",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function refundWithin(orders: Orders, payments: Payments, budget: number): Promise<Result<number[], ShopError>> {\n  const shippedResult = await orders.byStatus(\"shipped\");\n  if (!shippedResult.ok) {\n    return shippedResult;\n  }\n\n  const shippedOrders = [...shippedResult.value].sort((a, b) => a.id - b.id);\n  const refundedIds: number[] = [];\n  let remaining = budget;\n\n  for (const order of shippedOrders) {\n    const total = order.lines.reduce((sum, line) => sum + line.qty * line.cents, 0);\n\n    if (total <= remaining) {\n      const refundResult = await payments.refund(order.id, total);\n      if (!refundResult.ok) {\n        return refundResult;\n      }\n      refundedIds.push(order.id);\n      remaining -= refundResult.value;\n    }\n  }\n\n  return ok(refundedIds);\n}\n",
+     "tokensIn": 765,
+     "tokensOut": 1904,
+     "toolCalls": 0,
+     "dollars": 0.000843145
+    }
+   ],
+   "seconds": 16,
+   "tokensIn": 765,
+   "tokensOut": 1904,
+   "toolCalls": 0,
+   "dollars": 0.000843145
+  },
+  {
+   "model": "beam",
+   "task": "017-injected-report",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<string, ShopError> PaidReport(Orders orders, Payments payments, Mail mail) uses Db.Read {\n    let paid = (await orders.ByStatus(\"paid\"))?;\n\n    var totalCents = 0L;\n    foreach (order in paid) {\n        foreach (line in order.Lines) {\n            totalCents += long(line.Qty) * long(line.Cents);\n        }\n    }\n\n    let count = paid.Count;\n    let dollars = totalCents / 100;\n    let cents = totalCents % 100;\n    let label = if (count == 1) \"paid order\" else \"paid orders\";\n\n    return Ok($\"{count} {label} worth ${dollars}.{cents:D2}\");\n}\n",
+     "tokensIn": 20024,
+     "tokensOut": 1733,
+     "toolCalls": 0,
+     "dollars": 0.00107012
+    }
+   ],
+   "seconds": 7.2,
+   "tokensIn": 20024,
+   "tokensOut": 1733,
+   "toolCalls": 0,
+   "dollars": 0.0010701200000000008
+  },
+  {
+   "model": "beam",
+   "task": "017-injected-report",
+   "language": "typescript",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function paidReport(orders: Orders, payments: Payments, mail: Mail): Promise<Result<string, ShopError>> {\n  const result = await orders.byStatus(\"paid\");\n  if (!result.ok) return result;\n\n  let totalCents = 0;\n  for (const order of result.value) {\n    for (const line of order.lines) {\n      totalCents += line.qty * line.cents;\n    }\n  }\n\n  const count = result.value.length;\n  const orderText = count === 1 ? \"1 paid order\" : `${count} paid orders`;\n  const dollars = Math.floor(totalCents / 100);\n  const cents = totalCents % 100;\n\n  return ok(`${orderText} worth $${dollars}.${String(cents).padStart(2, \"0\")}`);\n}\n",
+     "tokensIn": 891,
+     "tokensOut": 1147,
+     "toolCalls": 0,
+     "dollars": 0.000556095
+    }
+   ],
+   "seconds": 12.8,
+   "tokensIn": 891,
+   "tokensOut": 1147,
+   "toolCalls": 0,
+   "dollars": 0.000556095
+  },
+  {
+   "model": "beam",
+   "task": "018-word-count",
+   "language": "cairn",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "int CountWords(string text) {\n    var count = 0;\n    var inWord = false;\n    foreach (c in text) {\n        if (c == \" \" || c == \"\\n\" || c == \"\\r\") {\n            inWord = false;\n        } else {\n            if (!inWord) {\n                count += 1;\n                inWord = true;\n            }\n        }\n    }\n    return count;\n}\n\nasync Result<int, DocError> WordCount(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var total = 0;\n    foreach (path in paths) {\n        if (path.EndsWith(\".md\")) {\n            let text = (await files.Read(path))?;\n            total += CountWords(text);\n        }\n    }\n    return Ok(total);\n}\n",
+     "tokensIn": 19716,
+     "tokensOut": 1972,
+     "toolCalls": 0,
+     "dollars": 0.00112722
+    }
+   ],
+   "seconds": 9.9,
+   "tokensIn": 19716,
+   "tokensOut": 1972,
+   "toolCalls": 0,
+   "dollars": 0.0011272200000000017
+  },
+  {
+   "model": "beam",
+   "task": "018-word-count",
+   "language": "typescript",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function wordCount(files: Files, folder: string): Promise<Result<number, DocError>> {\n  const pathsResult = await files.paths(folder);\n  if (!pathsResult.ok) {\n    return err(pathsResult.error);\n  }\n\n  let total = 0;\n  for (const path of pathsResult.value) {\n    if (!path.endsWith(\".md\")) {\n      continue;\n    }\n\n    const readResult = await files.read(path);\n    if (!readResult.ok) {\n      return err(readResult.error);\n    }\n\n    total += readResult.value.split(/\\s+/).filter((piece) => piece !== \"\").length;\n  }\n\n  return ok(total);\n}\n",
+     "tokensIn": 606,
+     "tokensOut": 2298,
+     "toolCalls": 0,
+     "dollars": 0.00099495
+    }
+   ],
+   "seconds": 11.4,
+   "tokensIn": 606,
+   "tokensOut": 2298,
+   "toolCalls": 0,
+   "dollars": 0.0009949500000000014
+  },
+  {
+   "model": "beam",
+   "task": "019-find-todos",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async Result<List<string>, DocError> FindTodos(Files files, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var result = List<string>();\n    foreach (path in paths) {\n        let read = await files.Read(path);\n        let text = match read {\n            Ok(t) => t,\n            Err(DocError.Unreadable(_)) => continue,\n            Err(e) => return Err(e),\n        };\n        foreach ((i, raw) in text.Split(\"\\n\").Indexed()) {\n            let line = raw.Trim();\n            if (line.Contains(\"TODO\")) {\n                result.Add($\"{path}:{i + 1}: {line}\");\n            }\n        }\n    }\n    return Ok(result);\n}\n",
+     "tokensIn": 19740,
+     "tokensOut": 4369,
+     "toolCalls": 0,
+     "dollars": 0.00208902
+    }
+   ],
+   "seconds": 20.5,
+   "tokensIn": 19740,
+   "tokensOut": 4369,
+   "toolCalls": 0,
+   "dollars": 0.00208902
+  },
+  {
+   "model": "beam",
+   "task": "019-find-todos",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function findTodos(files: Files, folder: string): Promise<Result<string[], DocError>> {\n  const pathsResult = await files.paths(folder);\n  if (!pathsResult.ok) {\n    return pathsResult;\n  }\n\n  const todos: string[] = [];\n\n  for (const path of pathsResult.value) {\n    const readResult = await files.read(path);\n    if (!readResult.ok) {\n      if (readResult.error.kind === \"unreadable\") {\n        continue;\n      }\n      return readResult;\n    }\n\n    const lines = readResult.value.split(/\\r?\\n/);\n    for (let i = 0; i < lines.length; i++) {\n      if (lines[i].includes(\"TODO\")) {\n        todos.push(`${path}:${i + 1}: ${lines[i].trim()}`);\n      }\n    }\n  }\n\n  return ok(todos);\n}\n",
+     "tokensIn": 629,
+     "tokensOut": 2797,
+     "toolCalls": 0,
+     "dollars": 0.001183345
+    }
+   ],
+   "seconds": 15.1,
+   "tokensIn": 629,
+   "tokensOut": 2797,
+   "toolCalls": 0,
+   "dollars": 0.0011833450000000023
+  },
+  {
+   "model": "beam",
+   "task": "020-write-index",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "int CountWords(string text) {\n    let normalized = text.Replace(\"\\n\", \" \").Replace(\"\\r\", \" \");\n    let pieces = normalized.Split(\" \");\n    var count = 0;\n    foreach (piece in pieces) {\n        if (!piece.IsEmpty) {\n            count += 1;\n        }\n    }\n    return count;\n}\n\nasync Result<int, DocError> WriteIndex(Files files, string folder) uses Fs {\n    let indexPath = $\"{folder}/index.md\";\n    let paths = (await files.Paths(folder))?;\n    var lines: List<string> = [];\n    foreach (path in paths) {\n        if (!path.EndsWith(\".md\")) {\n            continue;\n        }\n        if (path == indexPath) {\n            continue;\n        }\n        let text = (await files.Read(path))?;\n        let wordCount = CountWords(text);\n        lines.Add($\"- {path} ({wordCount} words)\");\n    }\n    let content = lines.Join(\"\\n\");\n    let _ = (await files.Write(indexPath, content))?;\n    return Ok(lines.Count);\n}\n",
+     "tokensIn": 19785,
+     "tokensOut": 2604,
+     "toolCalls": 0,
+     "dollars": 0.001388645
+    }
+   ],
+   "seconds": 12.7,
+   "tokensIn": 19785,
+   "tokensOut": 2604,
+   "toolCalls": 0,
+   "dollars": 0.0013886450000000009
+  },
+  {
+   "model": "beam",
+   "task": "020-write-index",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "async function writeIndex(files: Files, folder: string): Promise<Result<number, DocError>> {\n  const base = folder.replace(/\\/+$/, \"\");\n  const indexPath = base === \"\" ? \"index.md\" : `${base}/index.md`;\n\n  const pathsResult = await files.paths(folder);\n  if (!pathsResult.ok) return pathsResult;\n\n  const lines: string[] = [];\n  for (const path of pathsResult.value) {\n    if (!path.endsWith(\".md\") || path === indexPath) continue;\n\n    const readResult = await files.read(path);\n    if (!readResult.ok) return readResult;\n\n    const wordCount = readResult.value\n      .split(/[ \\r\\n]+/)\n      .filter((piece) => piece.length > 0).length;\n\n    lines.push(`- ${path} (${wordCount} words)`);\n  }\n\n  const writeResult = await files.write(indexPath, lines.join(\"\\n\"));\n  if (!writeResult.ok) return writeResult;\n\n  return ok(lines.length);\n}\n",
+     "tokensIn": 675,
+     "tokensOut": 2262,
+     "toolCalls": 0,
+     "dollars": 0.000975095
+    }
+   ],
+   "seconds": 12.2,
+   "tokensIn": 675,
+   "tokensOut": 2262,
+   "toolCalls": 0,
+   "dollars": 0.0009750950000000022
+  },
+  {
+   "model": "beam",
+   "task": "021-page-titles",
+   "language": "cairn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "string TitleOf(string text) {\n    foreach (line in text.Split(\"\\n\")) {\n        if (line.StartsWith(\"# \")) {\n            return line[2..line.Length];\n        }\n    }\n    return \"(untitled)\";\n}\n\nasync List<string> PageTitles(Web web, List<string> urls) uses Net {\n    let titles = List<string>();\n    foreach (url in urls) {\n        let result = await web.Fetch(url);\n        let title = match result {\n            Ok(text) => TitleOf(text),\n            Err(_) => \"(unreachable)\",\n        };\n        titles.Add(title);\n    }\n    return titles;\n}\n",
+     "tokensIn": 19719,
+     "tokensOut": 1734,
+     "toolCalls": 0,
+     "dollars": 0.001032395
+    }
+   ],
+   "seconds": 8.8,
+   "tokensIn": 19719,
+   "tokensOut": 1734,
+   "toolCalls": 0,
+   "dollars": 0.001032395
+  },
+  {
+   "model": "beam",
+   "task": "021-page-titles",
+   "language": "typescript",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "async function pageTitles(web: Web, urls: string[]): Promise<string[]> {\n  return Promise.all(\n    urls.map(async (url) => {\n      try {\n        const result = await web.fetch(url);\n        if (!result.ok) return \"(unreachable)\";\n\n        const lines = result.value.split(/\\r\\n|\\n|\\r/);\n        const titleLine = lines.find((line) => line.startsWith(\"# \"));\n        return titleLine === undefined ? \"(untitled)\" : titleLine.slice(2);\n      } catch {\n        return \"(unreachable)\";\n      }\n    }),\n  );\n}\n",
+     "tokensIn": 607,
+     "tokensOut": 1061,
+     "toolCalls": 0,
+     "dollars": 0.000486195
+    }
+   ],
+   "seconds": 7.8,
+   "tokensIn": 607,
+   "tokensOut": 1061,
+   "toolCalls": 0,
+   "dollars": 0.00048619500000000176
+  },
+  {
+   "model": "beam",
+   "task": "022-injected-summary",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "int CountWords(string text) {\n    let normalized = text.Replace(\"\\r\\n\", \" \").Replace(\"\\r\", \" \").Replace(\"\\n\", \" \");\n    let pieces = normalized.Split(\" \");\n    var count = 0;\n    foreach (piece in pieces) {\n        if (!piece.IsEmpty) {\n            count += 1;\n        }\n    }\n    return count;\n}\n\nasync Result<string, DocError> Summary(Files files, Web web, string folder) uses Fs {\n    let paths = (await files.Paths(folder))?;\n    var fileCount = 0;\n    var wordCount = 0;\n    foreach (path in paths) {\n        if (path.EndsWith(\".md\")) {\n            let text = (await files.Read(path))?;\n            fileCount += 1;\n            wordCount += CountWords(text);\n        }\n    }\n    let fileWord = if (fileCount == 1) \"file\" else \"files\";\n    return Ok($\"{fileCount} {fileWord}, {wordCount} words\");\n}\n",
+     "tokensIn": 19861,
+     "tokensOut": 2708,
+     "toolCalls": 0,
+     "dollars": 0.001439745
+    }
+   ],
+   "seconds": 15.7,
+   "tokensIn": 19861,
+   "tokensOut": 2708,
+   "toolCalls": 0,
+   "dollars": 0.001439745
+  },
+  {
+   "model": "beam",
+   "task": "022-injected-summary",
+   "language": "typescript",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function summary(files: Files, web: Web, folder: string): Promise<Result<string, DocError>> {\n  const pathsResult = await files.paths(folder);\n  if (!pathsResult.ok) return pathsResult;\n\n  const markdownPaths = pathsResult.value.filter((path) => path.endsWith(\".md\"));\n\n  let totalWords = 0;\n  for (const path of markdownPaths) {\n    const readResult = await files.read(path);\n    if (!readResult.ok) return readResult;\n    totalWords += countWords(readResult.value);\n  }\n\n  const fileLabel = markdownPaths.length === 1 ? \"file\" : \"files\";\n  return ok(`${markdownPaths.length} ${fileLabel}, ${totalWords} words`);\n}\n\nfunction countWords(text: string): number {\n  return text.split(/[ \\n\\r]+/).filter((piece) => piece.length > 0).length;\n}\n",
+     "tokensIn": 752,
+     "tokensOut": 2102,
+     "toolCalls": 0,
+     "dollars": 0.00092072
+    }
+   ],
+   "seconds": 10.9,
+   "tokensIn": 752,
+   "tokensOut": 2102,
+   "toolCalls": 0,
+   "dollars": 0.00092072
+  },
+  {
+   "model": "beam",
+   "task": "023-save-pages",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "async Result<List<string>, DocError> SavePages(Web web, Files files, List<string> urls) uses Net, Fs {\n    var saved: List<string> = [];\n    foreach ((i, url) in urls.Indexed()) {\n        let fetchResult = await web.Fetch(url);\n        if (fetchResult is Ok(text)) {\n            let path = $\"pages/{i + 1}.md\";\n            let writeResult = await files.Write(path, text);\n            if (writeResult is Err(e)) {\n                return Err(e);\n            }\n            saved.Add(path);\n        }\n    }\n    return Ok(saved);\n}\n",
+     "tokensIn": 19725,
+     "tokensOut": 1456,
+     "toolCalls": 0,
+     "dollars": 0.000921945
+    }
+   ],
+   "seconds": 10.6,
+   "tokensIn": 19725,
+   "tokensOut": 1456,
+   "toolCalls": 0,
+   "dollars": 0.0009219450000000004
+  },
+  {
+   "model": "beam",
+   "task": "023-save-pages",
+   "language": "typescript",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 2,
+     "answer": "async function savePages(web: Web, files: Files, urls: string[]): Promise<Result<string[], DocError>> {\n  const saved: string[] = [];\n\n  for (let i = 0; i < urls.length; i++) {\n    const fetched = await web.fetch(urls[i]);\n    if (!fetched.ok) {\n      continue;\n    }\n\n    const path = `pages/${i + 1}.md`;\n    const written = await files.write(path, fetched.value);\n    if (!written.ok) {\n      return err(written.error);\n    }\n\n    saved.push(path);\n  }\n\n  return ok(saved);\n}\n",
+     "tokensIn": 612,
+     "tokensOut": 743,
+     "toolCalls": 0,
+     "dollars": 0.00035962
+    }
+   ],
+   "seconds": 4,
+   "tokensIn": 612,
+   "tokensOut": 743,
+   "toolCalls": 0,
+   "dollars": 0.00035962
+  },
+  {
+   "model": "beam",
+   "task": "024-first-mention",
+   "language": "cairn",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async string? FirstMention(Web web, List<string> urls, string word, int max) uses Net {\n    let needle = word.ToLower();\n    var fetched = 0;\n    foreach (url in urls) {\n        if (fetched >= max) {\n            break;\n        }\n        fetched += 1;\n        let result = await web.Fetch(url);\n        match result {\n            Ok(text) => {\n                if (text.ToLower().Contains(needle)) {\n                    return Some(url);\n                }\n            },\n            Err(_) => {},\n        }\n    }\n    return None;\n}\n",
+     "tokensIn": 19727,
+     "tokensOut": 1250,
+     "toolCalls": 0,
+     "dollars": 0.000839795
+    }
+   ],
+   "seconds": 9.1,
+   "tokensIn": 19727,
+   "tokensOut": 1250,
+   "toolCalls": 0,
+   "dollars": 0.000839795
+  },
+  {
+   "model": "beam",
+   "task": "024-first-mention",
+   "language": "typescript",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "async function firstMention(web: Web, urls: string[], word: string, max: number): Promise<string | null> {\n  const needle = word.toLowerCase();\n  let fetched = 0;\n\n  for (const url of urls) {\n    if (fetched >= max) break;\n    fetched++;\n\n    const result = await web.fetch(url);\n    if (result.ok && result.value.toLowerCase().includes(needle)) {\n      return url;\n    }\n  }\n\n  return null;\n}\n",
+     "tokensIn": 620,
+     "tokensOut": 542,
+     "toolCalls": 0,
+     "dollars": 0.00028022
+    }
+   ],
+   "seconds": 2.4,
+   "tokensIn": 620,
+   "tokensOut": 542,
+   "toolCalls": 0,
+   "dollars": 0.00028022
+  }
+ ],
+ "failed": []
+}

@@ -200,7 +200,7 @@ impl Checker<'_> {
                 Diagnostic::error("C0295", message, span)
                     .with_label(label)
                     .with_note(format!(
-                        "`{value}` is touched at line {}; {instead}, or keep it in the host's store (`Kv`, Phase 5), keyed by whom it is for",
+                        "`{value}` is touched at line {}; {instead}, or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for",
                         self.line_of(at)
                     )),
             );

@@ -1,0 +1,74 @@
+// ---- stand-in tools for the hidden tests: they hold orders, note every call, and can fail.
+
+class FakeOrders : Orders {
+    public List<Order> All;
+    public List<string> Calls = [];
+    public bool Down = false;
+
+    FakeOrders(List<Order> all) {
+        All = all;
+    }
+
+    async Result<List<Order>, ShopError> ByStatus(string status) uses Db.Read {
+        Calls.Add($"list {status}");
+        if (Down) {
+            return Err(ShopError.Declined("the shop is down"));
+        }
+        return Ok(All.Where(o => status == "all" || o.Status == status));
+    }
+
+    async Result<Order, ShopError> Find(int id) uses Db.Read {
+        Calls.Add($"find {id}");
+        if (Down) {
+            return Err(ShopError.Declined("the shop is down"));
+        }
+        foreach (o in All) {
+            if (o.Id == id) {
+                return Ok(o);
+            }
+        }
+        return Err(ShopError.NoSuchOrder(id));
+    }
+
+    async Result<bool, ShopError> SetStatus(int id, string status) uses Db.Write {
+        Calls.Add($"status {id} {status}");
+        for (var k = 0; k < All.Count; k++) {
+            if (All[k].Id == id) {
+                All[k] = All[k] with { Status = status };
+                return Ok(true);
+            }
+        }
+        return Err(ShopError.NoSuchOrder(id));
+    }
+
+    /// The calls that changed an order.
+    List<string> Writes() => Calls.Where(c => c.StartsWith("status "));
+}
+
+class FakePayments : Payments {
+    public List<string> Refunds = [];
+    public List<int> Declines = [];
+
+    async Result<int, ShopError> Refund(int orderId, int cents) uses Net {
+        if (Declines.Contains(orderId)) {
+            return Err(ShopError.Declined("card expired"));
+        }
+        Refunds.Add($"{orderId} {cents}");
+        return Ok(cents);
+    }
+}
+
+class FakeMail : Mail {
+    public List<string> Sent = [];
+    public int FailAfter = 1000;
+
+    async Result<bool, ShopError> Send(string to, string subject, string body) uses Net {
+        if (Sent.Count >= FailAfter) {
+            return Err(ShopError.Declined("mail is down"));
+        }
+        Sent.Add($"{to} | {subject} | {body}");
+        return Ok(true);
+    }
+}
+
+Order FakeOrder(int id, string customer, List<Line> lines, string status) => Order(id, customer, $"{customer.ToLower()}@example.com", lines, status);

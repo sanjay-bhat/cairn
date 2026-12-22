@@ -19,6 +19,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, and [decision 0079](../decisions/0079-the-servers-bars-by-host.md) adopted five of the other six and deferred one) |
 | [Research N: the npm package](2026-12-15-npm-package.md) | How can the `cairn-lang` npm package be improved further, against what comparable packages do and what went wrong for them? (asked 15 December 2026, after milestone 7's steps 1 to 7 were built; [decision 0086](../decisions/0086-milestone-7-scope-and-order.md) adopted eight of its fifteen proposals, and [decision 0089](../decisions/0089-research-batch-three.md) adopted four more, deferred two and found one already adopted) |
 | [Research O: the wedge](2026-12-17-wedge.md) | Is "the safest way to run code a model wrote" the right wedge for Cairn, who needs it, what is the smallest convincing milestone, and how do MoonBit, Gleam, Kotlin, Swift, C# and Roc compare? (asked 16 December 2026, handed back 17 December; [decision 0090](../decisions/0090-the-wedge.md) adopted eleven of its fifteen proposals, one in part, and deferred two, correcting three of its claims) |
+| [Research P: Rattle](2026-12-21-rattle.md) | What can Cairn adopt from Anthropic's Rattle, a Rust-like language whose programs must be proved before they build? (asked 21 December 2026; written by the agent working on Phase 5, not an independent one; [decision 0095](../decisions/0095-ideas-from-rattle.md) adopted all ten proposals) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -33,6 +34,8 @@ Validating a proposal means, and its row then says:
 3. **It gets a verdict**, written in a decision record or in a phase's notes and linked from its row: *adopted* (with its phase), *declined* (with the reason), or *deferred* (to a named phase's design round, with what would decide it).
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
+
+**A phase in a row is not a schedule** ([decision 0096](../decisions/0096-v0-1-ends-at-phase-5.md), 21 December 2026). v0.1 now ends at Phase 5. Where a row below says Phase 5, 6, 7 or 8 and decision 0096 doesn't name the work for v0.1, read "after v0.1, not scheduled": the verdict stands, the date doesn't. From here on *adopted* means a good idea, and a proposal gets a milestone before v0.1 only if the release's test needs it or it closes a security hole.
 
 Open now: none. Every proposal has its verdict; the last fifteen, report O's, got theirs in [decision 0090](../decisions/0090-the-wedge.md) on 18 December 2026.
 
@@ -339,7 +342,7 @@ Asked on 15 December 2026, after milestone 7's npm steps 1 to 7. The agent read 
 | N-10 | Pinned npm modules: a clear message for workspaces and for pnpm, Yarn and Bun locks now, npm workspaces supported later | Phase 4 | Adopted in part ([0086](../decisions/0086-milestone-7-scope-and-order.md)): the message names the lock found; workspaces stay to validate |
 | N-11 | An opt-level and `wasm-opt` experiment for the npm compiler, run in CI; `compileStreaming` in browsers | Phase 4 | Adopted, Phase 8: a measurement in CI; the playground tries `compileStreaming` first ([0089](../decisions/0089-research-batch-three.md)) |
 | N-12 | Vitest and dev-server reload tests; `this.environment` in place of `ssr`; the dev server's maps pruned | Phase 4 | Adopted, Phase 8, before the first publication, keeping `ssr` as the fallback ([0089](../decisions/0089-research-batch-three.md)) |
-| N-13 | The `.wasm` as a module import for runtimes that can't compile bytes (workerd behind Cloudflare's Vite plugin) | Phase 4 | Deferred to Phase 5, decided by a spike: a worker that can't compile bytes can't run a program compiled inside it ([0089](../decisions/0089-research-batch-three.md)) |
+| N-13 | The `.wasm` as a module import for runtimes that can't compile bytes (workerd behind Cloudflare's Vite plugin) | Phase 4 | **Validated by the spike** (20 December 2026, `scripts/spike-workerd.mjs`, in CI): `workerd` refuses to compile bytes, both ways; a module import works, for a program built ahead and for the compiler itself (`loadCompiler` now takes a compiled module); and a program compiled inside a worker runs when handed as a module to a worker made through a worker loader (Cloudflare's Dynamic Workers), with the steps it takes on Node and no network. A Workers adapter for the runner goes that way, once the maintainer decides it ([0089](../decisions/0089-research-batch-three.md), [0090](../decisions/0090-the-wedge.md)) |
 | N-14 | A compiler database kept between requests in `cairn-wasm`, for watch and dev rebuilds | Phase 4 | Deferred to Phase 8's `cairn dev`, decided by measured rebuild time ([0089](../decisions/0089-research-batch-three.md)) |
 | N-15 | `cargo auditable` and an SBOM; a job that rebuilds the published tag and compares the hash | Phase 4 | Adopted, Phase 8, before the first publication ([0089](../decisions/0089-research-batch-three.md)) |
 
@@ -364,3 +367,20 @@ Asked on 16 December 2026, with MoonBit added at the maintainer's request, and h
 | O-13 | Reach out to the TACIT authors and the AgentDojo community for a comparison, through public channels | Phase 5 | Deferred until the benchmark has numbers; any message from the maintainer himself ([0090](../decisions/0090-the-wedge.md)) |
 | O-14 | A Workers starter: a `search`/`execute` MCP server whose `execute` runs Cairn | Phase 5 | Deferred until the spike says what workers need ([0090](../decisions/0090-the-wedge.md)) |
 | O-15 | Lead the positioning with permissions, and present syntax as familiarity for models and people | Phase 4 | Adopted ([0090](../decisions/0090-the-wedge.md)) |
+
+## Report P: Rattle
+
+Asked on 21 December 2026, with a video about Rattle. Written in the session working on Phase 5, so not independent; it read Rattle's guides, threat model and skill through GitHub's API and the video's transcript, built nothing, and searched the web for nothing.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| P-1 | A threat model for code mode: guarantees, adversary, trusted base, what isn't claimed, known holes, how it was tested | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-2 | Name the adversary (the model's program and its own `uses`) and the promise (the host's grant), in the spec and on the site | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-3 | Keep every reviewer's attack program as a regression test, and record each campaign's count | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-4 | Hold the security promise to the loader's per-call grant check, not the reach report, with a test where reach misses a call | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-5 | "Never pass by weakening" for agents (`uses`, tests, asserts), and the reach Action reports removed tests and assertions | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-6 | A Cairn skill in the open Agent Skills format with "habits that fail" from the benchmark's misses | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-7 | Refuse invisible format characters (bidi controls, tags) in source and tool lists; a "readings that mislead" list | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-8 | A `[NoPanic]` mark checked through the ledger, which a runner can require | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-9 | Policies over the runner's call log, checked before each call, generalising `budget.calls` | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+| P-10 | Reproducible builds of the compiler and npm package, compared byte for byte in CI | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |

@@ -219,6 +219,18 @@ Result<int, AppError> Next(string s) {
 }
 ```
 
+**In the entry file's statements, `?` ends the program** ([decision 0094](../docs/decisions/0094-question-mark-ends-the-program.md)): there is no function to return from, so an `Err` or a `None` stops the program there, and the host says so as an error, not a panic: `error: a \`?\` ended the program:`, the value as `Console.Print` prints it, and the line of the `?`, with exit code 1. Any error type will do, since nothing is converted. A test file's top-level code and a namespace's don't run as a program, so `?` there is C0214; in a function or lambda written at the top level, it returns from that function.
+
+```cairn
+Result<int, string> Port(string text) => match int.Parse(text) {
+    Some(n) => Ok(n),
+    None => Err($"not a port: {text}"),
+};
+
+let port = Port("80x")?;    // an `Err` ends the program here, with its value and this line
+Console.Print(port);
+```
+
 The `?` calls `From` on the way out, so what `From` uses is asked of the function the `?` is in. The conversion is a `public static` method named `From` that takes exactly the one type and gives the other, with a body, not `async` and not generic. A type has one `From` today, so it converts from one other type; a second error type is converted where it arises, `Parse(s).MapErr(e => ...)?`. Anything else is C0214, which says which of the two to write.
 
 **A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.

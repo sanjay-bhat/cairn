@@ -531,7 +531,7 @@ runBtn.onclick = async () => {
     line("e", `This browser can't run the compiled program (it needs WebAssembly GC): ${r.unsupported}\n`);
   } else {
     if (r.truncated) line("e", "\nStopped: the program printed more than this page shows.\n");
-    if (r.panic) line("e", `${printed ? "\n" : ""}panic: ${r.panic.message}\n${r.panic.frames.map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`)).join("\n")}\n`);
+    if (r.panic) line("e", `${printed ? "\n" : ""}${r.panic.ended ? "error" : "panic"}: ${r.panic.message}\n${r.panic.frames.map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`)).join("\n")}\n`);
     else if (!printed && !r.truncated) line("dim", "The program ran and printed nothing.\n");
     if (r.exit && !r.panic && !r.truncated) line("dim", `\nExit code ${r.exit}.\n`);
   }

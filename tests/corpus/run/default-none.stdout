@@ -1,0 +1,7 @@
+crash None None
+crash Some(50) None
+crash Some(5) Some(false)
+Page(Query: "x", Size: None)
+Page(Query: "x", Size: Some(3))
+bare None None
+tagged Some(["a", "b"]) Some(1.5)

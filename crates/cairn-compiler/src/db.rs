@@ -240,6 +240,8 @@ impl Database {
                     TopDecl::Stmt(stmt) => {
                         member.role == Role::Source && crate::project::constant_name(stmt).is_some()
                     }
+                    // A declared capability is the project's, as a type is (decision 0093).
+                    TopDecl::Capability(_) => true,
                     TopDecl::Using(..) | TopDecl::Uses(..) => false,
                 })
             })
@@ -364,6 +366,19 @@ impl Database {
     /// files under `tests/` too. If any file has an error, or the code generator refuses
     /// something, what comes back is each file's messages by its path.
     pub fn build_project(&self, tests: bool) -> Result<codegen::TestBuild, ProjectErrors> {
+        self.build_project_with(tests, false)
+    }
+
+    /// The project's module, counting its steps (decision 0093).
+    pub fn build_project_counting(&self) -> Result<Vec<u8>, ProjectErrors> {
+        self.build_project_with(false, true).map(|(wasm, _)| wasm)
+    }
+
+    fn build_project_with(
+        &self,
+        tests: bool,
+        steps: bool,
+    ) -> Result<codegen::TestBuild, ProjectErrors> {
         let layout = self.layout.as_ref().expect("a project");
         let mut st = self.project.lock().unwrap();
         self.refresh(&mut st);
@@ -442,6 +457,7 @@ impl Database {
             sources: &sources,
             package: layout.package.as_ref(),
             log: &layout.log,
+            steps,
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.
@@ -550,6 +566,22 @@ impl Database {
                     .map_err(Arc::from)
             })
             .clone()
+    }
+
+    /// The module for a file that counts its steps (decision 0093). Not cached: a host
+    /// that runs code mode builds each program once.
+    pub fn build_counting(&self, path: &str) -> Build {
+        let (text, r) = self.text_and_results(path);
+        let diags = self.diagnostics_of(&text, &r);
+        if diags.iter().any(Diagnostic::is_error) {
+            return Err(diags);
+        }
+        let parsed = self.parse_of(&text, &r);
+        let analysis = self.analysis_of(&text, &r);
+        let source = crate::diag::SourceFile::new(path, &*text);
+        codegen::compile_counting(&parsed.file, &analysis, &source)
+            .map(Arc::from)
+            .map_err(Arc::from)
     }
 
     /// The module `cairn test` runs, and the tests in it. Not cached: it's built once.
@@ -670,7 +702,9 @@ impl Database {
                 _ => continue,
             };
             let Some(m) = m else { continue };
-            if listed.contains(&m) {
+            // A server's tools, which a code-mode runner hands over (decision 0093): no file
+            // or package is behind them, so there is nothing to list.
+            if listed.contains(&m) || crate::tools::is_tools_module(&m) {
                 continue;
             }
             let at = item
@@ -1809,7 +1843,7 @@ mod tests {
             "src/limits.crn",
             "Acme",
             Role::Source,
-            "public let Limit: int = Base * 2;\nlet Base = 21;\nprivate let Hidden = 3;\n\npublic record Box<T>(T Value) {\n    public T Get() => Value;\n}\n\nrecord Pair<A, B>(A First, B Second);\n\nprivate int Twice(int n) => n * Hidden;\n",
+            "public let Limit: int = Base * 2;\nlet Base = 21;\nprivate let Hidden = 3;\n\npublic record Box<T>(T Value) {\n    public T Get() => Value;\n}\n\nrecord Pair<A, B>(A First, B Second);\n\nprivate int Twice(int n) => n * Hidden;\n\ncapability Tracker.Search : Tool;\ncapability Tracker.Label : Tool;\n",
         ),
         (
             "src/shapes/shape.crn",
@@ -1821,7 +1855,7 @@ mod tests {
             "src/shapes/sq.crn",
             "Acme.Shapes",
             Role::Source,
-            "using Acme;\n\npublic record Sq(double Side) : Shape {\n    public double Area() => Side * Side;\n}\n\nextend Sq {\n    public double Twice() => Area() * 2.0;\n}\n\npublic string Describe(Shape s, int times = 1) => $\"{s.Name()} {s.Area()} {times}\";\n\nint Size(Kind k) => match (k) {\n    Kind.Round(r) => int(r),\n    Kind.Flat => 0,\n};\n\nint Boxed() => Box<int>(Limit).Get() + Pair<int, int>(1, 2).Second;\n\nstring Label(Tag t) => Tag.Of(\"x\").Label + t.Label;\n",
+            "using Acme;\n\npublic record Sq(double Side) : Shape {\n    public double Area() => Side * Side;\n}\n\nextend Sq {\n    public double Twice() => Area() * 2.0;\n}\n\npublic string Describe(Shape s, int times = 1) => $\"{s.Name()} {s.Area()} {times}\";\n\nint Size(Kind k) => match (k) {\n    Kind.Round(r) => int(r),\n    Kind.Flat => 0,\n};\n\nint Boxed() => Box<int>(Limit).Get() + Pair<int, int>(1, 2).Second;\n\nstring Label(Tag t) => Tag.Of(\"x\").Label + t.Label;\n\ninterface Finder {\n    int Find() uses Tracker.Search;\n}\n\nint Look(Finder f) uses Tracker.Search => f.Find();\n\nint Both(Finder f) uses Tracker => Look(f);\n\nint All(Finder f) uses Tool => Both(f);\n",
         ),
         (
             "tests/shapes/sq.crn",

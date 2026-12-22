@@ -1,0 +1,28 @@
+async Result<string?, ShopError> TopCustomer(Orders orders) uses Db.Read {
+    let all = (await orders.ByStatus("all"))?;
+    var spent: Map<string, int> = [:];
+    foreach (o in all) {
+        if (o.Status == "paid" || o.Status == "shipped") {
+            var total = 0;
+            foreach (l in o.Lines) {
+                total += l.Qty * l.Cents;
+            }
+            spent[o.Customer] = (spent.Get(o.Customer) ?? 0) + total;
+        }
+    }
+    var best: string? = None;
+    var most = 0;
+    foreach (name in spent.Keys) {
+        let s = spent[name];
+        if (best is Some(b)) {
+            if (s > most || (s == most && name < b)) {
+                best = Some(name);
+                most = s;
+            }
+        } else {
+            best = Some(name);
+            most = s;
+        }
+    }
+    return Ok(best);
+}

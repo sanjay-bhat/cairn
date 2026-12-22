@@ -6,12 +6,54 @@
 
 use std::fmt;
 
-/// The capabilities there are (chapter 3). One with a dot is a narrower one of the name
-/// before the dot.
+/// The capabilities of the language (chapter 3). One with a dot is a narrower one of the
+/// name before the dot. A project declares more, each a narrower one of one of these
+/// (`Declared`, decision 0093).
 pub const CAPABILITIES: &[&str] = &[
     "Net", "Serve", "Llm", "Fs", "Env", "Clock", "Random", "Dom", "Spawn", "Ffi", "Db", "Db.Read",
-    "Db.Write",
+    "Db.Write", "Tool",
 ];
+
+/// The capabilities a project declares (decision 0093), `capability Tracker.Search : Tool;`:
+/// each name, and the capability of the language it is a narrower one of. A name before a
+/// dot of one, `Tracker`, is a group: it needs no declaration, and its parent is its members',
+/// which `collect` holds to be one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Declared(pub Vec<(String, String)>);
+
+impl Declared {
+    /// Is `name` a capability: the language's, declared, or a group of declared ones?
+    pub fn knows(&self, name: &str) -> bool {
+        CAPABILITIES.contains(&name) || self.parent(name).is_some()
+    }
+
+    /// What `name` is a narrower one of, if it is declared or a group of declared ones.
+    pub fn parent(&self, name: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(n, _)| {
+                n == name
+                    || n.strip_prefix(name)
+                        .is_some_and(|rest| rest.starts_with('.'))
+            })
+            .map(|(_, p)| p.as_str())
+    }
+
+    /// Does holding `have` allow what needs `need`? The dot rule (`covers`), or `have`
+    /// covering what `need` is a narrower one of: `Tool` covers `Tracker.Search`.
+    pub fn covers(&self, have: &str, need: &str) -> bool {
+        covers(have, need) || self.parent(need).is_some_and(|p| covers(have, p))
+    }
+
+    /// The declared capabilities in `names`, with their parents, one line each as a built
+    /// module carries them (`cairn.parents`): `Tracker.Search Tool`.
+    pub fn lines_for<'a>(&self, names: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+        names
+            .into_iter()
+            .filter_map(|n| self.parent(n).map(|p| format!("{n} {p}")))
+            .collect()
+    }
+}
 
 /// Does holding `have` allow what needs `need`? The same capability, or a wider one: `Db`
 /// covers `Db.Read`, and `Db.Write` includes reading (chapter 3).
@@ -74,14 +116,14 @@ impl Caps {
 
     /// May a function with these be used where one with `allowed` is wanted? Fewer fit
     /// where more are allowed; anything fits a borrowed parameter; a borrowed function
-    /// fits nothing else.
-    pub fn within(&self, allowed: &Caps) -> bool {
+    /// fits nothing else. `declared` is what the project declares (decision 0093).
+    pub fn within(&self, allowed: &Caps, declared: &Declared) -> bool {
         allowed.open
             || (!self.open
                 && self
                     .names
                     .iter()
-                    .all(|n| allowed.names.iter().any(|a| covers(a, n))))
+                    .all(|n| allowed.names.iter().any(|a| declared.covers(a, n))))
     }
 
     /// Both together: what a value that may be either function needs.

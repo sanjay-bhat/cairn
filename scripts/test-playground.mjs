@@ -98,6 +98,25 @@ await test("a panic in the program is a Cairn panic", async () => {
   assert.ok(panic, "expected a panic");
 });
 
+await test("a `?` in the statements ends the program as an error, not a panic", async () => {
+  // Decision 0094: the worker reports it with exit code 1 and the word "error".
+  const report = await compiler.build('int? Find(int x) => None;\nConsole.Print(1);\nlet n = Find(2)?;\nConsole.Print(n);\n');
+  assert.equal(report.built, true, report.text);
+  let printed = "";
+  const { exports } = await instantiate({ bytes: report.wasm, output: { print: (s) => { printed += s; }, write() {}, flush() {} } });
+  let ended;
+  try {
+    exports.main();
+  } catch (error) {
+    ended = asPanic(error);
+  }
+  assert.equal(ended?.name, "CairnEnded");
+  assert.equal(ended.message, "a `?` ended the program: None");
+  assert.equal(printed, "1");
+  const worker = readFileSync(resolve(site, "play", "worker.mjs"), "utf8");
+  assert.match(worker, /panic\.name === "CairnEnded"/);
+});
+
 await test("a program that waits runs, and a panic in a task ends it", async () => {
   // Decision 0047. A Node that can't pause WebAssembly for a promise refuses the program
   // instead, before any of it runs.

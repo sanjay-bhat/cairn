@@ -1081,6 +1081,8 @@ Record: [0099](../decisions/0099-what-a-call-that-failed-tells.md).
 
 **Designed** on 22 December 2026, the day milestone 2 was released. The older design (0033) made a key print as `Secret(***)`. Asked if that was enough, the maintainer sent the story of HashiCorp's secrets, printed as hex past a log that masks what it recognises. **Chosen:** a program holds something that stands for the key; the host puts the text in as the request leaves, and only to the hosts named for that key. Reading the text is a capability of its own, `Reveal`. `Net` is granted by host, and a private address is refused as the connection is made, which one way does on Node, Bun and Deno. **Left aside:** the host adding keys by itself, which would need to know how each service takes one.
 
+**Built** the same day. The first run of the attacks on it found a leak: a key whose variable ends in a line break is sent without the break, so the text looked for in the answer wasn't the text sent, and a server that repeats its headers handed the key over. It is trimmed before both now. Node's own `fetch` turned out to take the agent that connects, so only Deno and Bun make requests the other way.
+
 Record: [0100](../decisions/0100-a-key-is-used-not-read.md).
 
 ## Where it stands

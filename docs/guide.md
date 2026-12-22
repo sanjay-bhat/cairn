@@ -542,7 +542,7 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 |---|---|---|
 | 5.1 | Code mode ✅ | A model's program calls the tools you grant it and nothing else, within a budget of steps, calls, time and memory, and a recorded run can be replayed without calling anything |
 | 5.2 | The npm preview | `npm install cairn-lang`, a worked example and a quick-start, for the first people outside the project |
-| 5.3 | `Secret<T>`, and a network grant that names hosts | Secrets never print; a program allowed to reach one site can't reach another |
+| 5.3 | `Secret<T>`, and a network grant that names hosts | A program sends a key it can't read, only to the site it is for; one allowed to reach one site can't reach another |
 | 5.4 | A small tool server | Write a tool in Cairn and offer it to any AI agent. Dropped if it grows too big |
 | 5.5 | v0.1 | Fix what the first users found, have the whole project attacked and scored by independent agents, and release |
 

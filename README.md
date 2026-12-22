@@ -141,11 +141,11 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Secrets, a network grant that names hosts, and **v0.1** (Phase 5) |
+| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | **v0.1** (Phase 5) |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | After v0.1: model calls, tools and agents (Phase 6), files, a database |
 | Programs of many files, with namespaces and `opaque` types | After v0.1: evals, and replay of every call (Phase 7) |
 | `async` and `await`, tasks that can't outlive their owner, streams | After v0.1: packages (Phase 8) |
-| `uses` checked by the compiler; a host gives a program only what it granted | |
+| `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |
 | Calling JavaScript through checked `extern` bindings, TypeScript types, [`cairn-lang` on npm](https://www.npmjs.com/package/cairn-lang) and a Vite plugin | |
 | Eight hosts in CI, five tested editors, a language server, an MCP server, a playground | |

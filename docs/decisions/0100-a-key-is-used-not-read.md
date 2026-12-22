@@ -1,6 +1,6 @@
 # 0100: a program uses a key without reading it, and reaches only the hosts it was granted
 
-- Status: accepted as a design (v0), for [Phase 5's third milestone](../phase-5.md); nothing of it is built yet
+- Status: accepted (v0); steps 1 to 5 built 2026-12-22, in [Phase 5's third milestone](../phase-5.md)
 - Date: 2026-12-22
 
 ## Context
@@ -76,7 +76,15 @@ Refusing the address as the connection is made works on Node 24.20, Bun 1.4.5 an
 5. `Reveal`, `cairn why`, the threat model and the documents.
 6. The Stripe client, by a fresh agent; then a review by another.
 
+## Settled while building it
+
+- **Beside the host, a header is one text:** `"api.anthropic.com in x-api-key"`, the same in the manifest and after `--secret`. A command names where a secret may go and never its value, which other programs on the machine could read; a value given by mistake is refused without being repeated.
+- **Node checks the address through the agent its own `fetch` connects with,** so what else `fetch` does is unchanged. Deno and Bun take no such agent, and there the request is made with `node:http`. `workerd` refuses a name that leads to this machine by itself, tried on the pinned version.
+- **A name granted by a host still can't lead to a cloud's metadata;** a grant of that address can.
+- **A key ending in a line break got through at first.** The header is sent without the break, so the text taken out of the answer wasn't the text sent. The attacks found it; the key is trimmed before both now. The forms JSON and a URL give a key are taken out as well.
+- **A secret the program made** may go to any host the run may reach: the first of the two choices below.
+
 ## Open
 
-- What a `Secret<T>` made by the program from an answer (a token from a sign-in) may be sent to: any granted host at first, or a host it names when it is made.
+- Whether a `Secret<T>` made by the program from an answer (a token from a sign-in) should name its host when it is made.
 - Whether code mode's tools may take a `Secret`. Not in this milestone: a tool's key stays with the tool.

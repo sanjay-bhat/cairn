@@ -1,12 +1,21 @@
 # cairn-lang
 
-The [Cairn](https://cairnlang.ing) compiler as WebAssembly, for npm: check, build, run, format
-and type Cairn programs with Node 22 or later.
+Safely run code an AI wrote, with only the permissions you grant.
+
+[Cairn](https://cairnlang.ing) is a small language for that. A program says what it reaches
+(`uses Net`), and your host decides: which hosts it may call, which keys it may send without
+being able to read them, which of your tools it may use, and for how many steps. Anything you
+didn't grant stops it before it runs. The
+[quick start](https://cairnlang.ing/quick-start/) goes from an empty folder to a model's program
+running under a grant and a budget.
+
+This package is the whole compiler as WebAssembly: check, build, run, format and type Cairn
+programs with Node 22 or later. It is early (v0.0): names may still change.
 
 ```sh
 npx cairn check src/main.crn
 npx cairn build pricing.crn     # pricing.wasm, pricing.mjs and pricing.d.mts
-npx cairn run --grant Net app.crn
+npx cairn run --grant "Net(api.example.com)" app.crn
 npx cairn types pricing.crn     # pricing.crn.d.ts, for a bundler's import
 npx cairn test                  # every test of the project, each on a fresh instance
 npx cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy

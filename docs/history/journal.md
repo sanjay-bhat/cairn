@@ -5624,3 +5624,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **The pinning rule** let the release call our own `ci.yml`, which couldn't be tried before a merge.
 - **To remember:** every merge to `main` stages a version, and npm shows only approved ones. The site
   follows `main`, so it can describe something npm doesn't have yet.
+
+## 2026-12-22: a program uses a key it can't read
+
+- **Built:** `Secret<T>`, `Std.Env`, `Net` granted by host, and `Auth`. The key's text never enters the
+  program: the host puts it in as the request leaves and takes it out of the answer.
+- **The attacks found a real leak on their first run.** A key whose variable ends in a line break is sent
+  without the break, so the text looked for in the answer wasn't the text sent, and a server that repeats
+  its headers gave the program its key. Trimmed before both now, and the attack is kept.
+- **A choice changed.** The design had every host use `node:http`. Node's own `fetch` takes the agent that
+  connects, so there only the agent is ours; Deno and Bun still need the other way.
+- **Tried:** `workerd` refuses a public name that leads to this machine by itself, before Cairn says
+  anything.
+- **A mistake to expect:** `--secret API_KEY=sk_live_...`, the value where the host belongs. It is refused,
+  and the message doesn't repeat it.
+- **Not tried here:** Safari. Its driver hangs on the maintainer's Mac, so CI's macOS job is the test.

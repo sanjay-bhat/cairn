@@ -5441,3 +5441,5 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Found on the way.** `examples/16-code-mode/`, promised by decision 0093 with the runner, was
   never made, though the notes said every step was built: it goes with the npm preview. And one
   timer covers a whole run, so waiting for a person's approval would spend the run's time.
+- **Looked at.** The home page's track still said "Phase 5 of 8" and its "you are here" ran off the
+  edge once Phase 5 was the last camp before the peaks: both fixed after the first push.

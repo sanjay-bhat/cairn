@@ -1326,10 +1326,10 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
       far += `${i ? "L" : "M"}${(x * W).toFixed(1)} ${(H - 70 - x * 60 - fns.Ridge(seedNow, 0, x) * 120).toFixed(1)}`;
       near += `${i ? "L" : "M"}${(x * W).toFixed(1)} ${ridgeY(x).toFixed(1)}`;
     }
-    let html = `<path class="far" d="${far}L${W} ${H}L0 ${H}Z"/><text class="mist" x="${W - 18}" y="34" text-anchor="end">phases 6 to 13, after v0.1</text>`;
+    let html = `<path class="far" d="${far}L${W} ${H}L0 ${H}Z"/><text class="mist" x="${W - 18}" y="22" text-anchor="end">phases 6 to 13, after v0.1</text>`;
     html += `<path class="ridge" d="${near}L${W} ${H}L0 ${H}Z"/>`;
     data.phases.filter((p) => p.n <= 5).forEach((p, k) => {
-      const x = (k + 0.5) / 6, cx = x * W, cy = ridgeY(x) - 2;
+      const x = (k + 0.5) / 7.4, cx = x * W, cy = ridgeY(x) - 2;
       let mark = "";
       if (p.state === "done") {
         let sy = cy, stones = "";

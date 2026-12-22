@@ -823,7 +823,8 @@ def write_pages(data, out, base, more_pages=()):
             for e in data["editors"]),
         "agentout": esc(data["agents"]["check"]),
         "twosum_head": f"Two Sum: {lines_of['cs']} lines of C#, {lines_of['rs']} of Rust, {lines_of['crn']} of Cairn.",
-        "progress_head": f"Phase {now['n']} of 8.",
+        # v0.1 ends at Phase 5 (decision 0096).
+        "progress_head": f"Phase {now['n']} of 5, to v0.1.",
         "numbers": numbers(data),
         "pebbles": "".join(f'<button class="pebble" data-id="{pid}" aria-expanded="false"><span>{label}</span></button>'
                            for pid, label in pebble_labels(data)),

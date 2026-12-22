@@ -5456,3 +5456,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Found beside it.** The kept attacks had never run in CI: that job has neither TypeScript nor
   Monty, and the test skipped them with a line nobody read. They run now in the job that has both,
   where a skip is a failure.
+
+## 2026-12-21: a CI job that never ended, ten pushes in a row
+
+- **Found.** The hosts job had hung on every run since the spike on edge workers joined it on 20
+  December, once for six hours, each run ended only by the next push. The runs read "cancelled",
+  and were taken for runs a newer push had replaced. The job's later steps (the starters, the
+  benchmark's tasks in three languages, the programs on six hosts) had not run in CI in that time.
+- **Why.** The script did its work in a third of a second and then waited for ever. CI installs
+  `workerd` with its install scripts off, so the command is a Node wrapper that starts the real
+  program: stopping the wrapper left that running, with the script's pipe open. On the laptop the
+  command is the program itself. Reproduced there with a wrapper of the same kind.
+- **Fixed.** The script starts `workerd` in a group of its own and stops the group. Every job in
+  `ci.yml` now has a limit of 45 minutes, so a hang is a failure and not a run still going.

@@ -15,9 +15,12 @@ concurrency:
 permissions:
   contents: read
 
+# Every job has a time limit: without one, a script that never ended sat for six hours looking
+# like a run still going (22 December 2026).
 jobs:
   compiler:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -88,6 +91,7 @@ jobs:
   # native command built there. Node only; the browsers run on Linux.
   npm-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -121,6 +125,7 @@ jobs:
           - { os: ubuntu-latest, node: 22, hosts: "node" }
           - { os: macos-latest, node: 24, hosts: "safari" }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -203,6 +208,7 @@ jobs:
   # and the two results run side by side on this machine, so its speed doesn't matter.
   bench:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -259,6 +265,7 @@ jobs:
   # runs them yet, and editors/README.md says so.
   editors:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -314,6 +321,7 @@ jobs:
   # with a journal entry (or a `no-journal:` line in its commit message).
   history:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -330,6 +338,7 @@ jobs:
 
   spec:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -149,7 +149,10 @@ const w :Workerd.Worker = (
 );
 `,
   );
-  const proc = spawn(workerd, ["serve", "--experimental", "spike.capnp"], { cwd: dir });
+  // In a group of its own, stopped as one: installed with its scripts off, as CI does, `workerd`
+  // is a Node wrapper that starts the real program, and stopping the wrapper alone left that
+  // running with our pipe open, so this script never ended (CI, 20 to 22 December 2026).
+  const proc = spawn(workerd, ["serve", "--experimental", "spike.capnp"], { cwd: dir, detached: true });
   let stderr = "";
   proc.stderr.on("data", (d) => (stderr += d));
   try {
@@ -187,7 +190,11 @@ const w :Workerd.Worker = (
       }
     }
   } finally {
-    proc.kill();
+    try {
+      process.kill(-proc.pid);
+    } catch {
+      // Already gone.
+    }
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

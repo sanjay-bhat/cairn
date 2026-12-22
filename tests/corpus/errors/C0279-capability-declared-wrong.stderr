@@ -17,7 +17,7 @@ error[C0279]: `Toll` isn't a capability of the language
    |
  6 | capability Tracker.Search : Toll;
    |                             ^^^^ not the language's
-   = note: a declared capability is a narrower one of the language's: Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool
+   = note: a declared capability is a narrower one of the language's: Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool, Reveal
 help: change it to `Tool`
 
 error[C0279]: the capability `Tracker.Get` is declared twice

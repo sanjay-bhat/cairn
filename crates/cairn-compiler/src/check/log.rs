@@ -157,6 +157,7 @@ impl Checker<'_> {
                     if format.is_none() {
                         self.printable(expr, &t, "log");
                     }
+                    self.secret_logged(expr, &t);
                     if !names_itself(expr) {
                         self.err(
                             Diagnostic::error("C0297", "a value in a log message needs a name", expr.span)
@@ -187,8 +188,25 @@ impl Checker<'_> {
         if let Some(e) = error {
             let t = self.value(&e.value, None);
             self.printable(&e.value, &t, "log");
+            self.secret_logged(&e.value, &t);
         }
         Ty::Void
+    }
+
+    /// A secret given to a log (C0304, decision 0100). It would say `Secret(***)`, which
+    /// tells whoever reads the log nothing; most often the name of something was meant.
+    fn secret_logged(&mut self, e: &Expr, t: &Ty) {
+        let inside = match t {
+            Ty::Option(x) => x,
+            t => t,
+        };
+        if self.is_secret(inside) {
+            self.err(
+                Diagnostic::error("C0304", "a secret has nothing to say in a log", e.span)
+                    .with_label("would be written as `Secret(***)`")
+                    .with_note("log what it is for, such as the service it goes to or the setting's name"),
+            );
+        }
     }
 }
 
@@ -227,6 +245,7 @@ impl Checker<'_> {
                 continue;
             }
             self.printable(&a.value, &t, "log");
+            self.secret_logged(&a.value, &t);
             if !names_itself(&a.value) {
                 self.err(
                     Diagnostic::error("C0297", "a value `Log.With` adds needs a name", a.value.span)

@@ -33,7 +33,7 @@ pub struct Namespace {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 8] = [
+pub static NAMESPACES: [Namespace; 9] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -99,6 +99,14 @@ pub static NAMESPACES: [Namespace; 8] = [
         src: include_str!("../std/tools.crn"),
         names: &["BudgetSpent", "Tools"],
         always: false,
+    },
+    // `Secret<T>` (decision 0100), which every program sees too.
+    Namespace {
+        path: "Std.Secret",
+        file: FIRST_FILE + 8,
+        src: include_str!("../std/secret.crn"),
+        names: &["Secret"],
+        always: true,
     },
 ];
 
@@ -249,11 +257,22 @@ pub fn opened_directly<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'s
 /// Those, and the namespaces they are built on in turn (`Std.Http` opens `Std.Json` and
 /// `Std.Time`), in the order of `NAMESPACES`: the ones whose code joins the program.
 pub fn opened<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Namespace> {
+    let files: Vec<&File> = files.into_iter().collect();
+    // A namespace's own file, being checked: it never joins itself, though another that
+    // every program opens is built beside it (`ToolError` and `Secret`).
+    let own: Vec<usize> = files
+        .iter()
+        .flat_map(|f| &f.decls)
+        .filter_map(|d| match d {
+            TopDecl::Item(item) => type_ident(&item.kind).map(|(_, at)| at.file()),
+            _ => None,
+        })
+        .collect();
     let mut all = opened_directly(files);
     let mut at = 0;
     while at < all.len() {
         for ns in opened_directly(std::iter::once(parsed(all[at]))) {
-            if !all.iter().any(|x| x.file == ns.file) {
+            if !all.iter().any(|x| x.file == ns.file) && !own.contains(&ns.file) {
                 all.push(ns);
             }
         }
@@ -337,6 +356,16 @@ mod tests {
                 .map(|d| format!("{} {}", d.code, d.message))
                 .collect();
             assert!(said.is_empty(), "{}:\n{}", ns.path, said.join("\n"));
+        }
+    }
+
+    /// Each namespace's file number is its own, and none is the last, which means "no file"
+    /// (`codegen::generate`): with eight reserved, the eighth namespace had it.
+    #[test]
+    fn no_namespace_has_the_number_that_means_no_file() {
+        for (i, ns) in NAMESPACES.iter().enumerate() {
+            assert_eq!(ns.file, FIRST_FILE + i, "{}", ns.path);
+            assert!(ns.file < crate::diag::MAX_PROJECT_FILES - 1, "{}", ns.path);
         }
     }
 

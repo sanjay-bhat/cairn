@@ -530,28 +530,31 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 
 ---
 
-### Phase 5: Permissions
+### Phase 5: Permissions, code mode and v0.1
 
-**Goal:** a function must declare what it's allowed to do (use the network, read files, call an AI model), and both the compiler and the host enforce it.
+**Goal:** the first version other people can use. A model writes a small program, and Cairn reads it and refuses it, before it runs, if it reaches for anything you didn't hand it.
 
-**Why it matters:** code written by AI, or from a library you didn't write, shouldn't be able to quietly reach the network. This is one of Cairn's main selling points.
+**Why it matters:** code written by AI, or from a library you didn't write, shouldn't be able to quietly reach the network. This is Cairn's main selling point, so it ships first ([decision 0096](decisions/0096-v0-1-ends-at-phase-5.md)).
 
 **Steps**
 
 | # | Step | In plain words |
 |---|---|---|
-| 5.1 | `uses Net`, `uses Llm`, `uses Fs` checked by the compiler | A function that fetches must say `uses Net`, and so must everything that calls it |
-| 5.2 | Hosts grant capabilities at load time | If the host didn't grant `Net`, a network call is refused while running, even if the compiler was bypassed |
-| 5.3 | Workers as actors, with a `Transferable` marker | Run work on other threads safely, passing only data that's safe to pass |
-| 5.4 | Budgets on capabilities | Whoever grants a capability can cap the calls and time it gets; going over returns an error instead of running on ([decision 0016](decisions/0016-ai-first-tooling.md)) |
-| 5.5 | Record and replay | Save everything a run read from the outside world, then rerun it exactly, as often as you like, without calling the network or a model again |
-| 5.6 | `Secret<T>`, and one rule for lambdas | Secrets never print or land in a recording; a function that takes a function uses whatever that function uses ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
-| 5.7 | An AI preview release | Permissions, one typed model call, tools and replay, released for people to try before the whole AI library exists. Its demonstrations: an agent that cannot delete production data because its client only offers safe operations, and an agent that spends money only up to a limit, using a payment provider's test mode |
-| 5.8 | Permissions that name what, not only where; approval by a person | A grant can say "read this table" or "post to this channel", and a risky call can wait for a person's yes |
+| 5.1 | Code mode ✅ | A model's program calls the tools you grant it and nothing else, within a budget of steps, calls, time and memory, and a recorded run can be replayed without calling anything |
+| 5.2 | The npm preview | `npm install cairn-lang`, a worked example and a quick-start, for the first people outside the project |
+| 5.3 | `Secret<T>`, and a network grant that names hosts | Secrets never print; a program allowed to reach one site can't reach another |
+| 5.4 | A small tool server | Write a tool in Cairn and offer it to any AI agent. Dropped if it grows too big |
+| 5.5 | v0.1 | Fix what the first users found, have the whole project attacked and scored by independent agents, and release |
 
-**Done when:** code without `uses Net` can't fetch: it's a compile error, and a refusal if it's loaded anyway. A recorded run replays identically.
+**Done when:** someone outside the project installs Cairn from npm, sees a model's program that reaches too far refused before anything runs, and replays a run offline, from the docs alone.
 
 **You'll learn:** capability-based security, and how to design a check that can't be skipped.
+
+---
+
+### After v0.1
+
+Everything below comes after the first release, in the order people ask for it. It includes what used to be part of Phase 5: recording every outside call, files, a database, and asking a person or a stronger model for approval.
 
 ---
 
@@ -605,11 +608,11 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 
 ---
 
-### Phase 8: Packages, docs and release (v0.1)
+### Phase 8: Packages
 
-**Goal:** the first public release: people can install Cairn, share libraries, and read proper documentation.
+**Goal:** people can share Cairn libraries, and see what each one is allowed to do before using it.
 
-**Why it matters:** a language nobody else can use is a toy. This phase makes it real.
+**Why it matters:** a library is code you didn't write. Its permissions should be in plain sight, and an upgrade shouldn't be able to add one quietly.
 
 **Steps**
 
@@ -619,16 +622,15 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 | 8.2 | A lockfile that records permissions | If an upgrade suddenly wants `Net`, it fails until you approve it |
 | 8.3 | `cairn publish --npm` | Publish a Cairn library so TypeScript projects can install it from npm |
 | 8.4 | Builds cached by content hash | Don't rebuild what hasn't changed |
-| 8.5 | A docs site and examples | Learn Cairn without reading the spec |
-| 8.6 | Publish `cairn-lang` on crates.io and npm | The official v0.1.0 release |
+| 8.5 | Publish `cairn-lang` on crates.io | npm comes in Phase 5 |
 
-**Done when:** `cairn-lang` v0.1 is published, a Cairn library installs from npm into a TypeScript project, and someone else builds something with it.
+**Done when:** a Cairn package installs from git with its permissions in the lockfile, and a Cairn library installs from npm into a TypeScript project.
 
 **You'll learn:** dependency management, supply-chain security, and how to ship software to the public.
 
 ---
 
-### After v0.1: Phases 9 to 13
+### Phases 9 to 13
 
 These don't block the release, and each needs only the phases it names, so they can happen in any order.
 

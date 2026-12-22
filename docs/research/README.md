@@ -35,6 +35,8 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
+**A phase in a row is not a schedule** ([decision 0096](../decisions/0096-v0-1-ends-at-phase-5.md), 21 December 2026). v0.1 now ends at Phase 5. Where a row below says Phase 5, 6, 7 or 8 and decision 0096 doesn't name the work for v0.1, read "after v0.1, not scheduled": the verdict stands, the date doesn't. From here on *adopted* means a good idea, and a proposal gets a milestone before v0.1 only if the release's test needs it or it closes a security hole.
+
 Open now: none. Every proposal has its verdict; the last fifteen, report O's, got theirs in [decision 0090](../decisions/0090-the-wedge.md) on 18 December 2026.
 
 ## Report A: builders

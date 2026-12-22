@@ -185,7 +185,7 @@ Encryption, hashing and signing are done by the host's Web Cryptography API, whi
 - **A signature is checked by the algorithm of the key's type**, never by a field in the message: `PublicKey` is Ed25519, `P256PublicKey` is ECDSA on P-256, the one passkeys and digital credentials use ([decision 0075](../docs/decisions/0075-crash-trails-receipts-and-checked-proofs.md)).
 - **A proof is checked, never made.** A verifier of any proof takes the statement with the proof, has its key pinned when compiling, names its system as a type, answers with a `Result`, and states its security level. Nothing in Cairn's toolchain proves, compiles circuits or runs a trusted setup.
 
-Built: the parts that hold no key, `Std.Crypto`'s hashes, `Crypto.Equal`, and Ed25519 and P-256 signatures checked (decision 0085); a host without an algorithm panics, naming it, rather than answer `false`. Keys arrive with `Secret<T>` in Phase 5.
+Built: the parts that hold no key, `Std.Crypto`'s hashes, `Crypto.Equal`, and Ed25519 and P-256 signatures checked (decision 0085); a host without an algorithm panics, naming it, rather than answer `false`. Keys need `Secret<T>`, which Phase 5 brings, and come after v0.1.
 
 ## Feature detection
 
@@ -219,7 +219,7 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
   | `Std.Crypto` | Hashing, and verifying a signature | none |
   | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments as JSON, its answer read as its type ([chapter 5](05-ai.md#code-mode)); each tool's binding declares its own capability | none |
 
-  `Fs` and `Env` wait for Phase 5, with scoped grants and `Secret<T>`.
+  `Env` waits for Phase 5, with `Secret<T>`; `Fs` comes after v0.1.
 - **A namespace is Cairn code over a few of the host's own functions** ([decision 0077](../docs/decisions/0077-time-and-randomness.md)): `Std.Time` and `Std.Random` are files of Cairn carried in the compiler, joined to a program that opens them with `using`. Only their own code reaches the host, through calls no program can write. A file that doesn't open a namespace doesn't see its types (C0202 says which `using` to add), and a program that declares a type of one of its names has its own. In `cairn test` the clock is virtual, starting at 2026-01-01T00:00:00Z and moving only when every task waits, and the generator is seeded, so a test of time or chance gives one answer, at once.
 
   ```cairn

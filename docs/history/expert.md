@@ -1053,6 +1053,12 @@ Record: [0094](../decisions/0094-question-mark-ends-the-program.md).
 
 Record: [0095](../decisions/0095-ideas-from-rattle.md).
 
+### 0096: v0.1 ends at Phase 5
+
+**Decided** on 21 December 2026, when the maintainer asked whether a first version at the end of Phase 8 was too complicated. Two independent agents, neither shown the other's answer, both said yes, and for the same reason: research proposals had been adopted almost whole and each given a phase before v0.1, about a hundred of the research index's 266 rows among Phases 5 to 8. **Both cut** the database, the store, log export, `Manager`, evals, packages and the Rust comparison. **They differed** on whether v0.1 needs a typed model call and a recording layer for every capability; the maintainer **chose** the smaller answer, reversing his own of [0090](#0090-the-wedge). **What is left:** code mode (built), an npm preview, secrets and a `Net` that names its hosts, a small tool server that is dropped if it overruns, and the release with its two audits. **The test** is a person, not a feature: someone outside the project does it from the docs alone. **The cost, said in the record:** v0.1 is "run code a model wrote, safely", not yet a language for AI apps. **The rule that changes:** adopted now means a good idea, not a scheduled one.
+
+Record: [0096](../decisions/0096-v0-1-ends-at-phase-5.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

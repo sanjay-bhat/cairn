@@ -1,6 +1,6 @@
 # 0090: The wedge: Phase 5 opens with code mode, measured first
 
-- Status: accepted (v0)
+- Status: accepted (v0); its decision 2, the rest of Phase 5 in v0.1, is replaced by [0096](0096-v0-1-ends-at-phase-5.md)
 - Date: 2026-12-18
 
 ## Context

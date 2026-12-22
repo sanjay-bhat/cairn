@@ -12,7 +12,7 @@ npx cairn test                  # every test of the project, each on a fresh ins
 npx cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
 ```
 
-**Until v0.1 it isn't on npm's registry**: each of Cairn's
+**Until Phase 5's npm preview it isn't on npm's registry**: each of Cairn's
 [GitHub releases](https://github.com/sanjay-bhat/cairn/releases) carries it as
 `cairn-lang-<version>.tgz`, listed in the release's `SHA256SUMS` and its signed statement of
 where it was built. Install that file into a project, and run it as `npx cairn` from there:

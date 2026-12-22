@@ -4,7 +4,7 @@
 
 Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Linux and Windows, plus a bundle of the spec.
 
-**Until v0.1.0** (the end of roadmap Phase 8), every release is a `0.0.x` pre-release: the patch number goes up whatever the commit type. v0.1.0 is tagged by hand when Phase 8 is done.
+**Until v0.1.0** (the end of roadmap Phase 5, [decision 0096](docs/decisions/0096-v0-1-ends-at-phase-5.md)), every release is a `0.0.x` pre-release: the patch number goes up whatever the commit type. v0.1.0 is tagged by hand when Phase 5 is done.
 
 **From v0.1.0:**
 
@@ -40,7 +40,7 @@ CI runs on every branch push and pull request. CodeQL scans the Rust code and th
 ## Stable releases
 
 - **Until v0.1.0** every push to `main` is a `0.0.x` **pre-release**. Nothing is stable yet: the language can still change in incompatible ways.
-- **v0.1.0 is the first stable release**, tagged when Phase 8 (packages, docs and release) is done.
+- **v0.1.0 is the first stable release**, tagged when Phase 5 (code mode, published) is done. It comes with a statement of what may still change.
 - **After v0.1.0**, each completed phase merged to `main` is a **stable minor release** (v0.2.0, v0.3.0, ...). Fixes merged between phases are patch releases.
 - **v1.0.0** comes when the language and standard library are promised not to break. That will be its own decision record.
 

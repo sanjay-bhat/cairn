@@ -4288,6 +4288,31 @@
       "decision:0095",
       "decision:0093"
      ]
+    },
+    {
+     "id": "d0096-a-smaller-first-step",
+     "title": "Put half of it down",
+     "scene": "fork",
+     "caption": "The first version was four phases off, and the pack had every good idea in it. Two strangers were asked if it was too heavy. Both said yes.",
+     "options": [
+      {
+       "label": "Ship code mode at Phase 5",
+       "chosen": true
+      },
+      {
+       "label": "Carry the AI library too"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The riskiest question is whether anyone wants it, and the old plan asked it last."
+      }
+     ],
+     "sources": [
+      "decision:0096",
+      "decision:0090"
+     ]
     }
    ]
   },

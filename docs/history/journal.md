@@ -5425,3 +5425,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   realm, the declarations or the helpers already have. Calling `__init__` or `__post_init__` by name
   is refused, and a stand-in set up twice fails its test. The stand-ins' data is private in both
   languages. Six more attacks were kept, 60 in all.
+
+## 2026-12-21: v0.1 ends at Phase 5 (decision 0096)
+
+- **Asked.** The maintainer asked whether nine or ten milestones a phase, up to Phase 8, is too
+  complicated for a first version, and for an independent answer.
+- **What happened.** Two fresh agents read the roadmap, the records and the research index, each
+  without the other's answer; the second ran on a newer model at the maintainer's suggestion.
+  Both said yes and cut the same large pieces. One would have ended v0.1 after about fifteen
+  milestones, with a typed model call and every capability recorded; the other at the end of
+  Phase 5, with four left.
+- **Decided.** The second, by the maintainer, reversing his choice in decision 0090 to keep the
+  database, the store, log export and `Manager` in v0.1. Where an older record gives work a phase
+  from 5 to 8 and 0096 doesn't name it, it now means after v0.1, and unscheduled.
+- **Found on the way.** `examples/16-code-mode/`, promised by decision 0093 with the runner, was
+  never made, though the notes said every step was built: it goes with the npm preview. And one
+  timer covers a whole run, so waiting for a person's approval would spend the run's time.

@@ -1,6 +1,6 @@
 # 0092: Phase 5's plan: the gate's bar, and the order after the first cut
 
-- Status: accepted (v0)
+- Status: accepted (v0); its decision 3, the order after the first milestone, is replaced by [0096](0096-v0-1-ends-at-phase-5.md)
 - Date: 2026-12-18
 
 ## Context

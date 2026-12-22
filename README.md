@@ -139,11 +139,11 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | Running a model's program under a grant and a budget, with replay: code mode's first cut (Phase 5, first) |
-| Programs of many files, with namespaces and `opaque` types | Files, secrets and spending budgets (Phase 5) |
-| `async` and `await`, tasks that can't outlive their owner, streams | Model calls, tools and agents (Phase 6) |
-| `uses` checked by the compiler; a host gives a program only what it granted | Evals and replay (Phase 7) |
-| HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | Packages, `cairn-lang` on npm's registry, and v0.1 (Phase 8) |
+| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | Running a model's program under a grant and a budget, with replay: code mode, built and coming in the next release (Phase 5) |
+| Programs of many files, with namespaces and `opaque` types | `cairn-lang` on npm's registry, secrets, a network grant that names hosts, and **v0.1** (Phase 5) |
+| `async` and `await`, tasks that can't outlive their owner, streams | After v0.1: model calls, tools and agents (Phase 6), files, a database |
+| `uses` checked by the compiler; a host gives a program only what it granted | After v0.1: evals, and replay of every call (Phase 7) |
+| HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | After v0.1: packages (Phase 8) |
 | Calling JavaScript through checked `extern` bindings, TypeScript types, the `cairn-lang` package and a Vite plugin | |
 | Eight hosts in CI, five tested editors, a language server, an MCP server, a playground | |
 
@@ -180,20 +180,20 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 2 | Heap data on Wasm GC ✅ | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks ✅ | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
-| **5** | **Permissions, opening with code mode** ← now | Code without `uses Net` can't fetch; a model's program beyond its grant is refused before any of it runs |
-| 6 | AI standard library | A tool-using agent with typed output in 50 lines |
-| 7 | Evals and replay | CI runs evals offline from recordings |
-| 8 | Packages, docs, **v0.1** | A Cairn library installs from npm into a TypeScript project |
+| **5** | **Permissions, code mode and v0.1** ← now | Someone outside the project installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
+| 6 | AI standard library, after v0.1 | A tool-using agent with typed output in 50 lines |
+| 7 | Evals and replay, after v0.1 | CI runs evals offline from recordings |
+| 8 | Packages, after v0.1 | A Cairn library installs from npm into a TypeScript project |
 | 9–13 | After v0.1 | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-4.md](docs/phase-4.md) tracks this one.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tracks this one.
 
 ## Built by an AI, on a short leash
 
 Most of Cairn is written by an AI agent, with one human making the calls. That sounds reckless, so here are the rules that keep it from being:
 
-- 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [74 of them so far](docs/decisions/README.md).
-- 🔍 **Independent agents research before anything big**: what C++, PHP, JavaScript, Python, GraphQL, Redis, Lean and others got right, and how they got broken into. [Ten reports](docs/research/README.md), and every proposal in them gets a verdict.
+- 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [96 of them so far](docs/decisions/README.md).
+- 🔍 **Independent agents research before anything big**: what C++, PHP, JavaScript, Python, GraphQL, Redis, Lean and others got right, and how they got broken into. [Fifteen reports](docs/research/README.md), and every proposal in them gets a verdict.
 - 🥊 **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
 - 🛡️ **Every phase ends with a security audit and a score out of 100** for how far Cairn is from enterprise AI work, on [a scale that doesn't move](docs/audits/README.md). An open critical or high finding means the phase isn't done, and CI says so.
 - ✋ **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.
@@ -204,9 +204,9 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **How do you say it?** Like the pile of stones hikers stack to mark a trail: *kairn*. The logo is one, wearing a haircut.
 
-**Is it ready for production?** No. v0.1 is Phase 8. Until then it's ready for curiosity, the playground, and telling us what's wrong.
+**Is it ready for production?** No. v0.1 is the end of Phase 5. Until then it's ready for curiosity, the playground, and telling us what's wrong.
 
-**Why not just TypeScript or Python?** Use them, and Cairn will fit inside: by Phase 8 a Cairn library installs into a TypeScript project from npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
+**Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and the package is on its way to npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 
 **Is this StarkWare's Cairo?** No. Cairo, one letter away, is a language for zero-knowledge proofs and blockchains. Cairn is a language for AI software, compiled to WebAssembly, and it proves nothing: it can check a signature, and later a proof someone else made, and that's it.
 

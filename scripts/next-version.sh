@@ -2,8 +2,8 @@
 # Works out the next release from the commits since the last v* tag (see CONTRIBUTING.md).
 # Writes version=, tag=, prerelease= and skip= to $GITHUB_OUTPUT (or stdout) and the notes to release-notes.md.
 #
-# Until v0.1.0 (roadmap Phase 8), every release is a 0.0.x pre-release: the patch number goes up
-# whatever the commit type. v0.1.0 is tagged by hand when Phase 8 is done; after that, normal rules apply.
+# Until v0.1.0 (the end of roadmap Phase 5, decision 0096), every release is a 0.0.x pre-release: the patch number goes up
+# whatever the commit type. v0.1.0 is tagged by hand when Phase 5 is done; after that, normal rules apply.
 set -euo pipefail
 
 last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)

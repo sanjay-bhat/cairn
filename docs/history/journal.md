@@ -5586,3 +5586,24 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   files and data-science libraries, and isn't what Cairn is for.
 - **Decided** by the maintainer: the Stripe client is part of milestone 3, and its last test. Stand-in or
   test mode only.
+
+## 2026-12-22: HashiCorp's stolen secrets, and what milestone 3 takes from them
+
+- **What was sent.** Asked whether a program should be able to read a key or only use it, the maintainer
+  answered with a video: Fireship, 11 December 2026, on HashiCorp's CI. A hijacked bot account pushed a
+  branch holding one workflow, and GitHub ran it with the repository's secrets. Other reports agree on
+  the shape (StepSecurity's timeline; bulletin HCSEC-2026-64, not read at its source).
+- **What it says for the question.** When requests out were held, the attacker saved the secrets as a build
+  file, and printed others as hex, which GitHub's masking doesn't know. Hiding a key where it is printed
+  stops accidents, not a program that means to leak it. So a program uses a key without reading it, and
+  reading one is a permission of its own, which a host can refuse.
+- **Our own repository, checked the same day.** It holds no secrets of its own. The two there are belong to
+  the `site` environment, which only `main` may use, and `main` takes only approved pull requests. A
+  workflow on a branch would find nothing.
+- **What is left.** A stolen push could still make a release from a branch. Our download check would refuse
+  it, since it names the workflow and `main`; someone who skips the check wouldn't know.
+- **One more lock,** with the maintainer's yes: GitHub now refuses a workflow step that isn't pinned to a
+  full commit. All nine actions here were, and so are the two they call themselves.
+- **v0.0.62** came out the same day, the first release whose files can't be changed.
+- **A spike:** on Node 24 a request whose name resolves to a private address can be refused as it connects.
+  An address written as a number never reaches that check, so it needs one of its own.

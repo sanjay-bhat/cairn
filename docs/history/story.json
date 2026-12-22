@@ -4388,6 +4388,30 @@
       "decision:0099",
       "decision:0098"
      ]
+    },
+    {
+     "id": "d0100-use-it-dont-read-it",
+     "title": "Use it, don't read it",
+     "scene": "fork",
+     "caption": "Should a program see the key it uses? A vault company's secrets had just been printed as hex, past a log that hid only what it recognised.",
+     "options": [
+      {
+       "label": "Use it, and never see it",
+       "chosen": true
+      },
+      {
+       "label": "See it, but print it as ***"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Hiding a key where it is printed stops an accident, not a program that means to leak it."
+      }
+     ],
+     "sources": [
+      "decision:0100"
+     ]
     }
    ]
   },

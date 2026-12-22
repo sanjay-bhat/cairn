@@ -1077,6 +1077,12 @@ Record: [0098](../decisions/0098-agents-take-the-newcomers-test.md).
 
 Record: [0099](../decisions/0099-what-a-call-that-failed-tells.md).
 
+### 0100: a key is used, not read
+
+**Designed** on 22 December 2026, the day milestone 2 was released. The older design (0033) made a key print as `Secret(***)`. Asked if that was enough, the maintainer sent the story of HashiCorp's secrets, printed as hex past a log that masks what it recognises. **Chosen:** a program holds something that stands for the key; the host puts the text in as the request leaves, and only to the hosts named for that key. Reading the text is a capability of its own, `Reveal`. `Net` is granted by host, and a private address is refused as the connection is made, which one way does on Node, Bun and Deno. **Left aside:** the host adding keys by itself, which would need to know how each service takes one.
+
+Record: [0100](../decisions/0100-a-key-is-used-not-read.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

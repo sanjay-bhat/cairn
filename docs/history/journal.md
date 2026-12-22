@@ -5606,4 +5606,8 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   full commit. All nine actions here were, and so are the two they call themselves.
 - **v0.0.62** came out the same day, the first release whose files can't be changed.
 - **A spike:** on Node 24 a request whose name resolves to a private address can be refused as it connects.
-  An address written as a number never reaches that check, so it needs one of its own.
+  An address written as a number never reaches that check, so it needs one of its own. Bun and Deno have
+  no such hook in `fetch`, but `node:http` with a `lookup` of our own refuses, and pins, on all three.
+- **Tried:** a key in an opaque record is shown whole by printing, lists, options, enum cases, a log's
+  message and a printed `Request`. Only JSON refused it.
+- **Designed:** decision 0100. A program sends a key it can't read, to the hosts named for it.

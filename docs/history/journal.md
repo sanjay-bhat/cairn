@@ -5544,3 +5544,45 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   test, so fresh agents take it, with only the public package and site. They asked why an
   independent agent couldn't, and were right: this day's review had just done half of it. What an
   agent can't show, that anyone wants Cairn, is written down as still open.
+
+## 2026-12-22: three newcomers
+
+- **Attempt.** The maintainer's idea: three fresh agents, three jobs (a shop's stock over MCP on Haiku,
+  refunds a person approves on Sonnet, an untidy calendar on Opus), each with an empty folder, the
+  packed package and the two pages. A rehearsal, since nothing is on npm yet. All Claude, and one
+  said its context held notes on the project, so none was a perfect stranger.
+- **What happened.** All three finished. The first-try count was high, but the lists of what they
+  guessed were long, and one thing was serious: a refund was made and reported as failed.
+- **Fixed in code** (decision 0099): answers of tools that declare none, `null` inside arguments, the
+  choices and limits missing from types, `result.failures`, `explain`, and the fixes for an `int`
+  where a `long` or a `long?` is wanted, which the compiler had refused without a hint.
+- **Fixed in words:** the ways a run can end and the whole loop are on the quick start; a warning that
+  a tool's error text reaches the program; paging, records, JSON text and two calls at once in the
+  primer, now 820 words. Claude still 20 of 20 on it.
+- **Then reviewed.** A fresh reviewer took the fixes apart and found one more serious hole and five
+  middling ones. **A tool could be called after its run had ended:** when the host was too busy to end
+  a run on time, a call still in the queue was made afterwards, and the result, already handed over,
+  said nothing. Now nothing is made, asked or written down once a run is over. Also fixed: an argument
+  with millions of escapes was refused without being listed; an inline replay kept its process alive
+  for its whole time; a long list of choices cut off the words "JSON text"; the quick start's own host
+  deleted the last message when asked for one that wasn't there; and `make it a double` around
+  `7 / 2` would have given 3, where it now converts both sides.
+- **Dead end.** The full check was marked done with exit code 0 though it had failed: the script that
+  ran it dropped the code. It was one outdated test, and the script now stops.
+- **Left as it is:** `{"to":"a","To":"b"}` is sent as written. A reader that ignores case could take
+  either; the person who approves sees both.
+- **Not fixed:** a property with no Cairn type is still left out of an answer's record (its comment now
+  says a program can't use it); `cairn tools --help` isn't there; a result's shared record is named
+  for the first tool that gives it.
+
+## 2026-12-22: something real, for milestone 3
+
+- **The question** (the maintainer's): what would a real test be? A Stripe client, a Kaggle dataset, a
+  logging product like Datadog, a hosted site?
+- **Two different tests.** The newcomer's test (decision 0098) asks whether someone can get started. These
+  ask whether something real can be built, which nothing had asked.
+- **Checked against what Cairn has.** The Stripe client needs secrets and a network held to one host,
+  which is milestone 3 exactly. The logging product needs a database, which comes after v0.1. Kaggle needs
+  files and data-science libraries, and isn't what Cairn is for.
+- **Decided** by the maintainer: the Stripe client is part of milestone 3, and its last test. Stand-in or
+  test mode only.

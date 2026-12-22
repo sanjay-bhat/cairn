@@ -84,7 +84,9 @@ export const runner = await createRunner({
       call: fromFunctions({
         list_messages: () => ({ messages: inbox }),
         delete_message: ({ id }) => {
-          inbox.splice(inbox.findIndex((m) => m.id === id), 1);
+          const at = inbox.findIndex((m) => m.id === id);
+          if (at < 0) throw new Error(`there is no message ${id}`);
+          inbox.splice(at, 1);
           return `deleted ${id}`;
         },
       }),
@@ -159,9 +161,12 @@ await runner.run(program, {
 });
 ```
 
-Only `true` is a yes. The run's clock waits while a person thinks. Show `args` as plain text: the
+Only `true` is a yes. Return a text to say no with a reason, which the program is told, and so may
+pass on: keep private notes out of it. The run's clock waits while a person thinks. Show `args` as plain text: the
 model wrote it. It is exactly what would be sent. Two of a program's tasks can ask at once, so ask a
-person one question at a time, and cap how many they can be asked: `budget: { calls: { Tool: 20 } }`.
+person one question at a time (the example's
+[`demo.mjs`](../examples/16-code-mode/demo.mjs) has the three lines that do). Cap how often a tool
+can be used, and so asked about, by its name: `budget: { calls: { "Inbox.DeleteMessage": 5 } }`.
 
 ## 5. Your own MCP server
 
@@ -194,27 +199,58 @@ await client.close();
 
 If the server gives its tools in pages, join them into one list first. For anything past a first
 try, write the declarations to a file with `cairn tools`, as in step 2, and pass that file's text,
-with `live: list` beside it: a tool whose definition has changed since you read it is then refused.
+with the server's list as it is now beside it, and a tool whose definition has changed since you
+read it is refused:
+
+```js
+{ declarations: readFileSync("inbox.tools.crn", "utf8"), call: fromMcp(client), live: await client.listTools() }
+```
+
 [`examples/16-code-mode`](../examples/16-code-mode/) is a whole server and client to copy from.
 
 ## 6. Your model
 
-A model that has never seen Cairn needs about 600 words on it, which come with the package:
+A model that has never seen Cairn needs about 800 words on it, which come with the package. The
+whole loop, where `askModel` is your call to a model, given a system prompt and the messages:
 
 ```js
-import { PRIMER } from "cairn-lang/codemode";
+import { PRIMER, explain } from "cairn-lang/codemode";
 
 const system = `${PRIMER}\n\n${runner.signatures}`;
+const messages = [{ role: "user", content: "How many messages are in the inbox?" }];
+let result;
+for (let round = 0; round < 3; round++) {
+  const answer = await askModel(system, messages);
+  const program = /```(?:cairn)?\s*\n([\s\S]*?)```/.exec(answer)?.[1] ?? answer;
+  result = await runner.run(program, { grant });
+  if (result.outcome !== "errors") break; // nothing ran: safe to try again
+  messages.push({ role: "assistant", content: answer }, { role: "user", content: explain(result) });
+}
+console.log(explain(result));
 ```
 
-Send `system`, then the task. Take the program out of the answer's code block and run it. If
-`outcome` is `errors`, send back `result.errors`, each with its line and often its fix: that is
-usually enough.
+`explain` says any result in words. `result.outcome` is one of:
+
+| Outcome | What happened | Did anything run? |
+|---|---|---|
+| `errors` | It doesn't compile | No |
+| `refused` | It needs a tool you didn't grant, or one that has changed | No |
+| `finished` | It ran to its end | Yes |
+| `ended` | A `?` met a failure and ended it | Yes |
+| `panicked` | It broke, as by reading past a list's end | Yes |
+| `budget` | It ran out of steps, time, memory or room for output | Yes |
+
+**After a "yes" in the last column, look at `result.failures`** before you try again: every call that
+failed, wasn't allowed, was past its budget of calls, or had no answer when the run ended. A program
+can go on after those and still say `finished`. A call marked `made` reached your tool, and may have
+done its work: ending a run doesn't call it back.
 
 ## What this protects you from, and what it doesn't
 
 A program can call the tools you granted and nothing else: no network, no files, no other tool.
-It can still use a tool you granted badly. [The threat model](threat-model.md) says exactly what
+It can still use a tool you granted badly. And **whatever your tool throws, the program reads**, word
+for word, and may repeat to whoever it writes to: clean an error that could hold a key or a name
+before you throw it. [The threat model](threat-model.md) says exactly what
 a run guarantees, what that rests on, and what it doesn't claim. Read it before you point this at
 anything you'd miss. Cairn is a pre-release with one maintainer.
 

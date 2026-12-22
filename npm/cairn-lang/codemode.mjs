@@ -84,10 +84,50 @@ export function fromMcp(client) {
 }
 
 /**
- * What a model that has never seen Cairn is told, before `runner.signatures`: about 600 words,
+ * What a model that has never seen Cairn is told, before `runner.signatures`: about 800 words,
  * for a program that calls tools. Every block of it is checked by scripts/test-codemode.mjs.
  */
 export const PRIMER = readFileSync(join(here, "primer.md"), "utf8");
+
+/**
+ * What a result comes to, as text to send back to the model that wrote the program: what it
+ * printed; or its errors, each with its line and fixes; or why it was refused or stopped. A
+ * tool's own error text is in it, as the program got it.
+ */
+export function explain(result) {
+  const printed = result.output ? `\n\nIt had printed:\n${result.output}` : "";
+  // Changes a tool made stay made, and a model that doesn't know it makes them again.
+  const calls = Object.entries(result.calls ?? {}).map(([k, n]) => `${k} (${n})`);
+  const done = calls.length > 0 ? `\n\nCalls it had made, which are not undone: ${calls.join(", ")}.` : "";
+  const failures = result.failures ?? [];
+  const failed = failures.length > 0 ? `\n\nCalls that came to nothing, or may have:\n${failures.slice(0, 20).map((f) => `- ${f.capability}: ${shorter(f.message)}`).join("\n")}${failures.length > 20 ? `\n- and ${failures.length - 20} more` : ""}` : "";
+  switch (result.outcome) {
+    case "finished":
+      return `${result.output || "The program ran to its end and printed nothing."}${failed}`;
+    case "errors":
+      return `The program has errors, so none of it ran:\n\n${result.errors
+        .map((e) => [`error[${e.code}] line ${e.span.line}: ${e.message}`, ...(e.notes ?? []).map((n) => `  note: ${n}`), ...(e.fixes ?? []).map((f) => `  ${f.certain ? "fix" : "possible fix"}: ${f.message}${(f.edits ?? []).length > 0 ? ` (${f.edits.map(written).join("; ")})` : ""}`)].join("\n"))
+        .join("\n")}`;
+    case "refused":
+      return `The program was refused, so none of it ran:\n\n${result.refused.map((r) => `- ${r.message}${r.lines?.length > 0 ? ` (line ${r.lines.join(", ")})` : r.line ? ` (line ${r.line})` : ""}`).join("\n")}`;
+    case "ended":
+      return `The program ended early${result.ended.line ? ` at line ${result.ended.line}` : ""}, on ${result.ended.value}.${printed}${failed}${done}`;
+    case "panicked":
+      return `The program stopped${result.panic.line ? ` at line ${result.panic.line}` : ""}: ${result.panic.message}.${printed}${failed}${done}`;
+    case "budget":
+      return `The program was stopped: it ran out of ${{ steps: "steps", time: "time", memory: "memory", output: "room for output" }[result.budget.limit] ?? result.budget.limit}${result.budget.line ? ` at line ${result.budget.line}` : ""}.${printed}${failed}${done}`;
+    default:
+      return `The replay stopped: the program made a call the trace doesn't have there.${printed}`;
+  }
+}
+
+// An edit as words: what is written, and where, a column counted from 1.
+const written = ({ span: s, replacement }) => {
+  const at = `line ${s.line}, column ${s.column}`;
+  if (s.start === s.end) return `write \`${replacement.trim()}\` at ${at}`;
+  const where = s.endLine !== s.line ? `${at} up to line ${s.endLine}, column ${s.endColumn - 1}` : s.endColumn - 1 === s.column ? at : `line ${s.line}, columns ${s.column} to ${s.endColumn - 1}`;
+  return replacement === "" ? `take out ${where}` : `write \`${replacement.trim()}\` in place of ${where}`;
+};
 
 /** Tool calls made by plain functions, one for each tool by its name, given the arguments. */
 export function fromFunctions(functions) {
@@ -185,7 +225,7 @@ export async function createRunner({ tools } = {}) {
       limitsOf(trace.grant ?? [], trace.budget ?? {});
     } catch (e) {
       if (!(e instanceof TypeError)) throw e;
-      return { outcome: "refused", refused: [{ reason: "stale trace", message: `the trace can't be replayed here: ${e.message}` }], reach: [], output: "", steps: 0, calls: {} };
+      return { outcome: "refused", refused: [{ reason: "stale trace", message: `the trace can't be replayed here: ${e.message}` }], reach: [], output: "", steps: 0, calls: {}, failures: [] };
     }
     return go(code, { grant: trace.grant, budget: trace.budget, inline }, { trace, changed });
   }
@@ -245,8 +285,8 @@ export async function createRunner({ tools } = {}) {
     // A program that binds JavaScript of its own is refused whatever else is wrong with it:
     // the error a project gets for it (C0276) says to edit a manifest it doesn't have.
     const externs = checked.externs.map((line) => ({ reason: "extern", line, message: "a code-mode program binds no JavaScript of its own: it calls the tools it was handed" }));
-    if (externs.length > 0) return { outcome: "refused", refused: externs, reach, output: "", steps: 0, calls: {} };
-    if (checked.errors.length > 0) return { outcome: "errors", errors: checked.errors, warnings: checked.warnings, reach, output: "", steps: 0, calls: {} };
+    if (externs.length > 0) return { outcome: "refused", refused: externs, reach, output: "", steps: 0, calls: {}, failures: [] };
+    if (checked.errors.length > 0) return { outcome: "errors", errors: checked.errors, warnings: checked.warnings, reach, output: "", steps: 0, calls: {}, failures: [] };
 
     // Refused before any of it runs: each reason, with its line.
     const refused = [];
@@ -307,13 +347,15 @@ export async function createRunner({ tools } = {}) {
         else if (recorded[cap] !== hash) refused.push({ reason: "stale trace", capability: cap, message: `the tool \`${cap}\` isn't the one recorded: its definition changed` });
       }
     }
-    if (refused.length > 0) return { outcome: "refused", refused, reach, output: "", steps: 0, calls: {} };
+    if (refused.length > 0) return { outcome: "refused", refused, reach, output: "", steps: 0, calls: {}, failures: [] };
 
     // A replay that parts from its trace stops there: the run is over, whatever the program
     // was waiting for.
     let stopRun;
     const stopped = new Promise((resolve) => (stopRun = resolve));
     const recorded = [];
+    // Every call, for what went wrong with it: an answer is kept only in a trace.
+    const all = [];
     let next = 0;
     // How a recorded call came out, and when among the others: two tasks' answers can come in
     // either order, and a replay gives them in the same one. Nothing is written to a trace
@@ -328,13 +370,15 @@ export async function createRunner({ tools } = {}) {
     const made = {};
     const counted = {};
     // Whether the run is over, and its clock, which stops while a call waits for a yes.
-    const clock = { hold() {}, release() {}, over: false };
+    const clock = { hold() {}, release() {}, spent: () => false, over: false };
     const callTool = async (module, method, given, step) => {
       const s = servers.find((x) => `tools:${x.server}` === module);
       const pin = s?.pins.find((p) => p.method === method);
       if (!pin) throw Object.assign(new Error(`no such tool: ${module} ${method}`), { name: "Error" });
       const cap = `${s.owner}.${method}`;
       if (!grant.some((g) => covers(g, cap))) throw new Error(`\`${cap}\` isn't granted to this run`);
+      // Its result is already the host's, so nothing more is made, asked or written down.
+      if (clock.over || clock.spent()) throw new Error("the run has ended");
       const { args, wrong } = exactly(given);
       if (replaying) {
         const at = next++;
@@ -349,13 +393,17 @@ export async function createRunner({ tools } = {}) {
           return new Promise(() => {});
         }
         if (expected.made) made[cap] = (made[cap] ?? 0) + 1;
+        const entry = { capability: cap, tool: pin.tool, step, made: expected.made };
+        all.push(entry);
         await answers.turn(expected.settled);
+        Object.assign(entry, { settled: expected.settled, failed: expected.failed });
         if (expected.failed) throw Object.assign(new Error(expected.failed.message), { name: expected.failed.name });
         return expected.answer;
       }
       // Recorded before it is made or refused, so a replay gives the program the same.
       const entry = { capability: cap, tool: pin.tool, arguments: args, step };
       if (record) recorded.push(entry);
+      all.push(entry);
       const failed = (e) => {
         settle(entry, { failed: { name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) } });
         return e;
@@ -392,7 +440,7 @@ export async function createRunner({ tools } = {}) {
         throw failed(e);
       }
       if (typeof answer !== "string") throw failed(new Error(`\`${pin.tool}\`'s answer isn't JSON text`));
-      settle(entry, { answer });
+      settle(entry, record ? { answer } : {});
       return answer;
     };
     const job = {
@@ -410,7 +458,16 @@ export async function createRunner({ tools } = {}) {
     const ended = inline ? await runInline(job, callTool, stopped) : await runInWorker(job, limits, callTool, stopped, clock);
     clock.over = true;
     answers?.stop();
-    const result = { ...ended, reach, calls: made, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
+    const failures = all
+      .filter((e) => e.failed || e.settled === undefined)
+      .map((e) => ({
+        tool: e.tool,
+        capability: e.capability,
+        step: e.step,
+        made: e.made === true,
+        message: e.failed ? (e.failed.name === "CairnBudgetExceeded" ? "past its budget of calls" : e.failed.message) : e.made ? "no answer before the run ended: it may still have been done" : "the run ended before it was allowed",
+      }));
+    const result = { ...ended, reach, calls: made, failures, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
     if (record) {
       result.trace = {
         cairnTrace: TRACE_VERSION,
@@ -445,33 +502,69 @@ async function runInline(job, callTool, stopped) {
 /**
  * A call's arguments, as the one text that is shown, recorded and sent. The program's own text
  * is read and written again, so whoever reads it reads the same: a name written twice is read
- * as its first by one reader and its last by another, and a whole number past 2^53 changes in
- * any reader that is JavaScript (review of 22 December 2026: a person was shown one address
+ * as its first by one reader and its last by another, and a number a `double` can't hold
+ * changes in any reader that is JavaScript (review of 22 December 2026: a person was shown one address
  * and the server sent another). Either is refused, with `wrong` saying why.
  */
 function exactly(given) {
-  const refuse = (wrong) => ({ args: given, wrong });
+  const refuse = (why) => ({ args: given, wrong: `the call wasn't made: ${why}` });
   let value;
   try {
     value = JSON.parse(given);
   } catch {
-    return refuse("the call wasn't made: an argument given as JSON text isn't one JSON value");
+    return refuse("an argument given as JSON text isn't one JSON value");
   }
-  // It is JSON, so its strings, numbers and brackets are all there is to look at.
+  try {
+    const why = unlike(given);
+    return why === null ? { args: JSON.stringify(value) } : refuse(why);
+  } catch (e) {
+    return refuse(`its arguments couldn't be read: ${e?.message ?? e}`);
+  }
+}
+
+/**
+ * What in a JSON text two readers would read differently, or `null`. It is known to be JSON,
+ * so its strings, numbers and brackets are all there is to look at. A string is walked, not
+ * matched: a pattern for one ran out of stack at a few million escapes (review of
+ * 22 December 2026).
+ */
+function unlike(json) {
   const open = [];
-  for (const [token, text, colon] of given.matchAll(/("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|-?\d[\d.eE+-]*|[{}]/g)) {
-    if (token === "{") open.push(new Set());
-    else if (token === "}") open.pop();
-    else if (colon !== undefined) {
-      const name = JSON.parse(text);
-      if (open.at(-1).has(name)) return refuse(`the call wasn't made: its arguments have ${JSON.stringify(name)} twice`);
+  const colon = /[ \t\r\n]*:/y;
+  const number = /-?\d[\d.eE+-]*/y;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (c === "{") open.push(new Set());
+    else if (c === "}") open.pop();
+    else if (c === '"') {
+      const start = i;
+      for (i++; json[i] !== '"'; i++) if (json[i] === "\\") i++;
+      colon.lastIndex = i + 1;
+      if (!colon.test(json)) continue;
+      const name = JSON.parse(json.slice(start, i + 1));
+      if (open.at(-1).has(name)) return `its arguments have ${JSON.stringify(name)} twice`;
       open.at(-1).add(name);
-    } else if (text === undefined) {
+    } else if (c === "-" || (c >= "0" && c <= "9")) {
+      number.lastIndex = i;
+      const [token] = number.exec(json);
       const n = Number(token);
-      if (!Number.isFinite(n) || (/^-?\d+$/.test(token) && !Number.isSafeInteger(n))) return refuse(`the call wasn't made: ${token.slice(0, 40)} is a number too large to send exactly`);
+      if (!Number.isFinite(n) || decimal(token) !== decimal(JSON.stringify(n))) return `${token.slice(0, 40)} is a number that can't be sent exactly`;
+      i += token.length - 1;
     }
   }
-  return { args: JSON.stringify(value) };
+  return null;
+}
+
+/** A JSON number as its digits and its power of ten: one text for one value, `1.50` as `1.5`. */
+function decimal(token) {
+  const [, minus, whole, fraction = "", power = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE](.+))?$/.exec(token);
+  const digits = whole + fraction;
+  let from = 0;
+  let to = digits.length;
+  while (from < to && digits[from] === "0") from++;
+  while (to > from && digits[to - 1] === "0") to--;
+  if (from === to) return "0";
+  return `${minus}${digits.slice(from, to)}e${Number(power) - fraction.length + digits.length - to}`;
 }
 
 /**
@@ -485,8 +578,11 @@ function inOrder(changed, stuck, ms) {
   const waiting = new Map();
   let turn = 0;
   let going = false;
+  // Once stopped it sets no timer again: one would keep the host's process alive.
+  let over = false;
   let quiet, long;
   const watch = () => {
+    if (over) return;
     clearTimeout(quiet);
     clearTimeout(long);
     if (stuck) long = setTimeout(stuck, ms);
@@ -497,10 +593,11 @@ function inOrder(changed, stuck, ms) {
     }, 50);
   };
   const pump = () => {
-    if (going || !waiting.has(turn)) return;
+    if (over || going || !waiting.has(turn)) return;
     going = true;
     setImmediate(() => {
       going = false;
+      if (over) return;
       const go = waiting.get(turn);
       waiting.delete(turn);
       turn += 1;
@@ -515,7 +612,7 @@ function inOrder(changed, stuck, ms) {
       watch();
       pump();
     }),
-    stop: () => (clearTimeout(quiet), clearTimeout(long)),
+    stop: () => ((over = true), clearTimeout(quiet), clearTimeout(long)),
   };
 }
 
@@ -568,6 +665,13 @@ function makeClock(ms, worker, ended) {
       if (left <= 0) ended();
       else arm();
     },
+    // Whether its time is up, which ends it: a host too busy to run the timer may read a
+    // call first (review of 22 December 2026: a tool was called after its run had ended).
+    spent: () => {
+      charge();
+      if (left <= 0) ended();
+      return left <= 0;
+    },
     stop: () => clearTimeout(timer),
   };
 }
@@ -594,7 +698,7 @@ function runInWorker(job, limits, callTool, stopped, clock) {
       settled = true;
       time.stop();
       // Nothing holds or releases a clock that has stopped.
-      clock.hold = clock.release = () => {};
+      clock.hold = clock.release = clock.spent = () => {};
       clock.over = true;
       resolve(result);
       worker.terminate();
@@ -602,13 +706,15 @@ function runInWorker(job, limits, callTool, stopped, clock) {
     const time = makeClock(limits.ms, worker, () => finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "time", max: limits.ms } }));
     clock.hold = time.hold;
     clock.release = time.release;
+    clock.spent = time.spent;
     worker.on("message", async (m) => {
       if (m.type === "done") return finish(m.done);
       if (m.type === "printed") {
         printed += m.s;
         return;
       }
-      if (m.type !== "call") return;
+      // One still in the queue when the run ended isn't made.
+      if (m.type !== "call" || settled) return;
       try {
         const text = await callTool(m.module, m.method, m.args, m.step);
         if (!settled) worker.postMessage({ id: m.id, ok: true, text });

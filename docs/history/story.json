@@ -4363,6 +4363,31 @@
       "decision:0098",
       "decision:0096"
      ]
+    },
+    {
+     "id": "d0099-refunded-and-denied",
+     "title": "Refunded, and denied",
+     "scene": "fork",
+     "caption": "A newcomer's refund went through, and the customer was told it had failed: the tool never said what it would answer, so its answer was called wrong.",
+     "options": [
+      {
+       "label": "Promise nothing, and any answer will do",
+       "chosen": true
+      },
+      {
+       "label": "A text, or it failed"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The natural next step is to make it again."
+      }
+     ],
+     "sources": [
+      "decision:0099",
+      "decision:0098"
+     ]
     }
    ]
   },

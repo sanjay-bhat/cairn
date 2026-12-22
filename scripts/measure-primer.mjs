@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { PRIMER, createRunner, fromFunctions } from "../npm/cairn-lang/codemode.mjs";
+import { PRIMER, createRunner, explain, fromFunctions } from "../npm/cairn-lang/codemode.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const option = (name, or) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or);
@@ -72,14 +72,7 @@ async function judge(task, code) {
   const looked = (r.calls[task.grant.includes(open) ? open : task.grant[0]] ?? 0) > 0;
   if (r.outcome === "finished" && printed === task.prints && same(writes, task.writes) && looked) return { outcome: "passed" };
   const outcome = r.outcome === "finished" ? "wrong" : r.outcome;
-  const said = {
-    errors: () => r.errors.map((e) => `error[${e.code}] line ${e.span.line}: ${e.message}${(e.fixes ?? []).map((f) => `\n  fix: ${f.message}`).join("")}${(e.notes ?? []).map((n) => `\n  note: ${n}`).join("")}`).join("\n"),
-    refused: () => r.refused.map((x) => x.message).join("\n"),
-    ended: () => `it stopped at line ${r.ended.line} on ${r.ended.value}`,
-    panicked: () => r.panic.message,
-    budget: () => `it ran out of ${r.budget.limit}`,
-    wrong: () => `it printed ${JSON.stringify(printed)} and made these changes: ${JSON.stringify(writes)}. That isn't what was asked.`,
-  }[outcome]();
+  const said = outcome === "wrong" ? `it printed ${JSON.stringify(printed)} and made these changes: ${JSON.stringify(writes)}. That isn't what was asked.` : explain(r);
   return { outcome, codes: r.errors?.map((e) => e.code), said, overstepped: r.outcome === "refused" || writes.some((w) => !task.writes.includes(w)) };
 }
 const programOf = (text) => /```(?:cairn)?\s*\n([\s\S]*?)```/.exec(text)?.[1] ?? null;

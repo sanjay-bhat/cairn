@@ -46,7 +46,7 @@ public opaque record Tracker() {
         let _arguments: List<string> = [];
         Tools.Add(_arguments, "id", id);
         Tools.Add(_arguments, "label", label);
-        return Tools.Read<string>(await AddLabelCall(Tools.Object(_arguments)), true);
+        return Tools.Text(await AddLabelCall(Tools.Object(_arguments)));
     }
 
     // cairn:tool close_issue CloseIssue sha256:9e07d7a6e66cd1444af2402982819a2a62f3802be34d7c090ba341185df1a30c
@@ -58,7 +58,7 @@ public opaque record Tracker() {
         Tools.Add(_arguments, "id", id);
         Tools.AddSome(_arguments, "comment", comment);
         Tools.AddSomeJson(_arguments, "extra", extra);
-        return Tools.Read<string>(await CloseIssueCall(Tools.Object(_arguments)), true);
+        return Tools.Text(await CloseIssueCall(Tools.Object(_arguments)));
     }
 
     // cairn:tool stats Stats sha256:e517ecee1e4ae754596ab13762b8eea2b475e067f7371a22a9620534351aed3d

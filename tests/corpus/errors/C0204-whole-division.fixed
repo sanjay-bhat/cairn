@@ -1,0 +1,8 @@
+// A whole division where a `double` is wanted: made a `double` afterwards, 7 / 2 would be 3.
+let total = 7;
+let count = 2;
+let average: double = double(total) / double(count);
+let most: double? = Some(double(total) / double(count));
+let third: double = total * 2 / count + 1;
+let plain: double = double(total);
+Console.Print(average);

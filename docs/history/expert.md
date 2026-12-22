@@ -1071,6 +1071,12 @@ Record: [0097](../decisions/0097-a-host-approves-a-call.md).
 
 Record: [0098](../decisions/0098-agents-take-the-newcomers-test.md).
 
+### 0099: what a failed call tells
+
+**Decided** on 22 December 2026, from a rehearsal of [0098](#0098-fresh-agents-take-the-newcomers-test) with three agents and three jobs. All got code mode working; one moved money and told the customer it had failed. Its refund tool declared no output, so Cairn read it as promising a text, and `{ ok: true }` wasn't one. **Chosen:** a tool that declares nothing may give anything; a run lists the calls that failed and whether each reached its tool; one function puts any result into words for the model; and what a schema says beyond a type (choices, limits, formats) is in the generated comments. **Left:** choices as real enums, which need enums that may gain cases.
+
+Record: [0099](../decisions/0099-what-a-call-that-failed-tells.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -1,8 +1,8 @@
 {
  "run": {
   "model": "claude-sonnet-5-5",
-  "date": "2026-12-22T04:57:15.104Z",
-  "primer": "26640c64a146",
+  "date": "2026-12-22T05:11:31.338Z",
+  "primer": "b3947e7bc168",
   "rounds": 3
  },
  "attempts": [
@@ -13,7 +13,7 @@
    "rounds": [
     {
      "outcome": "passed",
-     "program": "uses Tracker.SearchIssues, Tracker.CloseIssue;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar ids: List<long> = [];\nforeach (issue in found.Issues) {\n    if (issue.Open) {\n        ids.Add(issue.Id);\n    }\n}\nids.Sort();\nvar closed: List<string> = [];\nvar i = ids.Count - 1;\nwhile (i >= 0 && closed.Count < 2) {\n    (await Tracker.CloseIssue(ids[i]))?;\n    closed.Add($\"{ids[i]}\");\n    i -= 1;\n}\nConsole.Print(closed.Join(\" \"));\n"
+     "program": "uses Tracker.SearchIssues, Tracker.CloseIssue;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => -i.Id);\nvar out: List<string> = [];\nvar n = 0;\nforeach (issue in issues) {\n    if (n >= 2) { break; }\n    (await Tracker.CloseIssue(issue.Id))?;\n    out.Add($\"{issue.Id}\");\n    n += 1;\n}\nConsole.Print(out.Join(\" \"));\n"
     }
    ]
   },
@@ -24,7 +24,7 @@
    "rounds": [
     {
      "outcome": "passed",
-     "program": "uses Tracker.SearchIssues, Tracker.CloseIssue;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar ids: List<long> = [];\nforeach (issue in found.Issues) {\n    if (issue.Open) {\n        ids.Add(issue.Id);\n    }\n}\nids.Sort();\nvar closed: List<string> = [];\nvar i = ids.Count - 1;\nwhile (i >= 0 && closed.Count < 2) {\n    (await Tracker.CloseIssue(ids[i]))?;\n    closed.Add($\"{ids[i]}\");\n    i -= 1;\n}\nConsole.Print(closed.Join(\" \"));\n"
+     "program": "uses Tracker.SearchIssues, Tracker.CloseIssue;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => -i.Id);\nvar closed: List<string> = [];\nvar count = 0;\nforeach (issue in issues) {\n    if (count >= 2) { break; }\n    (await Tracker.CloseIssue(issue.Id))?;\n    closed.Add($\"{issue.Id}\");\n    count += 1;\n}\nConsole.Print(closed.Join(\" \"));\n"
     }
    ]
   },
@@ -145,7 +145,7 @@
    "rounds": [
     {
      "outcome": "passed",
-     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nvar issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => i.Id);\nforeach (issue in issues) {\n    let t = issue.Title;\n    let head = if (t.Length > 5) t[0..5] else t;\n    Console.Print($\"{issue.Id} {head}\");\n}\n"
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nlet issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => i.Id);\nforeach (issue in issues) {\n    let t = issue.Title;\n    let head = if (t.Length > 5) t[0..5] else t;\n    Console.Print($\"{issue.Id} {head}\");\n}\n"
     }
    ]
   },
@@ -156,7 +156,7 @@
    "rounds": [
     {
      "outcome": "passed",
-     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nlet issues = found.Issues;\nissues.SortBy(i => i.Id);\nforeach (issue in issues) {\n    let t = issue.Title;\n    let head = if (t.Length > 5) t[0..5] else t;\n    Console.Print($\"{issue.Id} {head}\");\n}\n"
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"open\"))?;\nlet issues = found.Issues.Where(i => i.Open);\nissues.SortBy(i => i.Id);\nforeach (issue in issues) {\n    let t = issue.Title;\n    let head = if (t.Length > 5) t[0..5] else t;\n    Console.Print($\"{issue.Id} {head}\");\n}\n"
     }
    ]
   },
@@ -167,7 +167,7 @@
    "rounds": [
     {
      "outcome": "passed",
-     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"all\"))?;\nvar counts: Map<string, int> = [:];\nforeach (issue in found.Issues) {\n    foreach (label in issue.Labels) {\n        counts[label] = (counts.Get(label) ?? 0) + 1;\n    }\n}\nvar keys: List<string> = [];\nforeach (k in counts.Keys) {\n    keys.Add(k);\n}\nkeys.Sort();\nforeach (k in keys) {\n    Console.Print($\"{k}: {counts.Get(k) ?? 0}\");\n}\n"
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"all\"))?;\nvar counts: Map<string, int> = [:];\nforeach (issue in found.Issues) {\n    foreach (label in issue.Labels) {\n        counts[label] = (counts.Get(label) ?? 0) + 1;\n    }\n}\nvar names: List<string> = [];\nforeach (k in counts.Keys) {\n    names.Add(k);\n}\nnames.Sort();\nforeach (n in names) {\n    Console.Print($\"{n}: {counts.Get(n) ?? 0}\");\n}\n"
     }
    ]
   },
@@ -178,7 +178,7 @@
    "rounds": [
     {
      "outcome": "passed",
-     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"all\"))?;\nvar counts: Map<string, int> = [:];\nforeach (issue in found.Issues) {\n    foreach (label in issue.Labels) {\n        counts[label] = (counts.Get(label) ?? 0) + 1;\n    }\n}\nvar keys: List<string> = [];\nforeach (k in counts.Keys) {\n    keys.Add(k);\n}\nkeys.Sort();\nforeach (k in keys) {\n    Console.Print($\"{k}: {counts.Get(k) ?? 0}\");\n}\n"
+     "program": "uses Tracker.SearchIssues;\n\nlet found = (await Tracker.SearchIssues(\"all\"))?;\nvar counts: Map<string, int> = [:];\nforeach (issue in found.Issues) {\n    foreach (label in issue.Labels) {\n        counts[label] = (counts.Get(label) ?? 0) + 1;\n    }\n}\nvar names: List<string> = [];\nforeach (k in counts.Keys) {\n    names.Add(k);\n}\nnames.Sort();\nforeach (n in names) {\n    Console.Print($\"{n}: {counts.Get(n) ?? 0}\");\n}\n"
     }
    ]
   },

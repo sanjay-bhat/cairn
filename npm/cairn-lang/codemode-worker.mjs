@@ -57,6 +57,10 @@ export async function execute({ loader, wasm, steps, output: cap, grant, servers
   } catch (error) {
     return { outcome: "refused", output: printed, steps: 0, refused: [{ reason: "host", message: error.message }] };
   }
+  // A program of comments and functions has no `main`: said so, not as the engine's own error.
+  if (typeof made.exports?.main !== "function") {
+    return { outcome: "refused", output: printed, steps: 0, refused: [{ reason: "nothing to run", message: "the program has no statements to run: declaring functions and records does nothing until a statement uses them" }] };
+  }
   const taken = () => made.stepsTaken() ?? 0;
   try {
     await made.call("main");

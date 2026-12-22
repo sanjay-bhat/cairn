@@ -43,7 +43,7 @@ try {
   }
   // Steps 4 to 6: their code as it stands, after the page's own host.
   const parts = [...page.matchAll(/^```js\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
-  if (parts.length !== 3) throw new Error(`steps 4 to 6 have ${parts.length} blocks of code, not 3`);
+  if (parts.length !== 4) throw new Error(`steps 4 to 6 have ${parts.length} blocks of code, not 4`);
   const run = (name, text, wants) => {
     writeFileSync(join(work, name), text);
     const out = sh(`node ${name}`);
@@ -65,8 +65,13 @@ export class Client {
 }
 `);
   run("step5.mjs", parts[1], /capability Inbox\.ListMessages : Tool;[\s\S]*finished \n1\n/);
-  run("step6.mjs", `import { runner } from "./host.mjs";\n${parts[2]}\nconsole.log(system.length > 3000 && system.includes("ListMessages"));\n`, /^true\n$/);
-  if (done !== 9) throw new Error(`the page has ${done} blocks to follow, not 9`);
+  // Step 5's second block is the server as step 2's file declares it, with its list as it is now.
+  const live = 'import { readFileSync } from "node:fs";\nimport { createRunner, fromMcp } from "cairn-lang/codemode";\nconst list = JSON.parse(readFileSync("tools.json", "utf8"));\nconst client = { listTools: async () => list, callTool: async () => ({ content: [], structuredContent: { messages: [] } }) };\nconst code = "uses Inbox.ListMessages;\\nConsole.Print((await Inbox.ListMessages())?);\\n";\nconst once = async () => { const runner = await createRunner({ tools: { inbox: ';
+  run("step5b.mjs", `${live}${parts[2]} } }); return (await runner.run(code, { grant: ["Inbox"] })).outcome; };\nconst before = await once();\nlist.tools[0].description = "Changed.";\nconsole.log(before, await once());\n`, /^finished refused\n$/);
+  // A model that gets it wrong once, and is told how.
+  const model = 'const told = [];\nconst askModel = async (system, messages) => { told.push(messages.at(-1).content); if (!system.includes("ListMessages") || !system.includes("You are writing Cairn")) throw new Error("no lesson"); return told.length === 1 ? "```cairn\\nlet n: long = \\"x\\";\\n```" : "Here:\\n```cairn\\nuses Inbox.ListMessages;\\nlet found = (await Inbox.ListMessages())?;\\nConsole.Print(found.Messages.Count);\\n```"; };\nconst grant = ["Inbox.ListMessages"];\n';
+  run("step6.mjs", `import { runner } from "./host.mjs";\n${model}${parts[3]}\nconsole.log(told.length, told[1].includes("error[C0204] line 1"));\n`, /^2\n\n2 true\n$/);
+  if (done !== 10) throw new Error(`the page has ${done} blocks to follow, not 10`);
   console.log(`quick start: followed to the end (${done} blocks, from a packed package)`);
 } finally {
   rmSync(work, { recursive: true, force: true });

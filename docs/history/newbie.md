@@ -826,6 +826,8 @@ First job on the diet plan: asking a human. Some things a program is allowed to 
 
 One snag. The finish line for version 0.1 said "a stranger gets it working from the instructions alone", and the maintainer works alone and had no stranger to hand. (Strangers: never around when you need one.) So decision 98 borrows some: brand-new AIs that have never seen the project, given the public package, the public website and an empty folder, then left to it. Wherever one gets stuck, the page gets fixed, and a *different* one tries, because the first now knows too much. The small print is the important bit: this shows a newcomer *can* use it, not that anybody *wants* to. Those are different questions, and only people can answer the second.
 
+The borrowed strangers earned their keep on day one. Three of them, three jobs: a shop, a support desk, a team calendar. All three got there. But the support desk's refund went through, *and then the customer was told it hadn't*, which is the kind of bug that gets you refunding people twice. The refund tool never said what it would answer, Cairn assumed "a sentence", got a little parcel of data instead, and declared the whole thing a failure. Decision 99: if you didn't promise anything, nothing you hand over is wrong. It also gives the host a plain list of what went wrong, because "finished" and "finished, but three calls failed on the way" are not the same news.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

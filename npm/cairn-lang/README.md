@@ -90,18 +90,20 @@ say: `cairn why` marks each one.
 `cairn-lang/codemode` runs a program a model wrote against your tools (decision 0093): it checks it, refuses it before any of it runs if it reaches a tool you didn't grant, and runs it in a worker thread with limits on steps, tool calls, time, memory and output.
 
 ```js
-import { PRIMER, createRunner, declareTools, fromMcp } from "cairn-lang/codemode";
+import { PRIMER, createRunner, declareTools, explain, fromMcp } from "cairn-lang/codemode";
 
 const declarations = await declareTools("tracker", await client.listTools()); // or the file `cairn tools` wrote
 const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
 // Tell the model `${PRIMER}\n\n${runner.signatures}` and the task; then, with what it wrote:
 const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker.AddLabel"], budget: { steps: 1_000_000 } });
 // result.outcome: "errors", "refused", "finished", "panicked", "ended" or "budget"
+// result.failures: calls that failed or weren't allowed, though the program may have finished
+// explain(result): any of it as text to send back to the model
 ```
 
 `run(code, { record: true })` keeps a trace of every tool call; `runner.replay(code, result.trace)` runs it again exactly, its answers in the order they came, calling nothing, which is how a failure seen once is seen again. A trace holds whatever your tools returned.
 
-`run(code, { grant, approve })` asks you before each call, with the tool and the arguments as they will be sent: `approve: async ({ tool, arguments: args }) => tool !== "close_issue" || (await askSomeone(tool, args))`. Only `true` is a yes. The run's time doesn't run out while someone thinks. Show the arguments as text: a model wrote them, and they are exactly what is sent (a call whose arguments could be read two ways, or hold a number JavaScript can't, isn't made). A program can ask as often as its budget of calls allows, and two of its tasks can ask at once.
+`run(code, { grant, approve })` asks you before each call, with the tool and the arguments as they will be sent: `approve: async ({ tool, arguments: args }) => tool !== "close_issue" || (await askSomeone(tool, args))`. Only `true` is a yes, and a text is a no with that reason, which the program reads. The run's time doesn't run out while someone thinks. Show the arguments as text: a model wrote them, and they are exactly what is sent (a call whose arguments could be read two ways, or hold a number JavaScript can't, isn't made). A program can ask as often as its budget of calls allows, and two of its tasks can ask at once.
 
 A whole example, with a server, a planted instruction and a replay, is [`examples/16-code-mode`](https://github.com/sanjay-bhat/cairn/tree/main/examples/16-code-mode).
 

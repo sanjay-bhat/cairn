@@ -71,6 +71,17 @@ public opaque record Tools() {
         Err(thrown) => Err(Tools.Failure(thrown)),
     };
 
+    /// What a tool that declares no answer gave: a text as it is, and anything else as the JSON
+    /// text it is. It promised nothing, so nothing it gives is wrong: a call that was made and
+    /// then reported as failed gets made again (a newcomer's refund, 22 December 2026).
+    public static Result<string, ToolError> Text(Result<string, JsError> answer) => match answer {
+        Ok(text) => match Host.JsonRead<string>(text, true) {
+            Ok(said) => Ok(said),
+            Err(_) => Ok(text),
+        },
+        Err(thrown) => Err(Tools.Failure(thrown)),
+    };
+
     static ToolError Failure(JsError thrown) {
         if (thrown.Name == "CairnBudgetExceeded") {
             match Host.JsonRead<BudgetSpent>(thrown.Message, true) {

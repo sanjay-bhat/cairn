@@ -1,0 +1,30 @@
+error[C0204]: expected `double`, found `int`
+  --> errors/C0204-whole-division.crn:4:23
+   |
+ 4 | let average: double = total / count;
+   |                       ^^^^^^^^^^^^^ this is `int`
+   = note: `int / int` is an `int`, its fraction dropped: convert both sides before dividing, `double(a) / double(b)`
+help: divide as `double`s
+
+error[C0204]: expected `double`, found `int`
+  --> errors/C0204-whole-division.crn:5:26
+   |
+ 5 | let most: double? = Some(total / count);
+   |                          ^^^^^^^^^^^^^ this is `int`
+   = note: `int / int` is an `int`, its fraction dropped: convert both sides before dividing, `double(a) / double(b)`
+help: divide as `double`s
+
+error[C0204]: expected `double`, found `int`
+  --> errors/C0204-whole-division.crn:6:21
+   |
+ 6 | let third: double = total * 2 / count + 1;
+   |                     ^^^^^^^^^^^^^^^^^^^^^ this is `int`
+   = note: `int / int` is an `int`, its fraction dropped: convert both sides before dividing, `double(a) / double(b)`
+
+error[C0204]: expected `double`, found `int`
+  --> errors/C0204-whole-division.crn:7:21
+   |
+ 7 | let plain: double = total;
+   |                     ^^^^^ this is `int`
+help: make it a `double`
+

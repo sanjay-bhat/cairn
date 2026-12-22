@@ -111,13 +111,24 @@ export interface Trace {
 }
 
 export interface Refusal {
-  reason: "not granted" | "extern" | "tool changed" | "tool gone" | "stale trace" | "host";
+  reason: "not granted" | "extern" | "tool changed" | "tool gone" | "stale trace" | "nothing to run" | "host";
   message: string;
   capability?: string;
   tool?: string;
   server?: string;
   line?: number;
   lines?: number[];
+}
+
+/** A call that came to nothing, or may have. */
+export interface FailedCall {
+  tool: string;
+  capability: string;
+  step: number;
+  /** Whether it reached the tool. One that did may have done its work whatever came back. */
+  made: boolean;
+  /** The tool's own error, as the program got it; the reason it wasn't approved; or what stopped it. */
+  message: string;
 }
 
 export interface RunResult {
@@ -129,6 +140,8 @@ export interface RunResult {
   steps: number | null;
   /** Calls made, by tool capability; one that wasn't approved wasn't made. */
   calls: Record<string, number>;
+  /** Calls that failed, weren't allowed, were past a budget, or had no answer when the run ended. The program may have gone on after them, so a `finished` run can have some. */
+  failures: FailedCall[];
   reach: Reached[];
   errors?: Diagnostic[];
   warnings?: Diagnostic[];
@@ -158,6 +171,9 @@ export interface Runner {
 }
 
 export declare const TRACE_VERSION: 2;
+
+/** What a result comes to, as text to send back to the model: what it printed, or its errors with their fixes, or why it was refused or stopped, and which calls it had already made. */
+export declare function explain(result: RunResult): string;
 
 /** What to tell a model that has never seen Cairn, before `runner.signatures`. */
 export declare const PRIMER: string;

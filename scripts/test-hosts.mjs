@@ -65,7 +65,7 @@ const REFUSAL = "can't pause WebAssembly";
 // runs.
 // `uses` also waits, so a host that can't is held to that refusal instead.
 // `extern-globals` binds JavaScript the host has (decision 0069), under `Ffi`.
-const GRANTED = { uses: { grant: ["Db", "Clock"], waits: true }, "extern-globals": { grant: ["Ffi"], waits: false }, "extern-values": { grant: ["Ffi"], waits: false }, "extern-collections": { grant: ["Ffi"], waits: false }, "extern-patch": { grant: ["Ffi"], waits: false }, "std-time-and-random": { grant: ["Clock", "Random"], waits: true }, "async-extern": { grant: ["Ffi"], waits: true }, "plain-function-as-task": { grant: ["Clock"], waits: true }, "std-http-refused": { grant: ["Net"], waits: true } };
+const GRANTED = { uses: { grant: ["Db", "Clock"], waits: true }, "extern-globals": { grant: ["Ffi"], waits: false }, "extern-values": { grant: ["Ffi"], waits: false }, "extern-collections": { grant: ["Ffi"], waits: false }, "extern-patch": { grant: ["Ffi"], waits: false }, "std-time-and-random": { grant: ["Clock", "Random"], waits: true }, "async-extern": { grant: ["Ffi"], waits: true }, "plain-function-as-task": { grant: ["Clock"], waits: true }, "std-http-refused": { grant: ["Net", "Net(127.0.0.1:9)"], waits: true }, "std-env": { grant: ["Env(CAIRN_NOT_SET)"], waits: false } };
 const UNGRANTED = "which its host doesn't grant";
 
 const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));
@@ -181,6 +181,21 @@ const listens = (cmd, argv = []) => async () => {
   const streamed = parts(s.out, STREAMED);
   return streamed ? `streamed answers: ${streamed}` : null;
 };
+// Settings, secrets and the hosts a run may reach (decision 0100): what
+// `crates/cairn/tests/secrets.rs` records from Node, on a host whose connections the loader
+// checks another way.
+const ATTACKED = readFileSync(resolve("tests/host/secrets.txt"), "utf8");
+let attackBuilt = false;
+const attacked = (cmd, argv = []) => async () => {
+  if (!attackBuilt) {
+    execFileSync(cairn, ["build", resolve("tests/host/secrets.crn"), "-o", join(dir, "attack.wasm")], { stdio: "pipe" });
+    copyFileSync(join(dir, "attack.mjs"), join(dir, "secrets.mjs.loader.mjs"));
+    copyFileSync(resolve("tests/host/secrets.mjs"), join(dir, "secrets.mjs"));
+    attackBuilt = true;
+  }
+  const r = await run(cmd, [...argv, "secrets.mjs"]);
+  return parts(r.out + r.err, ATTACKED);
+};
 // A worker's way: nothing listens, and each `fetch` is handed to `serve.handle`.
 const handed = async () => {
   serveBuild();
@@ -254,8 +269,8 @@ const flags = (grant = []) => (grant.length ? ["--grant", grant.join(",")] : [])
 
 const HOSTS = {
   node: { have: () => true, serve: listens(process.execPath), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
-  deno: { have: () => existsSync(bin("deno")), serve: () => listens(denoBin(), ["run", "--allow-read", "--allow-net"])(), run: (p, grant) => run(denoBin(), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
-  bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
+  deno: { have: () => existsSync(bin("deno")), serve: () => listens(denoBin(), ["run", "--allow-read", "--allow-net"])(), attack: () => attacked(denoBin(), ["run", "--allow-read", "--allow-net"])(), run: (p, grant) => run(denoBin(), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
+  bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), attack: () => attacked(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
   workerd: {
     have: () => existsSync(bin("workerd")),
     serve: handed,
@@ -448,6 +463,11 @@ for (const host of names) {
     const wrong = await h.serve();
     if (wrong) bad.push(`serving: ${wrong}`);
     served = ", and it serves";
+  }
+  if (h.attack && WAITS[host] && !off) {
+    const wrong = await h.attack();
+    if (wrong) bad.push(`secrets: ${wrong}`);
+    served += " and keeps a key";
   }
   // The page kit: driven in a browser, refused anywhere else.
   let paged = "";

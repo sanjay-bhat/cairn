@@ -687,7 +687,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 8], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 9], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -702,19 +702,21 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let crypto = own.iter().any(|m| m == "cairn:crypto");
     // `Std.Dom`'s page kit (decision 0085).
     let dom = own.iter().any(|m| m == "cairn:dom");
+    // `Std.Env`'s settings and secrets (decision 0100).
+    let env = own.iter().any(|m| m == "cairn:env");
     // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
     let bindings = logs
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
-    if logs && host && json && http && serve && crypto && dom {
+    if logs && host && json && http && serve && crypto && dom && env {
         return loader_js(wasm_file_name);
     }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry([logs, host, json, http, serve, bindings, crypto, dom])
+        .entry([logs, host, json, http, serve, bindings, crypto, dom, env])
         .or_insert_with(|| {
             let mut src = LOADER.to_string();
             if !logs {
@@ -736,6 +738,14 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             }
             if !dom {
                 src = without_region(&src, "dom", "const OWN_DOM = null;");
+            }
+            if !env {
+                // With no `Env.Secret`, no request carries a key the host holds.
+                src = without_region(
+                    &src,
+                    "env",
+                    "const OWN_ENV = null;\nconst secretText = () => undefined;\nconst secretRules = () => new Map();",
+                );
             }
             if !crypto {
                 src = without_region(&src, "crypto", "const OWN_CRYPTO = null;");
@@ -930,7 +940,10 @@ mod loader_tests {
         assert!(has(&with(&bare, &[digest]), "cryptoDigest"));
         let find = "{\"name\":\"Find\",\"module\":\"cairn:dom\",\"js\":\"find\",\"params\":[],\"ret\":\"void\"}";
         assert!(!has(&requesting, "DOM_SCHEMES") && has(&with(&bare, &[find]), "DOM_SCHEMES"));
-        assert_eq!(with(&all, &[send, next, digest, find]), full);
+        // `Std.Env`'s with a binding of `cairn:env` (decision 0100).
+        let get = "{\"name\":\"Get\",\"module\":\"cairn:env\",\"js\":\"get\",\"params\":[],\"ret\":\"void\"}";
+        assert!(!has(&requesting, "settingOf") && has(&with(&bare, &[get]), "settingOf"));
+        assert_eq!(with(&all, &[send, next, digest, find, get]), full);
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
@@ -942,6 +955,7 @@ mod loader_tests {
             "serve",
             "crypto",
             "dom",
+            "env",
         ] {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");

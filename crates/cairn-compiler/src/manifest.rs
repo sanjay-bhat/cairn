@@ -14,6 +14,9 @@ pub struct Manifest {
     pub namespace: Option<String>,
     /// `[run]`'s `grant`: the capabilities `cairn run` gives the project's program.
     pub run_grant: Vec<String>,
+    /// `[run.secrets]`: each secret a run may use, by the name of the environment variable
+    /// that holds it, and where it may go (decision 0100).
+    pub run_secrets: Vec<(String, String)>,
     /// `[test]`'s `grant`: the capabilities `cairn test` gives tests that allow themselves
     /// one.
     pub test_grant: Vec<String>,
@@ -417,6 +420,29 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
     use crate::check::ty::{Declared, CAPABILITIES};
     let mut out = Vec::new();
     for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        if let Some((what, inside)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
+            match what {
+                "Net" => host_named(inside).map_err(|why| format!("`{name}`: {why}"))?,
+                "Env" if variable(inside) => {}
+                "Env" => {
+                    return Err(format!(
+                        "`{name}` doesn't name a setting: write one as in `Env(PORT)`"
+                    ))
+                }
+                _ => {
+                    return Err(format!(
+                        "`{name}`: only `Net` and `Env` are granted for what they name, as in `Net(api.example.com)` and `Env(PORT)`"
+                    ))
+                }
+            }
+            if !out.iter().any(|c| c == name) {
+                out.push(name.to_string());
+            }
+            continue;
+        }
+        if name == "Env" {
+            return Err("`Env` is granted by name, one setting at a time: `Env(PORT)`. A secret is listed with where it may go, as in `--secret STRIPE_KEY=api.stripe.com` or under `[run.secrets]` in `cairn.toml`".into());
+        }
         let id = crate::syntax::ast::Ident {
             name: name.to_string(),
             span: crate::diag::Span::new(0, 0),
@@ -443,6 +469,99 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         }
     }
     Ok(out)
+}
+
+/// Whether `name` is an environment variable's.
+fn variable(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Holds `text` to what a grant of `Net` may name (decision 0100): `api.example.com`,
+/// `*.example.com` for the names under one, `localhost:8080`, `localhost:*`, `[::1]:8080`.
+/// The loader's `netRule` reads the same.
+pub fn host_named(text: &str) -> Result<(), String> {
+    let wrong = |why: &str| {
+        Err(format!(
+            "{why}: write a host as in `api.example.com`, `*.example.com` or `localhost:8080`"
+        ))
+    };
+    if text.contains('/') {
+        return wrong("a host is named without a scheme or a path");
+    }
+    let (under, rest) = match text.strip_prefix("*.") {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (host, port) = match rest.rfind(':') {
+        Some(at) if !rest[at..].contains(']') => (&rest[..at], Some(&rest[at + 1..])),
+        _ => (rest, None),
+    };
+    if let Some(port) = port {
+        if port != "*" && !port.parse::<u16>().is_ok_and(|p| p > 0) {
+            return wrong("that isn't a port");
+        }
+    }
+    if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        return match inner.parse::<std::net::Ipv6Addr>() {
+            Ok(_) if !under => Ok(()),
+            _ => wrong("that isn't an address"),
+        };
+    }
+    let plain = !host.is_empty()
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        });
+    if !plain {
+        return wrong("that isn't a host's name");
+    }
+    if under && (!host.contains('.') || host.chars().all(|c| c.is_ascii_digit() || c == '.')) {
+        return wrong("`*.` goes before a name with a dot in it");
+    }
+    Ok(())
+}
+
+/// A secret, by its name and where it may go (decision 0100): `api.example.com`, several
+/// with commas, and `in x-api-key` after them for a header other than `Authorization`. What
+/// is wrong is never repeated, since the likeliest mistake is the secret's own text.
+pub fn secret_rule(name: &str, to: &str) -> Result<(), String> {
+    if !variable(name) {
+        return Err(
+            "a secret is named as the environment variable that holds it, as in `STRIPE_KEY`"
+                .into(),
+        );
+    }
+    let wrong = || {
+        Err(format!("`{name}` is given where it may go, never its value: `\"api.example.com\"`, or `\"api.example.com in x-api-key\"` for a header other than `Authorization`"))
+    };
+    let mut words = to.split_whitespace().rev();
+    let (hosts, header) = match (words.next(), words.next()) {
+        (Some(header), Some("in")) => {
+            let at = to.trim_end().len() - header.len();
+            let before = to[..at].trim_end();
+            (&before[..before.len() - "in".len()], Some(header))
+        }
+        _ => (to, None),
+    };
+    if header.is_some_and(|h| {
+        !h.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    }) {
+        return wrong();
+    }
+    for host in hosts.split(',').map(str::trim) {
+        // A name with no dot may be a machine's on a private network, but is likelier the
+        // secret itself: that takes a port.
+        let known = host == "localhost" || host.contains('.') || host.contains(':');
+        if !known || host_named(host).is_err() {
+            return wrong();
+        }
+    }
+    Ok(())
 }
 
 /// `grant = ["Net", "Db.Read"]`: the list, from what follows the `=`.
@@ -483,6 +602,22 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
                     return Err(format!("`{name}` is in `[modules]` twice"));
                 }
                 m.modules.push((name, from));
+            }
+            continue;
+        }
+        if table == "run.secrets" {
+            if let Some((name, value)) = line.split_once('=') {
+                let name = name.trim();
+                let to = value
+                    .trim()
+                    .strip_prefix('"')
+                    .and_then(|v| v.strip_suffix('"'))
+                    .unwrap_or("");
+                secret_rule(name, to).map_err(|why| format!("in `[run.secrets]`, {why}"))?;
+                if m.run_secrets.iter().any(|(n, _)| n == name) {
+                    return Err(format!("`{name}` is in `[run.secrets]` twice"));
+                }
+                m.run_secrets.push((name.to_string(), to.to_string()));
             }
             continue;
         }

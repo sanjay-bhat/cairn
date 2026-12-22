@@ -4782,7 +4782,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                                 && crate::check::std_ns::is_std(def.span)
                                 && matches!(&given, Ty::Named(n, _) if n == tn)
                             {
-                                return self.method_call(&given, &name.name, args, callee.span, span);
+                                return self.method_call(
+                                    &given,
+                                    &name.name,
+                                    args,
+                                    callee.span,
+                                    span,
+                                );
                             }
                             if generic {
                                 return self.unsupported(

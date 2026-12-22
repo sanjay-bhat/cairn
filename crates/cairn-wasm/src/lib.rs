@@ -325,6 +325,19 @@ pub fn request(input: &str) -> Reply {
     // What a project's manifest grants a run and a test run, and the modules it lists, for
     // the JavaScript to hand over as the native `cairn run` does.
     let mut granted = String::new();
+    // What a run's command grants and names, each as it was written: held to what the
+    // native command holds it to.
+    for list in strings(req.get("grants")) {
+        if let Err(why) = cairn_compiler::manifest::capabilities(&list) {
+            return fail(format!("error: `--grant`: {why}\n"));
+        }
+    }
+    for given in strings(req.get("named")) {
+        let (name, to) = given.split_once('=').unwrap_or((&given, ""));
+        if let Err(why) = cairn_compiler::manifest::secret_rule(name, to) {
+            return fail(format!("error: `--secret`: {why}\n"));
+        }
+    }
     // The files the report covers, in order, and the name the module is built under.
     let (paths, name) = if req.has("project") {
         let p = req.get("project");
@@ -378,8 +391,15 @@ pub fn request(input: &str) -> Reply {
             })
             .collect();
         granted = format!(
-            ",\"run\":[{}],\"test\":[{}],\"modules\":[{}]",
+            ",\"run\":[{}],\"secrets\":[{}],\"test\":[{}],\"modules\":[{}]",
             list(&manifest.run_grant),
+            list(
+                &manifest
+                    .run_secrets
+                    .iter()
+                    .map(|(name, to)| format!("{name}={to}"))
+                    .collect::<Vec<_>>()
+            ),
             list(&manifest.test_grant),
             modules.join(",")
         );
@@ -602,8 +622,11 @@ pub fn request(input: &str) -> Reply {
                     None => paths.clone(),
                 };
                 let how = |missing: &[String]| {
-                    let all: Vec<String> =
-                        given.iter().chain(missing).map(|c| json_str(c)).collect();
+                    let all: Vec<String> = given
+                        .iter()
+                        .chain(missing)
+                        .map(|c| json_str(if c == "Env" { "Env(NAME)" } else { c }))
+                        .collect();
                     format!(
                         "grant it in the plugin's configuration: `cairn({{ grant: [{}] }})`",
                         all.join(", ")
@@ -656,13 +679,6 @@ pub fn test_request(input: &str) -> Reply {
     let req = match json::parse(input) {
         Ok(v) => v,
         Err(e) => return fail(format!("error: the request isn't JSON: {e}\n")),
-    };
-    let strings = |v: &Value| {
-        v.as_array()
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect::<Vec<_>>()
     };
     // `--grant`, each as it was written: checked as the native command checks it.
     let mut granted = Vec::new();
@@ -984,6 +1000,14 @@ pub extern "C" fn cairn_out_ptr(slot: u32) -> *const u8 {
 #[no_mangle]
 pub extern "C" fn cairn_out_len(slot: u32) -> usize {
     OUT.with(|o| o.borrow()[(slot as usize).min(1)].len())
+}
+
+/// The strings of a request's list, or none.
+fn strings(v: &cairn_compiler::json::Value) -> Vec<String> {
+    v.as_array()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect()
 }
 
 #[cfg(test)]

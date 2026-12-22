@@ -171,6 +171,8 @@ const LOADER: &str = "\
 /** What `instantiate()` takes: the capabilities granted, the JavaScript modules handed over, and where printing goes. */
 export interface Options {
   grant?: string[];
+  secrets?: Record<string, string | { to: string | string[]; header?: string; value?: string }>;
+  env?: Record<string, unknown>;
   modules?: Record<string, unknown> | Map<string, unknown>;
   output?: { print(text: string): void; write(text: string): void; flush(): void };
   [option: string]: unknown;

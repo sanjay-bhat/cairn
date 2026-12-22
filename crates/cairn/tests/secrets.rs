@@ -1,0 +1,183 @@
+//! Settings, secrets and the hosts a run may reach (decision 0100): the attacks of
+//! `tests/host/secrets.crn` on the built program, and `cairn run`'s own options and
+//! manifest. Needs Node.js 24 or later; without it these tests say so and pass.
+//! `CAIRN_BLESS=1` records `secrets.txt`, which `scripts/test-hosts.mjs` holds Deno and Bun
+//! to as well.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn node() -> Option<String> {
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    let out = Command::new(&node)
+        .args(["-p", "process.versions.node.split('.')[0]"])
+        .output()
+        .ok()?;
+    let major: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+    (major >= 24).then_some(node)
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cairn-secrets-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn cairn(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cairn"));
+    command
+        .args(args)
+        .current_dir(dir)
+        .envs(env.iter().copied());
+    let out = command.output().unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_key_goes_to_its_host_and_nowhere_else() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/host");
+    let dir = folder("attack");
+    let program = host.join("secrets.crn");
+    let (code, _, err) = cairn(
+        &dir,
+        &[
+            "build",
+            "--no-opt",
+            &program.to_string_lossy(),
+            "-o",
+            "secrets.wasm",
+        ],
+        &[],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    std::fs::rename(dir.join("secrets.mjs"), dir.join("secrets.mjs.loader.mjs")).unwrap();
+    std::fs::copy(host.join("secrets.mjs"), dir.join("secrets.mjs")).unwrap();
+    let out = Command::new(node)
+        .arg("secrets.mjs")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let got = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).ok();
+    let path = host.join("secrets.txt");
+    if std::env::var_os("CAIRN_BLESS").is_some() {
+        std::fs::write(&path, got).unwrap();
+        return;
+    }
+    let want = std::fs::read_to_string(&path).unwrap_or_default();
+    assert_eq!(got, want, "secrets.txt (CAIRN_BLESS=1 records it)");
+}
+
+const PROGRAM: &str = "using Std.Env;
+uses Env;
+
+Console.Print(Env.Get(\"PORT\"));
+Console.Print(Env.Secret(\"API_KEY\"));
+";
+
+#[test]
+fn a_run_is_told_its_settings_and_secrets_by_name() {
+    if node().is_none() {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    }
+    let dir = folder("run");
+    std::fs::write(dir.join("app.crn"), PROGRAM).unwrap();
+    let env = [("PORT", "8080"), ("API_KEY", "sk_live_do_not_show")];
+    let run = |args: &[&str]| {
+        let mut all = vec!["run"];
+        all.extend(args);
+        all.push("app.crn");
+        let (code, out, err) = cairn(&dir, &all, &env);
+        assert!(
+            !out.contains("sk_live") && !err.contains("sk_live"),
+            "{out}{err}"
+        );
+        (code, out, err)
+    };
+    let (code, _, err) = run(&[]);
+    assert_eq!(code, Some(2));
+    assert!(
+        err.contains("`cairn run --grant \"Env(NAME)\" app.crn`"),
+        "{err}"
+    );
+    assert!(err.contains("--secret STRIPE_KEY=api.stripe.com"), "{err}");
+    let (code, out, err) = run(&[
+        "--grant",
+        "Env(PORT)",
+        "--secret",
+        "API_KEY=api.example.com",
+    ]);
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "Ok(\"8080\")\nOk(Secret(***))\n"),
+        "{err}"
+    );
+    let (_, out, _) = run(&["--secret", "API_KEY=api.example.com in x-api-key"]);
+    assert!(out.contains("isn't granted `Env(PORT)`"), "{out}");
+    // What isn't a grant, said in words. The likeliest mistake with a secret is giving its
+    // value, which no message repeats.
+    for (args, why) in [
+        (["--grant", "Env"], "`Env` is granted by name"),
+        (["--grant", "Env()"], "doesn't name a setting"),
+        (
+            ["--grant", "Net(https://a.example)"],
+            "without a scheme or a path",
+        ),
+        (["--grant", "Net(a.example:99999)"], "that isn't a port"),
+        (
+            ["--grant", "Net(*.com)"],
+            "`*.` goes before a name with a dot in it",
+        ),
+        (["--grant", "Clock(now)"], "only `Net` and `Env`"),
+        (
+            ["--secret", "API_KEY=sk_live_do_not_show"],
+            "never its value",
+        ),
+        (["--secret", "API_KEY"], "never its value"),
+        (
+            ["--secret", "sk_live_do-not-show"],
+            "named as the environment variable",
+        ),
+    ] {
+        let (code, _, err) = run(&args);
+        assert_eq!(code, Some(1), "{args:?}: {err}");
+        assert!(err.contains(why), "{args:?}: {err}");
+    }
+    // A project names them in its manifest.
+    std::fs::create_dir_all(dir.join("shop/src")).unwrap();
+    std::fs::write(dir.join("shop/src/main.crn"), PROGRAM).unwrap();
+    let manifest = |secrets: &str| {
+        std::fs::write(
+            dir.join("shop/cairn.toml"),
+            format!("[package]\nname = \"shop\"\n\n[run]\ngrant = [\"Env(PORT)\"]\n\n[run.secrets]\n{secrets}\n"),
+        )
+        .unwrap();
+        cairn(&dir, &["run", "shop"], &env)
+    };
+    let (code, out, err) = manifest("API_KEY = \"api.example.com\"");
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "Ok(\"8080\")\nOk(Secret(***))\n"),
+        "{err}"
+    );
+    let (code, _, err) = manifest("API_KEY = \"sk_live_do_not_show\"");
+    assert_ne!(code, Some(0));
+    assert!(
+        err.contains("never its value") && !err.contains("sk_live"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}

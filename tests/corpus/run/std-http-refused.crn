@@ -1,4 +1,4 @@
-//@ grant: Net
+//@ grant: Net,Net(127.0.0.1:9)
 // `Std.Http` (decision 0078) on every host, with no server to reach: what is never sent is
 // `Refused`, with the reason, and a request to a port nothing listens on is `Unreachable`,
 // whatever words the host has for it. Requests that do arrive are tested against a server on
@@ -14,6 +14,8 @@ Console.Print(await Http.Post("file:///etc/passwd", Body.Json(Order("pen", 2))))
 Console.Print(await Http.Send(Request.Delete("mailto:someone@example.com")));
 let gone = await Http.Get("http://127.0.0.1:9/nothing-listens-here");
 Console.Print(gone is Err(HttpError.Unreachable(_)));
+// A private address nobody named (decision 0100).
+Console.Print(await Http.Get("http://192.168.0.1/"));
 let request = Request.Post("https://example.com/orders", Body.Text("hi"), headers: ["Accept": "text/plain", "X-Trace": "abc"]);
 Console.Print(request.Header("accept"));
 Console.Print(request.Header("x-missing"));

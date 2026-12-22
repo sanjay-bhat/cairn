@@ -31,7 +31,28 @@ pub struct Project<'a> {
 pub fn covers(granted: &str, capability: &str) -> bool {
     // The compiler's own rule, so a grant means what a `uses` clause does: the dot rule, and
     // `Db.Write`, which includes reading, covers `Db.Read` (chapter 3).
+    // `Net(api.example.com)` and `Env(PORT)` give their capability, for what they name
+    // (decision 0100); which that is, the loader holds each call to.
+    let granted = granted.split_once('(').map_or(granted, |(name, _)| name);
     crate::check::ty::covers(granted, capability)
+}
+
+/// What a refusal for want of `Env` adds (decision 0100).
+pub const ENV_HELP: &str = "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
+
+/// Capabilities as a command to type grants them: `Env` is granted by name only (decision
+/// 0100), so it is shown as `Env(NAME)`, in quotes for the shell.
+pub fn as_granted(capabilities: &[String]) -> String {
+    let named: Vec<&str> = capabilities
+        .iter()
+        .map(|c| if c == "Env" { "Env(NAME)" } else { c })
+        .collect();
+    let list = named.join(",");
+    if list.contains('(') {
+        format!("\"{list}\"")
+    } else {
+        list
+    }
 }
 
 /// The same, knowing what each capability the project declared is a narrower one of
@@ -221,7 +242,7 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
                     "they allow themselves"
                 },
                 listed(&caps),
-                caps.join(",")
+                as_granted(&caps)
             ));
         }
         out.push_str(&match (total, failed) {

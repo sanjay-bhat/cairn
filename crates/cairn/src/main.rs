@@ -121,7 +121,7 @@ fn usage() -> String {
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach|logs|wire] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn new <starter> <folder>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
@@ -728,6 +728,9 @@ struct BuildOptions {
     /// `cairn run --grant Net`: the capabilities this run gives the program (decision
     /// 0063).
     grant: Vec<String>,
+    /// `cairn run --secret STRIPE_KEY=api.stripe.com`: a secret of the environment's, and
+    /// where it may go (decision 0100).
+    secrets: Vec<(String, String)>,
     /// `cairn run --module shapes=./shapes.mjs`: a JavaScript module handed to a program of
     /// one file, which has no manifest to list it (decision 0063).
     modules: Vec<(String, String)>,
@@ -771,6 +774,14 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                     ))
                 }
             },
+            "--secret" if !allow_out => {
+                let given = it.next().map_or("", String::as_str);
+                let (name, to) = given.split_once('=').unwrap_or((given, ""));
+                if let Err(why) = cairn_compiler::manifest::secret_rule(name, to) {
+                    return Err(Outcome::fail(format!("error: `--secret`: {why}")));
+                }
+                o.secrets.push((name.to_string(), to.to_string()));
+            }
             "--listen" if !allow_out => match it.next() {
                 Some(address) if !address.is_empty() && !address.starts_with('-') => {
                     o.listen = Some(address.clone())
@@ -1358,7 +1369,7 @@ pub(crate) fn listed(names: &[String]) -> String {
 /// What `cairn run` says of a program that declares capabilities this run doesn't grant.
 fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> String {
     let it = if missing.len() == 1 { "it" } else { "them" };
-    let list = missing.join(",");
+    let list = cairn_compiler::testing::as_granted(missing);
     let mut out = format!(
         "error: this program uses {}, which this run doesn't grant\nhelp: grant {it} for this run: `cairn run --grant {list} {file}`\n",
         listed(missing)
@@ -1368,12 +1379,15 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
         let quoted: Vec<String> = has
             .iter()
             .chain(missing)
-            .map(|m| format!("\"{m}\""))
+            .map(|m| format!("\"{}\"", if m == "Env" { "Env(NAME)" } else { m }))
             .collect();
         out.push_str(&format!(
             "help: or for every run, in the project's `cairn.toml`:\n      [run]\n      grant = [{}]\n",
             quoted.join(", ")
         ));
+    }
+    if missing.iter().any(|m| m == "Env") {
+        out.push_str(cairn_compiler::testing::ENV_HELP);
     }
     out
 }
@@ -1463,6 +1477,7 @@ fn run_command(args: &[String]) -> Outcome {
     // the project's manifest. The loader holds the same rule; said here first, it can name
     // the command to type.
     let mut granted = o.grant.clone();
+    let mut secrets = Vec::new();
     // The JavaScript modules this run hands the program: a project's from its manifest, a
     // file's from `--module` (decision 0063). Each a file, as a URL Node can import.
     let mut handed: Vec<(String, String)> = Vec::new();
@@ -1473,6 +1488,7 @@ fn run_command(args: &[String]) -> Outcome {
                 return Outcome::fail(format!("{notes}error: {why}\n"));
             }
             granted.extend(found.run_grant.iter().cloned());
+            secrets.extend(found.run_secrets.iter().cloned());
             modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
         }
@@ -1553,13 +1569,17 @@ fn run_command(args: &[String]) -> Outcome {
         }
         handed.push((name.clone(), file_url(&real)));
     }
+    // What the command names after the project's own, so the command's is the one that counts.
+    secrets.extend(o.secrets.iter().cloned());
     let parents = codegen::declared_parents(&wasm);
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
         .filter(|c| {
-            !granted
-                .iter()
-                .any(|g| cairn_compiler::testing::covers_with(&parents, g, c))
+            // A secret the host names is one the program may ask for.
+            !(c == "Env" && !secrets.is_empty())
+                && !granted
+                    .iter()
+                    .any(|g| cairn_compiler::testing::covers_with(&parents, g, c))
         })
         .collect();
     if !missing.is_empty() {
@@ -1604,6 +1624,9 @@ fn run_command(args: &[String]) -> Outcome {
             command.arg(&loader);
             if !granted.is_empty() {
                 command.arg("--grant").arg(granted.join(","));
+            }
+            for (name, to) in &secrets {
+                command.arg("--secret").arg(format!("{name}={to}"));
             }
             for (name, url) in &handed {
                 command.arg("--module").arg(format!("{name}={url}"));

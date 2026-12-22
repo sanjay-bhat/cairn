@@ -1,0 +1,4 @@
+Err(Missing(Name: "CAIRN_NOT_SET"))
+Err(Refused(Name: "PATH", Why: "this run isn't granted `Env(PATH)`"))
+true
+CAIRN_NOT_SET isn't set

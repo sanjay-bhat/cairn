@@ -1,0 +1,16 @@
+//@ grant: Env(CAIRN_NOT_SET)
+// `Std.Env` (decision 0100) where nothing is set: a setting granted by its name and not
+// there is `Missing`; one not granted, and a secret nobody named, are `Refused`. What a run
+// does with real ones is in `crates/cairn/tests/secrets.rs`.
+using Std.Env;
+uses Env;
+
+Console.Print(Env.Get("CAIRN_NOT_SET"));
+Console.Print(Env.Get("PATH"));
+Console.Print(Env.Secret("CAIRN_NOT_SET") is Err(EnvError.Refused(_, _)));
+string Port() uses Env => match Env.Get("CAIRN_NOT_SET") {
+    Ok(port) => port,
+    Err(EnvError.Missing(name)) => $"{name} isn't set",
+    Err(EnvError.Refused(name, why)) => why,
+};
+Console.Print(Port());

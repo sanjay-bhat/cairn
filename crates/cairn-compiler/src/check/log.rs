@@ -204,7 +204,9 @@ impl Checker<'_> {
             self.err(
                 Diagnostic::error("C0304", "a secret has nothing to say in a log", e.span)
                     .with_label("would be written as `Secret(***)`")
-                    .with_note("log what it is for, such as the service it goes to or the setting's name"),
+                    .with_note(
+                        "log what it is for, such as the service it goes to or the setting's name",
+                    ),
             );
         }
     }

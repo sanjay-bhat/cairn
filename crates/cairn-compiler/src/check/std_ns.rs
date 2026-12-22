@@ -33,7 +33,7 @@ pub struct Namespace {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 9] = [
+pub static NAMESPACES: [Namespace; 10] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -68,6 +68,7 @@ pub static NAMESPACES: [Namespace; 9] = [
             "Body",
             "ServerEvent",
             "HttpStream",
+            "Auth",
         ],
         always: false,
     },
@@ -107,6 +108,14 @@ pub static NAMESPACES: [Namespace; 9] = [
         src: include_str!("../std/secret.crn"),
         names: &["Secret"],
         always: true,
+    },
+    // The settings and secrets a host names (decision 0100).
+    Namespace {
+        path: "Std.Env",
+        file: FIRST_FILE + 9,
+        src: include_str!("../std/env.crn"),
+        names: &["Env", "EnvError"],
+        always: false,
     },
 ];
 

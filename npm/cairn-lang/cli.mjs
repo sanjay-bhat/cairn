@@ -160,7 +160,7 @@ const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
 
 cairn check [file.crn or project folder]
 cairn build [--steps] <file.crn>
-cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>
+cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>
 cairn fmt [--check] <file.crn>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
@@ -243,7 +243,7 @@ const commands = {
 
   async run(args) {
     if (args.at(-1) === "--steps") stepsOf("");
-    const { paths, given } = read("run", args, { valued: ["--grant", "--module", "--listen", "--steps"] });
+    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--module", "--listen", "--steps"] });
     if (paths.length > 1) {
       err("error: `cairn run` runs one program: name one file or project\n");
       return 1;
@@ -253,7 +253,8 @@ const commands = {
     if (steps !== undefined) flags.push("--steps", String(steps));
     const target = paths[0];
     if (!target) return usage();
-    const { reply, root } = await ask("build", target, true, steps === undefined ? {} : { steps: true });
+    const valuesOf = (flag) => given.filter(([f]) => f === flag).map(([, v]) => v);
+    const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret") });
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -274,6 +275,10 @@ const commands = {
       if (flag === "--module") handed.push(value.split("=")[0]);
     }
     if (root) granted.push(...reply.run);
+    // The project's secrets first, so one the command names is the one that counts. A
+    // secret the host names is one the program may ask for (decision 0100).
+    if (root) flags.unshift(...reply.secrets.flatMap((s) => ["--secret", s]));
+    if (flags.includes("--secret")) granted.push("Env");
     const listed = (names) => {
       const q = names.map((n) => `\`${n}\``);
       return q.length === 1 ? q[0] : `${q.slice(0, -1).join(", ")} and ${q.at(-1)}`;
@@ -281,7 +286,7 @@ const commands = {
     // A capability the project declared is covered by what it is a narrower one of, as the
     // module's `cairn.parents` says (decision 0093): `Tool` covers `Tracker.Search`.
     const parentOf = new Map((reply.parents ?? []).map((l) => l.split(" ")));
-    const narrower = (g, c) => g === c || c.startsWith(`${g}.`) || (g === "Db.Write" && c === "Db.Read");
+    const narrower = (whole, c, g = whole.split("(")[0]) => g === c || c.startsWith(`${g}.`) || (g === "Db.Write" && c === "Db.Read");
     const covers = (g, c) => narrower(g, c) || (parentOf.has(c) && narrower(g, parentOf.get(c)));
     for (const name of reply.binds) {
       const given = root ? reply.modules.some(([n]) => n === name) : handed.includes(name);
@@ -302,11 +307,15 @@ const commands = {
     const missing = reply.uses.filter((c) => !granted.some((g) => covers(g, c)));
     if (missing.length > 0) {
       const it = missing.length === 1 ? "it" : "them";
-      let said = `error: this program uses ${listed(missing)}, which this run doesn't grant\nhelp: grant ${it} for this run: \`cairn run --grant ${missing.join(",")} ${target}\`\n`;
+      // `Env` is granted by name only (decision 0100), so what to type says so.
+      const named = missing.map((m) => (m === "Env" ? "Env(NAME)" : m));
+      const list = named.includes("Env(NAME)") ? `"${named.join(",")}"` : named.join(",");
+      let said = `error: this program uses ${listed(missing)}, which this run doesn't grant\nhelp: grant ${it} for this run: \`cairn run --grant ${list} ${target}\`\n`;
       if (root) {
-        const all = [...reply.run, ...missing].map((m) => `"${m}"`).join(", ");
+        const all = [...reply.run, ...named].map((m) => `"${m}"`).join(", ");
         said += `help: or for every run, in the project's \`cairn.toml\`:\n      [run]\n      grant = [${all}]\n`;
       }
+      if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
       err(said);
       return 2;
     }

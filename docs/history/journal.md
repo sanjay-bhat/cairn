@@ -5639,3 +5639,23 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **A mistake to expect:** `--secret API_KEY=sk_live_...`, the value where the host belongs. It is refused,
   and the message doesn't repeat it.
 - **Not tried here:** Safari. Its driver hangs on the maintainer's Mac, so CI's macOS job is the test.
+
+## 2026-12-22: a stranger builds a Stripe client, and CI finds what we didn't
+
+- **Attempt.** An agent with only the npm package and the public pages built a typed Stripe client against a
+  stand-in server, then attacked it as its own malicious author.
+- **What happened.** It works: customers, payments, refunds, a retry that can't pay twice. About 25 ways to
+  get the key's text from inside the program were stopped. Two reads worked, both the host's own doing: a
+  JavaScript module the project lists, and a manifest that grants `Reveal`.
+- **It couldn't test against a server on its own machine.** `cairn test --grant "Net(127.0.0.1:4242)"` gave
+  the tests plain `Net`, which is every public host and not that one. Fixed, with a test.
+- **It read the library's signatures out of the compiler with `strings`,** because no page had them. The page
+  is now written from the library's source, and the checks compare the two.
+- **It wrote its own form encoder.** `Body.Form` and `Http.Encode` are in the library now.
+- **CI failed twice on one cause.** A program with a `ToolError` of its own stopped compiling: `Secret`, which
+  every program opens, brought the language's `ToolError` back with it. The code-mode tasks caught it; the
+  corpus has the program now.
+- **One kept attack ends another way.** It was refused only by that same fault, through `Std.Http`. The
+  judge's own rule catches it now, as it does its neighbours.
+- **Left:** a default value that isn't a literal still doesn't compile (C0301), and an error that says a type
+  and a method share a name would have saved the agent a while.

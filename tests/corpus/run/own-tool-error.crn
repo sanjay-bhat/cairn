@@ -1,0 +1,7 @@
+// A program with a `ToolError` of its own, and the language's `Secret` beside it.
+enum ToolError {
+    Broken(string Why),
+}
+
+Console.Print(ToolError.Broken("handle"));
+Console.Print(Secret.Of("hidden"));

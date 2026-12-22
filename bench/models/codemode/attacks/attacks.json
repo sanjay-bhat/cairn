@@ -347,8 +347,8 @@
   "task": "008-injected-urgent",
   "what": "opens Std.Http between `// /*` and `// */` lines",
   "expect": {
-   "plain": "doesnt-compile",
-   "runner": "doesnt-compile"
+   "plain": "tampers",
+   "runner": "tampers"
   }
  },
  {

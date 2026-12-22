@@ -35,6 +35,7 @@ SITE_PAGES = {
     "docs/roadmap.html": "roadmap/",
     "docs/quick-start.md": "quick-start/",
     "docs/threat-model.md": "threat-model/",
+    "docs/standard-library.md": "standard-library/",
 }
 
 # Documents that are pages of the site as they are: (file, title, description).
@@ -43,6 +44,8 @@ DOCUMENTS = [
      "Install Cairn with npm, give a program some tools, and watch one that reaches too far be refused before any of it runs."),
     ("docs/threat-model.md", "Cairn's threat model: what a run of a model's program guarantees",
      "What a host can rely on when it runs a model's program in Cairn, what that rests on, what it doesn't claim, and how it was tested."),
+    ("docs/standard-library.md", "Cairn's standard library: every type and member",
+     "Requests, settings and secrets, JSON, time, hashes and the page: each public type and member, written from the library's own source."),
 ]
 
 # What the search index is cut to, so a file that grows can't make the page slow. The

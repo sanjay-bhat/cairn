@@ -38,6 +38,16 @@ public opaque record Body(string Content, string ContentType, Bytes? Raw) {
     /// `value` as JSON, sent as `application/json`.
     public static Body Json<T>(T value) => Body(Host.JsonWrite(value), "application/json", None);
 
+    /// Fields as a form sends them, `amount=500&currency=usd`, each name and value encoded:
+    /// what many services' APIs take in place of JSON.
+    public static Body Form(Map<string, string> fields) {
+        var parts: List<string> = [];
+        foreach ((name, value) in fields) {
+            parts.Add($"{Http.Encode(name)}={Http.Encode(value)}");
+        }
+        return Body(parts.Join("&"), "application/x-www-form-urlencoded", None);
+    }
+
     /// Text, sent as `text/plain` unless `contentType` says otherwise.
     public static Body Text(string text, string contentType = "text/plain; charset=utf-8") => Body(text, contentType, None);
 
@@ -632,6 +642,25 @@ async extern int HostHttpHold(string id) uses Net;
 
 /// Requests: `await Http.Get(url)`, `await Http.Post(url, Body.Json(order))`.
 public opaque record Http() {
+    /// `text` as one part of an address or of a form: every byte but letters, digits and
+    /// `-._~` written as `%XX`, so a value can't add a path, a parameter or a field.
+    public static string Encode(string text) {
+        let hex = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
+        var out: List<string> = [];
+        foreach (letter in text.Runes()) {
+            let one = letter.ToString();
+            let plain = (one >= "a" && one <= "z") || (one >= "A" && one <= "Z") || (one >= "0" && one <= "9") || one == "-" || one == "." || one == "_" || one == "~";
+            if (plain) {
+                out.Add(one);
+                continue;
+            }
+            foreach (b in one.ToBytes()) {
+                out.Add("%" + hex[int(b) / 16] + hex[int(b) % 16]);
+            }
+        }
+        return out.Join("");
+    }
+
     public static async Result<HttpResponse, HttpError> Get(string url, Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L), Auth auth = Auth.Empty()) uses Net
         => await Http.Send(Request.Get(url, headers, auth), timeout);
 

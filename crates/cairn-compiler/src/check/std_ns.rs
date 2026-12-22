@@ -281,7 +281,11 @@ pub fn opened<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Nam
     let mut at = 0;
     while at < all.len() {
         for ns in opened_directly(std::iter::once(parsed(all[at]))) {
-            if !all.iter().any(|x| x.file == ns.file) && !own.contains(&ns.file) {
+            // One every program opens comes along only where it is named: a program with a
+            // `ToolError` of its own hasn't opened the language's, and `Secret`, which
+            // doesn't mention it, mustn't bring it back.
+            let wanted = !ns.always || mentions(all[at].src, ns.names);
+            if wanted && !all.iter().any(|x| x.file == ns.file) && !own.contains(&ns.file) {
                 all.push(ns);
             }
         }
@@ -289,6 +293,14 @@ pub fn opened<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Nam
     }
     all.sort_by_key(|ns| ns.file);
     all
+}
+
+/// Whether a namespace's code, its comments aside, says one of `names`.
+fn mentions(src: &str, names: &[&str]) -> bool {
+    src.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .flat_map(|l| l.split(|c: char| !c.is_alphanumeric() && c != '_'))
+        .any(|word| names.contains(&word))
 }
 
 /// A type the program declares that has the name of a type of a namespace it opens only

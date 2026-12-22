@@ -65,6 +65,9 @@ if [ "$quick" -eq 1 ]; then
   cargo build --quiet --locked -p cairn
   python3 scripts/check-spec-code.py target/debug/cairn
 
+  step "The standard library's page is what its source says (scripts/std_reference.py --check)"
+  python3 scripts/std_reference.py --check
+
   step "The histories are current with the decision records (scripts/history_site.py --check)"
   python3 scripts/history_site.py --check
 
@@ -107,6 +110,9 @@ if command -v node >/dev/null; then
 else
   echo "skipped: Node isn't installed"
 fi
+
+step "The standard library's page is what its source says (scripts/std_reference.py --check)"
+python3 scripts/std_reference.py --check
 
 step "The histories are current with the decision records (scripts/history_site.py --check)"
 python3 scripts/history_site.py --check

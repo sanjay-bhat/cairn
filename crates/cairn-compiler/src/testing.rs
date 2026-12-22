@@ -189,10 +189,31 @@ pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
             format!("[{setup}, {}, {needs}]", json_str(&t.export))
         })
         .collect();
-    let all: Vec<String> = codegen::declared_uses(wasm)
-        .iter()
-        .map(|c| json_str(c))
-        .collect();
+    // The module declares what all its tests allow themselves, and starts only if all of it
+    // is granted. `Net` and `Env` are granted for what they name (decision 0100), so those
+    // are the run's own grants, and never more: where the run gives none, the tests that
+    // need one don't run, and the module is started with a name that leads nowhere.
+    let named = |c: &str| c == "Net" || c == "Env";
+    let mut all: Vec<String> = Vec::new();
+    for c in codegen::declared_uses(wasm) {
+        if !named(&c) {
+            all.push(json_str(&c));
+            continue;
+        }
+        let given: Vec<String> = granted
+            .iter()
+            .filter(|g| g.split('(').next() == Some(c.as_str()))
+            .map(|g| json_str(g))
+            .collect();
+        if given.is_empty() {
+            all.push(json_str(if c == "Net" {
+                "Net(not-granted.invalid)"
+            } else {
+                "Env(NOT_GRANTED)"
+            }));
+        }
+        all.extend(given);
+    }
     RUNNER
         .replace("__TESTS__", &format!("[{}]", exports.join(", ")))
         .replace("__GRANT__", &format!("[{}]", all.join(", ")))

@@ -83,6 +83,8 @@ Refusing the address as the connection is made works on Node 24.20, Bun 1.4.5 an
 - **A name granted by a host still can't lead to a cloud's metadata;** a grant of that address can.
 - **A key ending in a line break got through at first.** The header is sent without the break, so the text taken out of the answer wasn't the text sent. The attacks found it; the key is trimmed before both now. The forms JSON and a URL give a key are taken out as well.
 - **A secret the program made** may go to any host the run may reach: the first of the two choices below.
+- **A test run is held to the hosts it is granted.** `cairn test --grant "Net(localhost:8080)"` first gave its tests plain `Net`: every public host, and not the one named. The developer who built the Stripe client met it.
+- **`Body.Form` and `Http.Encode` came with it.** The service this record names as its test takes forms, not JSON, and the first client for it had to write its own encoder. A value written into a form or an address by hand can add a field or a path of its own.
 
 ## Open
 

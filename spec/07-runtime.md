@@ -134,6 +134,8 @@ Built ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)) on 
   }
   ```
 
+  A body is `Body.Json(value)`, `Body.Form(["amount": "500"])` (as an HTML form sends one, each name and value encoded), `Body.Text(...)` or `Body.Bytes(...)`; `Http.Encode(text)` makes a text safe as one part of an address. Every member is in [the standard library's page](../docs/standard-library.md).
+
   `response.Status`, `response.Ok` (a 2xx), `response.Header(name)` (whatever its case), `response.Text()`, `response.Bytes()` and `response.Json<T>()`, which reads as a client reads (above) unless `strict: true`. **`await Http.Stream(request, timeout:, idle:)`** gives an `HttpStream` as soon as the status and headers have come, any status being `Ok` as with `Send`: its body is read once, as bytes (`Bytes()`), lines (`Lines()`, without their line breaks) or server-sent events (`Events()`, read as the format says: `data:` lines joined, comments and `retry:` passed over, the last id kept until another is given, and an event the body ends in the middle of dropped), each a stream of `Result`s whose failure is its last item: `Unreachable` when the connection ends before the body, `TimedOut(idle)` when nothing more arrives for `idle` (30 seconds), `TooLarge` for a line or an event over 1 MiB, `Decode` for one that isn't UTF-8 (reported at the piece it arrived in). `Collect()` reads the rest whole, up to 10 MB. Reading it needs nothing: the request was made by whoever could. Leaving the loop that reads it ends the request, and so does starting none within `idle`. `response.Received()`, on a handler's `Response`, is the same view of it with no network, for a test. A response is text when it says it is (or says nothing) and is UTF-8, and bytes otherwise, which `Text()` reads with U+FFFD for what isn't UTF-8 and `Bytes()` gives as they came. A body is `Body.Json(value)`, `Body.Text(text)` or `Body.Bytes(bytes, contentType:)`.
 - Built in milestone 6, buffered bodies first and streamed ones after.
 
@@ -146,7 +148,7 @@ using Std.Env;
 using Std.Http;
 
 async Result<HttpResponse, HttpError> Charge(Secret<string> key, int cents) uses Net
-    => await Http.Post("https://api.stripe.com/v1/charges", Body.Text($"amount={cents}"), auth: Auth.Bearer(key));
+    => await Http.Post("https://api.stripe.com/v1/charges", Body.Form(["amount": $"{cents}"]), auth: Auth.Bearer(key));
 
 string Port() uses Env => match Env.Get("PORT") {
     Ok(port) => port,

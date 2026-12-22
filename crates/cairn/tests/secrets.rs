@@ -181,3 +181,50 @@ fn a_run_is_told_its_settings_and_secrets_by_name() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A test run granted one host reaches that one and no other: once it was given plain `Net`.
+#[test]
+fn a_test_run_reaches_only_the_hosts_it_is_granted() {
+    if node().is_none() {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    }
+    let dir = folder("test");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in server.incoming() {
+            let Ok(mut s) = stream else { return };
+            let _ = s.read(&mut [0; 4096]);
+            let _ =
+                s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nhi");
+        }
+    });
+    std::fs::write(
+        dir.join("t.crn"),
+        format!(
+            "using Std.Http;\nusing Std.Env;\n\n[Allow(Net)]\ntest \"the host\" {{\n    let r = await Http.Get(\"http://127.0.0.1:{port}/\");\n    Assert.True(r is Ok(_));\n}}\n\n[Allow(Net)]\ntest \"another\" {{\n    let r = await Http.Get(\"https://example.com/\");\n    Assert.True(r is Err(HttpError.Refused(_)));\n}}\n\n[Allow(Env)]\ntest \"a setting\" {{\n    Assert.Equal(Env.Get(\"PORT\").Unwrap(), \"8080\");\n}}\n"
+        ),
+    )
+    .unwrap();
+    let env = [("PORT", "8080")];
+    let grant = format!("Net(127.0.0.1:{port}),Env(PORT)");
+    let (code, out, err) = cairn(&dir, &["test", "--grant", &grant, "t.crn"], &env);
+    assert!(
+        code == Some(0) && out.contains("3 tests: all passed"),
+        "{out}{err}"
+    );
+    // The two that need what isn't granted aren't run, and the command to type says how.
+    let (code, out, err) = cairn(&dir, &["test", "--grant", "Env(PORT)", "t.crn"], &env);
+    assert!(
+        code == Some(0) && out.contains("2 tests not run"),
+        "{out}{err}"
+    );
+    let (_, out, _) = cairn(&dir, &["test", "t.crn"], &env);
+    assert!(
+        out.contains("--grant \"Env(NAME),Net\"") || out.contains("--grant \"Net,Env(NAME)\""),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}

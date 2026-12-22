@@ -18,12 +18,12 @@ It could, badly. The run's time went on while the person read, so a 30-second bu
 
 The second. `run(code, { grant, approve })`:
 
-- **It is asked before each call that the grant and the budget of calls allow**, with the server, the tool, its capability, the step, and the arguments as the JSON text that will be sent. A call past its limit is refused without asking, so a program can't wear a person down.
+- **It is asked before each call that the grant and the budget of calls allow**, with the server, the tool, its capability, the step, and the arguments as the JSON text that will be sent. A call past its limit is refused without asking, so a host that sets `budget.calls` bounds how often a person is asked. Without one, a program can ask as often as its steps and time allow.
 - **Only `true` is a yes.** `false`, any other value and an error are a no. A string is the reason. The program gets `ToolError.Failed("not approved: ...")`, which it can handle like any failure.
-- **What is shown is what is sent.** Every invisible character in the arguments is written as its escape, which is the same JSON value: the model wrote that text, and a person is about to rely on reading it.
+- **What is shown is what is sent.** The runner reads the arguments and writes them again as one text, which is shown, recorded and sent. A call isn't made, and nobody is asked, when its arguments name a property twice, or hold a whole number past 2^53 or any number past what a `double` holds: two readers of such a text read two things. An argument the program writes as JSON itself has to be one JSON value, so it can't add another argument. Every character that can't be seen, or that a terminal acts on, is written as its escape, which is the same JSON value: the model wrote that text, and a person is about to rely on reading it. (The first cut showed the program's own text and sent what JavaScript read of it; the milestone's review had a person shown one address and another sent.)
 - **While a call waits, the clock counts only the time the program is busy.** Not simply stopped: a program could ask in one task and loop in another, for as long as the person took. The worker's own event loop says how long it was idle.
-- **A yes that comes after the run has ended calls nothing.**
-- **A recorded no replays as a no**, and a replay asks nobody.
+- **A yes that comes after the run has ended calls nothing**, and neither does one that comes when its time is already spent.
+- **A recorded no replays as a no**, and a replay asks nobody. Two tasks can ask at once and be answered in either order, so a trace keeps the order answers came in, and a replay gives them in it.
 - **Waiting has no limit of its own.** How long to wait is the host's to decide, by answering.
 
 ## Why
@@ -34,6 +34,8 @@ The second. `run(code, { grant, approve })`:
 
 ## Consequences
 
+- A tool whose ids are whole numbers past 2^53 can't be called with them as numbers. The usual MCP client is JavaScript and would have changed them silently; such a server should take them as strings.
+- The trace's version is 2: each call says whether it was made, and when it was answered.
 - `approve` joins `RunOptions`, typed. `calls` in a result counts calls made, so one that was refused isn't in it.
 - Inline, there is no clock to stop; the rest holds.
 - `Manager` keeps what this doesn't do: code that asks for something outside its grant, and a chain that asks a stronger model before a person.

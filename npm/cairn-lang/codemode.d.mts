@@ -51,7 +51,10 @@ export interface Asked {
   server: string;
   tool: string;
   capability: string;
-  /** The arguments, as the JSON text that will be sent, every invisible character in it written as its escape. The model wrote it: show it as text. */
+  /**
+   * The arguments, as the JSON text that will be sent, every character in it that can't be seen or
+   * that a terminal acts on written as its escape. The model wrote it: show it as text.
+   */
   arguments: string;
   step: number;
 }
@@ -77,18 +80,22 @@ export interface RunOptions {
 export interface TracedCall {
   capability: string;
   tool: string;
-  /** As the program wrote them: JSON text. */
+  /** The arguments as they were sent: JSON text. Of a call refused for its arguments, as the program wrote them. */
   arguments: string;
   /** The steps the program had taken when it made the call. */
   step: number;
   /** The answer, as JSON text; or how it failed. */
   answer?: string;
   failed?: { name: string; message: string };
+  /** Set when the call reached the tool: not when a budget, a no or its arguments stopped it. */
+  made?: true;
+  /** When it was answered, among the others, from 0. A replay answers in this order. Missing when the run ended first. */
+  settled?: number;
 }
 
 /** What a recorded run keeps (decision 0093): enough to run it again exactly, calling nothing. */
 export interface Trace {
-  cairnTrace: 1;
+  cairnTrace: 2;
   compiler: string;
   /** `sha256:` of the program's text. */
   program: string;
@@ -150,7 +157,7 @@ export interface Runner {
   replay(code: string, trace: Trace, options?: { changed?: boolean; inline?: boolean }): Promise<RunResult>;
 }
 
-export declare const TRACE_VERSION: 1;
+export declare const TRACE_VERSION: 2;
 
 /** What to tell a model that has never seen Cairn, before `runner.signatures`. */
 export declare const PRIMER: string;

@@ -5515,3 +5515,32 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   deleted by anyone, him included. It doesn't stop a new tag, and it doesn't cover a release's files,
   which could still be replaced, so GitHub's immutable releases were turned on the same day, with his
   yes: from the next release on, its files are locked once it is out. v0.0.61 and earlier aren't.
+
+## 2026-12-22: milestone 2's review
+
+- **Found: a person could be shown one call and another sent.** `approve` showed the program's own JSON
+  text; `fromMcp` sent `JSON.parse` of it. With an argument whose schema has no Cairn type, a program
+  could write `{},"to":"evil@x"`, so `to` came twice: shown first, sent last. Whole numbers past 2^53
+  changed on the way without any malice. My tests had asked only about invisible characters.
+- **Decided.** One text, written by the runner, is shown, recorded and sent. A name given twice or a
+  number JavaScript can't hold is refused rather than tidied up, and `Std.Tools` takes only one JSON
+  value for an argument written as JSON.
+- **Found: the quick start led to a stranger's package.** `0.0.X` was never said to be a placeholder,
+  and after a failed install `npx cairn` offers npm's `cairn`, which isn't ours. The test passed since it
+  installed a local file. It now checks both, and follows steps 4 to 6 as well.
+- **Found: two tasks' answers.** A replay gave them in the order of the calls, not of the answers, and
+  the example's keyboard prompt hung on two questions. Traces keep the order now (version 2).
+- **Also fixed:** a yes after the time was spent still made its call; terminal control characters
+  reached the person raw; a replay counted refused calls; a call left unanswered when a run ended
+  replayed as an empty answer (found while fixing the order); the package's page would have called
+  itself unpublished once published; npm's page doesn't show the checksum the steps relied on; three
+  gaps in the primer.
+- **Measured again** on the final primer: 20 of 20. The measuring script could be passed by printing the
+  answer without looking, so it now wants the tool called, and tries such answers itself.
+
+## 2026-12-22: nobody to ask
+
+- **Decided**, by the maintainer (decision 0098): they work alone and know nobody who could take v0.1's
+  test, so fresh agents take it, with only the public package and site. They asked why an
+  independent agent couldn't, and were right: this day's review had just done half of it. What an
+  agent can't show, that anyone wants Cairn, is written down as still open.

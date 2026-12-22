@@ -47,7 +47,7 @@ const shorter = (s) => (String(s).length > 2000 ? `${String(s).slice(0, 2000)}..
 const sha = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
 /** The version of the trace a run records (decision 0093): milestone 3 widens it. */
-export const TRACE_VERSION = 1;
+export const TRACE_VERSION = 2;
 
 /**
  * A server's tool list, as MCP's `tools/list` gives it, as the Cairn file `cairn tools`
@@ -315,18 +315,27 @@ export async function createRunner({ tools } = {}) {
     const stopped = new Promise((resolve) => (stopRun = resolve));
     const recorded = [];
     let next = 0;
+    // How a recorded call came out, and when among the others: two tasks' answers can come in
+    // either order, and a replay gives them in the same one. Nothing is written to a trace
+    // once its run is over.
+    let settled = 0;
+    const settle = (entry, how) => {
+      if (!clock.over) Object.assign(entry, how, { settled: settled++ });
+    };
+    const answers = replaying ? inOrder(replaying.changed, inline ? () => stopRun({ outcome: "budget", output: "", steps: null, budget: { limit: "time", max: limits.ms } }) : null, limits.ms) : null;
     // A tool call: counted against every limit that covers its capability, and made only
     // within all of them; or, in a replay, answered from the trace.
     const made = {};
     const counted = {};
     // Whether the run is over, and its clock, which stops while a call waits for a yes.
     const clock = { hold() {}, release() {}, over: false };
-    const callTool = async (module, method, args, step) => {
+    const callTool = async (module, method, given, step) => {
       const s = servers.find((x) => `tools:${x.server}` === module);
       const pin = s?.pins.find((p) => p.method === method);
       if (!pin) throw Object.assign(new Error(`no such tool: ${module} ${method}`), { name: "Error" });
       const cap = `${s.owner}.${method}`;
       if (!grant.some((g) => covers(g, cap))) throw new Error(`\`${cap}\` isn't granted to this run`);
+      const { args, wrong } = exactly(given);
       if (replaying) {
         const at = next++;
         const expected = replaying.trace.calls[at];
@@ -339,7 +348,8 @@ export async function createRunner({ tools } = {}) {
           });
           return new Promise(() => {});
         }
-        made[cap] = (made[cap] ?? 0) + 1;
+        if (expected.made) made[cap] = (made[cap] ?? 0) + 1;
+        await answers.turn(expected.settled);
         if (expected.failed) throw Object.assign(new Error(expected.failed.message), { name: expected.failed.name });
         return expected.answer;
       }
@@ -347,9 +357,10 @@ export async function createRunner({ tools } = {}) {
       const entry = { capability: cap, tool: pin.tool, arguments: args, step };
       if (record) recorded.push(entry);
       const failed = (e) => {
-        entry.failed = { name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) };
+        settle(entry, { failed: { name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) } });
         return e;
       };
+      if (wrong) throw failed(new Error(wrong));
       for (const [key, limit] of Object.entries(calls)) {
         if (covers(key, cap) && (counted[key] ?? 0) >= limit) {
           throw failed(Object.assign(new Error(JSON.stringify({ capability: key, limit })), { name: "CairnBudgetExceeded" }));
@@ -373,6 +384,7 @@ export async function createRunner({ tools } = {}) {
         if (said !== true) throw failed(new Error(`not approved${typeof said === "string" && said !== "" ? `: ${said}` : ""}`));
       }
       made[cap] = (made[cap] ?? 0) + 1;
+      entry.made = true;
       let answer;
       try {
         answer = await s.call(pin.tool, args);
@@ -380,7 +392,7 @@ export async function createRunner({ tools } = {}) {
         throw failed(e);
       }
       if (typeof answer !== "string") throw failed(new Error(`\`${pin.tool}\`'s answer isn't JSON text`));
-      entry.answer = answer;
+      settle(entry, { answer });
       return answer;
     };
     const job = {
@@ -397,6 +409,7 @@ export async function createRunner({ tools } = {}) {
     };
     const ended = inline ? await runInline(job, callTool, stopped) : await runInWorker(job, limits, callTool, stopped, clock);
     clock.over = true;
+    answers?.stop();
     const result = { ...ended, reach, calls: made, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
     if (record) {
       result.trace = {
@@ -430,19 +443,99 @@ async function runInline(job, callTool, stopped) {
 }
 
 /**
- * JSON text with every invisible character in it written as its escape: the same value, and
- * what a person is shown before they say yes is what will be sent (decision 0095, P-7).
+ * A call's arguments, as the one text that is shown, recorded and sent. The program's own text
+ * is read and written again, so whoever reads it reads the same: a name written twice is read
+ * as its first by one reader and its last by another, and a whole number past 2^53 changes in
+ * any reader that is JavaScript (review of 22 December 2026: a person was shown one address
+ * and the server sent another). Either is refused, with `wrong` saying why.
+ */
+function exactly(given) {
+  const refuse = (wrong) => ({ args: given, wrong });
+  let value;
+  try {
+    value = JSON.parse(given);
+  } catch {
+    return refuse("the call wasn't made: an argument given as JSON text isn't one JSON value");
+  }
+  // It is JSON, so its strings, numbers and brackets are all there is to look at.
+  const open = [];
+  for (const [token, text, colon] of given.matchAll(/("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|-?\d[\d.eE+-]*|[{}]/g)) {
+    if (token === "{") open.push(new Set());
+    else if (token === "}") open.pop();
+    else if (colon !== undefined) {
+      const name = JSON.parse(text);
+      if (open.at(-1).has(name)) return refuse(`the call wasn't made: its arguments have ${JSON.stringify(name)} twice`);
+      open.at(-1).add(name);
+    } else if (text === undefined) {
+      const n = Number(token);
+      if (!Number.isFinite(n) || (/^-?\d+$/.test(token) && !Number.isSafeInteger(n))) return refuse(`the call wasn't made: ${token.slice(0, 40)} is a number too large to send exactly`);
+    }
+  }
+  return { args: JSON.stringify(value) };
+}
+
+/**
+ * A replay's answers, given in the order the run got them: each call waits its turn, and turns
+ * come one to a pass of the event loop, as answers from a server do. A call the run ended
+ * without an answer to never gets one. A changed program may not make the call whose turn it
+ * is, so when nothing has happened for a moment the next one there is goes. Inline there is no
+ * clock to end a program that waits for ever, so `stuck` is called after `ms`.
+ */
+function inOrder(changed, stuck, ms) {
+  const waiting = new Map();
+  let turn = 0;
+  let going = false;
+  let quiet, long;
+  const watch = () => {
+    clearTimeout(quiet);
+    clearTimeout(long);
+    if (stuck) long = setTimeout(stuck, ms);
+    if (changed) quiet = setTimeout(() => {
+      if (waiting.size === 0) return;
+      turn = Math.min(...waiting.keys());
+      pump();
+    }, 50);
+  };
+  const pump = () => {
+    if (going || !waiting.has(turn)) return;
+    going = true;
+    setImmediate(() => {
+      going = false;
+      const go = waiting.get(turn);
+      waiting.delete(turn);
+      turn += 1;
+      go();
+      watch();
+      pump();
+    });
+  };
+  return {
+    turn: (n) => new Promise((resolve) => {
+      if (Number.isSafeInteger(n)) waiting.set(n, resolve);
+      watch();
+      pump();
+    }),
+    stop: () => (clearTimeout(quiet), clearTimeout(long)),
+  };
+}
+
+/**
+ * JSON text with every character in it that can't be seen, or that moves a terminal's cursor,
+ * written as its escape: the same value, so what a person is shown before they say yes is what
+ * will be sent (decision 0095, P-7). A space is the one blank left as it is.
  */
 function visible(json) {
-  return json.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu, (c) =>
+  return json.replace(/(?! )[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, (c) =>
     Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""),
   );
 }
 
 /**
  * The time a run has: `ms` from its start, a tool's own time included. While a call waits for
- * a person (`hold`), only the time the program is busy counts, read from the worker's event loop: a program that asked and then looped in another task
- * would otherwise loop for as long as the person took to answer.
+ * a person (`hold`), only the time the program is busy counts, read from the worker's event
+ * loop: a program that asked and then looped in another task would otherwise loop for as long
+ * as the person took to answer. Time already spent when a yes comes ends the run before the
+ * call it allowed is made.
  */
 function makeClock(ms, worker, ended) {
   const idle = () => worker.performance.eventLoopUtilization().idle;
@@ -469,7 +562,12 @@ function makeClock(ms, worker, ended) {
   arm();
   return {
     hold: () => (charge(), (waiting += 1), arm()),
-    release: () => (charge(), (waiting -= 1), arm()),
+    release: () => {
+      charge();
+      waiting -= 1;
+      if (left <= 0) ended();
+      else arm();
+    },
     stop: () => clearTimeout(timer),
   };
 }

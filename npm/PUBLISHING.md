@@ -35,8 +35,17 @@ placeholder's versions stay deprecated; a new one isn't, unless it says so on it
 
 ## Each release
 
-Nothing, or approve it. Unapproved versions are never public. Before approving, the checksum
-npm shows can be held to the release's `SHA256SUMS`: it is the same file.
+Nothing, or approve it. Unapproved versions are never public. Before approving, hold what is
+staged to the release (npm shows its own kinds of checksum, not the one in `SHA256SUMS`):
+
+```sh
+npm stage list cairn-lang
+npm stage download <stage-id>
+shasum -a 256 cairn-lang-*.tgz
+```
+
+The last line's number has to be the one beside that file in the release's `SHA256SUMS`: it is the
+same file. The commands need npm 11.15 or later, signed in.
 
 ## Checking that a package is what the source makes
 

@@ -1061,9 +1061,15 @@ Record: [0096](../decisions/0096-v0-1-ends-at-phase-5.md).
 
 ### 0097: a host can be asked before each call
 
-**Decided** on 22 December 2026, the first piece of the npm preview. With `Manager` past v0.1, a person's approval had to live in the host's own call function, where the run's time ran out while they read, and a yes that came too late still made the call. **Chosen:** `approve`, given to a run and asked before each call; **over** a way for the host's function to stop the clock itself. Only `true` is a yes. **The builder's part:** the clock isn't simply stopped, since a program could ask in one task and loop in another for as long as the person took, so it goes on counting the time the worker's event loop is busy; without that rule the test's program ran 3.7 seconds on a budget of 0.6. The arguments are shown with every invisible character as its escape, following [0095](#0095-ten-ideas-from-rattle).
+**Decided** on 22 December 2026, the first piece of the npm preview. With `Manager` past v0.1, a person's approval had to live in the host's own call function, where the run's time ran out while they read, and a yes that came too late still made the call. **Chosen:** `approve`, given to a run and asked before each call; **over** a way for the host's function to stop the clock itself. Only `true` is a yes. **The builder's part:** the clock isn't simply stopped, since a program could ask in one task and loop in another for as long as the person took, so it goes on counting the time the worker's event loop is busy; without that rule the test's program ran 3.7 seconds on a budget of 0.6. The arguments are shown with every invisible character as its escape, following [0095](#0095-ten-ideas-from-rattle). **Got wrong first:** the person was shown the program's own text while the client sent what JavaScript read of it, so a property named twice, or a whole number past 2^53, showed one thing and sent another. The milestone's independent review found it the same day; now one text, written by the runner, is shown, recorded and sent, and a call whose arguments two readers could read differently isn't made.
 
 Record: [0097](../decisions/0097-a-host-approves-a-call.md).
+
+### 0098: fresh agents take the newcomer's test
+
+**Decided** on 22 December 2026. [0096](#0096-v01-ends-at-phase-5)'s test for v0.1 needed someone outside the project, and the maintainer, who works alone, knows nobody to ask. **Chosen:** fresh agents of at least two makers' models take it, given an empty folder, the npm package and the public site, a new one after every fix; **over** waiting for a person, and over counting the agents as users. They can show that a newcomer gets it working. They can't show that anyone wants it, so that question stays open past v0.1, and the release says so.
+
+Record: [0098](../decisions/0098-agents-take-the-newcomers-test.md).
 
 ## Where it stands
 

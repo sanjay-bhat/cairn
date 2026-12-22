@@ -30,9 +30,16 @@ public opaque record Tools() {
     }
 
     /// An argument the program wrote as JSON text itself, where its schema has no Cairn
-    /// type yet. Its host refuses arguments that aren't JSON.
+    /// type yet. It has to be one JSON value: `{},"to":"x"` would otherwise add an argument
+    /// the tool's signature doesn't have, or write over one it does (review of 22 December
+    /// 2026). What isn't one is written as something no host reads as JSON, so the call is
+    /// refused. The type it is read as doesn't matter, only whether it could be read at all.
     public static void AddJson(List<string> arguments, string name, string json) {
-        arguments.Add(Host.JsonWrite(name) + ":" + json);
+        let isJson = match Host.JsonRead<bool>(json, false) {
+            Ok(_) => true,
+            Err(why) => why.Wanted != "JSON",
+        };
+        arguments.Add(Host.JsonWrite(name) + ":" + (if (isJson) json else "not JSON"));
     }
 
     public static void AddSomeJson(List<string> arguments, string name, string? json) {

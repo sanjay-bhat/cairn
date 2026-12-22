@@ -13,8 +13,8 @@ is checked before any of it runs, and the compiler's errors come with fixes.
 ## Calling tools
 
 - A tool is a method of its server's name, and gives a `Result`: `await Tracker.CloseIssue(7)`.
-- `(await ...)?` gives what an `Ok` holds. On an `Err` it ends the program and reports the
-  error, which is usually what you want. Give it a name before reading a member of it:
+- `(await ...)?` gives what an `Ok` holds. On an `Err`, in the program's own statements, it ends
+  the program and reports the error, which is usually what you want. Give it a name before reading a member of it:
   `let found = (await ...)?;` then `found.Issues`. `(await ...)?.Issues` is an error, since `?.`
   is for a `T?`.
 - To carry on after an error, `match` it. A failure's text is in `ToolError.Failed(message)`:
@@ -43,9 +43,10 @@ match await Tracker.CloseIssue(7) {
   `double(n)`. A tool's whole numbers are `long`. A typed local is `var total: long = 0;`.
 - Strings: `$"{name} has {count}"`, `s.Length`, `s.ToLower()`, `s.Contains("x")`,
   `s.StartsWith("x")`, `s.Split(",")`, `s.Trim()`, `s.Replace("a", "b")`. Part of one is
-  `s[2..s.Length]` or `s.Slice(2..5)`; there is no `Substring`.
+  `s[2..s.Length]` or `s.Slice(2..5)`, and a range past the end stops the program; there is no
+  `Substring`.
 - `List<T>`: `[1, 2, 3]`, `xs.Count`, `xs.Add(x)`, `xs[0]`, `xs.Contains(x)`, `xs.IsEmpty`,
-  `Where`, `Select`, `Any`, `All`, `CountWhere`, `Sum`, `Join(", ")`. `Where` and `Select` give a
+  `Where`, `Select`, `Any`, `All`, `CountWhere`, `Sum`, and `Join(", ")` of strings. `Where` and `Select` give a
   `List` already: there is no `ToList()`. `First()` and `Find(...)` give a `T?`. `xs.Sort()` and
   `xs.SortBy(x => x.Id)` sort the list itself and give nothing back.
 - An empty list needs its type: `var names: List<string> = [];`.
@@ -53,6 +54,8 @@ match await Tracker.CloseIssue(7) {
   `counts.ContainsKey(k)`, `counts.Keys`.
 - A function goes before or after the statements. One that calls a tool is `async` and has its
   own `uses` after its parameters: `async bool Close(long id) uses Tracker.CloseIssue { ... }`.
+  Inside a function `?` returns the `Err` to its caller, so the function has to give a `Result`:
+  otherwise `match`.
 
 ## A whole program
 

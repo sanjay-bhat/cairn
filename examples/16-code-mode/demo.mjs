@@ -46,10 +46,13 @@ for (let i = 0; i < 2; i++) {
 
 scene("4. Closing is granted, but a person is asked each time");
 const keyboard = process.argv.includes("--ask") ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+// One question at a time: two of a program's tasks can ask at once, and a keyboard has one answer.
+let last = Promise.resolve();
+const question = (text) => (last = last.then(() => keyboard.question(text)));
 const approve = async ({ tool, arguments: args }) => {
   if (tool !== "close_issue") return true;
   // Shown as text: the model wrote it. The run's clock stops while you think.
-  if (keyboard) return /^y/i.test(await keyboard.question(`${tool} ${args}  allow? [y/N] `)) || "a person said no";
+  if (keyboard) return /^y/i.test(await question(`${tool} ${args}  allow? [y/N] `)) || "a person said no";
   console.log(`${tool} ${args}  allow? no`);
   return "a person said no";
 };

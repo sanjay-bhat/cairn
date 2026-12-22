@@ -4338,6 +4338,31 @@
       "decision:0097",
       "decision:0093"
      ]
+    },
+    {
+     "id": "d0098-borrowed-strangers",
+     "title": "Borrowed strangers",
+     "scene": "fork",
+     "caption": "The last test needs a newcomer, and there was nobody to ask. So a fresh agent gets an empty folder and what the public gets, and a new one comes after every fix.",
+     "options": [
+      {
+       "label": "Fresh agents try it",
+       "chosen": true
+      },
+      {
+       "label": "Wait for a person"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "No claim of outside users rests on it."
+      }
+     ],
+     "sources": [
+      "decision:0098",
+      "decision:0096"
+     ]
     }
    ]
   },

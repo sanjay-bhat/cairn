@@ -161,7 +161,7 @@ jobs:
 
   # The package built a second time, in another folder on another machine, has to be the same
   # file (decisions 0095 and 0096): what is published is what this source makes, and anyone can
-  # check it (npm/cairn-lang/README.md says how). The Rust version is .github/rust-version's.
+  # check it (npm/PUBLISHING.md says how). The Rust version is .github/rust-version's.
   npm-again:
     needs: [version, npm]
     runs-on: ubuntu-latest

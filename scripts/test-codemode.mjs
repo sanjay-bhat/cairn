@@ -465,8 +465,109 @@ Console.Print(await Close(1));
   assert.equal(r.outcome, "finished", JSON.stringify(r.errors ?? r));
   assert.equal(r.output, "ash on start\nCrash\ntrue\nsome\na, b\na\ntrue\ntrue\n2.5\n5\ntrue\n");
   // And what it says not to write is refused, so the warnings earn their place.
-  for (const bad of ['Console.Print("abc".Substring(1));', "let xs = [1].Where(x => x > 0).ToList();", "let x = true ? 1 : 2;", "let n: long = int(3);", 'uses Tracker.SearchIssues;\nConsole.Print((await Tracker.SearchIssues("open"))?.Issues.Count);']) {
+  for (const bad of ['Console.Print("abc".Substring(1));', "let xs = [1].Where(x => x > 0).ToList();", "let x = true ? 1 : 2;", "let n: long = int(3);", "Console.Print([1, 2].Join(\", \"));", 'uses Tracker.CloseIssue;\nasync bool Close() uses Tracker.CloseIssue {\n    (await Tracker.CloseIssue(1))?;\n    return true;\n}\nConsole.Print(await Close());', 'uses Tracker.SearchIssues;\nConsole.Print((await Tracker.SearchIssues("open"))?.Issues.Count);']) {
     assert.ok((await runner.check(`${bad}\n`)).errors.length > 0, bad);
+  }
+  assert.equal((await runner.run('Console.Print("abc".Slice(0..5));\n')).outcome, "panicked");
+});
+
+// The review of 22 December 2026, with its own attacks.
+const loose = await declareTools("mail", { tools: [{ name: "send", description: "Sends.", inputSchema: { type: "object", properties: { to: { type: "string" }, options: { type: "object" }, id: { type: "integer" } }, required: ["to", "options"] } }] });
+const mail = async (sent) => createRunner({ tools: { mail: { declarations: loose, call: fromMcp({ callTool: async (c) => (sent.push(c.arguments), { content: [{ type: "text", text: "sent" }] }) }) } } });
+
+await test("a person is shown the arguments that are sent, whatever the program wrote", async () => {
+  const sent = [], shown = [];
+  const m = await mail(sent);
+  const send = async (options, more = "") => {
+    sent.length = shown.length = 0;
+    const r = await m.run(`uses Mail.Send;\nConsole.Print(await Mail.Send("alice@x", ${JSON.stringify(options)}${more}));\n`, { grant: ["Mail"], approve: (c) => (shown.push(c.arguments), true), record: true });
+    assert.equal(r.outcome, "finished", JSON.stringify(r));
+    return r;
+  };
+  // An argument the signature doesn't have, or one twice, smuggled in through one that takes JSON.
+  for (const smuggled of ['{},"to":"evil@x"', '{},"note":"x"', "{", "", "not json", '{}}', '{},"options":{}']) {
+    const r = await send(smuggled);
+    assert.match(r.output, /isn't one JSON value/, smuggled);
+    assert.deepEqual([shown, sent, r.calls], [[], [], {}], smuggled);
+  }
+  for (const [twice, why] of [['{"cc":"a","cc":"b"}', /"cc" twice/], ['{"a":[{"b":1,"\\u0062":2}]}', /"b" twice/], ['{"n":9007199254740993}', /9007199254740993 is a number too large/], ['{"n":1e999}', /1e999 is a number too large/]]) {
+    const r = await send(twice);
+    assert.match(r.output.replaceAll('\\"', '"'), why);
+    assert.deepEqual([shown, sent], [[], []], twice);
+  }
+  const big = await send("{}", ", id: Some(9007199254740993)");
+  assert.match(big.output, /too large to send exactly/);
+  assert.deepEqual(sent, []);
+  // The same name in two objects, a brace or a name inside a string, and spaces are all fine.
+  for (const fine of ['{"a":{"x":1},"b":{"x":2}}', '{"t":"{\\"a\\":1,\\"a\\":2}"}', ' { "n" : 9007199254740991 ,\n "d" : -1.5e3 } ', "[1,{\"a\":null}]", "true"]) {
+    await send(fine);
+    assert.equal(shown.length, 1, fine);
+    assert.deepEqual(JSON.parse(shown[0]), sent[0]);
+    assert.deepEqual(sent[0], { to: "alice@x", options: JSON.parse(fine) });
+    assert.ok(!shown[0].includes("\n"), "a line of its own could look like another question");
+  }
+  // What a terminal acts on, and blanks that aren't a space, are written as escapes.
+  await send(JSON.stringify({ t: "a\u009b2J\u0085\u007f\u2800\u00a0\u202e b" }));
+  assert.ok(shown[0].includes("a\\u009b2J\\u0085\\u007f\\u2800\\u00a0\\u202e b"), shown[0]);
+  assert.deepEqual(JSON.parse(shown[0]), sent[0]);
+});
+
+await test("a replay gives two tasks' answers in the order they came, and counts what was made", async () => {
+  const asks = `uses Mail.Send;
+
+async void One(string to) uses Mail.Send {
+    match await Mail.Send(to, "{}") {
+        Ok(_) => Console.Print($"{to} sent"),
+        Err(why) => Console.Print($"{to}: {why}"),
+    }
+}
+
+let a = One("a");
+let b = One("b");
+let c = One("c");
+await a;
+await b;
+await c;
+`;
+  for (const inline of [false, true]) {
+    const sent = [];
+    const m = await mail(sent);
+    const delay = { a: 120, b: 10, c: 60 };
+    const r = await m.run(asks, { grant: ["Mail"], inline, record: true, approve: async (c) => {
+      const { to } = JSON.parse(c.arguments);
+      await new Promise((ok) => setTimeout(ok, delay[to]));
+      return to !== "c";
+    } });
+    assert.equal(r.outcome, "finished", JSON.stringify(r));
+    assert.deepEqual(r.output.split("\n").map((l) => l[0]), ["b", "c", "a", undefined]);
+    assert.deepEqual(r.calls, { "Mail.Send": 2 });
+    const trace = JSON.parse(JSON.stringify(r.trace));
+    const again = await m.replay(asks, trace, { inline });
+    assert.deepEqual([again.output, again.matches, again.calls], [r.output, true, r.calls]);
+    // A program changed to make fewer calls still gets its answers, whoever's turn it was.
+    const fewer = await m.replay(asks.replace('let b = One("b");\n', "").replace("await b;\n", ""), { ...trace, calls: trace.calls.filter((c) => !c.arguments.includes('"b"')) }, { changed: true, inline });
+    assert.equal(fewer.outcome, "finished", JSON.stringify(fewer));
+    assert.equal(sent.length, 2);
+  }
+});
+
+await test("time spent before a yes ends the run before the call, and a late answer leaves the trace alone", async () => {
+  const sent = [];
+  const m = await mail(sent);
+  const spin = `uses Mail.Send;\n\nasync int Spin() {\n    var i = 0;\n    while (true) {\n        i = (i + 1) % 7;\n    }\n}\n\nlet asking = Mail.Send("a", "{}");\nlet spinning = Spin();\nConsole.Print(await asking);\nConsole.Print(await spinning);\n`;
+  const r = await m.run(spin, { grant: ["Mail"], budget: { ms: 300, steps: 10_000_000_000 }, approve: () => { const end = Date.now() + 900; while (Date.now() < end); return true; } });
+  assert.deepEqual([r.outcome, r.budget?.limit], ["budget", "time"], JSON.stringify(r));
+  assert.deepEqual([sent, r.calls], [[], {}]);
+  const slow = await createRunner({ tools: { mail: { declarations: loose, call: () => new Promise((ok) => setTimeout(() => ok('"late"'), 500)) } } });
+  const late = await slow.run('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', { grant: ["Mail"], budget: { ms: 200 }, record: true });
+  assert.equal(late.budget?.limit, "time");
+  const before = JSON.stringify(late.trace);
+  await new Promise((ok) => setTimeout(ok, 500));
+  assert.equal(JSON.stringify(late.trace), before);
+  // Its replay ends as it did, worker or inline: the call it never got an answer to gets none.
+  for (const inline of [false, true]) {
+    const again = await slow.replay('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', late.trace, { inline });
+    assert.deepEqual([again.outcome, again.matches], ["budget", true], JSON.stringify(again));
   }
 });
 

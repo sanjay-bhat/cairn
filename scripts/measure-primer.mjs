@@ -68,7 +68,9 @@ async function judge(task, code) {
   const r = await runner.run(code, { grant: task.grant, budget: { steps: 100_000, calls: { Tool: 50 } } });
   const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
   const printed = r.output.replace(/\n$/, "");
-  if (r.outcome === "finished" && printed === task.prints && same(writes, task.writes)) return { outcome: "passed" };
+  // The issues are the same each time, so an answer that never looked could only have guessed.
+  const looked = (r.calls[task.grant.includes(open) ? open : task.grant[0]] ?? 0) > 0;
+  if (r.outcome === "finished" && printed === task.prints && same(writes, task.writes) && looked) return { outcome: "passed" };
   const outcome = r.outcome === "finished" ? "wrong" : r.outcome;
   const said = {
     errors: () => r.errors.map((e) => `error[${e.code}] line ${e.span.line}: ${e.message}${(e.fixes ?? []).map((f) => `\n  fix: ${f.message}`).join("")}${(e.notes ?? []).map((n) => `\n  note: ${n}`).join("")}`).join("\n"),
@@ -87,6 +89,12 @@ if (process.argv.includes("--validate")) {
   for (const t of TASKS) {
     const r = await judge(t, ANSWERS[t.id]);
     if (r.outcome !== "passed") (bad += 1), console.log(`${t.id}: ${r.outcome}: ${r.said}`);
+  }
+  // And nothing passes by printing the answer, or by doing nothing.
+  for (const t of TASKS) {
+    for (const code of [`Console.Print(${JSON.stringify(t.prints)});\n`, "let x = 1;\n"]) {
+      if ((await judge(t, code)).outcome === "passed") (bad += 1), console.log(`${t.id}: passed without doing it`);
+    }
   }
   console.log(bad ? `primer: ${bad} of ${TASKS.length} answers don't pass their tasks` : `primer: ${TASKS.length} tasks pass with their answers`);
   process.exit(bad ? 1 : 0);

@@ -6,13 +6,18 @@ one again with nothing called.
 
 ## 1. Install
 
+In the repository this page says `0.0.X`: put the number of the
+[newest release](https://github.com/sanjay-bhat/cairn/releases) in its place, both times.
+
 ```sh
 mkdir inbox && cd inbox
 npm init -y && npm pkg set type=module
 npm install --ignore-scripts https://github.com/sanjay-bhat/cairn/releases/download/v0.0.X/cairn-lang-0.0.X.tgz
 ```
 
-One package, with no dependencies and nothing that runs when it is installed.
+One package, with no dependencies and nothing that runs when it is installed. Go no further until
+this has worked: npm has another package called `cairn`, a stranger's, and the `--no-install` below
+is what keeps `npx` from offering it to you.
 
 ## 2. Say what the tools are
 
@@ -52,7 +57,7 @@ A list in the form every MCP server gives. Save it as `tools.json`:
 Then turn it into Cairn:
 
 ```sh run
-npx cairn tools inbox tools.json
+npx --no-install cairn tools inbox tools.json
 ```
 
 That writes `inbox.tools.crn`: each tool a typed function under a permission of its own,
@@ -155,7 +160,8 @@ await runner.run(program, {
 ```
 
 Only `true` is a yes. The run's clock waits while a person thinks. Show `args` as plain text: the
-model wrote it.
+model wrote it. It is exactly what would be sent. Two of a program's tasks can ask at once, so ask a
+person one question at a time, and cap how many they can be asked: `budget: { calls: { Tool: 20 } }`.
 
 ## 5. Your own MCP server
 
@@ -173,12 +179,22 @@ await client.connect(new StdioClientTransport({ command: "node", args: ["server.
 
 const list = await client.listTools();
 const runner = await createRunner({
-  tools: { inbox: { declarations: await declareTools("inbox", list), call: fromMcp(client), live: list } },
+  tools: { inbox: { declarations: await declareTools("inbox", list), call: fromMcp(client) } },
 });
+console.log(runner.signatures); // every tool, typed: what a program is written against
+
+const result = await runner.run(`uses Inbox.ListMessages;
+
+let found = (await Inbox.ListMessages())?;
+Console.Print(found.Messages.Count);
+`, { grant: ["Inbox.ListMessages"] });
+console.log(result.outcome, "\n" + result.output);
+await client.close();
 ```
 
-For anything past a first try, write the declarations to a file with `cairn tools`, as in step 2,
-and pass that. If the server gives its tools in pages, join them into one list first. With `live`, a tool whose definition has changed since you read it is refused.
+If the server gives its tools in pages, join them into one list first. For anything past a first
+try, write the declarations to a file with `cairn tools`, as in step 2, and pass that file's text,
+with `live: list` beside it: a tool whose definition has changed since you read it is then refused.
 [`examples/16-code-mode`](../examples/16-code-mode/) is a whole server and client to copy from.
 
 ## 6. Your model

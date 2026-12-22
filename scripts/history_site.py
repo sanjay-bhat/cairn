@@ -1172,6 +1172,8 @@ def write_history(data, out):
         check_links(source)
         text = read(source)
         if data.get("release"):
+            # The page names the release itself, so it doesn't ask for the number.
+            text = re.sub(r"In the repository this page says `0\.0\.X`.*?\n\n", "", text, flags=re.S)
             text = text.replace("0.0.X", data["release"].lstrip("v"))
         path = SITE_PAGES[source]
         body, headings = markdown(text, source, "../")

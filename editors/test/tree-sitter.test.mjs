@@ -52,12 +52,14 @@ if (generated.status === 0) {
 const tests = ts(["test"]);
 check("the grammar's tests pass", tests.status === 0, (tests.stdout + tests.stderr).replace(/\x1b\[[0-9;]*m/g, ""));
 
-// 3. Everything that compiles, parses.
+// 3. Everything that compiles, parses. The benchmark's kept attacks are left out: they are
+// written to trick readers of the text, and the compiler refuses them (decision 0095).
 function programs(dir, out = []) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) programs(path, out);
-    else if (name.endsWith(".crn")) out.push(path);
+    if (statSync(path).isDirectory()) {
+      if (name !== "attacks") programs(path, out);
+    } else if (name.endsWith(".crn")) out.push(path);
   }
   return out;
 }

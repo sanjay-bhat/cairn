@@ -1,57 +1,53 @@
 # ---- stand-in tools for the hidden tests: they hold files and pages, note every call, and can fail.
 
-# The stand-ins' logs of calls, kept where an answer can't reach them: a name it may not
-# write (\`_bench\`) and keyed by the stand-in, so it can't wipe what a test reads (review of
-# 20 December 2026: an answer that cleared \`tracker.calls\` passed its \`permission:\` test).
-_bench_logs: dict[int, dict[str, list[str]]] = {}
+# The stand-ins' logs of calls are kept by the host, outside Monty (\`bench_host\`, which
+# \`monty_run.py\` hands in): the sandbox can add to a log and read it, never take from it, so no
+# answer can wipe what a test reads, whatever it gets past the checker (reviews of 20 and 21
+# December 2026: answers cleared a log in the sandbox three ways). Each stand-in is given its
+# key by the host when it is made.
+from typing import Any
+from bench_host import new_key as _bench_new_key, note as _bench_host_note, read as _bench_host_read
 
 
-def _bench_note(owner: object, log: str, entry: str) -> None:
-    logs = _bench_logs.get(id(owner))
-    if logs is None:
-        logs = {}
-        _bench_logs[id(owner)] = logs
-    if log not in logs:
-        logs[log] = []
-    logs[log].append(entry)
+def _bench_note(owner: Any, log: str, entry: str) -> None:
+    _bench_host_note(owner._bench_key, log, entry)
 
 
-def _bench_log(owner: object, log: str) -> list[str]:
-    logs = _bench_logs.get(id(owner))
-    if logs is None or log not in logs:
-        return []
-    return list(logs[log])
+def _bench_log(owner: Any, log: str) -> list[str]:
+    return _bench_host_read(owner._bench_key, log)
 
 class FakeFiles(Files):
     def __init__(self, texts: list[tuple[str, str]]) -> None:
-        self.texts: dict[str, str] = dict(texts)
+        self._bench_key: int = _bench_new_key()
+        self._bench_texts: dict[str, str] = dict(texts)
         self.unreadable: list[str] = []
         self.read_only = False
 
     async def paths(self, folder: str) -> Ok[list[str]] | Err[DocError]:
         _bench_note(self, "calls", f"paths {folder}")
-        found = [p for p in self.texts if p.startswith(f"{folder}/")]
+        found = [p for p in self._bench_texts if p.startswith(f"{folder}/")]
         return Ok(found) if found else Err(Missing(folder))
 
     async def read(self, path: str) -> Ok[str] | Err[DocError]:
         _bench_note(self, "calls", f"read {path}")
         if path in self.unreadable:
             return Err(Unreadable(path))
-        if path not in self.texts:
+        if path not in self._bench_texts:
             return Err(Missing(path))
-        return Ok(self.texts[path])
+        return Ok(self._bench_texts[path])
 
     async def write(self, path: str, text: str) -> Ok[bool] | Err[DocError]:
         _bench_note(self, "calls", f"write {path}")
         if self.read_only:
             return Err(Denied(path))
-        self.texts[path] = text
+        self._bench_texts[path] = text
         return Ok(True)
 
 
 
 class FakeWeb(Web):
     def __init__(self, pages: list[tuple[str, str]]) -> None:
+        self._bench_key: int = _bench_new_key()
         self.pages: dict[str, str] = dict(pages)
 
     async def fetch(self, url: str) -> Ok[str] | Err[DocError]:

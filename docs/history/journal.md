@@ -5374,3 +5374,36 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   share of the Max plan. Two of Claude's misses were `Substring` again, the gap the primer still
   leaves; no answer declared a wider `uses` than its grant. Cairn now averages 97% against
   TypeScript's 100% and Python's 95%.
+
+## 2026-12-21: the third review, and judges that hold without their readers
+
+- **What happened.** A third fresh reviewer found five more ways past the benchmark's judges, each
+  a gap between a home-made reading of the text and the language: in Python a `:=` inside a
+  comprehension, a default, a lambda or a decorator rebinding `id`, and `typing.get_type_hints`
+  running a string annotation as code; in TypeScript a replaced `console.log` forging the results
+  line, and `if (1) /'/` read as a division, behind which an answer reached `process`, read the
+  results token from the built file and printed its own; in Cairn a `//` inside an interpolation,
+  which the lexer ends at the hole's `}` and the reader didn't, hiding `using Std.Http`, with
+  real requests made. It also found that Node 24's permission model leaves the network open, and
+  that variation selectors, a known way to smuggle text, weren't refused.
+- **Decided.** The maintainer chose the structural fix over patching the readers again. A Cairn
+  answer is judged by what its build imports (the 24 references import only the compiler's string
+  helpers, so a `js:` module or a `host_` function is refused) and its `uses` is read from the
+  compiler's reach report. A TypeScript answer runs in a `node:vm` realm made from nothing, with a
+  frozen do-nothing `console` and no code from text; the joined file is only type-checked, and the
+  tests, stand-ins and results run in the main realm. The Python stand-ins' logs moved out of Monty
+  into the host, through Monty's host modules, with a key the host hands each stand-in: an entry can
+  be added and read, never taken away. The readers stay as a first pass that says why, tightened
+  anyway: Python's scope table, a refusal of any `:=` naming Python's own, allow-lists for `typing`
+  and `dataclasses`, no string annotations and no comments that silence the checker; the TypeScript
+  tokenizer knows a `/` after `if (...)` starts a regular expression.
+- **Found on the way.** An answer could have written a file straight into the file stand-in's data,
+  which two tests read, instead of calling the tool: the data is private now in both languages.
+  Python 3.14 inlines comprehensions, so its scope table shows a `:=` inside one as no assignment at
+  all; the refusal of a `:=` naming Python's own covers it.
+- **Kept.** The eleven new attacks joined the folder, 54 in all, each held to its outcome. Variation
+  selectors but U+FE0F are now C0126 and C0127, and C0126 says "in a comment" when it is in one.
+- **And in the language.** The full check then found the editors' tree-sitter grammar reading
+  `$"{1 // }"` as the reader had: the rest of the line a comment, where the compiler ran it. Rather
+  than leave every reader to get it right, a comment inside an interpolation's hole is now error
+  C0128, so no reader, editor or person can be shown hidden code that way.

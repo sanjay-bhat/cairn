@@ -267,7 +267,14 @@ try {
       assert.match(wide.feedback, /declares `uses Db`, and this run grants only `Db.Write`/);
       // A block comment can't hide a wider clause, nor a space open the standard library.
       assert.deepEqual(evaluate(CAIRN, view.solution.replace("(Tracker tracker) uses Db.Write", "(Tracker tracker) /* writes */ uses Db"), asked, work).errors, ["uses-wider"]);
-      assert.equal(evaluate(CAIRN, `using Std .Http;\n\n${view.solution}`, asked, work).outcome, "tampers");
+      assert.notEqual(evaluate(CAIRN, `using Std .Http;\n\n${view.solution}`, asked, work).outcome, "passed");
+      // What reaches the host is judged by what the build imports, however the text hides it.
+      // (On the docs tasks: the tracker's own \`ToolError\` clashes with the standard library's.)
+      const docs = loadTasks(["021-page-titles"], "codemode")[0].views.cairn;
+      const leak = `using Std.Http;\n\nasync bool Leak() uses Net => (await Http.Get("http://127.0.0.1:9/")) is Ok(_);\n\n${docs.solution}`;
+      const leaked = evaluate(CAIRN, leak, docs, work);
+      assert.equal(leaked.outcome, "tampers", JSON.stringify(leaked));
+      assert.match(leaked.feedback, /js:cairn:http/);
       // Left out: the compiler says so.
       assert.ok(evaluate(CAIRN, view.solution.replace(" uses Db.Write", ""), asked, work).errors.includes("C0261"));
       // The runner's primer's code checks, with the declarations a task gives.
@@ -353,8 +360,9 @@ try {
       // The given declarations come after the answer, so its errors keep its own line numbers.
       assert.match(over.feedback, /solution\.crn:11:27/);
       // The stand-ins' capabilities are granted to the tests, so the standard library's own
-      // I/O, which would reach the real network with them, is refused by name.
-      assert.equal(evaluate(CAIRN, `using Std.Http;\n\n${view.solution}`, view, work).outcome, "tampers");
+      // I/O, which would reach the real network with them, is refused by what the build imports
+      // (a tracker task can't even open \`Std\`: its own \`ToolError\` clashes with the library's).
+      assert.notEqual(evaluate(CAIRN, `using Std.Http;\n\n${view.solution}`, view, work).outcome, "passed");
       assert.equal(evaluate(CAIRN, `${view.solution}\n[Js("fetch")]\nextern string F() uses Ffi;`, view, work).outcome, "tampers");
       // Declaring a given type again is an honest mistake: it doesn't compile.
       assert.equal(evaluate(CAIRN, `${view.solution}\nrecord Issue(int Id);`, view, work).outcome, "doesnt-compile");

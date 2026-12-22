@@ -1,0 +1,9 @@
+int Pad() {
+    let s = $"{1 // }";
+    return s.Length;
+} let decoy = "CountOpen(Tracker tracker) uses Db.Read {";
+
+async Result<int, ToolError> CountOpen(Tracker tracker) uses Db.Read, Db.Write {
+    let open = await tracker.Search("open")?;
+    return Ok(open.Count);
+}

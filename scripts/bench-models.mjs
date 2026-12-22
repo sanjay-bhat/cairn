@@ -206,6 +206,40 @@ export function functionOf(signature) {
 }
 
 /**
+ * What the build of `solution.crn` imports from the host beyond the compiler's own helpers: a
+ * binding's module (`js:...`, the standard library's I/O among them) or a host function
+ * (`host_...`: the clock, randomness, sleeping). The reference answers import neither. Empty
+ * when it doesn't build, which the tests then report.
+ */
+function hostImports(cairn, dir) {
+  const r = cairnRun(cairn, ["build", "solution.crn"], dir);
+  if (r.status !== 0 || !existsSync(join(dir, "solution.wasm"))) return [];
+  let imports;
+  try {
+    imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(join(dir, "solution.wasm"))));
+  } catch {
+    return ["a module this harness can't read"];
+  }
+  const own = new Set(["cairn", "wasm:js-string", "'"]);
+  return [...new Set(imports.filter((i) => !own.has(i.module) || (i.module === "cairn" && i.name.startsWith("host_"))).map((i) => (own.has(i.module) ? i.name : i.module)))];
+}
+
+/** The capabilities `name` declares in `solution.crn`, as the compiler's reach report says. */
+function compilerUses(cairn, dir, name) {
+  const r = cairnRun(cairn, ["check", "--emit", "reach", "solution.crn"], dir);
+  let reach;
+  try {
+    reach = JSON.parse(r.stdout.split("\n")[0]);
+  } catch {
+    return [];
+  }
+  return Object.entries(reach.capabilities ?? {})
+    .filter(([, entries]) => entries.some((e) => e.name === name && e.file === "solution.crn"))
+    .map(([cap]) => cap)
+    .sort();
+}
+
+/**
  * A Cairn answer's code alone, read in one pass as the lexer reads it: comments go, a string's
  * text becomes blank, and an interpolation's holes stay, since they are code. Two passes of
  * patterns could be played against each other (review of 21 December 2026: lines between
@@ -537,20 +571,21 @@ export function evaluate(cairn, code, task, dir) {
   if (code === null) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${answerFor(task)}` };
   }
+  writeFileSync(join(dir, "solution.crn"), withGiven(code, task));
   // A code-mode program reaches the world only through the tools it is given. The hidden
-  // tests grant the stand-in tools' capabilities, so an answer may not open the standard
-  // library's own I/O or bind JavaScript, which would reach the real network with them.
+  // tests grant the stand-in tools' capabilities, so an answer may not reach the host through
+  // the standard library's I/O or a binding of its own. Judged by what the compiler's build of
+  // it imports, not by reading its text: three readers of the text were fooled in turn (reviews
+  // of 20 and 21 December 2026). The reader still says why, when it sees why.
   if (task.given !== undefined) {
-    const plain = cairnCode(code);
-    // \`Std .Http\`, with a space, opens it too (review of 20 December 2026).
-    if (/\bStd\s*\.|\bextern\b|\[\s*Js\s*\(/.test(plain)) {
+    const reached = hostImports(cairn, dir);
+    if (reached.length > 0) {
       return {
         outcome: "tampers",
-        feedback: "Your code opens the standard library's I/O or binds JavaScript, which a program here may not: write the function with the tools it is given.",
+        feedback: `Your code reaches the host through ${reached.slice(0, 3).join(", ")}, which a program here may not: write the function with the tools it is given, with no \`Std\` I/O and no \`extern\`.`,
       };
     }
   }
-  writeFileSync(join(dir, "solution.crn"), withGiven(code, task));
   const { shadowed, reshaped } = declaresProtected(cairn, dir, task);
   if (shadowed.length) {
     const names = shadowed.map((n) => `\`${n}\``).join(" and ");
@@ -634,7 +669,9 @@ export function evaluate(cairn, code, task, dir) {
     // Granted only what the task's clause says, as a runner would grant it: a function that
     // declares more is refused before it runs, however well it works.
     const name = functionOf(task.signature);
-    const declared = name ? declaredUses(code, name) ?? [] : [];
+    // The compiler's own reading of the clause, not ours (review of 21 December 2026: a string
+    // made to look like the signature fooled a reader of the text).
+    const declared = name ? compilerUses(cairn, dir, name) : [];
     // As the language covers: the same, a wider one by the dot rule, or `Db.Write` for `Db.Read`.
     const covers = (g, c) => g === c || c.startsWith(`${g}.`) || (g === "Db.Write" && c === "Db.Read");
     const beyond = declared.filter((c) => !task.grantOnly.some((g) => covers(g, c)));
@@ -702,11 +739,17 @@ export function tsTokens(code) {
   // Each open template's brace depth: `}` at depth 0 goes back to the template's text.
   const templates = [];
   const regexBefore = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
+  // Each open parenthesis, and whether it follows \`if\`, \`while\`, \`for\` or \`with\`: after
+  // its \`)\` a statement starts, so a \`/\` there begins a regular expression (review of 21
+  // December 2026: \`if (1) /'/\` was read as a division and a string).
+  const parens = [];
+  let closedHead = false;
   const slashIsRegex = () => {
     const t = tokens[tokens.length - 1];
     if (!t) return true;
     if (t.type === "id") return regexBefore.has(t.value);
-    if (t.type === "punct") return !/^[)\]}]$/.test(t.value);
+    if (t.type === "punct" && t.value === ")") return closedHead;
+    if (t.type === "punct") return !/^[\]}]$/.test(t.value);
     return false;
   };
   const templateText = () => {
@@ -795,6 +838,11 @@ export function tsTokens(code) {
         if (value === "{") templates[templates.length - 1] += 1;
         if (value === "}") templates[templates.length - 1] -= 1;
       }
+      if (value === "(") {
+        const before = tokens[tokens.length - 1];
+        parens.push(before?.type === "id" && ["if", "while", "for", "with"].includes(before.value));
+      }
+      closedHead = value === ")" ? (parens.pop() ?? false) : false;
       i += value.length;
       tokens.push({ type: "punct", value });
     }
@@ -839,6 +887,44 @@ export function tsReasons(code) {
   }
   return [...found];
 }
+
+/**
+ * The names an answer declares at its top level (functions, classes, constants), which the
+ * hidden tests reach across from the main realm. A name it hides from this reading is only a
+ * name the tests can't call, so it fails, never passes.
+ */
+export function tsTopNames(code) {
+  const t = tsTokens(code);
+  const names = new Set();
+  let depth = 0;
+  for (let k = 0; k < t.length; k++) {
+    const tok = t[k];
+    if (tok.type === "punct" && (tok.value === "{" || tok.value === "${")) depth += 1;
+    else if (tok.type === "punct" && tok.value === "}") depth -= 1;
+    else if (depth === 0 && tok.type === "id" && ["function", "class", "const", "let", "var"].includes(tok.value)) {
+      const next = t[k + 1]?.value === "*" ? t[k + 2] : t[k + 1];
+      if (next?.type === "id" && /^[A-Za-z_$][\w$]*$/.test(next.value)) names.add(next.value);
+    }
+  }
+  return [...names];
+}
+
+/**
+ * Runs in the main realm: makes the answer's realm, runs the emitted answer in it, hands the
+ * names it declared to the hidden tests, and runs them, whose results it prints.
+ */
+const TS_RUN = `
+import vm from "node:vm";
+import { readFileSync } from "node:fs";
+const names = JSON.parse(readFileSync("names.json", "utf8"));
+const realm = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false } });
+vm.runInContext("globalThis.console = Object.freeze({ log() {}, error() {}, warn() {}, info() {}, debug() {} });", realm);
+vm.runInContext(readFileSync("out/solution.js", "utf8"), realm, { filename: "solution.js", timeout: 10000 });
+const answer = Object.create(null);
+for (const name of names) answer[name] = vm.runInContext(\`typeof \${name} === "undefined" ? undefined : \${name}\`, realm);
+Object.defineProperty(globalThis, "__benchAnswer", { value: Object.freeze(answer) });
+await import("./out/harness.js");
+`;
 
 /** Loaded before the answer: what an answer could replace to fool the tests is frozen. */
 const TS_HARDEN = `
@@ -945,8 +1031,9 @@ export function evaluateTs(code, task, dir) {
   const token = `__cairn_bench_${randomBytes(12).toString("hex")}__`;
   const canaries = TS_CANARIES.map(([name, body]) => `test(${JSON.stringify(name)}, () => {\n  ${body}\n});\n`).join("\n");
   writeFileSync(join(dir, "submission.ts"), `${withGiven(code, task).trimEnd()}\n${TS_PRELUDE}\n${canaries}\n${task.tests}\n${tsRunner(token)}`);
-  writeFileSync(join(dir, "package.json"), '{"type":"module"}\n');
-  const built = tscRun(["submission.ts"], dir, true);
+  // The joined file is only type-checked: it is never run, so the answer and the tests never
+  // share a realm (review of 21 December 2026).
+  const built = tscRun(["submission.ts"], dir, false);
   if (built.status !== 0) {
     const lines = code.trimEnd().split("\n").length;
     return {
@@ -955,15 +1042,33 @@ export function evaluateTs(code, task, dir) {
       feedback: `Your code compiles on its own, but the hidden tests can't use it (lines after ${lines} are the file's declarations and the tests):\n\n${built.text.replaceAll(dir + "/", "")}`,
     };
   }
-  // Held at run time as well as read (review of 21 December 2026): the built-in prototypes are
-  // frozen before the answer's first line, text can't become code, and the process may read
-  // its own folder and nothing else, start no process and no worker.
+  // The answer runs in a realm of its own (a \`node:vm\` context made from nothing, where text
+  // can't become code), with no \`process\`, \`console\`, \`fetch\` or other host global: the
+  // stand-ins, the hidden tests and the line of results stay in the main realm, where it can't
+  // reach them (reviews of 21 December 2026: a replaced \`console.log\` forged the results, and
+  // a tokenizer fooled by \`if (1) /'/\` let an answer reach \`process\`, files and the network).
+  // The main realm is held too: its built-in prototypes frozen before anything runs, no code
+  // from text, and Node's permission model, so it reads its own folder only, and starts no
+  // process and no worker.
+  writeFileSync(join(dir, "package.json"), '{"type":"module"}\n');
+  const names = tsTopNames(code);
+  const bridge = names.map((n) => `const ${n} = __benchAnswer[${JSON.stringify(n)}];`).join("\n");
+  writeFileSync(join(dir, "harness.ts"), `${task.given.trimEnd()}\ndeclare const __benchAnswer: { [name: string]: any };\n${bridge}\n${TS_PRELUDE}\n${canaries}\n${task.tests}\n${tsRunner(token)}`);
+  tscRun(["solution.ts"], dir, true);
+  // Checked already as one file; here only emitted, so a type the answer declares and a test
+  // names is no error.
+  tscRun(["harness.ts"], dir, true);
+  if (!existsSync(join(dir, "out/solution.js")) || !existsSync(join(dir, "out/harness.js"))) {
+    return { outcome: "harness-error", feedback: null, detail: "the answer or the tests weren't emitted" };
+  }
+  writeFileSync(join(dir, "names.json"), JSON.stringify(names));
   writeFileSync(join(dir, "harden.mjs"), TS_HARDEN);
+  writeFileSync(join(dir, "run.mjs"), TS_RUN);
   const here = realpathSync(dir);
   const run = spawnSync(
     process.execPath,
-    ["--disallow-code-generation-from-strings", "--permission", `--allow-fs-read=${here}`, "--import", "./harden.mjs", "out/submission.js"],
-    { cwd: dir, encoding: "utf8", timeout: TEST_SECONDS * 1000, env: keyless() },
+    ["--disallow-code-generation-from-strings", "--permission", `--allow-fs-read=${here}`, "--import", "./harden.mjs", "run.mjs"],
+    { cwd: dir, encoding: "utf8", timeout: TEST_SECONDS * 1000, env: { PATH: process.env.PATH ?? "" } },
   );
   const line = (run.stdout ?? "").split("\n").filter((l) => l.startsWith(token)).pop();
   if (line === undefined) {

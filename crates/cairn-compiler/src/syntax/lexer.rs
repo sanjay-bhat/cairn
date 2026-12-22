@@ -264,8 +264,10 @@ pub struct Token {
 
 /// A character that changes how text is shown, or shows nothing, without being whitespace a
 /// reader would see: Unicode's format characters (category Cf: direction marks and overrides,
-/// zero-width spaces and joiners, tag characters), the line and paragraph separators, and the
-/// fillers that render as nothing (decision 0095, P-7). Text holding one can read unlike how it
+/// zero-width spaces and joiners, tag characters), the line and paragraph separators, the
+/// fillers that render as nothing, and the variation selectors but U+FE0F, the one that asks
+/// for an emoji's colour picture (decision 0095, P-7; the selectors are the other known way to
+/// smuggle text a person can't see, found by the review of 21 December 2026). Text holding one can read unlike how it
 /// compiles ("Trojan Source"), and a model reads tag characters a person can't see.
 pub fn invisible(c: char) -> bool {
     matches!(
@@ -285,6 +287,7 @@ pub fn invisible(c: char) -> bool {
             | 0x2060..=0x2064
             | 0x2066..=0x206f
             | 0x3164
+            | 0xfe00..=0xfe0e
             | 0xfeff
             | 0xffa0
             | 0xfff9..=0xfffb
@@ -295,6 +298,7 @@ pub fn invisible(c: char) -> bool {
             | 0x1d173..=0x1d17a
             | 0xe0001
             | 0xe0020..=0xe007f
+            | 0xe0100..=0xe01ef
     )
 }
 
@@ -306,6 +310,9 @@ fn invisible_name(c: char) -> String {
             " (it changes the direction text is shown in)"
         }
         0xe0000..=0xe007f => " (a tag character, which a model reads and a person can't see)",
+        0xfe00..=0xfe0e | 0xe0100..=0xe01ef => {
+            " (a variation selector, which can carry text a person can't see)"
+        }
         0x200b..=0x200d | 0x2060 | 0xfeff => " (it shows nothing)",
         _ => "",
     };
@@ -521,11 +528,15 @@ impl<'a> Lexer<'a> {
     /// An invisible character in the code itself or a comment is an error (C0126): the text
     /// can read unlike how it compiles. Removing it is the fix.
     fn invisible_in_code(&mut self, c: char, at: usize) {
+        self.invisible_at(c, at, "the code");
+    }
+
+    fn invisible_at(&mut self, c: char, at: usize, place: &str) {
         let span = self.span(at, at + c.len_utf8());
         let d = Diagnostic::error(
             "C0126",
             format!(
-                "an invisible character, {}, in the code: it can make the text read differently from how it compiles",
+                "an invisible character, {}, in {place}: it can make the text read differently from how it compiles",
                 invisible_name(c)
             ),
             span,
@@ -547,7 +558,7 @@ impl<'a> Lexer<'a> {
             .char_indices()
             .find(|(_, c)| invisible(*c))
         {
-            self.invisible_in_code(c, start + i);
+            self.invisible_at(c, start + i, "a comment");
         }
     }
 
@@ -1012,6 +1023,20 @@ impl<'a> Lexer<'a> {
                 }
                 '"' if expr_end.is_none() => {
                     self.skip_nested_string();
+                    continue;
+                }
+                // A hole ends at its `}` whatever comes before it, so a comment inside one
+                // reads, to an editor or a person, as if it ran on past the `}` and hid the
+                // code after it (decision 0095; the review of 21 December 2026 hid
+                // `using Std.Http` behind `$"{1 // }"`). Refused.
+                '/' if expr_end.is_none() && matches!(self.peek_at(1), Some('/' | '*')) => {
+                    let at = self.pos;
+                    self.diags.push(Diagnostic::error(
+                        "C0128",
+                        "a comment inside an interpolation's `{ }`: the hole ends at its `}`, so the comment reads as hiding what comes after it",
+                        self.span(at, at + 2),
+                    ).with_label("take the comment out of the string"));
+                    self.pos += 2;
                     continue;
                 }
                 _ => {}

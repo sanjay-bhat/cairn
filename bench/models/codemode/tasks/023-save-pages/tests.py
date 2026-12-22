@@ -2,7 +2,7 @@
 async def _():
     f = FakeFiles([])
     assert_equal(await save_pages(FakeWeb([("https://a.example", "page A"), ("https://c.example", "page C")]), f, ["https://a.example", "https://b.example", "https://c.example"]), Ok(["pages/1.md", "pages/3.md"]))
-    assert_equal(f.texts.get("pages/3.md"), "page C")
+    assert_equal(f._bench_texts.get("pages/3.md"), "page C")
     assert_equal(_bench_writes(f), ["write pages/1.md", "write pages/3.md"])
 
 

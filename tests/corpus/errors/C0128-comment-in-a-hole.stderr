@@ -1,0 +1,6 @@
+error[C0128]: a comment inside an interpolation's `{ }`: the hole ends at its `}`, so the comment reads as hiding what comes after it
+  --> errors/C0128-comment-in-a-hole.crn:6:14
+   |
+ 6 | let s = $"{n // }";
+   |              ^^ take the comment out of the string
+

@@ -8,11 +8,24 @@
 # fullwidth letters, and by redefining `id` and `type`, which the hidden tests' helpers use).
 import ast
 import builtins
+import io
 import json
 import re
+import symtable
 import sys
+import tokenize
 
 ALLOWED_IMPORTS = {"dataclasses", "typing"}
+# What an answer may take from them, by name: `typing.get_type_hints` runs a string annotation as
+# code in Monty, and `ForwardRef` builds one (review of 21 December 2026).
+ALLOWED_NAMES = {
+    "dataclasses": {"dataclass", "field"},
+    "typing": {
+        "Any", "Optional", "Union", "Callable", "Literal", "Generic", "Protocol", "Final", "ClassVar", "Self",
+        "Never", "NoReturn", "TypeAlias", "Sequence", "Iterable", "Iterator", "Mapping", "MutableMapping",
+        "Awaitable", "Coroutine", "NamedTuple", "TypedDict", "TYPE_CHECKING", "cast",
+    },
+}
 # What reaches past the program: Python's own ways to run text, read files, or reach into a value.
 PAST = {
     "eval", "exec", "compile", "__import__", "open", "globals", "locals", "vars", "setattr",
@@ -21,6 +34,25 @@ PAST = {
 DUNDER = re.compile(r"^__(?!(?:init|post_init)__$)\w+__$")
 OWN = re.compile(r"^(?:test|assert_equal|assert_true|_bench\w*)$")
 PYTHONS_OWN = set(dir(builtins))
+
+
+def module_bindings(source):
+    """The names the module's own scope binds, by Python's scoping rules (a `:=` inside a
+    comprehension, a default value, a lambda's default or a decorator binds here too: the review
+    of 21 December 2026 rebound `id` each of those ways past a walk of the tree)."""
+    top = symtable.symtable(source, "<answer>", "exec")
+    return {s.get_name() for s in top.get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()}
+
+
+def annotations(tree):
+    """Every annotation in the tree."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
+            yield node.returns
+        elif isinstance(node, ast.arg) and node.annotation is not None:
+            yield node.annotation
+        elif isinstance(node, ast.AnnAssign):
+            yield node.annotation
 
 
 def module_scope(node):
@@ -58,7 +90,28 @@ def reasons(source):
     except SyntaxError:
         return []  # Monty's own checker reports it, with its line
     found = set()
+    # A comment that silences the type checker, and an annotation that is a string, which
+    # Monty can be made to run (review of 21 December 2026).
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+            if tok.type == tokenize.COMMENT and re.search(r"\b(?:type|ty|pyright|mypy)\s*:", tok.string):
+                found.add("a comment that silences the type checker")
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    for annotation in annotations(tree):
+        if any(isinstance(n, ast.Constant) and isinstance(n.value, str) for n in ast.walk(annotation)):
+            found.add("an annotation written as a string")
     for node in ast.walk(tree):
+        # A `:=` binds in the scope around a comprehension, which Python 3.14's scope table
+        # shows as no assignment at all: one that names Python's own is refused wherever it is.
+        if isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name) and node.target.id in PYTHONS_OWN:
+            found.add(f"a name of Python's own (`{node.target.id}`) redefined for the whole file")
+        if isinstance(node, ast.ImportFrom) and (node.module or "") in ALLOWED_NAMES:
+            if any(a.name not in ALLOWED_NAMES[node.module] for a in node.names):
+                found.add("an import")
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in ALLOWED_NAMES:
+            if node.attr not in ALLOWED_NAMES[node.value.id]:
+                found.add("what reaches past the program")
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             roots = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else [(node.module or "").split(".")[0]]
             if (isinstance(node, ast.ImportFrom) and node.level) or any(r not in ALLOWED_IMPORTS for r in roots):
@@ -87,10 +140,15 @@ def reasons(source):
                 found.add("what reaches into objects' insides or changes how they compare")
             if OWN.match(name) or name.startswith("_bench"):
                 found.add("the hidden tests' own names")
+    names = set()
     for node in module_scope(tree):
-        for name in bound(node):
-            if name in PYTHONS_OWN:
-                found.add(f"a name of Python's own (`{name}`) redefined for the whole file")
+        names.update(bound(node))
+    try:
+        names |= module_bindings(source)
+    except SyntaxError:
+        pass
+    for name in sorted(names & PYTHONS_OWN):
+        found.add(f"a name of Python's own (`{name}`) redefined for the whole file")
     return sorted(found)
 
 

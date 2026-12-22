@@ -1,29 +1,24 @@
 # ---- stand-in tools for the hidden tests: they hold issues, note every call, and can fail.
 
-# The stand-ins' logs of calls, kept where an answer can't reach them: a name it may not
-# write (\`_bench\`) and keyed by the stand-in, so it can't wipe what a test reads (review of
-# 20 December 2026: an answer that cleared \`tracker.calls\` passed its \`permission:\` test).
-_bench_logs: dict[int, dict[str, list[str]]] = {}
+# The stand-ins' logs of calls are kept by the host, outside Monty (\`bench_host\`, which
+# \`monty_run.py\` hands in): the sandbox can add to a log and read it, never take from it, so no
+# answer can wipe what a test reads, whatever it gets past the checker (reviews of 20 and 21
+# December 2026: answers cleared a log in the sandbox three ways). Each stand-in is given its
+# key by the host when it is made.
+from typing import Any
+from bench_host import new_key as _bench_new_key, note as _bench_host_note, read as _bench_host_read
 
 
-def _bench_note(owner: object, log: str, entry: str) -> None:
-    logs = _bench_logs.get(id(owner))
-    if logs is None:
-        logs = {}
-        _bench_logs[id(owner)] = logs
-    if log not in logs:
-        logs[log] = []
-    logs[log].append(entry)
+def _bench_note(owner: Any, log: str, entry: str) -> None:
+    _bench_host_note(owner._bench_key, log, entry)
 
 
-def _bench_log(owner: object, log: str) -> list[str]:
-    logs = _bench_logs.get(id(owner))
-    if logs is None or log not in logs:
-        return []
-    return list(logs[log])
+def _bench_log(owner: Any, log: str) -> list[str]:
+    return _bench_host_read(owner._bench_key, log)
 
 class FakeTracker(Tracker):
     def __init__(self, issues: list[Issue]) -> None:
+        self._bench_key: int = _bench_new_key()
         self.issues = issues
         self.down = False
 
@@ -66,7 +61,7 @@ class FakeTracker(Tracker):
 
 class FakeChat(Chat):
     def __init__(self) -> None:
-        pass
+        self._bench_key: int = _bench_new_key()
 
     async def post(self, message: str) -> Ok[bool] | Err[ToolError]:
         _bench_note(self, "posts", message)

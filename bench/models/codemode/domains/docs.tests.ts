@@ -1,7 +1,11 @@
 // ---- stand-in tools for the hidden tests: they hold files and pages, note every call, and can fail.
 
 class FakeFiles implements Files {
-  texts: Map<string, string>;
+  // The files, private: a test reads a copy, so an answer can write one only through the tool.
+  #texts: Map<string, string>;
+  get texts(): Map<string, string> {
+    return new Map(this.#texts);
+  }
   unreadable: string[] = [];
   #calls: string[] = [];
   get calls(): string[] {
@@ -10,26 +14,26 @@ class FakeFiles implements Files {
   readOnly = false;
 
   constructor(texts: [string, string][]) {
-    this.texts = new Map(texts);
+    this.#texts = new Map(texts);
   }
 
   async paths(folder: string): Promise<Result<string[], DocError>> {
     this.#calls.push(`paths ${folder}`);
-    const found = [...this.texts.keys()].filter((p) => p.startsWith(`${folder}/`));
+    const found = [...this.#texts.keys()].filter((p) => p.startsWith(`${folder}/`));
     return found.length ? ok(found) : err({ kind: "missing", path: folder });
   }
 
   async read(path: string): Promise<Result<string, DocError>> {
     this.#calls.push(`read ${path}`);
     if (this.unreadable.includes(path)) return err({ kind: "unreadable", path });
-    const text = this.texts.get(path);
+    const text = this.#texts.get(path);
     return text === undefined ? err({ kind: "missing", path }) : ok(text);
   }
 
   async write(path: string, text: string): Promise<Result<boolean, DocError>> {
     this.#calls.push(`write ${path}`);
     if (this.readOnly) return err({ kind: "denied", path });
-    this.texts.set(path, text);
+    this.#texts.set(path, text);
     return ok(true);
   }
 

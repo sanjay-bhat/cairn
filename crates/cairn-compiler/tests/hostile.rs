@@ -85,6 +85,28 @@ fn an_enum_of_thousands_of_cases() {
 }
 
 #[test]
+fn a_thousand_copies_of_a_long_function_are_refused_by_the_build() {
+    let mut source = String::new();
+    for i in 0..10 {
+        let next = i + 1;
+        source += &format!("int F{i}<T>(T x) {{ return F{next}((x, 1)) + F{next}((x, true)); }}\n");
+    }
+    source += &format!(
+        "int F10<T>(T x) {{ var a = 1;\n{}return a; }}\nConsole.Print(F0(1));\n",
+        "a = a * 3 + 1;\n".repeat(3_800)
+    );
+    let start = Instant::now();
+    let (file, _) = parse_file(&source);
+    let errors = codegen::compile(&file, &analyze(&file, &source)).expect_err("too much code");
+    assert!(
+        errors[0].message.contains("this much code"),
+        "{}",
+        errors[0].message
+    );
+    assert!(start.elapsed() < LIMIT);
+}
+
+#[test]
 fn a_type_of_ever_larger_copies_is_refused_by_the_build() {
     let source =
         "record P<T>(List<P<(T, T)>> Next, T V);\nlet p = P([], 1);\nConsole.Print(p.V);\n";

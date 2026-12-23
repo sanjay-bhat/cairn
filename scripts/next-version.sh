@@ -4,8 +4,8 @@
 #
 # Until v0.1.0 (the end of roadmap Phase 5, decision 0096), every release is a 0.0.x pre-release: the patch number goes up
 # whatever the commit type. After it, a breaking change moves the minor number while we are at 0.x, and everything else,
-# a new feature too, the patch (decision 0108); from 1.0, a feature moves the minor and a breaking change the major. A commit can name the version instead, on a line of its own at
-# the end of its message, and v0.1.0 is made that way (decision 0106): `Release-As: 0.1.0`. No tag is ever made by hand:
+# a new feature too, the patch (decision 0108); from 1.0, a feature moves the minor and a breaking change the major. A commit can name the version instead, on a line of its own among
+# the trailers that end its message, and v0.1.0 is made that way (decision 0106): `Release-As: 0.1.0`. No tag is ever made by hand:
 # a tag starts no build, and can't be moved or taken back. scripts/test-next-version.sh holds this script to all of it.
 set -euo pipefail
 
@@ -16,7 +16,8 @@ if [ -n "$last" ]; then range="$last..HEAD"; base=${last#v}; else range="HEAD"; 
 # .githooks/prepare-commit-msg): it is read from the type on.
 subjects=$(git log "$range" --no-merges --format='%s' \
   | sed -E 's/^[^:]* ((feat|fix|spec|docs|chore|perf|test|refactor|style|ci|build)(\([^)]*\))?!?:)/\1/')
-bodies=$(git log "$range" --no-merges --format='%b')
+# `BREAKING CHANGE:` counts in a message's last paragraph, where a footer goes, and not where one is only written about.
+breaking=$(git log "$range" --no-merges -z --format='%b' | perl -0 -ne 's/\0//; s/\s+\z//; my $last = (split /\n[ \t]*\n/)[-1] // ""; print "yes\n" if $last =~ /^BREAKING CHANGE: /m')
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
 if [ -z "$subjects" ]; then
@@ -27,7 +28,7 @@ fi
 IFS=. read -r major minor patch <<< "$base"
 if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then
   patch=$((patch + 1))
-elif grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$subjects" || grep -q '^BREAKING CHANGE:' <<< "$bodies"; then
+elif grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$subjects" || [ -n "$breaking" ]; then
   if [ "$major" -eq 0 ]; then minor=$((minor + 1)); patch=0; else major=$((major + 1)); minor=0; patch=0; fi
 elif [ "$major" -gt 0 ] && grep -qE '^feat(\([^)]*\))?:' <<< "$subjects"; then
   minor=$((minor + 1)); patch=0
@@ -35,18 +36,22 @@ else
   patch=$((patch + 1))
 fi
 version="$major.$minor.$patch"
-# `Release-As:`, wherever it is said in these commits. What isn't one version later than the last stops the release here,
-# before anything is built.
-named=$(grep -iE '^Release-As:' <<< "$bodies" | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]+$//' | sort -u || true)
-if grep -qiE '^Release-As:' <<< "$bodies"; then
-  if ! grep -qxE '(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}' <<< "$named" || [ "$(wc -l <<< "$named")" -ne 1 ]; then
-    echo "error: \`Release-As:\` names one version, like \`Release-As: 0.1.0\`, and these commits say: $(tr '\n' ' ' <<< "$named")" >&2
+# `Release-As:` among a commit's trailers, the newest that has one: a wrong one is put right by the next commit, and one
+# that a message only quotes is no trailer. What isn't one version later than the last stops the release here, before
+# anything is built.
+named=$(git log "$range" --no-merges --format='%(trailers:key=Release-As,separator=%x2C)' | sed '/^$/d')
+if [ -n "$named" ]; then
+  named=$(sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]+$//' <<< "${named%%$'\n'*}")
+  if ! [[ "$named" =~ ^(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}$ ]]; then
+    echo "error: \`Release-As:\` names one version, like \`Release-As: 0.1.0\`, and the newest says: $named" >&2
+    echo "help: a later commit that ends with the right one is used instead" >&2
     exit 1
   fi
   IFS=. read -r a b c <<< "$named"
   IFS=. read -r x y z <<< "$base"
   if ! { [ "$a" -gt "$x" ] || { [ "$a" -eq "$x" ] && { [ "$b" -gt "$y" ] || { [ "$b" -eq "$y" ] && [ "$c" -gt "$z" ]; }; }; }; }; then
     echo "error: \`Release-As: $named\` isn't later than the last release, $base" >&2
+    echo "help: a later commit that ends with the right one is used instead" >&2
     exit 1
   fi
   version=$named

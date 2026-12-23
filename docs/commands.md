@@ -6,7 +6,7 @@ For scripts, CI and agents. The native `cairn` and the one from npm end the same
 |---|---|---|
 | **0** | It did what was asked | No errors; every test passed; the program ended by itself |
 | **1** | It looked, and something is wrong | An error in the program; a failed test; `fmt --check` found a file to format; a file that isn't there |
-| **2** | It can't be done as asked, so nothing was begun | A command or an option there isn't; a value missing; nothing named; a program that uses what this run doesn't grant |
+| **2** | It can't be done as asked, so nothing was begun | A command or an option there isn't; a value missing; nothing named; a program that uses what this run doesn't grant; a server whose address is taken |
 
 A warning alone is still 0.
 
@@ -22,8 +22,10 @@ Until the program starts, the table holds. From then on, the code is the program
 
 ## What the npm command leaves out
 
-`cairn lsp`, `mcp`, `why`, `fix`, `init`, and `build --release` are the native command's. Asked for one, the npm command says where to get it and ends with 2. `cairn audit` is npm's alone, and the native command ends with 2 there too.
+`cairn lsp`, `mcp`, `why`, `fix` and `init` are the native command's, and so are `check --emit` and `--watch`, `build --release`, `--no-opt` and `-o`, and `run --release` and `--no-opt`. Asked for one, the npm command says where to get it and ends with 2. `cairn audit` is npm's alone, and the native command ends with 2 there too.
 
 ## `cairn check` means it builds
 
-"No errors" from `cairn check` says that `cairn build` and `cairn test` will compile it too ([decision 0106](decisions/0106-no-errors-means-it-builds.md)). Named one file of a project, it speaks for that file.
+"No errors" from `cairn check` says that `cairn build` and `cairn test` will compile it too ([decision 0106](decisions/0106-no-errors-means-it-builds.md)). Named one file of a project, it speaks for that file. An error in a test file doesn't stop it from building the program without the tests.
+
+It doesn't look at the examples in your doc comments: `cairn test` compiles and runs those.

@@ -29,7 +29,11 @@ use cairn_compiler::VERSION;
 
 /// Every planned command and the phase that implements it.
 const COMMANDS: &[(&str, &str, u8)] = &[
-    ("check", "Check files for errors without building", 1),
+    (
+        "check",
+        "Check files for errors, and that they build, writing nothing",
+        1,
+    ),
     ("build", "Compile a program to WebAssembly", 1),
     ("run", "Build and run a program", 1),
     ("fmt", "Format source files (one style, no options)", 3),
@@ -123,7 +127,7 @@ fn usage() -> String {
     out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] [file.crn or project folder]\n");
     out.push_str("cairn new <starter> <folder>\n");
     out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]\n");
-    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
+    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
@@ -518,6 +522,7 @@ impl CheckOptions {
     /// Turns the paths given into the files to report on, and finds the project they
     /// belong to: all of its files are read, since each is checked with the others in view.
     fn find_project(&mut self) -> Result<(), String> {
+        const EMPTY_PROJECT: &str = "this project has no `.crn` files under `src/` or `tests/`";
         let given = std::mem::take(&mut self.files);
         let mut roots: Vec<std::path::PathBuf> = Vec::new();
         let add = |o: &mut CheckOptions, path: String| {
@@ -569,6 +574,9 @@ impl CheckOptions {
         }
         // The project's other files are read too, and not reported on.
         if let Some(layout) = &self.layout {
+            if self.files.is_empty() {
+                return Err(EMPTY_PROJECT.into());
+            }
             self.also = layout
                 .members
                 .iter()
@@ -1814,9 +1822,16 @@ mod signals {
         let told = Instant::now();
         let mut sign = std::fs::read(alive).ok();
         let (mut heard, mut handed, mut again) = (told, 1, None);
+        let mut looked = told;
         loop {
             std::thread::sleep(Duration::from_millis(100));
             let now = Instant::now();
+            // This was itself held up, by Ctrl-Z or a paused container, and the program
+            // most likely with it: its time starts again.
+            if now - looked >= AGAIN {
+                heard = now;
+            }
+            looked = now;
             // No sign at all: it doesn't serve, or hasn't started to.
             let latest = std::fs::read(alive).ok();
             if latest != sign {

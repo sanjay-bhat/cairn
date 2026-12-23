@@ -26,11 +26,11 @@ For the second: a warning for what isn't read, or an error.
 
 ## Decision
 
-1. **`cairn check` builds what has no errors** (option C), a program and its tests, and reports what the build would refuse, C0301 among it. `cairn mcp`'s `check` does the same, so an agent isn't told that its work is done when it doesn't build. A project is built when none of its files has an error, and each refusal is said of the file it is in. The language server doesn't: it answers at every keystroke.
+1. **`cairn check` builds what has no errors** (option C), a program and its tests, and reports what the build would refuse, C0301 among it. `cairn mcp`'s `check` does the same, so an agent isn't told that its work is done when it doesn't build. A project's program is built when none of its own files has an error, whatever its tests have; the tests are built when no file has one. Each refusal is said of the file it is in. Since `check` now makes the code, generic code has a limit on what its copies come to, and not only on how many there are: a file of 60 KB could take it past 40 seconds. Examples in doc comments are `cairn test`'s, and the page says so. The language server doesn't: it answers at every keystroke.
 2. **`cairn.toml` may hold only what Cairn reads.** Any other table or key is an error that names it, with the nearest one there is; so are a line that isn't `name = value`, and a key or table that is there twice. `uses` under `[package]`, `[dependencies]` and `[llm]`, which the design has and nothing reads, are refused by name until something does.
 3. **Exit codes mean the same everywhere** ([docs/commands.md](../commands.md)): 0, it did what was asked; 1, it looked and something is wrong, in the program or its files; 2, the command can't be carried out as it was given, and nothing was begun. `cairn run` ends with the program's own code once the program has started. `cairn --help` lists only the commands there are.
 4. **The npm command** has `check --format json`, formats folders and a project as the native one does, and refuses an option it doesn't have.
-5. **A commit names a release** where the rules don't: `Release-As: 0.1.0`, on a line of its own at the end of its message. It has to be one version, later than the last, or the release stops before anything is built. No tag is made by hand.
+5. **A commit names a release** where the rules don't: `Release-As: 0.1.0`, among the trailers that end its message, so a message that only quotes the line names nothing. The newest counts, so a wrong one is put right by the next commit. It has to be one version, later than the last, or CI fails and the release stops before anything is built. No tag is made by hand.
 
 ## Why
 

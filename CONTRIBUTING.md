@@ -16,13 +16,13 @@ Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Li
 
 **What counts as breaking** is what [docs/promises.md](docs/promises.md) says holds ([decision 0108](docs/decisions/0108-additions-belong-in-0-1-x.md)). Some additions do, and need the `!`: a new member on a type that exists (a program may have added one of that name with `extend`, C0211), a new case in a library's enum (a `match` that was complete isn't), a new field in a library's record, and a new reserved word.
 
-**Naming a version.** A commit can say which version its release is, on a line of its own at the end of its message, among the trailers:
+**Naming a version.** A commit can say which version its release is, on a line of its own among the trailers that end its message:
 
 ```text
 Release-As: 0.1.0
 ```
 
-It wins over the table. It has to be one version, `x.y.z`, later than the last release, or the release stops before anything is built. v0.1.0 is made this way ([decision 0106](docs/decisions/0106-no-errors-means-it-builds.md)). Never push a tag by hand: it starts no build, and a `v*` tag can't be moved or deleted, so the number would be spent on nothing. `scripts/test-next-version.sh` holds the script to all of this.
+It wins over the table. It has to be one version, `x.y.z`, later than the last release, or CI fails and the release stops before anything is built. The newest commit that names one counts, so the next commit puts a wrong one right. v0.1.0 is made this way ([decision 0106](docs/decisions/0106-no-errors-means-it-builds.md)). Never push a tag by hand: it starts no build, and a `v*` tag can't be moved or deleted, so the number would be spent on nothing. `scripts/test-next-version.sh` holds the script to all of this.
 
 The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records.
 

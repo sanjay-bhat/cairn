@@ -29,8 +29,8 @@ For the pin: name the version in the Action's file at each release, or work it o
    - or when it is still running **a second after it was told a second time**, which is what a second Ctrl-C has meant since 0084.
 
    It says why, and the exit code is the signal's, 130 or 143. A handler that computes for less than that is heard out: its answer goes out and the program stops cleanly.
-2. **The sign of life is a file** in the run's own folder, which the loader writes when it starts to serve and twice a second from the stop on. A program that doesn't serve writes none, and is never touched: the signal ends it by itself, as it always did.
-3. **The Action uses the release it is pinned to.** A tag `vX.Y.Z` is that release; a full commit is the release made from it, asked of GitHub. A commit no release was made from is an error, not the latest. At a branch it uses the latest, and a notice says so. `version` wins over the pin.
+2. **The sign of life is a file** in the run's own folder, which the loader writes when it starts to serve and twice a second from the stop on. A program that doesn't serve writes none, and is never touched: the signal ends it by itself, as it always did. Where the file can't be written, as on a full disk, it is taken away, and the program is left to end by itself. Time in which the command itself was held up, by Ctrl-Z or a paused container, isn't counted.
+3. **The Action uses the release it is pinned to.** A tag `vX.Y.Z` is that release; a full commit is the release made from it, asked of GitHub. A commit no release was made from is an error, not the latest, and so is part of a version (`v0.0`). Where the runner doesn't say what the Action is pinned to, the name of the folder it was unpacked in does. At a branch it uses the latest, and a notice says so. `version` wins over the pin.
 
 ## Why
 

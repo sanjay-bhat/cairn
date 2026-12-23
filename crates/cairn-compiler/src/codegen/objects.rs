@@ -225,6 +225,10 @@ const MAX_TYPE_PARTS: usize = 512;
 /// different larger types, `F<(T, int)>` and `F<(int, T)>`, doubles its copies at every
 /// level while each type stays small: neither limit above sees it.
 const MAX_COPIES: usize = 5_000;
+/// And more than this between them, in Wasm instructions: a thousand copies of a function
+/// of 15 KB are few enough, and took seconds and most of a gigabyte (the review of 23
+/// December 2026).
+const MAX_COPIED: usize = 3_000_000;
 
 /// Whether `t` is past what generic code is copied for.
 pub(super) fn ever_larger(t: &Ty) -> bool {
@@ -992,7 +996,45 @@ impl<'a> Gen<'a> {
 
     // ---------------------------------------------------------------------------- members
 
+    /// Whether a member is one copy of code that is written once: generic code for one set
+    /// of types, or an interface's default method for one type.
+    fn is_copy(&self, id: u32) -> bool {
+        let of = |t: &Ty| matches!(t, Ty::Named(_, args) if !args.is_empty());
+        match &self.members[id as usize] {
+            Member::Fn(_, targs) => !targs.is_empty(),
+            Member::Method(t, name, targs) => {
+                !targs.is_empty() || of(t) || self.own_decl(t, name).is_none()
+            }
+            Member::Prop(t, _) | Member::Ctor(t) => of(t),
+            Member::Default(..) => true,
+            Member::ProducerBody(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Where a member is written, for an error about it.
+    fn written_at(&self, id: u32) -> Span {
+        match &self.members[id as usize] {
+            Member::Fn(i, _) => self.fns[*i].decl.name.span,
+            Member::Method(t, name, _) | Member::Default(_, t, name) => self
+                .own_decl(t, name)
+                .map(|(_, d)| d.name.span)
+                .unwrap_or_default(),
+            _ => Span::default(),
+        }
+    }
+
     pub(super) fn member_body(&mut self, id: u32) {
+        let copy = self.is_copy(id);
+        if copy && self.copied > MAX_COPIED {
+            let at = self.written_at(id);
+            self.unsupported(
+                "a program that comes to this much code (generic code is copied for each set of types it is used with, and there are many)",
+                2,
+                at,
+            );
+            return;
+        }
         let body = match self.members[id as usize].clone() {
             Member::Method(t, name, targs) => self.method_body(&t, &name, &targs, None),
             Member::Default(t, iface, name) => self.method_body(&t, &name, &[], Some(iface)),
@@ -1037,6 +1079,9 @@ impl<'a> Gen<'a> {
             Member::Deque(t, f) => self.deque_fn_body(&t, f),
         };
         if let Some(b) = body {
+            if copy {
+                self.copied += b.code.len();
+            }
             self.bodies.insert(FuncKey::Member(id), b);
         }
     }

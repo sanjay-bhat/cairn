@@ -368,6 +368,9 @@ try {
   mkdirSync(join(args, "loose"), { recursive: true });
   writeFileSync(join(args, "good.crn"), 'Console.Print("good");\n');
   writeFileSync(join(args, "bad.crn"), 'let n: int = "no";\n');
+  writeFileSync(join(args, "notes.txt"), "Console.Print(1);\n");
+  mkdirSync(join(args, "empty"));
+  writeFileSync(join(args, "empty/cairn.toml"), '[package]\nname = "empty"\n');
   cpSync(join(root, "examples/12-shop"), join(args, "shop"), { recursive: true });
   writeFileSync(join(args, "shop/src/orders/broken.crn"), 'public int Broken() => "no";\n');
   for (const [what, line] of [
@@ -395,6 +398,16 @@ try {
     ["a format there isn't", ["check", "--format", "xml", "good.crn"]],
     ["no file for types", ["types"]],
     ["an option types hasn't", ["types", "--chek", "good.crn"]],
+    ["a module without its file", ["run", "--module", "foo", "good.crn"]],
+    ["run, not a Cairn file", ["run", "notes.txt"]],
+    ["build, not a Cairn file", ["build", "notes.txt"]],
+    ["run, one file twice", ["run", "good.crn", "good.crn"]],
+    ["build, one file twice", ["build", "good.crn", "good.crn"]],
+    ["types, one file twice", ["types", "good.crn", "good.crn"]],
+    ["`--format=json`", ["check", "--format=json", "good.crn"]],
+    ["check, an empty project", ["check", "empty"]],
+    ["run, an empty project", ["run", "empty"]],
+    ["build, an empty project", ["build", "empty"]],
     ["a starter with no folder", ["new", "edge"]],
     ["a starter there isn't", ["new", "nope", "made"]],
     ["a tool list that isn't there", ["tools", "tracker", "nothere.json"]],

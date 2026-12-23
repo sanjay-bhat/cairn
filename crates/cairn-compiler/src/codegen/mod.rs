@@ -675,6 +675,8 @@ struct Gen<'a> {
     /// type, and the members as written.
     ext_asts: Vec<(Ty, Vec<&'a Item>)>,
     members: Vec<Member>,
+    /// The instructions its generic copies come to (`MAX_COPIED`).
+    copied: usize,
     member_ids: HashMap<Member, u32>,
     /// Struct types, in the order of their (final) type indices.
     gc: Vec<GcDef>,
@@ -905,6 +907,7 @@ impl<'a> Gen<'a> {
             defs: Default::default(),
             ifaces: HashMap::new(),
             diags: Vec::new(),
+            copied: 0,
             fns: Vec::new(),
             fn_names: HashMap::new(),
             externs: Vec::new(),

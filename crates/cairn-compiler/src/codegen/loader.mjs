@@ -3877,7 +3877,7 @@ function makeServer(options, spawn, emit, panicLog) {
 async function commandServes(serving, watch, finish) {
   const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
   const sign = parent > 0 && watch ? hostEnv("CAIRN_RUN_ALIVE") : undefined;
-  const { writeFileSync } = sign ? await import("node:fs") : {};
+  const { unlinkSync, writeFileSync } = sign ? await import("node:fs") : {};
   let beats = 0;
   let stopping = false;
   const beat = () => {
@@ -3885,7 +3885,11 @@ async function commandServes(serving, watch, finish) {
     try {
       writeFileSync(sign, String(beats++));
     } catch {
-      // The command is gone, and its folder with it.
+      // The command is gone, and its folder with it; or the disk is full. Without the
+      // file the command can't tell, and leaves the program to end by itself.
+      try {
+        unlinkSync(sign);
+      } catch {}
     }
   };
   beat();
@@ -6551,12 +6555,13 @@ export async function run() {
     : null;
   try {
     const result = await call("main");
-    if (serving?.serving) return await served();
+    // One that couldn't listen is over at once, and says why (`failure`).
+    if (serving?.serving || serving?.failure) return await served();
     finished = true;
     output.flush();
     return typeof result === "number" ? result : 0;
   } catch (error) {
-    if (serving?.serving) return await served();
+    if (serving?.serving || serving?.failure) return await served();
     finished = true;
     output.flush();
     if (error instanceof CancelledError) {

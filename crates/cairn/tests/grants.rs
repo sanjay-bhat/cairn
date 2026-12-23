@@ -440,3 +440,20 @@ fn a_runs_exit_code_says_how_it_ended() {
         std::fs::remove_dir_all(&dir).ok();
     }
 }
+
+/// A server whose address is taken says so and ends with 2. It once ended with 0, in
+/// silence, which a supervisor takes for a job done (the review of 23 December 2026).
+#[test]
+fn a_server_that_cant_listen_says_so() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = taken.local_addr().unwrap().to_string();
+    let source = "using Std.Http;\n\nuses Serve;\n\nawait Http.Serve(r => Response.Text(\"hi\"));\nConsole.Print(\"after\");\n";
+    let dir = folder("taken", &[("app.crn", source)]);
+    let (code, _, err) = cairn(
+        &dir,
+        &["run", "--grant", "Serve", "--listen", &at, "app.crn"],
+    );
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains(&format!("can't listen on {at}")), "{err}");
+    std::fs::remove_dir_all(&dir).ok();
+}

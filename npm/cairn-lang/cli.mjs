@@ -58,23 +58,29 @@ function program(target) {
 
 // A command's arguments, read as the native command reads them: every path, each option
 // it has (those in `valued` with what follows them), and an error for one it doesn't.
-function read(command, args, { flags = [], valued = [] } = {}) {
+function read(command, args, { flags = [], valued = [], inlines = false } = {}) {
   const paths = [];
   const given = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    const [name, inline] = a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
+    const [name, inline] = inlines && a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
     if (valued.includes(name)) {
       const value = inline ?? args[++i] ?? (name === "--secret" ? "" : undefined);
       if (value === undefined) throw new Usage(`error: \`${name}\` needs a value\n`);
       given.push([name, value]);
     } else if (flags.includes(a)) given.push([a, true]);
     else if (a.startsWith("-") && a !== "-") throw new Usage(`error: unknown option \`${a}\`${command === "check" || command === "build" ? ` (the npm command has fewer than the native one: ${RELEASES})` : ""}\n`);
-    else if (!paths.includes(a)) paths.push(a);
+    else paths.push(a);
   }
   return { paths, given };
 }
 class Usage extends Error {}
+
+// `build` and `run` take a `.crn` file or a project's folder, as the native command does.
+function mustBeCairn(target) {
+  if (existsSync(target) && statSync(target).isDirectory()) return;
+  if (!target.endsWith(".crn")) throw new Usage(`error: Cairn source files end in \`.crn\`, and \`${target}\` doesn't\n`);
+}
 
 // `--format`'s value: whether it is JSON.
 function format(value) {
@@ -193,6 +199,12 @@ async function runTests(reply, limit) {
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
 async function ask(command, target, pins = false, extra = {}) {
   const { request, root, only } = program(target);
+  if (root) {
+    const paths = request.project.files.map((f) => f.path);
+    const src = paths.some((p) => within(join(resolve(root), "src"), resolve(p)));
+    if (command === "build" && !src) throw new Error("this project has no `.crn` files under `src/`");
+    if (paths.length === 0) throw new Error("this project has no `.crn` files under `src/` or `tests/`");
+  }
   const c = await compile();
   if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
   return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
@@ -240,7 +252,8 @@ In a project, \`[run]\` and \`[run.secrets]\` in \`cairn.toml\` say the same for
 
 const commands = {
   async check(args) {
-    const { paths, given } = read("check", args, { valued: ["--format"] });
+    const { paths: named, given } = read("check", args, { valued: ["--format"] });
+    const paths = [...new Set(named)];
     const json = format(given.map(([, value]) => value).at(-1) ?? "text");
     const checked = (reply) => {
       if (json && reply.report !== undefined) out(reply.report);
@@ -290,11 +303,12 @@ const commands = {
     }
     const { paths, given: built } = read("build", args, { flags: ["--steps"] });
     if (paths.length > 1) {
-      err("error: `cairn build` builds one program: name one file or project\n");
+      err(`error: \`cairn build\` builds one \`.crn\` file, not \`${paths[1]}\` too\n`);
       return 2;
     }
     const target = paths[0] ?? projectHere();
     if (!target) return usage();
+    mustBeCairn(target);
     const { reply, root } = await ask("build", target, false, built.length > 0 ? { steps: true } : {});
     if (!reply.ok) {
       err(reply.stderr);
@@ -315,16 +329,20 @@ const commands = {
 
   async run(args) {
     if (args.at(-1) === "--steps") stepsOf("");
-    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--module", "--listen", "--steps"] });
+    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--module", "--listen", "--steps"], inlines: true });
     if (paths.length > 1) {
-      err("error: `cairn run` runs one program: name one file or project\n");
+      err(`error: \`cairn run\` takes one \`.crn\` file (programs can't read arguments yet), not \`${paths[1]}\` too\n`);
       return 2;
+    }
+    for (const [, value] of given.filter(([f]) => f === "--module")) {
+      if (!/^[^=]+=./s.test(value)) throw new Usage("error: `--module` names a module and its file, like `--module shapes=./shapes.mjs`\n");
     }
     const steps = given.filter(([f]) => f === "--steps").map(([, v]) => stepsOf(v)).at(-1);
     const flags = given.filter(([f]) => f !== "--steps").flat();
     if (steps !== undefined) flags.push("--steps", String(steps));
     const target = paths[0] ?? projectHere();
     if (!target) return usage();
+    mustBeCairn(target);
     const valuesOf = (flag) => given.filter(([f]) => f === flag).map(([, v]) => v);
     const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret") });
     if (!reply.ok) {
@@ -459,9 +477,13 @@ const commands = {
         }
         told = heard = now;
         let seen = sign();
+        let looked = now;
         timer = setInterval(() => {
           const at = performance.now();
           const latest = sign();
+          // Held up itself, by Ctrl-Z or a paused container: the program's time starts again.
+          if (at - looked >= 1000) heard = at;
+          looked = at;
           if (latest !== seen) [seen, heard] = [latest, at];
           if (seen === undefined || (at - heard < 10_000 && !(at - again >= 1000))) return;
           clearInterval(timer);

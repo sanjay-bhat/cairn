@@ -580,10 +580,23 @@ impl Database {
             Some(l) if project => l.members.iter().map(|m| m.path.clone()).collect(),
             _ => Vec::new(),
         };
-        if project && every.iter().all(|p| clean(p)) {
+        if project {
+            // The program is built without the test files, so an error in one of those is
+            // no reason not to: only what goes into a build has to be clean.
             let tested = every.iter().any(|p| has_tests(&self.parse(p).file));
+            let program: Vec<&String> = self
+                .layout
+                .iter()
+                .flat_map(|l| l.members.iter())
+                .filter(|m| m.role != Role::Test)
+                .map(|m| &m.path)
+                .collect();
             for tests in [false, true] {
-                if tests && !tested {
+                let ready = match tests {
+                    true => tested && every.iter().all(|p| clean(p)),
+                    false => program.iter().all(|p| clean(p)),
+                };
+                if !ready {
                     continue;
                 }
                 for (path, diags) in self.build_project(tests).err().unwrap_or_default() {
@@ -1444,6 +1457,24 @@ mod tests {
     }
 
     use crate::project::{Member, Role};
+
+    #[test]
+    fn an_error_in_a_test_doesnt_hide_what_the_program_cant_build() {
+        let db = project(&[
+            (
+                "src/main.crn",
+                "P",
+                Role::Entry,
+                "let xs = Schema.Of(4);\nConsole.Print(1);\n",
+            ),
+            ("tests/a.crn", "P", Role::Test, "let n: int = \"no\";\n"),
+        ]);
+        let main = "src/main.crn".to_string();
+        assert!(db.diagnostics(&main).iter().all(|d| !d.is_error()));
+        let found = db.unbuildable(&[main.clone(), "tests/a.crn".into()]);
+        assert_eq!(found.keys().collect::<Vec<_>>(), [&main]);
+        assert_eq!(found[&main][0].code, "C0301");
+    }
 
     /// A project of the files given as (path, namespace, role, text).
     fn project(files: &[(&str, &str, Role, &str)]) -> Database {

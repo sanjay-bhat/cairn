@@ -212,12 +212,12 @@ esac
     );
     chmodSync(join(work, "gh"), 0o755);
     let n = 0;
-    const install = (VERSION, ACTION_REF) => {
+    const install = (VERSION, ACTION_REF, GITHUB_ACTION_PATH = "") => {
       const temp = join(work, String(n++));
       mkdirSync(temp);
       const r = spawnSync("bash", [new URL("../action/install.sh", import.meta.url).pathname], {
         encoding: "utf8",
-        env: { PATH: `${work}:${process.env.PATH}`, RUNNER_OS: "Linux", RUNNER_ARCH: "X64", RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), GIVEN: "", VERSION, ACTION_REF },
+        env: { PATH: `${work}:${process.env.PATH}`, RUNNER_OS: "Linux", RUNNER_ARCH: "X64", RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), GIVEN: "", VERSION, ACTION_REF, GITHUB_ACTION_PATH },
       });
       const ran = /^cairn (v\S+)$/m.exec(r.stdout)?.[1];
       const asked = existsSync(join(temp, "asked")) ? readFileSync(join(temp, "asked"), "utf8") : "";
@@ -236,9 +236,17 @@ esac
       assert.deepEqual([got.status, got.ran, got.latest], [0, ran, latest], `${what}: ${got.out}`);
       assert.equal(got.out.includes("::notice::"), version === "" && latest, `${what}: ${got.out}`);
     }
-    // Neither falls back to the latest.
+    // A runner that doesn't say which: the folder it unpacked the Action in does.
+    const unpacked = (ref) => `/home/runner/work/_actions/sanjay-bhat/cairn/${ref}/action`;
+    for (const [ref, ran] of [["v0.0.65", "v0.0.65"], [sha, "v0.0.65"], ["a/branch", "v0.0.99"]]) {
+      const got = install("", "", unpacked(ref));
+      assert.deepEqual([got.status, got.ran], [0, ran], `${ref}: ${got.out}`);
+    }
+    assert.equal(install("", sha.toUpperCase()).ran, "v0.0.65");
+    // None falls back to the latest.
     for (const [what, version, ref, say] of [
       ["a commit no release was made from", "", "f".repeat(40), "no release was made from"],
+      ["half a version", "", "v0.0", "which is no release"],
       ["a version that is none", "main", "v0.0.65", "`version` is a release such as"],
     ]) {
       const got = install(version, ref);

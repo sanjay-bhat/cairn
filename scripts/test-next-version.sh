@@ -58,7 +58,17 @@ try v0.1.9 "0.1.10" "fix: a"
 try v0.9.9 "1.0.0" $'feat: a\n\nRelease-As: 1.0.0'
 try v0.1.0 stop "$release"
 try v0.2.0 stop "$release"
-try v0.0.67 stop "$release" $'fix: b\n\nRelease-As: 0.2.0'
+# The newest says it, so a wrong one is put right by the next commit.
+try v0.0.67 "0.2.0" "$release" $'fix: b\n\nRelease-As: 0.2.0'
+try v0.0.67 "0.1.0" $'fix: b\n\nRelease-As: 0.0.1' "$release"
+try v0.0.67 "0.1.0" $'fix: b\n\nRelease-As: 0.1' "$release" "docs: c"
+try v0.0.67 stop "$release" $'fix: b\n\nRelease-As: 0.1'
+try v0.0.67 stop $'fix: b\n\nRelease-As: 0.1.0\nRelease-As: 0.2.0'
+# Written about, neither counts.
+try v0.0.67 "0.0.68 pre" $'docs: naming a release\n\nEnd it with:\n\nRelease-As: 0.1.0\n\nand it is made.'
+try v0.0.67 "0.0.68 pre" $'docs: naming a release\n\n```text\nRelease-As: 0.1.0\n```\n\nCo-Authored-By: Someone <s@example.test>'
+try v0.1.9 "0.1.10" $'docs: a\n\nBREAKING CHANGE: is a line that says so.\n\nIt goes last.'
+try v0.1.9 "0.2.0" $'feat(std): a\n\nWhy.\n\nBREAKING CHANGE: b\nCo-Authored-By: Someone <s@example.test>' "docs: c"
 for wrong in v0.1.0 0.1 0.1.0-rc.1 01.1.0 '0.1.0; echo x' '$(id)' ''; do try v0.0.67 stop $'fix: b\n\nRelease-As: '"$wrong"; done
 
 wait

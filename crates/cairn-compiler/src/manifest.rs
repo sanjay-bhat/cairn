@@ -697,6 +697,8 @@ fn written_for(text: &str, this: &str) -> Result<Option<String>, String> {
 
 /// [`manifest`], for the Cairn called `this`.
 fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
+    // Some Windows editors start a file with this mark, which nobody can see.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut m = Manifest {
         cairn: written_for(text, this)?,
         ..Manifest::default()
@@ -729,6 +731,10 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
             continue;
         }
         let Some((key, _)) = line.split_once('=') else {
+            // The likeliest mistake there is the secret itself, so it isn't repeated.
+            if table == "run.secrets" {
+                return Err("a line in `[run.secrets]` isn't `NAME = \"api.example.com\"`: where the secret may go, never its value".into());
+            }
             return Err(format!("`{line}` isn't `name = value`, on one line"));
         };
         known(&table, Some(key.trim()))?;
@@ -1216,6 +1222,15 @@ mod tests {
         }
         let why = manifest("name = \"p\"\n[package]\nname = \"p\"\n").unwrap_err();
         assert!(why.contains("under no table"), "{why}");
+        // The mark some editors start a file with is no part of it.
+        assert!(manifest("\u{feff}[package]\nname = \"p\"\n").is_ok());
+        // A secret written where its host goes is never repeated.
+        let why =
+            manifest("[package]\nname = \"p\"\n[run.secrets]\nSTRIPE sk_live_abc\n").unwrap_err();
+        assert!(
+            why.contains("[run.secrets]") && !why.contains("sk_live"),
+            "{why}"
+        );
     }
 
     /// A lock with the pinned package, and what else is written into its entry.

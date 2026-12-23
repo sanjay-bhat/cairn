@@ -495,9 +495,9 @@ footer .wordmark { color: var(--fg); }
         <a class="btn primary" href="#run-it">Run it ↓</a>
         <div class="install" role="group" aria-label="Install Cairn">
           <div class="tabs" role="tablist" aria-label="How to install" id="installtabs">
-            <button role="tab" aria-selected="true" data-id="source">From source</button>
+            <button role="tab" aria-selected="true" data-id="npm">npm</button>
           </div>
-          <div class="cmd"><span class="prompt">$</span><code id="cmd">cargo install --git https://github.com/sanjay-bhat/cairn cairn</code><button class="copy" id="copy">Copy</button><details class="tip"><summary aria-label="About this command">ⓘ</summary><p class="hint" id="hint">Needs Rust.</p></details></div>
+          <div class="cmd"><span class="prompt">$</span><code id="cmd">npm i -D --ignore-scripts cairn-lang</code><button class="copy" id="copy">Copy</button><details class="tip"><summary aria-label="About this command">ⓘ</summary><p class="hint" id="hint">Needs Node.js 22 or later.</p></details></div>
         </div>
       </div>
     </div>
@@ -799,6 +799,8 @@ const TAG = tag ? esc(tag) : "";
 const asset = (name) => `${REPO}/releases/download/${tag}/cairn-${tag}-${name}`;
 const VERIFY = ` <a href="${REPO}/blob/main/SECURITY.md#checking-a-download">Check the download</a>.`;
 const INSTALL = [
+  { id: "npm", label: "npm", cmd: "npm i -D --ignore-scripts cairn-lang",
+    hint: `Needs Node.js 22 or later. Then <code>npx --no-install cairn --help</code>, or follow the <a href="quick-start/">quick start</a>.` },
   ...(tag ? [
     { id: "macos", label: "macOS", cmd: `curl -L ${asset("macos-arm64.tar.gz")} | tar xz`,
       hint: `Unpacks <code>cairn-${TAG}-macos-arm64/cairn</code>. On an Intel Mac, use <code>macos-x64</code> in the address.${VERIFY}` },
@@ -812,8 +814,7 @@ const INSTALL = [
   { id: "run", label: "Run a program", cmd: `echo 'Console.Print("hello");' > hello.crn && cairn run hello.crn`,
     hint: "<code>cairn run</code> needs Node.js 22 or later; <code>cairn check hello.crn</code> needs nothing." },
 ];
-const platform = /Win/i.test(navigator.platform) ? "windows" : /Mac|iP/i.test(navigator.platform) ? "macos" : /Linux|X11/i.test(navigator.platform) ? "linux" : "source";
-const firstInstall = INSTALL.find((x) => x.id === platform) ?? INSTALL.find((x) => x.id === "source");
+const firstInstall = INSTALL[0];
 $("#installtabs").innerHTML = INSTALL.map((x) => `<button role="tab" aria-selected="${x === firstInstall}" data-id="${x.id}">${x.label}</button>`).join("");
 function showInstall(it) {
   $("#cmd").textContent = it.cmd;
@@ -1440,11 +1441,7 @@ $("#track").innerHTML = data.phases.filter((p) => p.n <= 5).map((p) =>
   `<div class="phase ${esc(p.state)}"><span class="n">PHASE ${esc(String(p.n))}</span><b>${esc(p.name)}</b><span class="st">${p.state === "done" ? "✓ done" : p.state === "now" ? "● now" : "planned"}</span></div>`).join("");
 const now = data.phases.find((p) => p.state === "now");
 // "Done", or "Built and reviewed": done either way, and the plan has the rest.
-const isDone = (m) => /^(done|built and reviewed)/i.test(m.status);
-const done = data.milestones.filter(isDone).length;
-$("#phase-pill").textContent = `Phase ${now.n} · ${done} of ${data.milestones.length}`;
-$("#ms").innerHTML = data.milestones.map((m) =>
-  `<div class="${isDone(m) ? "done" : ""}">${esc(m.name)}<i>${esc(m.status.split(";")[0].split(". ")[0].toLowerCase())}</i></div>`).join("");
+// The milestones and their count are in the page as it was built (build-site.py).
 
 // --------------------------------------------------------------------- the summit register
 // What this visitor did on the way up: the stones the game keeps in this browser, and what

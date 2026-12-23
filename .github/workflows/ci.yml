@@ -298,7 +298,11 @@ jobs:
           node build.mjs --check
           npm test
       - name: Install Vim, Emacs, Neovim and Helix
+        # A mirror that stops answering held this step for eight minutes (23 December 2026):
+        # each download is tried again after 20 seconds of nothing, and the step gives up.
+        timeout-minutes: 6
         run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-cairn > /dev/null
           sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update -qq
           sudo apt-get install -y -qq vim emacs-nox xvfb > /dev/null

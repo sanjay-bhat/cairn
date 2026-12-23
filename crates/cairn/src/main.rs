@@ -1371,7 +1371,7 @@ fn build_command(args: &[String]) -> Outcome {
             let next = if codegen::has_entry(&wasm) {
                 format!("Run it with `node {}`.", loader.display())
             } else {
-                "It has no top-level statements or `Main`, so there's nothing to run; JavaScript can import its `public` functions.".into()
+                codegen::for_import(&wasm)
             };
             notes.push_str(&format!(
                 "Built {} ({size} bytes) and its loader {}. {next}\n",

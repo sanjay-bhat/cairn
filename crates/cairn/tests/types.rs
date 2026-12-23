@@ -141,3 +141,51 @@ fn typescript_is_told_what_the_functions_take_and_give() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_public_function_javascript_doesnt_get_is_named() {
+    let dir = std::env::temp_dir().join(format!("cairn-left-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let build = |text: &str| {
+        std::fs::write(dir.join("kit.crn"), text).unwrap();
+        let (ok, said) = cairn(&dir, &["build", "kit.crn"]);
+        assert!(ok, "{said}");
+        let types = std::fs::read_to_string(dir.join("kit.d.mts")).unwrap();
+        (said, types)
+    };
+    let one = "public int One() => 1;\n";
+    let left = "public Deque<int> Queue(Deque<int> q) => q;\npublic T Same<T>(T x) => x;\n";
+    let (said, types) = build(&format!("{one}{left}"));
+    assert!(
+        said.contains("except `Queue` (a `Deque<int>` doesn't cross), `Same` (it is generic)."),
+        "{said}"
+    );
+    assert!(
+        types.contains("//   Queue: a `Deque<int>` doesn't cross\n//   Same: it is generic\n"),
+        "{types}"
+    );
+    let (said, _) = build(left);
+    assert!(
+        said.contains("JavaScript can't import what it makes `public`: `Queue`"),
+        "{said}"
+    );
+    let (said, types) = build(one);
+    assert!(
+        said.contains("JavaScript can import its `public` functions.\n"),
+        "{said}"
+    );
+    assert!(!types.contains("Not given"), "{types}");
+    let (said, _) = build("int One() => 1;\n");
+    assert!(
+        said.contains("nothing to run, and it has no `public` function"),
+        "{said}"
+    );
+    // A program that runs isn't there to be imported: it says nothing, and carries nothing.
+    let (said, types) = build(&format!("{one}{left}Console.Print(One());\n"));
+    assert!(
+        said.contains("Run it with") && !types.contains("Not given"),
+        "{said}{types}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

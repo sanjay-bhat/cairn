@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
   <a href="https://github.com/sanjay-bhat/cairn/actions/workflows/release.yml"><img alt="main builds" src="https://img.shields.io/github/actions/workflow/status/sanjay-bhat/cairn/release.yml?branch=main&style=for-the-badge&label=main"></a>
-  <img alt="status: Phase 5, permissions" src="https://img.shields.io/badge/status-Phase%205%20%C2%B7%20permissions-d8b46a?style=for-the-badge">
+  <img alt="status: Phase 5, on the way to v0.1" src="https://img.shields.io/badge/status-on%20the%20way%20to%20v0.1-d8b46a?style=for-the-badge">
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
 </p>
 
@@ -74,7 +74,15 @@ That's the whole idea. Models write a lot of code, quickly, and you run it with 
 
 **In your browser:** the [playground](https://cairnlang.ing/play/) runs the real compiler locally. Nothing you type leaves your machine.
 
-**On your machine:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it:
+**With npm,** where Node 22 or later is installed:
+
+```bash
+npm install --save-dev --ignore-scripts cairn-lang
+```
+
+Then `npx --no-install cairn --help`. Keep the `--no-install`: the npm package called plain `cairn` is somebody else's.
+
+**As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it:
 
 ```bash
 cargo install --git https://github.com/sanjay-bhat/cairn cairn
@@ -150,7 +158,7 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | Calling JavaScript through checked `extern` bindings, TypeScript types, [`cairn-lang` on npm](https://www.npmjs.com/package/cairn-lang) and a Vite plugin | |
 | Eight hosts in CI, five tested editors, a language server, an MCP server, a playground | |
 
-Today a program reaches only what its host grants: the network with `Net`, a server on this machine with `Serve`, the page with `Dom`, the host's own globals with `Ffi`. What it can't do yet is be held to a budget, so don't hand code you don't trust more than it needs. [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet.
+Today a program reaches only what its host grants: the network with `Net`, a server on this machine with `Serve`, the page with `Dom`, the host's own globals with `Ffi`. `--steps` stops one that runs too long, and [code mode](docs/quick-start.md) adds budgets for tool calls, output, time and memory. A grant is still a grant: don't hand code you don't trust more than it needs. [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet, and [what v0.1 promises](docs/promises.md) says what will stay as it is.
 
 <details>
 <summary><b>The toolbox</b></summary>
@@ -195,8 +203,8 @@ The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers
 
 Most of Cairn is written by an AI agent, with one human making the calls. That sounds reckless, so here are the rules that keep it from being:
 
-- 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [96 of them so far](docs/decisions/README.md).
-- 🔍 **Independent agents research before anything big**: what C++, PHP, JavaScript, Python, GraphQL, Redis, Lean and others got right, and how they got broken into. [Fifteen reports](docs/research/README.md), and every proposal in them gets a verdict.
+- 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [More than a hundred so far](docs/decisions/README.md).
+- 🔍 **Independent agents research before anything big**: what C++, PHP, JavaScript, Python, GraphQL, Redis, Lean and others got right, and how they got broken into. [Seventeen reports](docs/research/README.md), and every proposal in them gets a verdict.
 - 🥊 **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
 - 🛡️ **Every phase ends with a security audit and a score out of 100** for how far Cairn is from enterprise AI work, on [a scale that doesn't move](docs/audits/README.md). An open critical or high finding means the phase isn't done, and CI says so.
 - ✋ **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.
@@ -209,7 +217,7 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **Is it ready for production?** No. v0.1 is the end of Phase 5. Until then it's ready for curiosity, the playground, and telling us what's wrong.
 
-**Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and the package is on its way to npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
+**Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and [the package](https://www.npmjs.com/package/cairn-lang) is on npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 
 **Is this StarkWare's Cairo?** No. Cairo, one letter away, is a language for zero-knowledge proofs and blockchains. Cairn is a language for AI software, compiled to WebAssembly, and it proves nothing: it can check a signature, and later a proof someone else made, and that's it.
 

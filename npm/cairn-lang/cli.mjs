@@ -264,7 +264,7 @@ const commands = {
     writeFileSync(`${base}.d.mts`, reply.types);
     const next = reply.runs
       ? `Run it with \`node ${shown(`${base}.mjs`)}\`.`
-      : "It has no top-level statements or `Main`, so there's nothing to run; JavaScript can import its `public` functions.";
+      : reply.forImport;
     err(`Built ${shown(`${base}.wasm`)} (${reply.wasm.length} bytes) and its loader ${shown(`${base}.mjs`)}. ${next}\n`);
     return 0;
   },

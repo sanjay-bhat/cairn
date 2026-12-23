@@ -255,6 +255,56 @@ pub fn has_entry(wasm: &[u8]) -> bool {
     })
 }
 
+/// The `public` functions of a program with nothing to run that JavaScript isn't offered,
+/// each with why, from the last line of its `cairn.exports` section.
+pub fn left_out(wasm: &[u8]) -> Vec<(String, String)> {
+    let Some(last) = exports_lines(wasm)
+        .last()
+        .and_then(|l| crate::json::parse(l).ok())
+    else {
+        return Vec::new();
+    };
+    last.get("left")
+        .as_array()
+        .iter()
+        .filter_map(|pair| match pair.as_array() {
+            [n, why] => Some((n.as_str()?.to_string(), why.as_str()?.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What `cairn build` says of a program with nothing to run: what it is for, and which of
+/// its `public` functions JavaScript can't have.
+pub fn for_import(wasm: &[u8]) -> String {
+    /// How many functions are named before the rest are counted.
+    const NAMED: usize = 5;
+    let left = left_out(wasm);
+    let offered = exports_lines(wasm).len() > 1;
+    let mut named: Vec<String> = left
+        .iter()
+        .take(NAMED)
+        .map(|(n, why)| format!("`{n}` ({why})"))
+        .collect();
+    if left.len() > NAMED {
+        named.push(format!("{} more", left.len() - NAMED));
+    }
+    let rest = match (offered, named.is_empty()) {
+        (true, true) => "JavaScript can import its `public` functions.".to_string(),
+        (true, false) => format!(
+            "JavaScript can import its `public` functions, except {}.",
+            named.join(", ")
+        ),
+        (false, false) => format!(
+            "JavaScript can't import what it makes `public`: {}.",
+            named.join(", ")
+        ),
+        (false, true) => "and it has no `public` function for JavaScript to import.".to_string(),
+    };
+    let join = if rest.starts_with("and ") { "," } else { ";" };
+    format!("It has no top-level statements or `Main`, so there's nothing to run{join} {rest}")
+}
+
 /// What a module built by `compile` needs of its host (decision 0046), as its
 /// `cairn.needs` section lists it. The loader reads the same section before it starts the
 /// program.
@@ -471,7 +521,9 @@ pub const EXTERNS: &str = "cairn.externs";
 /// The `cairn.exports` section: a line of JSON for each `public` function the host is
 /// offered checked (`name`, as the host sees it; `export`, the adapter that takes and
 /// gives the plain form; `params` and `names`; `ret`; `async`), and a last line with
-/// `types`, as `cairn.externs` has (decisions 0049 and 0086).
+/// `types`, as `cairn.externs` has (decisions 0049 and 0086). In a program with nothing to
+/// run, which is there for JavaScript to import, the last line also has `left`: each
+/// `public` function it isn't offered, and why.
 pub const EXPORTS: &str = "cairn.exports";
 
 /// Whether a value of `t` crosses as itself, a number, a `bool` or a string, or in the
@@ -672,6 +724,8 @@ struct Gen<'a> {
     /// A line of the `cairn.exports` section for each `public` function offered to the
     /// host checked (decisions 0049 and 0086).
     offered: Vec<String>,
+    /// Each `public` function that isn't offered, and why.
+    left: Vec<(String, String)>,
     /// Building for `cairn test`: `test` blocks are compiled, and only the top-level
     /// `let`s run first.
     test_mode: bool,
@@ -761,14 +815,16 @@ impl<'a> Gen<'a> {
             let name = self.export_name(&full);
             let here = self.file_of(f.decl.name.span.start) == entry;
             let test_file = self.names.is_some() && full.contains(".<") && !here;
-            if !f.public
-                || test_file
-                || main == Some(i)
-                || name == ENTRY
-                || !f.decl.generics.is_empty()
-                || f.decl.body.is_none()
-                || matches!(f.ret, Ty::Stream(_))
-            {
+            if !f.public || test_file || main == Some(i) || name == ENTRY || f.decl.body.is_none() {
+                continue;
+            }
+            if !f.decl.generics.is_empty() {
+                self.left.push((name, "it is generic".into()));
+                continue;
+            }
+            if matches!(f.ret, Ty::Stream(_)) {
+                let why = format!("a `{}` doesn't cross", f.ret);
+                self.left.push((name, why));
                 continue;
             }
             let (params, ret, is_async) = (f.params.clone(), f.ret.clone(), f.decl.is_async);
@@ -777,12 +833,15 @@ impl<'a> Gen<'a> {
             let descs: Result<Vec<String>, Ty> =
                 params.iter().map(|t| self.js_desc(t, &mut types)).collect();
             let ret_desc = self.js_desc(&ret, &mut types);
-            let (Ok(descs), Ok(ret_desc)) = (descs, ret_desc) else {
-                // What the failed attempt described stays: a type described is harmless.
-                self.js_types = types;
-                continue;
-            };
+            // What a failed attempt described stays: a type described is harmless.
             self.js_types = types;
+            let (descs, ret_desc) = match descs.and_then(|d| Ok((d, ret_desc?))) {
+                Ok(both) => both,
+                Err(part) => {
+                    self.left.push((name, format!("a `{part}` doesn't cross")));
+                    continue;
+                }
+            };
             let key = self.member_key(objects::Member::Exported(i));
             self.func(key);
             let export = format!("cairn.export.{name}");
@@ -864,6 +923,7 @@ impl<'a> Gen<'a> {
             uses_memory: false,
             host_exports: Vec::new(),
             offered: Vec::new(),
+            left: Vec::new(),
             test_mode: false,
             steps: false,
             tests: Vec::new(),
@@ -1711,14 +1771,30 @@ impl<'a> Gen<'a> {
         }
         // What each offered function takes and gives, for the loader to check and copy, and
         // the table of the types they name.
-        if !self.offered.is_empty() {
+        let left: &[(String, String)] = match self.entry {
+            None => &self.left,
+            Some(_) => &[],
+        };
+        if !self.offered.is_empty() || !left.is_empty() {
             let mut lines = self.offered.clone();
             let types: Vec<String> = self
                 .js_types
                 .iter()
                 .map(|(n, d)| format!("{}:{d}", externs::json_str(n)))
                 .collect();
-            lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
+            let left = match left {
+                [] => String::new(),
+                l => {
+                    let l: Vec<String> = l
+                        .iter()
+                        .map(|(n, why)| {
+                            format!("[{},{}]", externs::json_str(n), externs::json_str(why))
+                        })
+                        .collect();
+                    format!(",\"left\":[{}]", l.join(","))
+                }
+            };
+            lines.push(format!("{{\"types\":{{{}}}{left}}}", types.join(",")));
             bytes.extend(lines_of(EXPORTS, &lines));
         }
         let log_lines = self.logs_lines();

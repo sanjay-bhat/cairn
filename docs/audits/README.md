@@ -22,6 +22,7 @@ They go in this folder as `phase-N-security.md` and `phase-N-readiness.md`. `scr
 - `cairn mcp` and `cairn lsp`: reading outside the root, resource exhaustion, and text from an untrusted file or tool result steering an agent (prompt injection through the compiler's own output).
 - Secrets: `Secret<T>`, traces and recordings, logs, error messages, crash reports. Anything that could print a secret.
 - The playground and the website: the Content-Security-Policy, anything rendered from user input or from the search index.
+- Running a program a model wrote (`cairn-lang/codemode`): the worker thread and what crosses to it, the tools it is given and their approval, its budgets, its traces, and the keys a run may use without reading them. The author of the program is the attacker; so is a tool's server.
 - The supply chain: dependencies (Cargo, npm), the CI and release workflows (untrusted input in a workflow, token scopes, pinned actions), the release's checksums and attestation, and, from Phase 8, packages and the lockfile.
 - Whatever the phase added that isn't listed here.
 

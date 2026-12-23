@@ -39,6 +39,16 @@ const same = (what, a, b) => {
   }
 }
 
+// What granting `Reveal` gives away is said with how to grant it, by both.
+{
+  const at = mkdtempSync(join(tmpdir(), "cairn-reveal-"));
+  writeFileSync(join(at, "a.crn"), 'using Std.Env;\nuses Env, Reveal;\nlet k = Env.Secret("K")?;\nConsole.Print(k.Reveal());\n');
+  const [a, b] = [native(["run", "--secret", "K=example.com", "a.crn"], at), ours(["run", "--secret", "K=example.com", "a.crn"], at)];
+  same("run, a program that asks for `Reveal`", a, b);
+  if (!a.stderr.includes("lets the program read every key")) bad.push(`run, a program that asks for \`Reveal\`: ${a.stderr}`);
+  rmSync(at, { recursive: true, force: true });
+}
+
 // `check`, every program of the corpus, each as the native command says it.
 let checked = 0;
 for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {

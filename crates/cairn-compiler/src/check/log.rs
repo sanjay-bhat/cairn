@@ -208,11 +208,18 @@ impl Checker<'_> {
                     t => t,
                 };
                 if self.is_secret(inside) {
-                    self.err(
-                        Diagnostic::error("C0305", "a secret can't be written into a request's body", expr.span)
-                            .with_label("would be sent as `Secret(***)`")
-                            .with_note("a key goes in a header, put there by the host: `Http.Post(url, body, auth: Auth.Bearer(key))`, or `Auth.Header(\"x-api-key\", key)`"),
-                    );
+                    self.secret_as_body(expr.span);
+                }
+            }
+        }
+        // `key.ToString()` is the same text by another way.
+        if let ExprKind::Call { callee, args } = &e.kind {
+            if let ExprKind::Field { base, name } = &callee.kind {
+                if name.name == "ToString" && args.is_empty() {
+                    let t = self.types.at(base.span);
+                    if self.is_secret(&t) {
+                        self.secret_as_body(e.span);
+                    }
                 }
             }
         }
@@ -221,6 +228,14 @@ impl Checker<'_> {
         for c in inside {
             self.secret_in_body(c);
         }
+    }
+
+    fn secret_as_body(&mut self, span: Span) {
+        self.err(
+            Diagnostic::error("C0305", "a secret can't be written into a request's body", span)
+                .with_label("would be sent as `Secret(***)`")
+                .with_note("a key goes in a header, put there by the host: `Http.Post(url, body, auth: Auth.Bearer(key))`, or `Auth.Header(\"x-api-key\", key)`"),
+        );
     }
 
     /// A secret given to a log (C0304, decision 0100). It would say `Secret(***)`, which

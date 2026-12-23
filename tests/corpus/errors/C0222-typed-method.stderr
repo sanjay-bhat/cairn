@@ -1,0 +1,22 @@
+error[C0222]: `?.` reads a member of an optional value, but this is `Result<Box, string>`
+  --> errors/C0222-typed-method.crn:10:21
+   |
+10 | Console.Print(Find()?.Or<int>(1));
+   |                     ^^ not optional
+   = note: to pass the `Err` on and then read the member, give the `?` parentheses of its own
+help: pass the `Err` on first
+
+error[C0222]: `?.` doesn't take a method that is given a type yet
+  --> errors/C0222-typed-method.crn:11:19
+   |
+11 | Console.Print(kept?.Or<int>(2));
+   |                   ^^ before a call with `<...>`
+   = note: take the value out first, as in `if (x is Some(v)) { ... }`, and call the method on it
+
+error[C0222]: `?.` needs an optional value, but this is `Box`
+  --> errors/C0222-typed-method.crn:12:23
+   |
+12 | Console.Print(Box("c")?.Or<int>(3));
+   |                       ^^ 
+help: use `.`
+

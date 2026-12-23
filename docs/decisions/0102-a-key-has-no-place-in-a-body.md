@@ -19,7 +19,7 @@ A `Secret<T>` shows as `Secret(***)` wherever a value becomes text. In a header 
 
 ## Decision
 
-**C**, as C0305: a value of type `Secret<T>`, or an Option of one, in the text given to a `Body` function, wherever in the argument it is written. The error names `auth:`, which is how a key is sent.
+**C**, as C0305: a value of type `Secret<T>`, or an Option of one, in the text given to a `Body` function, wherever in the argument it is written, or its `ToString()`. The error names `auth:`, which is how a key is sent.
 
 Found by the same test, and changed with it:
 
@@ -30,6 +30,13 @@ Found by the same test, and changed with it:
 - A program ended by a key that isn't set, or by one sent where it may not go, is told by the command what to do about it. A fourth newcomer, given the fixes above, found that it wasn't.
 - [Your own program](../your-own-program.md) is a page of its own: a project, a key, a run and a test, followed word for word in CI.
 - The threat model said a key travels only over `https`. It also goes over plain `http` to the same machine, as 0100 decided, and the page says so now.
+
+Then the test ran again, on the published 0.0.65, with two new agents: a greenhouse (Beam 1.0) and a bicycle shop (Claude Sonnet). Both got through all eight steps, and the one step that took a second try is the last below. What they said, and what changed:
+
+- `answer?.Json<Seen>()` was read as two comparisons and gave six errors. It is one call now, with one error and its fix. On an Option, `?.` before a method that is given a type isn't built, and the error says so.
+- The command that says how to grant `Reveal` says what that gives away.
+- `explain` gives a model the two ends of what a stopped program printed, 2,000 characters at most. One that looped had sent it 5,000 lines.
+- A runner with no `call` runs a program that calls none of its tools.
 
 ## Consequences
 

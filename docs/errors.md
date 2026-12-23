@@ -56,7 +56,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0219 | Assigning to a record field or read-only field, or to a slice (`xs[0..2] = ...`). Also the left of `=` not being somewhere a value can go (`1 += x`, `F() = 2`), and assigning to part of a string or a set | | [Records, classes and enums](../spec/02-types.md#records-classes-and-enums) |
 | C0220 | Constructor not named after its class | Rename it | [Declarations](../spec/01-syntax.md#declarations) |
 | C0221 | `this` outside a method | | [Declarations](../spec/01-syntax.md#declarations) |
-| C0222 | `?.` or `??` on a value that's never `None` | Use `.`; remove the `?? ...` | [No null: Option](../spec/02-types.md#no-null-option) |
+| C0222 | `?.` or `??` on a value that's never `None`, or `?.` before a method that is given a type, as in `x?.As<int>()`, which isn't built yet | Use `.`; remove the `?? ...`; on a `Result`, `(x?).` | [No null: Option](../spec/02-types.md#no-null-option) |
 | C0223 | `foreach` over something that isn't a collection: a number, a tuple, an Option or a Result, or a call that returns nothing (`xs.Sort()`). Also a plain `foreach` over a stream, and an `await foreach` over anything but a stream (decision 0060) | Add `await` before a `foreach` over a stream | [Statements](../spec/01-syntax.md#statements) |
 | C0224 | `with` on something that isn't a record | | [Records, classes and enums](../spec/02-types.md#records-classes-and-enums) |
 | C0225 | Static method called on a value, or instance method on the type | | [Declarations](../spec/01-syntax.md#declarations) |

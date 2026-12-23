@@ -8078,6 +8078,31 @@ impl Checker<'_> {
             }
             ExprKind::Generic { base, args: targs } => {
                 let tys: Vec<Ty> = targs.iter().map(|t| self.resolve(t)).collect();
+                // `x?.Json<Seen>()`: read as one call, so it gets one error and not a
+                // comparison's (decision 0102). On a `Result`, `(x?).Json<Seen>()` was meant.
+                if let ExprKind::OptField {
+                    base: inner, op, ..
+                } = &base.kind
+                {
+                    self.optional_on_a_name(inner);
+                    match self.receiver(inner) {
+                        Ty::Option(_) => self.err(
+                            Diagnostic::error(
+                                "C0222",
+                                "`?.` doesn't take a method that is given a type yet",
+                                *op,
+                            )
+                            .with_label("before a call with `<...>`")
+                            .with_note("take the value out first, as in `if (x is Some(v)) { ... }`, and call the method on it"),
+                        ),
+                        t if t.is_vague() => {}
+                        t => {
+                            self.not_optional(t, *op, inner.span);
+                        }
+                    }
+                    self.args_unknown(args);
+                    return Ty::Unknown;
+                }
                 if let ExprKind::Name(id) = &base.kind {
                     self.note_name(id);
                     if self.lookup_local(&id.name).is_none() {

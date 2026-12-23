@@ -89,13 +89,17 @@ export function fromMcp(client) {
  */
 export const PRIMER = readFileSync(join(here, "primer.md"), "utf8");
 
+// The two ends of what a stopped program printed: one that looped printed thousands of lines,
+// which a model would be sent, and pay for, to learn nothing.
+const ends = (text) => (text.length <= 2000 ? text : `${text.slice(0, 1000)}\n[... ${text.length - 2000} characters left out ...]\n${text.slice(-1000)}`).toWellFormed();
+
 /**
  * What a result comes to, as text to send back to the model that wrote the program: what it
  * printed; or its errors, each with its line and fixes; or why it was refused or stopped. A
  * tool's own error text is in it, as the program got it.
  */
 export function explain(result) {
-  const printed = result.output ? `\n\nIt had printed:\n${result.output}` : "";
+  const printed = result.output ? `\n\nIt had printed:\n${ends(result.output)}` : "";
   // Changes a tool made stay made, and a model that doesn't know it makes them again.
   const calls = Object.entries(result.calls ?? {}).map(([k, n]) => `${k} (${n})`);
   const done = calls.length > 0 ? `\n\nCalls it had made, which are not undone: ${calls.join(", ")}.` : "";
@@ -259,8 +263,6 @@ export async function createRunner({ tools } = {}) {
   }
 
   async function go(code, { grant = [], budget = {}, inline = false, record = false, approve } = {}, replaying) {
-    const without = replaying ? undefined : servers.find((s) => s.call === undefined);
-    if (without) throw new TypeError(`this runner has no \`tools.${without.server}.call\`: it can check and replay a program, and not run one`);
     if (typeof code !== "string") throw new TypeError("run takes the program's text");
     if (approve !== undefined && typeof approve !== "function") throw new TypeError("`approve` is a function: it is asked before each call, and only `true` lets the call be made");
     const { limits, calls } = limitsOf(grant, budget);
@@ -351,6 +353,9 @@ export async function createRunner({ tools } = {}) {
       }
     }
     if (refused.length > 0) return { outcome: "refused", refused, reach, output: "", steps: 0, calls: {}, failures: [] };
+    // A program that calls none of a server's tools needs no way to call them.
+    const without = replaying ? undefined : servers.find((v) => v.call === undefined && reach.some((x) => x.server === v.server));
+    if (without) throw new TypeError(`this runner has no \`tools.${without.server}.call\`, which this program needs: without one it can check and replay a program, or run one that calls none of these tools`);
 
     // A replay that parts from its trace stops there: the run is over, whatever the program
     // was waiting for.

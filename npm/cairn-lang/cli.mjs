@@ -17,7 +17,14 @@ import { installed, project, projectAbove, reallyWithin, within } from "./projec
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
 const out = (s) => process.stdout.write(s);
-const err = (s) => process.stderr.write(s);
+const err = (s) => process.stderr.write(typed(s));
+// A command to type is said as the pages say it. npm's package called `cairn` is another
+// project's, and `npx cairn` fetches it in a folder that hasn't this one; `npx --no-install`
+// never fetches, and finds this one installed here or globally. Only where a line tells
+// someone what to run: a sentence about `cairn build` keeps its name for it.
+const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn /;
+const typed = (s) =>
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
 const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 
@@ -160,6 +167,8 @@ function stepsOf(value) {
 }
 
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
+
+Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch another project's package.
 
 cairn check [file.crn or project folder]
 cairn build [--steps] [file.crn or project folder]
@@ -335,6 +344,7 @@ const commands = {
         said += `help: or for every run, in the project's \`cairn.toml\`:\n      [run]\n      grant = [${all}]\n`;
       }
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
+      if (missing.includes("Reveal")) said += "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
       err(said);
       return 2;
     }
@@ -436,7 +446,7 @@ const commands = {
     }
     const total = files.length - broken;
     const n = `${total} file${total === 1 ? "" : "s"}`;
-    out(changed === 0 ? `${n} checked: already formatted.\n` : check ? `${n} checked: ${changed} would change. Run \`cairn fmt\` to format.\n` : `${n} checked: ${changed} formatted.\n`);
+    out(changed === 0 ? `${n} checked: already formatted.\n` : check ? `${n} checked: ${changed} would change. Run \`npx --no-install cairn fmt\` to format.\n` : `${n} checked: ${changed} formatted.\n`);
     return broken > 0 || (check && changed > 0) ? 1 : 0;
   },
 
@@ -531,7 +541,7 @@ const commands = {
       err(reply.stderr.endsWith("\n") ? reply.stderr : `${reply.stderr}\n`);
       return 1;
     }
-    out(reply.stdout);
+    out(json ? reply.stdout : typed(reply.stdout));
     return reply.success ? 0 : 1;
   },
 

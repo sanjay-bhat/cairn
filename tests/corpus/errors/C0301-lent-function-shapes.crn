@@ -1,7 +1,8 @@
 // A function is lent to JavaScript as an `extern`'s own parameter, for the length of the
 // call (decision 0085). Each of these is refused by name for now: a function JavaScript
 // keeps (its type says what it uses), a list of functions, a function that comes from
-// JavaScript, and a function that waits.
+// JavaScript, a function that waits, one lent to a stream from the host, and a buffer of
+// numbers other than bytes. All six wait until after v0.1 (decision 0104).
 uses Ffi;
 uses Net;
 
@@ -17,9 +18,17 @@ extern Func<int, int> uses Ffi Make() uses Ffi;
 [Js("later", module: "lists")]
 async extern int Later(Func<int, Task<int>> f) uses Ffi;
 
+[Js("each", module: "lists")]
+async extern Stream<int> Each(Func<int, int> f) uses Ffi;
+
+[Js("numbers", module: "lists")]
+extern void Numbers(Buffer<float> xs) uses Ffi;
+
 async int Slow(int n) => n;
 
 Keep(n => n);
 All([n => n]);
 Console.Print(Make()(1));
 Console.Print(await Later(Slow));
+await foreach (n in Each(n => n)) { Console.Print(n); }
+void Hand(Buffer<float> xs) uses Ffi { Numbers(xs); }

@@ -1928,7 +1928,10 @@ impl<'a> Parser<'a> {
                     );
                 }
                 TokenKind::Punct(P::Lt)
-                    if matches!(e.kind, ExprKind::Name(_) | ExprKind::Field { .. }) =>
+                    if matches!(
+                        e.kind,
+                        ExprKind::Name(_) | ExprKind::Field { .. } | ExprKind::OptField { .. }
+                    ) =>
                 {
                     let Some(args) = self.attempt(|p| {
                         let args = p.type_args()?;
@@ -2840,6 +2843,13 @@ mod tests {
             panic!()
         };
         assert!(matches!(callee.kind, ExprKind::Generic { .. }));
+        let e = first_expr("let r = answer?.Json<Seen>();");
+        let ExprKind::Call { callee, .. } = e.kind else {
+            panic!()
+        };
+        assert!(matches!(callee.kind, ExprKind::Generic { .. }));
+        let e = first_expr("let b = a?.Count < b;");
+        assert!(matches!(e.kind, ExprKind::Binary { op: BinOp::Lt, .. }));
         let e = first_expr("let b = a < b;");
         assert!(matches!(e.kind, ExprKind::Binary { op: BinOp::Lt, .. }));
     }

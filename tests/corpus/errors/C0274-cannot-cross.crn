@@ -1,7 +1,8 @@
 // What can't cross between Cairn and JavaScript (decisions 0049 and 0068): a task, which
 // an `async extern` gives the value of instead; a field JavaScript would read as an
 // object's prototype, or as an enum case's name; and an option inside an option, whose
-// `None` and `Some(None)` would both be `undefined`.
+// `None` and `Some(None)` would both be `undefined`. A `Deque` doesn't either, which a
+// `List` stands in for (decision 0104).
 uses Dom;
 
 record Odd(int __proto__);
@@ -26,3 +27,6 @@ Draw(Shape.Square("big"));
 extern int?? Maybe() uses Dom;
 
 Console.Print(Maybe());
+
+[Js("queue", module: "kit")]
+extern void Queue(Deque<int> jobs) uses Dom;

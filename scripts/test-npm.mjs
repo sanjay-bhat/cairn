@@ -21,7 +21,14 @@ const npm = join(root, "npm/cairn-lang/cli.mjs");
 const native = (args, cwd) => spawnSync(cairn, args, { cwd, encoding: "utf8" });
 const ours = (args, cwd) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8" });
 const bad = [];
-const same = (what, a, b) => {
+// npm's hints say `npx --no-install cairn ...` where the native command's say `cairn ...`:
+// the package called `cairn` on npm is another project's. Nothing else may differ.
+const plain = (r) => ({ ...r, stdout: r.stdout.replaceAll("npx --no-install cairn ", "cairn "), stderr: r.stderr.replaceAll("npx --no-install cairn ", "cairn ") });
+const same = (what, a, given) => {
+  for (const line of given.stderr.split("\n")) {
+    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
+  }
+  const b = plain(given);
   if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
     const say = (r) => `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").slice(0, 3).join(" | ")}`;
     bad.push(`${what}\n    native ${say(a)}\n    npm    ${say(b)}`);
@@ -37,6 +44,16 @@ const same = (what, a, b) => {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
+}
+
+// What granting `Reveal` gives away is said with how to grant it, by both.
+{
+  const at = mkdtempSync(join(tmpdir(), "cairn-reveal-"));
+  writeFileSync(join(at, "a.crn"), 'using Std.Env;\nuses Env, Reveal;\nlet k = Env.Secret("K")?;\nConsole.Print(k.Reveal());\n');
+  const [a, b] = [native(["run", "--secret", "K=example.com", "a.crn"], at), ours(["run", "--secret", "K=example.com", "a.crn"], at)];
+  same("run, a program that asks for `Reveal`", a, b);
+  if (!a.stderr.includes("lets the program read every key")) bad.push(`run, a program that asks for \`Reveal\`: ${a.stderr}`);
+  rmSync(at, { recursive: true, force: true });
 }
 
 // `check`, every program of the corpus, each as the native command says it.
@@ -249,7 +266,7 @@ try {
       const none = ours(["audit"], join(root, "examples/12-shop"));
       if (none.status !== 0 || !none.stdout.includes("No npm package is pinned")) bad.push(`audit, no pins: ${none.status} ${none.stdout}${none.stderr}`);
       const nat = native(["audit"], dir);
-      if (nat.status !== 2 || !nat.stderr.includes("npx cairn audit")) bad.push(`audit, native: ${nat.status} ${nat.stderr}`);
+      if (nat.status !== 2 || !nat.stderr.includes("npx --no-install cairn audit")) bad.push(`audit, native: ${nat.status} ${nat.stderr}`);
     } finally {
       server.close();
     }

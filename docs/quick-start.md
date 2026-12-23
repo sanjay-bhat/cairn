@@ -164,6 +164,7 @@ model wrote it. It is exactly what would be sent. Two of a program's tasks can a
 person one question at a time (the example's
 [`demo.mjs`](../examples/16-code-mode/demo.mjs) has the three lines that do). Cap how often a tool
 can be used, and so asked about, by its name: `budget: { calls: { "Inbox.DeleteMessage": 5 } }`.
+Set one: a program that loops can make thousands of calls before its steps run out.
 
 ## 5. Your own MCP server
 

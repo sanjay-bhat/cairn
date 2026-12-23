@@ -40,6 +40,9 @@ pub fn covers(granted: &str, capability: &str) -> bool {
 /// What a refusal for want of `Env` adds (decision 0100).
 pub const ENV_HELP: &str = "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
 
+/// What granting `Reveal` gives away, said where the command is told how to (decision 0102).
+pub const REVEAL_HELP: &str = "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
+
 /// Capabilities as a command to type grants them: `Env` is granted by name only (decision
 /// 0100), so it is shown as `Env(NAME)`, in quotes for the shell.
 pub fn as_granted(capabilities: &[String]) -> String {

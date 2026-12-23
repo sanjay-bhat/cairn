@@ -126,9 +126,10 @@ async function ownProgram(file) {
       if (!wants.test(said)) throw new Error(`the second page, ${what}: ${said}`);
     };
     fails("printing the key", "{key}", "{key.Reveal()}", /C0261[\s\S]*uses Reveal/);
-    fails("asking for `Reveal`", "uses Env, Net;", "uses Env, Net, Reveal;\nlet read = Env.Secret(\"BOOKS_KEY\")?.Reveal();", /uses `Reveal`, which this run doesn't grant|C0/);
+    fails("asking for `Reveal`", "uses Env, Net;", "uses Env, Net, Reveal;\nlet asked = Env.Secret(\"BOOKS_KEY\")?;\nlet read = asked.Reveal();", /uses `Reveal`, which this run doesn't grant[\s\S]*lets the program read every key/);
     fails("another address", "http://127.0.0.1:8431/books", "https://example.com", /this run may not reach `example\.com`/);
     fails("another address, granted", "http://127.0.0.1:8431/books", "https://example.com", /`BOOKS_KEY` goes only to `127\.0\.0\.1:8431`[\s\S]*help: where `BOOKS_KEY` may go/, " --grant Net(example.com)");
+    fails("the key as a body, by `ToString`", 'Body.Form(["title": book.Title])', "Body.Text(key.ToString())", /C0305/);
     fails("no key in the environment", "{key}", "{key}", /isn't set where this command runs: `export BOOKS_KEY=/, "", {});
     fails("the key in a body", 'Body.Form(["title": book.Title])', 'Body.Text($"{key}")', /C0305/);
     const alone = /^npx --no-install cairn run (--grant .*) app\.crn$/m.exec(own)?.[1];
@@ -140,7 +141,7 @@ async function ownProgram(file) {
     const cli = join(at, "node_modules/cairn-lang/cli.mjs");
     const r = spawnSync(process.execPath, [cli, "run", ...alone.replaceAll('"', "").split(" "), "app.crn"], { cwd: single, encoding: "utf8", env: { ...process.env, ...env } });
     if (!r.stdout.startsWith('201 {"ordered":"Orbital"}')) throw new Error(`the second page's file alone printed:\n${r.stdout}${r.stderr}`);
-    console.log(`your own program: followed to the end (${blocks} blocks, six ways to go wrong refused, and one file alone)`);
+    console.log(`your own program: followed to the end (${blocks} blocks, seven ways to go wrong refused, and one file alone)`);
   } finally {
     service?.kill();
   }

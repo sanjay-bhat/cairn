@@ -1,0 +1,12 @@
+// `?.` before a call that is given a type was read as two comparisons, and said so six times
+// (decision 0102, from a newcomer's test).
+record Seen(string Name);
+record Box(string Text) {
+    T Or<T>(T x) => x;
+}
+
+Result<Box, string> Find() => Ok(Box("a"));
+let kept: Box? = Some(Box("b"));
+Console.Print(Find()?.Or<int>(1));
+Console.Print(kept?.Or<int>(2));
+Console.Print(Box("c")?.Or<int>(3));

@@ -1,6 +1,7 @@
 [package]
 name = "edge-starter"
 version = "0.1.0"
+cairn = "0.0.0" # the Cairn it was made with: an older one refuses it
 
 # What `cairn run` grants the program on your machine. On Cloudflare, `worker.mjs` grants it.
 [run]

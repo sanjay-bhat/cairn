@@ -4348,6 +4348,11 @@ impl Checker<'_> {
                 "C0274",
             )),
             Ty::Never => Some(("a function that never returns has no value to cross".into(), "C0274")),
+            // JavaScript has nothing that is one, and an array read back would be a `List`.
+            Ty::Deque(_) => Some((
+                "a `Deque` doesn't cross to JavaScript; a `List` does: hand over its items as one".into(),
+                "C0274",
+            )),
             // JavaScript's `undefined` is `None`, so `Some(None)` would read as `None`.
             Ty::Option(x) if matches!(**x, Ty::Option(_)) => Some((
                 format!("`{t}` can't cross to JavaScript: `None` and `Some(None)` would both be `undefined`"),
@@ -8078,6 +8083,31 @@ impl Checker<'_> {
             }
             ExprKind::Generic { base, args: targs } => {
                 let tys: Vec<Ty> = targs.iter().map(|t| self.resolve(t)).collect();
+                // `x?.Json<Seen>()`: read as one call, so it gets one error and not a
+                // comparison's (decision 0102). On a `Result`, `(x?).Json<Seen>()` was meant.
+                if let ExprKind::OptField {
+                    base: inner, op, ..
+                } = &base.kind
+                {
+                    self.optional_on_a_name(inner);
+                    match self.receiver(inner) {
+                        Ty::Option(_) => self.err(
+                            Diagnostic::error(
+                                "C0222",
+                                "`?.` doesn't take a method that is given a type yet",
+                                *op,
+                            )
+                            .with_label("before a call with `<...>`")
+                            .with_note("take the value out first, as in `if (x is Some(v)) { ... }`, and call the method on it"),
+                        ),
+                        t if t.is_vague() => {}
+                        t => {
+                            self.not_optional(t, *op, inner.span);
+                        }
+                    }
+                    self.args_unknown(args);
+                    return Ty::Unknown;
+                }
                 if let ExprKind::Name(id) = &base.kind {
                     self.note_name(id);
                     if self.lookup_local(&id.name).is_none() {

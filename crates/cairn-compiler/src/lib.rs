@@ -1,5 +1,12 @@
 //! The Cairn compiler library. See `docs/phase-1.md` for what each milestone adds.
 
+/// This Cairn's version. A release sets CAIRN_VERSION from its git tag, for every crate and
+/// for the website; a local build has the crate's own, 0.0.0, which is no release.
+pub const VERSION: &str = match option_env!("CAIRN_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 pub mod check;
 pub mod codegen;
 pub mod codemode;

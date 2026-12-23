@@ -1095,9 +1095,21 @@ Record: [0101](../decisions/0101-the-database-comes-first-after-v0-1.md).
 
 ### 0102: a key has no place in a body
 
-**Decided and built** on 22 December 2026, from the newcomer's test of the published 0.0.64. Three fresh agents, of three models, each finished every step with only the npm package and the public pages. One found that a key written into a request's body was sent as `Secret(***)`, and the service said only that the key was wrong. **Chosen:** refuse it when compiling, in a body only (C0305); **over** refusing at run time, which a person's own words could set off, and **over** a warning wherever a secret becomes text, which is harmless in most places. The same day's fixes: `--help` for each command, replay without a server, the limit in the message about a spent budget, a page on writing a program of your own, and one sentence of the threat model that wasn't true.
+**Decided and built** on 22 December 2026, from the newcomer's test of the published 0.0.64. Three fresh agents, of three models, each finished every step with only the npm package and the public pages. One found that a key written into a request's body was sent as `Secret(***)`, and the service said only that the key was wrong. **Chosen:** refuse it when compiling, in a body only (C0305); **over** refusing at run time, which a person's own words could set off, and **over** a warning wherever a secret becomes text, which is harmless in most places. The same day's fixes: `--help` for each command, replay without a server, the limit in the message about a spent budget, a page on writing a program of your own, and one sentence of the threat model that wasn't true. Two new agents then passed the test on 0.0.65, the version with those fixes, and what slowed them is fixed too: six errors for one `?.` before a call given a type, and a hint that said how to grant `Reveal` and not what it gives away.
 
 Record: [0102](../decisions/0102-a-key-has-no-place-in-a-body.md).
+
+### 0103: the tool server waits until after v0.1
+
+**Decided** on 23 December 2026, once milestone 3 was done, as [0096](#0096-v01-ends-at-phase-5) had asked. **Chosen:** after v0.1; **over** building it now, for a better first line on the release and more for the security audit to cover. **Why:** five fresh agents had taken v0.1's test on published versions, and each wrote its tools in JavaScript without asking for another way. The release is next.
+
+Record: [0103](../decisions/0103-the-tool-server-waits-until-after-v0-1.md).
+
+### 0104: what v0.1 promises, and the Cairn a project is for
+
+**Decided** on 23 December 2026. **The promise:** a program that builds with 0.1.0 builds with every `0.1.x` and means the same; messages' words, step counts, a build's bytes and traces may change in any release; `0.2` may change anything, listed. **Chosen** for `cairn.toml`: `cairn = "0.1"`, the oldest Cairn that works, checked by the older compiler; **over** a range, which claims to know versions not yet written, and an exact version, which `package.json` holds already. The same record answers `cairn build`'s gaps that named Phase 5: a `Deque` never crosses to JavaScript, and five kinds of binding wait until after v0.1.
+
+Record: [0104](../decisions/0104-what-v0-1-promises.md).
 
 ## Where it stands
 

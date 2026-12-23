@@ -51,7 +51,7 @@ grant = ["Net(127.0.0.1:8431)"]
 BOOKS_KEY = "127.0.0.1:8431"
 ```
 
-`BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`.
+`BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`. A secret listed here needs no grant of its own, though the program still says `uses Env`.
 
 What the program works out goes in a file of its own, with its test beside it. Save it as `src/books.crn`:
 
@@ -93,6 +93,8 @@ if (Cheapest(books) is Some(book)) {
 }
 Console.Print($"the key is {key}");
 ```
+
+JSON names start with a small letter: `Title` is read from `title`, and written as it.
 
 `?` ends the program with the reason if a step fails: the key isn't set, no answer came, or the answer wasn't a list of books.
 

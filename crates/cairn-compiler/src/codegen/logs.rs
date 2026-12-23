@@ -186,7 +186,8 @@ impl FnGen<'_, '_> {
             .find(|a| a.name.is_none())
             .map(|a| &a.value.kind)
         else {
-            return self.unsupported("a log message that isn't written at the call", 5, span);
+            // The checker refuses this first (C0296): a program that gets here is a bug.
+            return self.unsupported("a log message that isn't written at the call", 4, span);
         };
         let error = args
             .iter()

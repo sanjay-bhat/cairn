@@ -1,5 +1,5 @@
 // The server's side: the order that arrives is asked the same rules again, since a browser
-// can be made to send anything. `npx cairn build src/order.crn` writes the module and
+// can be made to send anything. `npx --no-install cairn build src/order.crn` writes the module and
 // its loader beside this file. A value of the wrong shape (a `Qty` that is text, a line
 // with no `Item`) is refused by the function itself, which names where it was wrong.
 import { createServer } from "node:http";

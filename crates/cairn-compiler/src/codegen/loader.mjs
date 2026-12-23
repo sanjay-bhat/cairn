@@ -2254,7 +2254,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
   // A secret put in a header's text, or an address, is `Secret(***)`, which a server would
   // only call a wrong key.
   if (url.includes("Secret(***)") || values.some((v) => String(v).includes("Secret(***)"))) {
-    throw fail("Refused", "a secret can't be put into a header or an address as text: send it with `auth: Auth.Bearer(key)`");
+    throw fail("Refused", "a secret can't be put into a header or an address as text: send it with `auth:`, as `Auth.Bearer(key)` or `Auth.Header(name, key)`");
   }
   const length = body === undefined ? 0 : typeof body === "string" ? new TextEncoder().encode(body).length : body.length;
   for (let i = 0; i < names.length; i++) {

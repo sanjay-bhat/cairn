@@ -317,7 +317,12 @@ await test("a runner with no `call` checks and replays, and says why it can't ru
   assert.equal((await offline.check(code)).ok, true);
   const again = await offline.replay(code, recorded.trace);
   assert.deepEqual([again.outcome, again.matches, again.output], ["finished", true, recorded.output]);
-  await assert.rejects(offline.run(code, { grant: ["Tracker"] }), /no `tools\.tracker\.call`: it can check and replay/);
+  await assert.rejects(offline.run(code, { grant: ["Tracker"] }), /no `tools\.tracker\.call`, which this program needs/);
+  // One that calls none of them runs, under its budget (a newcomer, 23 December 2026).
+  assert.equal((await offline.run("Console.Print(1);\n")).output, "1\n");
+  const looped = await offline.run("while (true) { Console.Print(5); }\n", { budget: { steps: 5000 } });
+  assert.equal(looped.outcome, "budget");
+  assert.ok(explain(looped).length < 2300 && /\[\.\.\. \d+ characters left out \.\.\.\]/.test(explain(looped)), "a long output goes to the model whole");
 });
 
 await test("fromMcp: an answer with no content is a failure", async () => {

@@ -36,6 +36,7 @@ SITE_PAGES = {
     "docs/quick-start.md": "quick-start/",
     "docs/your-own-program.md": "your-own-program/",
     "docs/threat-model.md": "threat-model/",
+    "docs/promises.md": "promises/",
     "docs/standard-library.md": "standard-library/",
 }
 
@@ -47,6 +48,8 @@ DOCUMENTS = [
      "Write a small program that calls a web service with a key, run it so that it can use the key and never see it, and test it."),
     ("docs/threat-model.md", "Cairn's threat model: what a run of a model's program guarantees",
      "What a host can rely on when it runs a model's program in Cairn, what that rests on, what it doesn't claim, and how it was tested."),
+    ("docs/promises.md", "What Cairn v0.1 promises, and what may change",
+     "Which parts of Cairn stay as they are in every 0.1.x release, which may change, and how a project says which Cairn it is for."),
     ("docs/standard-library.md", "Cairn's standard library: every type and member",
      "Requests, settings and secrets, JSON, time, hashes and the page: each public type and member, written from the library's own source."),
 ]

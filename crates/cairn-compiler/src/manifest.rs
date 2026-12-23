@@ -11,6 +11,9 @@ pub struct Manifest {
     pub name: String,
     /// `[package]`'s `version`, which log records carry (decision 0073).
     pub version: Option<String>,
+    /// `[package]`'s `cairn`: the Cairn the project is written for, as it is written there.
+    /// An older one refuses the project (decision 0104).
+    pub cairn: Option<String>,
     pub namespace: Option<String>,
     /// `[run]`'s `grant`: the capabilities `cairn run` gives the project's program.
     pub run_grant: Vec<String>,
@@ -587,7 +590,65 @@ fn grant_list(table: &str, value: &str) -> Result<Vec<String>, String> {
 /// Reads `name` and `namespace` from a manifest's `[package]` table. The rest of the file
 /// (dependencies, `uses`, `[llm]`) belongs to later phases and is let pass.
 pub fn manifest(text: &str) -> Result<Manifest, String> {
-    let mut m = Manifest::default();
+    manifest_for(text, crate::VERSION)
+}
+
+/// `cairn = "0.1"` or `"0.1.2"` as numbers: at most three, and none missing before the end.
+fn cairn_version(v: &str) -> Option<[u32; 3]> {
+    let parts: Vec<&str> = v.split('.').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let mut out = [0; 3];
+    for (slot, part) in out.iter_mut().zip(&parts) {
+        let plain =
+            part.chars().all(|c| c.is_ascii_digit()) && (part.len() == 1 || !part.starts_with('0'));
+        *slot = part.parse().ok().filter(|_| plain)?;
+    }
+    Some(out)
+}
+
+/// The Cairn `[package]` names, read before the rest of the file: a project for a later one
+/// may have lines this one can't read, and what is wrong is the version, not the line.
+fn written_for(text: &str, this: &str) -> Result<Option<String>, String> {
+    let mut table = "";
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if let Some(rest) = line.strip_prefix('[') {
+            table = rest.trim_end_matches(']').trim();
+            continue;
+        }
+        let Some((_, value)) = line
+            .split_once('=')
+            .filter(|(k, _)| table == "package" && k.trim() == "cairn")
+        else {
+            continue;
+        };
+        let value = value.trim();
+        let asked = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+        let Some((asked, least)) = asked.and_then(|v| Some((v, cairn_version(v)?))) else {
+            return Err(format!(
+                "`cairn` in `[package]` is the oldest Cairn the project works with, like \"0.1\" or \"0.1.2\", not `{value}`"
+            ));
+        };
+        // A build of no release (0.0.0) can't tell whether it is older, so it doesn't say.
+        if this != "0.0.0" && cairn_version(this).is_some_and(|this| this < least) {
+            return Err(format!(
+                "this project is written for Cairn {asked} or later, and this is {this}\nhelp: use a newer Cairn: {}, or on npm `npm install --save-dev --save-exact --ignore-scripts cairn-lang@latest`",
+                crate::starter::RELEASES
+            ));
+        }
+        return Ok(Some(asked.to_string()));
+    }
+    Ok(None)
+}
+
+/// [`manifest`], for the Cairn called `this`.
+fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
+    let mut m = Manifest {
+        cairn: written_for(text, this)?,
+        ..Manifest::default()
+    };
     let mut table = String::new();
     let mut name = None;
     for raw in text.lines() {
@@ -1090,6 +1151,55 @@ mod tests {
         assert!(log("release = info").is_err());
         assert!(log("crumbs = 1001").unwrap_err().contains("from 0 to 1000"));
         assert!(log("crumbs = -1").is_err());
+    }
+
+    #[test]
+    fn an_older_cairn_refuses_a_project_for_a_later_one() {
+        let project = |cairn: &str| format!("[package]\nname = \"shop\"\ncairn = {cairn}\n");
+        let read = |cairn: &str, this: &str| manifest_for(&project(cairn), this);
+        for (cairn, this) in [
+            ("\"0.1\"", "0.1.0"),
+            ("\"0.1\"", "0.1.7"),
+            ("\"0.1.2\"", "0.1.2"),
+            ("\"0.1.9\"", "0.1.10"),
+            ("\"0.0.66\"", "0.1.0"),
+            ("\"0.1\"", "0.2.0"),
+            // A build of no release.
+            ("\"9.9\"", "0.0.0"),
+        ] {
+            let m = read(cairn, this).unwrap_or_else(|e| panic!("{cairn} on {this}: {e}"));
+            assert_eq!(m.cairn.as_deref(), Some(cairn.trim_matches('"')));
+        }
+        for (cairn, this) in [
+            ("\"0.2\"", "0.1.9"),
+            ("\"0.1.3\"", "0.1.2"),
+            ("\"1.0\"", "0.9.9"),
+        ] {
+            let why = read(cairn, this).unwrap_err();
+            assert!(why.contains("or later, and this is"), "{why}");
+        }
+        for cairn in [
+            "0.1",
+            "\"1\"",
+            "\"^0.1\"",
+            "\">=0.1\"",
+            "\"0.1.x\"",
+            "\"0.1.2.3\"",
+            "\"0.01\"",
+            "\"0.+1\"",
+            "\"\"",
+        ] {
+            let why = read(cairn, "0.1.0").unwrap_err();
+            assert!(why.contains("oldest Cairn"), "{cairn}: {why}");
+        }
+        // The version is what is wrong, whatever else this Cairn can't read; and the key
+        // means nothing in another table.
+        let later = "[modules]\nnew = [syntax]\n[package]\nname = \"shop\"\ncairn = \"0.2\"\n";
+        assert!(manifest_for(later, "0.1.0")
+            .unwrap_err()
+            .contains("Cairn 0.2 or later"));
+        let other = "[package]\nname = \"shop\"\n[tool]\ncairn = \"9.9\"\n";
+        assert_eq!(manifest_for(other, "0.1.0").unwrap().cairn, None);
     }
 
     #[test]

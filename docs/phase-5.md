@@ -67,8 +67,19 @@ Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `as
 
 ## M5's work, in order
 
-1. **The npm command's hints say how it was started.** They say `cairn run`, and the pages say `npx --no-install cairn run`, because the package called `cairn` on npm is someone else's: a hint typed after a bare `npx` in the wrong folder would fetch it.
-2. **The places in `cairn build` that name Phase 5**: each is built, or given another phase and said so in its error. A list of them with a proposal for each comes first.
+1. **The npm command's hints say how it was started.** They say `cairn run`, and the pages say `npx --no-install cairn run`, because the package called `cairn` on npm is someone else's: a hint typed after a bare `npx` in the wrong folder would fetch it. **Done** (23 December 2026): each hint to type, and `--help`, says the safe form.
+2. **The places in `cairn build` that name Phase 5**: each is built, or given another phase and said so in its error. A list of them with a proposal for each comes first. **Listed** (23 December 2026), by trying about fifty small programs. Six shapes can still be met, all in bindings to JavaScript. The rest of the places are nets under the checker, which refuses that code first.
+
+   | What is refused | Proposal |
+   |---|---|
+   | A `Deque` handed to JavaScript | Settle it: the checker refuses it for good and says to hand over a `List`, as it does for JSON |
+   | A `Buffer` of numbers other than bytes, handed to JavaScript | After v0.1: it should cross as a typed array, which embeddings will want |
+   | A function JavaScript keeps after the call | After v0.1: who holds it, and for how long, needs a design |
+   | A function that waits, lent to an `async extern` | After v0.1: decision 0085 allows it, and no one has met it |
+   | A function lent to a stream from the host | After v0.1, with the one above |
+   | A list of functions, or a function that comes from JavaScript | After v0.1, with the one JavaScript keeps |
+
+   None is in v0.1's test, and no newcomer met one. For those that wait, the error would say "after v0.1" and no longer name this phase.
 3. **What may change**: a page that says what v0.1 promises and what it doesn't (the language, the runner's API, the trace format, the command line), and a Cairn version in `cairn.toml`.
 4. **A release from `main`** with all of it, since the audits read a release.
 5. **The two audits**, each by a fresh agent that has seen none of the work ([docs/audits/README.md](audits/README.md)): security, and the readiness score, which was 47 of 100 at the end of Phase 4.

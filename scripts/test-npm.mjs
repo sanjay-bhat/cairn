@@ -21,7 +21,14 @@ const npm = join(root, "npm/cairn-lang/cli.mjs");
 const native = (args, cwd) => spawnSync(cairn, args, { cwd, encoding: "utf8" });
 const ours = (args, cwd) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8" });
 const bad = [];
-const same = (what, a, b) => {
+// npm's hints say `npx --no-install cairn ...` where the native command's say `cairn ...`:
+// the package called `cairn` on npm is another project's. Nothing else may differ.
+const plain = (r) => ({ ...r, stdout: r.stdout.replaceAll("npx --no-install cairn ", "cairn "), stderr: r.stderr.replaceAll("npx --no-install cairn ", "cairn ") });
+const same = (what, a, given) => {
+  for (const line of given.stderr.split("\n")) {
+    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
+  }
+  const b = plain(given);
   if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
     const say = (r) => `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").slice(0, 3).join(" | ")}`;
     bad.push(`${what}\n    native ${say(a)}\n    npm    ${say(b)}`);

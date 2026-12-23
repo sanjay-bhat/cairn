@@ -29,3 +29,4 @@ v0.1 promises that a program which builds goes on doing the same. Left alone, th
 ## Consequences
 
 - `examples/08` to `10` have one more reason not to build until the AI library is there.
+- **`eval` blocks and `[Tool]` are refused too,** found the same day by the agent that scored v0.1's readiness. An `eval` was read and never run, so one that asserted something false passed. `[Tool]` had one rule of its own, that it keeps no state (C0295), and handed nothing to anybody. C0295 is still said first.

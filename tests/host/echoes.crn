@@ -1,0 +1,38 @@
+// A program that sends a key and reads what the service shows of it, driven by `echoes.mjs`
+// (decision 0111): a line at a time, under another of the service's names, in a header's
+// name, slower than the program's patience, and after the key was changed.
+using Std.Env;
+using Std.Http;
+using Std.Time;
+
+public async string Send(string url, string user) uses Net, Env {
+    match Env.Secret("KEY") {
+        Ok(key) => { return $"{await Http.Get(url, auth: Auth.Basic(user, key))}"; }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public async string Read(string url) uses Net {
+    match await Http.Get(url) {
+        Ok(got) => { return $"{got.Text()}"; }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public async string Whole(string url) uses Net => $"{await Http.Get(url)}";
+
+public async string Lines(string url, long idle) uses Net {
+    match await Http.Stream(Request.Get(url), idle: Duration.Milliseconds(idle)) {
+        Ok(got) => {
+            var all = "";
+            await foreach (line in got.Lines()) {
+                match line {
+                    Ok(text) => { all = $"{all}{text}|"; }
+                    Err(e) => { all = $"{all}{e}"; }
+                }
+            }
+            return all;
+        }
+        Err(e) => { return $"{e}"; }
+    }
+}

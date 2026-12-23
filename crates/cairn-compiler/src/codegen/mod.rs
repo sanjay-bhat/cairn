@@ -602,6 +602,9 @@ struct UserGlobal {
 /// No place in the source: the language's own helpers, and code that belongs to no line.
 const NO_PLACE: u32 = u32::MAX;
 
+/// The most variables, its parameters among them, that an engine lets one function have.
+const MAX_LOCALS: u32 = 50_000;
+
 /// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
 /// same). A C0301 gap from an earlier phase names no phase to bring it.
 const CURRENT_PHASE: u8 = 5;
@@ -1154,6 +1157,14 @@ impl<'a> Gen<'a> {
                     self.entry = Some(FuncKey::User(i));
                 }
                 None => {}
+            }
+        }
+        // An evaluation that is never run would pass whatever it says (decision 0109).
+        for d in &self.file.decls {
+            if let TopDecl::Item(i) = d {
+                if let ItemKind::Eval(e) = &i.kind {
+                    self.unsupported("an `eval` block", AFTER_V0_1, e.source.span);
+                }
             }
         }
         for (name, at) in crate::check::attrs::waiting(self.file.decls.iter(), self.test_mode) {
@@ -2676,7 +2687,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn new_local(&mut self, vt: ValType) -> u32 {
         self.locals.push(vt);
-        self.nparams + self.locals.len() as u32 - 1
+        let all = self.nparams + self.locals.len() as u32;
+        if all == MAX_LOCALS + 1 {
+            let at = match self.at {
+                NO_PLACE => self.m.entry_at.start,
+                at => at,
+            };
+            self.m.unsupported(
+                "a function with this many variables (50,000 is the most WebAssembly allows, and some are the compiler's own)",
+                2,
+                Span { start: at, end: at },
+            );
+        }
+        all - 1
     }
 
     /// The global for the next top-level binding, which is now in scope under `name`.

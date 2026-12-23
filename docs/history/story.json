@@ -4710,6 +4710,30 @@
      "sources": [
       "decision:0110"
      ]
+    },
+    {
+     "id": "d0111-other-address",
+     "title": "The other address",
+     "scene": "fork",
+     "caption": "The doorman checks every parcel from the address on his list. One arrives from the same company's other door.",
+     "options": [
+      {
+       "label": "Check every parcel, whoever sent it",
+       "chosen": true
+      },
+      {
+       "label": "Keep checking only the address on the list"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A program picks the name it asks under."
+      }
+     ],
+     "sources": [
+      "decision:0111"
+     ]
     }
    ]
   },

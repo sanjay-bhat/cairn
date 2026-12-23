@@ -1825,7 +1825,7 @@ const told = (policy, f) => async (...given) => {
     const why = "the request couldn't be finished";
     if (!HTTP_FAILS.has(e)) throw httpFail("Unreachable", why);
     try {
-      e.message = hideText(e.message, new Set([...policy.secrets.keys()].flatMap((name) => [...keyForms(policy, name)])));
+      e.message = hideText(e.message, lowered([...policy.secrets.keys()].flatMap((name) => [...keyForms(policy, name)])));
     } catch {
       e.message = why;
     }
@@ -2168,29 +2168,34 @@ const bytesAsText = (bytes) => {
 };
 const utf8AsText = (text) => bytesAsText(new TextEncoder().encode(text));
 const codeAsBytes = (code) => (code < 128 ? String.fromCharCode(code) : code > 0x10ffff ? "" : utf8AsText(String.fromCodePoint(code)));
-// One layer of escapes, whichever writer's: JSON's and JavaScript's, a URL's, a page's, and
-// the zero bytes of text in UTF-16.
+// One layer of escapes, whichever writer's: JSON's and JavaScript's, a URL's, a page's, a
+// backslash before any other character, as Markdown writes punctuation, and the zero bytes of text in UTF-16.
 const ESCAPED =
-  /\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]{1,6})\}|\\x([0-9a-fA-F]{2})|\\([bfnrt"'\\/])|%([0-9a-fA-F]{2})|&#0{0,16}([0-9]{1,7});|&#[xX]0{0,16}([0-9a-fA-F]{1,6});|&([a-z]{2,6});|\0/g;
-const unescaped = (m, high, low, u, braced, x, short, percent, dec, hex, named) => {
+  /\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]{1,6})\}|\\x([0-9a-fA-F]{2})|\\([0-3][0-7]{2})|\\([^\r\n\0])|%([0-9a-fA-F]{2})|&#0{0,16}([0-9]{1,7});|&#[xX]0{0,16}([0-9a-fA-F]{1,6});|&([a-z]{2,6});|\0/g;
+const unescaped = (m, high, low, u, braced, x, octal, short, percent, dec, hex, named) => {
   if (high !== undefined) return codeAsBytes(0x10000 + ((parseInt(high, 16) - 0xd800) << 10) + (parseInt(low, 16) - 0xdc00));
   if (short !== undefined) return JSON_SHORT[short] ?? short;
+  if (octal !== undefined) return String.fromCharCode(parseInt(octal, 8));
   // A byte, or in JavaScript a character, which `needlesOf` looks for too.
   if ((percent ?? x) !== undefined) return String.fromCharCode(parseInt(percent ?? x, 16));
   if (named !== undefined) return HTML_NAMED[named] === undefined ? m : codeAsBytes(HTML_NAMED[named].charCodeAt(0));
   const code = u ?? braced ?? hex;
   return code !== undefined ? codeAsBytes(parseInt(code, 16)) : dec !== undefined ? codeAsBytes(Number(dec)) : "";
 };
+// Mail's own (quoted-printable): a byte as `=2F`, and a line broken after a `=`. Read by
+// itself, since what follows the `=` of `key=12%2F` is no such byte.
+const MAILED = /=([0-9A-Fa-f]{2})|=\r?\n/g;
+const unmailed = (_, byte) => (byte === undefined ? "" : String.fromCharCode(parseInt(byte, 16)));
 // `text` with a layer of escapes undone, and where in `text` a place in that is; or null if
 // it has none.
-const layerOff = (text) => {
+const layerOff = (text, escapes = ESCAPED, reads = unescaped) => {
   const at = [];
   const from = [];
   let out = "";
   let last = 0;
-  ESCAPED.lastIndex = 0;
-  for (let m; (m = ESCAPED.exec(text)) !== null; ) {
-    const plain = apply(unescaped, null, m);
+  escapes.lastIndex = 0;
+  for (let m; (m = escapes.exec(text)) !== null; ) {
+    const plain = apply(reads, null, m);
     if (plain === m[0]) continue;
     out += text.slice(last, m.index);
     // Each escape is a piece of its own: any part of what it stands for is all of it.
@@ -2229,31 +2234,33 @@ const layerOff = (text) => {
 // What is looked for: the key, and what is left of it where a reader takes a part of the
 // key itself for an escape. One under eight characters is left, since taking it out would
 // spoil answers that have nothing to do with it.
+const LEAST = 8;
 const needlesOf = (hide) => {
   const needles = new Set();
   let longest = 0;
   for (const key of hide) {
-    if (key.length < 8) continue;
+    if (key.length < LEAST) continue;
     const text = utf8AsText(key);
-    longest = Math.max(longest, text.length);
     const written = [text];
     // In UTF-16 what isn't ASCII has other bytes, in one order or the other, and in Latin-1
     // one byte.
     if (text !== key) {
       const units = Array.from({ length: key.length }, (_, i) => [String.fromCharCode(key.charCodeAt(i) >> 8), String.fromCharCode(key.charCodeAt(i) & 255)]);
       written.push(key, ...[units.map(([h, l]) => l + h), units.map(([h, l]) => h + l)].map((pair) => pair.join("").replaceAll("\0", "")));
+      // Read as Latin-1 and written as UTF-8 again, which is what `atob` and then JSON do;
+      // and with its accents apart from their letters, or put together.
+      written.push(utf8AsText(text), ...["NFC", "NFD"].map((how) => utf8AsText(key.normalize(how))));
     }
+    longest = Math.max(longest, ...written.map((form) => form.length));
     for (let form of written) {
-      for (let i = 0; i < 4 && form !== undefined && form.length >= 8; i++) {
+      for (let i = 0; i < 4 && form !== undefined && form.length >= LEAST; i++) {
         // A form writes a space as `+`.
         needles.add(form).add(form.replaceAll(" ", "+"));
         form = layerOff(form)?.text;
       }
     }
   }
-  // The least base64 or hex any of them could be in: most of a page's words are shorter.
-  const least = Math.min(...[...needles].map((n) => n.length));
-  return { needles: [...needles], longest, least, broken: [...needles].some((n) => /[\r\n]/.test(n)) };
+  return { needles: [...needles], longest, broken: [...needles].some((n) => /[\r\n]/.test(n)) };
 };
 // What a character may be part of: 1 is base64, 2 a line break in it, 4 hex.
 const CLASSES = (() => {
@@ -2263,7 +2270,8 @@ const CLASSES = (() => {
   of[10] = of[13] = 2;
   return of;
 })();
-// The runs of base64 and of hex in `text` long enough to hold a needle, as a list of start,
+// The runs of base64 and of hex in `text` long enough to hold the shortest key there can be
+// (not the shortest there is, which what a text costs to read would tell), as a list of start,
 // end and whether it is hex. By hand: a pattern ran out of stack on a picture's base64.
 const runsOf = (text, least) => {
   const out = [];
@@ -2294,8 +2302,10 @@ const runsOf = (text, least) => {
 };
 // Every place in `text` a needle is, as pairs of start and end, in no order. `inside` is how
 // many more times base64 or hex may be read inside base64 or hex. `work.left` is how many
-// characters may be read in all: under nothing, what was found isn't all there is.
-const placesOf = (text, sought, inside, work, found = []) => {
+// characters may be read in all: under nothing, what was found isn't all there is. `mail` is
+// whether to read it as mail is written too.
+const placesOf = (text, sought, inside, work, mail = false) => {
+  const found = [];
   const layers = [];
   const add = (start, end) => {
     for (let i = layers.length - 1; i >= 0; i--) {
@@ -2316,8 +2326,12 @@ const placesOf = (text, sought, inside, work, found = []) => {
         add(start, end);
       }
     }
+    if (mail) {
+      const plain = layerOff(text, MAILED, unmailed);
+      if (plain !== null) for (const [s, e] of placesOf(plain.text, sought, inside, work)) add(plain.start(s), plain.end(e));
+    }
     if (inside > 0) {
-      const runs = runsOf(text, sought.least);
+      const runs = runsOf(text, LEAST);
       for (let r = 0; r < runs.length; r += 3) {
         const from = runs[r];
         const run = text.slice(from, runs[r + 1]);
@@ -2325,7 +2339,7 @@ const placesOf = (text, sought, inside, work, found = []) => {
           for (const skip of [0, 1]) {
             const bytes = new Uint8Array((run.length - skip) >> 1);
             for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(run.slice(skip + i * 2, skip + i * 2 + 2), 16);
-            for (const [s, e] of placesOf(bytesAsText(bytes), sought, inside - 1, work)) add(from + skip + s * 2, from + skip + e * 2);
+            for (const [s, e] of placesOf(bytesAsText(bytes), sought, inside - 1, work, mail)) add(from + skip + s * 2, from + skip + e * 2);
           }
           continue;
         }
@@ -2337,7 +2351,7 @@ const placesOf = (text, sought, inside, work, found = []) => {
         const at = (n) => (broken ? places[n] : from + n);
         for (let skip = 0; skip < 4; skip++) {
           const part = clean.slice(skip, clean.length - ((clean.length - skip) % 4 === 1 ? 1 : 0));
-          for (const [s, e] of placesOf(atob(part), sought, inside - 1, work)) {
+          for (const [s, e] of placesOf(atob(part), sought, inside - 1, work, mail)) {
             const last = Math.min(clean.length, skip + Math.ceil((e * 4) / 3));
             let end = at(last - 1) + 1;
             // What fills the last group up says how long the key is.
@@ -2353,12 +2367,13 @@ const placesOf = (text, sought, inside, work, found = []) => {
     text = under.text;
   }
 };
-// The same, in order and with none over another; or null where `text` costs too much to
+// The same, in order and with none over another. An honest answer reads some 90 of its own
+// lengths at the most (a PDF in base64 beside a link, in JSON); or null where `text` costs too much to
 // read, as only text made to does. What can't be read can't be shown, nor can what follows
 // it: a key may start in the one and end in the other.
 const spansOf = (text, sought) => {
-  const work = { left: text.length * 64 + 100_000 };
-  const all = placesOf(text, sought, 3, work).sort((a, b) => a[0] - b[0]);
+  const work = { left: text.length * 192 + 100_000 };
+  const all = placesOf(text, sought, 3, work, true).sort((a, b) => a[0] - b[0]);
   if (work.left < 0) return null;
   const out = [];
   for (const [start, end] of all) {
@@ -2368,8 +2383,7 @@ const spansOf = (text, sought) => {
   }
   return out;
 };
-// The keys a host is named for. Every request to it is one whose answer may hold them,
-// whether or not this one carries them: a service can show what it was sent before.
+// The keys a host is named for.
 const keysFor = (policy, at) =>
   [...policy.secrets].filter(([, { hosts }]) => hosts.some((h) => {
     const rule = netRule(h);
@@ -2380,6 +2394,8 @@ const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(
 // An answer from a host that is named for a key, with the key's exact text taken out: a
 // server that shows what it was sent would otherwise tell the program.
 const HIDDEN = "***";
+// Those keys, and each in small letters, as the name of a host or of a header comes.
+const lowered = (keys) => new Set([...keys].flatMap((key) => [key, key.toLowerCase()]));
 const hideText = (text, hide) => {
   const sought = needlesOf(hide);
   if (sought.needles.length === 0) return text;
@@ -2393,23 +2409,75 @@ const hideText = (text, hide) => {
   }
   return out + text.slice(from);
 };
-const hideReader = (reader, hide) => {
+// Could a key go on after this line? In base64 one can, which a reader joins over line
+// breaks, however little of it the line ends with and however short the line is; and in mail
+// after a `=`. So: does it end in one of base64's characters, read in any of the ways
+// `placesOf` reads it? The same functions undo it, so there is no second list of escapes to
+// lack one. What is left of a line of nothing but breaks is nothing, which is `undefined`.
+const goesOn = (line, depth = 4, mail = true) => {
+  const text = line.replace(/[\0\r\n]+$/, "");
+  if (text === "") return undefined;
+  if (/[A-Za-z0-9+/_=-]$/.test(text)) return true;
+  const under = depth > 0 ? layerOff(line) : null;
+  const on = under === null ? false : goesOn(under.text, depth - 1, mail);
+  if (on !== false || !mail) return on;
+  const plain = layerOff(line, MAILED, unmailed);
+  return plain === null ? false : goesOn(plain.text, 4, false);
+};
+// The start of a line of server-sent events, after which a blank line ends an event.
+const EVENT_LINE = /^(?:data|event|id|retry)?:/;
+// The same bytes as they come, without the keys. `whole` is an answer the program is given
+// only when it has all of it, so nothing is let go early for it; `events`, one that says it
+// is server-sent events. `heard` is told of each piece that comes, and may add to `hide`.
+const hideReader = (reader, hide, { whole = false, events = false, heard = () => {} } = {}) => {
   if (reader === undefined || reader === null) return reader;
-  const sought = needlesOf(hide);
-  if (sought.needles.length === 0) return reader;
+  let sought = needlesOf(hide);
+  let known = hide.size;
   const mark = new TextEncoder().encode(HIDDEN);
   // A piece may end in the middle of a key, so the end of each is kept back until the next
   // has come. How much is kept says nothing of the key: never whether the text there looks
   // like the start of one, which would tell a program that wrote the text how much of the
-  // key it had guessed. It is what follows the last line break, so lines and events arrive
-  // when they are sent; and at least a size that is the same for every key of up to 85
-  // bytes, forty-eight for each, as an escape inside an escape inside base64 takes.
-  const most = 2 ** Math.max(12, Math.ceil(Math.log2(sought.longest * 48)));
+  // key it had guessed. It is at least a size that is the same for every key of up to 85
+  // bytes, forty-eight for each, as an escape inside an escape inside base64 takes. In a
+  // stream it is what follows the last line break a key can't go on after, if that is less,
+  // so lines and events arrive when they are sent.
+  const kept = () => 2 ** Math.max(whole ? 16 : 12, Math.ceil(Math.log2(sought.longest * 48)));
+  let most = kept();
   // What has come and hasn't gone, in the pieces it came in. Without a line break it is read
   // once there is twice as much as is kept, so many small pieces cost what one large one does.
   let held = [];
   let size = 0;
   let ended = false;
+  // How much of what is held ends in a line a key can't go on after, which one of several
+  // lines can after any. Each line is looked at once, as it comes.
+  let free = 0;
+  let line = "";
+  let start = "";
+  // What the last line that wasn't blank said, and whether it was an event's.
+  let on = false;
+  let event = false;
+  const look = (piece) => {
+    if (whole || sought.broken) return;
+    const text = bytesAsText(piece);
+    for (let from = 0; ; ) {
+      const at = text.indexOf("\n", from);
+      const to = at < 0 ? text.length : at;
+      if (start.length < 8) start = (start + text.slice(from, Math.min(to, from + 8))).slice(0, 8);
+      // Enough of its end for a character in an escape in an escape, without what a reader
+      // passes over, however much of that there is.
+      line = (line + text.slice(from, to).replace(/[\0\r]+/g, "").slice(-512)).slice(-512);
+      if (at < 0) return;
+      const said = goesOn(line);
+      if (said !== undefined) {
+        on = said;
+        event = events && EVENT_LINE.test(start);
+      } else if (event) on = false;
+      start = "";
+      if (!on) free = size + at + 1;
+      line = "";
+      from = at + 1;
+    }
+  };
   const joined = (parts) => {
     const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let n = 0;
@@ -2419,15 +2487,6 @@ const hideReader = (reader, hide) => {
     }
     return whole;
   };
-  // Where the last line ends that a key can't go on after. One of several lines can after any,
-  // and one in base64 after a line that ends in base64: `:` or `}` or a blank line ends none.
-  const lineEnd = (text) => {
-    if (sought.broken) return 0;
-    for (let i = text.lastIndexOf("\n"); i >= 0; i = i === 0 ? -1 : text.lastIndexOf("\n", i - 1)) {
-      if (!/[A-Za-z0-9+/_-]{16}\r?$/.test(text.slice(Math.max(0, i - 17), i))) return i + 1;
-    }
-    return 0;
-  };
   return {
     cancel: (why) => reader.cancel(why),
     read: async () => {
@@ -2436,16 +2495,21 @@ const hideReader = (reader, hide) => {
         const { done, value } = await reader.read();
         ended = done;
         if (!done) {
+          heard();
+          // A key the host has changed since.
+          if (hide.size !== known) {
+            known = hide.size;
+            sought = needlesOf(hide);
+            most = kept();
+          }
+          look(value);
           held.push(value);
           size += value.length;
-          if (size < 2 * most && !value.includes(10)) continue;
         }
-        const all = held.length === 1 ? held[0] : joined(held);
-        held = [all];
-        const text = bytesAsText(all);
-        const upTo = done ? all.length : Math.max(lineEnd(text), size < 2 * most ? 0 : size - most);
+        const upTo = done ? size : Math.max(free, size < 2 * most ? 0 : size - most);
         if (upTo === 0) continue;
-        const spans = spansOf(text, sought);
+        const all = held.length === 1 ? held[0] : joined(held);
+        const spans = spansOf(bytesAsText(all), sought);
         if (spans === null) {
           ended = true;
           held = [];
@@ -2465,6 +2529,7 @@ const hideReader = (reader, hide) => {
         out.push(all.subarray(from, rest));
         held = rest < size ? [all.slice(rest)] : [];
         size -= rest;
+        free = 0;
         const clear = out.length === 1 ? out[0] : joined(out);
         if (clear.length > 0) return { done: false, value: clear };
       }
@@ -2495,8 +2560,15 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
   else signal.addEventListener("abort", () => controller.abort(), { once: true });
   let headerNames = [];
   let headerValues = [];
-  // Every form of every key any host of this request's is named for.
+  // Every form of every key this run holds, whichever host answers: one service may have
+  // two names, a key named for one of them, and can show what it was sent before.
   const hide = new Set();
+  const refresh = () => {
+    for (const name of policy.secrets.keys()) for (const form of keyForms(policy, name)) hide.add(form);
+  };
+  refresh();
+  // Is a host a key is named for among those asked?
+  let named = false;
   // A secret put in a header's text, or an address, is `Secret(***)`, which a server would
   // only call a wrong key.
   if (url.includes("Secret(***)") || values.some((v) => String(v).includes("Secret(***)"))) {
@@ -2540,9 +2612,8 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       headers.forEach((_, name) => {
         if (HTTP_FRAMING.has(name)) throw fail("Refused", OURS(name));
       });
-      const keys = keysFor(policy, at);
-      if (keys.length > 0) {
-        for (const name of keys) for (const form of keyForms(policy, name)) hide.add(form);
+      if (keysFor(policy, at).length > 0) {
+        named = true;
         // A key cut in two is in neither part.
         if (headers.has("range") || headers.has("if-range")) throw fail("Refused", PARTS(at));
         headers.set("accept-encoding", "identity");
@@ -2609,7 +2680,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
         at = next;
         continue;
       }
-      if (hide.size > 0) {
+      if (named) {
         // Its key would go unseen in a part, or in a coding nobody undid.
         const coding = (response.headers.get("content-encoding") ?? "").trim().toLowerCase();
         const why = response.status === 206 ? PARTS(at) : ["", "identity", "gzip", ...(IN_WORKERD ? [] : ["br", "deflate"])].includes(coding) ? null : `\`${at.host}\` answered in the coding \`${coding}\`, in which a secret it repeats can't be found`;
@@ -2618,7 +2689,8 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
           throw fail("Refused", why);
         }
       }
-      return { response, controller, hide, timedOut: () => timedOut, settle: () => clearTimeout(timer) };
+      refresh();
+      return { response, controller, hide, refresh, timedOut: () => timedOut, settle: () => clearTimeout(timer) };
     }
   } catch (e) {
     clearTimeout(timer);
@@ -2627,14 +2699,15 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
 }
 
 // A response's status and headers, as two lists.
-function httpHeaders(response, hide) {
+function httpHeaders({ response, hide }) {
   const names = [];
   const values = [];
+  const inNames = lowered(hide);
   response.headers.forEach((value, name) => {
     // How long the answer was says how long a key taken out of it is; and compressed, how
     // alike its parts are, a key among them.
     if (hide.size > 0 && (name === "content-length" || name === "content-range")) return;
-    names.push(name);
+    names.push(hideText(name, inNames));
     values.push(hideText(value, hide));
   });
   return { names, values };
@@ -2656,14 +2729,16 @@ async function httpSend(policy, method, url, names, values, auth, body, raw, con
 
 async function httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx) {
   const fail = httpFail;
-  const { response, controller, hide, timedOut, settle } = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
+  const reached = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
+  const { response, controller, hide, timedOut, settle } = reached;
   try {
     // The body, up to the limit and no further.
     const limit = Number(maxBytes);
     const chunks = [];
     let total = 0;
     try {
-      const reader = hideReader(response.body?.getReader(), hide);
+      const raw = response.body?.getReader();
+      const reader = policy.secrets.size === 0 ? raw : hideReader(raw, hide, { whole: true, heard: reached.refresh });
       for (; reader; ) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -2685,7 +2760,7 @@ async function httpGet(policy, method, url, names, values, auth, body, raw, cont
       bytes.set(c, offset);
       offset += c.length;
     }
-    const head = httpHeaders(response, hide);
+    const head = httpHeaders(reached);
     // Text when it says it is, or says nothing, and is UTF-8; anything else stays bytes,
     // which `Text()` reads forgivingly and `Bytes()` gives as they are (decision 0082).
     const type = response.headers.get("content-type");
@@ -2703,7 +2778,7 @@ async function httpGet(policy, method, url, names, values, auth, body, raw, cont
 
 // Streamed answers read as they arrive (decision 0083). `Http.Stream` is given its answer's
 // head and a number; its body is read here a piece at a time, as bytes or as text, by
-// whichever is asked first, the other finding it ended. Each read waits at most `idle`.
+// whichever is asked first, the other finding it ended. Each read waits at most `idle` for a next piece.
 // What reads it holds it (`hold`), from its start until it ends however it ends, a loop
 // left at a `yield` among them: then the request is ended. An answer nobody has started
 // to read within `idle` is ended too.
@@ -2733,8 +2808,16 @@ async function httpStream(policy, method, url, names, values, auth, body, raw, c
   reached.settle();
   const id = `${++httpStreamCount}`;
   const unread = setTimeout(() => httpClose(id), Number(idleMs));
-  HTTP_STREAMS.set(id, { reached, reader: hideReader(reached.response.body?.getReader(), reached.hide) ?? null, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread });
-  const head = httpHeaders(reached.response, reached.hide);
+  const s = { reached, reader: null, heard: () => {}, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread };
+  const own = reached.response.body?.getReader() ?? null;
+  const heard = () => {
+    reached.refresh();
+    s.heard();
+  };
+  const events = /^text\/event-stream\b/i.test((reached.response.headers.get("content-type") ?? "").trim());
+  s.reader = policy.secrets.size === 0 ? own : hideReader(own, reached.hide, { events, heard });
+  HTTP_STREAMS.set(id, s);
+  const head = httpHeaders(reached);
   return [`${reached.response.status}`, id, ...head.names.flatMap((name, i) => [name, head.values[i]])];
 }
 
@@ -2752,7 +2835,15 @@ async function httpRead(id, text, signal) {
     for (;;) {
       let timer;
       let idled = false;
-      const idle = new Promise((resolve) => (timer = setTimeout(() => resolve((idled = true)), s.idle)));
+      // What comes may be held back a while, for a key it could be the start of: the wait is
+      // for the service, so each piece starts it again.
+      const idle = new Promise((resolve) => {
+        s.heard = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => resolve((idled = true)), s.idle);
+        };
+        s.heard();
+      });
       let got;
       try {
         got = await Promise.race([s.reader.read(), idle]);
@@ -2760,6 +2851,7 @@ async function httpRead(id, text, signal) {
         stop();
         throw httpFail("Unreachable", "the response ended early");
       } finally {
+        s.heard = () => {};
         clearTimeout(timer);
       }
       if (idled) {

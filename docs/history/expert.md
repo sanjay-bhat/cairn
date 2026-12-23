@@ -1137,7 +1137,7 @@ Record: [0108](../decisions/0108-additions-belong-in-0-1-x.md).
 
 ### 0109: a limit that isn't held is refused
 
-**Decided** on 23 December 2026. Seven attributes of the design (`[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]`, `[Replay]`, `[Durable]`) were known to the checker and read by nothing, so a record limited to five stars took 99. **The build refuses them, C0301**, **over** a warning, which would have let programs come to rely on the limit not being held, and over making them work in a release's last week. **Cost:** a program that wrote one as a note to its reader has to take it out.
+**Decided** on 23 December 2026. Eight attributes of the design (`[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]`, `[Replay]`, `[Durable]`) were known to the checker and acted on by nothing, so a record limited to five stars took 99, and an `eval` block was never run. **The build refuses them, C0301**, **over** a warning, which would have let programs come to rely on the limit not being held, and over making them work in a release's last week. **Cost:** a program that wrote one as a note to its reader has to take it out.
 
 Record: [0109](../decisions/0109-a-limit-that-isnt-held-is-refused.md).
 
@@ -1146,6 +1146,12 @@ Record: [0109](../decisions/0109-a-limit-that-isnt-held-is-refused.md).
 **Decided** on 23 December 2026. A `match` names every case, so a case added to `HttpError` broke programs, and 0108 made it wait for 0.2. **Outside the library, a `match` on one of its errors now needs a catch-all**, and a new case is an addition to 0.1.x, **over** leaving the lists fixed, and over an attribute any package could use, which can wait for packages. It had to come before v0.1.0, since the rule itself breaks programs. **Cost:** the compiler no longer names a library error that a program forgot.
 
 Record: [0110](../decisions/0110-the-librarys-errors-may-grow.md).
+
+### 0111: every answer is cleared of the run's keys
+
+**Decided** on 23 December 2026, after a review of the code that takes a host's key out of a service's answer. Base64 in lines with its `+` escaped gave a program the whole key, and the same service under another name wasn't cleared at all. **Every answer is now cleared of every key the run holds**, **over** clearing those from the hosts a key is named for, since the program picks the name it asks under. A line that ends in a character base64 could go on from waits for the next, and `idle` counts from the last piece a service sent. **Cost:** in a run with a key, every host's answers are read, and a streamed line that ends in a letter arrives one line late.
+
+Record: [0111](../decisions/0111-every-answer-is-cleared.md).
 
 ## Where it stands
 

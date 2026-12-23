@@ -27,11 +27,14 @@
 
 ## Your agent writes this
 
+<!-- expect: C0261 -->
 ```cairn
+using Std.Http;
+
 /// Today's weather in `city`, as a sentence.
-async string Forecast(string city) {
-    let reply = await Http.Get($"https://api.example.com/weather/{city}");
-    return reply.Text;
+async Result<string, HttpError> Forecast(string city) {
+    let reply = (await Http.Get($"https://api.example.com/weather/{city}"))?;
+    return Ok(reply.Text());
 }
 ```
 
@@ -40,10 +43,10 @@ async string Forecast(string city) {
 ```text
 $ cairn check weather.crn
 error[C0261]: `Forecast` calls `Http.Get`, which uses Net
-  --> weather.crn:3:23
+  --> weather.crn:5:24
    |
- 3 |     let reply = await Http.Get($"https://api.example.com/weather/{city}");
-   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
+ 5 |     let reply = (await Http.Get($"https://api.example.com/weather/{city}"))?;
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
 help: declare it on `Forecast`
 ```
 
@@ -119,8 +122,9 @@ That `?` after `(int, int)` means "there might be no answer", and the compiler w
 
 <br>
 
-The compiler checks its types today, and builds it when Phase 6 lands:
+Not yet: the compiler refuses this today, and says so. Phase 6 brings it:
 
+<!-- unchecked: the AI library comes in Phase 6 -->
 ```cairn
 /// How the customer feels about the product.
 enum Sentiment { Positive, Negative, Mixed(string Reason) }
@@ -156,7 +160,7 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |
 | Calling JavaScript through checked `extern` bindings, TypeScript types, [`cairn-lang` on npm](https://www.npmjs.com/package/cairn-lang) and a Vite plugin | |
-| Eight hosts in CI, five tested editors, a language server, an MCP server, a playground | |
+| Seven hosts in CI, five tested editors, a language server, an MCP server, a playground | |
 
 Today a program reaches only what its host grants: the network with `Net`, a server on this machine with `Serve`, the page with `Dom`, the host's own globals with `Ffi`. `--steps` stops one that runs too long, and [code mode](docs/quick-start.md) adds budgets for tool calls, output, time and memory. A grant is still a grant: don't hand code you don't trust more than it needs. [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet, and [what v0.1 promises](docs/promises.md) says what will stay as it is.
 

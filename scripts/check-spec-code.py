@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every `cairn` code block in the spec, the guide and the model benchmark's primer is
+"""Every `cairn` code block in the README, the spec, the guide and the model benchmark's primer is
 checked with `cairn check` (decision 0074, from research J-9): a stale example teaches
 every model that reads it the wrong thing.
 
@@ -24,6 +24,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = sorted(glob.glob(os.path.join(ROOT, "spec", "*.md"))) + [
+    os.path.join(ROOT, "README.md"),
     os.path.join(ROOT, "docs", "guide.md"),
     os.path.join(ROOT, "bench", "models", "primer.md"),
 ]

@@ -1,0 +1,10 @@
+base64 in lines on a page: 158 answers hidden, 0 with the key in them
+base64 in folded text: 76 answers hidden, 0 with the key in them
+the same service by its other name: the last request had ada:***
+a header's name: hidden
+a redirect to a host named for it: Refused(Why: "this run may not reach `***.example.test`: its host would grant it with `Net(***.example.test)`")
+words, slower than its patience in all: word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 |
+json that ends in a number, and then a wait: {"ts":1766510000123450}|{"ts":1766510000123451}|{"ts":1766510000123452}|TimedOut(After: 400ms)
+a line that ends in a letter, and then a wait: TimedOut(After: 400ms)
+lines that end as base64 does: 550e8400-e29b-41d4-a716-446655440000|550e8400-e29b-41d4-a716-446655440001|550e8400-e29b-41d4-a716-446655440002|550e8400-e29b-41d4-a716-446655440003|550e8400-e29b-41d4-a716-446655440004|550e8400-e29b-41d4-a716-446655440005|
+a key changed while its answer came: before|now ***|

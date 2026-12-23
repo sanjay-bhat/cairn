@@ -235,8 +235,9 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>every answer is cleared of the run's keys</b> (decision 0111). A review found that a program could read its host's key out of base64 broken into lines, or by asking the same service under another name. Both are closed, and slow streams no longer time out while they arrive.</li>
       <li>Draft 6, updated: <b>the library's errors may grow</b> (decision 0110). A <code>match</code> on <code>HttpError</code> and its like needs a catch-all, so the database and the AI library can add errors in a 0.1.x.</li>
-      <li>Draft 6, updated: <b>a limit that isn't held yet is refused</b> (decision 0109). <code>[Range(1, 5)]</code> checked clean and let 99 through; it and six other attributes are errors until what acts on them is built.</li>
+      <li>Draft 6, updated: <b>a limit that isn't held yet is refused</b> (decision 0109). <code>[Range(1, 5)]</code> checked clean and let 99 through; it, seven other attributes and <code>eval</code> blocks are errors until what acts on them is built.</li>
       <li>Draft 6, updated: <b>additions that break nothing will come in 0.1.x</b> (decision 0108), so staying on 0.1 keeps getting fixes. An independent comparison with Rust, TypeScript and Bun found no feature v0.1 needs, and six things to settle first; all are.</li>
       <li>Draft 6, updated: <b>a service stuck in a loop can be stopped, and a pinned GitHub Action keeps to its release</b> (decision 0107), the two things the same review advised on top of its four.</li>
       <li>Draft 6, updated: <b>What v0.1 still needed, an independent review said, and four of its findings blocked it</b> (decision 0106), all fixed: <code>cairn check</code> now builds what it passes, so "no errors" means it builds; <code>cairn.toml</code> refuses a line nobody reads; the native command and the npm one end with the same exit codes; and a commit can name the release, which v0.1.0 needs.</li>

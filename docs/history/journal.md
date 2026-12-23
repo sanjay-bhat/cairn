@@ -5700,3 +5700,8 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   for the pull request, so the push is left out now.
 - **A mistake.** The pull request was handed over with Safari still waiting, and before the scanner and the
   second fuzzer run had begun: those run on the pull request alone, so "green" has to be read there.
+
+## 2026-12-22: milestone 3 merged, and an idea saved
+
+- **Milestone 3** reached `main` as pull request #67, with all 18 of its checks green.
+- **An atlas of the human body** is saved as a showcase for after v0.1 ([the note](../research/2026-12-22-body-atlas.md)): Three.js in front, Cairn behind, one organ first. The zoom from a whole body to a vessel is what no site was found to do; the accuracy of the text is the hardest part, and needs a qualified reviewer.

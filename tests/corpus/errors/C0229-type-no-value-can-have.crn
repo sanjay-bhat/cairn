@@ -1,0 +1,34 @@
+// A `Buffer` of something that isn't a number, or a `Map` with a key that can't be one, is
+// refused wherever the type is written, not only where a value is made (found by the fuzzer).
+void Kept(List<Buffer<bool>> all) { }
+
+Buffer<string>? Names() => None;
+
+record Seen(Set<List<int>> Points);
+
+enum Shape {
+    Dot,
+    Line(Map<List<int>, int> Lengths),
+}
+
+class Store {
+    Buffer<bool> flags;
+    Store(Buffer<bool> given) { flags = given; }
+    int Size(Buffer<string> names) => 1;
+}
+
+interface Reads {
+    int Read(Buffer<bool> from);
+}
+
+extend int {
+    int In(Set<List<int>> all) => 1;
+}
+
+// Fine by itself, and wrong for a `T` that isn't a number.
+record Frame<T>(Buffer<T> Data);
+int Width(Frame<int> good, Frame<bool> bad) => 1;
+
+// A type that holds itself ends.
+record Tree<T>(Tree<T>? Left, Set<T> Values);
+int Depth(Tree<int> good, Tree<List<int>> bad) => 1;

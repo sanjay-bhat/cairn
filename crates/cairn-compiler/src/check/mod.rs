@@ -2100,32 +2100,90 @@ impl Checker<'_> {
         }
     }
 
-    /// Reports a `Map` or `Set` inside `t` whose key type can't be hashed.
+    /// Reports a `Buffer` of `elem`, which isn't a number.
+    fn check_buffer_of(&mut self, elem: &Ty, span: Span) {
+        self.check_keys(&Ty::Buffer(Box::new(elem.clone())), span);
+    }
+
+    /// Reports a type that no value can have: a `Map` or `Set` whose key can't be hashed,
+    /// or a `Buffer` of something that isn't a number, in `t` or in a field of a generic
+    /// type in it (`Frame<bool>`, where `Frame<T>` holds a `Buffer<T>`).
     fn check_keys(&mut self, t: &Ty, span: Span) {
-        let key = match t {
-            Ty::Map(k, _) | Ty::Set(k) => Some(k),
-            _ => None,
-        };
-        if let Some(k) = key {
-            if !self.hashable(k, 0) {
+        if let Some((what, label, note)) = self.impossible(t, &mut Vec::new()) {
+            self.err(
+                Diagnostic::error("C0229", what, span)
+                    .with_label(label)
+                    .with_note(note),
+            );
+        }
+    }
+
+    /// What is wrong with `t`, its label and its note. `seen` stops at a type that contains
+    /// itself. In generic code `T` is checked where the type is given one.
+    fn impossible(
+        &self,
+        t: &Ty,
+        seen: &mut Vec<Ty>,
+    ) -> Option<(String, &'static str, &'static str)> {
+        match t {
+            Ty::Buffer(e) => {
+                let later = e.has_unknown() || matches!(**e, Ty::Param(_));
+                return (!stdlib::buffer_element(e) && !later).then(|| {
+                    (
+                        format!("a `Buffer` holds numbers, not `{e}`"),
+                        "needs `byte`, `int`, `long`, `float` or `double`",
+                        "use a `List` for anything else",
+                    )
+                });
+            }
+            Ty::Map(k, _) | Ty::Set(k) if !self.hashable(k, 0) => {
                 let what = if matches!(t, Ty::Map(..)) {
                     "a key of a `Map`"
                 } else {
                     "in a `Set`"
                 };
-                self.err(
-                    Diagnostic::error("C0229", format!("`{k}` can't be {what}"), span)
-                        .with_label("needs a type compared by value")
-                        .with_note(
-                            "numbers, strings, tuples, records and enums can; classes, lists and functions can't",
-                        ),
-                );
-                return;
+                return Some((
+                    format!("`{k}` can't be {what}"),
+                    "needs a type compared by value",
+                    "numbers, strings, tuples, records and enums can; classes, lists and functions can't",
+                ));
             }
+            _ => {}
         }
-        for part in t.parts() {
-            self.check_keys(part, span);
+        if let Some(found) = t.parts().into_iter().find_map(|p| self.impossible(p, seen)) {
+            return Some(found);
         }
+        let Ty::Named(name, args) = t else {
+            return None;
+        };
+        // A type that isn't generic is checked where it is declared.
+        if args.is_empty() || seen.len() > 32 || seen.contains(t) {
+            return None;
+        }
+        seen.push(t.clone());
+        let def = self.def(name)?;
+        let subst = self.type_subst(name, args);
+        let in_cases = def
+            .cases
+            .iter()
+            .flat_map(|c| c.fields.iter().flatten().map(|f| &f.ty));
+        def.fields
+            .iter()
+            .map(|f| &f.ty)
+            .chain(in_cases)
+            .find_map(|ft| {
+                let given = ft.subst(&subst);
+                (given != *ft).then(|| self.impossible(&given, seen))?
+            })
+    }
+
+    /// The types a function's signature is written with, each reported where it is written.
+    fn check_signature(&mut self, f: &FnDecl, sig: &FnSig) {
+        for (p, written) in sig.params.iter().zip(&f.params) {
+            let at = written.ty.as_ref().map_or(written.span, |t| t.span);
+            self.check_keys(&p.ty, at);
+        }
+        self.check_keys(&sig.ret, f.ret.span);
     }
 
     /// The full name of what `name`, written in this file, means: itself in a program of
@@ -3034,6 +3092,7 @@ impl Checker<'_> {
         // fuzzer's seed 330).
         for (p, sig) in written.iter().zip(sigs) {
             let at = p.ty.as_ref().map_or(p.span, |t| t.span);
+            self.check_keys(&sig.ty, at);
             if sig.ty == Ty::Void {
                 self.err(
                     Diagnostic::error("C0204", "a field can't be `void`", at)
@@ -3074,6 +3133,7 @@ impl Checker<'_> {
                     None => self.func(&f.name.name).cloned(),
                 };
                 if let Some(sig) = sig {
+                    self.check_signature(f, &sig);
                     if owner.is_none() && item.attrs.iter().any(|a| a.path.to_string() == "Tool") {
                         let key = self.full(&sig.name);
                         self.note_tool(key, f.name.span);
@@ -3167,6 +3227,7 @@ impl Checker<'_> {
                             uses: self.under_method(f, &sig.uses, m.is_static),
                             ..FnCtx::default()
                         };
+                        self.check_signature(f, &sig);
                         self.with_ctx(ctx, |c| c.fn_body(f, &sig));
                     }
                     if let ItemKind::Property(p) = &m.kind {
@@ -3185,6 +3246,7 @@ impl Checker<'_> {
                             uses: Under::pure("a property"),
                             ..FnCtx::default()
                         };
+                        self.check_keys(&ty, p.ty.span);
                         self.with_ctx(ctx, |c| {
                             let found = c.value(&p.body, Some(&ty));
                             c.expect_ty(p.body.span, &found, &ty);
@@ -3204,7 +3266,16 @@ impl Checker<'_> {
                 });
             }
             ItemKind::Field(fd) => {
-                let (Some(owner), Some(init)) = (owner, &fd.init) else {
+                let Some(owner) = owner else { return };
+                let Some(init) = &fd.init else {
+                    let ctx = self.member_ctx(owner, false, None);
+                    self.with_ctx(ctx, |c| {
+                        // Anything else wrong with it was reported while collecting.
+                        let before = c.diags.len();
+                        let ty = c.resolve(&fd.ty);
+                        c.diags.truncate(before);
+                        c.check_keys(&ty, fd.ty.span);
+                    });
                     return;
                 };
                 let mut ctx = self.member_ctx(owner, false, None);
@@ -3241,6 +3312,10 @@ impl Checker<'_> {
                     .def(owner)
                     .and_then(|d| d.ctor.clone())
                     .unwrap_or_default();
+                for (p, written) in params.iter().zip(&ctor.params) {
+                    let at = written.ty.as_ref().map_or(written.span, |t| t.span);
+                    self.check_keys(&p.ty, at);
+                }
                 self.with_ctx(ctx, |c| {
                     c.push();
                     for p in &params {
@@ -4125,6 +4200,7 @@ impl Checker<'_> {
         let Some(sig) = self.func(&f.name.name).cloned() else {
             return;
         };
+        self.check_signature(f, &sig);
         // Each name in its `uses` clause was checked when the declarations were collected
         // (`symbols::declared`), as every function's is: checking them here too said each
         // mistake twice (found by research L, 11 December 2026).
@@ -4236,6 +4312,7 @@ impl Checker<'_> {
         else {
             return;
         };
+        self.check_signature(f, &sig);
         let name = &f.name;
         let host = self.syms.hosts.get(owner).cloned().unwrap_or_default();
         let shown = crate::project::short(owner).to_string();
@@ -4712,6 +4789,7 @@ impl Checker<'_> {
                         symbols::fn_sig(&r, f, false, &self.ctx.generics, &mut d)
                     };
                     self.diags.extend(d);
+                    self.check_signature(f, &sig);
                     // Bound first so the function can call itself.
                     self.local_fns.push(sig.clone());
                     let kind = LocalKind::Fn(self.local_fns.len() - 1);
@@ -8172,19 +8250,7 @@ impl Checker<'_> {
                         }
                         if id.name == "Buffer" {
                             let elem = tys.first().cloned().unwrap_or(Ty::Unknown);
-                            // In generic code `T` is checked when the code is made for a type.
-                            let later = elem.has_unknown() || matches!(elem, Ty::Param(_));
-                            if !stdlib::buffer_element(&elem) && !later {
-                                self.err(
-                                    Diagnostic::error(
-                                        "C0229",
-                                        format!("a `Buffer` holds numbers, not `{elem}`"),
-                                        callee.span,
-                                    )
-                                    .with_label("needs `byte`, `int`, `long`, `float` or `double`")
-                                    .with_note("use a `List` for anything else"),
-                                );
-                            }
+                            self.check_buffer_of(&elem, callee.span);
                             self.buffer_length(args, "Buffer", span);
                             return Ty::Buffer(Box::new(elem));
                         }

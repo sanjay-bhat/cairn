@@ -44,6 +44,20 @@ pub(crate) struct Loaded {
     pub(crate) tests: Vec<String>,
 }
 
+/// Why nothing could be read, with the exit code it has (docs/commands.md): nothing named is
+/// a command that can't be carried out; the rest is something wrong with what was named.
+fn refused(why: &str) -> Outcome {
+    let said = format!("error: {why}\n");
+    if why == NOTHING_NAMED {
+        Outcome::usage(said)
+    } else {
+        Outcome::fail(said)
+    }
+}
+
+const NOTHING_NAMED: &str =
+    "name a `.crn` file or a project's folder (there is no `cairn.toml` here)";
+
 fn load(paths: &[String]) -> Result<Loaded, String> {
     let mut o = CheckOptions {
         files: paths.to_vec(),
@@ -51,9 +65,7 @@ fn load(paths: &[String]) -> Result<Loaded, String> {
     };
     o.find_project()?;
     if o.files.is_empty() {
-        return Err(
-            "name a `.crn` file or a project's folder (there is no `cairn.toml` here)".into(),
-        );
+        return Err(NOTHING_NAMED.into());
     }
     let mut db = Database::new();
     let mut files = o.files.clone();
@@ -89,27 +101,27 @@ pub fn why_command(args: &[String]) -> Outcome {
                 Some("json") => json = true,
                 Some("text") => json = false,
                 other => {
-                    return Outcome::fail(format!(
+                    return Outcome::usage(format!(
                         "error: `--format` takes `text` or `json`, not `{}`\n",
                         other.unwrap_or("")
                     ))
                 }
             },
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!("error: unknown option `{flag}`\n"))
+                return Outcome::usage(format!("error: unknown option `{flag}`\n"))
             }
             name if capability.is_none() => capability = Some(name.to_string()),
             path => paths.push(path.to_string()),
         }
     }
     let Some(capability) = capability else {
-        return Outcome::fail(
+        return Outcome::usage(
             "error: name a capability, or `todo`, `panic`, `Unwrap` or `extern`: `cairn why Net`, `cairn why todo src/`\n".into(),
         );
     };
     let loaded = match load(&paths) {
         Ok(l) => l,
-        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+        Err(why) => return refused(&why),
     };
     // What code rests on besides a capability (decision 0074, J-3): unfinished code, the
     // ways it stops itself, and its bindings.
@@ -251,7 +263,7 @@ fn why_rests(loaded: &Loaded, kind: &str, json: bool) -> Outcome {
 pub fn emit_reach(paths: &[String]) -> Outcome {
     let loaded = match load(paths) {
         Ok(l) => l,
-        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+        Err(why) => return refused(&why),
     };
     let mut caps: Vec<(String, Value)> = Vec::new();
     for (need, from) in capabilities(&loaded.db, &loaded.files, None) {
@@ -514,7 +526,7 @@ fn logs_table(loaded: &Loaded) -> Option<Vec<Value>> {
 pub fn emit_logs(paths: &[String]) -> Outcome {
     let loaded = match load(paths) {
         Ok(l) => l,
-        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+        Err(why) => return refused(&why),
     };
     match logs_table(&loaded) {
         Some(events) => Outcome::ok(events.iter().map(|e| e.to_json() + "\n").collect()),
@@ -529,7 +541,7 @@ pub fn emit_logs(paths: &[String]) -> Outcome {
 pub fn emit_wire(paths: &[String]) -> Outcome {
     let loaded = match load(paths) {
         Ok(l) => l,
-        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+        Err(why) => return refused(&why),
     };
     let v = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
     Outcome::ok(v.to_json() + "\n")

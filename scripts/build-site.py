@@ -231,7 +231,7 @@ def serve_card():
     # (decision 0080), measured since 14 December 2026.
     compiled = r["bar"].get("against") == "typescript-compiled"
     if compiled:
-        names = [("cairn", "Cairn"), ("typescript-compiled", "TypeScript"), ("typescript", "TypeScript, run from source"), ("rust", "Rust (native)")]
+        names = [("cairn", "Cairn"), ("typescript-compiled", "TypeScript on Node"), ("typescript", "TypeScript on Node, run from source"), ("rust", "Rust (native)")]
     for key, _ in names:
         if key not in rows:
             sys.exit(f"bench/serve/results/{runs[-1]} has no result for {key}")
@@ -668,12 +668,16 @@ def main():
                 "fixedCheck": (after.stdout + after.stderr).strip(),
             })
 
-    # The AI examples: they check today; the features they use compile in later phases.
+    # The AI examples. Their types are right, and nothing they use is built until a later
+    # phase, which `cairn check` says of them (C0301, decision 0106). Any other error is a
+    # mistake in the example.
     data["examples"] = []
     for slug, title, phase in EXAMPLES:
         path = os.path.join(ROOT, "examples", slug + ".crn")
         r = run([cairn, "check", path])
-        if r.returncode != 0:
+        report = json.loads(run([cairn, "check", "--format", "json", path]).stdout)
+        wrong = [d for d in report["diagnostics"] if d["severity"] == "error" and d["code"] != "C0301"]
+        if wrong or (r.returncode != 0 and not report["diagnostics"]):
             sys.exit(f"examples/{slug}.crn doesn't check:\n{r.stdout}{r.stderr}")
         data["examples"].append({
             "id": slug,

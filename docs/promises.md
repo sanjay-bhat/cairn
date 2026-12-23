@@ -6,13 +6,18 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 
 ## What holds in every 0.1.x
 
-- **A program that builds keeps building, and does the same.** A `0.1.x` release only fixes things. New features wait for `0.2`.
-- **The command line:** the commands and options `cairn --help` lists, and what an exit code means.
+- **A program that builds keeps building, and does the same.** A `0.1.x` release fixes things, and may add some: a library, a type, a function, a command, an option. Your own names win over new ones, so what is added can't get in your way. Anything that could waits for `0.2`: a new method on a type that exists, a new case in a library's enum, a new reserved word.
+- **The command line:** the commands `cairn --help` lists, the options `cairn <command> --help` does, and [what an exit code means](commands.md).
 - **What tools read:** the fields of `cairn check --format json` and `cairn test --format json`. A field may be added; none goes away or changes its meaning.
-- **`cairn.toml`:** the keys [chapter 6](../spec/06-modules-and-packages.md) describes.
+- **`cairn.toml`:** `name`, `namespace`, `version` and `cairn` under `[package]`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
+- **"No errors" means it builds.** What `cairn check` passes, `cairn build` builds.
 - **The npm package's typed parts:** `cairn-lang/codemode`, `cairn-lang/vite` and the typed part of `cairn-lang/compiler`. What isn't in their type files isn't promised.
 
-**There are two exceptions.** A fix may refuse a program that built before if the program built only because of a bug in Cairn, or if letting it build was a security hole. The release's notes say so.
+**There are three exceptions,** and the release's notes name each one:
+
+- A fix may refuse a program that built before, if it built only because of a bug in Cairn.
+- A fix may refuse one if letting it build was a security hole.
+- A security fix may change what a running program may do, or what it accepts: a request that went out may be refused, a limit may get lower. A hole isn't a feature, even if somebody was using it.
 
 ## What holds after 0.1 too
 
@@ -22,6 +27,8 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 ## What may change in any release
 
 - **The words of a message.** Read the code (`C0261`), not the sentence.
+- **Warnings.** A release may warn about something it let pass before. A warning alone never fails a build, and the exit code stays 0.
+- **Output this page doesn't name.** It is there to be used, and its shape isn't settled: `cairn check --emit ...`, `cairn why --format json`, `cairn audit`, the fields of a log record, and the tools and answers of `cairn mcp`.
 - **How many steps a program takes.** A better compiler makes fewer. Leave room in a budget; don't set it to the exact count.
 - **The files a build writes.** Their size and bytes change, and the `.wasm` and the `.mjs` beside it belong together: always deploy both from the same build.
 - **Recordings.** A trace replays with the Cairn that recorded it, and any other refuses it by name. Keep the version with the trace, or record again.
@@ -39,12 +46,14 @@ One line under `[package]` in `cairn.toml`:
 cairn = "0.1"
 ```
 
-It is the oldest Cairn the project works with. An older one stops there and says so, before it trips over something it has never heard of. A newer one carries on. `"0.1.2"` works too, for a project that needs a certain fix, and `cairn new` writes the line for you.
+**No line means `0.1`.** Every Cairn takes such a project, and if a later one ever has to know which rules it was written for, it goes by 0.1's.
+
+The line is the oldest Cairn the project works with. An older one stops there and says so, before it trips over something it has never heard of. A newer one carries on. `"0.1.2"` works too, for a project that uses something 0.1.2 added or fixed. `cairn new` writes the version it is, which is the oldest you know works.
 
 It doesn't choose a version for you: npm does that. Install an exact one (`npm install --save-dev --save-exact --ignore-scripts cairn-lang`), and everyone on the project gets the same.
 
 ## What isn't promised
 
-- **Fixes for old versions.** Only the latest release gets them. Cairn is one person's project, with AI doing much of the typing.
+- **Fixes for old versions.** Only the latest release gets them, security fixes too. Additions go into `0.1.x` so that staying on it is staying on the latest; the day `0.2` is out, `0.1` gets no more. Cairn is one person's project, with AI doing much of the typing.
 - **Places it isn't tested as a promise:** Deno and Bun run the npm package today, and nothing here says they will tomorrow. Node 22 or later is the promise, and Node 24 for a program that waits.
 - **That it is finished.** [The roadmap](roadmap.html) says what isn't there. What the compiler can't build yet is refused by name, with code `C0301`, never built wrong on purpose.

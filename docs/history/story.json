@@ -4575,6 +4575,87 @@
      "sources": [
       "decision:0105"
      ]
+    },
+    {
+     "id": "d0106-the-green-light",
+     "title": "The green light",
+     "scene": "fork",
+     "caption": "The inspector stamped the plans \"no errors\", and the builder sent some of them back. So which one is lying?",
+     "options": [
+      {
+       "label": "The inspector tries building it first",
+       "chosen": true
+      },
+      {
+       "label": "Say the stamp is only about spelling"
+      },
+      {
+       "label": "Give the inspector a list of what the builder can't do"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A promise is worth what checks it."
+      }
+     ],
+     "sources": [
+      "decision:0106"
+     ]
+    },
+    {
+     "id": "d0107-stop-means-stop",
+     "title": "Stop means stop",
+     "scene": "fork",
+     "caption": "The runner is going in circles and can't hear the whistle. Who stops him?",
+     "options": [
+      {
+       "label": "The coach checks for a pulse, then walks on and stops him",
+       "chosen": true
+      },
+      {
+       "label": "Make every runner look up at every step"
+      },
+      {
+       "label": "Tackle anyone who runs for long"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Only a process outside the loop can end the loop."
+      }
+     ],
+     "sources": [
+      "decision:0107"
+     ]
+    },
+    {
+     "id": "d0108-the-small-print",
+     "title": "The small print",
+     "scene": "fork",
+     "caption": "Stay on 0.1 and be safe, says the promise. But repairs go only to the newest, and new things only to 0.2. Spot the trap?",
+     "options": [
+      {
+       "label": "New things that break nothing come to 0.1 too",
+       "chosen": true
+      },
+      {
+       "label": "Say the trap out loud and keep it"
+      },
+      {
+       "label": "Repair two versions at once, with one pair of hands"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "It is cheap to change a promise only before it is made."
+      }
+     ],
+     "sources": [
+      "decision:0108"
+     ]
     }
    ]
   },

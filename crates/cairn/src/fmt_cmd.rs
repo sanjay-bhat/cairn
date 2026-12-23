@@ -87,7 +87,7 @@ pub fn fmt_command(args: &[String]) -> Outcome {
             "--" if options => options = false,
             "--check" if options => check = true,
             flag if options && flag.starts_with('-') => {
-                return Outcome::fail(format!(
+                return Outcome::usage(format!(
                     "error: unknown option `{flag}`. Usage: cairn fmt [--check] <file.crn or folder>..."
                 ))
             }
@@ -111,7 +111,7 @@ pub fn fmt_command(args: &[String]) -> Outcome {
         }
     }
     if paths.is_empty() {
-        return Outcome::fail(
+        return Outcome::usage(
             "error: `cairn fmt` rewrites files, so say which. Usage: cairn fmt [--check] <file.crn or folder>... (`cairn fmt .` for this folder; with no path in a project, the project's files)".into(),
         );
     }

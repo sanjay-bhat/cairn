@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn a_manifest_gives_a_name_and_a_namespace() {
-        let m = manifest("[package]\nname = \"acme-support\"  # the package\nversion = \"0.3.0\"\nuses = [\"Net\"]\n\n[dependencies]\nname = \"not this one\"\n").unwrap();
+        let m = manifest("[package]\nname = \"acme-support\"  # the package\nversion = \"0.3.0\"\n\n[run]\ngrant = []\n").unwrap();
         assert_eq!(
             m,
             Manifest {

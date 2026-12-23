@@ -543,7 +543,7 @@ function declaresProtected(cairn, dir, task) {
   return { shadowed, reshaped };
 }
 
-/** What the builder says about code that `cairn check` accepts but a later phase builds. */
+/** What the builder says about valid code that it can't build yet. */
 function laterPhaseText(cairn, dir) {
   const r = cairnRun(cairn, ["build", "solution.crn"], dir);
   return `${r.stderr}${r.stdout}`.replaceAll(dir + "/", "").trim();
@@ -627,9 +627,10 @@ export function evaluate(cairn, code, task, dir) {
     // `cairn check` writes the errors to standard error and the count to standard output.
     const text = ownErrors ? `${own.stderr}${own.stdout}` : String(file.error ?? "").replaceAll(dir + "/", "");
     const lines = code.trimEnd().split("\n").length;
-    // Valid Cairn that a later phase of the compiler builds: `cairn check` accepts it, and
-    // only the build refuses. That is the compiler's gap, not the model's mistake.
-    if (!ownErrors && /^error\[C0301\]/m.test(text)) {
+    // Valid Cairn that the compiler can't build yet, which `cairn check` says by C0301 and no
+    // other error (decision 0106). That is the compiler's gap, not the model's mistake.
+    const codes = (text.match(/^error\[C\d{4}\]/gm) ?? []).map((e) => e.slice(6, 11));
+    if (codes.length > 0 && codes.every((c) => c === "C0301")) {
       return {
         outcome: "needs-later-phase",
         errors: ["C0301"],

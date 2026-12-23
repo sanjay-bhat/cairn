@@ -571,7 +571,7 @@ footer .wordmark { color: var(--fg); }
           <tr><td>Memory</td><td>Garbage collected (.NET runtime)</td><td>Ownership and borrowing</td><td class="crn">Garbage collected by the host's Wasm GC, so there's no runtime to download</td></tr>
           <tr><td>Tests</td><td>A separate package (xUnit)</td><td>Built in: <code>#[test]</code></td><td class="crn">Built in: <code>test "name" { ... }</code> next to the code</td></tr>
           <tr><td>Compiles to</td><td>.NET IL</td><td>Native code, or Wasm</td><td class="crn">WebAssembly with GC: browsers, Node, Deno, edge workers</td></tr>
-          <tr><td>Errors for tools</td><td>Text, and SARIF</td><td>Text, and JSON</td><td class="crn">Text, or JSON where every fix is data a tool can apply (below)</td></tr>
+          <tr><td>Errors for tools</td><td>Text, and SARIF</td><td>Text, and JSON with fixes, each saying how sure it is</td><td class="crn">The same, and shown below</td></tr>
         </tbody>
       </table>
     </details>
@@ -677,11 +677,11 @@ footer .wordmark { color: var(--fg); }
       <h2>Why not just use…</h2>
     </div>
     <div class="compare reveal" role="group" aria-label="Pick what you'd use instead">
-      <details name="compare" open><summary>TypeScript</summary><p><b>Pick Cairn for</b> enums with data, exhaustive <code>match</code>, no <code>undefined</code>, typed model calls. <b>People stay for</b> the DOM and npm.</p></details>
+      <details name="compare" open><summary>TypeScript</summary><p><b>Pick Cairn for</b> permissions in every signature, checked before anything runs, and enums with an exhaustive <code>match</code>. <b>People stay for</b> the DOM and npm.</p></details>
       <details name="compare"><summary>Rust + Wasm</summary><p><b>Pick Cairn for</b> no borrow checker, and graphs without <code>Rc&lt;RefCell&gt;</code>. <b>People stay for</b> raw speed, SIMD and crates.</p></details>
       <details name="compare"><summary>C# and Blazor</summary><p><b>Pick Cairn for</b> small downloads, with no .NET runtime to ship. <b>People stay for</b> real C#, NuGet and Microsoft.</p></details>
-      <details name="compare"><summary>Kotlin/Wasm</summary><p><b>Pick Cairn for</b> a lighter toolchain, with AI in the language. <b>People stay for</b> Compose, multiplatform and JetBrains.</p></details>
-      <details name="compare"><summary>MoonBit</summary><p><b>Pick Cairn for</b> C#-style syntax, with model calls, tools and permissions in the language. <b>People stay for</b> Rust-style types on Wasm GC, already tiny.</p></details>
+      <details name="compare"><summary>Kotlin/Wasm</summary><p><b>Pick Cairn for</b> a lighter toolchain, and permissions in the language. <b>People stay for</b> Compose, multiplatform and JetBrains.</p></details>
+      <details name="compare"><summary>MoonBit</summary><p><b>Pick Cairn for</b> C#-style syntax, with tools and permissions in the language. <b>People stay for</b> Rust-style types on Wasm GC, already tiny.</p></details>
     </div>
   </div>
 </section>
@@ -1398,7 +1398,7 @@ function showWhy(id) {
   const badge = x ? `<span class="badge soon">runs from Phase ${Number(x.phase)}</span>` : `<span class="badge ok">runs today</span>`;
   // The text is this page's own, chosen by a known name: an unknown one gives nothing.
   const say = Object.hasOwn(WHY, id) ? WHY[id] : "";
-  $("#whysay").innerHTML = `<p>${say}</p><div class="badges"><span class="badge ok">cairn check: no errors</span>${badge}</div>`;
+  $("#whysay").innerHTML = `<p>${say}</p><div class="badges"><span class="badge ok">${x ? "types: all right" : "cairn check: no errors"}</span>${badge}</div>`;
   $("#whyfile").textContent = x ? `examples/${x.id}.crn` : HOLES.file;
   render($("#whycode"), x ? x.source : data.agents.source, "crn");
   $("#whycode").scrollTop = 0;

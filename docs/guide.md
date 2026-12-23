@@ -267,7 +267,7 @@ flowchart LR
     E -. "not supported yet" .-> X
 ```
 
-The checker doesn't stop at the first mistake: it reports as many errors as it can in one go, syntax and type errors together. Only the code generator needs a program with no errors. `cairn check` stops after the type checker; `cairn build` goes all the way to the `.wasm` file; `cairn run` also runs it.
+The checker doesn't stop at the first mistake: it reports as many errors as it can in one go, syntax and type errors together. Only the code generator needs a program with no errors. `cairn check` runs the code generator too, over a program with no errors, and keeps nothing: that way "no errors" means it builds ([decision 0106](decisions/0106-no-errors-means-it-builds.md)). `cairn build` writes the `.wasm` file; `cairn run` also runs it.
 
 ---
 

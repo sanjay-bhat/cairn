@@ -118,13 +118,13 @@ pub fn starter(kind: &str, name: &str, version: &str) -> Result<Vec<(String, Str
         .collect())
 }
 
-/// The `cairn` a project made by `version` asks for (decision 0104): its line, `0.1`, whose
-/// releases all build what the first did. Before 0.1 each release stands alone.
+/// The `cairn` a project made by `version` asks for: that very version, the oldest the
+/// project is known to work with, since a later `0.1.x` may add what it uses (decision 0108).
 fn line(version: &str) -> &str {
-    match version.rsplit_once('.') {
-        Some((line, _)) if line != "0.0" => line,
-        _ if version.is_empty() => "0.0.0",
-        _ => version,
+    if version.is_empty() {
+        "0.0.0"
+    } else {
+        version
     }
 }
 
@@ -156,8 +156,8 @@ mod tests {
         let text = |p: &str| files.iter().find(|(f, _)| f == p).unwrap().1.clone();
         assert!(text("cairn.toml").contains("name = \"shop\""));
         assert!(text("cairn.toml").contains("cairn = \"0.0.90\""));
-        assert_eq!(line("0.1.3"), "0.1");
-        assert_eq!(line("1.4.0"), "1.4");
+        assert_eq!(line("0.1.3"), "0.1.3");
+        assert_eq!(line(""), "0.0.0");
         assert_eq!(line("0.0.0"), "0.0.0");
         assert!(text("worker.mjs").contains("import compiled from \"./shop.wasm\";"));
         assert!(text("wrangler.toml").starts_with("name = \"shop\"\n"));

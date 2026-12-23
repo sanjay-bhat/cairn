@@ -852,6 +852,12 @@ A third inspector got in anyway, by tearing the envelope down the middle: half a
 
 Can the key still get out if a service reads it out backwards? Yes. We wrote that down as well, in the place where people look, because "unbreakable" is what the last fellow said.
 
+Decision 106 is the snag list, from an outsider asked one question: what would embarrass us on opening night? Four things. The inspector's "no errors" stamp was only about the drawings, and the builder sometimes sent them back; now the inspector builds a quick one in the back yard before stamping. The settings file nodded politely at lines it had never heard of, including one that looked like a padlock and was a sticker; now it says "I don't know that word". Two copies of the same tool disagreed about what a failure sounds like, so they were made to sing one note. And the machine that numbers our releases could not count to 0.1.0. We'd have found that out on the day. Lovely.
+
+Decision 107 is about the word "stop". A program lost in an endless loop is like a man counting sheep with earplugs in: you can shout all you like. The old launcher shouted once and then stood there, politely, for ever. The new one checks for a pulse, waits ten seconds, and pulls the plug; shout twice and it takes the hint after one. Same decision, other word: "pinned". Our robot for checking pull requests could be nailed to one version, and it was, except that the first thing it did each morning was go out and buy the newest compiler in the shop. Now the nail goes through both.
+
+Decision 108 is about small print, read before signing for once. We had promised that anyone who stays on version 0.1 is safe, that every new toy comes in 0.2, and that only the newest version gets repairs. Read those three together and you find we'd promised to abandon people for doing as they were told. So new toys that break nothing now come to 0.1 as well. We found this by asking a stranger to compare us with Rust, TypeScript and Bun, the big kids. They told us what to copy: nothing yet. Then they told us to stop advertising a feature we haven't built. Rude, correct, fixed.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

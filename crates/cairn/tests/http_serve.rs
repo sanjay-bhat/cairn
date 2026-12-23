@@ -135,6 +135,38 @@ fn a_program_serves_requests_and_stops_when_it_is_told_to() {
     assert_eq!(run, own);
 }
 
+/// A handler that computes without pausing keeps the program from hearing that it should
+/// stop, and only `kill -9` ended it. `cairn run` ends it now (decision 0107): ten seconds
+/// after it was told once, a second after it was told again; and one whose handler does end
+/// in that time gives its answer and stops cleanly.
+#[test]
+fn a_service_stuck_in_a_loop_can_be_stopped() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    if !cfg!(unix) {
+        eprintln!("skipped: the script stops the program with a signal");
+        return;
+    }
+    let got = said(
+        &node,
+        &source(),
+        &[
+            "serve-stuck.mjs",
+            "--",
+            env!("CARGO_BIN_EXE_cairn"),
+            "run",
+            "--grant",
+            "Serve,Clock",
+            "--listen",
+            "127.0.0.1:0",
+            "serve-stuck.crn",
+        ],
+    );
+    expect("serve-stuck.txt", &got);
+}
+
 #[test]
 fn a_server_has_a_pool_a_queue_and_a_record_for_each_request() {
     let Some(node) = node() else {

@@ -2633,7 +2633,7 @@ function httpHeaders(response, hide) {
   response.headers.forEach((value, name) => {
     // How long the answer was says how long a key taken out of it is; and compressed, how
     // alike its parts are, a key among them.
-    if (hide.size > 0 && name === "content-length") return;
+    if (hide.size > 0 && (name === "content-length" || name === "content-range")) return;
     names.push(name);
     values.push(hideText(value, hide));
   });
@@ -3869,8 +3869,35 @@ function makeServer(options, spawn, emit, panicLog) {
 // `kill`, where a terminal's Ctrl-C reaches both) and so says who it is. One instance
 // ending, by a panic or because it was stopped, doesn't end the others: the server is
 // over when it says so, and what this gives back waits for that and is the exit code.
-function commandServes(serving, watch, finish) {
-  const stop = () => serving.stop();
+//
+// A handler that computes without pausing keeps this from hearing any of it. So under
+// `cairn run` it says that it is alive, in a file the command names (`CAIRN_RUN_ALIVE`):
+// once at the start, and twice a second from the stop on. The command ends a program that
+// has gone quiet (decision 0107).
+async function commandServes(serving, watch, finish) {
+  const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
+  const sign = parent > 0 && watch ? hostEnv("CAIRN_RUN_ALIVE") : undefined;
+  const { unlinkSync, writeFileSync } = sign ? await import("node:fs") : {};
+  let beats = 0;
+  let stopping = false;
+  const beat = () => {
+    if (!sign) return;
+    try {
+      writeFileSync(sign, String(beats++));
+    } catch {
+      // The command is gone, and its folder with it; or the disk is full. Without the
+      // file the command can't tell, and leaves the program to end by itself.
+      try {
+        unlinkSync(sign);
+      } catch {}
+    }
+  };
+  beat();
+  const stop = () => {
+    stopping = true;
+    beat();
+    serving.stop();
+  };
   if (HOST === "deno") {
     for (const signal of ["SIGINT", "SIGTERM"]) {
       try {
@@ -3898,9 +3925,9 @@ function commandServes(serving, watch, finish) {
     process.on("SIGINT", signalled);
     process.on("SIGTERM", signalled);
   }
-  const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
   if (parent > 0 && watch) {
     const timer = setInterval(() => {
+      if (stopping) beat();
       if (process.ppid === parent) return;
       clearInterval(timer);
       stop();
@@ -6521,19 +6548,20 @@ export async function run() {
   // says so.
   const serving = made.serve;
   const served = serving
-    ? commandServes(serving, watch, () => {
+    ? await commandServes(serving, watch, () => {
         finished = true;
         output.flush();
       })
     : null;
   try {
     const result = await call("main");
-    if (serving?.serving) return await served();
+    // One that couldn't listen is over at once, and says why (`failure`).
+    if (serving?.serving || serving?.failure) return await served();
     finished = true;
     output.flush();
     return typeof result === "number" ? result : 0;
   } catch (error) {
-    if (serving?.serving) return await served();
+    if (serving?.serving || serving?.failure) return await served();
     finished = true;
     output.flush();
     if (error instanceof CancelledError) {

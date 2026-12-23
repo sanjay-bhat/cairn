@@ -2,6 +2,10 @@
 // annotations made from `cairn check --format json`, and the summary made from two
 // `cairn check --emit reach` reports. Run by scripts/check.sh and CI.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { annotations, code, escapeData, escapeProperty, summary } from "../action/cairn-action.mjs";
 
 // Workflow commands: a message can't end the command early or forge another one.
@@ -182,4 +186,76 @@ assert.ok(trees.includes("- `util@1.0.0` is now `util@1.1.0`, needed by `burst`"
 assert.ok(trees.includes("- new: `added@0.1.0`, needed by `burst`") && trees.includes("- gone: `old@2.0.0`, needed by `burst`"), trees);
 assert.ok(!trees.includes("fake-burst"), trees);
 
-console.log("action: annotations and summary ok");
+// Which release the Action installs (action/install.sh, decision 0107): the one it is
+// pinned to, by tag or by commit, unless `version` says otherwise. `gh` is a stand-in that
+// knows two releases and writes down what it was asked.
+if (process.platform !== "win32") {
+  const work = mkdtempSync(join(tmpdir(), "cairn-action-"));
+  try {
+    const sha = "1d2692d7".padEnd(40, "0");
+    writeFileSync(
+      join(work, "gh"),
+      `#!/usr/bin/env bash
+echo "$*" >> "$RUNNER_TEMP/asked"
+case "$1 $2" in
+  "release view") echo v0.0.99 ;;
+  "api --paginate") case "$*" in *'"${sha}"'*) echo v0.0.65 ;; esac ;;
+  "release download")
+    tag=$3; dir="\${!#}"; [ "$dir" = --clobber ] && dir="$RUNNER_TEMP/cairn-download"
+    at="cairn-$tag-linux-x64"; mkdir -p "$RUNNER_TEMP/$at"
+    printf '#!/bin/sh\\necho "cairn %s"\\n' "$tag" > "$RUNNER_TEMP/$at/cairn"; chmod +x "$RUNNER_TEMP/$at/cairn"
+    tar czf "$dir/$at.tar.gz" -C "$RUNNER_TEMP" "$at"
+    cd "$dir"; if command -v sha256sum > /dev/null; then sha256sum "$at.tar.gz"; else shasum -a 256 "$at.tar.gz"; fi > SHA256SUMS ;;
+  *) exit 9 ;;
+esac
+`,
+    );
+    chmodSync(join(work, "gh"), 0o755);
+    let n = 0;
+    const install = (VERSION, ACTION_REF, GITHUB_ACTION_PATH = "") => {
+      const temp = join(work, String(n++));
+      mkdirSync(temp);
+      const r = spawnSync("bash", [new URL("../action/install.sh", import.meta.url).pathname], {
+        encoding: "utf8",
+        env: { PATH: `${work}:${process.env.PATH}`, RUNNER_OS: "Linux", RUNNER_ARCH: "X64", RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), GIVEN: "", VERSION, ACTION_REF, GITHUB_ACTION_PATH },
+      });
+      const ran = /^cairn (v\S+)$/m.exec(r.stdout)?.[1];
+      const asked = existsSync(join(temp, "asked")) ? readFileSync(join(temp, "asked"), "utf8") : "";
+      return { ran, status: r.status, out: r.stdout + r.stderr, latest: asked.includes("release view") };
+    };
+    for (const [what, version, ref, ran, latest] of [
+      ["pinned to a tag", "", "v0.0.65", "v0.0.65", false],
+      ["pinned to a release's commit", "", sha, "v0.0.65", false],
+      ["at a branch", "", "main", "v0.0.99", true],
+      ["used from its own repository", "", "", "v0.0.99", true],
+      ["a tag that is no version", "", "v0.0.65-rc.1", "v0.0.99", true],
+      ["`version` over the pin", "v0.0.60", "v0.0.65", "v0.0.60", false],
+      ["`version: latest` over the pin", "latest", "v0.0.65", "v0.0.99", true],
+    ]) {
+      const got = install(version, ref);
+      assert.deepEqual([got.status, got.ran, got.latest], [0, ran, latest], `${what}: ${got.out}`);
+      assert.equal(got.out.includes("::notice::"), version === "" && latest, `${what}: ${got.out}`);
+    }
+    // A runner that doesn't say which: the folder it unpacked the Action in does.
+    const unpacked = (ref) => `/home/runner/work/_actions/sanjay-bhat/cairn/${ref}/action`;
+    for (const [ref, ran] of [["v0.0.65", "v0.0.65"], [sha, "v0.0.65"], ["a/branch", "v0.0.99"]]) {
+      const got = install("", "", unpacked(ref));
+      assert.deepEqual([got.status, got.ran], [0, ran], `${ref}: ${got.out}`);
+    }
+    assert.equal(install("", sha.toUpperCase()).ran, "v0.0.65");
+    // None falls back to the latest.
+    for (const [what, version, ref, say] of [
+      ["a commit no release was made from", "", "f".repeat(40), "no release was made from"],
+      ["half a version", "", "v0.0", "which is no release"],
+      ["a version that is none", "main", "v0.0.65", "`version` is a release such as"],
+    ]) {
+      const got = install(version, ref);
+      assert.equal(got.status, 1, `${what}: ${got.out}`);
+      assert.ok(got.out.includes(say) && !got.latest && got.ran === undefined, `${what}: ${got.out}`);
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+console.log("action: annotations, summary and the release it installs ok");

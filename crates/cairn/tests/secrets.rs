@@ -222,7 +222,7 @@ fn a_run_is_told_its_settings_and_secrets_by_name() {
         ),
     ] {
         let (code, _, err) = run(&args);
-        assert_eq!(code, Some(1), "{args:?}: {err}");
+        assert_eq!(code, Some(2), "{args:?}: {err}");
         assert!(err.contains(why), "{args:?}: {err}");
     }
     // A project names them in its manifest.

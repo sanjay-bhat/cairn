@@ -92,7 +92,7 @@ fn what_is_not_json_is_answered_and_the_server_carries_on() {
 #[test]
 fn it_takes_no_arguments() {
     let (code, out, err) = talk(&["mcp", "file.crn"], "");
-    assert_eq!(code, Some(1));
+    assert_eq!(code, Some(2));
     assert_eq!(out, "");
     assert!(
         err.contains("`cairn mcp` takes only `--root <folder>`"),

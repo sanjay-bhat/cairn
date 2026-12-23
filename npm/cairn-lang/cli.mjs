@@ -58,23 +58,68 @@ function program(target) {
 
 // A command's arguments, read as the native command reads them: every path, each option
 // it has (those in `valued` with what follows them), and an error for one it doesn't.
-function read(command, args, { flags = [], valued = [] } = {}) {
+function read(command, args, { flags = [], valued = [], inlines = false } = {}) {
   const paths = [];
   const given = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    const [name, inline] = a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
+    const [name, inline] = inlines && a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
     if (valued.includes(name)) {
       const value = inline ?? args[++i] ?? (name === "--secret" ? "" : undefined);
       if (value === undefined) throw new Usage(`error: \`${name}\` needs a value\n`);
       given.push([name, value]);
     } else if (flags.includes(a)) given.push([a, true]);
     else if (a.startsWith("-") && a !== "-") throw new Usage(`error: unknown option \`${a}\`${command === "check" || command === "build" ? ` (the npm command has fewer than the native one: ${RELEASES})` : ""}\n`);
-    else if (!paths.includes(a)) paths.push(a);
+    else paths.push(a);
   }
   return { paths, given };
 }
 class Usage extends Error {}
+
+// `build` and `run` take a `.crn` file or a project's folder, as the native command does.
+function mustBeCairn(target) {
+  if (existsSync(target) && statSync(target).isDirectory()) return;
+  if (!target.endsWith(".crn")) throw new Usage(`error: Cairn source files end in \`.crn\`, and \`${target}\` doesn't\n`);
+}
+
+// `--format`'s value: whether it is JSON.
+function format(value) {
+  if (value !== "json" && value !== "text") throw new Usage(`error: \`--format\` takes \`text\` or \`json\`, not \`${value ?? ""}\`\n`);
+  return value === "json";
+}
+
+// Why a file can't be read, as Rust says it, so a report reads as the native command's.
+function asRust(e) {
+  const why =
+    process.platform === "win32"
+      ? { ENOENT: "The system cannot find the file specified. (os error 2)", EACCES: "Access is denied. (os error 5)", EISDIR: "Access is denied. (os error 5)", EPERM: "Access is denied. (os error 5)" }
+      : { ENOENT: "No such file or directory (os error 2)", EACCES: "Permission denied (os error 13)", EISDIR: "Is a directory (os error 21)" };
+  return why[e.code] ?? e.message;
+}
+
+// The files `fmt` was given, by the native command's rules: formatting rewrites what it
+// finds, so a link found on the way isn't followed, and in a project a folder with a
+// manifest of its own is left to that one.
+function toFormat(paths, inProject) {
+  const files = [];
+  const unreadable = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir).sort()) {
+      if (name.startsWith(".") || name === "target") continue;
+      const path = /[\\/]$/.test(dir) ? dir + name : `${dir}${sep}${name}`;
+      const info = lstatSync(path);
+      if (info.isDirectory()) {
+        if (!inProject || !existsSync(join(path, "cairn.toml"))) walk(path);
+      } else if (info.isFile() && name.endsWith(".crn")) files.push(path);
+    }
+  };
+  for (const p of paths) {
+    if (existsSync(p) && statSync(p).isDirectory()) walk(p);
+    else if (p.endsWith(".crn")) files.push(p);
+    else unreadable.push(existsSync(p) ? `error: ${p} isn't a Cairn file (.crn), so it was left alone` : `error: can't read ${p}: no such file or folder`);
+  }
+  return { files, unreadable };
+}
 
 // The most files one `cairn test` collects, as the native command counts them.
 const MAX_TEST_FILES = 5000;
@@ -154,6 +199,12 @@ async function runTests(reply, limit) {
 // `cairn.toml`'s pins first, as the native `check` and `run` do.
 async function ask(command, target, pins = false, extra = {}) {
   const { request, root, only } = program(target);
+  if (root) {
+    const paths = request.project.files.map((f) => f.path);
+    const src = paths.some((p) => within(join(resolve(root), "src"), resolve(p)));
+    if (command === "build" && !src) throw new Error("this project has no `.crn` files under `src/`");
+    if (paths.length === 0) throw new Error("this project has no `.crn` files under `src/` or `tests/`");
+  }
   const c = await compile();
   if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
   return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
@@ -170,10 +221,10 @@ const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
 
 Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch another project's package.
 
-cairn check [file.crn or project folder]
+cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
 cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
-cairn fmt [--check] <file.crn>...
+cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
 cairn tools <server> <tools.json or -> [-o <file.crn or ->]
@@ -201,11 +252,18 @@ In a project, \`[run]\` and \`[run.secrets]\` in \`cairn.toml\` say the same for
 
 const commands = {
   async check(args) {
-    const { paths } = read("check", args);
+    const { paths: named, given } = read("check", args, { valued: ["--format"] });
+    const paths = [...new Set(named)];
+    const json = format(given.map(([, value]) => value).at(-1) ?? "text");
+    const checked = (reply) => {
+      if (json && reply.report !== undefined) out(reply.report);
+      else err(reply.stderr);
+      return reply.ok ? 0 : 1;
+    };
+    if (paths.length === 0 && !projectHere()) throw new Usage("error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)\n");
     if (paths.length <= 1) {
       const { reply } = await ask("check", paths[0] ?? ".", true);
-      err(reply.stderr);
-      return reply.ok ? 0 : 1;
+      return checked(reply);
     }
     // Several files: those of one project checked with the rest of it in view and reported
     // on, or files that are no project's, each on its own. Both at once, or two projects,
@@ -235,8 +293,7 @@ const commands = {
       Object.assign(request.project, await installed(root, request.project.manifest, c));
       reply = await c.request({ command: "check", pins: true, ...request, only: members });
     } else reply = await c.request({ command: "check", files });
-    err(reply.stderr);
-    return reply.ok ? 0 : 1;
+    return checked(reply);
   },
 
   async build(args) {
@@ -246,11 +303,12 @@ const commands = {
     }
     const { paths, given: built } = read("build", args, { flags: ["--steps"] });
     if (paths.length > 1) {
-      err("error: `cairn build` builds one program: name one file or project\n");
-      return 1;
+      err(`error: \`cairn build\` builds one \`.crn\` file, not \`${paths[1]}\` too\n`);
+      return 2;
     }
     const target = paths[0] ?? projectHere();
     if (!target) return usage();
+    mustBeCairn(target);
     const { reply, root } = await ask("build", target, false, built.length > 0 ? { steps: true } : {});
     if (!reply.ok) {
       err(reply.stderr);
@@ -271,21 +329,25 @@ const commands = {
 
   async run(args) {
     if (args.at(-1) === "--steps") stepsOf("");
-    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--module", "--listen", "--steps"] });
+    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--module", "--listen", "--steps"], inlines: true });
     if (paths.length > 1) {
-      err("error: `cairn run` runs one program: name one file or project\n");
-      return 1;
+      err(`error: \`cairn run\` takes one \`.crn\` file (programs can't read arguments yet), not \`${paths[1]}\` too\n`);
+      return 2;
+    }
+    for (const [, value] of given.filter(([f]) => f === "--module")) {
+      if (!/^[^=]+=./s.test(value)) throw new Usage("error: `--module` names a module and its file, like `--module shapes=./shapes.mjs`\n");
     }
     const steps = given.filter(([f]) => f === "--steps").map(([, v]) => stepsOf(v)).at(-1);
     const flags = given.filter(([f]) => f !== "--steps").flat();
     if (steps !== undefined) flags.push("--steps", String(steps));
     const target = paths[0] ?? projectHere();
     if (!target) return usage();
+    mustBeCairn(target);
     const valuesOf = (flag) => given.filter(([f]) => f === flag).map(([, v]) => v);
     const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret") });
     if (!reply.ok) {
       err(reply.stderr);
-      return 1;
+      return reply.usage ? 2 : 1;
     }
     err(reply.stderr);
     if (!reply.runs) {
@@ -385,15 +447,50 @@ const commands = {
       writeFileSync(join(dir, `${reply.name}.mjs`), reply.loader);
       // The engine's young generation capped, as the native `cairn run` starts Node.
       const cap = /max[-_]semi[-_]space[-_]size/.test(process.env.NODE_OPTIONS ?? "") ? [] : ["--max-semi-space-size=8"];
+      const alive = join(dir, "alive");
       // An interrupt or a request to stop sent to this command is the program's (decision
       // 0084): it is handed on, and this command waits for the program to finish. A
       // program that serves stops when this command is gone (`CAIRN_RUN_PARENT`).
-      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid) } });
+      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive } });
       // Not on Windows, where the console gives Ctrl-C to the program itself and `kill`
       // would end it at once, with no clean stop (as the native command hands signals on
       // only where there are any).
       const unix = process.platform !== "win32";
-      const hand = (signal) => child.kill(signal);
+      // One that serves and shows no sign of life for ten seconds after it was told to
+      // stop, or is still there a second after it was told again, computes without pausing
+      // and never heard it: it is ended (decision 0107), as the native command does.
+      const sign = () => {
+        try {
+          return readFileSync(alive, "utf8");
+        } catch {
+          return undefined;
+        }
+      };
+      let told, heard, again, last, killed, timer;
+      const hand = (signal) => {
+        child.kill(signal);
+        const now = performance.now();
+        last = signal;
+        if (told !== undefined) {
+          if (now - told >= 1000) again ??= now;
+          return;
+        }
+        told = heard = now;
+        let seen = sign();
+        let looked = now;
+        timer = setInterval(() => {
+          const at = performance.now();
+          const latest = sign();
+          // Held up itself, by Ctrl-Z or a paused container: the program's time starts again.
+          if (at - looked >= 1000) heard = at;
+          looked = at;
+          if (latest !== seen) [seen, heard] = [latest, at];
+          if (seen === undefined || (at - heard < 10_000 && !(at - again >= 1000))) return;
+          clearInterval(timer);
+          killed = last;
+          child.kill("SIGKILL");
+        }, 100);
+      };
       if (unix) {
         process.on("SIGINT", hand);
         process.on("SIGTERM", hand);
@@ -404,11 +501,16 @@ const commands = {
         child.on("error", (e) => done({ failed: e }));
         child.on("exit", (status, signal) => done({ status, signal }));
       });
+      clearInterval(timer);
       process.off("SIGINT", hand);
       process.off("SIGTERM", hand);
       if (ended.failed) {
         err(`error: couldn't start Node: ${ended.failed.message}\n`);
         return 1;
+      }
+      if (ended.signal === "SIGKILL" && killed !== undefined) {
+        err("error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends\n");
+        return killed === "SIGINT" ? 130 : 143;
       }
       return ended.status ?? (ended.signal === "SIGINT" ? 130 : ended.signal === "SIGTERM" ? 143 : 1);
     } finally {
@@ -422,14 +524,31 @@ const commands = {
   },
 
   async fmt(args) {
-    const check = args.includes("--check");
-    const files = args.filter((a) => !a.startsWith("-"));
-    if (files.length === 0) return usage();
+    const usage = "Usage: cairn fmt [--check] <file.crn or folder>...";
+    const ends = args.indexOf("--");
+    const options = ends < 0 ? args : args.slice(0, ends);
+    const wrong = options.find((a) => a.startsWith("-") && a !== "--check");
+    if (wrong !== undefined) throw new Usage(`error: unknown option \`${wrong}\`. ${usage}\n`);
+    const check = options.includes("--check");
+    const paths = [...options.filter((a) => a !== "--check"), ...(ends < 0 ? [] : args.slice(ends + 1))];
+    // With no path, inside a project: the project's files, under `src/` and `tests/`.
+    const root = paths.length === 0 ? projectAbove(".") : null;
+    if (root !== null) paths.push(...["src", "tests"].map((d) => join(root, d)).filter((d) => existsSync(d) && statSync(d).isDirectory()).map((d) => shown(resolve(d)) || "."));
+    if (paths.length === 0) throw new Usage(`error: \`cairn fmt\` rewrites files, so say which. ${usage} (\`cairn fmt .\` for this folder; with no path in a project, the project's files)\n`);
+    const { files, unreadable } = toFormat(paths, root !== null);
+    for (const line of unreadable) err(`${line}\n`);
     const c = await compile();
     let changed = 0;
-    let broken = 0;
+    let broken = unreadable.length;
     for (const file of files) {
-      const text = readFileSync(file, "utf8");
+      let text;
+      try {
+        text = readFileSync(file, "utf8");
+      } catch (e) {
+        err(`error: can't read ${file}: ${asRust(e)}\n`);
+        broken++;
+        continue;
+      }
       const r = await c.format(text, file);
       if (!r.ok) {
         err(`${r.text}${file} wasn't formatted: fix the errors above first.\n`);
@@ -444,9 +563,10 @@ const commands = {
         out(`formatted ${file}\n`);
       }
     }
-    const total = files.length - broken;
+    const total = files.length + unreadable.length - broken;
+    const left = broken === 0 ? "" : ` ${broken} file${broken === 1 ? "" : "s"} left alone (see the errors).`;
     const n = `${total} file${total === 1 ? "" : "s"}`;
-    out(changed === 0 ? `${n} checked: already formatted.\n` : check ? `${n} checked: ${changed} would change. Run \`npx --no-install cairn fmt\` to format.\n` : `${n} checked: ${changed} formatted.\n`);
+    out(changed === 0 ? `${n} checked: already formatted.${left}\n` : check ? `${n} checked: ${changed} would change. Run \`npx --no-install cairn fmt\` to format.${left}\n` : `${n} checked: ${changed} formatted.${left}\n`);
     return broken > 0 || (check && changed > 0) ? 1 : 0;
   },
 
@@ -461,28 +581,23 @@ const commands = {
       if (a === "--grant") {
         if (args[i + 1] === undefined) {
           err("error: `--grant` needs a capability, like `--grant Net`\n");
-          return 1;
+          return 2;
         }
         grants.push(args[++i]);
       } else if (a === "--format") {
-        const f = args[++i];
-        if (f !== "json" && f !== "text") {
-          err(`error: \`--format\` takes \`text\` or \`json\`, not \`${f ?? ""}\`\n`);
-          return 1;
-        }
-        json = f === "json";
+        json = format(args[++i]);
       } else if (a === "--timeout") {
         const s = args[++i];
         const n = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(s ?? "") ? Number(s) : NaN;
         if (!(n > 0 && n <= 86400)) {
           err(`error: \`--timeout\` takes a number of seconds up to a day, like \`--timeout 30\`, not \`${s ?? ""}\`\n`);
-          return 1;
+          return 2;
         }
         limit = n;
       } else if (a === "--no-doc-tests") docTests = false;
       else if (a.startsWith("-")) {
         err(`error: unknown option \`${a}\`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...\n`);
-        return 1;
+        return 2;
       } else paths.push(a);
     }
     const cwd = realpathSync(process.cwd());
@@ -511,12 +626,7 @@ const commands = {
         try {
           files.push({ path: f, text: readFileSync(f, "utf8") });
         } catch (e) {
-          // Why, as Rust says it, so the report reads as the native command's.
-          const why =
-            process.platform === "win32"
-              ? { ENOENT: "The system cannot find the file specified. (os error 2)", EACCES: "Access is denied. (os error 5)", EISDIR: "Access is denied. (os error 5)", EPERM: "Access is denied. (os error 5)" }
-              : { ENOENT: "No such file or directory (os error 2)", EACCES: "Permission denied (os error 13)", EISDIR: "Is a directory (os error 21)" };
-          files.push({ path: f, error: why[e.code] ?? e.message });
+          files.push({ path: f, error: asRust(e) });
         }
         continue;
       }
@@ -539,7 +649,7 @@ const commands = {
     }
     if (!reply.ok) {
       err(reply.stderr.endsWith("\n") ? reply.stderr : `${reply.stderr}\n`);
-      return 1;
+      return reply.usage ? 2 : 1;
     }
     out(json ? reply.stdout : typed(reply.stdout));
     return reply.success ? 0 : 1;
@@ -572,7 +682,7 @@ const commands = {
     const root = projectAbove(target);
     if (!root) {
       err(`error: there is no \`cairn.toml\` in or above ${target}: \`cairn audit\` reads a project's pinned npm packages\n`);
-      return 2;
+      return 1;
     }
     const c = await compile();
     const manifest = readFileSync(join(root, "cairn.toml"), "utf8");
@@ -660,7 +770,7 @@ const commands = {
     const usage = "error: `cairn new` takes a starter and a folder, like `cairn new edge my-worker`\n";
     if (args.length !== 2 || args.some((a) => a.startsWith("-"))) {
       err(usage);
-      return 1;
+      return 2;
     }
     const [kind, folder] = args;
     const empty = existsSync(folder) ? statSync(folder).isDirectory() && readdirSync(folder).length === 0 : true;
@@ -672,7 +782,7 @@ const commands = {
     const reply = await (await compile()).request({ command: "new", kind, folder, name });
     if (!reply.ok) {
       err(reply.stderr);
-      return 1;
+      return 2;
     }
     for (const [path, text] of reply.files) {
       mkdirSync(dirname(join(folder, path)), { recursive: true });
@@ -703,7 +813,7 @@ const commands = {
     try {
       list = from === "-" ? readFileSync(0, "utf8") : readFileSync(from, "utf8");
     } catch (e) {
-      throw new Usage(from === "-" ? `error: can't read the tool list from standard input: ${e.message}\n` : `error: can't read ${from}: ${e.message}\n`);
+      throw new Error(from === "-" ? `can't read the tool list from standard input: ${e.message}` : `can't read ${from}: ${e.message}`);
     }
     // `SOURCE_DATE_EPOCH` makes the file the same on every run, as the native command's.
     const epoch = /^\s*-?\d+\s*$/.test(process.env.SOURCE_DATE_EPOCH ?? "") ? Number(process.env.SOURCE_DATE_EPOCH) : Math.floor(Date.now() / 1000);
@@ -734,9 +844,10 @@ const commands = {
   },
 
   async types(args) {
-    const check = args.includes("--check");
-    const target = args.find((a) => !a.startsWith("-"));
-    if (!target) return usage();
+    const { paths, given } = read("types", args, { flags: ["--check"] });
+    const check = given.length > 0;
+    if (paths.length !== 1) throw new Usage("usage: cairn types [--check] <file.crn>\n");
+    const [target] = paths;
     const { reply } = await ask("types", target);
     if (!reply.ok) {
       err(reply.stderr);
@@ -811,8 +922,9 @@ if (command === undefined || command === "help" || command === "--help" || comma
   try {
     code = await commands[command](rest);
   } catch (e) {
+    // What each code means: docs/commands.md.
     err(e instanceof Usage ? e.message : `error: ${e.message}\n`);
-    code = 1;
+    code = e instanceof Usage ? 2 : 1;
   }
 } else if (Object.hasOwn(NATIVE, command)) {
   err(`error: ${NATIVE[command]}; the native cairn has it: ${RELEASES}\n`);

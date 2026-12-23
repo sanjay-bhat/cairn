@@ -1117,6 +1117,24 @@ Record: [0104](../decisions/0104-what-v0-1-promises.md).
 
 Record: [0105](../decisions/0105-what-the-phase-5-audit-changed.md).
 
+### 0106: "no errors" means it builds, and nothing is ignored
+
+**Decided** on 23 December 2026, from an independent review of what v0.1.0 still needed. **`cairn check` runs the code generator** over what has no errors, a program and its tests, and reports what the build would refuse, **over** saying in the docs that "no errors" is about types, and over teaching the checker each gap, which is a list to keep. **`cairn.toml` may hold only what is read**: `uses = []` limited nothing and looked like a limit. **Exit codes** are 0 for done, 1 for something wrong with the program, 2 for a command that can't be carried out, in the native command and npm's. **A commit names a release** with `Release-As: 0.1.0`, **over** a tag by hand, which starts no build and can't be taken back. **Cost:** the examples that call a model don't check until the AI library is built.
+
+Record: [0106](../decisions/0106-no-errors-means-it-builds.md).
+
+### 0107: a stop stops, and a pin holds
+
+**Decided** on 23 December 2026, from the same review. **`cairn run` ends a program that serves and has gone quiet**: no sign of life for ten seconds after a stop, or still there a second after the second. **Over** a check in every loop, which every program would pay for, and a watching thread in the loader, which can't tell that a stop was asked for. **The GitHub Action uses the release it is pinned to**, by tag or by commit, **over** the latest, which made a pin hold the scripts and not the compiler. **Cost:** a program that computes for ten seconds without pausing after a stop is cut off. **Open:** a loop still holds up every other request while it runs; a limit for each request comes after v0.1.
+
+Record: [0107](../decisions/0107-a-stop-and-a-pin-are-kept.md).
+
+### 0108: additions belong in 0.1.x
+
+**Decided** on 23 December 2026, from an independent comparison with Rust, TypeScript and Bun. **What can't break a program goes into `0.1.x`**, and `0.2` is for what does, **over** 0104's rule that every feature makes a `0.2`, which with fixes for the latest release only would have left everyone on `0.1` without them, and over fixing two lines at once, which one maintainer can't. A member on a type that exists, a case in a library's enum, a field in its record and a reserved word count as breaking. **A security fix may change what a running program may do.** No `cairn` line means `0.1`, and Node 26 is tested. **Cost:** a useful new method on a list waits for a `0.2`.
+
+Record: [0108](../decisions/0108-additions-belong-in-0-1-x.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

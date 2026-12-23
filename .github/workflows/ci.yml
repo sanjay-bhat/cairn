@@ -129,6 +129,7 @@ jobs:
         include:
           - { os: ubuntu-latest, node: 24, hosts: "node,deno,bun,workerd,chromium,firefox" }
           - { os: ubuntu-latest, node: 22, hosts: "node" }
+          - { os: ubuntu-latest, node: 26, hosts: "node" }
           - { os: macos-latest, node: 24, hosts: "safari" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -215,6 +216,17 @@ jobs:
       - name: The benchmark's kept attacks still fail
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-bench-models.mjs --cairn target/debug/cairn --require-attacks
+      # "Node 22 or later" is promised (docs/promises.md), so the newest long-term release
+      # runs what a new Node is likeliest to break (decision 0108): the runner's process and
+      # its permission flags, a server and its stop, requests, and the npm command.
+      - name: The runner, a server and the npm command on the newest Node
+        if: matrix.node == 26
+        run: |
+          rustup target add wasm32-unknown-unknown
+          node scripts/build-npm.mjs
+          node scripts/test-codemode.mjs
+          cargo test --locked -p cairn --test http_serve --test http_client --test steps --test run_memory --test grants
+          node scripts/test-quick-start.mjs
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable
@@ -303,18 +315,30 @@ jobs:
           node build.mjs --check
           npm test
       - name: Install Vim, Emacs, Neovim and Helix
-        # A mirror that stops answering held this step for eight minutes (23 December 2026):
-        # each download is tried again after 20 seconds of nothing, and the step gives up.
-        timeout-minutes: 6
+        # A mirror that stops answering, or answers a few bytes at a time, held this step up
+        # three times on 23 December 2026, and apt's own timeouts let the second kind go on.
+        # So each download has a limit of its own and three tries, from Ubuntu's own mirror
+        # after the first, and says where it is.
+        timeout-minutes: 12
         run: |
+          fetch() {
+            for n in 1 2 3; do
+              echo "try $n: $*"
+              if "$@"; then return 0; fi
+              sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/* 2> /dev/null || true
+            done
+            echo "::error::gave up after three tries: $*"
+            return 1
+          }
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-cairn > /dev/null
           sudo rm -f /etc/apt/sources.list.d/microsoft*
-          sudo apt-get update -qq
+          fetch sudo timeout -k 10 100 apt-get update -q
+          fetch sudo timeout -k 10 100 apt-get install -y -q --download-only vim emacs-nox xvfb
           sudo apt-get install -y -qq vim emacs-nox xvfb > /dev/null
           mkdir -p "$HOME/editors"
-          gh release download stable --repo neovim/neovim --pattern 'nvim-linux-x86_64.tar.gz' --dir "$HOME/editors"
+          fetch timeout 100 gh release download stable --repo neovim/neovim --pattern 'nvim-linux-x86_64.tar.gz' --dir "$HOME/editors" --clobber
           tar xzf "$HOME/editors/nvim-linux-x86_64.tar.gz" -C "$HOME/editors"
-          gh release download 25.07.1 --repo helix-editor/helix --pattern 'helix-25.07.1-x86_64-linux.tar.xz' --dir "$HOME/editors"
+          fetch timeout 100 gh release download 25.07.1 --repo helix-editor/helix --pattern 'helix-25.07.1-x86_64-linux.tar.xz' --dir "$HOME/editors" --clobber
           tar xJf "$HOME/editors/helix-25.07.1-x86_64-linux.tar.xz" -C "$HOME/editors"
           echo "$HOME/editors/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
           echo "$HOME/editors/helix-25.07.1-x86_64-linux" >> "$GITHUB_PATH"
@@ -355,6 +379,9 @@ jobs:
         run: python3 scripts/check-journal.py
       - name: Every finished phase from 4 on has its security audit and readiness score
         run: python3 scripts/check-audits.py && python3 scripts/check-audits.py --self-test
+      # A `Release-As:` that can't be made is better said here than after the merge.
+      - name: These commits make a release
+        run: GITHUB_OUTPUT=/dev/stdout bash scripts/next-version.sh
       - name: The model benchmark's results page handles odd results
         run: python3 scripts/test-models-site.py
 

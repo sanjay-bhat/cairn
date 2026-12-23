@@ -59,16 +59,16 @@ help: grant them for this run: `cairn run --grant Clock,Db app.crn`
 
 **Want to run a model's programs against your own tools?** The [quick start](docs/quick-start.md) takes ten minutes, and [the threat model](docs/threat-model.md) says what it does and doesn't protect you from.
 
-That's the whole idea. Models write a lot of code, quickly, and you run it with your keys on your machines. Cairn is built so a model gets it right more often, and so that when it doesn't, the damage has a ceiling you chose.
+That's the whole idea. Models write a lot of code, quickly, and you run it with your keys on your machines. Cairn is built so the compiler catches what the model got wrong, and so that when it doesn't, the damage has a ceiling you chose.
 
 ## Why another language?
 
-- 🧠 **Made for the one writing it.** Every error has a code that never changes, about two in five come with a fix a tool can apply without guessing, and `--format json` hands it all to an agent. Write `todo()` anywhere and the compiler says what fits there: its type, every name in scope, what those types are made of.
+- 🧠 **Made for the one writing it.** Every error has a code that never changes, about two in five come with a fix a tool can apply, which says if it is certain or a guess, and `--format json` hands it all to an agent. Write `todo()` anywhere and the compiler says what fits there: its type, every name in scope, what those types are made of.
 - 🔐 **Permissions you can read.** `uses Net`, `uses Db.Read`, checked by the compiler, and refused by the host unless granted. "What's the worst this code can do?" has an answer one line long.
 - 🦀 **Rust's habits in C#'s clothes.** No `null`, no exceptions, no forgotten `match` case. `Option`, `Result` and `?`, in syntax you can read on day one.
-- 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd.
+- 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd. One that waits for something needs a recent one: Node 24, or a browser from this year.
 - 🤝 **Polite to JavaScript, not trusting.** `extern` bindings check every value that crosses: read once, never coerced, and a `Map` that lies about itself is caught out.
-- 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if it says "no errors", the program builds.
+- 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if `cairn check` says "no errors", the program builds.
 
 ## Try it
 
@@ -119,7 +119,7 @@ That `?` after `(int, int)` means "there might be no answer", and the compiler w
 
 <br>
 
-This passes `cairn check` today and runs when Phase 6 lands:
+The compiler checks its types today, and builds it when Phase 6 lands:
 
 ```cairn
 /// How the customer feels about the product.
@@ -167,7 +167,7 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 
 | Command | What it does |
 |---|---|
-| `cairn check` | Errors and warnings, as text or as JSON with fixes. `--watch` keeps going |
+| `cairn check` | Errors and warnings, as text or as JSON with fixes. No errors means it builds. `--watch` keeps going |
 | `cairn run` | Builds and runs with Node.js 22 or later, granting only what `--grant` names |
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |

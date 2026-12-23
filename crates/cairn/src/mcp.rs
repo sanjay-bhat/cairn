@@ -1642,7 +1642,7 @@ impl Server {
         let asked = self.open(args)?;
         let path = asked.path.as_str();
         if tool == "check" {
-            let diags = self.db.diagnostics(path);
+            let diags = checked(&self.db, path);
             let survived = self.count_edits(&asked, &diags);
             return Ok(check_json(&asked, &diags, &survived));
         }
@@ -2192,7 +2192,7 @@ impl Server {
         };
         let asked = self.open(args)?;
         let path = asked.path.clone();
-        let diags = self.db.diagnostics(&path);
+        let diags = checked(&self.db, &path);
         let survived = self.edits_survived(&asked, &diags);
         let line_of = |d: &Diagnostic| asked.source.line_col(d.span.start).0;
         // Errors only, unless a line or a code is asked about.
@@ -2419,6 +2419,15 @@ fn changed_lines(old: &str, new: &str) -> (usize, String, String) {
 /// What `check` answers: the counts, then every message as `cairn check --format json`
 /// writes it, an error that `STUCK_AFTER` edits near it haven't fixed marked `stuck`, and
 /// what to do about those said once.
+/// What `cairn check` says of a file: its errors, or where it has none, what the build would
+/// refuse (decision 0106).
+fn checked(db: &Database, path: &str) -> Vec<Diagnostic> {
+    let mut diags = db.diagnostics(path).to_vec();
+    let refused = db.unbuildable(&[path.to_string()]);
+    diags.extend(refused.into_values().flatten());
+    diags
+}
+
 fn check_json(asked: &Asked, diags: &[Diagnostic], survived: &[u32]) -> Value {
     let errors = diags.iter().filter(|d| d.is_error()).count();
     let holes = diags.iter().filter(|d| d.hole.is_some()).count();

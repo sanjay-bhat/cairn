@@ -12,8 +12,8 @@ inputs:
     description: The project's folder, or a .crn file, relative to the repository's root.
     default: "."
   version:
-    description: The Cairn release to use, such as v0.0.49, or `latest`.
-    default: latest
+    description: The Cairn release to use, such as v0.0.68, or `latest`. Left out, the release this Action is pinned to, by its tag or its commit; `latest` if it is pinned to neither.
+    default: ""
   cairn:
     description: A cairn binary already on the runner. Given, nothing is downloaded.
     default: ""
@@ -37,6 +37,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
         GIVEN: ${{ inputs.cairn }}
       run: bash "$GITHUB_ACTION_PATH/install.sh"
 

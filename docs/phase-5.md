@@ -1,6 +1,6 @@
 # Phase 5 plan: permissions, opening with code mode
 
-Phase 4 took Cairn to every JavaScript host, with `uses` checked by the compiler and a host that gives a program only what it granted. What a host can't yet do is hold a program to less than a whole capability, or to a budget, or say afterwards exactly what it did. Phase 5 builds that, and opens with the one use of it nobody else ships: reading a model's program before running it.
+Phase 4 took Cairn to every JavaScript host, with `uses` checked by the compiler and a host that gives a program only what it granted. What a host can't yet do is hold a program to less than a whole capability, or to a budget, or say afterwards exactly what it did. Phase 5 builds that, and opens with the use of it Cairn is best at: refusing a model's program that reaches past what it was given, before any of it runs.
 
 The roadmap's goal: **code without `uses Net` can't fetch: a compile error, and a refusal if it's loaded anyway. A recorded run replays identically.** And since [decision 0090](decisions/0090-the-wedge.md): **a model's program that reaches past its grant is refused before any of it runs.**
 
@@ -84,7 +84,10 @@ Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `as
 4. **A release from `main`** with all of it, since the audits read a release. **Done**: v0.0.66, which the security audit read.
 5. **The two audits**, each by a fresh agent that has seen none of the work ([docs/audits/README.md](audits/README.md)): security, and the readiness score, which was 47 of 100 at the end of Phase 4. **The security audit is done** (23 December 2026): [five High, three Medium, three Low](audits/phase-5-security.md). The score reads the release that has its fixes.
 6. **Their Critical and High findings fixed**, each with a test. **The security audit's are**, all eleven, and so is what two fresh agents, one after the other, then found in the fixes, a Critical each, before any was released ([decision 0105](decisions/0105-what-the-phase-5-audit-changed.md)).
-7. **The newcomer's test on what v0.1.0 will be**, by an agent of each of two makers' models, and then v0.1.0.
+7. **What an independent review said v0.1.0 still needs.** The four that blocked it are **done** ([decision 0106](decisions/0106-no-errors-means-it-builds.md)): `cairn check` builds what it passes, `cairn.toml` holds only what is read, the two commands end alike, and a commit can name the release. Two more it advised are **done** too ([decision 0107](decisions/0107-a-stop-and-a-pin-are-kept.md)): a service stuck in a loop can be stopped, and the GitHub Action uses the release it is pinned to.
+8. **What a comparison with Rust, TypeScript and Bun said to settle first.** **Done** ([decision 0108](decisions/0108-additions-belong-in-0-1-x.md)): additions that break nothing go into `0.1.x`, the promises say what a security fix may change and what output isn't promised, Node 26 is tested, and a few claims are corrected. It found no feature v0.1 needs.
+9. **The newcomer's test on what v0.1.0 will be**, by an agent of each of two makers' models.
+10. **v0.1.0**, by a pull request whose commit ends with `Release-As: 0.1.0`. What can only be said then goes in it: `cairn = "0.1"` in the `cairn.toml` of [your own program](your-own-program.md), which an earlier Cairn refuses; the README's badge and its answer on production; "early" and "pre-release" in the npm README and the quick start; and "Until v0.1.0" in SECURITY.md and CONTRIBUTING.md.
 
 ## Status
 

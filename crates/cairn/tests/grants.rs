@@ -132,7 +132,7 @@ fn a_run_grants_nothing_until_it_is_told_to() {
     assert!(err.contains("uses `Db`, which"), "{err}");
     // A name that isn't a capability is a mistake in the command, not a grant.
     let (code, _, err) = cairn(&dir, &["run", "--grant", "Nte", "app.crn"]);
-    assert_eq!(code, 1, "{err}");
+    assert_eq!(code, 2, "{err}");
     assert!(err.contains("there is no capability `Nte`"), "{err}");
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&wide).ok();
@@ -404,4 +404,56 @@ fn a_grant_of_writing_covers_reading() {
         err.contains("uses `Db.Write`, which this run doesn't grant"),
         "{err}"
     );
+}
+
+/// What `docs/commands.md` says a run's exit code means, which v0.1 promises.
+#[test]
+fn a_runs_exit_code_says_how_it_ended() {
+    for (name, source, args, want) in [
+        ("fine", "Console.Print(1);\n", &[][..], 0),
+        (
+            "question-mark",
+            "let n = \"x\".ToInt()?;\nConsole.Print(n);\n",
+            &[],
+            1,
+        ),
+        (
+            "steps",
+            "var n = 0;\nwhile (n < 100000) {\n    n = n + 1;\n}\nConsole.Print(n);\n",
+            &["--steps", "50"],
+            1,
+        ),
+        (
+            "panic",
+            "let xs: List<int> = [];\nConsole.Print(xs[3]);\n",
+            &[],
+            101,
+        ),
+        ("its-own", "int Main() => 7;\n", &[], 7),
+    ] {
+        let dir = folder(name, &[("app.crn", source)]);
+        let mut line = vec!["run"];
+        line.extend(args);
+        line.push("app.crn");
+        let (code, _, err) = cairn(&dir, &line);
+        assert_eq!(code, want, "{name}: {err}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+/// A server whose address is taken says so and ends with 2. It once ended with 0, in
+/// silence, which a supervisor takes for a job done (the review of 23 December 2026).
+#[test]
+fn a_server_that_cant_listen_says_so() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = taken.local_addr().unwrap().to_string();
+    let source = "using Std.Http;\n\nuses Serve;\n\nawait Http.Serve(r => Response.Text(\"hi\"));\nConsole.Print(\"after\");\n";
+    let dir = folder("taken", &[("app.crn", source)]);
+    let (code, _, err) = cairn(
+        &dir,
+        &["run", "--grant", "Serve", "--listen", &at, "app.crn"],
+    );
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains(&format!("can't listen on {at}")), "{err}");
+    std::fs::remove_dir_all(&dir).ok();
 }

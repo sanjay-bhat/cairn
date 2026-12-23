@@ -30,9 +30,9 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [05-json-parser.crn](../examples/05-json-parser.crn) | A recursive enum, a class with state, `Result` and `?` |
 | [06-generics.crn](../examples/06-generics.crn) | Generic classes and functions, bounds, interface values |
 | [07-async-fetch.crn](../examples/07-async-fetch.crn) | `async`/`await`, `uses Net`, error conversion with `From` |
-| [08-ai-triage.crn](../examples/08-ai-triage.crn) | **AI:** typed structured output, schemas from doc comments, replayed tests |
-| [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools |
-| [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores |
+| [08-ai-triage.crn](../examples/08-ai-triage.crn) | **AI:** typed structured output, schemas from doc comments, replayed tests (waits for the AI library: its types are checked, and `cairn check` says C0301) |
+| [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools (waits for the AI library: its types are checked, and `cairn check` says C0301) |
+| [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores (waits for the AI library: its types are checked, and `cairn check` says C0301) |
 | [11-numbers.crn](../examples/11-numbers.crn) | Numbers, loops and `match` on tuples: what `cairn run` compiles in Phase 1 |
 | [13-chat-server.crn](../examples/13-chat-server.crn) | **Serving:** a reply streamed as server-sent events, a word at a time, answering the browser's preflight (decision 0085) |
 | [14-chat-page.crn](../examples/14-chat-page.crn) | **A page:** `Std.Dom` and `Std.Http` together, text that never becomes markup, a reply shown as it streams in (decision 0085) |

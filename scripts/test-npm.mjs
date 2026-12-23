@@ -368,6 +368,9 @@ try {
   mkdirSync(join(args, "loose"), { recursive: true });
   writeFileSync(join(args, "good.crn"), 'Console.Print("good");\n');
   writeFileSync(join(args, "bad.crn"), 'let n: int = "no";\n');
+  writeFileSync(join(args, "notes.txt"), "Console.Print(1);\n");
+  mkdirSync(join(args, "empty"));
+  writeFileSync(join(args, "empty/cairn.toml"), '[package]\nname = "empty"\n');
   cpSync(join(root, "examples/12-shop"), join(args, "shop"), { recursive: true });
   writeFileSync(join(args, "shop/src/orders/broken.crn"), 'public int Broken() => "no";\n');
   for (const [what, line] of [
@@ -379,12 +382,53 @@ try {
     ["two files of a project, neither broken", ["check", "shop/src/money.crn", "shop/src/main.crn"]],
     ["a project's file that isn't there", ["check", "shop/src/nope.crn"]],
     ["building two files", ["build", "good.crn", "bad.crn"]],
+    // Each exit code, as docs/commands.md has it.
+    ["a command there isn't", ["nosuch"]],
+    ["a command that isn't built", ["eval"]],
+    ["nothing to check", ["check"]],
+    ["nothing to build", ["build"]],
+    ["nothing to run", ["run"]],
+    ["running two files", ["run", "good.crn", "bad.crn"]],
+    ["running a broken file", ["run", "bad.crn"]],
+    ["a grant that is none", ["run", "--grant", "Nett", "good.crn"]],
+    ["a secret with no host", ["run", "--secret", "A", "good.crn"]],
+    ["steps that are no number", ["run", "--steps", "x", "good.crn"]],
+    ["nothing to format", ["fmt"]],
+    ["an option fmt hasn't", ["fmt", "--chek", "good.crn"]],
+    ["a format there isn't", ["check", "--format", "xml", "good.crn"]],
+    ["no file for types", ["types"]],
+    ["an option types hasn't", ["types", "--chek", "good.crn"]],
+    ["a module without its file", ["run", "--module", "foo", "good.crn"]],
+    ["run, not a Cairn file", ["run", "notes.txt"]],
+    ["build, not a Cairn file", ["build", "notes.txt"]],
+    ["run, one file twice", ["run", "good.crn", "good.crn"]],
+    ["build, one file twice", ["build", "good.crn", "good.crn"]],
+    ["types, one file twice", ["types", "good.crn", "good.crn"]],
+    ["`--format=json`", ["check", "--format=json", "good.crn"]],
+    ["check, an empty project", ["check", "empty"]],
+    ["run, an empty project", ["run", "empty"]],
+    ["build, an empty project", ["build", "empty"]],
+    ["a starter with no folder", ["new", "edge"]],
+    ["a starter there isn't", ["new", "nope", "made"]],
+    ["a tool list that isn't there", ["tools", "tracker", "nothere.json"]],
+    ["no tool list", ["tools", "tracker"]],
   ]) {
     const a = native(line, args);
     const b = ours(line, args);
     // The same outcome; the words may name the npm command's narrower set of options.
     if (a.status !== b.status) bad.push(`${what}: native exit ${a.status}, npm exit ${b.status}\n    native ${(a.stdout + a.stderr).trim().split("\n")[0]}\n    npm    ${(b.stdout + b.stderr).trim().split("\n")[0]}`);
   }
+  if (readFileSync(join(args, "good.crn"), "utf8") !== 'Console.Print("good");\n') bad.push("fmt --chek formatted the file");
+  // The same report as JSON, and files formatted as the native command does, folders too.
+  for (const line of [["good.crn"], ["bad.crn"], ["good.crn", "bad.crn"], ["shop"]]) same(`check --format json ${line.join(" ")}`, native(["check", "--format", "json", ...line], args), ours(["check", "--format", "json", ...line], args));
+  mkdirSync(join(args, "messy/target"), { recursive: true });
+  for (const f of ["messy/b.crn", "messy/a.crn", "messy/target/c.crn"]) writeFileSync(join(args, f), "let   a=1;\n");
+  writeFileSync(join(args, "notes.txt"), "let   a=1;\n");
+  for (const line of [["messy"], ["messy", "nothere.crn", "notes.txt"], ["--", "messy/a.crn"]]) {
+    const [a, b] = [native(["fmt", "--check", ...line], args), ours(["fmt", "--check", ...line], args)];
+    if (a.status !== b.status || a.stdout !== plain(b).stdout || a.stderr !== b.stderr) bad.push(`fmt --check ${line.join(" ")}\n    native ${a.status} ${a.stdout}${a.stderr}\n    npm    ${b.status} ${b.stdout}${b.stderr}`);
+  }
+  same("fmt --check, in a project", native(["fmt", "--check"], join(args, "shop/src")), ours(["fmt", "--check"], join(args, "shop/src")));
   const both = ours(["check", "good.crn", "bad.crn"], args);
   if (!both.stderr.includes("Checked 2 files: 1 error.")) bad.push(`check of two files: ${both.stderr.trim()}`);
   const member = ours(["check", "shop/src/money.crn"], args);
@@ -406,6 +450,14 @@ try {
     writeFileSync(join(linked, "proj/src/main.crn"), 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(1));\n');
     const r = ours(["run", "src/main.crn"], join(linked, "proj"));
     if (r.status === 0 || r.stdout.includes("35") || !r.stderr.includes("outside the project")) bad.push(`run, a module that links out: exit ${r.status} ${r.stdout}${r.stderr}`);
+  }
+
+  // A service stuck in a loop can be stopped (decision 0107), as the native command's is:
+  // `crates/cairn/tests/http_serve.rs` holds that one to the same text.
+  if (process.platform !== "win32") {
+    const host = join(root, "tests/host");
+    const r = spawnSync(process.execPath, ["serve-stuck.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve-stuck.crn"], { cwd: host, encoding: "utf8" });
+    if (r.stdout !== readFileSync(join(host, "serve-stuck.txt"), "utf8")) bad.push(`a service stuck in a loop: ${r.stdout}${r.stderr}`);
   }
 
   // What the package leaves to the native command says where to get it.

@@ -125,6 +125,14 @@ pub fn request(input: &str) -> Reply {
         json: format!("{{\"ok\":false,\"stderr\":{}}}", json_str(&stderr)),
         wasm: Vec::new(),
     };
+    // What is wrong is the command as it was typed: exit code 2 (decision 0106).
+    let refuse = |stderr: String| Reply {
+        json: format!(
+            "{{\"ok\":false,\"usage\":true,\"stderr\":{}}}",
+            json_str(&stderr)
+        ),
+        wasm: Vec::new(),
+    };
     let req = match json::parse(input) {
         Ok(v) => v,
         Err(e) => return fail(format!("error: the request isn't JSON: {e}\n")),
@@ -334,13 +342,13 @@ pub fn request(input: &str) -> Reply {
     // native command holds it to.
     for list in strings(req.get("grants")) {
         if let Err(why) = cairn_compiler::manifest::capabilities(&list) {
-            return fail(format!("error: `--grant`: {why}\n"));
+            return refuse(format!("error: `--grant`: {why}\n"));
         }
     }
     for given in strings(req.get("named")) {
         let (name, to) = given.split_once('=').unwrap_or((&given, ""));
         if let Err(why) = cairn_compiler::manifest::secret_rule(name, to) {
-            return fail(format!("error: `--secret`: {why}\n"));
+            return refuse(format!("error: `--secret`: {why}\n"));
         }
     }
     // The files the report covers, in order, and the name the module is built under.
@@ -446,18 +454,34 @@ pub fn request(input: &str) -> Reply {
     };
     // What checking says of each file, as `cairn check` prints it.
     let mut stderr = String::new();
+    let mut items = Vec::new();
     let (mut errors, mut warnings) = (0, 0);
+    // "No errors" means that it builds (decision 0106), so what has none is built.
+    let refused = match command {
+        "check" => db.unbuildable(reported),
+        _ => Default::default(),
+    };
     for path in reported {
-        let diags = db.diagnostics(path);
+        let mut diags = db.diagnostics(path).to_vec();
+        diags.extend(refused.get(path).into_iter().flatten().cloned());
         let source = SourceFile::new(path.clone(), db.text(path).to_string());
         errors += diags.iter().filter(|d| d.is_error()).count();
         warnings += diags.iter().filter(|d| !d.is_error()).count();
         for d in diags.iter() {
             stderr.push_str(&d.render(&source));
             stderr.push('\n');
+            if command == "check" {
+                items.push(d.to_json(&source));
+            }
         }
     }
     if command == "check" {
+        // `--format json`, as the native command writes it.
+        let report = format!(
+            "{{\"files\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
+            reported.len(),
+            items.join(",")
+        );
         let files = count(reported.len(), "file");
         stderr.push_str(&match (errors, warnings) {
             (0, 0) => format!("Checked {files}: no errors.\n"),
@@ -471,9 +495,10 @@ pub fn request(input: &str) -> Reply {
         });
         return Reply {
             json: format!(
-                "{{\"ok\":{},\"stderr\":{}}}",
+                "{{\"ok\":{},\"stderr\":{},\"report\":{}}}",
                 errors == 0,
-                json_str(&stderr)
+                json_str(&stderr),
+                json_str(&report)
             ),
             wasm: Vec::new(),
         };
@@ -682,6 +707,14 @@ pub fn test_request(input: &str) -> Reply {
         json: format!("{{\"ok\":false,\"stderr\":{}}}", json_str(&stderr)),
         wasm: Vec::new(),
     };
+    // What is wrong is the command as it was typed: exit code 2 (decision 0106).
+    let refuse = |stderr: String| Reply {
+        json: format!(
+            "{{\"ok\":false,\"usage\":true,\"stderr\":{}}}",
+            json_str(&stderr)
+        ),
+        wasm: Vec::new(),
+    };
     let req = match json::parse(input) {
         Ok(v) => v,
         Err(e) => return fail(format!("error: the request isn't JSON: {e}\n")),
@@ -691,7 +724,7 @@ pub fn test_request(input: &str) -> Reply {
     for list in strings(req.get("grants")) {
         match cairn_compiler::manifest::capabilities(&list) {
             Ok(caps) => granted.extend(caps),
-            Err(why) => return fail(format!("error: `--grant`: {why}")),
+            Err(why) => return refuse(format!("error: `--grant`: {why}")),
         }
     }
     let doc_tests = req.get("docTests").as_bool() != Some(false);

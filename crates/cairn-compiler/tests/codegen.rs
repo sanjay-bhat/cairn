@@ -623,27 +623,17 @@ fn a_gap_this_phase_or_a_later_one_brings_is_skipped() {
         )
         .with_note(note)
     };
+    assert!(later_phase_gap(&gap("Phase 5 of the roadmap adds this")));
+    assert!(later_phase_gap(&gap("Phase 6 of the roadmap adds this")));
+    assert!(later_phase_gap(&gap("this is planned for after v0.1")));
+    assert!(!later_phase_gap(&gap("Phase 4 of the roadmap adds this")));
     assert!(later_phase_gap(&gap(
-        "Phase 5 of the roadmap adds this; `cairn check` already checks it"
-    )));
-    assert!(later_phase_gap(&gap(
-        "Phase 6 of the roadmap adds this; `cairn check` already checks it"
-    )));
-    assert!(later_phase_gap(&gap(
-        "this is planned for after v0.1; `cairn check` already checks it"
+        "a later phase of the roadmap adds this"
     )));
     assert!(!later_phase_gap(&gap(
-        "Phase 4 of the roadmap adds this; `cairn check` already checks it"
+        "no phase of the roadmap has taken this on yet"
     )));
-    assert!(later_phase_gap(&gap(
-        "a later phase of the roadmap adds this; `cairn check` already checks it"
-    )));
-    assert!(!later_phase_gap(&gap(
-        "no phase of the roadmap has taken this on yet; `cairn check` already checks it"
-    )));
-    assert!(!later_phase_gap(&gap(
-        "Phase 3 of the roadmap adds this; `cairn check` already checks it"
-    )));
+    assert!(!later_phase_gap(&gap("Phase 3 of the roadmap adds this")));
 }
 
 #[test]

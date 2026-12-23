@@ -154,9 +154,9 @@ pub fn test_command(args: &[String]) -> Outcome {
                 i += 1;
                 match args.get(i).map(|list| crate::project::capabilities(list)) {
                     Some(Ok(list)) => granted.extend(list),
-                    Some(Err(why)) => return Outcome::fail(format!("error: `--grant`: {why}")),
+                    Some(Err(why)) => return Outcome::usage(format!("error: `--grant`: {why}")),
                     None => {
-                        return Outcome::fail(
+                        return Outcome::usage(
                             "error: `--grant` needs a capability, like `--grant Net`".into(),
                         )
                     }
@@ -168,7 +168,7 @@ pub fn test_command(args: &[String]) -> Outcome {
                     Some("json") => json = true,
                     Some("text") => json = false,
                     other => {
-                        return Outcome::fail(format!(
+                        return Outcome::usage(format!(
                             "error: `--format` takes `text` or `json`, not `{}`",
                             other.unwrap_or("")
                         ))
@@ -182,7 +182,7 @@ pub fn test_command(args: &[String]) -> Outcome {
                         limit = Some(Duration::from_secs_f64(seconds))
                     }
                     _ => {
-                        return Outcome::fail(format!(
+                        return Outcome::usage(format!(
                             "error: `--timeout` takes a number of seconds up to a day, like `--timeout 30`, not `{}`",
                             args.get(i).map_or("", String::as_str)
                         ))
@@ -191,7 +191,7 @@ pub fn test_command(args: &[String]) -> Outcome {
             }
             "--no-doc-tests" => doc_tests = false,
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!(
+                return Outcome::usage(format!(
                     "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]..."
                 ))
             }

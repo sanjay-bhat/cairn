@@ -29,7 +29,11 @@ use cairn_compiler::VERSION;
 
 /// Every planned command and the phase that implements it.
 const COMMANDS: &[(&str, &str, u8)] = &[
-    ("check", "Check files for errors without building", 1),
+    (
+        "check",
+        "Check files for errors, and that they build, writing nothing",
+        1,
+    ),
     ("build", "Compile a program to WebAssembly", 1),
     ("run", "Build and run a program", 1),
     ("fmt", "Format source files (one style, no options)", 3),
@@ -99,17 +103,22 @@ impl Outcome {
             ..Outcome::default()
         }
     }
+
+    /// What is wrong is the command as it was typed, so nothing was begun: exit code 2
+    /// (decision 0106; `docs/commands.md` says what each code means).
+    fn usage(stderr: String) -> Outcome {
+        Outcome {
+            code: Some(2),
+            ..Outcome::fail(stderr)
+        }
+    }
 }
 
 fn usage() -> String {
     let mut out = format!("cairn {VERSION}\n\nUsage: cairn <command> [args]\n\nCommands:\n");
-    for (name, help, phase) in COMMANDS {
-        let status = if AVAILABLE.contains(name) {
-            String::new()
-        } else {
-            format!(" (Phase {phase})")
-        };
-        out.push_str(&format!("  {name:<8} {help}{status}\n"));
+    // Only what there is: v0.1 promises the commands listed here (docs/promises.md).
+    for (name, help, _) in COMMANDS.iter().filter(|c| AVAILABLE.contains(&c.0)) {
+        out.push_str(&format!("  {name:<8} {help}\n"));
     }
     out.push_str(
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
@@ -118,7 +127,7 @@ fn usage() -> String {
     out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] [file.crn or project folder]\n");
     out.push_str("cairn new <starter> <folder>\n");
     out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]\n");
-    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
+    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
@@ -174,17 +183,17 @@ fn run(args: &[String]) -> Outcome {
         Some("tools") => tools_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
-        Some("lsp") => Outcome::fail(
+        Some("lsp") => Outcome::usage(
             "error: `cairn lsp` takes no arguments: an editor starts it and talks to it over standard input and output".into(),
         ),
-        Some("mcp") => Outcome::fail(
+        Some("mcp") => Outcome::usage(
             "error: `cairn mcp` takes only `--root <folder>` (the folder it may read files and run tests in; without it, the folder it was started in): a coding agent starts it and talks to it over standard input and output".into(),
         ),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
-            Some((name, _, phase)) => Outcome::fail(format!(
+            Some((name, _, phase)) => Outcome::usage(format!(
                 "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
             )),
-            None => Outcome::fail(format!(
+            None => Outcome::usage(format!(
                 "error: unknown command `{cmd}`. Run `cairn --help` to see the commands."
             )),
         },
@@ -229,7 +238,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 Some("json") => o.json = true,
                 Some("text") => o.json = false,
                 other => {
-                    return Outcome::fail(format!(
+                    return Outcome::usage(format!(
                         "error: `--format` takes `text` or `json`, not `{}`",
                         other.unwrap_or("")
                     ))
@@ -243,7 +252,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 Some("logs") => o.logs = true,
                 Some("wire") => o.wire = true,
                 other => {
-                    return Outcome::fail(format!(
+                    return Outcome::usage(format!(
                     "error: `--emit` takes `outline`, `names`, `interface`, `reach`, `logs` or `wire`, not `{}`",
                     other.unwrap_or("")
                 ))
@@ -252,7 +261,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
             "--watch" => o.watch = true,
             "--public" => o.public = true,
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!("error: unknown option `{flag}`"))
+                return Outcome::usage(format!("error: unknown option `{flag}`"))
             }
             file => {
                 if !o.files.contains(&file.to_string()) {
@@ -274,7 +283,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
         return why::emit_wire(&o.files);
     }
     if o.public {
-        return Outcome::fail("error: `--public` goes with `--emit interface`".into());
+        return Outcome::usage("error: `--public` goes with `--emit interface`".into());
     }
     // A folder, or no path at all, is the project there. A file under a project's `src/`
     // or `tests/` is checked as part of it (decision 0039).
@@ -282,7 +291,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
         return Outcome::fail(format!("error: {why}"));
     }
     if o.files.is_empty() {
-        return Outcome::fail(
+        return Outcome::usage(
             "error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)"
                 .into(),
         );
@@ -314,7 +323,7 @@ fn new_command(args: &[String]) -> Outcome {
     let usage = "error: `cairn new` takes a starter and a folder, like `cairn new edge my-worker`";
     let (kind, folder) = match args {
         [kind, folder] if !kind.starts_with('-') && !folder.starts_with('-') => (kind, folder),
-        _ => return Outcome::fail(usage.into()),
+        _ => return Outcome::usage(usage.into()),
     };
     let dir = Path::new(folder);
     let empty = match std::fs::read_dir(dir) {
@@ -335,7 +344,7 @@ fn new_command(args: &[String]) -> Outcome {
     };
     let files = match cairn_compiler::starter::starter(kind, &name, VERSION) {
         Ok(f) => f,
-        Err(why) => return Outcome::fail(format!("error: {why}")),
+        Err(why) => return Outcome::usage(format!("error: {why}")),
     };
     for (path, text) in &files {
         let file = dir.join(path);
@@ -365,7 +374,7 @@ fn fix_command(args: &[String]) -> Outcome {
         match arg.as_str() {
             "--dry-run" => dry = true,
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!("error: unknown option `{flag}`"))
+                return Outcome::usage(format!("error: unknown option `{flag}`"))
             }
             file => o.files.push(file.to_string()),
         }
@@ -374,7 +383,7 @@ fn fix_command(args: &[String]) -> Outcome {
         return Outcome::fail(format!("error: {why}"));
     }
     if o.files.is_empty() {
-        return Outcome::fail(
+        return Outcome::usage(
             "error: name a `.crn` file or a project's folder to fix (there is no `cairn.toml` here)"
                 .into(),
         );
@@ -513,6 +522,7 @@ impl CheckOptions {
     /// Turns the paths given into the files to report on, and finds the project they
     /// belong to: all of its files are read, since each is checked with the others in view.
     fn find_project(&mut self) -> Result<(), String> {
+        const EMPTY_PROJECT: &str = "this project has no `.crn` files under `src/` or `tests/`";
         let given = std::mem::take(&mut self.files);
         let mut roots: Vec<std::path::PathBuf> = Vec::new();
         let add = |o: &mut CheckOptions, path: String| {
@@ -564,6 +574,9 @@ impl CheckOptions {
         }
         // The project's other files are read too, and not reported on.
         if let Some(layout) = &self.layout {
+            if self.files.is_empty() {
+                return Err(EMPTY_PROJECT.into());
+            }
             self.also = layout
                 .members
                 .iter()
@@ -629,6 +642,14 @@ impl Watcher {
         let mut json_items = Vec::new();
         let mut unreadable_json = Vec::new();
         let (mut errors, mut warnings) = (0, 0);
+        // "No errors" means that it builds (decision 0106), so what has none is built.
+        let readable: Vec<String> = o
+            .files
+            .iter()
+            .filter(|p| !self.unreadable.contains_key(*p))
+            .cloned()
+            .collect();
+        let refused = self.db.unbuildable(&readable);
         for path in &o.files {
             if let Some(e) = self.unreadable.get(path) {
                 errors += 1;
@@ -644,7 +665,8 @@ impl Watcher {
                 }
                 continue;
             }
-            let diags = self.db.diagnostics(path);
+            let mut diags = self.db.diagnostics(path).to_vec();
+            diags.extend(refused.get(path).into_iter().flatten().cloned());
             let source = SourceFile::new(path.clone(), self.db.text(path).to_string());
             errors += diags.iter().filter(|d| d.is_error()).count();
             warnings += diags.iter().filter(|d| !d.is_error()).count();
@@ -786,7 +808,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             "--steps" => match it.next().map(|n| n.replace('_', "").parse::<u64>()) {
                 Some(Ok(n)) if n < i64::MAX as u64 => o.steps = Some(n),
                 _ => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--steps` needs how many the run may take, like `--steps 1000000`"
                             .into(),
                     ))
@@ -795,13 +817,13 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             "--no-opt" => o.no_opt = true,
             "-o" | "--out" if allow_out => match it.next() {
                 Some(path) => o.out = Some(path.clone()),
-                None => return Err(Outcome::fail("error: `-o` needs a file name".into())),
+                None => return Err(Outcome::usage("error: `-o` needs a file name".into())),
             },
             "--grant" if !allow_out => match it.next().map(|list| project::capabilities(list)) {
                 Some(Ok(list)) => o.grant.extend(list),
-                Some(Err(why)) => return Err(Outcome::fail(format!("error: `--grant`: {why}"))),
+                Some(Err(why)) => return Err(Outcome::usage(format!("error: `--grant`: {why}"))),
                 None => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--grant` needs a capability, like `--grant Net`".into(),
                     ))
                 }
@@ -810,7 +832,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 let given = it.next().map_or("", String::as_str);
                 let (name, to) = given.split_once('=').unwrap_or((given, ""));
                 if let Err(why) = cairn_compiler::manifest::secret_rule(name, to) {
-                    return Err(Outcome::fail(format!("error: `--secret`: {why}")));
+                    return Err(Outcome::usage(format!("error: `--secret`: {why}")));
                 }
                 o.secrets.push((name.to_string(), to.to_string()));
             }
@@ -819,7 +841,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                     o.listen = Some(address.clone())
                 }
                 _ => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--listen` needs an address, like `--listen 127.0.0.1:8080`".into(),
                     ))
                 }
@@ -829,13 +851,13 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                     o.modules.push((name.to_string(), path.to_string()))
                 }
                 _ => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--module` names a module and its file, like `--module shapes=./shapes.mjs`".into(),
                     ))
                 }
             },
             flag if flag.starts_with('-') => {
-                return Err(Outcome::fail(format!("error: unknown option `{flag}`")))
+                return Err(Outcome::usage(format!("error: unknown option `{flag}`")))
             }
             f if file.is_none() => file = Some(f.to_string()),
             f => {
@@ -844,7 +866,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 } else {
                     "`cairn run` takes one `.crn` file (programs can't read arguments yet)"
                 };
-                return Err(Outcome::fail(format!("error: {what}, not `{f}` too")));
+                return Err(Outcome::usage(format!("error: {what}, not `{f}` too")));
             }
         }
     }
@@ -854,7 +876,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             .and_then(|n| n.to_str())
             .is_some_and(|n| n.len() > ".wasm".len() && n.ends_with(".wasm"));
         if !named || out.ends_with('/') || out.ends_with('\\') {
-            return Err(Outcome::fail(format!(
+            return Err(Outcome::usage(format!(
                 "error: `-o` needs a file name ending in `.wasm`, like `-o out.wasm`, not `{out}` (the loader is written next to it as `.mjs`)"
             )));
         }
@@ -897,14 +919,16 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
     match file {
         // Only `.crn` files: the outputs are written next to the input, so building
         // `x.wasm` or `x.mjs` would overwrite it.
-        Some(f) if !f.ends_with(".crn") => Err(Outcome::fail(format!(
+        Some(f) if !f.ends_with(".crn") => Err(Outcome::usage(format!(
             "error: Cairn source files end in `.crn`, and `{f}` doesn't"
         ))),
         Some(f) => {
             o.file = f;
             Ok(o)
         }
-        None => Err(Outcome::fail("error: name the `.crn` file to build".into())),
+        None => Err(Outcome::usage(
+            "error: name the `.crn` file to build".into(),
+        )),
     }
 }
 
@@ -1226,14 +1250,14 @@ fn tools_command(args: &[String]) -> Outcome {
         match args[i].as_str() {
             "-o" | "--out" => {
                 let Some(path) = args.get(i + 1) else {
-                    return Outcome::fail(format!("error: `{}` takes a file\n{USAGE}", args[i]));
+                    return Outcome::usage(format!("error: `{}` takes a file\n{USAGE}", args[i]));
                 };
                 out = Some(path.clone());
                 i += 2;
                 continue;
             }
             a if a.starts_with('-') && a != "-" => {
-                return Outcome::fail(format!(
+                return Outcome::usage(format!(
                     "error: `cairn tools` doesn't take `{a}`; it takes `-o <file>`\n{USAGE}"
                 ));
             }
@@ -1242,7 +1266,7 @@ fn tools_command(args: &[String]) -> Outcome {
         i += 1;
     }
     let [server, list] = plain.as_slice() else {
-        return Outcome::fail(USAGE.into());
+        return Outcome::usage(USAGE.into());
     };
     let text = if list.as_str() == "-" {
         let mut t = String::new();
@@ -1290,12 +1314,12 @@ fn types_command(args: &[String]) -> Outcome {
     let check = args.iter().any(|a| a == "--check");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if let Some(flag) = args.iter().find(|a| a.starts_with("--") && *a != "--check") {
-        return Outcome::fail(format!(
+        return Outcome::usage(format!(
             "error: `cairn types` doesn't take `{flag}`; it takes `--check` and a file"
         ));
     }
     let [file] = files.as_slice() else {
-        return Outcome::fail("usage: cairn types [--check] <file.crn>".into());
+        return Outcome::usage("usage: cairn types [--check] <file.crn>".into());
     };
     let text = match std::fs::read_to_string(file) {
         Ok(t) => t,
@@ -1674,16 +1698,21 @@ fn run_command(args: &[String]) -> Outcome {
             }
             // A program that serves stops when this command is gone (the loader's `run`).
             command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
+            let alive = dir.join("alive");
+            command.env("CAIRN_RUN_ALIVE", &alive);
             let mut child = command
                 .spawn()
                 .map_err(|e| format!("error: couldn't start {node}: {e}"))?;
             // An interrupt or a request to stop sent to this command is the program's:
             // it is handed on, and this command waits for the program to finish.
             #[cfg(unix)]
-            signals::hand_on_to(child.id());
-            child
+            signals::hand_on_to(child.id(), alive);
+            let ended = child
                 .wait()
-                .map_err(|e| format!("error: couldn't wait for {node}: {e}"))
+                .map_err(|e| format!("error: couldn't wait for {node}: {e}"));
+            #[cfg(unix)]
+            signals::ended();
+            ended
         },
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1697,9 +1726,10 @@ fn run_command(args: &[String]) -> Outcome {
             // Ended by the interrupt or the stop it was handed: 128 and the signal's number,
             // as a shell has it, and nothing to say, as nothing went wrong.
             None => match signals::stopped_code(&status) {
-                Some(code) => Outcome {
+                Some((code, stderr)) => Outcome {
                     success: false,
                     code: Some(code),
+                    stderr,
                     ..Outcome::default()
                 },
                 None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
@@ -1725,17 +1755,41 @@ fn plain_path(p: PathBuf) -> PathBuf {
 /// stop (`SIGTERM`) is handed on to the program, which stops as it would for its own, and
 /// this command waits for it. A terminal's Ctrl-C reaches the program as well, so it gets
 /// the interrupt twice; the loader takes two within a second for one.
+///
+/// A program that computes without pausing never hears it, so one that serves is ended
+/// (decision 0107) when it has shown no sign of life for `QUIET` since it was told to stop,
+/// or is still running `AGAIN` after it was told a second time. A program that doesn't
+/// serve is ended by the signal itself, and is never touched here.
 mod signals {
     #[cfg(unix)]
-    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+    #[cfg(unix)]
+    use std::time::{Duration, Instant};
+
+    /// As long as a request in flight is let run on after a stop (decision 0084).
+    #[cfg(unix)]
+    const QUIET: Duration = Duration::from_secs(10);
+    #[cfg(unix)]
+    const AGAIN: Duration = Duration::from_secs(1);
 
     #[cfg(unix)]
     static PROGRAM: AtomicI32 = AtomicI32::new(0);
+    /// How many signals were handed on, and the last of them.
+    #[cfg(unix)]
+    static HANDED: AtomicI32 = AtomicI32::new(0);
+    #[cfg(unix)]
+    static LAST: AtomicI32 = AtomicI32::new(0);
+    /// The end of a pipe the handler writes to, to wake the watcher.
+    #[cfg(unix)]
+    static WAKE: AtomicI32 = AtomicI32::new(-1);
+    #[cfg(unix)]
+    static KILLED: AtomicBool = AtomicBool::new(false);
 
     #[cfg(unix)]
     extern "C" {
         fn signal(signum: i32, handler: usize) -> usize;
         fn kill(pid: i32, sig: i32) -> i32;
+        fn write(fd: i32, from: *const std::ffi::c_void, count: usize) -> isize;
     }
 
     #[cfg(unix)]
@@ -1745,17 +1799,83 @@ mod signals {
     extern "C" fn hand_on(sig: i32) {
         let pid = PROGRAM.load(Ordering::SeqCst);
         if pid > 0 {
-            // SAFETY: `kill` is async-signal-safe, and this reads nothing but an atomic.
+            LAST.store(sig, Ordering::SeqCst);
+            let before = HANDED.fetch_add(1, Ordering::SeqCst);
+            // SAFETY: `kill` and `write` are async-signal-safe, and this touches nothing
+            // else but atomics. The pipe is written to once, so it is never full.
             unsafe {
                 kill(pid, sig);
+                if before == 0 {
+                    write(WAKE.load(Ordering::SeqCst), [0u8].as_ptr().cast(), 1);
+                }
             }
         }
     }
 
-    /// From here on, `SIGINT` and `SIGTERM` sent to this process go to `pid` instead.
+    /// Waits for the first signal handed on, then for the program to end or go quiet.
     #[cfg(unix)]
-    pub fn hand_on_to(pid: u32) {
+    fn watch(mut woken: std::io::PipeReader, alive: &std::path::Path) {
+        use std::io::Read;
+        if woken.read_exact(&mut [0u8]).is_err() {
+            return;
+        }
+        let told = Instant::now();
+        let mut sign = std::fs::read(alive).ok();
+        let (mut heard, mut handed, mut again) = (told, 1, None);
+        let mut looked = told;
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let now = Instant::now();
+            // This was itself held up, by Ctrl-Z or a paused container, and the program
+            // most likely with it: its time starts again.
+            if now - looked >= AGAIN {
+                heard = now;
+            }
+            looked = now;
+            // No sign at all: it doesn't serve, or hasn't started to.
+            let latest = std::fs::read(alive).ok();
+            if latest != sign {
+                sign = latest;
+                heard = now;
+            }
+            let count = HANDED.load(Ordering::SeqCst);
+            if count > handed && now - told >= AGAIN {
+                again.get_or_insert(now);
+            }
+            handed = count;
+            let quiet = now - heard >= QUIET || again.is_some_and(|at| now - at >= AGAIN);
+            if sign.is_none() || !quiet {
+                continue;
+            }
+            let pid = PROGRAM.load(Ordering::SeqCst);
+            if pid > 0 {
+                KILLED.store(true, Ordering::SeqCst);
+                // SAFETY: the program is this process's own child, not yet waited for.
+                unsafe {
+                    kill(pid, 9);
+                }
+            }
+            return;
+        }
+    }
+
+    /// The program is over: nothing is sent to its number again.
+    #[cfg(unix)]
+    pub fn ended() {
+        PROGRAM.store(0, Ordering::SeqCst);
+    }
+
+    /// From here on, `SIGINT` and `SIGTERM` sent to this process go to `pid` instead, whose
+    /// signs of life are in the file `alive`.
+    #[cfg(unix)]
+    pub fn hand_on_to(pid: u32, alive: std::path::PathBuf) {
+        use std::os::fd::IntoRawFd;
         PROGRAM.store(pid as i32, Ordering::SeqCst);
+        // Without a pipe or a thread a signal is still handed on, as it was before.
+        if let Ok((woken, wake)) = std::io::pipe() {
+            WAKE.store(wake.into_raw_fd(), Ordering::SeqCst);
+            let _ = std::thread::Builder::new().spawn(move || watch(woken, &alive));
+        }
         for sig in HANDED_ON {
             // SAFETY: the handler is async-signal-safe (above), and replacing the
             // disposition of these two signals affects nothing else this process does.
@@ -1766,13 +1886,18 @@ mod signals {
     }
 
     /// The exit code a shell gives a program ended by an interrupt (130) or a request to
-    /// stop (143); `None` for anything else.
-    pub fn stopped_code(status: &std::process::ExitStatus) -> Option<u8> {
+    /// stop (143), and what to say of it, which is nothing unless it had to be ended here;
+    /// `None` for anything else.
+    pub fn stopped_code(status: &std::process::ExitStatus) -> Option<(u8, String)> {
         #[cfg(unix)]
         {
             use std::os::unix::process::ExitStatusExt;
             match status.signal() {
-                Some(sig @ (2 | 15)) => Some(128 + sig as u8),
+                Some(sig @ (2 | 15)) => Some((128 + sig as u8, String::new())),
+                Some(9) if KILLED.load(Ordering::SeqCst) => Some((
+                    128 + LAST.load(Ordering::SeqCst) as u8,
+                    "error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends\n".into(),
+                )),
                 _ => None,
             }
         }
@@ -1955,10 +2080,108 @@ mod tests {
     }
 
     #[test]
-    fn help_lists_every_command() {
+    fn help_lists_every_command_there_is_and_no_other() {
         let help = run(&args(&[])).stdout;
         for (name, _, _) in COMMANDS {
-            assert!(help.contains(name), "help is missing `{name}`");
+            let listed = help.lines().any(|l| l.starts_with(&format!("  {name} ")));
+            assert_eq!(listed, AVAILABLE.contains(name), "`{name}`");
+        }
+    }
+
+    /// Decision 0106: "no errors" means that it builds, a program and its tests.
+    #[test]
+    fn what_checks_builds() {
+        let gap = "void F() {\n    void G() { }\n    G();\n}\n";
+        for (name, text, errors) in [
+            ("inner.crn", format!("{gap}F();\n"), 1),
+            (
+                "only_tested.crn",
+                format!("test \"t\" {{\n    void G() {{ }}\n    G();\n}}\n{gap}"),
+                2,
+            ),
+            ("both.crn", format!("let n: int = \"no\";\n{gap}"), 1),
+            (
+                "fine.crn",
+                "test \"t\" { Assert.True(true); }\nConsole.Print(1);\n".into(),
+                0,
+            ),
+        ] {
+            let file = temp_program(name, &text);
+            let out = run(&args(&[
+                "check",
+                "--format",
+                "json",
+                file.to_str().unwrap(),
+            ]));
+            let said = json::parse(&out.stdout).unwrap();
+            assert_eq!(
+                said.get("errors").as_u32(),
+                Some(errors),
+                "{name}: {}",
+                out.stdout
+            );
+            assert_eq!(out.success, errors == 0, "{name}");
+            // Only what has no other error is built.
+            let code = said
+                .get("diagnostics")
+                .as_array()
+                .first()
+                .and_then(|d| d.get("code").as_str().map(String::from));
+            let wanted = match name {
+                "fine.crn" => None,
+                "both.crn" => Some("C0204"),
+                _ => Some("C0301"),
+            };
+            assert_eq!(code.as_deref(), wanted, "{name}");
+        }
+        // In a project, in the file it is in, and only where that file is asked about.
+        let root = temp_program("cairn.toml", "[package]\nname = \"p\"\n");
+        let root = root.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        std::fs::write(root.join("src/main.crn"), "using P.Deep;\nF();\n").unwrap();
+        std::fs::write(root.join("src/deep/a.crn"), gap).unwrap();
+        for (path, errors) in [
+            ("", "1 error"),
+            ("src/deep/a.crn", "1 error"),
+            ("src/main.crn", "no errors"),
+        ] {
+            let out = run(&args(&["check", root.join(path).to_str().unwrap()]));
+            assert!(
+                out.stderr.contains(&format!(": {errors}.")),
+                "{path}: {}",
+                out.stderr
+            );
+        }
+    }
+
+    /// What `docs/commands.md` says each exit code means.
+    #[test]
+    fn a_command_that_cant_be_read_ends_with_two() {
+        let good = temp_program("good.crn", "Console.Print(1);\n");
+        let bad = temp_program("bad.crn", "let n: int = \"no\";\n");
+        let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
+        for (line, code) in [
+            (vec!["nosuch"], 2),
+            (vec!["eval"], 2),
+            (vec!["add", "x"], 2),
+            (vec!["check", "--bogus", good], 2),
+            (vec!["check", "--format", "xml", good], 2),
+            (vec!["build", good, bad], 2),
+            (vec!["run", "--grant", "Nett", good], 2),
+            (vec!["run", "--steps", "x", good], 2),
+            (vec!["fmt", "--chek", good], 2),
+            (vec!["test", "--timeout", "0"], 2),
+            (vec!["types"], 2),
+            (vec!["new", "edge"], 2),
+            (vec!["why", "--bogus"], 2),
+            (vec!["check", bad], 1),
+            (vec!["check", "nothere.crn"], 1),
+            (vec!["build", bad], 1),
+            (vec!["check", good], 0),
+        ] {
+            let out = run(&args(&line));
+            let ended = out.code.unwrap_or(u8::from(!out.success));
+            assert_eq!(ended, code, "{line:?}: {}", out.stderr);
         }
     }
 

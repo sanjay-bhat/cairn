@@ -1117,6 +1117,12 @@ Record: [0104](../decisions/0104-what-v0-1-promises.md).
 
 Record: [0105](../decisions/0105-what-the-phase-5-audit-changed.md).
 
+### 0106: "no errors" means it builds, and nothing is ignored
+
+**Decided** on 23 December 2026, from an independent review of what v0.1.0 still needed. **`cairn check` runs the code generator** over what has no errors, a program and its tests, and reports what the build would refuse, **over** saying in the docs that "no errors" is about types, and over teaching the checker each gap, which is a list to keep. **`cairn.toml` may hold only what is read**: `uses = []` limited nothing and looked like a limit. **Exit codes** are 0 for done, 1 for something wrong with the program, 2 for a command that can't be carried out, in the native command and npm's. **A commit names a release** with `Release-As: 0.1.0`, **over** a tag by hand, which starts no build and can't be taken back. **Cost:** the examples that call a model don't check until the AI library is built.
+
+Record: [0106](../decisions/0106-no-errors-means-it-builds.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

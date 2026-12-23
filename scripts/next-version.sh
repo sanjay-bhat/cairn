@@ -3,7 +3,9 @@
 # Writes version=, tag=, prerelease= and skip= to $GITHUB_OUTPUT (or stdout) and the notes to release-notes.md.
 #
 # Until v0.1.0 (the end of roadmap Phase 5, decision 0096), every release is a 0.0.x pre-release: the patch number goes up
-# whatever the commit type. v0.1.0 is tagged by hand when Phase 5 is done; after that, normal rules apply.
+# whatever the commit type. After it, normal rules apply. A commit can name the version instead, on a line of its own at
+# the end of its message, and v0.1.0 is made that way (decision 0106): `Release-As: 0.1.0`. No tag is ever made by hand:
+# a tag starts no build, and can't be moved or taken back. scripts/test-next-version.sh holds this script to all of it.
 set -euo pipefail
 
 last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
@@ -32,6 +34,23 @@ else
   patch=$((patch + 1))
 fi
 version="$major.$minor.$patch"
+# `Release-As:`, wherever it is said in these commits. What isn't one version later than the last stops the release here,
+# before anything is built.
+named=$(grep -iE '^Release-As:' <<< "$bodies" | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]+$//' | sort -u || true)
+if grep -qiE '^Release-As:' <<< "$bodies"; then
+  if ! grep -qxE '(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}' <<< "$named" || [ "$(wc -l <<< "$named")" -ne 1 ]; then
+    echo "error: \`Release-As:\` names one version, like \`Release-As: 0.1.0\`, and these commits say: $(tr '\n' ' ' <<< "$named")" >&2
+    exit 1
+  fi
+  IFS=. read -r a b c <<< "$named"
+  IFS=. read -r x y z <<< "$base"
+  if ! { [ "$a" -gt "$x" ] || { [ "$a" -eq "$x" ] && { [ "$b" -gt "$y" ] || { [ "$b" -eq "$y" ] && [ "$c" -gt "$z" ]; }; }; }; }; then
+    echo "error: \`Release-As: $named\` isn't later than the last release, $base" >&2
+    exit 1
+  fi
+  version=$named
+  IFS=. read -r major minor patch <<< "$version"
+fi
 prerelease=false
 if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then prerelease=true; fi
 

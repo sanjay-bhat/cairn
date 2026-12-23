@@ -1,6 +1,6 @@
 # 1. Syntax
 
-Status: v0 draft. `cairn check` checks everything in this chapter; `cairn build` builds most of it, and says so plainly of anything it can't build yet, naming the phase that brings it when one has it on its list.
+Status: v0 draft. `cairn check` checks everything in this chapter, and `cairn build` builds most of it. What can't be built yet, `cairn check` says so of (C0301), naming the phase that brings it when one has it on its list ([decision 0106](../docs/decisions/0106-no-errors-means-it-builds.md)).
 
 Cairn reads like C#. Where it differs, the difference is listed under [Differences from C#](#differences-from-c).
 

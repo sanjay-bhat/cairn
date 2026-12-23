@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Holds scripts/next-version.sh to CONTRIBUTING.md's rules, in repositories of its own: each case is the last tag, the
+# commits since, and the version that comes out ("pre" for a pre-release, "skip" for none, "stop" for a refusal).
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")" && pwd)/next-version.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Nothing of whoever runs this: no hooks, no signing, no name.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE 2>/dev/null || true
+count=0
+
+# try <last tag> <wanted> <commit message>... Each in a repository of its own, all at once.
+try() {
+  count=$((count + 1))
+  one "$work/$count" "$@" &
+}
+one() {
+  local repo=$1 tag=$2 wanted=$3 got said
+  shift 3
+  git init -q "$repo"
+  git -C "$repo" commit -q --allow-empty -m "first"
+  if [ "$tag" != none ]; then git -C "$repo" tag "$tag"; fi
+  for message in "$@"; do git -C "$repo" commit -q --allow-empty -m "$message"; done
+  if said=$(cd "$repo" && env -u GITHUB_OUTPUT bash "$script" 2>/dev/null); then
+    if grep -qx 'skip=true' <<< "$said"; then got=skip
+    else
+      got=$(sed -n 's/^version=//p' <<< "$said")
+      [ "$(sed -n 's/^tag=//p' <<< "$said")" = "v$got" ] || got="$got, tagged otherwise"
+      if grep -qx 'prerelease=true' <<< "$said"; then got="$got pre"; fi
+    fi
+  else got=stop; fi
+  if [ "$got" != "$wanted" ]; then
+    echo "after $tag, \`$*\` gave \`$got\`, not \`$wanted\`" > "$repo.bad"
+  fi
+}
+
+release=$'🐸 Kermitted chore: the first stable release\n\nWhat it promises is in docs/promises.md.\n\nRelease-As: 0.1.0\nCo-Authored-By: Someone <s@example.test>'
+try none "0.0.1 pre" "feat: a"
+try v0.0.66 "0.0.67 pre" "🐸 Kermitted feat: a"
+try v0.0.66 "0.0.67 pre" "feat!: a"
+try v0.0.66 "0.0.67 pre" "docs: say what \`Release-As: 0.1.0\` does"
+try v0.0.67 "0.1.0" "$release"
+try v0.0.67 "0.1.0" "fix: b" "$release" "docs: c"
+try v0.0.67 "0.1.0" "$release" "$release"
+try v0.1.0 skip
+try v0.1.0 "0.1.1" "🐸 Kermitted fix: a"
+try v0.1.0 "0.1.1" "docs: a"
+try v0.1.9 "0.2.0" "fix: a" "🐸 Kermitted feat: b"
+try v0.1.9 "0.2.0" "fix!: a"
+try v0.1.9 "0.1.10" "fix: a"
+try v0.9.9 "1.0.0" $'feat: a\n\nRelease-As: 1.0.0'
+try v0.1.0 stop "$release"
+try v0.2.0 stop "$release"
+try v0.0.67 stop "$release" $'fix: b\n\nRelease-As: 0.2.0'
+for wrong in v0.1.0 0.1 0.1.0-rc.1 01.1.0 '0.1.0; echo x' '$(id)' ''; do try v0.0.67 stop $'fix: b\n\nRelease-As: '"$wrong"; done
+
+wait
+if compgen -G "$work/*.bad" > /dev/null; then
+  cat "$work"/*.bad
+  exit 1
+fi
+echo "next-version: $count cases passed"

@@ -1,0 +1,28 @@
+# What a command's exit code means
+
+For scripts, CI and agents. The native `cairn` and the one from npm end the same way, and [v0.1 promises](promises.md) that it stays so.
+
+| Code | Means | Such as |
+|---|---|---|
+| **0** | It did what was asked | No errors; every test passed; the program ended by itself |
+| **1** | It looked, and something is wrong | An error in the program; a failed test; `fmt --check` found a file to format; a file that isn't there |
+| **2** | It can't be done as asked, so nothing was begun | A command or an option there isn't; a value missing; nothing named; a program that uses what this run doesn't grant |
+
+A warning alone is still 0.
+
+## `cairn run`
+
+Until the program starts, the table holds. From then on, the code is the program's own:
+
+- **0** when it ends by itself.
+- **1** when it panics, or `?` stops it with an `Err` or a `None`.
+- **What `Main` returns**, when it returns an `int`. A `Main` that returns 2 looks like a grant refused, so pick another number for a mistake a script should tell apart.
+- **130 or 143** when Ctrl-C or a request to stop ends it before it could finish cleanly.
+
+## What the npm command leaves out
+
+`cairn lsp`, `mcp`, `why`, `fix`, `init`, and `build --release` are the native command's. Asked for one, the npm command says where to get it and ends with 2. `cairn audit` is npm's alone, and the native command ends with 2 there too.
+
+## `cairn check` means it builds
+
+"No errors" from `cairn check` says that `cairn build` and `cairn test` will compile it too ([decision 0106](decisions/0106-no-errors-means-it-builds.md)). Named one file of a project, it speaks for that file.

@@ -132,7 +132,7 @@ fn a_run_grants_nothing_until_it_is_told_to() {
     assert!(err.contains("uses `Db`, which"), "{err}");
     // A name that isn't a capability is a mistake in the command, not a grant.
     let (code, _, err) = cairn(&dir, &["run", "--grant", "Nte", "app.crn"]);
-    assert_eq!(code, 1, "{err}");
+    assert_eq!(code, 2, "{err}");
     assert!(err.contains("there is no capability `Nte`"), "{err}");
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&wide).ok();

@@ -144,6 +144,9 @@ else
   echo "skipped: Node isn't installed"
 fi
 
+step "The version a release gets (scripts/test-next-version.sh)"
+bash scripts/test-next-version.sh
+
 step "The GitHub Action's reports (scripts/test-action.mjs)"
 if command -v node >/dev/null; then
   node scripts/test-action.mjs

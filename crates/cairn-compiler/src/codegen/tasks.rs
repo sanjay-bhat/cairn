@@ -775,11 +775,18 @@ impl FnGen<'_, '_> {
     pub(super) fn await_foreach(&mut self, pat: &Pattern, iter: &Expr, body: &Expr) -> R {
         let t = self.ty(iter);
         let Ty::Stream(item) = &t else {
-            return Err(());
+            // Not checked as a stream, so it comes from what can't be built: that says so.
+            self.expr(iter)?;
+            let (what, phase) = super::type_feature(&t);
+            return self.unsupported(&what, phase, iter.span);
         };
         let item = (**item).clone();
-        let boxed = self.m.box_type(&item).map_err(|_| ())?;
-        let ivt = self.vt(&item).ok_or(())?;
+        let (Ok(boxed), Some(ivt)) = (self.m.box_type(&item), self.vt(&item)) else {
+            // What makes the stream says why, if it can't be built either (`Llm.Stream`).
+            self.expr(iter)?;
+            let (what, phase) = super::type_feature(&item);
+            return self.unsupported(&what, phase, iter.span);
+        };
         if self.expr_as(iter, &t)? == Ty::Never {
             return Ok(());
         }

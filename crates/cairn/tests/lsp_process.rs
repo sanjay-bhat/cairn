@@ -78,7 +78,7 @@ fn it_ends_when_the_editor_goes_away() {
 #[test]
 fn it_takes_no_other_arguments() {
     let (code, out, err) = talk(&["lsp", "--port", "9000"], &[]);
-    assert_eq!(code, Some(1));
+    assert_eq!(code, Some(2));
     assert_eq!(out, "");
     assert!(err.contains("takes no arguments"), "{err}");
 }

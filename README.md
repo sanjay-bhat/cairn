@@ -68,7 +68,7 @@ That's the whole idea. Models write a lot of code, quickly, and you run it with 
 - 🦀 **Rust's habits in C#'s clothes.** No `null`, no exceptions, no forgotten `match` case. `Option`, `Result` and `?`, in syntax you can read on day one.
 - 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd.
 - 🤝 **Polite to JavaScript, not trusting.** `extern` bindings check every value that crosses: read once, never coerced, and a `Map` that lies about itself is caught out.
-- 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if it says "no errors", the program builds.
+- 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if `cairn check` says "no errors", the program builds.
 
 ## Try it
 
@@ -119,7 +119,7 @@ That `?` after `(int, int)` means "there might be no answer", and the compiler w
 
 <br>
 
-This passes `cairn check` today and runs when Phase 6 lands:
+The compiler checks its types today, and builds it when Phase 6 lands:
 
 ```cairn
 /// How the customer feels about the product.
@@ -167,7 +167,7 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 
 | Command | What it does |
 |---|---|
-| `cairn check` | Errors and warnings, as text or as JSON with fixes. `--watch` keeps going |
+| `cairn check` | Errors and warnings, as text or as JSON with fixes. No errors means it builds. `--watch` keeps going |
 | `cairn run` | Builds and runs with Node.js 22 or later, granting only what `--grant` names |
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |

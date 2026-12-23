@@ -379,12 +379,43 @@ try {
     ["two files of a project, neither broken", ["check", "shop/src/money.crn", "shop/src/main.crn"]],
     ["a project's file that isn't there", ["check", "shop/src/nope.crn"]],
     ["building two files", ["build", "good.crn", "bad.crn"]],
+    // Each exit code, as docs/commands.md has it.
+    ["a command there isn't", ["nosuch"]],
+    ["a command that isn't built", ["eval"]],
+    ["nothing to check", ["check"]],
+    ["nothing to build", ["build"]],
+    ["nothing to run", ["run"]],
+    ["running two files", ["run", "good.crn", "bad.crn"]],
+    ["running a broken file", ["run", "bad.crn"]],
+    ["a grant that is none", ["run", "--grant", "Nett", "good.crn"]],
+    ["a secret with no host", ["run", "--secret", "A", "good.crn"]],
+    ["steps that are no number", ["run", "--steps", "x", "good.crn"]],
+    ["nothing to format", ["fmt"]],
+    ["an option fmt hasn't", ["fmt", "--chek", "good.crn"]],
+    ["a format there isn't", ["check", "--format", "xml", "good.crn"]],
+    ["no file for types", ["types"]],
+    ["an option types hasn't", ["types", "--chek", "good.crn"]],
+    ["a starter with no folder", ["new", "edge"]],
+    ["a starter there isn't", ["new", "nope", "made"]],
+    ["a tool list that isn't there", ["tools", "tracker", "nothere.json"]],
+    ["no tool list", ["tools", "tracker"]],
   ]) {
     const a = native(line, args);
     const b = ours(line, args);
     // The same outcome; the words may name the npm command's narrower set of options.
     if (a.status !== b.status) bad.push(`${what}: native exit ${a.status}, npm exit ${b.status}\n    native ${(a.stdout + a.stderr).trim().split("\n")[0]}\n    npm    ${(b.stdout + b.stderr).trim().split("\n")[0]}`);
   }
+  if (readFileSync(join(args, "good.crn"), "utf8") !== 'Console.Print("good");\n') bad.push("fmt --chek formatted the file");
+  // The same report as JSON, and files formatted as the native command does, folders too.
+  for (const line of [["good.crn"], ["bad.crn"], ["good.crn", "bad.crn"], ["shop"]]) same(`check --format json ${line.join(" ")}`, native(["check", "--format", "json", ...line], args), ours(["check", "--format", "json", ...line], args));
+  mkdirSync(join(args, "messy/target"), { recursive: true });
+  for (const f of ["messy/b.crn", "messy/a.crn", "messy/target/c.crn"]) writeFileSync(join(args, f), "let   a=1;\n");
+  writeFileSync(join(args, "notes.txt"), "let   a=1;\n");
+  for (const line of [["messy"], ["messy", "nothere.crn", "notes.txt"], ["--", "messy/a.crn"]]) {
+    const [a, b] = [native(["fmt", "--check", ...line], args), ours(["fmt", "--check", ...line], args)];
+    if (a.status !== b.status || a.stdout !== plain(b).stdout || a.stderr !== b.stderr) bad.push(`fmt --check ${line.join(" ")}\n    native ${a.status} ${a.stdout}${a.stderr}\n    npm    ${b.status} ${b.stdout}${b.stderr}`);
+  }
+  same("fmt --check, in a project", native(["fmt", "--check"], join(args, "shop/src")), ours(["fmt", "--check"], join(args, "shop/src")));
   const both = ours(["check", "good.crn", "bad.crn"], args);
   if (!both.stderr.includes("Checked 2 files: 1 error.")) bad.push(`check of two files: ${both.stderr.trim()}`);
   const member = ours(["check", "shop/src/money.crn"], args);

@@ -123,13 +123,6 @@ name = "acme-support"
 namespace = "Acme"        # the root namespace; without it, AcmeSupport
 version = "0.3.0"
 cairn = "0.1"             # the oldest Cairn it works with
-uses = ["Net", "Llm"]     # capabilities the public API may use
-
-[dependencies]
-retry = "github.com/acme/cairn-retry@v1.2.0"
-
-[llm]
-default = "anthropic/claude-sonnet-5-5"
 
 [run]
 grant = ["Net"]           # what `cairn run` grants the program (chapter 3)
@@ -142,6 +135,7 @@ grant = ["Net"]           # what `cairn test` grants a test that asks with `[All
 "shapes"          = "./js/shapes.mjs"    # a file in the project
 ```
 
+- **Nothing in the file is ignored** ([decision 0106](../docs/decisions/0106-no-errors-means-it-builds.md)). A table or a key Cairn doesn't read is an error that names it, and so are a line that isn't `name = value` and a key or table that is there twice: a misspelt `grant` would grant nothing and say nothing. *(Not built, and refused by name until they are: `uses` under `[package]`, the capabilities a package's public API may use; `[dependencies]`, below; and `[llm]`, a project's default model.)*
 - **`cairn`** is the oldest Cairn the project works with, two or three numbers (`"0.1"`, `"0.1.2"`) and never a range ([decision 0104](../docs/decisions/0104-what-v0-1-promises.md)). An older one refuses the project, saying so before it reads anything else in the file; a newer one goes on. A project without the line is refused by none. A compiler built from source, which has no release's number, refuses nothing.
 - **`[run.secrets]`** names each secret a run may use, by its environment variable, and where it may go: `STRIPE_KEY = "api.stripe.com"`, never its value ([decision 0100](../docs/decisions/0100-a-key-is-used-not-read.md)). Hosts are written as in a grant of `Net`, several with commas, and `in x-api-key` after them names a header other than `Authorization`. `--secret NAME=host` adds one, and wins over the manifest's of that name.
 - **`[run]` and `[test]`** each hold a `grant` list, written on one line, of capabilities by name ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). `cairn run` and `cairn test` grant nothing else, except the four every test has; a `--grant` flag adds to the list. A name that isn't a capability is an error when the manifest is read.

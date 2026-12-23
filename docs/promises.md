@@ -7,9 +7,10 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 ## What holds in every 0.1.x
 
 - **A program that builds keeps building, and does the same.** A `0.1.x` release only fixes things. New features wait for `0.2`.
-- **The command line:** the commands and options `cairn --help` lists, and what an exit code means.
+- **The command line:** the commands and options `cairn --help` lists, and [what an exit code means](commands.md).
 - **What tools read:** the fields of `cairn check --format json` and `cairn test --format json`. A field may be added; none goes away or changes its meaning.
-- **`cairn.toml`:** the keys [chapter 6](../spec/06-modules-and-packages.md) describes.
+- **`cairn.toml`:** `name`, `namespace`, `version` and `cairn` under `[package]`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
+- **"No errors" means it builds.** What `cairn check` passes, `cairn build` builds.
 - **The npm package's typed parts:** `cairn-lang/codemode`, `cairn-lang/vite` and the typed part of `cairn-lang/compiler`. What isn't in their type files isn't promised.
 
 **There are two exceptions.** A fix may refuse a program that built before if the program built only because of a bug in Cairn, or if letting it build was a security hole. The release's notes say so.

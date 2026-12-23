@@ -99,17 +99,22 @@ impl Outcome {
             ..Outcome::default()
         }
     }
+
+    /// What is wrong is the command as it was typed, so nothing was begun: exit code 2
+    /// (decision 0106; `docs/commands.md` says what each code means).
+    fn usage(stderr: String) -> Outcome {
+        Outcome {
+            code: Some(2),
+            ..Outcome::fail(stderr)
+        }
+    }
 }
 
 fn usage() -> String {
     let mut out = format!("cairn {VERSION}\n\nUsage: cairn <command> [args]\n\nCommands:\n");
-    for (name, help, phase) in COMMANDS {
-        let status = if AVAILABLE.contains(name) {
-            String::new()
-        } else {
-            format!(" (Phase {phase})")
-        };
-        out.push_str(&format!("  {name:<8} {help}{status}\n"));
+    // Only what there is: v0.1 promises the commands listed here (docs/promises.md).
+    for (name, help, _) in COMMANDS.iter().filter(|c| AVAILABLE.contains(&c.0)) {
+        out.push_str(&format!("  {name:<8} {help}\n"));
     }
     out.push_str(
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
@@ -174,17 +179,17 @@ fn run(args: &[String]) -> Outcome {
         Some("tools") => tools_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
-        Some("lsp") => Outcome::fail(
+        Some("lsp") => Outcome::usage(
             "error: `cairn lsp` takes no arguments: an editor starts it and talks to it over standard input and output".into(),
         ),
-        Some("mcp") => Outcome::fail(
+        Some("mcp") => Outcome::usage(
             "error: `cairn mcp` takes only `--root <folder>` (the folder it may read files and run tests in; without it, the folder it was started in): a coding agent starts it and talks to it over standard input and output".into(),
         ),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
-            Some((name, _, phase)) => Outcome::fail(format!(
+            Some((name, _, phase)) => Outcome::usage(format!(
                 "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
             )),
-            None => Outcome::fail(format!(
+            None => Outcome::usage(format!(
                 "error: unknown command `{cmd}`. Run `cairn --help` to see the commands."
             )),
         },
@@ -229,7 +234,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 Some("json") => o.json = true,
                 Some("text") => o.json = false,
                 other => {
-                    return Outcome::fail(format!(
+                    return Outcome::usage(format!(
                         "error: `--format` takes `text` or `json`, not `{}`",
                         other.unwrap_or("")
                     ))
@@ -243,7 +248,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 Some("logs") => o.logs = true,
                 Some("wire") => o.wire = true,
                 other => {
-                    return Outcome::fail(format!(
+                    return Outcome::usage(format!(
                     "error: `--emit` takes `outline`, `names`, `interface`, `reach`, `logs` or `wire`, not `{}`",
                     other.unwrap_or("")
                 ))
@@ -252,7 +257,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
             "--watch" => o.watch = true,
             "--public" => o.public = true,
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!("error: unknown option `{flag}`"))
+                return Outcome::usage(format!("error: unknown option `{flag}`"))
             }
             file => {
                 if !o.files.contains(&file.to_string()) {
@@ -274,7 +279,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
         return why::emit_wire(&o.files);
     }
     if o.public {
-        return Outcome::fail("error: `--public` goes with `--emit interface`".into());
+        return Outcome::usage("error: `--public` goes with `--emit interface`".into());
     }
     // A folder, or no path at all, is the project there. A file under a project's `src/`
     // or `tests/` is checked as part of it (decision 0039).
@@ -282,7 +287,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
         return Outcome::fail(format!("error: {why}"));
     }
     if o.files.is_empty() {
-        return Outcome::fail(
+        return Outcome::usage(
             "error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)"
                 .into(),
         );
@@ -314,7 +319,7 @@ fn new_command(args: &[String]) -> Outcome {
     let usage = "error: `cairn new` takes a starter and a folder, like `cairn new edge my-worker`";
     let (kind, folder) = match args {
         [kind, folder] if !kind.starts_with('-') && !folder.starts_with('-') => (kind, folder),
-        _ => return Outcome::fail(usage.into()),
+        _ => return Outcome::usage(usage.into()),
     };
     let dir = Path::new(folder);
     let empty = match std::fs::read_dir(dir) {
@@ -335,7 +340,7 @@ fn new_command(args: &[String]) -> Outcome {
     };
     let files = match cairn_compiler::starter::starter(kind, &name, VERSION) {
         Ok(f) => f,
-        Err(why) => return Outcome::fail(format!("error: {why}")),
+        Err(why) => return Outcome::usage(format!("error: {why}")),
     };
     for (path, text) in &files {
         let file = dir.join(path);
@@ -365,7 +370,7 @@ fn fix_command(args: &[String]) -> Outcome {
         match arg.as_str() {
             "--dry-run" => dry = true,
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!("error: unknown option `{flag}`"))
+                return Outcome::usage(format!("error: unknown option `{flag}`"))
             }
             file => o.files.push(file.to_string()),
         }
@@ -374,7 +379,7 @@ fn fix_command(args: &[String]) -> Outcome {
         return Outcome::fail(format!("error: {why}"));
     }
     if o.files.is_empty() {
-        return Outcome::fail(
+        return Outcome::usage(
             "error: name a `.crn` file or a project's folder to fix (there is no `cairn.toml` here)"
                 .into(),
         );
@@ -629,6 +634,14 @@ impl Watcher {
         let mut json_items = Vec::new();
         let mut unreadable_json = Vec::new();
         let (mut errors, mut warnings) = (0, 0);
+        // "No errors" means that it builds (decision 0106), so what has none is built.
+        let readable: Vec<String> = o
+            .files
+            .iter()
+            .filter(|p| !self.unreadable.contains_key(*p))
+            .cloned()
+            .collect();
+        let refused = self.db.unbuildable(&readable);
         for path in &o.files {
             if let Some(e) = self.unreadable.get(path) {
                 errors += 1;
@@ -644,7 +657,8 @@ impl Watcher {
                 }
                 continue;
             }
-            let diags = self.db.diagnostics(path);
+            let mut diags = self.db.diagnostics(path).to_vec();
+            diags.extend(refused.get(path).into_iter().flatten().cloned());
             let source = SourceFile::new(path.clone(), self.db.text(path).to_string());
             errors += diags.iter().filter(|d| d.is_error()).count();
             warnings += diags.iter().filter(|d| !d.is_error()).count();
@@ -786,7 +800,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             "--steps" => match it.next().map(|n| n.replace('_', "").parse::<u64>()) {
                 Some(Ok(n)) if n < i64::MAX as u64 => o.steps = Some(n),
                 _ => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--steps` needs how many the run may take, like `--steps 1000000`"
                             .into(),
                     ))
@@ -795,13 +809,13 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             "--no-opt" => o.no_opt = true,
             "-o" | "--out" if allow_out => match it.next() {
                 Some(path) => o.out = Some(path.clone()),
-                None => return Err(Outcome::fail("error: `-o` needs a file name".into())),
+                None => return Err(Outcome::usage("error: `-o` needs a file name".into())),
             },
             "--grant" if !allow_out => match it.next().map(|list| project::capabilities(list)) {
                 Some(Ok(list)) => o.grant.extend(list),
-                Some(Err(why)) => return Err(Outcome::fail(format!("error: `--grant`: {why}"))),
+                Some(Err(why)) => return Err(Outcome::usage(format!("error: `--grant`: {why}"))),
                 None => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--grant` needs a capability, like `--grant Net`".into(),
                     ))
                 }
@@ -810,7 +824,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 let given = it.next().map_or("", String::as_str);
                 let (name, to) = given.split_once('=').unwrap_or((given, ""));
                 if let Err(why) = cairn_compiler::manifest::secret_rule(name, to) {
-                    return Err(Outcome::fail(format!("error: `--secret`: {why}")));
+                    return Err(Outcome::usage(format!("error: `--secret`: {why}")));
                 }
                 o.secrets.push((name.to_string(), to.to_string()));
             }
@@ -819,7 +833,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                     o.listen = Some(address.clone())
                 }
                 _ => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--listen` needs an address, like `--listen 127.0.0.1:8080`".into(),
                     ))
                 }
@@ -829,13 +843,13 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                     o.modules.push((name.to_string(), path.to_string()))
                 }
                 _ => {
-                    return Err(Outcome::fail(
+                    return Err(Outcome::usage(
                         "error: `--module` names a module and its file, like `--module shapes=./shapes.mjs`".into(),
                     ))
                 }
             },
             flag if flag.starts_with('-') => {
-                return Err(Outcome::fail(format!("error: unknown option `{flag}`")))
+                return Err(Outcome::usage(format!("error: unknown option `{flag}`")))
             }
             f if file.is_none() => file = Some(f.to_string()),
             f => {
@@ -844,7 +858,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 } else {
                     "`cairn run` takes one `.crn` file (programs can't read arguments yet)"
                 };
-                return Err(Outcome::fail(format!("error: {what}, not `{f}` too")));
+                return Err(Outcome::usage(format!("error: {what}, not `{f}` too")));
             }
         }
     }
@@ -854,7 +868,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             .and_then(|n| n.to_str())
             .is_some_and(|n| n.len() > ".wasm".len() && n.ends_with(".wasm"));
         if !named || out.ends_with('/') || out.ends_with('\\') {
-            return Err(Outcome::fail(format!(
+            return Err(Outcome::usage(format!(
                 "error: `-o` needs a file name ending in `.wasm`, like `-o out.wasm`, not `{out}` (the loader is written next to it as `.mjs`)"
             )));
         }
@@ -897,14 +911,16 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
     match file {
         // Only `.crn` files: the outputs are written next to the input, so building
         // `x.wasm` or `x.mjs` would overwrite it.
-        Some(f) if !f.ends_with(".crn") => Err(Outcome::fail(format!(
+        Some(f) if !f.ends_with(".crn") => Err(Outcome::usage(format!(
             "error: Cairn source files end in `.crn`, and `{f}` doesn't"
         ))),
         Some(f) => {
             o.file = f;
             Ok(o)
         }
-        None => Err(Outcome::fail("error: name the `.crn` file to build".into())),
+        None => Err(Outcome::usage(
+            "error: name the `.crn` file to build".into(),
+        )),
     }
 }
 
@@ -1226,14 +1242,14 @@ fn tools_command(args: &[String]) -> Outcome {
         match args[i].as_str() {
             "-o" | "--out" => {
                 let Some(path) = args.get(i + 1) else {
-                    return Outcome::fail(format!("error: `{}` takes a file\n{USAGE}", args[i]));
+                    return Outcome::usage(format!("error: `{}` takes a file\n{USAGE}", args[i]));
                 };
                 out = Some(path.clone());
                 i += 2;
                 continue;
             }
             a if a.starts_with('-') && a != "-" => {
-                return Outcome::fail(format!(
+                return Outcome::usage(format!(
                     "error: `cairn tools` doesn't take `{a}`; it takes `-o <file>`\n{USAGE}"
                 ));
             }
@@ -1242,7 +1258,7 @@ fn tools_command(args: &[String]) -> Outcome {
         i += 1;
     }
     let [server, list] = plain.as_slice() else {
-        return Outcome::fail(USAGE.into());
+        return Outcome::usage(USAGE.into());
     };
     let text = if list.as_str() == "-" {
         let mut t = String::new();
@@ -1290,12 +1306,12 @@ fn types_command(args: &[String]) -> Outcome {
     let check = args.iter().any(|a| a == "--check");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if let Some(flag) = args.iter().find(|a| a.starts_with("--") && *a != "--check") {
-        return Outcome::fail(format!(
+        return Outcome::usage(format!(
             "error: `cairn types` doesn't take `{flag}`; it takes `--check` and a file"
         ));
     }
     let [file] = files.as_slice() else {
-        return Outcome::fail("usage: cairn types [--check] <file.crn>".into());
+        return Outcome::usage("usage: cairn types [--check] <file.crn>".into());
     };
     let text = match std::fs::read_to_string(file) {
         Ok(t) => t,
@@ -1955,10 +1971,108 @@ mod tests {
     }
 
     #[test]
-    fn help_lists_every_command() {
+    fn help_lists_every_command_there_is_and_no_other() {
         let help = run(&args(&[])).stdout;
         for (name, _, _) in COMMANDS {
-            assert!(help.contains(name), "help is missing `{name}`");
+            let listed = help.lines().any(|l| l.starts_with(&format!("  {name} ")));
+            assert_eq!(listed, AVAILABLE.contains(name), "`{name}`");
+        }
+    }
+
+    /// Decision 0106: "no errors" means that it builds, a program and its tests.
+    #[test]
+    fn what_checks_builds() {
+        let gap = "void F() {\n    void G() { }\n    G();\n}\n";
+        for (name, text, errors) in [
+            ("inner.crn", format!("{gap}F();\n"), 1),
+            (
+                "only_tested.crn",
+                format!("test \"t\" {{\n    void G() {{ }}\n    G();\n}}\n{gap}"),
+                2,
+            ),
+            ("both.crn", format!("let n: int = \"no\";\n{gap}"), 1),
+            (
+                "fine.crn",
+                "test \"t\" { Assert.True(true); }\nConsole.Print(1);\n".into(),
+                0,
+            ),
+        ] {
+            let file = temp_program(name, &text);
+            let out = run(&args(&[
+                "check",
+                "--format",
+                "json",
+                file.to_str().unwrap(),
+            ]));
+            let said = json::parse(&out.stdout).unwrap();
+            assert_eq!(
+                said.get("errors").as_u32(),
+                Some(errors),
+                "{name}: {}",
+                out.stdout
+            );
+            assert_eq!(out.success, errors == 0, "{name}");
+            // Only what has no other error is built.
+            let code = said
+                .get("diagnostics")
+                .as_array()
+                .first()
+                .and_then(|d| d.get("code").as_str().map(String::from));
+            let wanted = match name {
+                "fine.crn" => None,
+                "both.crn" => Some("C0204"),
+                _ => Some("C0301"),
+            };
+            assert_eq!(code.as_deref(), wanted, "{name}");
+        }
+        // In a project, in the file it is in, and only where that file is asked about.
+        let root = temp_program("cairn.toml", "[package]\nname = \"p\"\n");
+        let root = root.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        std::fs::write(root.join("src/main.crn"), "using P.Deep;\nF();\n").unwrap();
+        std::fs::write(root.join("src/deep/a.crn"), gap).unwrap();
+        for (path, errors) in [
+            ("", "1 error"),
+            ("src/deep/a.crn", "1 error"),
+            ("src/main.crn", "no errors"),
+        ] {
+            let out = run(&args(&["check", root.join(path).to_str().unwrap()]));
+            assert!(
+                out.stderr.contains(&format!(": {errors}.")),
+                "{path}: {}",
+                out.stderr
+            );
+        }
+    }
+
+    /// What `docs/commands.md` says each exit code means.
+    #[test]
+    fn a_command_that_cant_be_read_ends_with_two() {
+        let good = temp_program("good.crn", "Console.Print(1);\n");
+        let bad = temp_program("bad.crn", "let n: int = \"no\";\n");
+        let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
+        for (line, code) in [
+            (vec!["nosuch"], 2),
+            (vec!["eval"], 2),
+            (vec!["add", "x"], 2),
+            (vec!["check", "--bogus", good], 2),
+            (vec!["check", "--format", "xml", good], 2),
+            (vec!["build", good, bad], 2),
+            (vec!["run", "--grant", "Nett", good], 2),
+            (vec!["run", "--steps", "x", good], 2),
+            (vec!["fmt", "--chek", good], 2),
+            (vec!["test", "--timeout", "0"], 2),
+            (vec!["types"], 2),
+            (vec!["new", "edge"], 2),
+            (vec!["why", "--bogus"], 2),
+            (vec!["check", bad], 1),
+            (vec!["check", "nothere.crn"], 1),
+            (vec!["build", bad], 1),
+            (vec!["check", good], 0),
+        ] {
+            let out = run(&args(&line));
+            let ended = out.code.unwrap_or(u8::from(!out.success));
+            assert_eq!(ended, code, "{line:?}: {}", out.stderr);
         }
     }
 

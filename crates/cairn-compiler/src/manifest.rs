@@ -587,8 +587,60 @@ fn grant_list(table: &str, value: &str) -> Result<Vec<String>, String> {
     capabilities(&names.join(",")).map_err(|why| format!("in `[{table}]`'s `grant`, {why}"))
 }
 
-/// Reads `name` and `namespace` from a manifest's `[package]` table. The rest of the file
-/// (dependencies, `uses`, `[llm]`) belongs to later phases and is let pass.
+/// What `cairn.toml` may say: each table and its keys. `[modules]` and `[run.secrets]` name
+/// their own. Nothing else is let pass (decision 0106): a line that is ignored looks like one
+/// that is kept to, and a misspelt one grants or limits nothing without a word.
+const TABLES: &[(&str, &[&str])] = &[
+    ("package", &["name", "namespace", "version", "cairn"]),
+    ("run", &["grant"]),
+    ("run.secrets", &[]),
+    ("test", &["grant"]),
+    ("modules", &[]),
+    ("log", &["release", "crumbs"]),
+];
+
+/// What the design has and no Cairn reads yet, with what there is instead.
+const NOT_YET: &[(&str, &str)] = &[
+    ("package.uses", "`uses` in `[package]` isn't read yet, so it would limit nothing: take it out. What a program may do is its own `uses` lines, and what `[run]`'s `grant` gives it"),
+    ("dependencies", "`[dependencies]` isn't read yet: Cairn has no packages of its own. Take it out; a JavaScript module goes under `[modules]`"),
+    ("llm", "`[llm]` isn't read yet: `Llm` can't be built. Take it out"),
+];
+
+/// Refuses what no Cairn reads: `key` in `table`, or the table itself where `key` is none.
+fn known(table: &str, key: Option<&str>) -> Result<(), String> {
+    let full = key.map_or(table.to_string(), |k| format!("{table}.{k}"));
+    if let Some((_, why)) = NOT_YET.iter().find(|(name, _)| *name == full) {
+        return Err(why.to_string());
+    }
+    let near = |name: &str, all: &[&'static str]| {
+        crate::check::symbols::suggest(name, all.iter().copied())
+    };
+    let Some((_, keys)) = TABLES.iter().find(|(name, _)| *name == table) else {
+        if table.is_empty() {
+            return Err(format!(
+                "`{}` is under no table: put it under `[package]` or the one it belongs to",
+                key.unwrap_or_default()
+            ));
+        }
+        let all: Vec<&str> = TABLES.iter().map(|(name, _)| *name).collect();
+        return Err(match near(table, &all) {
+            Some(n) => format!("there is no table `[{table}]`: did you mean `[{n}]`?"),
+            None => format!(
+                "there is no table `[{table}]`: the tables are `[{}]`",
+                all.join("]`, `[")
+            ),
+        });
+    };
+    match key {
+        Some(k) if !keys.is_empty() && !keys.contains(&k) => Err(match near(k, keys) {
+            Some(n) => format!("`[{table}]` has no `{k}`: did you mean `{n}`?"),
+            None => format!("`[{table}]` has no `{k}`: it has `{}`", keys.join("`, `")),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Reads a manifest, and refuses one with anything in it that isn't read.
 pub fn manifest(text: &str) -> Result<Manifest, String> {
     manifest_for(text, crate::VERSION)
 }
@@ -651,11 +703,37 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
     };
     let mut table = String::new();
     let mut name = None;
+    // Every table and key said so far. TOML has each once, and the last of two isn't
+    // plainly the one that counts.
+    let mut said: Vec<String> = Vec::new();
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
-        if let Some(rest) = line.strip_prefix('[') {
-            table = rest.trim_end_matches(']').trim().to_string();
+        if line.is_empty() {
             continue;
+        }
+        let mut once = |name: String| {
+            if said.contains(&name) {
+                return Err(format!("`{name}` is there twice"));
+            }
+            said.push(name);
+            Ok(())
+        };
+        if let Some(rest) = line.strip_prefix('[') {
+            table = rest
+                .strip_suffix(']')
+                .ok_or_else(|| format!("`{line}` isn't a table: one is `[package]`"))?
+                .trim()
+                .to_string();
+            known(&table, None)?;
+            once(format!("[{table}]"))?;
+            continue;
+        }
+        let Some((key, _)) = line.split_once('=') else {
+            return Err(format!("`{line}` isn't `name = value`, on one line"));
+        };
+        known(&table, Some(key.trim()))?;
+        if table != "modules" && table != "run.secrets" {
+            once(format!("{table}.{}", key.trim()))?;
         }
         if table == "modules" {
             if let Some((name, from)) = module_line(line)? {
@@ -733,7 +811,7 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
             ("name", Some(v)) => name = Some(v),
             ("namespace", Some(v)) => m.namespace = Some(v),
             ("version", Some(v)) => m.version = Some(v),
-            ("name" | "namespace", None) => {
+            ("name" | "namespace" | "version", None) => {
                 return Err(format!(
                     "`{}` in `[package]` must be text in double quotes, not `{value}`",
                     key.trim()
@@ -1104,6 +1182,42 @@ mod tests {
         .modules
     }
 
+    /// What isn't read is refused by name (decision 0106).
+    #[test]
+    fn nothing_in_a_manifest_is_let_pass() {
+        let whole = "# all there is\n[package] # its name\nname = \"p\"\nnamespace = \"P\"\nversion = \"1.0\"\ncairn = \"0.0\"\n\n[run]\ngrant = [\"Net\"]\n[run.secrets]\nA = \"b.test\"\n[ test ]\ngrant = []\n[log]\nrelease = \"info\"\ncrumbs = 3\n[modules]\n\"m\" = \"./m.mjs\"\n";
+        let m = manifest(whole).unwrap();
+        assert_eq!((m.run_grant.len(), m.log_crumbs), (1, Some(3)));
+        for (lines, says) in [
+            ("uses = []", "limit nothing"),
+            ("uses = [\"Net\"]", "limit nothing"),
+            ("[dependencies]\nx = \"y\"", "isn't read yet"),
+            ("[llm]", "isn't read yet"),
+            ("nmae = \"q\"", "did you mean `name`?"),
+            ("license = \"MIT\"", "it has `name`, `namespace`"),
+            ("version = 1", "text in double quotes"),
+            ("name = \"q\"", "twice"),
+            ("[package]", "twice"),
+            ("[run]\ngrants = [\"Net\"]", "did you mean `grant`?"),
+            (
+                "[run.secret]\nA = \"b.test\"",
+                "did you mean `[run.secrets]`?",
+            ),
+            ("[runs]\ngrant = [\"Net\"]", "did you mean `[run]`?"),
+            ("[test]\ngrant = []\ngrant = [\"Net\"]", "twice"),
+            ("[log]\nlevel = \"info\"", "`[log]` has no `level`"),
+            ("[nonsense]", "the tables are"),
+            ("[[run]]", "there is no table"),
+            ("[run", "isn't a table"),
+            ("just words", "isn't `name = value`"),
+        ] {
+            let why = manifest(&format!("[package]\nname = \"p\"\n{lines}\n")).unwrap_err();
+            assert!(why.contains(says), "{lines}: {why}");
+        }
+        let why = manifest("name = \"p\"\n[package]\nname = \"p\"\n").unwrap_err();
+        assert!(why.contains("under no table"), "{why}");
+    }
+
     /// A lock with the pinned package, and what else is written into its entry.
     fn lock(entry: &str, more: &str) -> String {
         format!(
@@ -1198,7 +1312,7 @@ mod tests {
         assert!(manifest_for(later, "0.1.0")
             .unwrap_err()
             .contains("Cairn 0.2 or later"));
-        let other = "[package]\nname = \"shop\"\n[tool]\ncairn = \"9.9\"\n";
+        let other = "[package]\nname = \"shop\"\n[modules]\ncairn = \"./9.9\"\n";
         assert_eq!(manifest_for(other, "0.1.0").unwrap().cairn, None);
     }
 

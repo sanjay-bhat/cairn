@@ -22,10 +22,10 @@ use crate::codegen;
 use crate::diag::{file_base, Diagnostic};
 use crate::project::{rename, Layout, Names, Role};
 use crate::syntax::{
-    ast::File, ast::TopDecl, outline::interface, outline::outline, outline::top_level_names,
-    parse_file, parse_file_at,
+    ast::File, ast::ItemKind, ast::TopDecl, outline::interface, outline::outline,
+    outline::top_level_names, parse_file, parse_file_at,
 };
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -523,7 +523,8 @@ impl Database {
         self.analysis_of(&text, &r)
     }
 
-    /// Syntax and type diagnostics together, in source order: what `cairn check` reports.
+    /// Syntax and type diagnostics together, in source order. `cairn check` reports these and
+    /// what [`Database::unbuildable`] adds.
     pub fn diagnostics(&self, path: &str) -> Arc<[Diagnostic]> {
         if let Some(i) = self.member(path) {
             let mut st = self.project.lock().unwrap();
@@ -542,6 +543,63 @@ impl Database {
         }
         let (text, r) = self.text_and_results(path);
         self.diagnostics_of(&text, &r)
+    }
+
+    /// What `cairn build` and `cairn test` would refuse in files that have no errors
+    /// (decision 0106), by path: "no errors" means that it builds, so whoever says it asks
+    /// here first. Only the files in `paths` are answered for, and one with an error isn't
+    /// built, nor is a project that has one anywhere.
+    pub fn unbuildable(&self, paths: &[String]) -> BTreeMap<String, Vec<Diagnostic>> {
+        let mut out: BTreeMap<String, Vec<Diagnostic>> = BTreeMap::new();
+        let mut add = |path: &str, diags: &[Diagnostic]| {
+            let list = out.entry(path.to_string()).or_default();
+            for d in diags.iter().filter(|d| d.is_error()) {
+                if !list.iter().any(|l| l.code == d.code && l.span == d.span) {
+                    list.push(d.clone());
+                }
+            }
+        };
+        let clean = |path: &str| !self.diagnostics(path).iter().any(Diagnostic::is_error);
+        let mut project = false;
+        for path in paths.iter().filter(|p| clean(p)) {
+            if self.member(path).is_some() {
+                project = true;
+                continue;
+            }
+            if let Err(diags) = self.build(path) {
+                add(path, &diags);
+            }
+            let (text, r) = self.text_and_results(path);
+            if has_tests(&self.parse_of(&text, &r).file) {
+                if let Err(diags) = self.build_tests(path) {
+                    add(path, &diags);
+                }
+            }
+        }
+        let every: Vec<String> = match &self.layout {
+            Some(l) if project => l.members.iter().map(|m| m.path.clone()).collect(),
+            _ => Vec::new(),
+        };
+        if project && every.iter().all(|p| clean(p)) {
+            let tested = every.iter().any(|p| has_tests(&self.parse(p).file));
+            for tests in [false, true] {
+                if tests && !tested {
+                    continue;
+                }
+                for (path, diags) in self.build_project(tests).err().unwrap_or_default() {
+                    // The compiler's own fault is about no file, and is said all the same.
+                    let path = if path.is_empty() { &paths[0] } else { &path };
+                    if paths.contains(path) {
+                        add(path, &diags);
+                    }
+                }
+            }
+        }
+        out.retain(|_, list| !list.is_empty());
+        for list in out.values_mut() {
+            list.sort_by_key(|d| d.span.start);
+        }
+        out
     }
 
     /// The file's declarations as text (`cairn check --emit outline`).
@@ -843,6 +901,12 @@ fn declared_named(
             .sum()
     }
     count(symbols, name) + locals.iter().filter(|d| d.name == name).count()
+}
+
+fn has_tests(file: &File) -> bool {
+    file.decls
+        .iter()
+        .any(|d| matches!(d, TopDecl::Item(i) if matches!(i.kind, ItemKind::Test(_))))
 }
 
 /// Whether a file's text may mark a declaration `[Deprecated]`, or write C#'s `[Obsolete]`:

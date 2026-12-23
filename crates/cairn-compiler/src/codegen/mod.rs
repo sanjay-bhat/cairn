@@ -978,12 +978,10 @@ impl<'a> Gen<'a> {
             // later phases (the network, tests, the AI library). A gap left by a phase that
             // is finished promises nothing: no phase has it on its list.
             .with_note(match phase {
-                0 => format!("{LATER_PHASE}; `cairn check` already checks it"),
-                AFTER_V0_1 => format!("{AFTER_V0_1_NOTE}; `cairn check` already checks it"),
-                p if p < CURRENT_PHASE => format!("{NO_PHASE}; `cairn check` already checks it"),
-                _ => format!(
-                    "Phase {phase} of the roadmap adds this; `cairn check` already checks it"
-                ),
+                0 => LATER_PHASE.to_string(),
+                AFTER_V0_1 => AFTER_V0_1_NOTE.to_string(),
+                p if p < CURRENT_PHASE => NO_PHASE.to_string(),
+                _ => format!("Phase {phase} of the roadmap adds this"),
             }),
         );
     }

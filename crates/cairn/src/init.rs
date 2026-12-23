@@ -43,19 +43,19 @@ pub fn init_command(args: &[String]) -> Outcome {
             "--check" => check = true,
             "--print" => print = true,
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!("error: unknown option `{flag}`. {usage}"))
+                return Outcome::usage(format!("error: unknown option `{flag}`. {usage}"))
             }
             path if folder.is_none() => folder = Some(path.to_string()),
-            _ => return Outcome::fail(format!("error: one folder at a time. {usage}")),
+            _ => return Outcome::usage(format!("error: one folder at a time. {usage}")),
         }
     }
     if !agent {
-        return Outcome::fail(format!(
+        return Outcome::usage(format!(
             "error: `cairn init` writes a project's notes for coding agents: `cairn init --agent`. To make a project, see `cairn new`.\n{usage}"
         ));
     }
     if check && print {
-        return Outcome::fail(format!("error: `--check` or `--print`, not both. {usage}"));
+        return Outcome::usage(format!("error: `--check` or `--print`, not both. {usage}"));
     }
     let at = PathBuf::from(folder.as_deref().unwrap_or("."));
     let Some(root) = crate::project::root_above(&at) else {

@@ -4575,6 +4575,33 @@
      "sources": [
       "decision:0105"
      ]
+    },
+    {
+     "id": "d0106-the-green-light",
+     "title": "The green light",
+     "scene": "fork",
+     "caption": "The inspector stamped the plans \"no errors\", and the builder sent some of them back. So which one is lying?",
+     "options": [
+      {
+       "label": "The inspector tries building it first",
+       "chosen": true
+      },
+      {
+       "label": "Say the stamp is only about spelling"
+      },
+      {
+       "label": "Give the inspector a list of what the builder can't do"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A promise is worth what checks it."
+      }
+     ],
+     "sources": [
+      "decision:0106"
+     ]
     }
    ]
   },

@@ -1,0 +1,12 @@
+// A stream whose items can't be built yet is refused by name where it is looped over, and is
+// no internal error (decision 0106: `cairn check` builds what has no other error).
+async Result<void, ModelError> PrintAnswer(string question) uses Llm {
+    await foreach (item in Llm.Stream(question)) {
+        Console.Write(item?);
+    }
+    return Ok(());
+}
+
+async void Count(Stream<ModelError> errors) {
+    await foreach (_ in errors) { }
+}

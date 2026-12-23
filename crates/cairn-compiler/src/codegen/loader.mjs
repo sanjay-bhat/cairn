@@ -2633,7 +2633,7 @@ function httpHeaders(response, hide) {
   response.headers.forEach((value, name) => {
     // How long the answer was says how long a key taken out of it is; and compressed, how
     // alike its parts are, a key among them.
-    if (hide.size > 0 && name === "content-length") return;
+    if (hide.size > 0 && (name === "content-length" || name === "content-range")) return;
     names.push(name);
     values.push(hideText(value, hide));
   });

@@ -89,21 +89,21 @@ pub fn why_command(args: &[String]) -> Outcome {
                 Some("json") => json = true,
                 Some("text") => json = false,
                 other => {
-                    return Outcome::fail(format!(
+                    return Outcome::usage(format!(
                         "error: `--format` takes `text` or `json`, not `{}`\n",
                         other.unwrap_or("")
                     ))
                 }
             },
             flag if flag.starts_with('-') => {
-                return Outcome::fail(format!("error: unknown option `{flag}`\n"))
+                return Outcome::usage(format!("error: unknown option `{flag}`\n"))
             }
             name if capability.is_none() => capability = Some(name.to_string()),
             path => paths.push(path.to_string()),
         }
     }
     let Some(capability) = capability else {
-        return Outcome::fail(
+        return Outcome::usage(
             "error: name a capability, or `todo`, `panic`, `Unwrap` or `extern`: `cairn why Net`, `cairn why todo src/`\n".into(),
         );
     };

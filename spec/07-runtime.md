@@ -165,14 +165,14 @@ Result<Secret<string>, EnvError> Key() uses Env => Env.Secret("STRIPE_KEY");
   - A secret of the host's goes only to the hosts named for it, in `Authorization` or in the one header named for it (`"api.example.com in x-api-key"`). One the program made goes to any host it may reach.
   - Never over plain `http`, except to this machine, and never on to another origin in a redirect.
   - The white space at a key's ends isn't sent, except in a password of `Basic`.
-  - A secret of the host's is taken out of every answer from a host named for it, whether or not the request carried it: its text, its `Basic` form, and either as JSON or a URL writes it, each shown as `***`. One of fewer than eight characters isn't, since it would match by chance.
+  - A secret of the host's is taken out of every answer from a host named for it, whether or not the request carried it: its text, with any of its characters escaped as JSON, a URL or a page may write them, and in base64, whatever stands before it there (its `Basic` form is one), each shown as `***`. So does a program that never asks for the secret. How long such an answer was isn't said (`content-length`). One of fewer than eight characters isn't taken out, since it would match by chance.
   - Such a host is asked for whole answers, uncompressed: a request with `Range` or `If-Range` is `Refused`, and so is an answer that is a part (`206`) or in a coding the host can't undo, since half a key looks like nothing.
   - A streamed answer from one arrives a line at a time or, where a stretch holds no line break, with its last 255 bytes a piece behind (more, for a key longer than that). How it is cut up says nothing about the key.
 - **`key.Reveal()`** gives the value and uses `Reveal`, which nothing else covers. `cairn why Reveal` lists every function that can.
 - **The headers that say where a request goes and where it ends** are the host's, with or without a secret: a `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade`, `TE`, `Trailer` or `Expect` of the program's own is `Refused`, unless it is the `Host` or `Content-Length` the host would write.
 - `cairn test` gives a test no secrets. A function that takes a `Secret<string>` is tested with one made by `Secret.Of`.
 
-**What this doesn't promise:** a service that repeats a key in some other form (reversed, in halves) gets past the host, a key used within its host can do all it can do there, and a binding's JavaScript has the host's whole power.
+**What this doesn't promise:** a service that repeats a key in some other form (reversed, in halves, as hex) gets past the host, a key used within its host can do all it can do there, and a binding's JavaScript has the host's whole power.
 
 ## Logs
 

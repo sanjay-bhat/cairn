@@ -37,15 +37,16 @@ fn cairn(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, Strin
     )
 }
 
-#[test]
-fn a_key_goes_to_its_host_and_nowhere_else() {
+/// Builds `tests/host/<name>.crn`, runs it under `<name>.mjs`, and holds what that prints to
+/// `<name>.txt`.
+fn attack(name: &str) {
     let Some(node) = node() else {
         eprintln!("skipped: no Node.js 24 or later");
         return;
     };
     let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/host");
-    let dir = folder("attack");
-    let program = host.join("secrets.crn");
+    let dir = folder(name);
+    let program = host.join(format!("{name}.crn"));
     let (code, _, err) = cairn(
         &dir,
         &[
@@ -53,15 +54,16 @@ fn a_key_goes_to_its_host_and_nowhere_else() {
             "--no-opt",
             &program.to_string_lossy(),
             "-o",
-            "secrets.wasm",
+            &format!("{name}.wasm"),
         ],
         &[],
     );
     assert_eq!(code, Some(0), "{err}");
-    std::fs::rename(dir.join("secrets.mjs"), dir.join("secrets.mjs.loader.mjs")).unwrap();
-    std::fs::copy(host.join("secrets.mjs"), dir.join("secrets.mjs")).unwrap();
+    let script = format!("{name}.mjs");
+    std::fs::rename(dir.join(&script), dir.join(format!("{script}.loader.mjs"))).unwrap();
+    std::fs::copy(host.join(&script), dir.join(&script)).unwrap();
     let out = Command::new(node)
-        .arg("secrets.mjs")
+        .arg(&script)
         .current_dir(&dir)
         .output()
         .unwrap();
@@ -71,13 +73,24 @@ fn a_key_goes_to_its_host_and_nowhere_else() {
         String::from_utf8_lossy(&out.stderr)
     );
     std::fs::remove_dir_all(&dir).ok();
-    let path = host.join("secrets.txt");
+    let path = host.join(format!("{name}.txt"));
     if std::env::var_os("CAIRN_BLESS").is_some() {
         std::fs::write(&path, got).unwrap();
         return;
     }
     let want = std::fs::read_to_string(&path).unwrap_or_default();
-    assert_eq!(got, want, "secrets.txt (CAIRN_BLESS=1 records it)");
+    assert_eq!(got, want, "{name}.txt (CAIRN_BLESS=1 records it)");
+}
+
+#[test]
+fn a_key_goes_to_its_host_and_nowhere_else() {
+    attack("secrets");
+}
+
+/// Phase 5's security audit, 5-4 to 5-7 and 5-10.
+#[test]
+fn a_key_nobody_asked_for_is_hidden_in_every_way_it_is_written() {
+    attack("unasked");
 }
 
 const PROGRAM: &str = "using Std.Env;

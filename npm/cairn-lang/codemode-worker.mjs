@@ -6,6 +6,74 @@
 
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 
+/**
+ * A call's arguments, as the one text that is shown, recorded and sent. The program's own text
+ * is read and written again, so whoever reads it reads the same: a name written twice is read
+ * as its first by one reader and its last by another, and a number a `double` can't hold
+ * changes in any reader that is JavaScript (review of 22 December 2026: a person was shown one address
+ * and the server sent another). Either is refused, with `wrong` saying why.
+ */
+function exactly(given) {
+  const refuse = (why) => ({ args: given, wrong: `the call wasn't made: ${why}` });
+  let value;
+  try {
+    value = JSON.parse(given);
+  } catch {
+    return refuse("an argument given as JSON text isn't one JSON value");
+  }
+  try {
+    const why = unlike(given);
+    return why === null ? { args: JSON.stringify(value) } : refuse(why);
+  } catch (e) {
+    return refuse(`its arguments couldn't be read: ${e?.message ?? e}`);
+  }
+}
+
+/**
+ * What in a JSON text two readers would read differently, or `null`. It is known to be JSON,
+ * so its strings, numbers and brackets are all there is to look at. A string is walked, not
+ * matched: a pattern for one ran out of stack at a few million escapes (review of
+ * 22 December 2026).
+ */
+function unlike(json) {
+  const open = [];
+  const colon = /[ \t\r\n]*:/y;
+  const number = /-?\d[\d.eE+-]*/y;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (c === "{") open.push(new Set());
+    else if (c === "}") open.pop();
+    else if (c === '"') {
+      const start = i;
+      for (i++; json[i] !== '"'; i++) if (json[i] === "\\") i++;
+      colon.lastIndex = i + 1;
+      if (!colon.test(json)) continue;
+      const name = JSON.parse(json.slice(start, i + 1));
+      if (open.at(-1).has(name)) return `its arguments have ${JSON.stringify(name)} twice`;
+      open.at(-1).add(name);
+    } else if (c === "-" || (c >= "0" && c <= "9")) {
+      number.lastIndex = i;
+      const [token] = number.exec(json);
+      const n = Number(token);
+      if (!Number.isFinite(n) || decimal(token) !== decimal(JSON.stringify(n))) return `${token.slice(0, 40)} is a number that can't be sent exactly`;
+      i += token.length - 1;
+    }
+  }
+  return null;
+}
+
+/** A JSON number as its digits and its power of ten: one text for one value, `1.50` as `1.5`. */
+function decimal(token) {
+  const [, minus, whole, fraction = "", power = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE](.+))?$/.exec(token);
+  const digits = whole + fraction;
+  let from = 0;
+  let to = digits.length;
+  while (from < to && digits[from] === "0") from++;
+  while (to > from && digits[to - 1] === "0") to--;
+  if (from === to) return "0";
+  return `${minus}${digits.slice(from, to)}e${Number(power) - fraction.length + digits.length - to}`;
+}
+
 /** What the program printed went past the cap. */
 class OutputLimit extends Error {}
 
@@ -21,9 +89,11 @@ const lineOf = (frames) => {
 /**
  * Runs the built program. `call(module, method, args, step)` makes a tool call, at the step
  * the program had taken, and resolves to its answer as JSON text, or rejects with what to
- * throw into the program. Resolves to how it ended: `{ outcome, output, steps, ... }`.
+ * throw into the program. A call past the budget, `calls` and the `sent` characters of
+ * arguments they may have between them, is refused here and never made; `onStopped` is told
+ * of the first hundred. Resolves to how it ended: `{ outcome, output, steps, ... }`.
  */
-export async function execute({ loader, wasm, steps, output: cap, grant, servers, granted = [], call, onOutput }) {
+export async function execute({ loader, wasm, steps, output: cap, sent: most, memoryMb, calls = {}, covering = {}, grant, servers, granted = [], call, onStopped, onOutput }) {
   const { instantiate, asPanic, cairnFrames } = await import(`data:text/javascript;base64,${Buffer.from(loader).toString("base64")}`);
   let printed = "";
   const add = (s) => {
@@ -41,11 +111,38 @@ export async function execute({ loader, wasm, steps, output: cap, grant, servers
   // output's cap (review of 20 December 2026: a panic's message didn't).
   const capped = (s) => (String(s).length > cap ? `${String(s).slice(0, cap)}... (cut at ${cap} characters)` : String(s));
   let made;
+  const counted = Object.create(null);
+  let sent = 0;
+  let stops = 0;
+  // Held to the budget before it leaves this thread: a program that asks for ever costs its
+  // own time and memory, and none of the host's (Phase 5's security audit, 5-2).
+  const ask = async (module, method, given) => {
+    const step = made?.stepsTaken() ?? 0;
+    const stop = (message, error = new Error(message)) => {
+      if (stops++ < 100) onStopped?.(module, method, step, message);
+      return error;
+    };
+    const tooMuch = () => stop(`the call wasn't made: a run may send ${most} characters of arguments in all, and this would be more`);
+    if (given.length > most - sent) throw tooMuch();
+    const { args, wrong } = exactly(given);
+    if (wrong) throw stop(wrong);
+    // Written again it can be longer: `1e20` is.
+    if (args.length > most - sent) throw tooMuch();
+    const keys = covering[`${module} ${method}`] ?? [];
+    for (const key of keys) {
+      if ((counted[key] ?? 0) >= calls[key]) {
+        throw stop("past its budget of calls", Object.assign(new Error(JSON.stringify({ capability: key, limit: calls[key] })), { name: "CairnBudgetExceeded" }));
+      }
+    }
+    for (const key of keys) counted[key] = (counted[key] ?? 0) + 1;
+    sent += args.length;
+    return call(module, method, args, step);
+  };
   for (const [module, methods] of Object.entries(servers)) {
     const tools = Object.create(null);
     for (const method of methods) {
       tools[method] = granted.includes(`${module} ${method}`)
-        ? (args) => call(module, method, args, made?.stepsTaken() ?? 0)
+        ? (args) => ask(module, method, args)
         : () => Promise.reject(new Error(`\`${method}\` isn't granted to this run`));
     }
     modules.set(module, tools);
@@ -70,6 +167,10 @@ export async function execute({ loader, wasm, steps, output: cap, grant, servers
     const panic = asPanic(error);
     if (!panic) return { outcome: "panicked", output: printed, steps: taken(), panic: { message: capped(error?.message ?? error), frames: [] } };
     const frames = cairnFrames(panic);
+    // Its buffers are in the module's own memory, whose most is the budget's.
+    if (panic.message === "out of memory for buffers" && made.exports.memory) {
+      return { outcome: "budget", output: printed, steps: taken(), budget: { limit: "memory", max: Math.floor(memoryMb), line: lineOf(frames) } };
+    }
     if (panic.name === "CairnSteps") return { outcome: "budget", output: printed, steps: taken(), budget: { limit: "steps", max: Number(steps), line: lineOf(frames) } };
     if (panic.name === "CairnEnded") {
       const value = panic.message.replace(/^a `\?` ended the program: /, "");
@@ -101,6 +202,20 @@ if (!isMainThread && workerData?.cairnCodemode === 1) {
       parentPort.postMessage({ type: "call", id, module, method, args, step });
     });
   const onOutput = (s) => parentPort.postMessage({ type: "printed", s });
-  const done = await execute({ ...workerData, call, onOutput });
+  const onStopped = (module, method, step, message) => parentPort.postMessage({ type: "stopped", module, method, step, message });
+  const done = await execute({ ...workerData, call, onStopped, onOutput });
   parentPort.postMessage({ type: "done", done });
+}
+
+// Started as the compiler's thread: a request at a time, each answered with its reply.
+if (!isMainThread && workerData?.cairnCompiler !== undefined) {
+  const { loadCompiler } = await import("./compiler.mjs");
+  const compiler = await loadCompiler(workerData.cairnCompiler);
+  parentPort.on("message", async (input) => {
+    try {
+      parentPort.postMessage({ ok: true, reply: await compiler.request(input) });
+    } catch (e) {
+      parentPort.postMessage({ ok: false, name: e?.name ?? "Error", message: String(e?.message ?? e) });
+    }
+  });
 }

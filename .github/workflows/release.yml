@@ -200,8 +200,28 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: dist
-          merge-multiple: true
+          path: built
+      # Each job's files stay in a folder of its own, and only the names that job makes are
+      # taken from it: a tool gone bad in one can't put a file of its own in another's place
+      # before the list is signed (Phase 5's security audit, 5-11).
+      - name: Take from each job what it makes
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir dist
+          take() { # the job's artifact, then the files it makes
+            from=$1; shift
+            for f in "$@"; do mv "built/$from/$f" dist/; done
+            rmdir "built/$from" || { echo "::error::$from holds files it doesn't make: $(ls "built/$from")"; exit 1; }
+          }
+          take release-notes release-notes.md
+          take cli-linux "cairn-$TAG-linux-x64.tar.gz"
+          take cli-macos "cairn-$TAG-macos-arm64.tar.gz" "cairn-$TAG-macos-x64.tar.gz"
+          take cli-windows "cairn-$TAG-windows-x64.zip"
+          take spec "cairn-spec-$TAG.tar.gz"
+          take vscode "cairn-vscode-$TAG.vsix"
+          take npm "cairn-lang-$VERSION.tgz"
       # A list of checksums, and a signed statement that these files were built by this
       # workflow from this commit. SECURITY.md has the command that checks it, which names
       # this workflow and `main`: a workflow on another branch can sign for the repository

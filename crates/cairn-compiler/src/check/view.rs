@@ -156,7 +156,7 @@ impl Local<'_> {
             types: syms
                 .types
                 .values()
-                .map(|d| (self.name(&d.name), self.def(d)))
+                .map(|d| (self.name(&d.name), self.def(d).into()))
                 .collect(),
             funcs: syms
                 .funcs

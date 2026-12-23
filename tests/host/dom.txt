@@ -28,6 +28,18 @@ Some("/a.png 1x, /b.png 2x")
 warning: Std.Dom: this `style` could name an address on another site: without `Net`, this kit points the page only at its own site: not set
 None
 Some("color: red")
+warning: Std.Dom: this `mask` could name an address on another site: without `Net`, this kit points the page only at its own site: not set
+None
+warning: Std.Dom: this `fill` could name an address on another site: without `Net`, this kit points the page only at its own site: not set
+None
+warning: Std.Dom: this `cursor` could name an address on another site: without `Net`, this kit points the page only at its own site: not set
+None
+warning: Std.Dom: this `clip-path` could name an address on another site: without `Net`, this kit points the page only at its own site: not set
+None
+warning: Std.Dom: this `marker-start` could name an address on another site: without `Net`, this kit points the page only at its own site: not set
+None
+(None, None)
+(Some("red"), Some("url(x) and C:\\"))
 warning: Std.Dom: this `style` could name an address on another site: without `Net`, this kit points the page only at its own site: `SetText` did nothing
 
 warning: Std.Dom: `FindAll("li[")` was refused by the page, as it would be in JavaScript: nothing done

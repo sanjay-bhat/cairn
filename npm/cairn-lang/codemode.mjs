@@ -23,17 +23,20 @@ import { execute } from "./codemode-worker.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let compiler;
-const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));
+let module;
+const compile = async () => (compiler ??= await loadCompiler((module ??= await WebAssembly.compile(readFileSync(join(here, "compiler.wasm"))))));
 
 /**
  * The budget a run gets where its host says nothing. Provisional: decision 0093 sets the
  * defaults from what the gate's programs use, once the primer is measured.
  */
-export const DEFAULT_BUDGET = Object.freeze({ steps: 1_000_000, ms: 30_000, memoryMb: 256, output: 16_000 });
+export const DEFAULT_BUDGET = Object.freeze({ steps: 1_000_000, ms: 30_000, memoryMb: 256, output: 16_000, sent: 10_000_000, calls: Object.freeze({ Tool: 10_000 }) });
 
 /** The least memory a run's worker starts with, and the longest a run may be given. */
 const MIN_MEMORY_MB = 16;
 const MAX_MS = 2 ** 31 - 1;
+/** How long a program's check may take, unless the host says: one takes a few thousandths of a second. */
+const CHECK_MS = 10_000;
 
 const own = (o, k) => o !== null && typeof o === "object" && Object.hasOwn(o, k);
 const day = () => {
@@ -47,7 +50,7 @@ const shorter = (s) => (String(s).length > 2000 ? `${String(s).slice(0, 2000)}..
 const sha = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
 /** The version of the trace a run records (decision 0093): milestone 3 widens it. */
-export const TRACE_VERSION = 2;
+export const TRACE_VERSION = 3;
 
 /**
  * A server's tool list, as MCP's `tools/list` gives it, as the Cairn file `cairn tools`
@@ -158,9 +161,12 @@ const pascal = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].t
  * A runner over `tools`: for each server, by the name its file was generated under,
  * `declarations` (that file's text), `call(tool, argumentsJson)` resolving to the answer as
  * JSON text (`fromMcp`, `fromFunctions`), and optionally `live`, the server's tool list now,
- * which a reached tool's pin is held to before a run.
+ * which a reached tool's pin is held to before a run. A program is checked in a thread of its
+ * own, for at most `checkMs`: a model wrote it, and one written to be slow to check would
+ * otherwise stop the host (Phase 5's security audit, 5-1).
  */
-export async function createRunner({ tools } = {}) {
+export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
+  if (!Number.isSafeInteger(checkMs) || checkMs < 1 || checkMs > MAX_MS) throw new TypeError(`\`checkMs\` is a whole number of milliseconds, from 1 to ${MAX_MS}`);
   if (tools === null || typeof tools !== "object" || Object.keys(tools).length === 0) {
     throw new TypeError("createRunner needs `tools`: each server's `declarations` and `call`");
   }
@@ -184,6 +190,8 @@ export async function createRunner({ tools } = {}) {
   const shown = await c.request({ command: "codemode", tools: handed, signatures: true });
   const signatures = shown.signatures.map(([server, text]) => `// The tools of \`${server}\`.\n${text}`).join("\n");
 
+  const ask = checker(checkMs);
+
   const report = (r) => {
     const diagnostics = r.diagnostics;
     return {
@@ -197,7 +205,7 @@ export async function createRunner({ tools } = {}) {
   /** Checks `code` without running any of it: its errors with their fixes, and its reach. */
   async function check(code) {
     if (typeof code !== "string") throw new TypeError("check takes the program's text");
-    const r = await c.request({ command: "codemode", tools: handed, program: code, build: false });
+    const r = await ask({ command: "codemode", tools: handed, program: code, build: false });
     if (!r.ok) throw new Error(r.stderr.replace(/^error: /, "").trim());
     const checked = report(r.report);
     return { ok: checked.errors.length === 0, ...checked };
@@ -244,30 +252,33 @@ export async function createRunner({ tools } = {}) {
       if (!grantable(g)) throw new TypeError(`\`${g}\` isn't a tool's capability, a server's or \`Tool\`: a code-mode program is granted tools and nothing else`);
     }
     const limits = { ...DEFAULT_BUDGET, ...budget };
-    for (const k of ["steps", "ms", "memoryMb", "output"]) {
+    for (const k of ["steps", "ms", "memoryMb", "output", "sent"]) {
       if (!Number.isSafeInteger(limits[k]) || limits[k] < 0) throw new TypeError(`\`budget.${k}\` is a whole number, 0 or more`);
     }
     // A worker can't start in less, and a timer can't wait longer (review of 20 December 2026:
     // 2 MB ended the host itself, and 2^31 ms ended the run at once).
     if (limits.memoryMb < MIN_MEMORY_MB) throw new TypeError(`\`budget.memoryMb\` is at least ${MIN_MEMORY_MB}`);
     if (limits.ms > MAX_MS) throw new TypeError(`\`budget.ms\` is at most ${MAX_MS}`);
-    const calls = own(budget, "calls") ? budget.calls : {};
+    const given = own(budget, "calls") ? budget.calls : {};
     // A limit of calls names what a grant can (a tool, a server or \`Tool\`) and is a whole
     // number: a misspelt one was no limit at all (review of 20 December 2026).
-    if (calls === null || typeof calls !== "object" || Array.isArray(calls)) throw new TypeError("`budget.calls` is an object: a capability to a number of calls");
-    for (const [key, limit] of Object.entries(calls)) {
+    if (given === null || typeof given !== "object" || Array.isArray(given)) throw new TypeError("`budget.calls` is an object: a capability to a number of calls");
+    for (const [key, limit] of Object.entries(given)) {
       if (!grantable(key)) throw new TypeError(`\`budget.calls\` names \`${key}\`, which isn't a tool's capability, a server's or \`Tool\``);
       if (!Number.isSafeInteger(limit) || limit < 0) throw new TypeError(`\`budget.calls["${key}"]\` is a whole number, 0 or more`);
     }
-    return { limits, calls };
+    // A run whose host says nothing of calls has a limit of them all the same.
+    limits.calls = { ...DEFAULT_BUDGET.calls, ...given };
+    return limits;
   }
 
   async function go(code, { grant = [], budget = {}, inline = false, record = false, approve } = {}, replaying) {
     if (typeof code !== "string") throw new TypeError("run takes the program's text");
     if (approve !== undefined && typeof approve !== "function") throw new TypeError("`approve` is a function: it is asked before each call, and only `true` lets the call be made");
-    const { limits, calls } = limitsOf(grant, budget);
+    const limits = limitsOf(grant, budget);
 
-    const r = await c.request({ command: "codemode", tools: handed, program: code, build: true });
+    const asked = { command: "codemode", tools: handed, program: code, build: true, memoryMb: limits.memoryMb };
+    const r = await (inline ? c.request(asked) : ask(asked));
     if (!r.ok) throw new Error(r.stderr.replace(/^error: /, "").trim());
     // The module's bytes, copied out before the compiler is asked anything else.
     const wasm = r.wasm === undefined ? undefined : new Uint8Array(r.wasm);
@@ -312,7 +323,7 @@ export async function createRunner({ tools } = {}) {
     }
     const live = servers.filter((s) => s.live !== undefined);
     if (live.length > 0) {
-      const changed = await c.request({ command: "codemode", tools: handed, live: live.map((s) => ({ server: s.server, list: listText(s.live) })) });
+      const changed = await (inline ? c.request.bind(c) : ask)({ command: "codemode", tools: handed, live: live.map((s) => ({ server: s.server, list: listText(s.live) })) });
       if (!changed.ok) throw new Error(changed.stderr.replace(/^error: /, "").trim());
       for (const ch of changed.changed) {
         const owner = pascal(ch.server);
@@ -373,13 +384,19 @@ export async function createRunner({ tools } = {}) {
       if (!clock.over) Object.assign(entry, how, { settled: settled++ });
     };
     const answers = replaying ? inOrder(replaying.changed, inline ? () => stopRun({ outcome: "budget", output: "", steps: null, budget: { limit: "time", max: limits.ms } }) : null, limits.ms) : null;
-    // A tool call: counted against every limit that covers its capability, and made only
-    // within all of them; or, in a replay, answered from the trace.
+    // A tool call, made or, in a replay, answered from the trace. What a program sends, and how
+    // often, was held to its budget where it runs (`codemode-worker.mjs`), so nothing past it
+    // reaches this thread, whose memory and time are the host's (the audit's 5-2).
     const made = {};
-    const counted = {};
+    // The calls stopped there, the first hundred of them: the program was told of each.
+    const stoppedAt = (module, method, step, message) => {
+      const s = servers.find((x) => `tools:${x.server}` === module);
+      const pin = s?.pins.find((p) => p.method === method);
+      if (pin && !clock.over) all.push({ capability: `${s.owner}.${method}`, tool: pin.tool, step, failed: { name: "Error", message } });
+    };
     // Whether the run is over, and its clock, which stops while a call waits for a yes.
     const clock = { hold() {}, release() {}, spent: () => false, over: false };
-    const callTool = async (module, method, given, step) => {
+    const callTool = async (module, method, args, step) => {
       const s = servers.find((x) => `tools:${x.server}` === module);
       const pin = s?.pins.find((p) => p.method === method);
       if (!pin) throw Object.assign(new Error(`no such tool: ${module} ${method}`), { name: "Error" });
@@ -387,7 +404,6 @@ export async function createRunner({ tools } = {}) {
       if (!grant.some((g) => covers(g, cap))) throw new Error(`\`${cap}\` isn't granted to this run`);
       // Its result is already the host's, so nothing more is made, asked or written down.
       if (clock.over || clock.spent()) throw new Error("the run has ended");
-      const { args, wrong } = exactly(given);
       if (replaying) {
         const at = next++;
         const expected = replaying.trace.calls[at];
@@ -409,20 +425,16 @@ export async function createRunner({ tools } = {}) {
         return expected.answer;
       }
       // Recorded before it is made or refused, so a replay gives the program the same.
-      const entry = { capability: cap, tool: pin.tool, arguments: args, step };
-      if (record) recorded.push(entry);
+      const entry = { capability: cap, tool: pin.tool, step };
+      if (record) {
+        entry.arguments = args;
+        recorded.push(entry);
+      }
       all.push(entry);
       const failed = (e) => {
-        settle(entry, { failed: { name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) } });
+        settle(entry, { failed: { name: "Error", message: String(e?.message ?? e) } });
         return e;
       };
-      if (wrong) throw failed(new Error(wrong));
-      for (const [key, limit] of Object.entries(calls)) {
-        if (covers(key, cap) && (counted[key] ?? 0) >= limit) {
-          throw failed(Object.assign(new Error(JSON.stringify({ capability: key, limit })), { name: "CairnBudgetExceeded" }));
-        }
-      }
-      for (const key of Object.keys(calls)) if (covers(key, cap)) counted[key] = (counted[key] ?? 0) + 1;
       // Asked for within its budget, so a program can't ask a person more often than that
       // either. Only `true` is a yes; an error while asking is a no (decision 0097).
       if (approve !== undefined) {
@@ -456,14 +468,19 @@ export async function createRunner({ tools } = {}) {
       wasm,
       steps: limits.steps,
       output: limits.output,
+      sent: limits.sent,
+      memoryMb: limits.memoryMb,
+      calls: limits.calls,
       grant,
+      // The limits of calls that cover each tool.
+      covering: Object.fromEntries(servers.flatMap((s) => s.pins.map((p) => [`tools:${s.server} ${p.method}`, Object.keys(limits.calls).filter((k) => covers(k, `${s.owner}.${p.method}`))]))),
       servers: Object.fromEntries(servers.map((s) => [`tools:${s.server}`, s.pins.map((p) => p.method)])),
       // The tools the grant covers (decision 0093, section 1, the third of the three things
       // that hold a program to its grant): every other binding is handed a function that
       // refuses, so the program loads and the server is never reached.
       granted: servers.flatMap((s) => s.pins.filter((p) => grant.some((g) => covers(g, `${s.owner}.${p.method}`))).map((p) => `tools:${s.server} ${p.method}`)),
     };
-    const ended = inline ? await runInline(job, callTool, stopped) : await runInWorker(job, limits, callTool, stopped, clock);
+    const ended = inline ? await runInline(job, callTool, stoppedAt, stopped) : await runInWorker(job, limits, callTool, stoppedAt, stopped, clock);
     clock.over = true;
     answers?.stop();
     const failures = all
@@ -473,9 +490,9 @@ export async function createRunner({ tools } = {}) {
         capability: e.capability,
         step: e.step,
         made: e.made === true,
-        message: e.failed ? (e.failed.name === "CairnBudgetExceeded" ? "past its budget of calls" : e.failed.message) : e.made ? "no answer before the run ended: it may still have been done" : "the run ended before it was allowed",
+        message: e.failed ? e.failed.message : e.made ? "no answer before the run ended: it may still have been done" : "the run ended before it was allowed",
       }));
-    const result = { ...ended, reach, calls: made, failures, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
+    const result = { ...ended, reach, calls: made, failures, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls, what they send, buffers and output" } : {}) };
     if (record) {
       result.trace = {
         cairnTrace: TRACE_VERSION,
@@ -483,7 +500,7 @@ export async function createRunner({ tools } = {}) {
         program: programHash,
         tools: reachedPins,
         grant,
-        budget: { ...limits, ...(Object.keys(calls).length > 0 ? { calls } : {}) },
+        budget: limits,
         calls: recorded,
         outcome: result.outcome,
         steps: result.steps,
@@ -501,78 +518,10 @@ export async function createRunner({ tools } = {}) {
   return { signatures, check, run, replay };
 }
 
-async function runInline(job, callTool, stopped) {
+async function runInline(job, callTool, stoppedAt, stopped) {
   let printed = "";
   const onOutput = (text) => (printed += text);
-  return Promise.race([execute({ ...job, call: callTool, onOutput }), stopped.then((result) => ({ ...result, output: printed }))]);
-}
-
-/**
- * A call's arguments, as the one text that is shown, recorded and sent. The program's own text
- * is read and written again, so whoever reads it reads the same: a name written twice is read
- * as its first by one reader and its last by another, and a number a `double` can't hold
- * changes in any reader that is JavaScript (review of 22 December 2026: a person was shown one address
- * and the server sent another). Either is refused, with `wrong` saying why.
- */
-function exactly(given) {
-  const refuse = (why) => ({ args: given, wrong: `the call wasn't made: ${why}` });
-  let value;
-  try {
-    value = JSON.parse(given);
-  } catch {
-    return refuse("an argument given as JSON text isn't one JSON value");
-  }
-  try {
-    const why = unlike(given);
-    return why === null ? { args: JSON.stringify(value) } : refuse(why);
-  } catch (e) {
-    return refuse(`its arguments couldn't be read: ${e?.message ?? e}`);
-  }
-}
-
-/**
- * What in a JSON text two readers would read differently, or `null`. It is known to be JSON,
- * so its strings, numbers and brackets are all there is to look at. A string is walked, not
- * matched: a pattern for one ran out of stack at a few million escapes (review of
- * 22 December 2026).
- */
-function unlike(json) {
-  const open = [];
-  const colon = /[ \t\r\n]*:/y;
-  const number = /-?\d[\d.eE+-]*/y;
-  for (let i = 0; i < json.length; i++) {
-    const c = json[i];
-    if (c === "{") open.push(new Set());
-    else if (c === "}") open.pop();
-    else if (c === '"') {
-      const start = i;
-      for (i++; json[i] !== '"'; i++) if (json[i] === "\\") i++;
-      colon.lastIndex = i + 1;
-      if (!colon.test(json)) continue;
-      const name = JSON.parse(json.slice(start, i + 1));
-      if (open.at(-1).has(name)) return `its arguments have ${JSON.stringify(name)} twice`;
-      open.at(-1).add(name);
-    } else if (c === "-" || (c >= "0" && c <= "9")) {
-      number.lastIndex = i;
-      const [token] = number.exec(json);
-      const n = Number(token);
-      if (!Number.isFinite(n) || decimal(token) !== decimal(JSON.stringify(n))) return `${token.slice(0, 40)} is a number that can't be sent exactly`;
-      i += token.length - 1;
-    }
-  }
-  return null;
-}
-
-/** A JSON number as its digits and its power of ten: one text for one value, `1.50` as `1.5`. */
-function decimal(token) {
-  const [, minus, whole, fraction = "", power = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE](.+))?$/.exec(token);
-  const digits = whole + fraction;
-  let from = 0;
-  let to = digits.length;
-  while (from < to && digits[from] === "0") from++;
-  while (to > from && digits[to - 1] === "0") to--;
-  if (from === to) return "0";
-  return `${minus}${digits.slice(from, to)}e${Number(power) - fraction.length + digits.length - to}`;
+  return Promise.race([execute({ ...job, call: callTool, onStopped: stoppedAt, onOutput }), stopped.then((result) => ({ ...result, output: printed }))]);
 }
 
 /**
@@ -684,7 +633,67 @@ function makeClock(ms, worker, ended) {
   };
 }
 
-function runInWorker(job, limits, callTool, stopped, clock) {
+/**
+ * The compiler in a thread of its own, one request at a time, each for at most `ms`. One that
+ * takes longer ends its thread, and the next request starts another. The thread doesn't keep
+ * the host's process alive but while a request waits.
+ */
+function checker(ms) {
+  let worker;
+  let last = Promise.resolve();
+  const one = (input) =>
+    new Promise((resolve, reject) => {
+      const w = (worker ??= new Worker(new URL("./codemode-worker.mjs", import.meta.url), { workerData: { cairnCompiler: module }, execArgv: [] }));
+      const done = (settle, value, gone) => {
+        clearTimeout(timer);
+        w.off("message", answered).off("error", failed).off("exit", exited);
+        w.unref();
+        if (gone) {
+          worker = undefined;
+          // An error after this is nobody's: the thread is being ended.
+          w.on("error", () => {});
+          w.terminate();
+        }
+        settle(value);
+      };
+      const answered = (m) => (m.ok ? done(resolve, m.reply) : done(reject, Object.assign(new Error(m.message), { name: m.name })));
+      const failed = (e) => done(reject, e, true);
+      const exited = () => done(reject, new Error("the compiler's thread stopped"), true);
+      const timer = setTimeout(() => done(resolve, tooSlow(ms), true), ms);
+      w.on("message", answered).on("error", failed).on("exit", exited);
+      w.ref();
+      w.postMessage(input);
+    });
+  return (input) => {
+    const next = last.then(() => one(input));
+    last = next.catch(() => {});
+    return next;
+  };
+}
+
+// What the compiler would say of a program it had no time for.
+const tooSlow = (ms) => ({
+  ok: true,
+  report: {
+    diagnostics: [
+      {
+        code: "C0118",
+        severity: "error",
+        message: `this program took more than ${ms / 1000} seconds to check`,
+        file: "src/main.crn",
+        span: { start: 0, end: 0, line: 1, column: 1, endLine: 1, endColumn: 1 },
+        notes: ["write a shorter or simpler one"],
+        fixes: [],
+      },
+    ],
+    reach: [],
+    externs: [],
+  },
+  uses: [],
+  parents: [],
+});
+
+function runInWorker(job, limits, callTool, stoppedAt, stopped, clock) {
   return new Promise((resolve) => {
     stopped.then((result) => finish({ ...result, output: printed }));
     let settled = false;
@@ -721,13 +730,17 @@ function runInWorker(job, limits, callTool, stopped, clock) {
         printed += m.s;
         return;
       }
+      if (m.type === "stopped") {
+        if (!settled) stoppedAt(m.module, m.method, m.step, m.message);
+        return;
+      }
       // One still in the queue when the run ended isn't made.
       if (m.type !== "call" || settled) return;
       try {
         const text = await callTool(m.module, m.method, m.args, m.step);
         if (!settled) worker.postMessage({ id: m.id, ok: true, text });
       } catch (e) {
-        if (!settled) worker.postMessage({ id: m.id, ok: false, name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) });
+        if (!settled) worker.postMessage({ id: m.id, ok: false, name: "Error", message: String(e?.message ?? e) });
       }
     });
     worker.on("error", (e) => {

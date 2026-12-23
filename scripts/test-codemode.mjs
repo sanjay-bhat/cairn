@@ -774,8 +774,9 @@ await test("replay: a tool's failure and a spent budget come back the same", asy
   const program = `uses Tracker.AddLabel, Tracker.CloseIssue;\n\nConsole.Print(await Tracker.AddLabel(1, "a"));\nConsole.Print(await Tracker.AddLabel(2, "b"));\n(await Tracker.CloseIssue(404))?;\n`;
   const recorded = await runner.run(program, { grant: ["Tool"], budget: { calls: { "Tracker.AddLabel": 1 } }, record: true });
   assert.equal(recorded.outcome, "ended");
-  assert.equal(recorded.trace.calls.length, 3);
-  assert.equal(recorded.trace.calls[1].failed.name, "CairnBudgetExceeded");
+  // The call past its budget never left the program's thread, and a replay stops it there too.
+  assert.deepEqual(recorded.trace.calls.map((c) => c.capability), ["Tracker.AddLabel", "Tracker.CloseIssue"]);
+  assert.deepEqual(recorded.failures.map((f) => [f.capability, f.made, f.message.slice(0, 26)]), [["Tracker.AddLabel", false, "past its budget of calls"], ["Tracker.CloseIssue", true, recorded.failures[1].message.slice(0, 26)]]);
   const r = await (await runnerWith(untouchable)).replay(program, recorded.trace);
   assert.equal(r.outcome, "ended");
   assert.equal(r.output, recorded.output);
@@ -832,6 +833,86 @@ await test("replay: a trace of another tool definition or compiler is refused", 
   const g = await (await runnerWith(untouchable)).replay(LABEL, elsewhere);
   assert.equal(g.outcome, "refused");
   assert.match(g.refused[0].message, /can't be replayed here/);
+});
+
+// ------------------------------------------- what a program may cost its host (Phase 5's audit)
+
+// The longest the host's own thread was held while `work` ran.
+const held = async (work) => {
+  let last = performance.now();
+  let most = 0;
+  const beat = setInterval(() => {
+    const now = performance.now();
+    most = Math.max(most, now - last);
+    last = now;
+  }, 5);
+  try {
+    const result = await work();
+    return { result, most: Math.max(most, performance.now() - last) };
+  } finally {
+    clearInterval(beat);
+  }
+};
+
+await test("cost: a program slow to check doesn't hold the host's thread (5-1)", async () => {
+  const names = Array.from({ length: 2000 }, (_, i) => `let variable${i} = ${i};\nConsole.Print(variablx${i});`).join("\n");
+  const long = `let ${"a".repeat(50_000)}a = 1;\nConsole.Print(${"a".repeat(50_000)}b);\n`;
+  for (const code of [names, long]) {
+    const { result, most } = await held(() => runner.run(code));
+    assert.equal(result.outcome, "errors");
+    assert.ok(most < 1000, `the host's thread was held for ${most.toFixed(0)} ms`);
+  }
+});
+
+await test("cost: a check past its time is ended, and the next one is answered (5-1)", async () => {
+  const names = Array.from({ length: 2000 }, (_, i) => `let variable${i} = ${i};\nConsole.Print(variablx${i});`).join("\n");
+  const hasty = await createRunner({ tools: { tracker: { declarations, call: tracker() } }, checkMs: 1 });
+  const [a, b] = await Promise.all([hasty.run(names), hasty.check(names)]);
+  assert.deepEqual([a.outcome, a.errors[0].code, b.ok], ["errors", "C0118", false]);
+  assert.match(explain(a), /more than 0\.001 seconds to check/);
+  const other = await createRunner({ tools: { tracker: { declarations, call: tracker() } }, checkMs: 5000 });
+  assert.equal((await other.run("Console.Print(1);\n")).output, "1\n");
+  await assert.rejects(createRunner({ tools: { tracker: { declarations } }, checkMs: 0 }), /whole number/);
+});
+
+await test("cost: a program too long to be a model's isn't read (5-1)", async () => {
+  const r = await runner.run(`// ${"a".repeat(200_000)}\nConsole.Print(1);\n`);
+  assert.deepEqual([r.outcome, r.errors[0].code], ["errors", "C0119"]);
+  assert.match(r.errors[0].message, /the most is 128 KB/);
+});
+
+await test("cost: calls past the budget never reach the host (5-2)", async () => {
+  const seen = [];
+  const flood = `uses Tracker.AddLabel;\nlet s = "\u4e00".Repeat(2000000);\nvar n = 0;\nwhile (true) {\n    match await Tracker.AddLabel(1, s) {\n        Ok(a) => { }\n        Err(e) => { n += 1; }\n    }\n}\n`;
+  const before = process.memoryUsage().heapUsed;
+  let most = 0;
+  const watch = setInterval(() => (most = Math.max(most, process.memoryUsage().heapUsed - before)), 20);
+  for (const budget of [{ calls: { Tool: 0 }, ms: 1500 }, { sent: 1_000_000, ms: 1500 }]) {
+    const r = await (await runnerWith(tracker(seen))).run(flood, { grant: ["Tool"], budget });
+    assert.deepEqual([r.outcome, r.calls], ["budget", {}]);
+    assert.ok(r.failures.length > 0 && r.failures.length <= 100, `${r.failures.length} failures`);
+  }
+  clearInterval(watch);
+  assert.equal(seen.length, 0);
+  assert.ok(most < 60e6, `the host's heap grew by ${(most / 1e6).toFixed(0)} MB`);
+});
+
+await test("cost: what a run may send in all, and a limit of calls nobody asked for (5-2)", async () => {
+  const seen = [];
+  const r = await (await runnerWith(tracker(seen))).run(`uses Tracker.AddLabel;\nforeach (i in 1..=4) {\n    Console.Print(await Tracker.AddLabel(long(i), "x".Repeat(100)));\n}\n`, { grant: ["Tool"], budget: { sent: 300 }, record: true });
+  assert.equal(seen.length, 2);
+  assert.match(r.output, /may send 300 characters/);
+  assert.deepEqual([r.trace.budget.sent, r.trace.budget.calls], [300, { Tool: 10_000 }]);
+  assert.deepEqual((await (await runnerWith(untouchable)).replay(r.trace && `uses Tracker.AddLabel;\nforeach (i in 1..=4) {\n    Console.Print(await Tracker.AddLabel(long(i), "x".Repeat(100)));\n}\n`, r.trace)).matches, true);
+});
+
+await test("cost: buffers count towards the memory a run may have (5-3)", async () => {
+  const grow = `var keep: List<Bytes> = [];\nfor (var i = 0; i < 20; i++) {\n    keep.Add(Bytes(10000000));\n}\nConsole.Print(keep.Count);\n`;
+  for (const inline of [false, true]) {
+    const r = await runner.run(grow, { inline, budget: { memoryMb: 32 } });
+    assert.deepEqual([r.outcome, r.budget], ["budget", { limit: "memory", max: 32, line: 3 }], JSON.stringify(r).slice(0, 300));
+  }
+  assert.equal((await runner.run(grow, { budget: { memoryMb: 512 } })).output, "20\n");
 });
 
 console.log(failed.length ? `codemode: FAILED\n  ${failed.join("\n  ")}` : `codemode: ${passed} tests passed`);

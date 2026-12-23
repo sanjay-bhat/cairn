@@ -182,16 +182,25 @@ fn lost_brace(src: &str, base: u32, tokens: &[(Span, i8)]) -> Option<Diagnostic>
 
 /// The error for a file over `MAX_SOURCE_BYTES`, if this is one.
 pub fn too_large(src: &str) -> Option<Diagnostic> {
-    if src.len() <= MAX_SOURCE_BYTES {
+    larger_than(src, MAX_SOURCE_BYTES)
+}
+
+/// The same, for a host that reads less: `most` bytes.
+pub fn larger_than(src: &str, most: usize) -> Option<Diagnostic> {
+    if src.len() <= most {
         return None;
     }
     Some(
         Diagnostic::error(
             "C0119",
             format!(
-                "this file is too large to compile: it is {} bytes, and the most is {} MB",
+                "this file is too large to compile: it is {} bytes, and the most is {}",
                 src.len(),
-                MAX_SOURCE_BYTES / (1024 * 1024)
+                if most < 1024 * 1024 {
+                    format!("{} KB", most / 1024)
+                } else {
+                    format!("{} MB", most / (1024 * 1024))
+                }
             ),
             Span { start: 0, end: 0 },
         )
@@ -219,6 +228,10 @@ const MAX_STRING_BYTES: usize = 64 * 1024;
 
 /// How many `?` one type may end in. Nobody means the ninth.
 const MAX_OPTIONALS: usize = 8;
+
+/// Type parameters one declaration may have. Real ones have a few, and each use of a type
+/// works through all of them for each of its fields: sixteen hundred took twenty seconds.
+const MAX_GENERICS: usize = 64;
 
 /// How deeply expressions, blocks, patterns and types may nest before the parser gives up.
 #[cfg(not(target_family = "wasm"))]
@@ -1048,9 +1061,23 @@ impl<'a> Parser<'a> {
         if self.at(P::Lt) {
             self.angle(P::Lt)?;
             loop {
-                out.push(GenericParam {
-                    name: self.ident()?,
-                });
+                let name = self.ident()?;
+                if out.len() == MAX_GENERICS {
+                    self.diags.push(
+                        Diagnostic::error(
+                            "C0116",
+                            format!("this has more than {MAX_GENERICS} type parameters"),
+                            name.span,
+                        )
+                        .with_label("one too many"),
+                    );
+                    // The rest of them are read by nobody.
+                    while !self.at(P::Gt) && *self.peek() != TokenKind::Eof {
+                        self.bump();
+                    }
+                    break;
+                }
+                out.push(GenericParam { name });
                 if !self.eat(P::Comma) {
                     break;
                 }

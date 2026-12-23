@@ -237,7 +237,7 @@ console.log(explain(result));
 | `finished` | It ran to its end | Yes |
 | `ended` | A `?` met a failure and ended it | Yes |
 | `panicked` | It broke, as by reading past a list's end | Yes |
-| `budget` | It ran out of steps, time, memory or room for output. Give it more with `budget: { steps, ms, memoryMb, output }` | Yes |
+| `budget` | It ran out of steps, time, memory or room for output. Give it more with `budget: { steps, ms, memoryMb, output }`; for calls, `calls` and `sent` | Yes |
 
 **After a "yes" in the last column, look at `result.failures`** before you try again: every call that
 failed, wasn't allowed, was past its budget of calls, or had no answer when the run ended. A program

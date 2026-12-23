@@ -1863,10 +1863,13 @@ const netRule = (text) => {
   if (under && (!host.includes(".") || /^[0-9.]+$/.test(host) || host.startsWith("["))) return null;
   return { text, under, host, port: m[3] === undefined || m[3] === "*" ? m[3] : String(Number(m[3])) };
 };
+// A name with a dot after it is the same name to DNS, so it is to a grant and a secret (5-6).
 const netFits = (rule, at) => {
+  const name = at.hostname.replace(/\.$/, "");
+  const named = rule.host.replace(/\.$/, "");
   const port = at.port === "" ? (at.protocol === "https:" ? "443" : "80") : at.port;
   if (rule.port === undefined ? at.port !== "" : rule.port !== "*" && rule.port !== port) return false;
-  return rule.under ? at.hostname.endsWith(`.${rule.host}`) : at.hostname === rule.host;
+  return rule.under ? name.endsWith(`.${named}`) : name === named;
 };
 
 // An address's 16 bytes, an IPv4 one's as `::ffff:a.b.c.d`; null for what isn't one.
@@ -1893,7 +1896,7 @@ const addressKind = (text) => {
   const b = addressBytes(text);
   if (b === null) return null;
   const v4 = (w, x, y, z) => {
-    if ((w === 169 && x === 254) || (w === 100 && x === 100 && y === 100 && z === 200)) return "metadata";
+    if ((w === 169 && x === 254) || (w === 100 && x === 100 && y === 100 && z === 200) || (w === 168 && x === 63 && y === 129 && z === 16)) return "metadata";
     const inside =
       w === 0 || w === 10 || w === 127 || w >= 224 ||
       (w === 100 && x >= 64 && x < 128) ||
@@ -2117,28 +2120,89 @@ const authFor = (policy, auth, at) => {
     if (/[^\x20-\x7e]/.test(text)) throw fail(`${whose === "held" ? `\`${key}\`` : "a secret"} holds a character no header can`);
   }
   const whole = how === "bearer" ? `Bearer ${text}` : how === "basic" ? `Basic ${base64Of(`${user}:${text}`)}` : text;
-  // `basic`'s form of a key the host holds, beside those `keyForms` knows.
-  if (whose === "held" && how === "basic") addForms(keyForms(policy, key), base64Of(`${user}:${text}`));
+  // A key in base64 is looked for whatever comes before it; the whole of `basic`'s text is
+  // for a key too short to be.
+  if (whose === "held" && how === "basic") keyForms(policy, key).add(base64Of(`${user}:${text}`));
   return { header, whole };
 };
-// What an answer that repeats a key would show: the key, and it as JSON (with `/` escaped or
-// not) or a URL writes it. Kept by the key's name, with `basic`'s form once it was sent.
-const addForms = (forms, text) => {
-  const json = JSON.stringify(text).slice(1, -1);
-  const url = encodeURIComponent(text.isWellFormed?.() === false ? "" : text);
-  for (const form of [text, json, json.replaceAll("/", "\\/"), url, url.replace(/%../g, (x) => x.toLowerCase())]) {
-    // Shorter ones are left, since taking those out would spoil answers that have nothing
-    // to do with them.
-    if (form.length >= 8) forms.add(form);
-  }
-};
+// What of a key is looked for in an answer: its text, as it is now and as it was for the
+// requests before, since a host may change it while the program runs. Kept by its name.
 const keyForms = (policy, name) => {
   if (!policy.forms.has(name)) policy.forms.set(name, new Set());
   const forms = policy.forms.get(name);
-  // Read again each time: a host may change a key while the program runs.
   const text = secretText(policy, name)?.trim();
-  if (text !== undefined && !forms.has(text)) addForms(forms, text);
+  if (text !== undefined) forms.add(text);
   return forms;
+};
+// An answer may write a key as JSON, a URL or a page would, each writer escaping what it
+// likes (.NET writes `+` as `\u002B`, Go's pages as `&#43;`), or have it in base64 after
+// text of its own. So each character is looked for in every way of writing it, not the key
+// in a list of spellings (Phase 5's security audit, 5-5 and 5-7).
+const inPattern = (c) => c.replace(/[\\^$.*+?()[\]{}|\/-]/g, "\\$&");
+const anyCase = (hex) => hex.replace(/[a-f]/g, (c) => `[${c}${c.toUpperCase()}]`);
+const JSON_SHORT = { __proto__: null, "\n": "n", "\r": "r", "\t": "t", "\b": "b", "\f": "f" };
+const HTML_NAMED = { __proto__: null, "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "apos" };
+// A byte of an answer is read as one character: which, above 127, the decoder says, and a
+// header's text has it as its number.
+const ONE_BYTE = new TextDecoder("latin1");
+const asByte = (b) => {
+  const c = String.fromCharCode(b);
+  return b < 128 ? inPattern(c) : `[${c}${ONE_BYTE.decode(Uint8Array.of(b))}]`;
+};
+// The ways to write one character, as a pattern.
+const spelled = (c) => {
+  const code = c.codePointAt(0);
+  const bytes = [...new TextEncoder().encode(c)];
+  const ways = [];
+  // Text in JSON that is itself in JSON has its backslashes doubled.
+  const units = Array.from({ length: c.length }, (_, i) => `\\\\{1,3}u${anyCase(c.charCodeAt(i).toString(16).padStart(4, "0"))}`);
+  ways.push(units.join(""));
+  if (c in JSON_SHORT) ways.push(`\\\\{1,3}${JSON_SHORT[c]}`);
+  if (c === '"' || c === "\\" || c === "/") ways.push(`\\\\{1,3}${inPattern(c)}`);
+  ways.push(bytes.map((b) => `%(?:25)?${anyCase(b.toString(16).padStart(2, "0"))}`).join(""));
+  if (c === " ") ways.push("\\+");
+  ways.push(`&#${code};`, `&#[xX]${anyCase(code.toString(16))};`);
+  if (c in HTML_NAMED) ways.push(`&${HTML_NAMED[c]};`);
+  // As it is comes last: `&` is also how `&amp;` starts.
+  return `(?:${ways.join("|")}|${bytes.map(asByte).join("")})`;
+};
+// The longest of them: three backslashes and `uXXXX` for each half, or its bytes as `%25XX`.
+const longest = (c) => Math.max(8 * c.length, 5 * new TextEncoder().encode(c).length, 10);
+const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+// One character of base64, or any of several: `+` and `/` are `-` and `_` in a URL's.
+const inBase64 = (sextets) => {
+  const plain = sextets.map((n) => BASE64[n]).filter((c) => c !== "+" && c !== "/").join("");
+  const rest = sextets.flatMap((n) => (n === 62 ? [spelled("+"), "-"] : n === 63 ? [spelled("/"), "_"] : []));
+  const ways = [...(plain === "" ? [] : [plain.length === 1 ? plain : `[${plain}]`]), ...rest];
+  return ways.length === 1 ? ways[0] : `(?:${ways.join("|")})`;
+};
+// The key in base64 with `before` bytes of something else ahead of it in its group of three:
+// a character that holds bits of both, or of the key and what follows, is any that could.
+const inGroup = (bytes, before) => {
+  const bits = [...Array(before * 8).fill(null), ...bytes.flatMap((b) => Array.from({ length: 8 }, (_, i) => (b >> (7 - i)) & 1))];
+  while (bits.length % 6 !== 0) bits.push(null);
+  let out = "";
+  for (let i = Math.floor((before * 8) / 6) * 6; i < bits.length; i += 6) {
+    const six = bits.slice(i, i + 6);
+    out += inBase64(Array.from({ length: 64 }, (_, n) => n).filter((n) => six.every((bit, k) => bit === null || bit === ((n >> (5 - k)) & 1))));
+  }
+  return `${out}(?:${spelled("=")}){0,2}`;
+};
+// What finds the keys in `hide`, and the most characters one can take; or null for none.
+// A key under eight characters is left, since taking it out would spoil answers that have
+// nothing to do with it.
+const finder = (hide) => {
+  const texts = [...hide].filter((t) => t.length >= 8);
+  if (texts.length === 0) return null;
+  const ways = [];
+  let most = 0;
+  for (const text of texts) {
+    const bytes = [...new TextEncoder().encode(text)];
+    ways.push([...text].map(spelled).join(""), ...[0, 1, 2].map((n) => inGroup(bytes, n)));
+    // Most of base64's characters are written as they are.
+    most = Math.max(most, [...text].reduce((n, c) => n + longest(c), 0), (Math.ceil((bytes.length + 2) / 3) * 4 + 2) * 10);
+  }
+  return { pattern: new RegExp(ways.join("|"), "g"), most, lines: texts.every((t) => !t.includes("\n")) };
 };
 // The keys a host is named for. Every request to it is one whose answer may hold them,
 // whether or not this one carries them: a service can show what it was sent before.
@@ -2152,10 +2216,13 @@ const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(
 // An answer from a host that is named for a key, with the key's exact text taken out: a
 // server that shows what it was sent would otherwise tell the program.
 const HIDDEN = "***";
-const hideText = (text, hide) => [...hide].reduce((t, key) => t.split(key).join(HIDDEN), text);
+const hideText = (text, hide) => {
+  const keys = finder(hide);
+  return keys === null ? text : text.replace(keys.pattern, HIDDEN);
+};
 const hideReader = (reader, hide) => {
-  const keys = [...hide].map((k) => new TextEncoder().encode(k));
-  if (reader === undefined || reader === null || keys.length === 0) return reader;
+  const keys = reader === undefined || reader === null ? null : finder(hide);
+  if (keys === null) return reader;
   const mark = new TextEncoder().encode(HIDDEN);
   // A piece may end in the middle of a key, so the end of each is kept back until the next
   // has come. How much is kept says nothing of the key: never whether the text there looks
@@ -2163,15 +2230,9 @@ const hideReader = (reader, hide) => {
   // key it had guessed. It is what follows the last line break, which no key holds, so
   // lines and events arrive when they are sent; and at most a size that is the same for
   // every key of an ordinary length.
-  const most = Math.ceil(Math.max(...keys.map((k) => k.length)) / 256) * 256 - 1;
-  const lines = keys.every((k) => !k.includes(10));
+  const most = Math.ceil(keys.most / 1024) * 1024 - 1;
   let held = new Uint8Array(0);
   let ended = false;
-  const isAt = (bytes, i, key) => {
-    if (i + key.length > bytes.length) return false;
-    for (let k = 0; k < key.length; k++) if (bytes[i + k] !== key[k]) return false;
-    return true;
-  };
   const joined = (parts) => {
     const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let n = 0;
@@ -2181,34 +2242,20 @@ const hideReader = (reader, hide) => {
     }
     return whole;
   };
-  const cleared = (all) => {
+  // `all` up to `upTo` with the keys out, and where the rest starts. A key that starts before
+  // there is whole in `all`, and is taken out whole.
+  const cleared = (all, upTo) => {
+    const text = ONE_BYTE.decode(all);
     const out = [];
     let from = 0;
-    // The next place each key could start, looked for again only once it is passed: most of
-    // an answer is passed over here.
-    const next = keys.map(() => -1);
-    for (let i = 0; ; ) {
-      for (let k = 0; k < keys.length; k++) {
-        if (next[k] >= i) continue;
-        const at = all.indexOf(keys[k][0], i);
-        next[k] = at < 0 ? Infinity : at;
-      }
-      i = Infinity;
-      for (const at of next) if (at < i) i = at;
-      if (i === Infinity) break;
-      let key;
-      for (let k = 0; key === undefined && k < keys.length; k++) if (next[k] === i && isAt(all, i, keys[k])) key = keys[k];
-      if (key === undefined) {
-        i++;
-        continue;
-      }
-      out.push(all.subarray(from, i), mark);
-      i += key.length;
-      from = i;
+    keys.pattern.lastIndex = 0;
+    for (let m; (m = keys.pattern.exec(text)) !== null && m.index < upTo; ) {
+      out.push(all.subarray(from, m.index), mark);
+      from = m.index + m[0].length;
     }
-    if (from === 0) return all;
-    out.push(all.subarray(from));
-    return joined(out);
+    const rest = Math.max(from, upTo);
+    out.push(all.subarray(from, rest));
+    return [out.length === 1 ? out[0] : joined(out), rest];
   };
   return {
     cancel: (why) => reader.cancel(why),
@@ -2217,10 +2264,15 @@ const hideReader = (reader, hide) => {
         if (ended) return { done: true, value: undefined };
         const { done, value } = await reader.read();
         ended = done;
-        const all = cleared(done ? held : joined([held, value]));
-        const upTo = done ? all.length : Math.max(lines ? all.lastIndexOf(10) + 1 : 0, all.length - most);
-        held = all.slice(Math.max(upTo, 0));
-        if (upTo > 0) return { done: false, value: all.slice(0, upTo) };
+        const all = done ? held : held.length === 0 ? value : joined([held, value]);
+        const upTo = done ? all.length : Math.max(keys.lines ? all.lastIndexOf(10) + 1 : 0, all.length - most, 0);
+        if (upTo === 0) {
+          held = all;
+          continue;
+        }
+        const [clear, rest] = cleared(all, upTo);
+        held = all.slice(rest);
+        if (clear.length > 0) return { done: false, value: clear };
       }
     },
   };
@@ -2382,10 +2434,10 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
 function httpHeaders(response, hide) {
   const names = [];
   const values = [];
-  // How long an answer was when compressed says how alike its parts are, a key among them.
-  const coded = hide.size > 0 && response.headers.has("content-encoding");
   response.headers.forEach((value, name) => {
-    if (coded && name === "content-length") return;
+    // How long the answer was says how long a key taken out of it is; and compressed, how
+    // alike its parts are, a key among them.
+    if (hide.size > 0 && name === "content-length") return;
     names.push(name);
     values.push(hideText(value, hide));
   });
@@ -3670,10 +3722,10 @@ function commandServes(serving, watch, finish) {
 const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.serve() };
 // @end serve
 
-// @region env: left out of a module that binds none of `cairn:env` (`loader_js_for`).
-// `Std.Env` (decision 0100): the settings and the secrets the host named, and no others. A
-// secret's text is never given to the program but by `reveal`, under the capability of that
-// name: `Env.Secret` learns only that there is one, and `cairn:http` puts the text in.
+// @region secrets: left out of a module that binds neither `cairn:env` nor `cairn:http`
+// (`loader_js_for`). A program that never asks for a key can still read an answer that
+// repeats one, so what the host named is kept from it all the same (Phase 5's security
+// audit, 5-4).
 //
 // The host names a secret with where it may go: `"api.example.com"`, several with commas,
 // and `in x-api-key` after them for a header other than `Authorization`; or an object with
@@ -3704,6 +3756,12 @@ const secretText = ({ secrets, settings }, name) => {
   const value = typeof rule.value === "string" ? rule.value : settingOf(settings, name);
   return value === "" ? undefined : value;
 };
+// @end secrets
+
+// @region env: left out of a module that binds none of `cairn:env` (`loader_js_for`).
+// `Std.Env` (decision 0100): the settings and the secrets the host named, and no others. A
+// secret's text is never given to the program but by `reveal`, under the capability of that
+// name: `Env.Secret` learns only that there is one, and `cairn:http` puts the text in.
 const OWN_ENV = {
   __proto__: null,
   needs: null,
@@ -4071,6 +4129,11 @@ const domOwnSet = (value) => String(value).split(",").every((part) => {
 // Whether CSS could name an address: `url(`, `image-set(`, `@import` or `src(`, or an
 // escape that could spell one. Read strictly, as text that names none is all that passes.
 const DOM_CSS_ADDRESS = /url|image|@import|src\s*\(|\\/i;
+// The same in an attribute: an SVG's `mask`, `fill`, `cursor` and others are CSS, and a list
+// of them would miss the next (Phase 5's security audit, 5-8). What only holds words may say
+// `url(`.
+const DOM_CSS_CALL = /(?:url|image|set|src|fade|paint)\s*\(|\\/i;
+const DOM_WORDS = /^(?:data-.*|aria-.*|class|id|title|alt|placeholder|value|label|name|for|pattern)$/;
 const OWN_DOM = {
   __proto__: null,
   needs: "Dom",
@@ -4139,6 +4202,7 @@ const OWN_DOM = {
         if (DOM_LOADS.has(n) && !(n === "srcset" || n === "imagesrcset" ? domOwnSet(value) : domOwnSite(value))) {
           return `\`${name}\` names another site, which would be sent what the address carries: ${away}`;
         }
+        if (!DOM_WORDS.test(n) && DOM_CSS_CALL.test(value)) return `this \`${name}\` could name an address on another site: ${away}`;
         if (n === "style" && DOM_CSS_ADDRESS.test(value)) return `this \`style\` could name an address on another site: ${away}`;
       }
       return null;

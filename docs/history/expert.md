@@ -1111,6 +1111,12 @@ Record: [0103](../decisions/0103-the-tool-server-waits-until-after-v0-1.md).
 
 Record: [0104](../decisions/0104-what-v0-1-promises.md).
 
+### 0105: what Phase 5's security audit changed
+
+**Decided** on 23 December 2026, from an audit of v0.0.66 that found five High findings, three Medium and three Low. **The checker** runs in a thread of its own with a limit of time, and does a bounded amount of work on long names, many type parameters and types that hold ever larger copies of themselves; **over** bounding the compiler alone, which leaves the next slow input to stop the host. **A call** is held to its budget in the worker that asks for it, with a limit on what a run may send, **over** counting it in the host's thread, where the count comes after the cost. **Buffers** are held to `memoryMb` by the module's own maximum. **A key** is looked for by its characters, each in any way JSON, a URL or a page writes it, and in base64 at its three places, **over** a list of spellings, which had missed .NET's and Go's; and by every program that makes requests, asked for a key or not. **Known limit:** a service that writes a key as hex, backwards or in halves gives it away.
+
+Record: [0105](../decisions/0105-what-the-phase-5-audit-changed.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

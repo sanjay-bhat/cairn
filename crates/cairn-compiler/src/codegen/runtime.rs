@@ -740,11 +740,14 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                 src = without_region(&src, "dom", "const OWN_DOM = null;");
             }
             if !env {
-                // With no `Env.Secret`, no request carries a key the host holds.
+                src = without_region(&src, "env", "const OWN_ENV = null;");
+            }
+            if !env && !http {
+                // Nothing asks for a key, and no answer could hold one.
                 src = without_region(
                     &src,
-                    "env",
-                    "const OWN_ENV = null;\nconst secretText = () => undefined;\nconst secretRules = () => new Map();",
+                    "secrets",
+                    "const secretRules = () => new Map();",
                 );
             }
             if !crypto {
@@ -942,13 +945,17 @@ mod loader_tests {
         assert!(!has(&requesting, "DOM_SCHEMES") && has(&with(&bare, &[find]), "DOM_SCHEMES"));
         // `Std.Env`'s with a binding of `cairn:env` (decision 0100).
         let get = "{\"name\":\"Get\",\"module\":\"cairn:env\",\"js\":\"get\",\"params\":[],\"ret\":\"void\"}";
-        assert!(!has(&requesting, "settingOf") && has(&with(&bare, &[get]), "settingOf"));
+        // What the host named as secret is taken out of answers whether the program asks for it
+        // or not (Phase 5's security audit, 5-4).
+        assert!(has(&requesting, "settingOf") && has(&with(&bare, &[get]), "settingOf"));
+        assert!(!has(&serving, "settingOf"));
         assert_eq!(with(&all, &[send, next, digest, find, get]), full);
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
             "host",
             "host-wait",
+            "secrets",
             "bindings",
             "json",
             "http",

@@ -39,14 +39,37 @@ pub struct Checked {
     pub wasm: Option<Vec<u8>>,
 }
 
+/// The longest program a model may hand over, in bytes. The ones the gate's models wrote were
+/// under 4 KB; what a host reads for it costs the host.
+pub const MAX_PROGRAM_BYTES: usize = 128 * 1024;
+
 /// Checks `program` beside `tools`, each a server's name and the file generated for it.
-/// `Err` is a problem with the tools, which is the host's, not the program's.
-pub fn check(tools: &[(String, String)], program: &str, build: bool) -> Result<Checked, String> {
+/// `memory_pages` is the most linear memory its module may have, for its buffers. `Err` is a
+/// problem with the tools, which is the host's, not the program's.
+pub fn check(
+    tools: &[(String, String)],
+    program: &str,
+    build: bool,
+    memory_pages: Option<u32>,
+) -> Result<Checked, String> {
+    if let Some(d) = crate::syntax::larger_than(program, MAX_PROGRAM_BYTES) {
+        let source = SourceFile::new(PROGRAM.to_string(), String::new());
+        return Ok(Checked {
+            diagnostics: vec![d.to_json(&source)],
+            errors: 1,
+            externs: Vec::new(),
+            reach: Vec::new(),
+            wasm: None,
+        });
+    }
     // A namespace no server's type can be: a server's type is made of its letters and digits,
     // so it never ends in `_` (a server named `codemode` collided, review of 20 December 2026).
     let manifest =
         crate::manifest::manifest("[package]\nname = \"codemode\"\nnamespace = \"Program_\"\n")?;
     let mut db = Database::new();
+    if let Some(pages) = memory_pages {
+        db.limit_memory(pages);
+    }
     let mut found = vec![crate::manifest::Found {
         folders: Vec::new(),
         path: PROGRAM.into(),
@@ -305,7 +328,7 @@ foreach (word in found.Split(\" \")) {
 }
 Console.Print(found);
 ";
-        let c = check(&[tracker()], program, true).unwrap();
+        let c = check(&[tracker()], program, true, None).unwrap();
         assert_eq!(c.errors, 0, "{:?}", c.diagnostics);
         assert!(c.externs.is_empty());
         let reached: Vec<(&str, &[(usize, bool)])> = c
@@ -331,7 +354,7 @@ Console.Print(found);
 
     #[test]
     fn errors_and_externs_are_said_and_nothing_is_built() {
-        let c = check(&[tracker()], "let n: int = \"x\";\n", true).unwrap();
+        let c = check(&[tracker()], "let n: int = \"x\";\n", true, None).unwrap();
         assert_eq!(c.errors, 1);
         assert!(c.diagnostics[0].contains("C0204"), "{}", c.diagnostics[0]);
         assert!(
@@ -344,6 +367,7 @@ Console.Print(found);
             &[tracker()],
             "uses Ffi;\n\n[Js(\"f\", module: \"m\")]\nextern int F() uses Ffi;\n\nConsole.Print(F());\n",
             false,
+            None,
         )
         .unwrap();
         assert_eq!(c.externs, [3]);
@@ -368,7 +392,7 @@ interface Labeller {
 
 Console.Print(await E.Go());
 ";
-        let c = check(&[tracker()], program, false).unwrap();
+        let c = check(&[tracker()], program, false, None).unwrap();
         assert_eq!(c.errors, 0, "{:?}", c.diagnostics);
         let reached: Vec<&str> = c.reach.iter().map(|r| r.capability.as_str()).collect();
         assert_eq!(reached, ["Tracker.SearchIssues", "Tracker.AddLabel"]);
@@ -387,14 +411,17 @@ Console.Print(await E.Go());
                 crate::tools::generate("codemode", list, "2026-12-20").unwrap(),
             ),
         ];
-        let c = check(&two, "Console.Print(1);\n", true).unwrap();
+        let c = check(&two, "Console.Print(1);\n", true, None).unwrap();
         assert_eq!(c.errors, 0, "{:?}", c.diagnostics);
     }
 
     #[test]
     fn tools_that_arent_generated_are_the_hosts_problem() {
-        let refused =
-            |tools: &[(String, String)]| check(tools, "Console.Print(1);\n", false).err().unwrap();
+        let refused = |tools: &[(String, String)]| {
+            check(tools, "Console.Print(1);\n", false, None)
+                .err()
+                .unwrap()
+        };
         assert!(refused(&[("tracker".into(), "Console.Print(2);\n".into())])
             .contains("aren't a file `cairn tools` generated"));
         let (_, source) = tracker();

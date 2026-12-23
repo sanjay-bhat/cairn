@@ -15,7 +15,8 @@ Given that the trusted parts below are right:
 - **No call outside the grant.** Every tool binding the instance holds refuses a call the grant doesn't cover without reaching the server, and the runner checks the grant again before each call it makes.
 - **Nothing but tools.** A program that declares an `extern` is refused before it runs. The instance is given no module but the tools' (`tools:<server>`), each filled only with that server's tools, with no prototype to read others from; it has no network, files, clock or randomness except through a tool.
 - **Refusal before running,** with the line that needs each tool: a program whose `uses` the grant doesn't cover, one that reaches a tool whose pinned definition changed or went, and, in a replay, a trace of another program, compiler or tool.
-- **Budgets:** steps (the program's own control flow, counted the same on every run), calls (each limit by tool, server or `Tool`; a call past it isn't made), output, and in a worker, time and memory.
+- **Budgets:** steps (the program's own control flow, counted the same on every run), calls (each limit by tool, server or `Tool`, 10,000 in all unless the host says; a call past it isn't made), the characters they send, output, buffers, and in a worker, time and other memory. Calls and what they send are held to theirs in the worker, so a call refused there costs the host nothing but a line in `failures`, for the first hundred.
+- **A check that ends.** A program is checked in a thread of its own, for at most `checkMs`, and one over 128 KB isn't read: a program written to be slow to check gets an error, and the host's own thread goes on. Checks wait for one another, so programs from many people need several runners, or a small `checkMs`.
 - **A call the host asked about is made only on a yes** (`approve`, [decision 0097](decisions/0097-a-host-approves-a-call.md)): anything but `true` is a no, the arguments shown are the ones sent, as one text that every reader reads the same (one that names a property twice, or holds a number JavaScript can't, is refused), with every character that can't be seen written as its escape, and a yes that comes after the run has ended, or its time has, calls nothing. How often a person is asked is bounded only by `budget.calls`. The run's clock waits for the answer, but not for a program that keeps busy meanwhile.
 - **Replay calls nothing:** a replay answers every call from the trace, in the order the answers came, and stops (`diverged`) where the program and the trace part.
 
@@ -30,7 +31,7 @@ Given that the trusted parts below are right:
 ## What isn't claimed
 
 - **That a granted tool isn't misused within its grant,** where the host doesn't ask. A program granted `Mail.Send` may mail anyone unless `approve` is given and says no; limits on what a call may do are policies over the call log ([decision 0095](decisions/0095-ideas-from-rattle.md), P-9), not built yet.
-- **Time and memory inline.** With `inline: true` only steps, calls and output are limited, and steps count the program's own loops and calls, not the standard library's: `"ab".Repeat(20000000)` followed by `Replace` calls ran for 12.7 seconds at one step (review of 21 December 2026). Run untrusted programs in a worker, the default.
+- **Time and memory inline.** With `inline: true` only steps, calls, what they send, buffers and output are limited, the check runs in the host's thread, and steps count the program's own loops and calls, not the standard library's: `"ab".Repeat(20000000)` followed by `Replace` calls ran for 12.7 seconds at one step (review of 21 December 2026). Run untrusted programs in a worker, the default.
 - **What a tool's answer says.** An answer is data; a program that follows an instruction in it is caught only if that instruction needs a tool the grant doesn't cover.
 - **That a call can be called back.** A run that is stopped (time, memory, a panic) stops waiting; a tool already working goes on. `result.failures` lists such calls, marked `made`.
 - **What a tool's error says.** Its text goes to the program as it was thrown, and so can the reason a person gave for a no. A host that puts a secret in an error has given it to the program, and to the model.
@@ -53,7 +54,8 @@ Text that can read unlike what it does, and what Cairn does about each:
 
 - The runner trusts the build of the program it checked: the compiler and the loader are one release, and a host that mixes releases mixes promises.
 - A Workers adapter isn't built: the spike runs a program in a worker made by a worker loader under the pinned `workerd`, not on Cloudflare itself.
-- Checking runs in the host's own thread, bounded by the compiler's limits on nesting, not by the run's time and memory.
+- The memory a check may take is bounded only by the compiler's own, a gigabyte, not by the run's `memoryMb`.
+- `memoryMb` holds a program's objects and its buffers each, so the two together can take twice it.
 
 ## Programs granted the network and a key
 
@@ -61,13 +63,13 @@ Code mode's programs get neither. This is what `cairn run`, or a host that calls
 
 - **A program without `Reveal` can't read a key the host holds.** It has the key's name; the text is put in as a request leaves. Printed, logged, compared, written as JSON or handed to JavaScript, the value is refused or shows as `Secret(***)`.
 - **The key goes only to the hosts named for it,** in the header named for it, over `https` (or plain `http` to the same machine, `127.0.0.1` or `localhost`, and nowhere else), and not on to another origin in a redirect.
-- **How an answer arrives says nothing of the key.** Every answer from a host named for a key is cleared of it, and is cut into pieces by a rule that doesn't look at the key. Parts of answers (`Range`) and codings the host can't undo are refused there.
+- **How an answer arrives says nothing of the key.** Every answer from a host named for a key is cleared of it, whether or not the program asks for the key, doesn't say how long it was, and is cut into pieces by a rule that doesn't look at the key. Parts of answers (`Range`) and codings the host can't undo are refused there.
 - **One program's connections are its own.** Two instances, with different grants, never share one, and a program can't write the headers that say where a request ends or which site it is for.
-- **The program reaches only the hosts granted,** redirects included, and no private address unless one is named. On Node, Deno and Bun the address is checked as the connection is made; on an edge worker and in a page, what a name leads to is left to the platform.
+- **The program reaches only the hosts granted,** redirects included, and no private address unless one is named. On Node, Deno and Bun the address is checked as the connection is made; on an edge worker and in a page, what a name leads to is left to the platform. A name with a dot at its end is the same host as one without, to a grant and to a key.
 
 What it can't promise:
 
-- **A service that gives the key back in a form the host doesn't look for.** The host removes the key's text, its `Basic` form, and both as JSON or a URL writes them. A service that reverses it, or splits it over two fields, gets past that, and so does one that offers its answers in parts by a way of its own (`?from=10&to=20`). Name only hosts you would give the key to.
+- **A service that gives the key back in a form the host doesn't look for.** The host removes the key's text, however JSON, a URL or a page escapes its characters, and the key in base64, whatever comes before it. A service that writes it as hex, reverses it, or splits it over two fields, gets past that, and so does one that offers its answers in parts by a way of its own (`?from=10&to=20`). Name only hosts you would give the key to.
 - **What a program without the key is shown.** A program is cleared of the keys its own host named. Another one, granted the same service and no key, sees whatever that service shows anyone.
 - **What a key can do at its own host.** A program can use it for anything the service allows it. Give a key that can do little.
 - **Guessing by effect.** A program can learn that a key works, and its name; not its text.

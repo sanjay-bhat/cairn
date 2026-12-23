@@ -1123,6 +1123,12 @@ Record: [0105](../decisions/0105-what-the-phase-5-audit-changed.md).
 
 Record: [0106](../decisions/0106-no-errors-means-it-builds.md).
 
+### 0107: a stop stops, and a pin holds
+
+**Decided** on 23 December 2026, from the same review. **`cairn run` ends a program that serves and has gone quiet**: no sign of life for ten seconds after a stop, or still there a second after the second. **Over** a check in every loop, which every program would pay for, and a watching thread in the loader, which can't tell that a stop was asked for. **The GitHub Action uses the release it is pinned to**, by tag or by commit, **over** the latest, which made a pin hold the scripts and not the compiler. **Cost:** a program that computes for ten seconds without pausing after a stop is cut off. **Open:** a loop still holds up every other request while it runs; a limit for each request comes after v0.1.
+
+Record: [0107](../decisions/0107-a-stop-and-a-pin-are-kept.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

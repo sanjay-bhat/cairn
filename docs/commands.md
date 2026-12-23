@@ -15,9 +15,10 @@ A warning alone is still 0.
 Until the program starts, the table holds. From then on, the code is the program's own:
 
 - **0** when it ends by itself.
-- **1** when it panics, or `?` stops it with an `Err` or a `None`.
+- **1** when `?` stops it with an `Err` or a `None`, or when it is out of the steps `--steps` allows.
+- **101** when it panics, which is a bug in the program and not an answer from it. Rust ends a panic with the same number.
 - **What `Main` returns**, when it returns an `int`. A `Main` that returns 2 looks like a grant refused, so pick another number for a mistake a script should tell apart.
-- **130 or 143** when Ctrl-C or a request to stop ends it before it could finish cleanly.
+- **130 or 143** when Ctrl-C or a request to stop ends it before it could finish cleanly. A service that computes without pausing can't hear either, so `cairn run` ends it ten seconds after the first, or a second after the second, and says so.
 
 ## What the npm command leaves out
 

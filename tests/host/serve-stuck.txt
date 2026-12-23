@@ -1,0 +1,3 @@
+told once: answer none, ended 143, left running: nothing, printed: nothing, said: error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends; in time
+told twice: answer none, ended 130, left running: nothing, printed: nothing, said: error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends; in time
+a handler that ends: answer 200, ended 0, left running: nothing, printed: after serving, said: nothing; in time

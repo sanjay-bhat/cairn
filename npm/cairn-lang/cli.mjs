@@ -429,15 +429,46 @@ const commands = {
       writeFileSync(join(dir, `${reply.name}.mjs`), reply.loader);
       // The engine's young generation capped, as the native `cairn run` starts Node.
       const cap = /max[-_]semi[-_]space[-_]size/.test(process.env.NODE_OPTIONS ?? "") ? [] : ["--max-semi-space-size=8"];
+      const alive = join(dir, "alive");
       // An interrupt or a request to stop sent to this command is the program's (decision
       // 0084): it is handed on, and this command waits for the program to finish. A
       // program that serves stops when this command is gone (`CAIRN_RUN_PARENT`).
-      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid) } });
+      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive } });
       // Not on Windows, where the console gives Ctrl-C to the program itself and `kill`
       // would end it at once, with no clean stop (as the native command hands signals on
       // only where there are any).
       const unix = process.platform !== "win32";
-      const hand = (signal) => child.kill(signal);
+      // One that serves and shows no sign of life for ten seconds after it was told to
+      // stop, or is still there a second after it was told again, computes without pausing
+      // and never heard it: it is ended (decision 0107), as the native command does.
+      const sign = () => {
+        try {
+          return readFileSync(alive, "utf8");
+        } catch {
+          return undefined;
+        }
+      };
+      let told, heard, again, last, killed, timer;
+      const hand = (signal) => {
+        child.kill(signal);
+        const now = performance.now();
+        last = signal;
+        if (told !== undefined) {
+          if (now - told >= 1000) again ??= now;
+          return;
+        }
+        told = heard = now;
+        let seen = sign();
+        timer = setInterval(() => {
+          const at = performance.now();
+          const latest = sign();
+          if (latest !== seen) [seen, heard] = [latest, at];
+          if (seen === undefined || (at - heard < 10_000 && !(at - again >= 1000))) return;
+          clearInterval(timer);
+          killed = last;
+          child.kill("SIGKILL");
+        }, 100);
+      };
       if (unix) {
         process.on("SIGINT", hand);
         process.on("SIGTERM", hand);
@@ -448,11 +479,16 @@ const commands = {
         child.on("error", (e) => done({ failed: e }));
         child.on("exit", (status, signal) => done({ status, signal }));
       });
+      clearInterval(timer);
       process.off("SIGINT", hand);
       process.off("SIGTERM", hand);
       if (ended.failed) {
         err(`error: couldn't start Node: ${ended.failed.message}\n`);
         return 1;
+      }
+      if (ended.signal === "SIGKILL" && killed !== undefined) {
+        err("error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends\n");
+        return killed === "SIGINT" ? 130 : 143;
       }
       return ended.status ?? (ended.signal === "SIGINT" ? 130 : ended.signal === "SIGTERM" ? 143 : 1);
     } finally {

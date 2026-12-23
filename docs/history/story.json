@@ -4602,6 +4602,33 @@
      "sources": [
       "decision:0106"
      ]
+    },
+    {
+     "id": "d0107-stop-means-stop",
+     "title": "Stop means stop",
+     "scene": "fork",
+     "caption": "The runner is going in circles and can't hear the whistle. Who stops him?",
+     "options": [
+      {
+       "label": "The coach checks for a pulse, then walks on and stops him",
+       "chosen": true
+      },
+      {
+       "label": "Make every runner look up at every step"
+      },
+      {
+       "label": "Tackle anyone who runs for long"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Only a process outside the loop can end the loop."
+      }
+     ],
+     "sources": [
+      "decision:0107"
+     ]
     }
    ]
   },

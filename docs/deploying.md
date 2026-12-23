@@ -114,6 +114,13 @@ exits as the program did. Started as `node service.mjs`, the program gets the si
 itself. Set your orchestrator's grace period above the drain: Docker's 10 seconds is the
 same as it, so give `docker stop` a `--time` of 15 or more; Kubernetes' 30 is plenty.
 
+**A handler stuck in a loop never hears a stop**, because it holds the program's one thread.
+`cairn run` ends such a program ten seconds after the stop, or a second after a second one,
+and says so ([decision 0107](decisions/0107-a-stop-and-a-pin-are-kept.md)). Started as
+`node service.mjs`, it is ended by your orchestrator when the grace period is over. Until
+then no other request is answered either, so give the service a health check that restarts
+it: nothing in this release limits how long one request may compute.
+
 ## 7. Behind something that terminates TLS
 
 The loader refuses to listen on anything but this machine's own address

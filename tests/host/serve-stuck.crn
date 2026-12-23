@@ -1,0 +1,24 @@
+// A program that serves, with handlers that compute without pausing (decision 0107):
+// `/forever` never ends, and `/busy` takes longer than a stop is waited for elsewhere, but
+// ends. `serve-stuck.mjs` starts it as a command, and `crates/cairn/tests/http_serve.rs` and
+// `scripts/test-npm.mjs` run that.
+using Std.Http;
+using Std.Time;
+uses Serve, Clock;
+
+Response Handle(Request request) uses Clock {
+    if (request.Path == "/forever") {
+        var n = 0;
+        while (n >= 0) {
+            n = (n + 1) % 1000;
+        }
+    }
+    if (request.Path == "/busy") {
+        let watch = Stopwatch.Start();
+        while (watch.Elapsed() < Duration.Seconds(3L)) { }
+    }
+    return Response.Text("done");
+}
+
+await Http.Serve(Handle);
+Console.Print("after serving");

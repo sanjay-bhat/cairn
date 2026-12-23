@@ -3869,8 +3869,31 @@ function makeServer(options, spawn, emit, panicLog) {
 // `kill`, where a terminal's Ctrl-C reaches both) and so says who it is. One instance
 // ending, by a panic or because it was stopped, doesn't end the others: the server is
 // over when it says so, and what this gives back waits for that and is the exit code.
-function commandServes(serving, watch, finish) {
-  const stop = () => serving.stop();
+//
+// A handler that computes without pausing keeps this from hearing any of it. So under
+// `cairn run` it says that it is alive, in a file the command names (`CAIRN_RUN_ALIVE`):
+// once at the start, and twice a second from the stop on. The command ends a program that
+// has gone quiet (decision 0107).
+async function commandServes(serving, watch, finish) {
+  const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
+  const sign = parent > 0 && watch ? hostEnv("CAIRN_RUN_ALIVE") : undefined;
+  const { writeFileSync } = sign ? await import("node:fs") : {};
+  let beats = 0;
+  let stopping = false;
+  const beat = () => {
+    if (!sign) return;
+    try {
+      writeFileSync(sign, String(beats++));
+    } catch {
+      // The command is gone, and its folder with it.
+    }
+  };
+  beat();
+  const stop = () => {
+    stopping = true;
+    beat();
+    serving.stop();
+  };
   if (HOST === "deno") {
     for (const signal of ["SIGINT", "SIGTERM"]) {
       try {
@@ -3898,9 +3921,9 @@ function commandServes(serving, watch, finish) {
     process.on("SIGINT", signalled);
     process.on("SIGTERM", signalled);
   }
-  const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
   if (parent > 0 && watch) {
     const timer = setInterval(() => {
+      if (stopping) beat();
       if (process.ppid === parent) return;
       clearInterval(timer);
       stop();
@@ -6521,7 +6544,7 @@ export async function run() {
   // says so.
   const serving = made.serve;
   const served = serving
-    ? commandServes(serving, watch, () => {
+    ? await commandServes(serving, watch, () => {
         finished = true;
         output.flush();
       })

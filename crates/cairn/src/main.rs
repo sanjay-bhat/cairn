@@ -1690,16 +1690,21 @@ fn run_command(args: &[String]) -> Outcome {
             }
             // A program that serves stops when this command is gone (the loader's `run`).
             command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
+            let alive = dir.join("alive");
+            command.env("CAIRN_RUN_ALIVE", &alive);
             let mut child = command
                 .spawn()
                 .map_err(|e| format!("error: couldn't start {node}: {e}"))?;
             // An interrupt or a request to stop sent to this command is the program's:
             // it is handed on, and this command waits for the program to finish.
             #[cfg(unix)]
-            signals::hand_on_to(child.id());
-            child
+            signals::hand_on_to(child.id(), alive);
+            let ended = child
                 .wait()
-                .map_err(|e| format!("error: couldn't wait for {node}: {e}"))
+                .map_err(|e| format!("error: couldn't wait for {node}: {e}"));
+            #[cfg(unix)]
+            signals::ended();
+            ended
         },
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1713,9 +1718,10 @@ fn run_command(args: &[String]) -> Outcome {
             // Ended by the interrupt or the stop it was handed: 128 and the signal's number,
             // as a shell has it, and nothing to say, as nothing went wrong.
             None => match signals::stopped_code(&status) {
-                Some(code) => Outcome {
+                Some((code, stderr)) => Outcome {
                     success: false,
                     code: Some(code),
+                    stderr,
                     ..Outcome::default()
                 },
                 None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
@@ -1741,17 +1747,41 @@ fn plain_path(p: PathBuf) -> PathBuf {
 /// stop (`SIGTERM`) is handed on to the program, which stops as it would for its own, and
 /// this command waits for it. A terminal's Ctrl-C reaches the program as well, so it gets
 /// the interrupt twice; the loader takes two within a second for one.
+///
+/// A program that computes without pausing never hears it, so one that serves is ended
+/// (decision 0107) when it has shown no sign of life for `QUIET` since it was told to stop,
+/// or is still running `AGAIN` after it was told a second time. A program that doesn't
+/// serve is ended by the signal itself, and is never touched here.
 mod signals {
     #[cfg(unix)]
-    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+    #[cfg(unix)]
+    use std::time::{Duration, Instant};
+
+    /// As long as a request in flight is let run on after a stop (decision 0084).
+    #[cfg(unix)]
+    const QUIET: Duration = Duration::from_secs(10);
+    #[cfg(unix)]
+    const AGAIN: Duration = Duration::from_secs(1);
 
     #[cfg(unix)]
     static PROGRAM: AtomicI32 = AtomicI32::new(0);
+    /// How many signals were handed on, and the last of them.
+    #[cfg(unix)]
+    static HANDED: AtomicI32 = AtomicI32::new(0);
+    #[cfg(unix)]
+    static LAST: AtomicI32 = AtomicI32::new(0);
+    /// The end of a pipe the handler writes to, to wake the watcher.
+    #[cfg(unix)]
+    static WAKE: AtomicI32 = AtomicI32::new(-1);
+    #[cfg(unix)]
+    static KILLED: AtomicBool = AtomicBool::new(false);
 
     #[cfg(unix)]
     extern "C" {
         fn signal(signum: i32, handler: usize) -> usize;
         fn kill(pid: i32, sig: i32) -> i32;
+        fn write(fd: i32, from: *const std::ffi::c_void, count: usize) -> isize;
     }
 
     #[cfg(unix)]
@@ -1761,17 +1791,76 @@ mod signals {
     extern "C" fn hand_on(sig: i32) {
         let pid = PROGRAM.load(Ordering::SeqCst);
         if pid > 0 {
-            // SAFETY: `kill` is async-signal-safe, and this reads nothing but an atomic.
+            LAST.store(sig, Ordering::SeqCst);
+            let before = HANDED.fetch_add(1, Ordering::SeqCst);
+            // SAFETY: `kill` and `write` are async-signal-safe, and this touches nothing
+            // else but atomics. The pipe is written to once, so it is never full.
             unsafe {
                 kill(pid, sig);
+                if before == 0 {
+                    write(WAKE.load(Ordering::SeqCst), [0u8].as_ptr().cast(), 1);
+                }
             }
         }
     }
 
-    /// From here on, `SIGINT` and `SIGTERM` sent to this process go to `pid` instead.
+    /// Waits for the first signal handed on, then for the program to end or go quiet.
     #[cfg(unix)]
-    pub fn hand_on_to(pid: u32) {
+    fn watch(mut woken: std::io::PipeReader, alive: &std::path::Path) {
+        use std::io::Read;
+        if woken.read_exact(&mut [0u8]).is_err() {
+            return;
+        }
+        let told = Instant::now();
+        let mut sign = std::fs::read(alive).ok();
+        let (mut heard, mut handed, mut again) = (told, 1, None);
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let now = Instant::now();
+            // No sign at all: it doesn't serve, or hasn't started to.
+            let latest = std::fs::read(alive).ok();
+            if latest != sign {
+                sign = latest;
+                heard = now;
+            }
+            let count = HANDED.load(Ordering::SeqCst);
+            if count > handed && now - told >= AGAIN {
+                again.get_or_insert(now);
+            }
+            handed = count;
+            let quiet = now - heard >= QUIET || again.is_some_and(|at| now - at >= AGAIN);
+            if sign.is_none() || !quiet {
+                continue;
+            }
+            let pid = PROGRAM.load(Ordering::SeqCst);
+            if pid > 0 {
+                KILLED.store(true, Ordering::SeqCst);
+                // SAFETY: the program is this process's own child, not yet waited for.
+                unsafe {
+                    kill(pid, 9);
+                }
+            }
+            return;
+        }
+    }
+
+    /// The program is over: nothing is sent to its number again.
+    #[cfg(unix)]
+    pub fn ended() {
+        PROGRAM.store(0, Ordering::SeqCst);
+    }
+
+    /// From here on, `SIGINT` and `SIGTERM` sent to this process go to `pid` instead, whose
+    /// signs of life are in the file `alive`.
+    #[cfg(unix)]
+    pub fn hand_on_to(pid: u32, alive: std::path::PathBuf) {
+        use std::os::fd::IntoRawFd;
         PROGRAM.store(pid as i32, Ordering::SeqCst);
+        // Without a pipe or a thread a signal is still handed on, as it was before.
+        if let Ok((woken, wake)) = std::io::pipe() {
+            WAKE.store(wake.into_raw_fd(), Ordering::SeqCst);
+            let _ = std::thread::Builder::new().spawn(move || watch(woken, &alive));
+        }
         for sig in HANDED_ON {
             // SAFETY: the handler is async-signal-safe (above), and replacing the
             // disposition of these two signals affects nothing else this process does.
@@ -1782,13 +1871,18 @@ mod signals {
     }
 
     /// The exit code a shell gives a program ended by an interrupt (130) or a request to
-    /// stop (143); `None` for anything else.
-    pub fn stopped_code(status: &std::process::ExitStatus) -> Option<u8> {
+    /// stop (143), and what to say of it, which is nothing unless it had to be ended here;
+    /// `None` for anything else.
+    pub fn stopped_code(status: &std::process::ExitStatus) -> Option<(u8, String)> {
         #[cfg(unix)]
         {
             use std::os::unix::process::ExitStatusExt;
             match status.signal() {
-                Some(sig @ (2 | 15)) => Some(128 + sig as u8),
+                Some(sig @ (2 | 15)) => Some((128 + sig as u8, String::new())),
+                Some(9) if KILLED.load(Ordering::SeqCst) => Some((
+                    128 + LAST.load(Ordering::SeqCst) as u8,
+                    "error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends\n".into(),
+                )),
                 _ => None,
             }
         }

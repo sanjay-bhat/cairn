@@ -405,3 +405,38 @@ fn a_grant_of_writing_covers_reading() {
         "{err}"
     );
 }
+
+/// What `docs/commands.md` says a run's exit code means, which v0.1 promises.
+#[test]
+fn a_runs_exit_code_says_how_it_ended() {
+    for (name, source, args, want) in [
+        ("fine", "Console.Print(1);\n", &[][..], 0),
+        (
+            "question-mark",
+            "let n = \"x\".ToInt()?;\nConsole.Print(n);\n",
+            &[],
+            1,
+        ),
+        (
+            "steps",
+            "var n = 0;\nwhile (n < 100000) {\n    n = n + 1;\n}\nConsole.Print(n);\n",
+            &["--steps", "50"],
+            1,
+        ),
+        (
+            "panic",
+            "let xs: List<int> = [];\nConsole.Print(xs[3]);\n",
+            &[],
+            101,
+        ),
+        ("its-own", "int Main() => 7;\n", &[], 7),
+    ] {
+        let dir = folder(name, &[("app.crn", source)]);
+        let mut line = vec!["run"];
+        line.extend(args);
+        line.push("app.crn");
+        let (code, _, err) = cairn(&dir, &line);
+        assert_eq!(code, want, "{name}: {err}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

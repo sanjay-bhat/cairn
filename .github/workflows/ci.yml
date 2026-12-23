@@ -303,18 +303,30 @@ jobs:
           node build.mjs --check
           npm test
       - name: Install Vim, Emacs, Neovim and Helix
-        # A mirror that stops answering held this step for eight minutes (23 December 2026):
-        # each download is tried again after 20 seconds of nothing, and the step gives up.
-        timeout-minutes: 6
+        # A mirror that stops answering, or answers a few bytes at a time, held this step up
+        # three times on 23 December 2026, and apt's own timeouts let the second kind go on.
+        # So each download has a limit of its own and three tries, from Ubuntu's own mirror
+        # after the first, and says where it is.
+        timeout-minutes: 12
         run: |
+          fetch() {
+            for n in 1 2 3; do
+              echo "try $n: $*"
+              if "$@"; then return 0; fi
+              sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/* 2> /dev/null || true
+            done
+            echo "::error::gave up after three tries: $*"
+            return 1
+          }
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-cairn > /dev/null
           sudo rm -f /etc/apt/sources.list.d/microsoft*
-          sudo apt-get update -qq
+          fetch sudo timeout -k 10 100 apt-get update -q
+          fetch sudo timeout -k 10 100 apt-get install -y -q --download-only vim emacs-nox xvfb
           sudo apt-get install -y -qq vim emacs-nox xvfb > /dev/null
           mkdir -p "$HOME/editors"
-          gh release download stable --repo neovim/neovim --pattern 'nvim-linux-x86_64.tar.gz' --dir "$HOME/editors"
+          fetch timeout 100 gh release download stable --repo neovim/neovim --pattern 'nvim-linux-x86_64.tar.gz' --dir "$HOME/editors" --clobber
           tar xzf "$HOME/editors/nvim-linux-x86_64.tar.gz" -C "$HOME/editors"
-          gh release download 25.07.1 --repo helix-editor/helix --pattern 'helix-25.07.1-x86_64-linux.tar.xz' --dir "$HOME/editors"
+          fetch timeout 100 gh release download 25.07.1 --repo helix-editor/helix --pattern 'helix-25.07.1-x86_64-linux.tar.xz' --dir "$HOME/editors" --clobber
           tar xJf "$HOME/editors/helix-25.07.1-x86_64-linux.tar.xz" -C "$HOME/editors"
           echo "$HOME/editors/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
           echo "$HOME/editors/helix-25.07.1-x86_64-linux" >> "$GITHUB_PATH"

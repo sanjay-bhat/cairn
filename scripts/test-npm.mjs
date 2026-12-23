@@ -439,6 +439,14 @@ try {
     if (r.status === 0 || r.stdout.includes("35") || !r.stderr.includes("outside the project")) bad.push(`run, a module that links out: exit ${r.status} ${r.stdout}${r.stderr}`);
   }
 
+  // A service stuck in a loop can be stopped (decision 0107), as the native command's is:
+  // `crates/cairn/tests/http_serve.rs` holds that one to the same text.
+  if (process.platform !== "win32") {
+    const host = join(root, "tests/host");
+    const r = spawnSync(process.execPath, ["serve-stuck.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve-stuck.crn"], { cwd: host, encoding: "utf8" });
+    if (r.stdout !== readFileSync(join(host, "serve-stuck.txt"), "utf8")) bad.push(`a service stuck in a loop: ${r.stdout}${r.stderr}`);
+  }
+
   // What the package leaves to the native command says where to get it.
   for (const c of ["lsp", "mcp", "why", "fix", "init"]) {
     const r = ours([c], work);

@@ -4471,6 +4471,34 @@
       "decision:0101",
       "decision:0096"
      ]
+    },
+    {
+     "id": "d0102-the-letter-and-the-envelope",
+     "title": "The letter and the envelope",
+     "scene": "fork",
+     "caption": "Three newcomers passed the test on the published package. One had written its key in the letter, not on the envelope, and the post delivered three stars.",
+     "options": [
+      {
+       "label": "Refuse it when compiling",
+       "chosen": true
+      },
+      {
+       "label": "Refuse it as it is sent"
+      },
+      {
+       "label": "Warn wherever a key becomes text"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Nothing leaked, the service answered that the key was wrong, and nothing said why."
+      }
+     ],
+     "sources": [
+      "decision:0102",
+      "decision:0098"
+     ]
     }
    ]
   },

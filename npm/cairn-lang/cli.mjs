@@ -24,6 +24,9 @@ const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 let compiler;
 const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));
 
+// With no path, `run` and `build` take the project this folder is in, as the native command does.
+const projectHere = () => (projectAbove(".") === null ? undefined : ".");
+
 // The program a path names, as a request, decided as the native command decides it: a
 // folder is the project there; a file is part of a project only when it is under that
 // project's `src` or `tests`, and is otherwise a file on its own, whatever folder it is in.
@@ -159,8 +162,8 @@ function stepsOf(value) {
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
 
 cairn check [file.crn or project folder]
-cairn build [--steps] <file.crn>
-cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>
+cairn build [--steps] [file.crn or project folder]
+cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
 cairn fmt [--check] <file.crn>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
@@ -169,6 +172,22 @@ cairn audit [--wait <days>] [project folder]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
+`;
+
+// What `cairn run`'s options mean, in the native command's words (`run_help.txt`, which
+// scripts/test-npm.mjs holds this to).
+const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, \`Net\` (any public host),
+                           \`Net(api.example.com)\` or \`Net(127.0.0.1:8080)\` (that one only),
+                           \`Env(PORT)\` (that setting). Several with commas, or given again
+  --secret <NAME>=<host>   Give it the environment variable NAME as a secret: the program can
+                           send it to that host, such as \`api.example.com\` or \`127.0.0.1:8080\`,
+                           and can't read it. It goes in \`Authorization\`, or in a header you
+                           name: \`--secret "NAME=api.example.com in x-api-key"\`
+  --module <name>=<file>   The JavaScript module the program binds by that name
+  --listen <address:port>  Where a program that serves listens
+  --steps <n>              Stop it after that many steps
+
+In a project, \`[run]\` and \`[run.secrets]\` in \`cairn.toml\` say the same for every run.
 `;
 
 const commands = {
@@ -221,7 +240,7 @@ const commands = {
       err("error: `cairn build` builds one program: name one file or project\n");
       return 1;
     }
-    const target = paths[0];
+    const target = paths[0] ?? projectHere();
     if (!target) return usage();
     const { reply, root } = await ask("build", target, false, built.length > 0 ? { steps: true } : {});
     if (!reply.ok) {
@@ -251,7 +270,7 @@ const commands = {
     const steps = given.filter(([f]) => f === "--steps").map(([, v]) => stepsOf(v)).at(-1);
     const flags = given.filter(([f]) => f !== "--steps").flat();
     if (steps !== undefined) flags.push("--steps", String(steps));
-    const target = paths[0];
+    const target = paths[0] ?? projectHere();
     if (!target) return usage();
     const valuesOf = (flag) => given.filter(([f]) => f === flag).map(([, v]) => v);
     const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret") });
@@ -774,6 +793,9 @@ if (command === undefined || command === "help" || command === "--help" || comma
 } else if (command === "--version" || command === "-V") {
   // Which build it is: the native command's says `cairn x.y.z` alone.
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
+  code = 0;
+} else if (Object.hasOwn(commands, command) && rest.some((a) => a === "--help" || a === "-h")) {
+  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {

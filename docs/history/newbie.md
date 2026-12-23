@@ -836,6 +836,8 @@ Then we hired a better thief, who never touched the key at all. The concierge re
 
 Then somebody had a lovely idea: a Google Earth for the human body, zoom in until you're standing in a blood vessel, with Cairn doing the work behind the curtain. One small problem. Cairn has the memory of a goldfish: it can answer you beautifully and then forget you were ever there, because it has no database. So should one go into the first version after all, a day after the diet took it out? Decision 101 says no, but it's first in the queue the moment version 0.1 is out of the door. That's the trouble with diets: the cake doesn't go away, you just agree on when.
 
+Now for the exam. Three strangers (agents, freshly hatched, no memory of us) were each handed the public package, the public website and a job: a clinic, a parcel depot, a library. No hints, no phoning a friend. All three passed. Then they handed us the complaints form, which was the point. The librarian had tried to steal its own key eight ways to Sunday, failed, and found something sillier: write the key in the *letter* instead of on the envelope, and the post office cheerfully delivered the words `Secret(***)`. Nothing leaked, but the service just said "wrong key" and left you to question your life choices. Decision 102: the compiler now stops you before you post it. They also asked for `--help` and got told "unknown option", which is a bit like shouting "help!" and being corrected on your grammar. Fixed too.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

@@ -28,6 +28,17 @@ const same = (what, a, b) => {
   }
 };
 
+// `cairn run --help` explains the same options in the same words, and every command has its own.
+{
+  const options = (text) => text.slice(text.indexOf("  --grant "));
+  const [a, b] = [native(["run", "--help"], root), ours(["run", "--help"], root)];
+  if (a.status !== 0 || b.status !== 0 || !a.stdout.includes("  --secret ") || options(a.stdout) !== options(b.stdout)) bad.push(`run --help: the two say different things\n${b.stdout}${b.stderr}`);
+  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test"]) {
+    const r = ours([command, "--help"], root);
+    if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
+  }
+}
+
 // `check`, every program of the corpus, each as the native command says it.
 let checked = 0;
 for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
@@ -80,6 +91,8 @@ try {
   cpSync(join(root, "examples/12-shop"), shopNpm, { recursive: true });
   same("check examples/12-shop", native(["check", "."], shop), ours(["check", "."], shopNpm));
   same("run examples/12-shop", native(["run", "src/main.crn"], shop), ours(["run", "src/main.crn"], shopNpm));
+  same("run with no path, in examples/12-shop", native(["run"], shop), ours(["run"], shopNpm));
+  same("run with no path, in a folder of examples/12-shop", native(["run"], join(shop, "src")), ours(["run"], join(shopNpm, "src")));
   const pa = native(["build", "src/main.crn"], shop);
   const pb = ours(["build", "src/main.crn"], shopNpm);
   if (pa.status !== 0 || pb.status !== 0) bad.push(`build examples/12-shop: ${pb.stderr.trim()}`);

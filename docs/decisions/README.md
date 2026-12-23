@@ -105,5 +105,6 @@ Each record states one design decision, the options that were considered and why
 | [0099](0099-what-a-call-that-failed-tells.md) | A tool that declares no answer may give any; `result.failures` tells a host which calls failed or weren't allowed, and which reached the tool; `explain(result)` puts any result in words for the model; choices, limits and formats go into the generated types' comments |
 | [0100](0100-a-key-is-used-not-read.md) | Milestone 3's design: a program sends a key without being able to read it, and only to the hosts its host named for it; reading one needs the capability `Reveal`; `Net` is granted by host, and private addresses are refused unless named |
 | [0101](0101-the-database-comes-first-after-v0-1.md) | The first work after v0.1 is the database, `Std.Db` with SQLite as 0043 designs it, before the typed model call; v0.1 itself doesn't grow |
+| [0102](0102-a-key-has-no-place-in-a-body.md) | A key written into a request's body is refused when compiling (C0305), since the service would be sent `Secret(***)`; with it, what else the newcomer's test on 0.0.64 found: `--help` for each command, a runner that replays without its tools, and a page for a program of your own |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

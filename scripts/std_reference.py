@@ -85,7 +85,7 @@ def page():
         "",
         "Every public type and member of the standard library's namespaces, written by `scripts/std_reference.py` from the library's own source; don't edit it. What a program sees without them (`string`, `List`, `Map`, `Option`, `Result`, `Console`, `Log`, `Assert`) is in the spec: [types](../spec/02-types.md), [the runtime](../spec/07-runtime.md) and [testing](../spec/05-ai.md).",
         "",
-        "`using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown.",
+        "`using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown. [Your own program](your-own-program.md) uses some of it, start to end.",
         "",
     ]
     for path, name, what in NAMESPACES:

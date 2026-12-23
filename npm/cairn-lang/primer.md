@@ -53,7 +53,9 @@ match await Tracker.CloseIssue(7) {
 - `let` can't be reassigned, `var` can. `foreach (x in xs)` has no `var` or type.
 - `PascalCase` for types, methods and properties; `camelCase` for locals and parameters.
 - Numbers are `int`, `long` and `double`, and never convert by themselves: `long(n)`, `int(x)`,
-  `double(n)`. A tool's whole numbers are `long`. A typed local is `var total: long = 0;`.
+  `double(n)`. A tool's whole numbers are `long`. A typed local is `var total: long = 0;`, and a
+  list of ids is `[long(1), long(2)]`. `long.Parse(text)` and `double.Parse(text)` give a
+  `long?` and a `double?`.
 - Strings: `$"{name} has {count}"`, `s.Length`, `s.ToLower()`, `s.Contains("x")`,
   `s.StartsWith("x")`, `s.Split(",")`, `s.Trim()`, `s.Replace("a", "b")`. Part of one is
   `s[2..s.Length]` or `s.Slice(2..5)`, and a range past the end stops the program; there is no

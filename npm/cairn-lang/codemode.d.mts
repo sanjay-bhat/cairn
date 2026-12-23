@@ -10,7 +10,8 @@ export type ToolCall = (tool: string, argumentsJson: string) => Promise<string>;
 export interface Server {
   /** The file `cairn tools` (or `declareTools`) generated from the server's tool list. */
   declarations: string;
-  call: ToolCall;
+  /** Makes the server's tool calls. A runner that only checks and replays needs none. */
+  call?: ToolCall;
   /** The server's tool list now, as `tools/list` gives it: a reached tool whose pinned definition differs is refused. */
   live?: unknown;
 }

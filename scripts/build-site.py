@@ -690,7 +690,9 @@ def main():
     for line in status.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) == 2 and cells[0][:1] == "M" and cells[0][1:2].isdigit():
-            data["milestones"].append({"name": cells[0], "status": cells[1]})
+            # One that left the phase isn't one of its milestones any more.
+            if not cells[1].startswith("Moved to"):
+                data["milestones"].append({"name": cells[0], "status": cells[1]})
     if not data["milestones"]:
         sys.exit(f"couldn't read the milestone table in {PLAN}")
 
@@ -761,9 +763,8 @@ def pebble_labels(data):
 
 
 def finished(m):
-    """A milestone that is done: "Done", or "Built and reviewed", as the phase's plan says."""
-    s = m["status"].lower()
-    return s.startswith("done") or s.startswith("built and reviewed")
+    """A milestone that is done: "Done", "Merged" or "Built and reviewed", as the phase's plan says."""
+    return m["status"].lower().startswith(("done", "merged", "built and reviewed"))
 
 
 def write_pages(data, out, base, more_pages=()):
@@ -776,10 +777,10 @@ def write_pages(data, out, base, more_pages=()):
     # The status sign under the headline: what runs today, in a few words (decision 0032).
     by_name = {m["name"].split(".")[0]: finished(m) for m in data["milestones"]}
     # Phases 1 to 4 are done: the language, modules, tools for agents and every JavaScript
-    # host. Permissions that hold a program to less than a capability are Phase 5's second
-    # milestone, which the sign waits for.
+    # host. Permissions that hold a program to less than a capability (one host, one key) are
+    # Phase 5's third milestone, which the sign waits for.
     signs = [("language", True), ("modules", True), ("agent tools", True), ("hosts", True),
-             ("permissions", by_name.get("M2", False), "Phase 5"), ("AI library", False, "Phase 6")]
+             ("permissions", by_name.get("M3", False), "Phase 5"), ("AI library", False, "Phase 6")]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     lines_of = {}
@@ -837,7 +838,7 @@ def write_pages(data, out, base, more_pages=()):
                     if r["kind"] == "image" else "")(data["recordings"][0]),
         "edfirstcap": esc(data["recordings"][0]["captions"][1]),
         "editorcount": str(sum(1 for e in data["editors"] if e["state"] in ("tested", "partly", "checked"))),
-        "ms": "".join(f'<div class="{"done" if finished(m) else ""}">{esc(m["name"])}<i>{esc(m["status"].split(";")[0].lower())}</i></div>' for m in data["milestones"]),
+        "ms": "".join(f'<div class="{"done" if finished(m) else ""}">{esc(m["name"])}<i>{esc(re.split("[;:(,]", m["status"])[0].strip().lower())}</i></div>' for m in data["milestones"]),
         "built": (
             "The Cairn compiler made every example, error message and landscape on this page."
             + f' Built {data["built"]} from <a href="{REPO}/commit/{data["commit"]}">this change</a>.'

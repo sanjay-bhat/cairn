@@ -1,0 +1,13 @@
+// Types that hold themselves, asked whether they can be keys. Each is looked into once: the
+// first held the compiler for minutes, and the last two used all the memory there was.
+record Wide(Wide? F0, Wide? F1, Wide? F2, Wide? F3, Wide? F4, Wide? F5, Wide? F6, Wide? F7, Wide? F8, Wide? F9, Wide? F10, Wide? F11, Wide? F12, Wide? F13, Wide? F14, Wide? F15, Wide? F16, Wide? F17, Wide? F18, Wide? F19, Wide? F20, Wide? F21, Wide? F22, Wide? F23, Wide? F24, Wide? F25, Wide? F26, Wide? F27, Wide? F28, Wide? F29, Wide? F30, Wide? F31, Wide? F32, Wide? F33, Wide? F34, Wide? F35, Wide? F36, Wide? F37, Wide? F38, Wide? F39, Wide? F40, Wide? F41, Wide? F42, Wide? F43, Wide? F44, Wide? F45, Wide? F46, Wide? F47, Wide? F48, Wide? F49, Wide? F50, Wide? F51, Wide? F52, Wide? F53, Wide? F54, Wide? F55, Wide? F56, Wide? F57, Wide? F58, Wide? F59);
+let wide = Set<Wide>();
+
+// Each time it is met it is twice as large.
+record Pair<T>(Pair<(T, T)>? F0, Pair<(T, T)>? F1, Pair<(T, T)>? F2, Pair<(T, T)>? F3, Pair<(T, T)>? F4, Pair<(T, T)>? F5, Pair<(T, T)>? F6, Pair<(T, T)>? F7, Pair<(T, T)>? F8, Pair<(T, T)>? F9, Pair<(T, T)>? F10, Pair<(T, T)>? F11);
+let pairs = Set<Pair<int>>();
+
+record Grows<T>(Grows<(T, T)>? Next, T Value);
+int Take(Grows<int> all) => 1;
+
+Console.Print(wide.Count + pairs.Count);

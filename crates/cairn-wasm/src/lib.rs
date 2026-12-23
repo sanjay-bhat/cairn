@@ -645,12 +645,13 @@ pub fn request(input: &str) -> Reply {
             }
             Reply {
                 json: format!(
-                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{}{granted}}}",
+                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{}{granted}}}",
                     json_str(&stderr),
                     json_str(&stem),
                     codegen::has_entry(&wasm),
                     json_str(&loader),
-                    json_str(&types)
+                    json_str(&types),
+                    json_str(&codegen::for_import(&wasm))
                 ),
                 wasm,
             }

@@ -1,0 +1,77 @@
+error[C0229]: a `Buffer` holds numbers, not `bool`
+  --> errors/C0229-type-no-value-can-have.crn:3:11
+   |
+ 3 | void Kept(List<Buffer<bool>> all) { }
+   |           ^^^^^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: a `Buffer` holds numbers, not `string`
+  --> errors/C0229-type-no-value-can-have.crn:5:1
+   |
+ 5 | Buffer<string>? Names() => None;
+   | ^^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: `List<int>` can't be in a `Set`
+  --> errors/C0229-type-no-value-can-have.crn:7:13
+   |
+ 7 | record Seen(Set<List<int>> Points);
+   |             ^^^^^^^^^^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: `List<int>` can't be a key of a `Map`
+  --> errors/C0229-type-no-value-can-have.crn:11:10
+   |
+11 |     Line(Map<List<int>, int> Lengths),
+   |          ^^^^^^^^^^^^^^^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: a `Buffer` holds numbers, not `bool`
+  --> errors/C0229-type-no-value-can-have.crn:15:5
+   |
+15 |     Buffer<bool> flags;
+   |     ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: a `Buffer` holds numbers, not `bool`
+  --> errors/C0229-type-no-value-can-have.crn:16:11
+   |
+16 |     Store(Buffer<bool> given) { flags = given; }
+   |           ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: a `Buffer` holds numbers, not `string`
+  --> errors/C0229-type-no-value-can-have.crn:17:14
+   |
+17 |     int Size(Buffer<string> names) => 1;
+   |              ^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: a `Buffer` holds numbers, not `bool`
+  --> errors/C0229-type-no-value-can-have.crn:21:14
+   |
+21 |     int Read(Buffer<bool> from);
+   |              ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: `List<int>` can't be in a `Set`
+  --> errors/C0229-type-no-value-can-have.crn:25:12
+   |
+25 |     int In(Set<List<int>> all) => 1;
+   |            ^^^^^^^^^^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: a `Buffer` holds numbers, not `bool`
+  --> errors/C0229-type-no-value-can-have.crn:30:28
+   |
+30 | int Width(Frame<int> good, Frame<bool> bad) => 1;
+   |                            ^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: `List<int>` can't be in a `Set`
+  --> errors/C0229-type-no-value-can-have.crn:34:27
+   |
+34 | int Depth(Tree<int> good, Tree<List<int>> bad) => 1;
+   |                           ^^^^^^^^^^^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+

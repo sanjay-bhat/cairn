@@ -108,23 +108,20 @@ impl Gen<'_> {
     }
 
     /// Whether `==` on `t` compares by value all the way down, so it can be hashed.
-    fn hashable(&self, t: &Ty, depth: usize) -> bool {
-        if depth > 8 {
-            return true;
-        }
+    /// Each type is looked into once, as in the checker.
+    fn hashable(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
         match t {
             Ty::Bool | Ty::Byte | Ty::Int | Ty::Long | Ty::Float | Ty::Double | Ty::Str => true,
-            Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, depth + 1)),
+            Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, seen)),
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => match self.def_of(t) {
+                Some(_) if crate::check::stop_looking(t, seen) => true,
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Enum) => {
                     let fields = def.fields.iter().map(|f| &f.ty);
                     let in_cases = def
                         .cases
                         .iter()
                         .flat_map(|c| c.fields.iter().flatten().map(|f| &f.ty));
-                    fields
-                        .chain(in_cases)
-                        .all(|ft| self.hashable(ft, depth + 1))
+                    fields.chain(in_cases).all(|ft| self.hashable(ft, seen))
                 }
                 _ => false,
             },
@@ -142,7 +139,7 @@ impl Gen<'_> {
         if let Some(found) = self.gc_ids.get(&key) {
             return found.clone();
         }
-        if !self.hashable(&k, 0) {
+        if !self.hashable(&k, &mut Vec::new()) {
             self.gc_ids.insert(key, Err(t.clone()));
             return Err(t.clone());
         }

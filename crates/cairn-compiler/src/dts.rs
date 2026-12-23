@@ -73,6 +73,15 @@ pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
         "// Written by `cairn` from {source}: the types of its `public` functions, read from what\n\
          // the loader checks them against (decision 0049). Don't edit it: build again instead.\n\n"
     );
+    // One JavaScript doesn't get is named, so that a reader who looks for it here finds why.
+    let left = codegen::left_out(wasm);
+    if !left.is_empty() {
+        out.push_str("// Not given to JavaScript:\n");
+        for (name, why) in &left {
+            out.push_str(&format!("//   {name}: {why}\n"));
+        }
+        out.push('\n');
+    }
     for d in &ts.decls {
         out.push_str(d);
         out.push('\n');

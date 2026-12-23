@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>the small tool server moves to after v0.1</b> (decision 0103), so the release and its audits are next. Two more newcomers, on models from two makers, passed v0.1's test on version 0.0.65, and what slowed them is fixed.</li>
       <li>Draft 6, updated: <b>three newcomers passed v0.1's test</b> on the published package: fresh agents of three models, with only npm and this site. What tripped them is fixed (decision 0102): a key written into a request's body is refused before it runs, every command answers <code>--help</code>, a recorded run replays with its tools switched off, and there is a page on writing a program of your own.</li>
       <li>Draft 6, updated: <b>the database comes first after v0.1</b> (decision 0101), SQLite with every query checked against the project's own tables, ahead of the typed model call. v0.1 doesn't grow. Milestone 3, keys a program uses and can't read, is merged.</li>
       <li>Draft 6, updated: <b>a program can use a key it can't read</b> (decision 0100, built). The host names each secret and where it may go, puts it in as the request leaves, and takes it out of the answer. <code>Net</code> is granted by host, and private addresses are refused unless named. A fresh agent built a Stripe client on it, and two reviews attacked it: they worked the key out three ways, each now closed and kept as a test.</li>
@@ -683,7 +684,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <li><span class="new">NEW</span> <b>1. Code mode, built</b> (decisions 0090 and 0093): a model writes a small program that calls tools; the host checks it, refuses one that reaches past its grant before any of it runs, holds it to a budget of steps, calls, time and memory, and replays it offline. Models write such programs at 97% first try, against TypeScript's 100% and Python's 95%</li>
         <li><span class="new">NEW</span> <b>2. The npm preview:</b> <code>cairn-lang</code> on npm's registry, published from <code>main</code> only with provenance, and its build checked by building it again; a worked example, a quick-start and the threat model on the site; how a host asks a person before a call. Then fresh agents with only the public package and site try it as newcomers (decision 0098)</li>
         <li><span class="new">NEW</span> <b>3. Secrets and a scoped network:</b> <code>Secret&lt;T&gt;</code>, which prints as <code>Secret(***)</code>, and <code>Env</code>; <code>Net</code> granted by host, a credential bound to its host, private and cloud-metadata addresses refused. Its test is something real: a small Stripe client, written by a fresh agent from the public package and pages, taking test payments without its key showing anywhere</li>
-        <li><span class="new">NEW</span> <b>4. A small tool server:</b> JSON Schema from types, <code>[Tool]</code>, <code>cairn serve --mcp</code>, and a tool's panic told to the model as an error. Dropped, not stretched, if it overruns</li>
+        <li><span class="new">NEW</span> <b>4. A small tool server, moved to after v0.1</b> (decision 0103): JSON Schema from types, <code>[Tool]</code>, <code>cairn serve --mcp</code>, and a tool's panic told to the model as an error</li>
         <li><span class="new">NEW</span> <b>5. The release:</b> what newcomers found, a statement of what may change, the security audit and the readiness score, and v0.1.0</li>
       </ul>
       <details class="more">
@@ -754,7 +755,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <div class="phase-top"><span class="num">Phase 6</span><span class="track later">After v0.1</span></div>
       <h3>AI standard library</h3>
       <ul>
-        <li><span class="new">NEW</span> JSON Schema generated from any record or enum (Phase 5's, if its tool server stays small)</li>
+        <li><span class="new">NEW</span> JSON Schema generated from any record or enum (with the tool server, after v0.1)</li>
         <li><span class="new">NEW</span> <code>Llm.Ask&lt;T&gt;</code>: typed structured output, or a typed <code>ModelError</code></li>
         <li><span class="new">NEW</span> <code>[Tool]</code> turns a function into a tool definition; tool calls run under the function's permissions (Phase 5's, on the same condition)</li>
         <li><span class="new">NEW</span> Vectors in the database (decision 0043): a <code>vector(N)</code> column is a <code>List&lt;float&gt;</code>, and a checked query can order by distance to an embedding, with pgvector on Postgres and sqlite-vec on SQLite</li>

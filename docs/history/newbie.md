@@ -838,6 +838,8 @@ Then somebody had a lovely idea: a Google Earth for the human body, zoom in unti
 
 Now for the exam. Three strangers (agents, freshly hatched, no memory of us) were each handed the public package, the public website and a job: a clinic, a parcel depot, a library. No hints, no phoning a friend. All three passed. Then they handed us the complaints form, which was the point. The librarian had tried to steal its own key eight ways to Sunday, failed, and found something sillier: write the key in the *letter* instead of on the envelope, and the post office cheerfully delivered the words `Secret(***)`. Nothing leaked, but the service just said "wrong key" and left you to question your life choices. Decision 102: the compiler now stops you before you post it. They also asked for `--help` and got told "unknown option", which is a bit like shouting "help!" and being corrected on your grammar. Fixed too. Then two more strangers sat the exam on the repaired version, a greenhouse and a bike shop. Both passed, and both had notes. Everyone's a critic; that's why we keep hiring them.
 
+One suitcase still wouldn't close. Version 0.1 was meant to carry a little tool server too, so you could write an AI's tools in Cairn. Lovely idea. Five strangers had packed for the same trip, and not one of them asked for it. So decision 103 takes it out of the bag and leaves it on the bed, for after the holiday. The zip closes. Next stop: the release, and the inspectors.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

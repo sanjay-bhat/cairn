@@ -1099,6 +1099,12 @@ Record: [0101](../decisions/0101-the-database-comes-first-after-v0-1.md).
 
 Record: [0102](../decisions/0102-a-key-has-no-place-in-a-body.md).
 
+### 0103: the tool server waits until after v0.1
+
+**Decided** on 23 December 2026, once milestone 3 was done, as [0096](#0096-v01-ends-at-phase-5) had asked. **Chosen:** after v0.1; **over** building it now, for a better first line on the release and more for the security audit to cover. **Why:** five fresh agents had taken v0.1's test on published versions, and each wrote its tools in JavaScript without asking for another way. The release is next.
+
+Record: [0103](../decisions/0103-the-tool-server-waits-until-after-v0-1.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

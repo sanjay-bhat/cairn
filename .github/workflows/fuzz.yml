@@ -52,7 +52,12 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)"
       - name: Changed programs, held to the compiler's promises
-        run: cargo test --locked --release -p cairn-compiler --test fuzz -- --nocapture
+        run: |
+          # A program that eats all the memory took the whole machine down, twice, and looked
+          # like a machine GitHub had taken back (23 December 2026). Past 8 GB it fails here.
+          cargo test --locked --release -p cairn-compiler --test fuzz --no-run
+          ulimit -v 8000000
+          cargo test --locked --release -p cairn-compiler --test fuzz -- --nocapture
         env:
           CAIRN_FUZZ_SEED: ${{ format('{0}{1}', inputs.seed || github.run_number, matrix.part) }}
           CAIRN_FUZZ_COUNT: ${{ inputs.count || '60000' }}

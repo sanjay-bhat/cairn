@@ -639,11 +639,30 @@ fn exported_twice(file: &File, decls: &File, names: &Names) -> Vec<Diagnostic> {
     out
 }
 
+/// For a walk through the fields of types: whether `t` has been looked into already, or is
+/// past the limits above. Otherwise it is remembered in `seen`, so the walk ends.
+pub(crate) fn stop_looking(t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    if seen.len() > MAX_TYPES_LOOKED_INTO
+        || t.parts_up_to(MAX_FIELD_TYPE_PARTS) > MAX_FIELD_TYPE_PARTS
+        || seen.contains(t)
+    {
+        return true;
+    }
+    seen.push(t.clone());
+    false
+}
+
 /// Expressions nested deeper than this are reported instead of checked.
 const MAX_DEPTH: usize = 20_000;
 /// The most parts (`int`, `List<..>`, each tuple and each of its items) one expression's type
 /// may have. Real programs stay in the tens.
 const MAX_TYPE_PARTS: usize = 1_000;
+/// The most parts a generic type may have for its fields to be looked into. `P<T>` with a
+/// field of `P<(T, T)>` doubles each time it is met again, and would use all the memory
+/// there is (found by the fuzzer, seed 1221).
+const MAX_FIELD_TYPE_PARTS: usize = 128;
+/// The most types one question about a type looks into.
+const MAX_TYPES_LOOKED_INTO: usize = 1_000;
 /// A type this small costs nothing however often it is used.
 const SMALL_TYPE_PARTS: usize = 32;
 /// The most parts all the larger types of a file's expressions may have between them. Each
@@ -2058,16 +2077,15 @@ impl Checker<'_> {
     }
 
     /// Whether values of `t` can be keys of a `Map` or elements of a `Set`: types compared
-    /// by value. `depth` stops at a type that contains itself.
-    fn hashable(&self, t: &Ty, depth: usize) -> bool {
-        if depth > 8 {
-            return true;
-        }
+    /// by value. Each type is looked into once, in `seen`: a record of sixty fields of its own
+    /// type was looked into millions of times, and held the compiler for minutes.
+    fn hashable(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
         match t {
-            Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, depth + 1)),
-            Ty::Option(a) => self.hashable(a, depth + 1),
-            Ty::Result(a, b) => self.hashable(a, depth + 1) && self.hashable(b, depth + 1),
+            Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, seen)),
+            Ty::Option(a) => self.hashable(a, seen),
+            Ty::Result(a, b) => self.hashable(a, seen) && self.hashable(b, seen),
             Ty::Named(n, args) => match self.def(n) {
+                Some(_) if stop_looking(t, seen) => true,
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Enum) => {
                     let subst = self.type_subst(n, args);
                     let fields = def.fields.iter().map(|f| &f.ty);
@@ -2077,7 +2095,7 @@ impl Checker<'_> {
                         .flat_map(|c| c.fields.iter().flatten().map(|f| &f.ty));
                     fields
                         .chain(in_cases)
-                        .all(|ft| self.hashable(&ft.subst(&subst), depth + 1))
+                        .all(|ft| self.hashable(&ft.subst(&subst), seen))
                 }
                 Some(_) => false,
                 None => true,
@@ -2136,7 +2154,7 @@ impl Checker<'_> {
                     )
                 });
             }
-            Ty::Map(k, _) | Ty::Set(k) if !self.hashable(k, 0) => {
+            Ty::Map(k, _) | Ty::Set(k) if !self.hashable(k, &mut Vec::new()) => {
                 let what = if matches!(t, Ty::Map(..)) {
                     "a key of a `Map`"
                 } else {
@@ -2157,10 +2175,9 @@ impl Checker<'_> {
             return None;
         };
         // A type that isn't generic is checked where it is declared.
-        if args.is_empty() || seen.len() > 32 || seen.contains(t) {
+        if args.is_empty() || stop_looking(t, seen) {
             return None;
         }
-        seen.push(t.clone());
         let def = self.def(name)?;
         let subst = self.type_subst(name, args);
         let in_cases = def

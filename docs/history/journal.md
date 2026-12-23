@@ -5586,3 +5586,117 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   files and data-science libraries, and isn't what Cairn is for.
 - **Decided** by the maintainer: the Stripe client is part of milestone 3, and its last test. Stand-in or
   test mode only.
+
+## 2026-12-22: HashiCorp's stolen secrets, and what milestone 3 takes from them
+
+- **What was sent.** Asked whether a program should be able to read a key or only use it, the maintainer
+  answered with a video: Fireship, 11 December 2026, on HashiCorp's CI. A hijacked bot account pushed a
+  branch holding one workflow, and GitHub ran it with the repository's secrets. Other reports agree on
+  the shape (StepSecurity's timeline; bulletin HCSEC-2026-64, not read at its source).
+- **What it says for the question.** When requests out were held, the attacker saved the secrets as a build
+  file, and printed others as hex, which GitHub's masking doesn't know. Hiding a key where it is printed
+  stops accidents, not a program that means to leak it. So a program uses a key without reading it, and
+  reading one is a permission of its own, which a host can refuse.
+- **Our own repository, checked the same day.** It holds no secrets of its own. The two there are belong to
+  the `site` environment, which only `main` may use, and `main` takes only approved pull requests. A
+  workflow on a branch would find nothing.
+- **What is left.** A stolen push could still make a release from a branch. Our download check would refuse
+  it, since it names the workflow and `main`; someone who skips the check wouldn't know.
+- **One more lock,** with the maintainer's yes: GitHub now refuses a workflow step that isn't pinned to a
+  full commit. All nine actions here were, and so are the two they call themselves.
+- **v0.0.62** came out the same day, the first release whose files can't be changed.
+- **A spike:** on Node 24 a request whose name resolves to a private address can be refused as it connects.
+  An address written as a number never reaches that check, so it needs one of its own. Bun and Deno have
+  no such hook in `fetch`, but `node:http` with a `lookup` of our own refuses, and pins, on all three.
+- **Tried:** a key in an opaque record is shown whole by printing, lists, options, enum cases, a log's
+  message and a printed `Request`. Only JSON refused it.
+- **Designed:** decision 0100. A program sends a key it can't read, to the hosts named for it.
+
+## 2026-12-22: Cairn is on npm
+
+- **Set up by the maintainer:** a GitHub environment only `main` may use, a trusted publisher at npm that
+  may only stage, and the switch. No token exists to steal.
+- **Pull request 64's merge made v0.0.63 and staged it.** npm reviewed it by itself for some minutes, with
+  its approve button off, and then the maintainer approved it with a passkey.
+- **Checked as a stranger would:** `npm install cairn-lang` in an empty folder gives 0.0.63, not deprecated,
+  with its signed statement verified by `npm audit signatures`, and the files are the GitHub release's,
+  byte for byte.
+- **The pinning rule** let the release call our own `ci.yml`, which couldn't be tried before a merge.
+- **To remember:** every merge to `main` stages a version, and npm shows only approved ones. The site
+  follows `main`, so it can describe something npm doesn't have yet.
+
+## 2026-12-22: a program uses a key it can't read
+
+- **Built:** `Secret<T>`, `Std.Env`, `Net` granted by host, and `Auth`. The key's text never enters the
+  program: the host puts it in as the request leaves and takes it out of the answer.
+- **The attacks found a real leak on their first run.** A key whose variable ends in a line break is sent
+  without the break, so the text looked for in the answer wasn't the text sent, and a server that repeats
+  its headers gave the program its key. Trimmed before both now, and the attack is kept.
+- **A choice changed.** The design had every host use `node:http`. Node's own `fetch` takes the agent that
+  connects, so there only the agent is ours; Deno and Bun still need the other way.
+- **Tried:** `workerd` refuses a public name that leads to this machine by itself, before Cairn says
+  anything.
+- **A mistake to expect:** `--secret API_KEY=sk_live_...`, the value where the host belongs. It is refused,
+  and the message doesn't repeat it.
+- **Not tried here:** Safari. Its driver hangs on the maintainer's Mac, so CI's macOS job is the test.
+
+## 2026-12-22: a stranger builds a Stripe client, and CI finds what we didn't
+
+- **Attempt.** An agent with only the npm package and the public pages built a typed Stripe client against a
+  stand-in server, then attacked it as its own malicious author.
+- **What happened.** It works: customers, payments, refunds, a retry that can't pay twice. About 25 ways to
+  get the key's text from inside the program were stopped. Two reads worked, both the host's own doing: a
+  JavaScript module the project lists, and a manifest that grants `Reveal`.
+- **It couldn't test against a server on its own machine.** `cairn test --grant "Net(127.0.0.1:4242)"` gave
+  the tests plain `Net`, which is every public host and not that one. Fixed, with a test.
+- **It read the library's signatures out of the compiler with `strings`,** because no page had them. The page
+  is now written from the library's source, and the checks compare the two.
+- **It wrote its own form encoder.** `Body.Form` and `Http.Encode` are in the library now.
+- **CI failed twice on one cause.** A program with a `ToolError` of its own stopped compiling: `Secret`, which
+  every program opens, brought the language's `ToolError` back with it. The code-mode tasks caught it; the
+  corpus has the program now.
+- **One kept attack ends another way.** It was refused only by that same fault, through `Std.Http`. The
+  judge's own rule catches it now, as it does its neighbours.
+- **Left:** a default value that isn't a literal still doesn't compile (C0301), and an error that says a type
+  and a method share a name would have saved the agent a while.
+
+## 2026-12-22: the review works a key out without seeing it
+
+- **What happened.** A fresh agent recovered the whole key in 2.5 seconds, on every host, from a server that
+  never repeats one. A streamed answer was held back where its end looked like the start of the key, and the
+  program could count the pieces.
+- **Two more.** `Range` fetched an answer in halves, half a key in each. On Deno and Bun two instances shared
+  connections, and one with no key read the other's answer.
+- **Decided.** What a program can observe may not depend on the key at all, short of a whole match: pieces
+  end at a line break or a fixed distance from the end. Parts, and codings nobody undoes, are refused at a
+  host named for a key. Connections belong to an instance, and the framing headers to the host.
+- **Found by following them.** A second request with no key could read what a service kept of the first, and
+  a program's own `Host` header reached another site at a granted address.
+- **What held.** Every way of turning a `Secret<T>` into text, and every spelling of an address.
+- **Also fixed.** Deno and Bun gave `br` and `zstd` answers as raw bytes and failed on an empty `gzip` one
+  since the network moved to `node:http`; the chat page's instructions; `--secret=NAME=host` in the native
+  command.
+
+## 2026-12-22: the fixes are attacked, and one gives
+
+- **What happened.** Another fresh agent went at the fixes alone. `Auth.Header("Host", Secret.Of("..."))`
+  wrote the header a program's own `headers:` no longer could: the check stood on one of two roads.
+- **Decided.** One check, where the request leaves. A rule about what goes out belongs at the way out.
+- **Measured what it didn't reach.** Clearing an answer full of the key's first letter took time that grew
+  with the square of a piece's length; each key's next place is remembered now.
+- **And that connections don't pile up.** Each instance has its own now, so an idle one is closed after four
+  seconds on Deno and Bun too, whatever the server does.
+- **CI is green on all of it, Safari among it,** which the maintainer's Mac can't run.
+
+## 2026-12-22: three red checks on milestone 3's pull request
+
+- **The fuzzer:** `().ToString(1)` passed the checker and stopped the build (seed 1110). `()` and functions
+  answered with no type at all where a number says how many arguments it takes. They say so now, for each
+  of the methods every value has.
+- **The security scanner:** three alerts, all in the attacks' stand-in server. It looks its answers up in a
+  table now, says its text is text, and prints a credential by a name of its own.
+- **Safari:** never started. GitHub had no macOS machine within fifteen minutes and gave up; the same commit
+  passed in the third of three runs. A milestone's branch ran everything twice, once for the push and once
+  for the pull request, so the push is left out now.
+- **A mistake.** The pull request was handed over with Safari still waiting, and before the scanner and the
+  second fuzzer run had begun: those run on the pull request alone, so "green" has to be read there.

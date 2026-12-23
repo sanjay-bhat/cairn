@@ -5,8 +5,9 @@
 //
 //     cairn build examples/14-chat-page.crn
 //
-// and a page that loads it: `instantiate({ grant: ["Dom", "Net"] })` from `14-chat-page.mjs`,
-// then `call("main")`.
+// and a page that loads it: `instantiate({ grant: ["Dom", "Net(127.0.0.1:8080)"] })` from
+// `14-chat-page.mjs`, then `call("main")`. The server is on this machine, which `Net` alone
+// doesn't reach (decision 0100).
 
 uses Dom, Net;
 

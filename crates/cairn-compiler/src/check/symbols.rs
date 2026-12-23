@@ -106,6 +106,9 @@ pub struct TypeDef {
 /// shape (decision 0069).
 pub const JS_ERROR: &str = "JsError";
 
+/// The language's `Secret<T>` (decision 0100), declared in Cairn (`std/secret.crn`).
+pub const SECRET: &str = "Secret";
+
 /// `JsValue`: any JavaScript value, held, passed back and turned into a Cairn type with
 /// `As<T>()`, and nothing else (decision 0085). To the checker a class with nothing in it
 /// that only JavaScript makes; to the code generator the value itself, as a host object is.

@@ -11,7 +11,7 @@ use std::fmt;
 /// (`Declared`, decision 0093).
 pub const CAPABILITIES: &[&str] = &[
     "Net", "Serve", "Llm", "Fs", "Env", "Clock", "Random", "Dom", "Spawn", "Ffi", "Db", "Db.Read",
-    "Db.Write", "Tool",
+    "Db.Write", "Tool", "Reveal",
 ];
 
 /// The capabilities a project declares (decision 0093), `capability Tracker.Search : Tool;`:

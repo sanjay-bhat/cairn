@@ -1,0 +1,14 @@
+// A program's own types named as the language's own (`ToolError`, `Secret`, decisions 0093
+// and 0100): it has its own, and not the language's, whichever others it opens.
+using Std.Time;
+
+enum ToolError {
+    Broken(string Why),
+}
+
+record Secret(string Clue);
+
+Console.Print(ToolError.Broken("handle"));
+Console.Print(Secret("under the mat"));
+Console.Print(Secret("under the mat") == Secret("under the mat"));
+Console.Print(Duration.Seconds(2L).TotalMilliseconds);

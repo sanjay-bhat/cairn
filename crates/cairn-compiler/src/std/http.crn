@@ -18,8 +18,8 @@ public enum HttpError {
     /// The response was larger than the limit, in bytes.
     TooLarge(long Limit),
     TooManyRedirects(int Limit),
-    /// Not sent: not `http` or `https`, a redirect from `https` to `http`, or a method or
-    /// header HTTP doesn't allow.
+    /// Not sent: a host this run may not reach or a secret may not go to, not `http` or
+    /// `https`, a redirect from `https` to `http`, or a method or header HTTP doesn't allow.
     Refused(string Why),
     /// The body wasn't the JSON wanted: where in it, what was wanted, what was found.
     Decode(string Path, string Wanted, string Found),
@@ -37,6 +37,16 @@ public opaque record Body(string Content, string ContentType, Bytes? Raw) {
 
     /// `value` as JSON, sent as `application/json`.
     public static Body Json<T>(T value) => Body(Host.JsonWrite(value), "application/json", None);
+
+    /// Fields as a form sends them, `amount=500&currency=usd`, each name and value encoded:
+    /// what many services' APIs take in place of JSON.
+    public static Body Form(Map<string, string> fields) {
+        var parts: List<string> = [];
+        foreach ((name, value) in fields) {
+            parts.Add($"{Http.Encode(name)}={Http.Encode(value)}");
+        }
+        return Body(parts.Join("&"), "application/x-www-form-urlencoded", None);
+    }
 
     /// Text, sent as `text/plain` unless `contentType` says otherwise.
     public static Body Text(string text, string contentType = "text/plain; charset=utf-8") => Body(text, contentType, None);
@@ -63,21 +73,51 @@ public opaque record Body(string Content, string ContentType, Bytes? Raw) {
     }
 }
 
+/// Who a request says it is from (decision 0100): `Auth.Bearer(key)`. The host puts the
+/// secret's text in as the request leaves, only for the hosts it named for it, and not
+/// where a redirect to another host leads.
+public opaque record Auth(string How, string With, Secret<string>? Key) {
+    /// Nobody: the request carries no secret.
+    public static Auth Empty() => Auth("", "", None);
+
+    /// `Authorization: Bearer ...`, as most services take a key or a token.
+    public static Auth Bearer(Secret<string> key) => Auth("bearer", "", Some(key));
+
+    /// `Authorization: Basic ...`: a user's name, and a password no one reads.
+    public static Auth Basic(string user, Secret<string> password) => Auth("basic", user, Some(password));
+
+    /// The secret alone, in a header of its own such as `x-api-key`. The host has to name
+    /// that header beside the secret: `"api.example.com in x-api-key"`.
+    public static Auth Header(string name, Secret<string> key) => Auth("header", name, Some(key));
+
+    /// As the loader takes it: how, the user or the header, whose the secret is, and its
+    /// name if the host holds it or its text if the program made it.
+    private List<string> Parts() {
+        if (Key is Some(key)) {
+            if (key.Made is Some(text)) {
+                return [How, With, "made", text];
+            }
+            return [How, With, "held", key.Name];
+        }
+        return [];
+    }
+}
+
 /// A request: one to send (`Request.Get(url)`, `Request.Post(url, Body.Json(order))`), and
 /// the one a handler is given. A test makes one by hand and calls its handler with it, with
 /// no network and no grant.
-public opaque record Request(string Verb, string Address, Map<string, string> Fields, Body Sent, List<string> Seen) {
+public opaque record Request(string Verb, string Address, Map<string, string> Fields, Body Sent, List<string> Seen, Auth Who) {
     /// `GET`, `POST` and the rest, in capitals.
     public string Method => Verb;
 
     /// The URL to send to, or, of a request being served, its path and query as sent.
     public string Url => Address;
 
-    public static Request Get(string url, Map<string, string> headers = [:]) => Request("GET", url, headers, Body.Empty(), []);
-    public static Request Delete(string url, Map<string, string> headers = [:]) => Request("DELETE", url, headers, Body.Empty(), []);
-    public static Request Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("POST", url, headers, body, []);
-    public static Request Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PUT", url, headers, body, []);
-    public static Request Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PATCH", url, headers, body, []);
+    public static Request Get(string url, Map<string, string> headers = [:], Auth auth = Auth.Empty()) => Request("GET", url, headers, Body.Empty(), [], auth);
+    public static Request Delete(string url, Map<string, string> headers = [:], Auth auth = Auth.Empty()) => Request("DELETE", url, headers, Body.Empty(), [], auth);
+    public static Request Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Auth auth = Auth.Empty()) => Request("POST", url, headers, body, [], auth);
+    public static Request Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Auth auth = Auth.Empty()) => Request("PUT", url, headers, body, [], auth);
+    public static Request Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Auth auth = Auth.Empty()) => Request("PATCH", url, headers, body, [], auth);
 
     /// The header called `name`, whatever its case. Several of one name are joined by `, `.
     /// The host writes `Vary` from the headers a handler asked for.
@@ -582,12 +622,12 @@ public opaque record HttpStream(int Code, List<string> HeaderNames, List<string>
 }
 
 [Js("send", module: "cairn:http", signal: true)]
-async extern Result<HttpResponse, JsError> HostHttpSend(string method, string url, List<string> names, List<string> values, string? body, Bytes? raw, string contentType, long timeoutMs, long maxBytes, int maxRedirects) uses Net;
+async extern Result<HttpResponse, JsError> HostHttpSend(string method, string url, List<string> names, List<string> values, List<string> auth, string? body, Bytes? raw, string contentType, long timeoutMs, long maxBytes, int maxRedirects) uses Net;
 
 // A streamed answer's head (its status, its number here, then each header's name and
 // value), and its body a piece at a time, as bytes or as text (decision 0083).
 [Js("stream", module: "cairn:http", signal: true)]
-async extern Result<List<string>, JsError> HostHttpStream(string method, string url, List<string> names, List<string> values, string? body, Bytes? raw, string contentType, long timeoutMs, long idleMs, int maxRedirects) uses Net;
+async extern Result<List<string>, JsError> HostHttpStream(string method, string url, List<string> names, List<string> values, List<string> auth, string? body, Bytes? raw, string contentType, long timeoutMs, long idleMs, int maxRedirects) uses Net;
 
 [Js("chunk", module: "cairn:http", signal: true)]
 async extern Result<Bytes?, JsError> HostHttpChunk(string id) uses Net;
@@ -602,20 +642,39 @@ async extern int HostHttpHold(string id) uses Net;
 
 /// Requests: `await Http.Get(url)`, `await Http.Post(url, Body.Json(order))`.
 public opaque record Http() {
-    public static async Result<HttpResponse, HttpError> Get(string url, Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
-        => await Http.Send(Request.Get(url, headers), timeout);
+    /// `text` as one part of an address or of a form: every byte but letters, digits and
+    /// `-._~` written as `%XX`, so a value can't add a path, a parameter or a field.
+    public static string Encode(string text) {
+        let hex = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
+        var out: List<string> = [];
+        foreach (letter in text.Runes()) {
+            let one = letter.ToString();
+            let plain = (one >= "a" && one <= "z") || (one >= "A" && one <= "Z") || (one >= "0" && one <= "9") || one == "-" || one == "." || one == "_" || one == "~";
+            if (plain) {
+                out.Add(one);
+                continue;
+            }
+            foreach (b in one.ToBytes()) {
+                out.Add("%" + hex[int(b) / 16] + hex[int(b) % 16]);
+            }
+        }
+        return out.Join("");
+    }
 
-    public static async Result<HttpResponse, HttpError> Delete(string url, Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
-        => await Http.Send(Request.Delete(url, headers), timeout);
+    public static async Result<HttpResponse, HttpError> Get(string url, Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L), Auth auth = Auth.Empty()) uses Net
+        => await Http.Send(Request.Get(url, headers, auth), timeout);
 
-    public static async Result<HttpResponse, HttpError> Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
-        => await Http.Send(Request.Post(url, body, headers), timeout);
+    public static async Result<HttpResponse, HttpError> Delete(string url, Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L), Auth auth = Auth.Empty()) uses Net
+        => await Http.Send(Request.Delete(url, headers, auth), timeout);
 
-    public static async Result<HttpResponse, HttpError> Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
-        => await Http.Send(Request.Put(url, body, headers), timeout);
+    public static async Result<HttpResponse, HttpError> Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L), Auth auth = Auth.Empty()) uses Net
+        => await Http.Send(Request.Post(url, body, headers, auth), timeout);
 
-    public static async Result<HttpResponse, HttpError> Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
-        => await Http.Send(Request.Patch(url, body, headers), timeout);
+    public static async Result<HttpResponse, HttpError> Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L), Auth auth = Auth.Empty()) uses Net
+        => await Http.Send(Request.Put(url, body, headers, auth), timeout);
+
+    public static async Result<HttpResponse, HttpError> Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L), Auth auth = Auth.Empty()) uses Net
+        => await Http.Send(Request.Patch(url, body, headers, auth), timeout);
 
     /// Sends `request`. The response of any status is `Ok`; `Err` says why none arrived.
     public static async Result<HttpResponse, HttpError> Send(Request request, Duration timeout = Duration.Seconds(30L)) uses Net {
@@ -634,7 +693,7 @@ public opaque record Http() {
                 text = Some(request.Sent.Content);
             }
         }
-        let sent = await HostHttpSend(request.Method, request.Url, names, values, text, raw, request.Sent.ContentType, timeout.TotalMilliseconds, 10485760L, 5);
+        let sent = await HostHttpSend(request.Method, request.Url, names, values, request.Who.Parts(), text, raw, request.Sent.ContentType, timeout.TotalMilliseconds, 10485760L, 5);
         if (sent is Err(e)) {
             return Err(Http.Failure(e, timeout, 10485760L));
         }
@@ -662,7 +721,7 @@ public opaque record Http() {
                 text = Some(request.Sent.Content);
             }
         }
-        let head = await HostHttpStream(request.Method, request.Url, names, values, text, raw, request.Sent.ContentType, timeout.TotalMilliseconds, idle.TotalMilliseconds, 5);
+        let head = await HostHttpStream(request.Method, request.Url, names, values, request.Who.Parts(), text, raw, request.Sent.ContentType, timeout.TotalMilliseconds, idle.TotalMilliseconds, 5);
         if (head is Err(e)) {
             return Err(Http.Failure(e, timeout, 10485760L));
         }
@@ -775,7 +834,7 @@ public opaque record Http() {
             if (given[0] == "2") {
                 body = Body("", given[5], Some(HostServeBytes(given[1])));
             }
-            let request = Request(given[2], given[3], fields, body, []);
+            let request = Request(given[2], given[3], fields, body, [], Auth.Empty());
             let response = await handler(request);
             if (response.Kind == "") {
                 HostServeRespond(given[1], response.Code, response.HeaderNames, response.HeaderValues, response.Written, response.Raw, response.ContentType, response.MaxAge, request.Seen);

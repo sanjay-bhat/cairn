@@ -1193,6 +1193,8 @@ impl Checker<'_> {
             Ty::Named(n, _) if n == symbols::JS_VALUE && self.syms.hosts.contains_key(n) => {
                 Some("a `JsValue`")
             }
+            // Printed, a secret is `Secret(***)`; compared, it has no `==`.
+            p if !own_text && self.is_secret(p) => Some("a secret"),
             _ => None,
         };
         for p in t.parts() {
@@ -1249,8 +1251,22 @@ impl Checker<'_> {
                 "a `JsValue` has no `==`: turn it into a Cairn value with `As<T>()` first".into(),
             );
         }
+        if self.is_secret(t) {
+            return Some(
+                "a secret has no `==`, which would let a program try every value: compare tokens with `Crypto.Equal`".into(),
+            );
+        }
         self.holds_unprintable(t, false, &mut Vec::new())
             .map(|inner| format!("it holds {inner}, which has no `==`"))
+    }
+
+    /// Whether `t` is the language's `Secret<T>` (decision 0100), and not a type of the
+    /// program's own that has the name.
+    fn is_secret(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Named(n, _) if n == symbols::SECRET)
+            && self
+                .def(symbols::SECRET)
+                .is_some_and(|d| std_ns::is_std(d.span))
     }
 
     /// Whether `t` is the language's `JsValue`, and not a type of the program's own that
@@ -2485,6 +2501,11 @@ impl Checker<'_> {
     fn walled(&self, tn: &str) -> Option<String> {
         let def = self.def(tn)?;
         if !def.opaque || def.span.file() == Span::at(self.base).file() {
+            return None;
+        }
+        // The standard library's files are one piece of work, and see into each other's
+        // types: `Std.Env` makes a `Secret`, and `Std.Http` sends one (decision 0100).
+        if std_ns::is_std(def.span) && std_ns::is_std(Span::at(self.base)) {
             return None;
         }
         // One of the standard library's, whose files are files like any other (decision
@@ -4349,6 +4370,11 @@ impl Checker<'_> {
                     .find_map(|p| self.crosses(p, !incoming, caps, seen))
                     .or_else(|| self.crosses(r, incoming, caps, seen))
             }
+            // JavaScript shows what it is given, so a secret never leaves by a binding.
+            Ty::Named(..) if self.is_secret(t) => Some((
+                "a secret doesn't cross to JavaScript, which could read it: `Reveal()` it first, under the capability of that name".into(),
+                "C0274",
+            )),
             // `Set(None)` would be left out or `null`, which are `Keep` and `Clear`.
             Ty::Named(n, args)
                 if n == symbols::PATCH
@@ -4455,6 +4481,7 @@ impl Checker<'_> {
                     None
                 };
                 match def.kind {
+                    _ if self.is_secret(t) => Some("a secret has no JSON form: send one in a request's `auth:`".into()),
                     _ if def.opaque => Some(format!("`{shown}` is opaque: what it is made of doesn't show outside its file")),
                     DefKind::Record => {
                         let fields: Vec<(String, Ty)> = def
@@ -9103,6 +9130,12 @@ impl Checker<'_> {
                 self.call_value(mt, args, &name.name, span)
             }
             Ty::Tuple(_) if name.name == "ToString" && args.is_empty() => Ty::Str,
+            // `()` and a function have what every value has, and its arguments are counted as
+            // any other value's are: `().ToString(1)` once passed here and couldn't be built.
+            Ty::Void | Ty::Func(..) if universal_member(&bt, &name.name).is_some() => {
+                let mt = universal_member(&bt, &name.name).unwrap_or(Ty::Unknown);
+                self.call_value(mt, args, &name.name, span)
+            }
             Ty::Param(p) => {
                 // Every value has `ToString()`, and a `Comparable<T>` bound gives `CompareTo`.
                 if name.name == "ToString" && args.is_empty() {

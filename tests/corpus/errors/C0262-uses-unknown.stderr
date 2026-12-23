@@ -3,14 +3,14 @@ error[C0262]: there is no capability `Network`
    |
  4 | async string Fetch(string url) uses Network => url;
    |                                     ^^^^^^^ not a capability
-   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool, Reveal
 
 error[C0262]: there is no capability `random`
   --> errors/C0262-uses-unknown.crn:6:17
    |
  6 | int Roll() uses random => 4;
    |                 ^^^^^^ not a capability
-   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool, Reveal
 help: change it to `Random`
 
 error[C0262]: `Nothing` is written only on a function type
@@ -38,5 +38,5 @@ error[C0262]: there is no capability `Internet`
    |
 14 | [Allow(Internet)]
    |        ^^^^^^^^ not a capability
-   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, Tool, Reveal
 

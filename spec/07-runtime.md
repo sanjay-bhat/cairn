@@ -120,7 +120,7 @@ Built ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)) on 
   | `Patch<T>` | Left out for `Keep`, `null` for `Clear`, the value for `Set` |
 
   What JSON can't carry is refused where it is written or read (C0299): a class, a buffer, a `Deque`, a function, a task, an opaque type, two fields of a record a client would take for one property, and a type parameter, since the type has to be known there. The reader is the loader's own, since JavaScript's can't see a key given twice, keeps no limit on depth and loses a `long` past 2^53: a key given twice is an `Err`, and so is a value nested more than 32 deep. A number that reading would change is an `Err` too: a `long` is exact in digits alone, however large, and with a fraction or an exponent only up to 2^53 (`9007199254740993.0` is refused, since a `double` has already lost its last digit), and a number no `double` holds (`1e400`) is not read as a `double`.
-- **Requests out need `Net`**, built: `Http.Get`, `Post`, `Put`, `Patch`, `Delete` and `Send` give a `Result<HttpResponse, HttpError>`, where a response of any status is `Ok` and `Err` means none arrived. Every request has a timeout, 30 seconds unless `timeout:` says otherwise; a response is read up to 10 MB; the loader follows at most 5 redirects itself, one hop at a time, never from `https` to `http`, and without the caller's `Authorization` or `Cookie` once the origin changes; only `http` and `https` are requested. Cancelling a task aborts its request. In a browser the browser follows redirects, since a page's script can't see one.
+- **Requests out need `Net`**, built: `Http.Get`, `Post`, `Put`, `Patch`, `Delete` and `Send` give a `Result<HttpResponse, HttpError>`, where a response of any status is `Ok` and `Err` means none arrived. Every request has a timeout, 30 seconds unless `timeout:` says otherwise; a response is read up to 10 MB; the loader follows at most 5 redirects itself, one hop at a time, never from `https` to `http`, and without the caller's `Authorization` or `Cookie` once the origin changes; only `http` and `https` are requested. Cancelling a task aborts its request. In a browser the browser follows redirects, since a page's script can't see one; where a run is granted hosts by name, or the request carries a secret, a redirect there is `Refused`. Which hosts a request may reach is the grant's to say ([chapter 3](03-permissions.md#at-run-time)), and `auth:` sends a secret with it ([Settings and secrets](#settings-and-secrets)).
 
   ```cairn
   using Std.Http;
@@ -134,8 +134,45 @@ Built ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)) on 
   }
   ```
 
+  A body is `Body.Json(value)`, `Body.Form(["amount": "500"])` (as an HTML form sends one, each name and value encoded), `Body.Text(...)` or `Body.Bytes(...)`; `Http.Encode(text)` makes a text safe as one part of an address. Every member is in [the standard library's page](../docs/standard-library.md).
+
   `response.Status`, `response.Ok` (a 2xx), `response.Header(name)` (whatever its case), `response.Text()`, `response.Bytes()` and `response.Json<T>()`, which reads as a client reads (above) unless `strict: true`. **`await Http.Stream(request, timeout:, idle:)`** gives an `HttpStream` as soon as the status and headers have come, any status being `Ok` as with `Send`: its body is read once, as bytes (`Bytes()`), lines (`Lines()`, without their line breaks) or server-sent events (`Events()`, read as the format says: `data:` lines joined, comments and `retry:` passed over, the last id kept until another is given, and an event the body ends in the middle of dropped), each a stream of `Result`s whose failure is its last item: `Unreachable` when the connection ends before the body, `TimedOut(idle)` when nothing more arrives for `idle` (30 seconds), `TooLarge` for a line or an event over 1 MiB, `Decode` for one that isn't UTF-8 (reported at the piece it arrived in). `Collect()` reads the rest whole, up to 10 MB. Reading it needs nothing: the request was made by whoever could. Leaving the loop that reads it ends the request, and so does starting none within `idle`. `response.Received()`, on a handler's `Response`, is the same view of it with no network, for a test. A response is text when it says it is (or says nothing) and is UTF-8, and bytes otherwise, which `Text()` reads with U+FFFD for what isn't UTF-8 and `Bytes()` gives as they came. A body is `Body.Json(value)`, `Body.Text(text)` or `Body.Bytes(bytes, contentType:)`.
 - Built in milestone 6, buffered bodies first and streamed ones after.
+
+## Settings and secrets
+
+Built in Phase 5's third milestone ([decision 0100](../docs/decisions/0100-a-key-is-used-not-read.md)).
+
+```cairn
+using Std.Env;
+using Std.Http;
+
+async Result<HttpResponse, HttpError> Charge(Secret<string> key, int cents) uses Net
+    => await Http.Post("https://api.stripe.com/v1/charges", Body.Form(["amount": $"{cents}"]), auth: Auth.Bearer(key));
+
+string Port() uses Env => match Env.Get("PORT") {
+    Ok(port) => port,
+    Err(_) => "8080",
+};
+
+Result<Secret<string>, EnvError> Key() uses Env => Env.Secret("STRIPE_KEY");
+```
+
+- **`Env.Get(name)`** gives a setting as text, for a host that grants `Env(name)`. `EnvError.Missing(name)` says it isn't set, and `EnvError.Refused(name, why)` that the host doesn't grant it, or lists it as a secret.
+- **`Env.Secret(name)`** gives a `Secret<string>`, for a host that names that secret and where it may go. The program holds no text: the host keeps it. In a page it is always `Refused`, since whoever opens a page can read what it holds.
+- **`Secret<T>`** is a type of the language, seen without a `using`. It shows as `Secret(***)` wherever a value becomes text, inside any other value too. It has no `==` and no order (C0204), no JSON (C0299), nothing to say in a log (C0304), and doesn't cross to a binding's JavaScript (C0274). `Secret.Of(value)` makes one from what the program has, such as a token in an answer; what it was made from isn't hidden.
+- **`Auth`** says how a request sends one: `Auth.Bearer(key)`, `Auth.Basic(user, password)`, or `Auth.Header("x-api-key", key)`. Every method of `Http` takes `auth:`, and so do `Request`'s, for `Http.Send` and `Http.Stream`. The host puts the text in as the request leaves:
+  - A secret of the host's goes only to the hosts named for it, in `Authorization` or in the one header named for it (`"api.example.com in x-api-key"`). One the program made goes to any host it may reach.
+  - Never over plain `http`, except to this machine, and never on to another origin in a redirect.
+  - The white space at a key's ends isn't sent, except in a password of `Basic`.
+  - A secret of the host's is taken out of every answer from a host named for it, whether or not the request carried it: its text, its `Basic` form, and either as JSON or a URL writes it, each shown as `***`. One of fewer than eight characters isn't, since it would match by chance.
+  - Such a host is asked for whole answers, uncompressed: a request with `Range` or `If-Range` is `Refused`, and so is an answer that is a part (`206`) or in a coding the host can't undo, since half a key looks like nothing.
+  - A streamed answer from one arrives a line at a time or, where a stretch holds no line break, with its last 255 bytes a piece behind (more, for a key longer than that). How it is cut up says nothing about the key.
+- **`key.Reveal()`** gives the value and uses `Reveal`, which nothing else covers. `cairn why Reveal` lists every function that can.
+- **The headers that say where a request goes and where it ends** are the host's, with or without a secret: a `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade`, `TE`, `Trailer` or `Expect` of the program's own is `Refused`, unless it is the `Host` or `Content-Length` the host would write.
+- `cairn test` gives a test no secrets. A function that takes a `Secret<string>` is tested with one made by `Secret.Of`.
+
+**What this doesn't promise:** a service that repeats a key in some other form (reversed, in halves) gets past the host, a key used within its host can do all it can do there, and a binding's JavaScript has the host's whole power.
 
 ## Logs
 
@@ -199,6 +236,8 @@ The loader checks once at start-up:
 There is no second way of compiling `await` ([decision 0047](../docs/decisions/0047-async.md)).
 
 - **What a program declares it uses is read from its `cairn.uses` section, beside `cairn.needs`, and held to what the host grants**, `instantiate({ grant: ["Net"] })`, before any of it runs ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). With no `grant` the host grants nothing. A program that declares more is refused with a `CairnHostError` whose `missing` lists the capabilities, and `run()` prints it with the flag that would grant them and gives exit code 2; `run()` reads its grants from the command line (`node app.mjs --grant Net,Db`). The loader exports `declares(module)`, what a compiled module declares, and `ungranted(module, grant)`, what a grant leaves out.
+- **`instantiate` takes the settings and secrets too** ([decision 0100](../docs/decisions/0100-a-key-is-used-not-read.md)): `secrets: { STRIPE_KEY: "api.stripe.com" }`, or `{ to: ["api.stripe.com"], header: "x-api-key", value }`, and `env`, an object to read both from in place of the process's environment, as a worker is handed one.
+- **Where a connection's address is checked:** on Node through the agent `fetch` connects with, and on Deno and Bun by making the request with `node:http`. On an edge worker and in a page the loader checks the address in the URL, and what a name leads to is the platform's to refuse; `workerd` refuses a private one by itself. A host that sets a proxy for `fetch` has its names resolved there.
 - What a program needs is read from its `cairn.needs` section before any of it runs ([decision 0046](../docs/decisions/0046-hosts.md)). The loader's `instantiate()` throws a `CairnHostError` that names what is missing, and `run()` prints it and gives exit code 2. A need the loader doesn't know of is refused the same way: the module was built by a newer compiler than the loader beside it.
 - **A program is entered through the loader's `call`**, which `instantiate()` returns beside the exports: `await call("main")`. For a program that waits it runs the export on a stack that can pause and resolves when it has finished; for one that doesn't, it is the plain call. Calling an export of a program that waits directly fails at its first pause.
 - The loader exports `canWait`, whether this host can pause WebAssembly for a promise, and `needs(module)`, what a compiled module asks for.
@@ -213,13 +252,14 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
   |---|---|---|
   | `Std.Http` | Requests over the host's `fetch`; a body as text, a typed value, `Bytes` or a `Stream<Bytes>`; cancelling a task aborts its request | `Net` |
   | `Std.Http` | `Http.Serve` | `Serve` |
+  | `Std.Env` | Settings, and secrets the program sends without reading ([Settings and secrets](#settings-and-secrets)) | `Env` |
   | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (built); a stream of ticks, with `Std.Dom` | `Clock` |
   | `Std.Random` | Numbers and bytes from the host's cryptographic generator; there is no weaker one (built) | `Random` |
   | `Std.Dom` | A page kit, in a browser (the canvas later). Events arrive as streams (`await foreach (click in button.Clicks())`), so the standard library hands the host no function to keep; what must be settled while the browser delivers the event is said when subscribing (`form.Submits()` keeps the form on the page; `field.Keys(["Enter"], preventDefault: true)` keeps those keys from the browser) | `Dom` |
   | `Std.Crypto` | Hashing, and verifying a signature | none |
   | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments as JSON, its answer read as its type ([chapter 5](05-ai.md#code-mode)); each tool's binding declares its own capability | none |
 
-  `Env` waits for Phase 5, with `Secret<T>`; `Fs` comes after v0.1.
+  `Fs` comes after v0.1.
 - **A namespace is Cairn code over a few of the host's own functions** ([decision 0077](../docs/decisions/0077-time-and-randomness.md)): `Std.Time` and `Std.Random` are files of Cairn carried in the compiler, joined to a program that opens them with `using`. Only their own code reaches the host, through calls no program can write. A file that doesn't open a namespace doesn't see its types (C0202 says which `using` to add), and a program that declares a type of one of its names has its own. In `cairn test` the clock is virtual, starting at 2026-01-01T00:00:00Z and moving only when every task waits, and the generator is seeded, so a test of time or chance gives one answer, at once.
 
   ```cairn

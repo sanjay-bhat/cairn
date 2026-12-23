@@ -4388,6 +4388,64 @@
       "decision:0099",
       "decision:0098"
      ]
+    },
+    {
+     "id": "d0100-use-it-dont-read-it",
+     "title": "Use it, don't read it",
+     "scene": "fork",
+     "caption": "Should a program see the key it uses? A vault company's secrets had just been printed as hex, past a log that hid only what it recognised.",
+     "options": [
+      {
+       "label": "Use it, and never see it",
+       "chosen": true
+      },
+      {
+       "label": "See it, but print it as ***"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Hiding a key where it is printed stops an accident, not a program that means to leak it."
+      }
+     ],
+     "sources": [
+      "decision:0100"
+     ]
+    },
+    {
+     "id": "d0100-the-line-break",
+     "title": "The line break",
+     "scene": "ledger",
+     "caption": "The first run of the attacks got a key out. It had been saved with a line break at its end.",
+     "file": "tests/host/secrets.crn",
+     "rows": [
+      [
+       "Kept by the host",
+       "the key, and a line break"
+      ],
+      [
+       "Sent to the service",
+       "the key"
+      ],
+      [
+       "Looked for in the answer",
+       "the key, and a line break"
+      ],
+      [
+       "Shown to the program",
+       "the key"
+      ]
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The attacks found it; the key is trimmed before both now."
+      }
+     ],
+     "sources": [
+      "decision:0100"
+     ]
     }
    ]
   },

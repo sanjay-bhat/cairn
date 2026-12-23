@@ -4775,6 +4775,21 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         }
                         let owner = Ty::Named(tn.clone(), Vec::new());
                         if self.m.method_sig(&owner, &name.name).is_some() {
+                            // `Secret.Of(token)`, of the library's own: a method of the
+                            // type it gives, which says what the type's parameter is.
+                            let given = self.ty_at(span);
+                            if generic
+                                && crate::check::std_ns::is_std(def.span)
+                                && matches!(&given, Ty::Named(n, _) if n == tn)
+                            {
+                                return self.method_call(
+                                    &given,
+                                    &name.name,
+                                    args,
+                                    callee.span,
+                                    span,
+                                );
+                            }
                             if generic {
                                 return self.unsupported(
                                     "static methods of a generic type",

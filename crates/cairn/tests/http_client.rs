@@ -241,7 +241,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const { instantiate } = await import("./app.mjs");
 const lines = [];
 const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
-const { call } = await instantiate({ grant: ["Net", "Dom", "Clock"], output, modules: { test: { base: () => base } } });
+const { call } = await instantiate({ grant: ["Net", "Net(127.0.0.1:*)", "Dom", "Clock"], output, modules: { test: { base: () => base } } });
 try {
   await call("main");
 } catch (e) {
@@ -368,7 +368,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const { instantiate } = await import("./app.mjs");
 const lines = [];
 const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
-const { call } = await instantiate({ grant: ["Net", "Dom"], output, modules: { test: { port: () => String(server.address().port) } } });
+const { call } = await instantiate({ grant: ["Net(127.0.0.1:*)", "Net(localhost:*)", "Dom"], output, modules: { test: { port: () => String(server.address().port) } } });
 try {
   await call("main");
 } catch (e) {

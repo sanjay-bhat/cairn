@@ -1,7 +1,7 @@
 // docs/quick-start.md, followed as it is written: its files saved, its commands run, and what
 // they print held to what the page says (decision 0096: someone does it from the docs alone).
-// The package is packed and installed as npm would, in a folder of its own, with no network. The
-// release's address and the official MCP client can't be fetched here: step 1's is only read, and
+// The package is packed and installed as npm would, in a folder of its own, with no network. npm's
+// registry and the official MCP client can't be reached here: step 1's install is only read, and
 // step 5 runs with a stand-in client that has the same names, so its half of the code is held.
 //
 //   node scripts/build-npm.mjs && node scripts/test-quick-start.mjs
@@ -24,12 +24,10 @@ let done = 0;
 try {
   sh(`npm pack --ignore-scripts --pack-destination ${work}`, join(root, "npm/cairn-lang"));
   const file = readdirSync(work).find((f) => f.endsWith(".tgz"));
-  // Step 1, with the release's address standing for the file just packed.
+  // Step 1, with the package's name standing for the file just packed.
   const install = /```sh\n(mkdir inbox[\s\S]*?)```/.exec(page)?.[1] ?? "";
-  if (!/^npm install --ignore-scripts https:\S+cairn-lang-0\.0\.X\.tgz$/m.test(install)) throw new Error("step 1 no longer installs the release's package");
-  // A reader of the file has to be told the X is theirs to fill in, and no command may fetch the
-  // stranger's `cairn` when step 1 failed (review of 22 December 2026).
-  if (!/says `0\.0\.X`: put the number of the\n\[newest release\]\(\S+\/releases\) in its place/.test(page)) throw new Error("step 1 doesn't say what the X is");
+  if (!/^npm install --ignore-scripts cairn-lang$/m.test(install)) throw new Error("step 1 no longer installs `cairn-lang` from npm");
+  // No command may fetch the stranger's `cairn` when step 1 failed (review of 22 December 2026).
   if (/^npx (?!--no-install )/m.test(page)) throw new Error("an `npx` on the page could install another package");
   sh("npm init -y");
   sh("npm pkg set type=module");

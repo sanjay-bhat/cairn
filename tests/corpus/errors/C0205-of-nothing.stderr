@@ -1,0 +1,12 @@
+error[C0205]: `ToString` takes 0 arguments, found 1
+  --> errors/C0205-of-nothing.crn:4:15
+   |
+ 4 | Console.Print(().ToString(1));
+   |               ^^^^^^^^^^^^^^ 
+
+error[C0205]: `Equals` takes 1 argument, found 0
+  --> errors/C0205-of-nothing.crn:5:15
+   |
+ 5 | Console.Print(().Equals());
+   |               ^^^^^^^^^^^ 
+

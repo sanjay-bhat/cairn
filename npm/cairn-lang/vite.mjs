@@ -65,7 +65,7 @@ function names(list, what, test) {
 }
 
 export default function cairn(options = {}) {
-  const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n));
+  const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n) || /^(Net|Env)\([^()\s]+\)$/.test(n));
   const modules = names(options.modules, "modules", (n) => n.length > 0);
   let compiler;
   const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));

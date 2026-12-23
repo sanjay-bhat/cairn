@@ -125,6 +125,9 @@ function parentsOf(module) {
  * or one the project declared under it (`Tool` covers `Tracker.Search`).
  */
 function covers(granted, capability, parents) {
+  // `Net(api.example.com)` and `Env(PORT)` give their capability, for what they name
+  // (decision 0100): which that is, `cairn:http` and `cairn:env` hold each call to.
+  granted = granted.replace(/^(Net|Env)\(.*\)$/, "$1");
   // As the compiler covers: the dot rule, and `Db.Write`, which includes reading (chapter 3).
   const under = (g, c) => g === c || c.startsWith(g + ".") || (g === "Db.Write" && c === "Db.Read");
   if (under(granted, capability)) return true;
@@ -1798,7 +1801,12 @@ function makeLogs(module, options, context = () => null) {
 // the origin changes. A failure is an `Error` whose `name` is the `HttpError` case.
 // A page's script can't see a redirect, so in a browser the browser follows them.
 const HTTP_TEXT = /^(text\/|application\/([a-z0-9.-]+\+)?(json|xml)\b|application\/(javascript|x-www-form-urlencoded)\b)/i;
-const HTTP_METHOD = /^[A-Za-z]+$/;
+const HTTP_METHOD = /^(?!(?:connect|trace|track)$)[A-Za-z]+$/i;
+// The headers that say where a request goes and where it ends, which are the host's to
+// write. A program that chose its own `Host` would reach another site at the address it was
+// granted, and one that chose its own length would put a second request inside the first,
+// whose answer the next request on that connection takes for its own (decision 0100).
+const HTTP_FRAMING = new Set(["host", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-connection", "upgrade", "te", "trailer", "expect"]);
 
 const httpFail = (name, message) => {
   const e = new Error(message);
@@ -1837,7 +1845,390 @@ const httpCrumb = (ctx, method, url, began, status, failed) => {
   crumb(ctx.root, c);
 };
 
-async function httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null) {
+// What a program granted `Net` may reach (decision 0100). `Net(api.example.com)` names a
+// host, at the port of `http` or `https`; `Net(localhost:8080)` one port of it, and
+// `Net(localhost:*)` any; `Net(*.example.com)` the names under it. `Net` alone is every
+// public host. A host's name is compared as a URL writes it, so an address in another
+// spelling (`2130706433`) is the address it is.
+const netRule = (text) => {
+  const m = /^(\*\.)?(\[[0-9a-f:.]+\]|[a-z0-9_-]+(?:\.[a-z0-9_-]+)*)(?::([0-9]{1,5}|\*))?$/i.exec(text);
+  if (m === null) return null;
+  let host;
+  try {
+    host = new URL(`http://${m[2]}/`).hostname;
+  } catch {
+    return null;
+  }
+  const under = m[1] !== undefined;
+  if (under && (!host.includes(".") || /^[0-9.]+$/.test(host) || host.startsWith("["))) return null;
+  return { text, under, host, port: m[3] === undefined || m[3] === "*" ? m[3] : String(Number(m[3])) };
+};
+const netFits = (rule, at) => {
+  const port = at.port === "" ? (at.protocol === "https:" ? "443" : "80") : at.port;
+  if (rule.port === undefined ? at.port !== "" : rule.port !== "*" && rule.port !== port) return false;
+  return rule.under ? at.hostname.endsWith(`.${rule.host}`) : at.hostname === rule.host;
+};
+
+// An address's 16 bytes, an IPv4 one's as `::ffff:a.b.c.d`; null for what isn't one.
+const addressBytes = (text) => {
+  let t = text.replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const v4 = /^(.*?)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t);
+  if (v4 !== null) {
+    const [a, b, c, d] = v4.slice(2).map(Number);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return null;
+    t = `${v4[1] === "" ? "::ffff:" : v4[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = t.split("::");
+  if (halves.length > 2) return null;
+  const groups = halves.map((h) => (h === "" ? [] : h.split(":")));
+  const short = 8 - groups.reduce((n, g) => n + g.length, 0);
+  if (halves.length === 1 ? short !== 0 : short < 1) return null;
+  const all = halves.length === 1 ? groups[0] : [...groups[0], ...Array(short).fill("0"), ...groups[1]];
+  if (!all.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return null;
+  return all.flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]);
+};
+// What an address is, if it isn't one of the public internet: `"metadata"` for where a
+// cloud answers a machine about itself, keys among it, `"private"` for the rest.
+const addressKind = (text) => {
+  const b = addressBytes(text);
+  if (b === null) return null;
+  const v4 = (w, x, y, z) => {
+    if ((w === 169 && x === 254) || (w === 100 && x === 100 && y === 100 && z === 200)) return "metadata";
+    const inside =
+      w === 0 || w === 10 || w === 127 || w >= 224 ||
+      (w === 100 && x >= 64 && x < 128) ||
+      (w === 172 && x >= 16 && x < 32) ||
+      (w === 192 && (x === 168 || (x === 0 && (y === 0 || y === 2)))) ||
+      (w === 198 && (x === 18 || x === 19 || (x === 51 && y === 100))) ||
+      (w === 203 && x === 0 && y === 113);
+    return inside ? "private" : null;
+  };
+  const zero = (from, to) => b.slice(from, to).every((x) => x === 0);
+  // The ways an IPv6 address carries an IPv4 one: mapped, NAT64's and 6to4's.
+  if (zero(0, 10) && b[10] === 255 && b[11] === 255) return v4(...b.slice(12));
+  if (b[0] === 0 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && zero(4, 12)) return v4(...b.slice(12));
+  if (b[0] === 0x20 && b[1] === 0x02) return v4(...b.slice(2, 6)) ?? "private";
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return "metadata";
+  if (b[0] === 0xfd && b[1] === 0x00 && b[2] === 0x0e && b[3] === 0xc2) return "metadata";
+  // Only 2000::/3 is public, less 2001::/23 (tunnels) and what documents use.
+  if ((b[0] & 0xe0) !== 0x20) return "private";
+  if (b[0] === 0x20 && b[1] === 0x01 && (b[2] < 2 || (b[2] === 0x0d && b[3] === 0xb8))) return "private";
+  return b[0] === 0x3f && b[1] === 0xff && b[2] < 0x10 ? "private" : null;
+};
+const isLoopback = (hostname) => {
+  const name = hostname.toLowerCase().replace(/\.$/, "");
+  if (name === "localhost" || name.endsWith(".localhost")) return true;
+  const b = addressBytes(name);
+  return b !== null && ((b[10] === 255 && b[12] === 127 && b.slice(0, 10).every((x) => x === 0)) || (b[15] === 1 && b.slice(0, 15).every((x) => x === 0)));
+};
+
+// What an instance's requests are held to, read from its grants once.
+const netPolicy = (hooks) => {
+  const rules = [];
+  for (const g of hooks.grants) {
+    const m = /^Net\((.*)\)$/.exec(g);
+    if (m === null) continue;
+    const rule = netRule(m[1]);
+    if (rule === null) throw new CairnHostError(`the grant \`${g}\` doesn't name a host: write one as in \`Net(api.example.com)\`, \`Net(*.example.com)\` or \`Net(localhost:8080)\``);
+    rules.push(rule);
+  }
+  // Its connections and the forms its keys were sent in are its own: no other instance's
+  // request goes down a connection this one has used.
+  const agents = { __proto__: null };
+  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, forms: new Map() };
+};
+// Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
+// which the host has vouched for wherever its name leads, and `"public"` otherwise.
+const netAllows = (policy, at) => {
+  if (policy.rules.some((r) => !r.under && netFits(r, at))) return "named";
+  const place = at.port === "" ? at.hostname : at.host;
+  if (!policy.open && !policy.rules.some((r) => netFits(r, at))) {
+    throw httpFail("Refused", `this run may not reach \`${place}\`: its host would grant it with \`Net(${place})\``);
+  }
+  // A page's own server is where the page came from.
+  if (HOST === "web" && at.origin === globalThis.location?.origin) return "public";
+  if (addressKind(at.hostname) === "metadata") {
+    throw httpFail("Refused", `\`${place}\` is where a cloud answers a machine about itself, its keys among it, which \`Net\` doesn't reach`);
+  }
+  if (isLoopback(at.hostname) || addressKind(at.hostname) !== null) {
+    throw httpFail("Refused", `\`${place}\` is on this machine or a private network, which \`Net\` doesn't reach unless it is named: \`Net(${place})\``);
+  }
+  return "public";
+};
+
+// A name's addresses, less those the request may not go to, asked for by the connection as
+// it is made: so the address checked is the address used, and a second answer for the same
+// name can't slip in between. `"named"` still keeps from a cloud's metadata, which only
+// naming the address itself reaches.
+const LEADS = {
+  __proto__: null,
+  public: "leads to this machine or a private network, which `Net` doesn't reach unless that host is named",
+  named: "leads to where a cloud answers a machine about itself, its keys among it, which only a grant of that address reaches",
+};
+const lookups = { __proto__: null };
+const lookupFor = async (kind) =>
+  (lookups[kind] ??= await (async () => {
+    const { default: dns } = await import("node:dns");
+    return (hostname, options, done) => {
+      if (typeof options === "function") [done, options] = [options, {}];
+      dns.lookup(hostname, { ...options, all: true }, (error, found) => {
+        if (error) return done(error);
+        const may = found.filter(({ address }) => {
+          const is = addressKind(address);
+          return is === null || (kind === "named" && is === "private");
+        });
+        if (may.length === 0) {
+          const refused = new Error(`\`${hostname}\` ${LEADS[kind]}`);
+          refused.code = "CAIRN_PRIVATE";
+          return done(refused);
+        }
+        if (options.all) done(null, may);
+        else done(null, may[0].address, may[0].family);
+      });
+    };
+  })());
+const refusedWithin = (e) => {
+  for (let at = e, n = 0; at instanceof Error && n < 6; at = at.cause, n++) {
+    if (at.code === "CAIRN_PRIVATE") return at;
+    const among = at.errors?.find?.((x) => x?.code === "CAIRN_PRIVATE");
+    if (among) return among;
+  }
+  return null;
+};
+
+// One request, with its connection held to `kind`. Node's `fetch` takes the agent that
+// connects; Bun's and Deno's take none, so there the request is Node's own `request`. A
+// page's and an edge worker's connections are their platform's to hold.
+async function httpConnect(at, init, kind, agents) {
+  if (HOST === "bun" || HOST === "deno") return httpRequest(at, init, kind, agents);
+  if (HOST !== "node" || IN_WORKERD) return fetch(at, init);
+  const shared = globalThis[Symbol.for("undici.globalDispatcher.1")];
+  // A host that set a dispatcher of its own, a proxy's, resolves names there.
+  if (shared !== undefined && shared.constructor?.name !== "Agent") return fetch(at, init);
+  if (agents[kind] === undefined) {
+    const lookup = await lookupFor(kind);
+    if (shared === undefined) return httpRequest(at, init, kind, agents);
+    agents[kind] ??= new shared.constructor({ connect: { lookup } });
+  }
+  return fetch(at, { ...init, dispatcher: agents[kind] });
+}
+// What undoes a coding an answer was sent in, as Node's own `fetch` does: one that ends
+// early, or holds nothing, gives what there was. `deflate` is sent with a header or without.
+const httpDecoder = (zlib, Transform, coding) => {
+  const { Z_SYNC_FLUSH: flush, BROTLI_OPERATION_FLUSH: brotli } = zlib.constants;
+  const options = { flush, finishFlush: flush };
+  if (coding === "gzip" || coding === "x-gzip") return zlib.createGunzip(options);
+  if (coding === "br") return zlib.createBrotliDecompress({ flush: brotli, finishFlush: brotli });
+  if (coding === "zstd") return zlib.createZstdDecompress?.() ?? null;
+  if (coding !== "deflate") return null;
+  let inflate = null;
+  return new Transform({
+    transform(chunk, _, done) {
+      if (chunk.length === 0) return done();
+      if (inflate === null) {
+        inflate = (chunk[0] & 15) === 8 ? zlib.createInflate(options) : zlib.createInflateRaw(options);
+        inflate.on("data", (d) => this.push(d));
+        inflate.on("end", () => this.push(null));
+        inflate.on("error", (e) => this.destroy(e));
+      }
+      inflate.write(chunk, done);
+    },
+    final(done) {
+      if (inflate === null) this.push(null);
+      else inflate.end();
+      done();
+    },
+  });
+};
+async function httpRequest(at, { method, headers, body, signal }, kind, agents) {
+  const { request, Agent } = await import(at.protocol === "https:" ? "node:https" : "node:http");
+  const lookup = await lookupFor(kind);
+  // Connections kept open are kept apart by instance and by what they were held to.
+  const pool = (agents[`${kind} ${at.protocol}`] ??= { agent: new Agent({ keepAlive: true }), busy: 0, idle: undefined });
+  const { agent } = pool;
+  // They are closed once none has been used for a few seconds: an instance may be gone by
+  // then, and a server may never hang up.
+  clearTimeout(pool.idle);
+  pool.busy++;
+  let over = () => {
+    over = () => {};
+    if (--pool.busy > 0) return;
+    pool.idle = setTimeout(() => agent.destroy(), 4000);
+    pool.idle.unref?.();
+  };
+  const { Readable, Transform, pipeline } = await import("node:stream");
+  const { default: zlib } = await import("node:zlib");
+  const sent = { __proto__: null, accept: "*/*", "accept-encoding": "identity" };
+  headers.forEach((value, name) => (sent[name] = value));
+  const bytes = body === undefined ? null : typeof body === "string" ? new TextEncoder().encode(body) : body;
+  if (bytes !== null) sent["content-length"] = String(bytes.length);
+  else if (method !== "GET" && method !== "HEAD") sent["content-length"] = "0";
+  return new Promise((resolve, reject) => {
+    const q = request(at, { method, headers: { ...sent }, agent, lookup, signal }, (r) => {
+      const got = new Headers();
+      for (let i = 0; i + 1 < r.rawHeaders.length; i += 2) {
+        try {
+          got.append(r.rawHeaders[i], r.rawHeaders[i + 1]);
+        } catch {}
+      }
+      r.on("close", () => over());
+      let from = r;
+      const codings = (got.get("content-encoding") ?? "").split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
+      const bare = method.toUpperCase() === "HEAD" || r.statusCode === 204 || r.statusCode === 304;
+      if (codings.length > 0 && codings.length <= 5 && !bare) {
+        const ways = codings.reverse().map((c) => httpDecoder(zlib, Transform, c));
+        if (!ways.includes(null)) from = pipeline([r, ...ways], () => {});
+      }
+      resolve({ status: r.statusCode, type: "basic", headers: got, body: Readable.toWeb(from) });
+    });
+    q.on("error", (e) => {
+      over();
+      reject(e);
+    });
+    q.end(bytes ?? undefined);
+  });
+}
+
+// The credential a request carries (decision 0100): where it goes, and the text put there.
+// `auth` is how it is sent (`bearer`, `basic` or `header`), with what (`basic`'s user, the
+// header's name), whether the host holds the key (`held`) or the program made it, and its
+// name or its text.
+// A key the host holds goes to the hosts named for it, in the header named for it, and
+// nowhere else; and no key goes over plain `http`, but to this machine.
+const authFor = (policy, auth, at) => {
+  if (auth.length === 0) return null;
+  const [how, user, whose, key] = auth;
+  const fail = (why) => httpFail("Refused", why);
+  let text = key;
+  let header = how === "header" ? user.toLowerCase() : "authorization";
+  if (!/^[!#$%&'*+.^_\x60|~0-9a-z-]+$/.test(header)) throw fail(`\`${user}\` isn't a header's name`);
+  if (whose === "held") {
+    const rule = policy.secrets.get(key);
+    text = secretText(policy, key);
+    if (text === undefined) throw fail(`this run has no secret \`${key}\``);
+    if (!keysFor(policy, at).includes(key)) throw fail(`\`${key}\` goes only to ${rule.hosts.map((h) => `\`${h}\``).join(", ")}, not to \`${at.host}\``);
+    if (header !== rule.header) throw fail(`\`${key}\` is sent in \`${rule.header}\`, as its host named it, not in \`${header}\``);
+  }
+  if (at.protocol !== "https:" && !isLoopback(at.hostname)) throw fail("a secret isn't sent over plain `http`");
+  if (how !== "basic") {
+    // A header loses the white space at its ends, a line break after a key read from a file
+    // above all, so what is sent, and what is taken out of the answer, is the key without.
+    text = text.trim();
+    if (/[^\x20-\x7e]/.test(text)) throw fail(`${whose === "held" ? `\`${key}\`` : "a secret"} holds a character no header can`);
+  }
+  const whole = how === "bearer" ? `Bearer ${text}` : how === "basic" ? `Basic ${base64Of(`${user}:${text}`)}` : text;
+  // `basic`'s form of a key the host holds, beside those `keyForms` knows.
+  if (whose === "held" && how === "basic") addForms(keyForms(policy, key), base64Of(`${user}:${text}`));
+  return { header, whole };
+};
+// What an answer that repeats a key would show: the key, and it as JSON (with `/` escaped or
+// not) or a URL writes it. Kept by the key's name, with `basic`'s form once it was sent.
+const addForms = (forms, text) => {
+  const json = JSON.stringify(text).slice(1, -1);
+  const url = encodeURIComponent(text.isWellFormed?.() === false ? "" : text);
+  for (const form of [text, json, json.replaceAll("/", "\\/"), url, url.replace(/%../g, (x) => x.toLowerCase())]) {
+    // Shorter ones are left, since taking those out would spoil answers that have nothing
+    // to do with them.
+    if (form.length >= 8) forms.add(form);
+  }
+};
+const keyForms = (policy, name) => {
+  if (!policy.forms.has(name)) policy.forms.set(name, new Set());
+  const forms = policy.forms.get(name);
+  // Read again each time: a host may change a key while the program runs.
+  const text = secretText(policy, name)?.trim();
+  if (text !== undefined && !forms.has(text)) addForms(forms, text);
+  return forms;
+};
+// The keys a host is named for. Every request to it is one whose answer may hold them,
+// whether or not this one carries them: a service can show what it was sent before.
+const keysFor = (policy, at) =>
+  [...policy.secrets].filter(([, { hosts }]) => hosts.some((h) => {
+    const rule = netRule(h);
+    return rule !== null && netFits(rule, at);
+  })).map(([name]) => name);
+const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+// An answer from a host that is named for a key, with the key's exact text taken out: a
+// server that shows what it was sent would otherwise tell the program.
+const HIDDEN = "***";
+const hideText = (text, hide) => [...hide].reduce((t, key) => t.split(key).join(HIDDEN), text);
+const hideReader = (reader, hide) => {
+  const keys = [...hide].map((k) => new TextEncoder().encode(k));
+  if (reader === undefined || reader === null || keys.length === 0) return reader;
+  const mark = new TextEncoder().encode(HIDDEN);
+  // A piece may end in the middle of a key, so the end of each is kept back until the next
+  // has come. How much is kept says nothing of the key: never whether the text there looks
+  // like the start of one, which would tell a program that wrote the text how much of the
+  // key it had guessed. It is what follows the last line break, which no key holds, so
+  // lines and events arrive when they are sent; and at most a size that is the same for
+  // every key of an ordinary length.
+  const most = Math.ceil(Math.max(...keys.map((k) => k.length)) / 256) * 256 - 1;
+  const lines = keys.every((k) => !k.includes(10));
+  let held = new Uint8Array(0);
+  let ended = false;
+  const isAt = (bytes, i, key) => {
+    if (i + key.length > bytes.length) return false;
+    for (let k = 0; k < key.length; k++) if (bytes[i + k] !== key[k]) return false;
+    return true;
+  };
+  const joined = (parts) => {
+    const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let n = 0;
+    for (const p of parts) {
+      whole.set(p, n);
+      n += p.length;
+    }
+    return whole;
+  };
+  const cleared = (all) => {
+    const out = [];
+    let from = 0;
+    // The next place each key could start, looked for again only once it is passed: most of
+    // an answer is passed over here.
+    const next = keys.map(() => -1);
+    for (let i = 0; ; ) {
+      for (let k = 0; k < keys.length; k++) {
+        if (next[k] >= i) continue;
+        const at = all.indexOf(keys[k][0], i);
+        next[k] = at < 0 ? Infinity : at;
+      }
+      i = Infinity;
+      for (const at of next) if (at < i) i = at;
+      if (i === Infinity) break;
+      let key;
+      for (let k = 0; key === undefined && k < keys.length; k++) if (next[k] === i && isAt(all, i, keys[k])) key = keys[k];
+      if (key === undefined) {
+        i++;
+        continue;
+      }
+      out.push(all.subarray(from, i), mark);
+      i += key.length;
+      from = i;
+    }
+    if (from === 0) return all;
+    out.push(all.subarray(from));
+    return joined(out);
+  };
+  return {
+    cancel: (why) => reader.cancel(why),
+    read: async () => {
+      for (;;) {
+        if (ended) return { done: true, value: undefined };
+        const { done, value } = await reader.read();
+        ended = done;
+        const all = cleared(done ? held : joined([held, value]));
+        const upTo = done ? all.length : Math.max(lines ? all.lastIndexOf(10) + 1 : 0, all.length - most);
+        held = all.slice(Math.max(upTo, 0));
+        if (upTo > 0) return { done: false, value: all.slice(0, upTo) };
+      }
+    },
+  };
+};
+
+const OURS = (name) => `the header \`${name}\` is written by the host, from the address and the body`;
+const PARTS = (at) => `a secret goes to \`${at.host}\`, and part of an answer from there could hold part of it: ask for the whole`;
+async function httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null) {
   // A body sent as bytes goes as they are (decision 0082).
   if (raw !== undefined) body = raw;
   const fail = httpFail;
@@ -1856,19 +2247,57 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
   }, Number(timeoutMs));
   if (signal.aborted) controller.abort();
   else signal.addEventListener("abort", () => controller.abort(), { once: true });
-  let headerNames = names;
-  let headerValues = values;
+  let headerNames = [];
+  let headerValues = [];
+  // Every form of every key any host of this request's is named for.
+  const hide = new Set();
+  // A secret put in a header's text, or an address, is `Secret(***)`, which a server would
+  // only call a wrong key.
+  if (url.includes("Secret(***)") || values.some((v) => String(v).includes("Secret(***)"))) {
+    throw fail("Refused", "a secret can't be put into a header or an address as text: send it with `auth: Auth.Bearer(key)`");
+  }
+  const length = body === undefined ? 0 : typeof body === "string" ? new TextEncoder().encode(body).length : body.length;
+  for (let i = 0; i < names.length; i++) {
+    const name = String(names[i]).trim().toLowerCase();
+    if (!HTTP_FRAMING.has(name)) {
+      headerNames.push(names[i]);
+      headerValues.push(values[i]);
+      continue;
+    }
+    // What the host would write itself is only said twice.
+    const value = String(values[i]).trim().toLowerCase();
+    if (value !== (name === "host" ? at.host : name === "content-length" ? String(length) : null)) {
+      throw fail("Refused", OURS(name));
+    }
+  }
   // A program that sets `traceparent` itself has chosen to; the host adds none.
   const ownTrace = names.some((n) => String(n).toLowerCase() === "traceparent");
   try {
     for (let hop = 0; ; hop++) {
       if (at.protocol !== "http:" && at.protocol !== "https:") throw fail("Refused", `only http and https are requested, not \`${at.protocol}\``);
+      const kind = netAllows(policy, at);
+      const credential = authFor(policy, auth, at);
       const headers = new Headers();
       try {
         for (let i = 0; i < headerNames.length; i++) headers.append(headerNames[i], headerValues[i]);
         if (body !== undefined && contentType !== "" && !headers.has("content-type")) headers.set("content-type", contentType);
       } catch {
         throw fail("Refused", "a header's name or value isn't one HTTP allows");
+      }
+      if (credential !== null) {
+        if (headers.has(credential.header)) throw fail("Refused", `the request already has the header \`${credential.header}\`, which \`auth:\` writes`);
+        headers.set(credential.header, credential.whole);
+      }
+      // Whichever way a header came, `auth:`'s own among them: here is where it leaves.
+      headers.forEach((_, name) => {
+        if (HTTP_FRAMING.has(name)) throw fail("Refused", OURS(name));
+      });
+      const keys = keysFor(policy, at);
+      if (keys.length > 0) {
+        for (const name of keys) for (const form of keyForms(policy, name)) hide.add(form);
+        // A key cut in two is in neither part.
+        if (headers.has("range") || headers.has("if-range")) throw fail("Refused", PARTS(at));
+        headers.set("accept-encoding", "identity");
       }
       // Each hop is held to the list again, so a listed host that redirects elsewhere
       // doesn't pass the trace on.
@@ -1882,10 +2311,17 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
       }
       let response;
       try {
-        response = await fetch(at, { method, headers, body, redirect: "manual", signal: controller.signal });
-        if (response.type === "opaqueredirect") response = await fetch(at, { method, headers, body, signal: controller.signal });
+        response = await httpConnect(at, { method, headers, body, redirect: "manual", signal: controller.signal }, kind, policy.agents);
+        if (response.type === "opaqueredirect") {
+          // A page can't see where a redirect goes, so it can't be held to a list.
+          if (!policy.open || credential !== null) throw fail("Refused", "a redirect, which a page can't see the end of, and this run may reach only the hosts it names");
+          response = await fetch(at, { method, headers, body, signal: controller.signal });
+        }
       } catch (e) {
         if (timedOut) throw fail("TimedOut", "");
+        if (e instanceof Error && e.name === "Refused") throw e;
+        const inside = refusedWithin(e);
+        if (inside !== null) throw fail("Refused", inside.message);
         throw fail("Unreachable", e instanceof Error && typeof e.message === "string" ? e.message : "the request failed");
       }
       const to = response.status >= 300 && response.status < 400 && response.status !== 304 ? response.headers.get("location") : null;
@@ -1904,9 +2340,9 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
           body = undefined;
         }
         // To another origin, only headers that carry no credential go on: a list of those
-        // kept, not of those dropped, since a key travels in a header of any name
-        // (`x-api-key`, `api-key`), and with no `Secret` yet nothing else says which (the
-        // security audit of Phase 4, 4-5).
+        // kept, not of those dropped, since a key put there as text travels in a header of
+        // any name (`x-api-key`, `api-key`), and nothing says which (the security audit of
+        // Phase 4, 4-5). `auth:`'s stays behind too (decision 0100).
         if (next.origin !== at.origin) {
           const keptNames = [];
           const keptValues = [];
@@ -1917,6 +2353,7 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
           }
           headerNames = keptNames;
           headerValues = keptValues;
+          auth = [];
         }
         try {
           await response.body?.cancel();
@@ -1924,7 +2361,16 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
         at = next;
         continue;
       }
-      return { response, controller, timedOut: () => timedOut, settle: () => clearTimeout(timer) };
+      if (hide.size > 0) {
+        // Its key would go unseen in a part, or in a coding nobody undid.
+        const coding = (response.headers.get("content-encoding") ?? "").trim().toLowerCase();
+        const why = response.status === 206 ? PARTS(at) : ["", "identity", "gzip", ...(IN_WORKERD ? [] : ["br", "deflate"])].includes(coding) ? null : `\`${at.host}\` answered in the coding \`${coding}\`, in which a secret it repeats can't be found`;
+        if (why !== null) {
+          controller.abort();
+          throw fail("Refused", why);
+        }
+      }
+      return { response, controller, hide, timedOut: () => timedOut, settle: () => clearTimeout(timer) };
     }
   } catch (e) {
     clearTimeout(timer);
@@ -1933,22 +2379,25 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
 }
 
 // A response's status and headers, as two lists.
-function httpHeaders(response) {
+function httpHeaders(response, hide) {
   const names = [];
   const values = [];
+  // How long an answer was when compressed says how alike its parts are, a key among them.
+  const coded = hide.size > 0 && response.headers.has("content-encoding");
   response.headers.forEach((value, name) => {
+    if (coded && name === "content-length") return;
     names.push(name);
-    values.push(value);
+    values.push(hideText(value, hide));
   });
   return { names, values };
 }
 
-async function httpSend(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+async function httpSend(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
   // Whose request it is, read before anything waits (decision 0087).
   const ctx = calling;
   const began = performance.now();
   try {
-    const sent = await httpGet(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx);
+    const sent = await httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx);
     httpCrumb(ctx, method, url, began, sent.Code);
     return sent;
   } catch (e) {
@@ -1957,16 +2406,16 @@ async function httpSend(method, url, names, values, body, raw, contentType, time
   }
 }
 
-async function httpGet(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx) {
+async function httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx) {
   const fail = httpFail;
-  const { response, controller, timedOut, settle } = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
+  const { response, controller, hide, timedOut, settle } = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
   try {
     // The body, up to the limit and no further.
     const limit = Number(maxBytes);
     const chunks = [];
     let total = 0;
     try {
-      const reader = response.body?.getReader();
+      const reader = hideReader(response.body?.getReader(), hide);
       for (; reader; ) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -1988,7 +2437,7 @@ async function httpGet(method, url, names, values, body, raw, contentType, timeo
       bytes.set(c, offset);
       offset += c.length;
     }
-    const head = httpHeaders(response);
+    const head = httpHeaders(response, hide);
     // Text when it says it is, or says nothing, and is UTF-8; anything else stays bytes,
     // which `Text()` reads forgivingly and `Bytes()` gives as they are (decision 0082).
     const type = response.headers.get("content-type");
@@ -2021,12 +2470,12 @@ const httpClose = (id) => {
   s.reached.controller.abort();
 };
 
-async function httpStream(method, url, names, values, body, raw, contentType, timeoutMs, idleMs, maxRedirects, signal) {
+async function httpStream(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, idleMs, maxRedirects, signal) {
   const ctx = calling;
   const began = performance.now();
   let reached;
   try {
-    reached = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
+    reached = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
   } catch (e) {
     httpCrumb(ctx, method, url, began, undefined, e instanceof Error ? e.name : "Error");
     throw e;
@@ -2036,8 +2485,8 @@ async function httpStream(method, url, names, values, body, raw, contentType, ti
   reached.settle();
   const id = `${++httpStreamCount}`;
   const unread = setTimeout(() => httpClose(id), Number(idleMs));
-  HTTP_STREAMS.set(id, { reached, reader: reached.response.body?.getReader() ?? null, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread });
-  const head = httpHeaders(reached.response);
+  HTTP_STREAMS.set(id, { reached, reader: hideReader(reached.response.body?.getReader(), reached.hide) ?? null, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread });
+  const head = httpHeaders(reached.response, reached.hide);
   return [`${reached.response.status}`, id, ...head.names.flatMap((name, i) => [name, head.values[i]])];
 }
 
@@ -2101,17 +2550,20 @@ async function httpRead(id, text, signal) {
 const OWN_HTTP = {
   __proto__: null,
   needs: "Net",
-  exports: {
-    __proto__: null,
-    send: httpSend,
-    stream: httpStream,
-    chunk: (id, signal) => httpRead(id, false, signal),
-    hold: (id, signal) =>
-      new Promise(() => {
-        clearTimeout(HTTP_STREAMS.get(id)?.unread);
-        signal.addEventListener("abort", () => httpClose(id), { once: true });
-      }),
-    text: (id, signal) => httpRead(id, true, signal),
+  exports: (hooks) => {
+    const policy = netPolicy(hooks);
+    return {
+      __proto__: null,
+      send: (...given) => httpSend(policy, ...given),
+      stream: (...given) => httpStream(policy, ...given),
+      chunk: (id, signal) => httpRead(id, false, signal),
+      hold: (id, signal) =>
+        new Promise(() => {
+          clearTimeout(HTTP_STREAMS.get(id)?.unread);
+          signal.addEventListener("abort", () => httpClose(id), { once: true });
+        }),
+      text: (id, signal) => httpRead(id, true, signal),
+    };
   },
 };
 // @end http
@@ -3218,6 +3670,71 @@ function commandServes(serving, watch, finish) {
 const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.serve() };
 // @end serve
 
+// @region env: left out of a module that binds none of `cairn:env` (`loader_js_for`).
+// `Std.Env` (decision 0100): the settings and the secrets the host named, and no others. A
+// secret's text is never given to the program but by `reveal`, under the capability of that
+// name: `Env.Secret` learns only that there is one, and `cairn:http` puts the text in.
+//
+// The host names a secret with where it may go: `"api.example.com"`, several with commas,
+// and `in x-api-key` after them for a header other than `Authorization`; or an object with
+// `to`, a list, and, if it wants, `header` and `value`. Only what it wrote itself counts.
+const secretRules = (given) => {
+  const rules = new Map();
+  if (given === null || typeof given !== "object") return rules;
+  for (const name of Object.keys(given)) {
+    const from = given[name];
+    const own = (key) => (from !== null && typeof from === "object" && hasOwn(from, key) ? from[key] : undefined);
+    const text = typeof from === "string" ? /^(.*?)(?:\s+in\s+(\S+))?$/.exec(from.trim()) : null;
+    const to = text !== null ? text[1].split(",") : Array.isArray(own("to")) ? own("to") : [own("to")];
+    const hosts = to.filter((h) => typeof h === "string" && h.trim() !== "").map((h) => h.trim());
+    if (hosts.length === 0) throw new CairnHostError(`the secret \`${name}\` names no host it may go to: \`"api.example.com"\``);
+    const header = text !== null ? text[2] : own("header");
+    rules.set(name, { hosts, header: typeof header === "string" ? header.toLowerCase() : "authorization", value: own("value") });
+  }
+  return rules;
+};
+// A setting: from the object the host gave, if it gave one, or else its environment.
+const settingOf = (settings, name) => {
+  const value = settings !== null && typeof settings === "object" ? (hasOwn(settings, name) ? settings[name] : undefined) : hostEnv(name);
+  return typeof value === "string" ? value : undefined;
+};
+const secretText = ({ secrets, settings }, name) => {
+  const rule = secrets.get(name);
+  if (rule === undefined) return undefined;
+  const value = typeof rule.value === "string" ? rule.value : settingOf(settings, name);
+  return value === "" ? undefined : value;
+};
+const OWN_ENV = {
+  __proto__: null,
+  needs: null,
+  exports: (hooks) => {
+    const refused = (why) => {
+      const e = new Error(why);
+      e.name = "Refused";
+      return e;
+    };
+    const page = typeof document !== "undefined";
+    return {
+      __proto__: null,
+      get: (name) => {
+        if (hooks.secrets.has(name)) throw refused(`\`${name}\` is a secret here: ask for it with \`Env.Secret\``);
+        if (!hooks.grants.includes(`Env(${name})`)) throw refused(`this run isn't granted \`Env(${name})\``);
+        return settingOf(hooks.settings, name);
+      },
+      secret: (name) => {
+        if (page) throw refused("a page keeps no secrets: whoever opens it can read them");
+        if (!hooks.secrets.has(name)) throw refused(`this run has no secret \`${name}\`: its host names each one, and where it may go`);
+        return secretText(hooks, name) !== undefined;
+      },
+      reveal: (name) => {
+        if (!hooks.granted("Reveal")) hooks.panic("reading a secret needs `Reveal`, which this program's host doesn't grant");
+        return secretText(hooks, name) ?? "";
+      },
+    };
+  },
+};
+// @end env
+
 // @region crypto: left out of a module that binds none of `cairn:crypto` (`loader_js_for`).
 // `Std.Crypto`'s part that holds no key (decisions 0036, 0075 and 0085), over the host's Web
 // Cryptography. Bytes come in as copies and go back as new arrays. A host without an
@@ -3728,7 +4245,7 @@ const OWN_DOM = {
 
 // The loader's own modules, which the standard library's namespaces bind (decision 0078):
 // each is handed over only to a program granted the capability it needs, if it needs one.
-const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM };
+const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM, "cairn:env": OWN_ENV };
 
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript
@@ -4604,7 +5121,7 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -4641,6 +5158,11 @@ export async function instantiate(given = {}) {
   // capabilities it gives this program. One the program declares and the host doesn't
   // grant stops it here, before any of it runs.
   const granted = Array.isArray(options.grant) ? options.grant.filter((g) => typeof g === "string") : [];
+  // A setting is granted by its name, so plain `Env`, every one the host has, isn't a grant.
+  if (granted.includes("Env")) throw new CairnHostError("`Env` is granted by name, one setting at a time: `Env(PORT)`");
+  // A secret the host names is one the program may ask for (decision 0100).
+  const secrets = secretRules(options.secrets);
+  for (const name of secrets.keys()) granted.push(`Env(${name})`);
   const parents = parentsOf(module);
   const missing = ungranted(module, granted);
   if (missing.length > 0) {
@@ -4693,6 +5215,10 @@ export async function instantiate(given = {}) {
     },
     suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
     granted: (capability) => granted.some((g) => covers(g, capability, parents)),
+    // What `Net` and `Env` were granted for, and the secrets and settings the host gave.
+    grants: granted,
+    secrets,
+    settings: options.env,
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
       throw new CairnPanic(message, { module });
@@ -5653,6 +6179,9 @@ export async function run() {
   // `--module shapes=file:///.../shapes.mjs`: a JavaScript module the command hands the
   // program, by the name its bindings use (decision 0063). `cairn run` passes these.
   const modules = new Map();
+  // `--secret STRIPE_KEY=api.stripe.com`: a secret of the environment's, and where it may
+  // go (decision 0100). Its text is never an argument, which other programs can read.
+  const secrets = Object.create(null);
   let listen;
   let steps;
   for (let i = 0; i < args.length; i++) {
@@ -5661,6 +6190,11 @@ export async function run() {
     // `--listen 127.0.0.1:8080`: where a program that serves listens (decision 0072).
     if (args[i] === "--listen" || args[i]?.startsWith("--listen=")) {
       listen = args[i] === "--listen" ? args[++i] : args[i].slice(9);
+      continue;
+    }
+    if (args[i] === "--secret") {
+      const [name, ...to] = (args[++i] ?? "").split("=");
+      secrets[name] = to.join("=");
       continue;
     }
     // `--steps 1000`: how many steps the run may take (decision 0093).
@@ -5676,7 +6210,7 @@ export async function run() {
   }
   let made;
   try {
-    made = await instantiate({ grant, modules, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
+    made = await instantiate({ grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);

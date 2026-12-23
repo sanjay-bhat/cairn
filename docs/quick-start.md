@@ -6,18 +6,15 @@ one again with nothing called.
 
 ## 1. Install
 
-In the repository this page says `0.0.X`: put the number of the
-[newest release](https://github.com/sanjay-bhat/cairn/releases) in its place, both times.
-
 ```sh
 mkdir inbox && cd inbox
 npm init -y && npm pkg set type=module
-npm install --ignore-scripts https://github.com/sanjay-bhat/cairn/releases/download/v0.0.X/cairn-lang-0.0.X.tgz
+npm install --ignore-scripts cairn-lang
 ```
 
 One package, with no dependencies and nothing that runs when it is installed. Go no further until
-this has worked: npm has another package called `cairn`, a stranger's, and the `--no-install` below
-is what keeps `npx` from offering it to you.
+this has worked: the package is `cairn-lang`, and plain `cairn` on npm is a stranger's. The
+`--no-install` below is what keeps `npx` from offering you that one.
 
 ## 2. Say what the tools are
 

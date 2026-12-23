@@ -1,0 +1,10 @@
+// `Body.Form` and `Http.Encode` (Phase 5, milestone 3): what a value holds can't add a
+// field, a parameter or a path.
+using Std.Http;
+
+let form = Body.Form(["amount": "500", "name": "Zoë & Søn = 1+1", "metadata[plan]": "pro/😀", "empty": ""]);
+Console.Print(form);
+Console.Print(Http.Encode("../refunds?all=true#x"));
+Console.Print(Http.Encode("azAZ09-._~"));
+Console.Print(Http.Encode("") == "");
+Console.Print(Body.Form([:]));

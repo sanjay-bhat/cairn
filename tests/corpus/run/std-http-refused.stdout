@@ -3,5 +3,6 @@ Err(Refused(Why: "that isn't a URL"))
 Err(Refused(Why: "only http and https are requested, not `file:`"))
 Err(Refused(Why: "only http and https are requested, not `mailto:`"))
 true
+Err(Refused(Why: "`192.168.0.1` is on this machine or a private network, which `Net` doesn't reach unless it is named: `Net(192.168.0.1)`"))
 Some("text/plain")
 None

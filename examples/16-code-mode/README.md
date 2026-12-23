@@ -5,7 +5,7 @@ answer does the work of twenty calls. But then you are running a program you hav
 Cairn reads it first.
 
 ```sh
-npm install --save-dev --ignore-scripts cairn-lang   # see its README for where to get it before v0.1
+npm install --save-dev --ignore-scripts cairn-lang
 node demo.mjs
 ```
 

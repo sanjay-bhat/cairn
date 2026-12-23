@@ -828,6 +828,12 @@ One snag. The finish line for version 0.1 said "a stranger gets it working from 
 
 The borrowed strangers earned their keep on day one. Three of them, three jobs: a shop, a support desk, a team calendar. All three got there. But the support desk's refund went through, *and then the customer was told it hadn't*, which is the kind of bug that gets you refunding people twice. The refund tool never said what it would answer, Cairn assumed "a sentence", got a little parcel of data instead, and declared the whole thing a failure. Decision 99: if you didn't promise anything, nothing you hand over is wrong. It also gives the host a plain list of what went wrong, because "finished" and "finished, but three calls failed on the way" are not the same news.
 
+Next up: keys. Not the ones down the back of the sofa, the long strings that let a program charge somebody's credit card. The usual trick is to print them as `***`. Lovely, until somebody prints one backwards, or in hex, which is exactly how a famous vault company lost theirs in December 2026 (yes, the *vault* company). So decision 100 goes further: a Cairn program gets a key the way you get a hotel safe with the concierge standing next to it. You can say "use it on that door". You can't have a look at it, you can't take a photo, and the concierge only walks to doors on the list. If a program really must see the key, it has to ask for that by name, out loud, and whoever is in charge can say no.
+
+Then we built it, and set thieves on it: a little program whose only job is to steal the key, by every trick we could think of. The first run, it got one. The key had been saved with an invisible "press Enter" at the end. The concierge tidied that off before knocking on the door, then searched everything that came back for the *untidied* key. No match, nothing to see here, and out it walked. Fixed, and the thief now has a permanent job.
+
+Then we hired a better thief, who never touched the key at all. The concierge read incoming letters aloud, and paused whenever a line *looked like* the start of the key, just in case. So the thief posted letters to itself, one guess at a time, and listened for the pause. Hot, cold, hot, hotter: whole key, in a couple of seconds, from a service that never said a word about it. The concierge now pauses at the same places whatever the letter says.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

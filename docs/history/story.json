@@ -4446,6 +4446,31 @@
      "sources": [
       "decision:0100"
      ]
+    },
+    {
+     "id": "d0101-a-memory-next",
+     "title": "A memory, next",
+     "scene": "fork",
+     "caption": "Cairn can answer a request and remember nothing. The database had left the first version a day earlier, and now somebody asked for it back.",
+     "options": [
+      {
+       "label": "First after v0.1",
+       "chosen": true
+      },
+      {
+       "label": "Before v0.1"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Most programs people would write next keep something."
+      }
+     ],
+     "sources": [
+      "decision:0101",
+      "decision:0096"
+     ]
     }
    ]
   },

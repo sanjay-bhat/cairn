@@ -1087,6 +1087,12 @@ Record: [0099](../decisions/0099-what-a-call-that-failed-tells.md).
 
 Record: [0100](../decisions/0100-a-key-is-used-not-read.md).
 
+### 0101: the database comes first after v0.1
+
+**Decided** on 22 December 2026. An idea for a showcase, an atlas of the human body, led the maintainer to ask whether the database should be in v0.1 after all, a day after [0096](#0096-v01-ends-at-phase-5) took it out. **Chosen:** first after v0.1, ahead of the typed model call, which 0096 had expected to lead; **over** before v0.1, several milestones that wouldn't help it pass its test. **Why it goes ahead:** a model can be called over HTTP today, and nothing in Cairn can remember anything.
+
+Record: [0101](../decisions/0101-the-database-comes-first-after-v0-1.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

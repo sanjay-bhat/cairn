@@ -5705,3 +5705,4 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 
 - **Milestone 3** reached `main` as pull request #67, with all 18 of its checks green.
 - **An atlas of the human body** is saved as a showcase for after v0.1 ([the note](../research/2026-12-22-body-atlas.md)): Three.js in front, Cairn behind, one organ first. The zoom from a whole body to a vessel is what no site was found to do; the accuracy of the text is the hardest part, and needs a qualified reviewer.
+- **The database is the first work after v0.1** (decision 0101), ahead of the typed model call. Sanjay asked for it before v0.1, was advised against it for its size, and chose first after.

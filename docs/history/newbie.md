@@ -834,6 +834,8 @@ Then we built it, and set thieves on it: a little program whose only job is to s
 
 Then we hired a better thief, who never touched the key at all. The concierge read incoming letters aloud, and paused whenever a line *looked like* the start of the key, just in case. So the thief posted letters to itself, one guess at a time, and listened for the pause. Hot, cold, hot, hotter: whole key, in a couple of seconds, from a service that never said a word about it. The concierge now pauses at the same places whatever the letter says.
 
+Then somebody had a lovely idea: a Google Earth for the human body, zoom in until you're standing in a blood vessel, with Cairn doing the work behind the curtain. One small problem. Cairn has the memory of a goldfish: it can answer you beautifully and then forget you were ever there, because it has no database. So should one go into the first version after all, a day after the diet took it out? Decision 101 says no, but it's first in the queue the moment version 0.1 is out of the door. That's the trouble with diets: the cake doesn't go away, you just agree on when.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

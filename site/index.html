@@ -1398,7 +1398,7 @@ function showWhy(id) {
   const badge = x ? `<span class="badge soon">runs from Phase ${Number(x.phase)}</span>` : `<span class="badge ok">runs today</span>`;
   // The text is this page's own, chosen by a known name: an unknown one gives nothing.
   const say = Object.hasOwn(WHY, id) ? WHY[id] : "";
-  $("#whysay").innerHTML = `<p>${say}</p><div class="badges"><span class="badge ok">cairn check: no errors</span>${badge}</div>`;
+  $("#whysay").innerHTML = `<p>${say}</p><div class="badges"><span class="badge ok">${x ? "types: all right" : "cairn check: no errors"}</span>${badge}</div>`;
   $("#whyfile").textContent = x ? `examples/${x.id}.crn` : HOLES.file;
   render($("#whycode"), x ? x.source : data.agents.source, "crn");
   $("#whycode").scrollTop = 0;

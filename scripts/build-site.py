@@ -668,12 +668,16 @@ def main():
                 "fixedCheck": (after.stdout + after.stderr).strip(),
             })
 
-    # The AI examples: they check today; the features they use compile in later phases.
+    # The AI examples. Their types are right, and nothing they use is built until a later
+    # phase, which `cairn check` says of them (C0301, decision 0106). Any other error is a
+    # mistake in the example.
     data["examples"] = []
     for slug, title, phase in EXAMPLES:
         path = os.path.join(ROOT, "examples", slug + ".crn")
         r = run([cairn, "check", path])
-        if r.returncode != 0:
+        report = json.loads(run([cairn, "check", "--format", "json", path]).stdout)
+        wrong = [d for d in report["diagnostics"] if d["severity"] == "error" and d["code"] != "C0301"]
+        if wrong or (r.returncode != 0 and not report["diagnostics"]):
             sys.exit(f"examples/{slug}.crn doesn't check:\n{r.stdout}{r.stderr}")
         data["examples"].append({
             "id": slug,

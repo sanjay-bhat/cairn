@@ -65,6 +65,16 @@ The bar is met, so the runner is built. What the result does not show: TypeScrip
 
 Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `async` and JSON: an `extern` whose types don't cross to JavaScript yet, a function JavaScript keeps, a waiting function lent to JavaScript or to a stream from the host, members of `Stream` beyond `Where`, `Select` and `Take`, JSON for a type that can't carry it, and a task stored where it can't be compiled. Code mode's tools are `async` bindings, so these are on Phase 5's list now: each names Phase 5, M1 built the ones typed tools meet, and M5 builds the rest or gives each another phase before the release.
 
+## M5's work, in order
+
+1. **The npm command's hints say how it was started.** They say `cairn run`, and the pages say `npx --no-install cairn run`, because the package called `cairn` on npm is someone else's: a hint typed after a bare `npx` in the wrong folder would fetch it.
+2. **The places in `cairn build` that name Phase 5**: each is built, or given another phase and said so in its error. A list of them with a proposal for each comes first.
+3. **What may change**: a page that says what v0.1 promises and what it doesn't (the language, the runner's API, the trace format, the command line), and a Cairn version in `cairn.toml`.
+4. **A release from `main`** with all of it, since the audits read a release.
+5. **The two audits**, each by a fresh agent that has seen none of the work ([docs/audits/README.md](audits/README.md)): security, and the readiness score, which was 47 of 100 at the end of Phase 4.
+6. **Their Critical and High findings fixed**, each with a test.
+7. **The newcomer's test on what v0.1.0 will be**, by an agent of each of two makers' models, and then v0.1.0.
+
 ## Status
 
 | Milestone | Status |

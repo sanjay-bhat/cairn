@@ -1141,6 +1141,12 @@ Record: [0108](../decisions/0108-additions-belong-in-0-1-x.md).
 
 Record: [0109](../decisions/0109-a-limit-that-isnt-held-is-refused.md).
 
+### 0110: the library's errors may grow
+
+**Decided** on 23 December 2026. A `match` names every case, so a case added to `HttpError` broke programs, and 0108 made it wait for 0.2. **Outside the library, a `match` on one of its errors now needs a catch-all**, and a new case is an addition to 0.1.x, **over** leaving the lists fixed, and over an attribute any package could use, which can wait for packages. It had to come before v0.1.0, since the rule itself breaks programs. **Cost:** the compiler no longer names a library error that a program forgot.
+
+Record: [0110](../decisions/0110-the-librarys-errors-may-grow.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

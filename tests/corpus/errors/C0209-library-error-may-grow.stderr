@@ -1,0 +1,32 @@
+error[C0209]: `match` on the library's error needs `_` too
+  --> errors/C0209-library-error-may-grow.crn:15:27
+   |
+15 | string Why(EnvError e) => match e {
+   |                           ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then
+help: add the catch-all
+
+error[C0209]: `match` on the library's error needs `Err(_)` too
+  --> errors/C0209-library-error-may-grow.crn:20:44
+   |
+20 | string Read(Result<string, EnvError> r) => match r {
+   |                                            ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then
+help: add the catch-all
+
+error[C0209]: `match` doesn't handle 5 cases: `TooLarge(_)`, `TooManyRedirects(_)`, `Refused(_)`, `Decode(_, _, _)`, `_`
+  --> errors/C0209-library-error-may-grow.crn:26:28
+   |
+26 | string Two(HttpError e) => match e {
+   |                            ^^^^^ missing cases
+   = note: add the missing cases, or `_ => ...` to handle everything else
+help: add the missing cases
+
+error[C0226]: this pattern doesn't match every value: `_` isn't handled
+  --> errors/C0209-library-error-may-grow.crn:32:5
+   |
+32 | let CryptoError.BadKey(message) = CryptoError.BadKey("no");
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+   = note: for a pattern that can fail, add an `else` that leaves (`let Some(x) = value else { return ...; };`), or use `if (x is Pattern)` or `match`
+   = note: every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then
+

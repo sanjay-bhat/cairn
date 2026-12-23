@@ -35,7 +35,7 @@ A value's type has to be fully known where the value is made. `[]` and `None` ta
 
 - **Records** are immutable, compare by value, and can be copied with `with`. Use them for data, including everything a model returns.
 - **Classes** have mutable fields and compare by identity. Use them for things with changing state: caches, connections, game objects. A constructor sets every field that has no initialiser before it uses the object (decision 0017).
-- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case.
+- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case. The standard library's errors, the enums whose names end in `Error`, may gain a case in any `0.1.x`, so a `match` on one needs an arm for what it doesn't name (`_`, or `Err(e)`), even after naming every case there is today ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)).
 
 All three can implement interfaces and have methods. None can inherit from another.
 

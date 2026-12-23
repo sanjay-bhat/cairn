@@ -40,6 +40,21 @@ pub enum Pat {
 /// Lists the constructors of a type and their field types, or `None` if they can't be listed.
 pub trait Ctors {
     fn ctors(&self, ty: &Ty) -> Option<Vec<(Ctor, Vec<Ty>)>>;
+
+    /// May a later release add a constructor to `ty`? Then naming all of today's doesn't
+    /// cover it: something has to take the rest (decision 0110).
+    fn grows(&self, _ty: &Ty) -> bool {
+        false
+    }
+}
+
+/// The same types, as if none of them could grow: is only a catch-all missing?
+pub struct AsToday<'a>(pub &'a dyn Ctors);
+
+impl Ctors for AsToday<'_> {
+    fn ctors(&self, ty: &Ty) -> Option<Vec<(Ctor, Vec<Ty>)>> {
+        self.0.ctors(ty)
+    }
 }
 
 /// How much work checking one file's patterns may take, counted in rows looked at. A tuple
@@ -81,15 +96,16 @@ pub fn missing_patterns(rows: &[Pat], ty: &Ty, src: &dyn Ctors, limit: usize) ->
     // `match x {}`: list the cases rather than offering `_`.
     if rows.is_empty() {
         if let Some(all) = src.ctors(ty).filter(|a| !a.is_empty()) {
-            let patterns: Vec<Pat> = all
+            let mut patterns: Vec<Pat> = all
                 .iter()
-                .take(limit)
                 .map(|(c, _)| Pat::Ctor(c.clone(), vec![Pat::Wild; c.arity]))
                 .collect();
-            return Missing {
-                more: all.len() > limit,
-                patterns,
-            };
+            if src.grows(ty) {
+                patterns.push(Pat::Wild);
+            }
+            let more = patterns.len() > limit;
+            patterns.truncate(limit);
+            return Missing { more, patterns };
         }
     }
     let mut matrix: Vec<Vec<Pat>> = rows.iter().map(|p| vec![covering(p)]).collect();
@@ -243,7 +259,14 @@ fn witness(rows: &[Vec<Pat>], tys: &[Ty], src: &dyn Ctors) -> Option<Vec<Pat>> {
                     return Some(out);
                 }
             }
-            return None;
+            if !src.grows(ty) {
+                return None;
+            }
+            // Every case there is today is handled. One added later isn't, unless a row
+            // takes whatever is here.
+            let mut out = vec![Pat::Wild];
+            out.extend(witness(&default_rows(rows), rest, src)?);
+            return Some(out);
         }
     }
     let defaults = default_rows(rows);
@@ -310,7 +333,8 @@ fn useful(rows: &[Vec<Pat>], q: &[Pat], tys: &[Ty], src: &dyn Ctors) -> bool {
                         let mut tys2 = field_tys.clone();
                         tys2.extend_from_slice(rest_tys);
                         useful(&specialize(rows, c), &q2, &tys2, src)
-                    })
+                    }) || (src.grows(&tys[0])
+                        && useful(&default_rows(rows), &q[1..], rest_tys, src))
                 }
                 _ => useful(&default_rows(rows), &q[1..], rest_tys, src),
             }
@@ -475,9 +499,51 @@ mod tests {
                     (ctor("false", None, 0), vec![]),
                 ]),
                 Ty::Tuple(ts) => Some(vec![(ctor("()", None, ts.len()), ts.clone())]),
+                Ty::Named(n, _) if n == "Grows" => Some(vec![
+                    (ctor("A", Some("Grows"), 0), vec![]),
+                    (ctor("B", Some("Grows"), 1), vec![Ty::Bool]),
+                ]),
                 _ => None,
             }
         }
+        fn grows(&self, ty: &Ty) -> bool {
+            matches!(ty, Ty::Named(n, _) if n == "Grows")
+        }
+    }
+
+    /// Naming every case of a type that may grow leaves the cases it doesn't have yet.
+    #[test]
+    fn a_type_that_grows_needs_a_catch_all() {
+        let ty = Ty::Named("Grows".into(), vec![]);
+        let a = Pat::Ctor(ctor("A", Some("Grows"), 0), vec![]);
+        let b = Pat::Ctor(ctor("B", Some("Grows"), 1), vec![Pat::Wild]);
+        assert_eq!(missing(&[a.clone(), b.clone()], &ty), ["_"]);
+        assert_eq!(missing(std::slice::from_ref(&a), &ty), ["B(_)", "_"]);
+        assert_eq!(missing(&[], &ty), ["A", "B(_)", "_"]);
+        assert!(missing(&[a.clone(), Pat::Wild], &ty).is_empty());
+        assert!(
+            missing_patterns(&[a.clone(), b.clone()], &ty, &AsToday(&Src), 12)
+                .patterns
+                .is_empty()
+        );
+        // The catch-all after every case is reachable, and a second one isn't.
+        assert!(is_useful(&[a.clone(), b.clone()], &Pat::Wild, &ty, &Src));
+        assert!(!is_useful(&[a.clone(), Pat::Wild], &Pat::Wild, &ty, &Src));
+        // Inside a `Result`, and beside another value.
+        let of = Ty::Result(Box::new(Ty::Int), Box::new(ty.clone()));
+        let ok = Pat::Ctor(ctor("Ok", None, 1), vec![Pat::Wild]);
+        let err = |p: Pat| Pat::Ctor(ctor("Err", None, 1), vec![p]);
+        let named = [ok.clone(), err(a.clone()), err(b.clone())];
+        assert_eq!(missing(&named, &of), ["Err(_)"]);
+        assert!(is_useful(&named, &err(Pat::Wild), &of, &Src));
+        assert!(missing(&[ok, err(Pat::Wild)], &of).is_empty());
+        let pair = Ty::Tuple(vec![ty, Ty::Bool]);
+        let rows = [
+            tuple(vec![a, Pat::Wild]),
+            tuple(vec![b, Pat::Wild]),
+            tuple(vec![Pat::Wild, tf(true)]),
+        ];
+        assert_eq!(missing(&rows, &pair), ["(_, false)"]);
     }
 
     fn shape() -> Ty {

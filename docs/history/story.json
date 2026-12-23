@@ -4683,6 +4683,33 @@
      "sources": [
       "decision:0109"
      ]
+    },
+    {
+     "id": "d0110-drawer-marked-other",
+     "title": "The drawer marked other",
+     "scene": "fork",
+     "caption": "Six drawers for six ways the web can fail. A seventh way walks in and asks where it goes.",
+     "options": [
+      {
+       "label": "Ask for one last drawer: everything else",
+       "chosen": true
+      },
+      {
+       "label": "Tell the seventh to come back in version 0.2"
+      },
+      {
+       "label": "Let anybody label their own drawers this way"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The catch-all is where an unknown failure belongs."
+      }
+     ],
+     "sources": [
+      "decision:0110"
+     ]
     }
    ]
   },

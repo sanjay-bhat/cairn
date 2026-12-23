@@ -1,0 +1,41 @@
+// An error of the library's may gain a case in a later 0.1.x, so a `match` that names every
+// case of one still needs a catch-all (decision 0110). A program's own enum doesn't, even
+// one called `Error`.
+using Std.Crypto;
+using Std.Env;
+using Std.Http;
+
+enum ShopError { Closed, Empty }
+
+string Mine(ShopError e) => match e {
+    ShopError.Closed => "closed",
+    ShopError.Empty => "empty",
+};
+
+string Why(EnvError e) => match e {
+    EnvError.Missing(name) => $"{name} isn't set",
+    EnvError.Refused(name, why) => $"{name}: {why}",
+    _ => panic("not handled yet"),
+};
+
+string Read(Result<string, EnvError> r) => match r {
+    Ok(text) => text,
+    Err(EnvError.Missing(_)) => "missing",
+    Err(EnvError.Refused(_, _)) => "refused",
+    Err(_) => panic("not handled yet"),
+};
+
+string Two(HttpError e) => match e {
+    HttpError.Unreachable(why) => why,
+    HttpError.TimedOut(_) => "slow",
+    TooLarge(_) => panic("not handled yet"),
+    TooManyRedirects(_) => panic("not handled yet"),
+    Refused(_) => panic("not handled yet"),
+    Decode(_, _, _) => panic("not handled yet"),
+    _ => panic("not handled yet"),
+};
+
+// It has one case today.
+let CryptoError.BadKey(message) = CryptoError.BadKey("no");
+Console.Print(Mine(ShopError.Closed) + Why(EnvError.Missing("A")) + Read(Ok("b")));
+Console.Print(Two(HttpError.Unreachable("c")) + message);

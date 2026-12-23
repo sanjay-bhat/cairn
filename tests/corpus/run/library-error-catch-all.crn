@@ -1,0 +1,19 @@
+// The catch-all after every case of a library's error is reachable, so there is no warning
+// (decision 0110).
+using Std.Env;
+
+string Why(EnvError e) => match e {
+    EnvError.Missing(name) => $"{name} isn't set",
+    EnvError.Refused(name, _) => $"{name} is refused",
+    _ => "something newer",
+};
+
+string Read(Result<string, EnvError> r) => match r {
+    Ok(text) => text,
+    Err(EnvError.Missing(_)) => "missing",
+    Err(EnvError.Refused(_, _)) => "refused",
+    Err(e) => $"{e}",
+};
+
+Console.Print(Why(EnvError.Missing("A")));
+Console.Print(Read(Err(EnvError.Refused("B", "no"))));

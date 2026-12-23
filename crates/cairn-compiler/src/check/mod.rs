@@ -702,6 +702,9 @@ const SMALL_TYPE_PARTS: usize = 32;
 /// times, is as costly as one far over it.
 const MAX_FILE_TYPE_PARTS: usize = 1_000_000;
 
+/// Why naming every case of a library's error isn't enough (decision 0110).
+const MAY_GROW: &str = "every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then";
+
 /// How many missing cases a `match` error lists before saying "and more".
 const MISSING_LIMIT: usize = 12;
 
@@ -5010,8 +5013,11 @@ impl Checker<'_> {
             return;
         }
         if let Some(m) = missing.patterns.first() {
-            self.err(
-                Diagnostic::error(
+            let only_later =
+                exhaust::missing_patterns(std::slice::from_ref(&p), ty, &exhaust::AsToday(self), 1)
+                    .patterns
+                    .is_empty();
+            let mut d = Diagnostic::error(
                     "C0226",
                     format!(
                         "this pattern doesn't match every value: `{}` isn't handled",
@@ -5019,8 +5025,11 @@ impl Checker<'_> {
                     ),
                     pat.span,
                 )
-                .with_note("for a pattern that can fail, add an `else` that leaves (`let Some(x) = value else { return ...; };`), or use `if (x is Pattern)` or `match`"),
-            );
+                .with_note("for a pattern that can fail, add an `else` that leaves (`let Some(x) = value else { return ...; };`), or use `if (x is Pattern)` or `match`");
+            if only_later {
+                d = d.with_note(MAY_GROW);
+            }
+            self.err(d);
         }
     }
 
@@ -10394,10 +10403,26 @@ impl Checker<'_> {
             (n, false) => format!("`match` doesn't handle {n} cases: {}", quoted.join(", ")),
             (_, true) => format!("`match` doesn't handle {} and more", quoted.join(", ")),
         };
+        // Every case there is today is handled, and a library's error may gain one.
+        let only_later = exhaust::missing_patterns(rows, st, &exhaust::AsToday(self), 1)
+            .patterns
+            .is_empty();
+        let message = if only_later {
+            format!(
+                "`match` on the library's error needs {} too",
+                quoted.join(", ")
+            )
+        } else {
+            message
+        };
         let keyword = Span::new(e.span.start as usize, e.span.start as usize + 5);
-        let mut d = Diagnostic::error("C0209", message, keyword)
-            .with_label("missing cases")
-            .with_note("add the missing cases, or `_ => ...` to handle everything else");
+        let mut d = Diagnostic::error("C0209", message, keyword);
+        d = if only_later {
+            d.with_label("needs a catch-all").with_note(MAY_GROW)
+        } else {
+            d.with_label("missing cases")
+                .with_note("add the missing cases, or `_ => ...` to handle everything else")
+        };
         // When the list is capped, the fix adds one catch-all arm instead.
         let fix_arms = if missing.more {
             vec!["_".to_string()]
@@ -10407,6 +10432,7 @@ impl Checker<'_> {
         if let Some(edits) = self.missing_arms_fix(e.span, arms, &fix_arms) {
             let what = match (missing.more, fix_arms.len()) {
                 (true, _) => "add a catch-all `_` case",
+                (false, 1) if only_later => "add the catch-all",
                 (false, 1) => "add the missing case",
                 _ => "add the missing cases",
             };
@@ -11057,6 +11083,16 @@ impl Ctors for Checker<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The standard library's errors, seen from outside it (decision 0110).
+    fn grows(&self, ty: &Ty) -> bool {
+        matches!(ty, Ty::Named(n, _) if self.def(n).is_some_and(|d| {
+            d.kind == DefKind::Enum
+                && d.name.ends_with("Error")
+                && std_ns::is_std(d.span)
+                && !std_ns::is_std(Span::at(self.base))
+        }))
     }
 }
 

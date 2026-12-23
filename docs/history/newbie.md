@@ -860,6 +860,8 @@ Decision 108 is about small print, read before signing for once. We had promised
 
 Decision 109 is about a "maximum 5" sign with nobody standing next to it. You could write `[Range(1, 5)]` beside a number of stars, Cairn would nod, and then happily take 99. The label was spelt correctly, and that was the only thing anyone had checked. Seven labels were like that. Until each one does its job, Cairn now refuses it out loud. A guard who tells you they're off duty is annoying. One who says nothing and waves everybody in is how you lose the crown jewels.
 
+Decision 110 is about the drawer marked "other". Cairn makes you say what happens for every way a thing can fail, which is lovely until the library learns a new way to fail and every program on Earth is suddenly incomplete. The internet, bless it, has never once run out of new ways to fail. So when you sort the library's errors into drawers, Cairn now insists on one last drawer for whatever turns up next. Your own lists are still yours: name everything, and you're done.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

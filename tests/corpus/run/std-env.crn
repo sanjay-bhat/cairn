@@ -12,5 +12,6 @@ string Port() uses Env => match Env.Get("CAIRN_NOT_SET") {
     Ok(port) => port,
     Err(EnvError.Missing(name)) => $"{name} isn't set",
     Err(EnvError.Refused(name, why)) => why,
+    Err(e) => $"{e}",
 };
 Console.Print(Port());

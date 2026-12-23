@@ -1,0 +1,12 @@
+  --grant <capability>     Let the program use it: `Serve`, `Net` (any public host),
+                           `Net(api.example.com)` or `Net(127.0.0.1:8080)` (that one only),
+                           `Env(PORT)` (that setting). Several with commas, or given again
+  --secret <NAME>=<host>   Give it the environment variable NAME as a secret: the program can
+                           send it to that host, such as `api.example.com` or `127.0.0.1:8080`,
+                           and can't read it. It goes in `Authorization`, or in a header you
+                           name: `--secret "NAME=api.example.com in x-api-key"`
+  --module <name>=<file>   The JavaScript module the program binds by that name
+  --listen <address:port>  Where a program that serves listens
+  --steps <n>              Stop it after that many steps
+
+In a project, `[run]` and `[run.secrets]` in `cairn.toml` say the same for every run.

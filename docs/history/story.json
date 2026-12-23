@@ -4446,6 +4446,59 @@
      "sources": [
       "decision:0100"
      ]
+    },
+    {
+     "id": "d0101-a-memory-next",
+     "title": "A memory, next",
+     "scene": "fork",
+     "caption": "Cairn can answer a request and remember nothing. The database had left the first version a day earlier, and now somebody asked for it back.",
+     "options": [
+      {
+       "label": "First after v0.1",
+       "chosen": true
+      },
+      {
+       "label": "Before v0.1"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Most programs people would write next keep something."
+      }
+     ],
+     "sources": [
+      "decision:0101",
+      "decision:0096"
+     ]
+    },
+    {
+     "id": "d0102-the-letter-and-the-envelope",
+     "title": "The letter and the envelope",
+     "scene": "fork",
+     "caption": "Three newcomers passed the test on the published package. One had written its key in the letter, not on the envelope, and the post delivered three stars.",
+     "options": [
+      {
+       "label": "Refuse it when compiling",
+       "chosen": true
+      },
+      {
+       "label": "Refuse it as it is sent"
+      },
+      {
+       "label": "Warn wherever a key becomes text"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Nothing leaked, the service answered that the key was wrong, and nothing said why."
+      }
+     ],
+     "sources": [
+      "decision:0102",
+      "decision:0098"
+     ]
     }
    ]
   },

@@ -119,9 +119,9 @@ fn usage() -> String {
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach|logs|wire] [--public] [--watch] <file.crn>...\n");
-    out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] <file.crn>\n");
+    out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] [file.crn or project folder]\n");
     out.push_str("cairn new <starter> <folder>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
@@ -131,7 +131,30 @@ fn usage() -> String {
     out
 }
 
+/// `cairn run --help`: that command's own lines, and what `run`'s options mean.
+fn usage_of(command: &str) -> Option<String> {
+    let (_, help, _) = COMMANDS
+        .iter()
+        .find(|(name, _, _)| *name == command && AVAILABLE.contains(name))?;
+    let mut out = format!("cairn {command}: {help}\n\n");
+    let start = format!("cairn {command} ");
+    for line in usage().lines().filter(|l| l.starts_with(&start)) {
+        out.push_str(&format!("{line}\n"));
+    }
+    if command == "run" {
+        out.push_str(&format!("\n{}", include_str!("run_help.txt")));
+    }
+    Some(out)
+}
+
 fn run(args: &[String]) -> Outcome {
+    if let [command, rest @ ..] = args {
+        if rest.iter().any(|a| a == "--help" || a == "-h") {
+            if let Some(help) = usage_of(command) {
+                return Outcome::ok(help);
+            }
+        }
+    }
     match args.first().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => Outcome::ok(usage()),
         Some("-V" | "--version") => Outcome::ok(format!("cairn {VERSION}")),

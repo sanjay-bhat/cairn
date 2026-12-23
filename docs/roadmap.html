@@ -235,6 +235,8 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>three newcomers passed v0.1's test</b> on the published package: fresh agents of three models, with only npm and this site. What tripped them is fixed (decision 0102): a key written into a request's body is refused before it runs, every command answers <code>--help</code>, a recorded run replays with its tools switched off, and there is a page on writing a program of your own.</li>
+      <li>Draft 6, updated: <b>the database comes first after v0.1</b> (decision 0101), SQLite with every query checked against the project's own tables, ahead of the typed model call. v0.1 doesn't grow. Milestone 3, keys a program uses and can't read, is merged.</li>
       <li>Draft 6, updated: <b>a program can use a key it can't read</b> (decision 0100, built). The host names each secret and where it may go, puts it in as the request leaves, and takes it out of the answer. <code>Net</code> is granted by host, and private addresses are refused unless named. A fresh agent built a Stripe client on it, and two reviews attacked it: they worked the key out three ways, each now closed and kept as a test.</li>
       <li>Draft 6, updated: <b><code>npm install cairn-lang</code> works</b>. Version 0.0.63 is the first on npm's registry, built and signed on GitHub and approved by a person, with no token stored anywhere. Milestone 3 is designed (decision 0100): a program sends a key it can't read, only to the hosts named for that key.</li>
       <li>Draft 6, updated: <b>v0.1 now ends at Phase 5</b> (decision 0096). Two independent reviews found the plan too large for a first version. What is left before it: code mode published on npm, secrets, a network grant that names hosts, a small tool server if it stays small, and the release with its audits. The database, the AI library, evals and packages come after, with their designs as they were.</li>
@@ -706,7 +708,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="section-head">
     <p class="eyebrow">After v0.1</p>
     <h2>Phases 6–13</h2>
-    <p>These come after the v0.1 release. None of them blocks it, and each one only needs the earlier phase it names, so their order can follow what people ask for. The first is expected to be the typed model call.</p>
+    <p>These come after the v0.1 release. None of them blocks it, and each one only needs the earlier phase it names, so their order can follow what people ask for. The first is the database (decision 0101).</p>
   </div>
   <div class="phases post">
 
@@ -714,11 +716,12 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <div class="phase-top"><span class="num">From Phase 5</span><span class="track later">After v0.1</span></div>
       <h3>Every call recorded, files, a database, approvals</h3>
       <ul>
-        <li>Moved past v0.1 by decision 0096, with their designs as they were: record, replay and tracing for every capability, files and arguments, the typed model call, <code>Std.Db</code> and <code>Std.Kv</code>, log export, and <code>Manager</code>. Each is scheduled when a user or a measurement asks for it</li>
+        <li>Moved past v0.1 by decision 0096, with their designs as they were: record, replay and tracing for every capability, files and arguments, the typed model call, <code>Std.Db</code> and <code>Std.Kv</code>, log export, and <code>Manager</code>. <code>Std.Db</code> with SQLite is the first work after v0.1 (decision 0101); each of the others is scheduled when a user or a measurement asks for it</li>
       </ul>
       <details class="more">
         <summary aria-label="More of what moved from Phase 5"></summary>
         <ul>
+          <li><span class="new">NEW</span> A showcase idea, saved on 22 December 2026 and not started: a Google Earth for the human body, for teaching doctors and nurses, with Three.js in front and Cairn behind. Its first version would be one journey, from the whole body to the kidney to its smallest vessels, in real scans; it needs v0.1, the maintainer's word, and somebody qualified to check the text</li>
           <li><span class="new">NEW</span> Workers as actors, with a <code>Transferable</code> marker for data that can cross threads</li>
           <li><span class="new">NEW</span> From JavaScript's and Python's security history (decision 0068): traces sealed by the host, so a stored trace can't approve an action in a live run; <code>Net</code> kept from private and cloud-metadata addresses; files opened beneath the host's root; the host scrubbing the secrets it handed out from traces and spans</li>
           <li><span class="new">NEW</span> From PHP and Laravel (decision 0067): a namespace's capability ceiling in <code>cairn.toml</code>, so an agent can't drift past the architecture; configuration as a typed record the loader checks before starting; and a warning for a database query inside a loop</li>

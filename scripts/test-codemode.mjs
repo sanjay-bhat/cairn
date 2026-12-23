@@ -310,6 +310,16 @@ process.stderr.write(JSON.stringify({ outcome: r.outcome, output: r.output }));`
   assert.deepEqual(JSON.parse(child.stderr), { outcome: "finished", output: "done\n" });
 });
 
+await test("a runner with no `call` checks and replays, and says why it can't run", async () => {
+  const code = "uses Tracker.Stats;\nConsole.Print((await Tracker.Stats())?);\n";
+  const recorded = await (await runnerWith(fromFunctions({ stats: () => ({ a: 1 }) }))).run(code, { grant: ["Tracker"], record: true });
+  const offline = await runnerWith(undefined);
+  assert.equal((await offline.check(code)).ok, true);
+  const again = await offline.replay(code, recorded.trace);
+  assert.deepEqual([again.outcome, again.matches, again.output], ["finished", true, recorded.output]);
+  await assert.rejects(offline.run(code, { grant: ["Tracker"] }), /no `tools\.tracker\.call`: it can check and replay/);
+});
+
 await test("fromMcp: an answer with no content is a failure", async () => {
   const empty = fromMcp({ callTool: async () => ({ structuredContent: null }) });
   await assert.rejects(empty("stats", "{}"), /no content/);
@@ -567,7 +577,7 @@ Console.Print(await Desk.Reply("2"));
   const slow = await createRunner({ tools: { desk: { declarations, call: () => new Promise((ok) => setTimeout(() => ok('"done"'), 600)) } } });
   const cut = await slow.run('uses Desk;\nConsole.Print(await Desk.Refund("1"));\n', { grant: ["Desk"], budget: { ms: 200 } });
   assert.deepEqual([cut.outcome, cut.failures.length, cut.failures[0]?.made, /may still have been done/.test(cut.failures[0]?.message)], ["budget", 1, true, true]);
-  assert.match(explain(cut), /^The program was stopped: it ran out of time\.[\s\S]*not undone: Desk\.Refund \(1\)\.$/);
+  assert.match(explain(cut), /^The program was stopped: it ran out of time \(200 ms allowed\)\.[\s\S]*not undone: Desk\.Refund \(1\)\.$/);
   assert.deepEqual((await desk.run("let x = 1;\n", {})).failures, []);
   assert.deepEqual((await desk.run(code, {})).failures, []);
 });
@@ -584,7 +594,7 @@ await test("a result can be explained to the model that wrote the program", asyn
   assert.match(await of('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', {}), /refused, so none of it ran:\n\n- the program uses `Mail\.Send`, which this run doesn't grant \(line 2\)$/);
   assert.match(await of('uses Mail.Send;\nConsole.Print("one");\n(await Mail.Send("a", "{}"))?;\nlet xs = [1];\nConsole.Print(xs[4]);\n'), /stopped at line 5: [\s\S]*It had printed:\none\n[\s\S]*not undone: Mail\.Send \(1\)\.$/);
   assert.match(await of('uses Mail.Send;\n(await Mail.Send("a", "{"))?;\n'), /ended early at line 2, on Err\(Failed/);
-  assert.match(await of("var i = 0;\nwhile (true) { i = (i + 1) % 5; }\n", { grant, budget: { steps: 50 } }), /ran out of steps at line 2/);
+  assert.match(await of("var i = 0;\nwhile (true) { i = (i + 1) % 5; }\n", { grant, budget: { steps: 50 } }), /ran out of steps at line 2 \(50 allowed\)\.$/m);
 });
 
 // The review of 22 December 2026: a host too busy to end a run on time, and what a stopped

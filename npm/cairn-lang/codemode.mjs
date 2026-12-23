@@ -115,7 +115,7 @@ export function explain(result) {
     case "panicked":
       return `The program stopped${result.panic.line ? ` at line ${result.panic.line}` : ""}: ${result.panic.message}.${printed}${failed}${done}`;
     case "budget":
-      return `The program was stopped: it ran out of ${{ steps: "steps", time: "time", memory: "memory", output: "room for output" }[result.budget.limit] ?? result.budget.limit}${result.budget.line ? ` at line ${result.budget.line}` : ""}.${printed}${failed}${done}`;
+      return `The program was stopped: it ran out of ${{ steps: "steps", time: "time", memory: "memory", output: "room for output" }[result.budget.limit] ?? result.budget.limit}${result.budget.line ? ` at line ${result.budget.line}` : ""} (${result.budget.max}${{ time: " ms", memory: " MB" }[result.budget.limit] ?? ""} allowed).${printed}${failed}${done}`;
     default:
       return `The replay stopped: the program made a call the trace doesn't have there.${printed}`;
   }
@@ -164,7 +164,8 @@ export async function createRunner({ tools } = {}) {
   for (const server of Object.keys(tools)) {
     const t = tools[server];
     if (typeof t?.declarations !== "string") throw new TypeError(`\`tools.${server}.declarations\` is the file \`cairn tools\` generated, as text`);
-    if (typeof t.call !== "function") throw new TypeError(`\`tools.${server}.call\` makes a tool call: (tool, argumentsJson) => answerJson`);
+    // Without one a runner checks and replays, which call nothing.
+    if (t.call !== undefined && typeof t.call !== "function") throw new TypeError(`\`tools.${server}.call\` makes a tool call: (tool, argumentsJson) => answerJson`);
     servers.push({ server, owner: pascal(server), source: t.declarations, call: t.call, live: t.live, pins: pinsOf(t.declarations) });
   }
   // What a grant, or a limit of calls, may name: `Tool`, a server's type, or one of its tools.
@@ -258,6 +259,8 @@ export async function createRunner({ tools } = {}) {
   }
 
   async function go(code, { grant = [], budget = {}, inline = false, record = false, approve } = {}, replaying) {
+    const without = replaying ? undefined : servers.find((s) => s.call === undefined);
+    if (without) throw new TypeError(`this runner has no \`tools.${without.server}.call\`: it can check and replay a program, and not run one`);
     if (typeof code !== "string") throw new TypeError("run takes the program's text");
     if (approve !== undefined && typeof approve !== "function") throw new TypeError("`approve` is a function: it is asked before each call, and only `true` lets the call be made");
     const { limits, calls } = limitsOf(grant, budget);

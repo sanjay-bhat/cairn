@@ -158,7 +158,7 @@ await runner.run(program, {
 });
 ```
 
-Only `true` is a yes. Return a text to say no with a reason, which the program is told, and so may
+`args` is the arguments as JSON text. Only `true` is a yes. Return a text to say no with a reason, which the program is told, and so may
 pass on: keep private notes out of it. The run's clock waits while a person thinks. Show `args` as plain text: the
 model wrote it. It is exactly what would be sent. Two of a program's tasks can ask at once, so ask a
 person one question at a time (the example's
@@ -194,6 +194,7 @@ console.log(result.outcome, "\n" + result.output);
 await client.close();
 ```
 
+The key in `tools`, here `inbox`, is the name the declarations were made under, spelled the same.
 If the server gives its tools in pages, join them into one list first. For anything past a first
 try, write the declarations to a file with `cairn tools`, as in step 2, and pass that file's text,
 with the server's list as it is now beside it, and a tool whose definition has changed since you
@@ -220,7 +221,7 @@ for (let round = 0; round < 3; round++) {
   const answer = await askModel(system, messages);
   const program = /```(?:cairn)?\s*\n([\s\S]*?)```/.exec(answer)?.[1] ?? answer;
   result = await runner.run(program, { grant });
-  if (result.outcome !== "errors") break; // nothing ran: safe to try again
+  if (result.outcome !== "errors") break; // it ran, or you refused it: not tried again
   messages.push({ role: "assistant", content: answer }, { role: "user", content: explain(result) });
 }
 console.log(explain(result));
@@ -235,12 +236,16 @@ console.log(explain(result));
 | `finished` | It ran to its end | Yes |
 | `ended` | A `?` met a failure and ended it | Yes |
 | `panicked` | It broke, as by reading past a list's end | Yes |
-| `budget` | It ran out of steps, time, memory or room for output | Yes |
+| `budget` | It ran out of steps, time, memory or room for output. Give it more with `budget: { steps, ms, memoryMb, output }` | Yes |
 
 **After a "yes" in the last column, look at `result.failures`** before you try again: every call that
 failed, wasn't allowed, was past its budget of calls, or had no answer when the run ended. A program
 can go on after those and still say `finished`. A call marked `made` reached your tool, and may have
 done its work: ending a run doesn't call it back.
+
+A trace (`record: true`) holds everything your tools answered: keep it where you would keep that data.
+To replay one with your tools switched off, or on another machine, make a runner with the
+`declarations` and no `call`.
 
 ## What this protects you from, and what it doesn't
 
@@ -250,6 +255,8 @@ for word, and may repeat to whoever it writes to: clean an error that could hold
 before you throw it. [The threat model](threat-model.md) says exactly what
 a run guarantees, what that rests on, and what it doesn't claim. Read it before you point this at
 anything you'd miss. Cairn is a pre-release with one maintainer.
+
+Next: [a program of your own, with a key it can't read](your-own-program.md).
 
 Something in this page didn't work, or took too long to understand?
 [Tell us](https://github.com/sanjay-bhat/cairn/issues): that is what we most want to hear.

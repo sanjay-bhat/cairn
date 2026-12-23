@@ -13,6 +13,7 @@ use super::ty::Ty;
 use super::Checker;
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{Arg, Expr, ExprKind, Ident, Lit, StrSegment};
+use crate::syntax::walk;
 
 pub const LEVELS: &[&str] = &["Debug", "Info", "Warn", "Error"];
 
@@ -191,6 +192,35 @@ impl Checker<'_> {
             self.secret_logged(&e.value, &t);
         }
         Ty::Void
+    }
+
+    /// A secret written into the text of a request's body (C0305, decision 0102): the service
+    /// would be sent `Secret(***)`, and say only that the key is wrong.
+    pub(super) fn secret_in_body(&mut self, e: &Expr) {
+        if let ExprKind::Lit(Lit::Str(parts)) = &e.kind {
+            for part in parts {
+                let StrSegment::Expr { expr, .. } = part else {
+                    continue;
+                };
+                let t = self.types.at(expr.span);
+                let inside = match &t {
+                    Ty::Option(x) => x,
+                    t => t,
+                };
+                if self.is_secret(inside) {
+                    self.err(
+                        Diagnostic::error("C0305", "a secret can't be written into a request's body", expr.span)
+                            .with_label("would be sent as `Secret(***)`")
+                            .with_note("a key goes in a header, put there by the host: `Http.Post(url, body, auth: Auth.Bearer(key))`, or `Auth.Header(\"x-api-key\", key)`"),
+                    );
+                }
+            }
+        }
+        let mut inside = Vec::new();
+        walk::children(e, &mut |c| inside.push(c));
+        for c in inside {
+            self.secret_in_body(c);
+        }
     }
 
     /// A secret given to a log (C0304, decision 0100). It would say `Secret(***)`, which

@@ -1087,6 +1087,18 @@ Record: [0099](../decisions/0099-what-a-call-that-failed-tells.md).
 
 Record: [0100](../decisions/0100-a-key-is-used-not-read.md).
 
+### 0101: the database comes first after v0.1
+
+**Decided** on 22 December 2026. An idea for a showcase, an atlas of the human body, led the maintainer to ask whether the database should be in v0.1 after all, a day after [0096](#0096-v01-ends-at-phase-5) took it out. **Chosen:** first after v0.1, ahead of the typed model call, which 0096 had expected to lead; **over** before v0.1, several milestones that wouldn't help it pass its test. **Why it goes ahead:** a model can be called over HTTP today, and nothing in Cairn can remember anything.
+
+Record: [0101](../decisions/0101-the-database-comes-first-after-v0-1.md).
+
+### 0102: a key has no place in a body
+
+**Decided and built** on 22 December 2026, from the newcomer's test of the published 0.0.64. Three fresh agents, of three models, each finished every step with only the npm package and the public pages. One found that a key written into a request's body was sent as `Secret(***)`, and the service said only that the key was wrong. **Chosen:** refuse it when compiling, in a body only (C0305); **over** refusing at run time, which a person's own words could set off, and **over** a warning wherever a secret becomes text, which is harmless in most places. The same day's fixes: `--help` for each command, replay without a server, the limit in the message about a spent budget, a page on writing a program of your own, and one sentence of the threat model that wasn't true.
+
+Record: [0102](../decisions/0102-a-key-has-no-place-in-a-body.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

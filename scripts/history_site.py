@@ -34,6 +34,7 @@ SITE_PAGES = {
     "docs/history/README.md": "history/",
     "docs/roadmap.html": "roadmap/",
     "docs/quick-start.md": "quick-start/",
+    "docs/your-own-program.md": "your-own-program/",
     "docs/threat-model.md": "threat-model/",
     "docs/standard-library.md": "standard-library/",
 }
@@ -42,6 +43,8 @@ SITE_PAGES = {
 DOCUMENTS = [
     ("docs/quick-start.md", "Cairn quick start: run a program a model wrote",
      "Install Cairn with npm, give a program some tools, and watch one that reaches too far be refused before any of it runs."),
+    ("docs/your-own-program.md", "Your own Cairn program, with a key it can't read",
+     "Write a small program that calls a web service with a key, run it so that it can use the key and never see it, and test it."),
     ("docs/threat-model.md", "Cairn's threat model: what a run of a model's program guarantees",
      "What a host can rely on when it runs a model's program in Cairn, what that rests on, what it doesn't claim, and how it was tested."),
     ("docs/standard-library.md", "Cairn's standard library: every type and member",

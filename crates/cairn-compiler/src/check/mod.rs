@@ -9086,7 +9086,7 @@ impl Checker<'_> {
                                 .with_label("needs an instance"),
                             );
                         }
-                        return self.call_sig(
+                        let made = self.call_sig(
                             &sig,
                             &[],
                             None,
@@ -9094,6 +9094,12 @@ impl Checker<'_> {
                             &format!("{tn}.{}", sig.name),
                             span,
                         );
+                        if std_ns::is_std(def.span) && crate::project::short(&def.name) == "Body" {
+                            for a in args {
+                                self.secret_in_body(&a.value);
+                            }
+                        }
+                        return made;
                     }
                 }
                 let mt = self.member(&bt, name);

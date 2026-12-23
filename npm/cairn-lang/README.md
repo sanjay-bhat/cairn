@@ -7,7 +7,9 @@ Safely run code an AI wrote, with only the permissions you grant.
 being able to read them, which of your tools it may use, and for how many steps. Anything you
 didn't grant stops it before it runs. The
 [quick start](https://cairnlang.ing/quick-start/) goes from an empty folder to a model's program
-running under a grant and a budget.
+running under a grant and a budget, and
+[your own program](https://cairnlang.ing/your-own-program/) calls a service with a key the program can't
+read.
 
 This package is the whole compiler as WebAssembly: check, build, run, format and type Cairn
 programs with Node 22 or later. It is early (v0.0): names may still change.

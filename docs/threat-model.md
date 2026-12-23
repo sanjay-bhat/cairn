@@ -60,7 +60,7 @@ Text that can read unlike what it does, and what Cairn does about each:
 Code mode's programs get neither. This is what `cairn run`, or a host that calls `instantiate`, can rely on when it grants a program `Net` and names a secret ([decision 0100](decisions/0100-a-key-is-used-not-read.md)):
 
 - **A program without `Reveal` can't read a key the host holds.** It has the key's name; the text is put in as a request leaves. Printed, logged, compared, written as JSON or handed to JavaScript, the value is refused or shows as `Secret(***)`.
-- **The key goes only to the hosts named for it,** in the header named for it, over `https`, and not on to another origin in a redirect.
+- **The key goes only to the hosts named for it,** in the header named for it, over `https` (or plain `http` to the same machine, `127.0.0.1` or `localhost`, and nowhere else), and not on to another origin in a redirect.
 - **How an answer arrives says nothing of the key.** Every answer from a host named for a key is cleared of it, and is cut into pieces by a rule that doesn't look at the key. Parts of answers (`Range`) and codings the host can't undo are refused there.
 - **One program's connections are its own.** Two instances, with different grants, never share one, and a program can't write the headers that say where a request ends or which site it is for.
 - **The program reaches only the hosts granted,** redirects included, and no private address unless one is named. On Node, Deno and Bun the address is checked as the connection is made; on an edge worker and in a page, what a name leads to is left to the platform.

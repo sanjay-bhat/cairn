@@ -1,0 +1,144 @@
+# Your own program, with a key it can't read
+
+Ten minutes, Node 22 or later. You will write a small Cairn program that calls a web service with a key, run it so that it can use the key and never see it, and test it. For running programs a *model* wrote, start with [the quick start](quick-start.md).
+
+## 1. Install
+
+```sh
+mkdir books && cd books
+npm init -y
+npm install --ignore-scripts cairn-lang
+```
+
+## 2. A service to practise on
+
+It answers only a request with the right key, which is made up. Save it as `service.mjs`:
+
+```js file=service.mjs
+import { createServer } from "node:http";
+
+createServer((req, res) => {
+  let body = "";
+  req.on("data", (part) => (body += part));
+  req.on("end", () => {
+    const say = (status, value) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+    if (req.headers.authorization !== "Bearer made-up-key-42") return say(401, { error: "wrong key" });
+    if (req.method === "POST") return say(201, { ordered: new URLSearchParams(body).get("title") });
+    say(200, [{ title: "Orbital", price: 9.5 }, { title: "James", price: 14 }]);
+  });
+}).listen(8431, "127.0.0.1");
+```
+
+Start it in a second terminal, in the same folder, and leave it running:
+
+```sh serve
+node service.mjs
+```
+
+## 3. The program
+
+A project is a folder with a `cairn.toml`. This one also says what the program may do: reach one address, and send one key there. Save it as `cairn.toml`:
+
+```toml file=cairn.toml
+[package]
+name = "books"
+version = "0.1.0"
+
+[run]
+grant = ["Net(127.0.0.1:8431)"]
+
+[run.secrets]
+BOOKS_KEY = "127.0.0.1:8431"
+```
+
+`BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`.
+
+What the program works out goes in a file of its own, with its test beside it. Save it as `src/books.crn`:
+
+```cairn file=src/books.crn
+record Book(string Title, double Price);
+
+/// The cheapest book, or `None` if there are none.
+Book? Cheapest(List<Book> books) {
+    var best: Book? = None;
+    foreach (b in books) {
+        if (best is Some(kept) && kept.Price <= b.Price) { continue; }
+        best = Some(b);
+    }
+    return best;
+}
+
+test "the cheapest book is the one chosen" {
+    let books = [Book("James", 14.0), Book("Orbital", 9.5)];
+    Assert.Equal(Cheapest(books), Some(Book("Orbital", 9.5)));
+    Assert.Equal(Cheapest([]), None);
+}
+```
+
+And what it does, `src/main.crn`:
+
+```cairn file=src/main.crn
+using Std.Env;
+using Std.Http;
+
+uses Env, Net;
+
+let service = "http://127.0.0.1:8431/books";
+let key = Env.Secret("BOOKS_KEY")?;
+let answer = (await Http.Get(service, auth: Auth.Bearer(key)))?;
+let books = answer.Json<List<Book>>()?;
+if (Cheapest(books) is Some(book)) {
+    let order = (await Http.Post(service, Body.Form(["title": book.Title]), auth: Auth.Bearer(key)))?;
+    Console.Print($"{order.Status} {order.Text()}");
+}
+Console.Print($"the key is {key}");
+```
+
+`?` ends the program with the reason if a step fails: the key isn't set, no answer came, or the answer wasn't a list of books.
+
+## 4. Run it
+
+```sh env
+export BOOKS_KEY=made-up-key-42
+```
+
+(In PowerShell: `$env:BOOKS_KEY = "made-up-key-42"`.)
+
+```sh run
+npx --no-install cairn run
+```
+
+```text output
+201 {"ordered":"Orbital"}
+the key is Secret(***)
+```
+
+The service got the key and the program never had it. The host puts it in as each request leaves, over `https` or to this machine, and takes it out of whatever comes back.
+
+## 5. Try to get the key out
+
+- **Print it:** `key.Reveal()` doesn't compile until the program says `uses Reveal`, and then doesn't run until you grant `Reveal`.
+- **Send it somewhere else:** change `service` to `https://example.com`. The request is refused before it leaves: *this run may not reach `example.com`*. Grant that address too, and the key still goes only where `[run.secrets]` says.
+- **Write it into the body:** `Body.Text($"{key}")` doesn't compile, since the service would be sent `Secret(***)`.
+
+What it can't stop is a service that hands your key back in disguise, such as reversed: [the threat model](threat-model.md) has the whole list.
+
+## 6. Test it
+
+A `test` block sits beside what it tests, or in a file under `tests/`:
+
+```sh run
+npx --no-install cairn test
+```
+
+A test is never given a key, and reaches the network only if it says `[Allow(Net)]` and you run `cairn test --grant Net`. Give a function that takes a `Secret<string>` one made with `Secret.Of("anything")`. In a file on its own, with no `cairn.toml`, the program's own statements run before each test, so a program that needs a key fails its tests there: keep the two apart, as here.
+
+## Without a project
+
+One file needs no `cairn.toml`. The command says the same things:
+
+```sh
+npx --no-install cairn run --grant "Net(127.0.0.1:8431)" --secret BOOKS_KEY=127.0.0.1:8431 app.crn
+```
+
+`npx --no-install cairn run --help` explains each option. Everything a program can call is in [the standard library](standard-library.md).

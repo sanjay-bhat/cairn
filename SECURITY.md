@@ -39,4 +39,4 @@ Since 22 December 2026 no release tag can be moved or deleted, and the files of 
 
 ## Supported versions
 
-Until v0.1.0, only the latest pre-release gets fixes. From v0.1.0, only the latest release does ([what v0.1 promises](docs/promises.md)).
+Until v0.1.0, only the latest pre-release gets fixes. From v0.1.0, only the latest release does, so `0.1.x` gets them until there is a `0.2` ([what v0.1 promises](docs/promises.md)).

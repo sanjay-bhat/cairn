@@ -1129,6 +1129,12 @@ Record: [0106](../decisions/0106-no-errors-means-it-builds.md).
 
 Record: [0107](../decisions/0107-a-stop-and-a-pin-are-kept.md).
 
+### 0108: additions belong in 0.1.x
+
+**Decided** on 23 December 2026, from an independent comparison with Rust, TypeScript and Bun. **What can't break a program goes into `0.1.x`**, and `0.2` is for what does, **over** 0104's rule that every feature makes a `0.2`, which with fixes for the latest release only would have left everyone on `0.1` without them, and over fixing two lines at once, which one maintainer can't. A member on a type that exists, a case in a library's enum, a field in its record and a reserved word count as breaking. **A security fix may change what a running program may do.** No `cairn` line means `0.1`, and Node 26 is tested. **Cost:** a useful new method on a list waits for a `0.2`.
+
+Record: [0108](../decisions/0108-additions-belong-in-0-1-x.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

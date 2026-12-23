@@ -3,7 +3,8 @@
 # Writes version=, tag=, prerelease= and skip= to $GITHUB_OUTPUT (or stdout) and the notes to release-notes.md.
 #
 # Until v0.1.0 (the end of roadmap Phase 5, decision 0096), every release is a 0.0.x pre-release: the patch number goes up
-# whatever the commit type. After it, normal rules apply. A commit can name the version instead, on a line of its own at
+# whatever the commit type. After it, a breaking change moves the minor number while we are at 0.x, and everything else,
+# a new feature too, the patch (decision 0108); from 1.0, a feature moves the minor and a breaking change the major. A commit can name the version instead, on a line of its own at
 # the end of its message, and v0.1.0 is made that way (decision 0106): `Release-As: 0.1.0`. No tag is ever made by hand:
 # a tag starts no build, and can't be moved or taken back. scripts/test-next-version.sh holds this script to all of it.
 set -euo pipefail
@@ -28,7 +29,7 @@ if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then
   patch=$((patch + 1))
 elif grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$subjects" || grep -q '^BREAKING CHANGE:' <<< "$bodies"; then
   if [ "$major" -eq 0 ]; then minor=$((minor + 1)); patch=0; else major=$((major + 1)); minor=0; patch=0; fi
-elif grep -qE '^feat(\([^)]*\))?:' <<< "$subjects"; then
+elif [ "$major" -gt 0 ] && grep -qE '^feat(\([^)]*\))?:' <<< "$subjects"; then
   minor=$((minor + 1)); patch=0
 else
   patch=$((patch + 1))

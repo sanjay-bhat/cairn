@@ -47,7 +47,12 @@ try v0.0.67 "0.1.0" "$release" "$release"
 try v0.1.0 skip
 try v0.1.0 "0.1.1" "🐸 Kermitted fix: a"
 try v0.1.0 "0.1.1" "docs: a"
-try v0.1.9 "0.2.0" "fix: a" "🐸 Kermitted feat: b"
+try v0.1.9 "0.1.10" "fix: a" "🐸 Kermitted feat: b"
+try v0.1.9 "0.2.0" "feat: a" "🐸 Kermitted feat!: b"
+try v0.1.9 "0.2.0" $'feat(std): a\n\nBREAKING CHANGE: b'
+try v1.2.3 "1.3.0" "feat: a"
+try v1.2.3 "1.2.4" "fix: a"
+try v1.2.3 "2.0.0" "feat!: a"
 try v0.1.9 "0.2.0" "fix!: a"
 try v0.1.9 "0.1.10" "fix: a"
 try v0.9.9 "1.0.0" $'feat: a\n\nRelease-As: 1.0.0'

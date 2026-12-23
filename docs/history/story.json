@@ -4629,6 +4629,33 @@
      "sources": [
       "decision:0107"
      ]
+    },
+    {
+     "id": "d0108-the-small-print",
+     "title": "The small print",
+     "scene": "fork",
+     "caption": "Stay on 0.1 and be safe, says the promise. But repairs go only to the newest, and new things only to 0.2. Spot the trap?",
+     "options": [
+      {
+       "label": "New things that break nothing come to 0.1 too",
+       "chosen": true
+      },
+      {
+       "label": "Say the trap out loud and keep it"
+      },
+      {
+       "label": "Repair two versions at once, with one pair of hands"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "It is cheap to change a promise only before it is made."
+      }
+     ],
+     "sources": [
+      "decision:0108"
+     ]
     }
    ]
   },

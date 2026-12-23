@@ -10,9 +10,11 @@ Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Li
 
 | Commit starts with | Release | Example |
 |---|---|---|
-| `feat:` | minor (0.**3**.0) | `feat: parse match expressions` |
+| `feat:` | patch while we are at 0.x (0.2.**1**), minor after 1.0 | `feat: parse match expressions` |
 | `spec:`, `fix:`, `perf:`, anything else | patch (0.2.**1**) | `spec: scoped capabilities` |
 | `feat!:` or a `BREAKING CHANGE:` line | minor while we are at 0.x, major after 1.0 | `feat!: rename Llm.Ask to Model.Ask` |
+
+**What counts as breaking** is what [docs/promises.md](docs/promises.md) says holds ([decision 0108](docs/decisions/0108-additions-belong-in-0-1-x.md)). Some additions do, and need the `!`: a new member on a type that exists (a program may have added one of that name with `extend`, C0211), a new case in a library's enum (a `match` that was complete isn't), a new field in a library's record, and a new reserved word.
 
 **Naming a version.** A commit can say which version its release is, on a line of its own at the end of its message, among the trailers:
 
@@ -49,7 +51,7 @@ CI runs on every branch push and pull request. CodeQL scans the Rust code and th
 
 - **Until v0.1.0** every push to `main` is a `0.0.x` **pre-release**. Nothing is stable yet: the language can still change in incompatible ways.
 - **v0.1.0 is the first stable release**, made when Phase 5 (code mode, published) is done. It comes with a statement of what may still change: [docs/promises.md](docs/promises.md).
-- **After v0.1.0**, each completed phase merged to `main` is a **stable minor release** (v0.2.0, v0.3.0, ...). Fixes merged between phases are patch releases.
+- **After v0.1.0**, each completed phase merged to `main` is a **stable release**. Its number is what its commits make it: v0.1.x when nothing breaks, v0.2.0 when something does.
 - **v1.0.0** comes when the language and standard library are promised not to break. That will be its own decision record.
 
 ## Changing the language

@@ -231,7 +231,7 @@ def serve_card():
     # (decision 0080), measured since 14 December 2026.
     compiled = r["bar"].get("against") == "typescript-compiled"
     if compiled:
-        names = [("cairn", "Cairn"), ("typescript-compiled", "TypeScript"), ("typescript", "TypeScript, run from source"), ("rust", "Rust (native)")]
+        names = [("cairn", "Cairn"), ("typescript-compiled", "TypeScript on Node"), ("typescript", "TypeScript on Node, run from source"), ("rust", "Rust (native)")]
     for key, _ in names:
         if key not in rows:
             sys.exit(f"bench/serve/results/{runs[-1]} has no result for {key}")

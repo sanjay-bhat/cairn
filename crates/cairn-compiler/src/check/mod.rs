@@ -4348,6 +4348,11 @@ impl Checker<'_> {
                 "C0274",
             )),
             Ty::Never => Some(("a function that never returns has no value to cross".into(), "C0274")),
+            // JavaScript has nothing that is one, and an array read back would be a `List`.
+            Ty::Deque(_) => Some((
+                "a `Deque` doesn't cross to JavaScript; a `List` does: hand over its items as one".into(),
+                "C0274",
+            )),
             // JavaScript's `undefined` is `None`, so `Some(None)` would read as `None`.
             Ty::Option(x) if matches!(**x, Ty::Option(_)) => Some((
                 format!("`{t}` can't cross to JavaScript: `None` and `Some(None)` would both be `undefined`"),

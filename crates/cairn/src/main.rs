@@ -25,11 +25,7 @@ mod stuck;
 mod test_cmd;
 mod why;
 
-/// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
-const VERSION: &str = match option_env!("CAIRN_VERSION") {
-    Some(v) => v,
-    None => env!("CARGO_PKG_VERSION"),
-};
+use cairn_compiler::VERSION;
 
 /// Every planned command and the phase that implements it.
 const COMMANDS: &[(&str, &str, u8)] = &[
@@ -170,7 +166,7 @@ fn run(args: &[String]) -> Outcome {
         // It asks npm's registry, and this command makes no network request of its own (Rust's
         // standard library has no HTTPS): the npm command does it.
         Some("audit") => Outcome {
-            stderr: "error: `cairn audit` asks npm's registry about the npm packages `cairn.toml` pins, and this command reaches no network: run `npx cairn audit` where `cairn-lang`, from a release, is installed\n".into(),
+            stderr: "error: `cairn audit` asks npm's registry about the npm packages `cairn.toml` pins, and this command reaches no network: run `npx --no-install cairn audit` where `cairn-lang`, from a release, is installed\n".into(),
             code: Some(2),
             ..Outcome::default()
         },

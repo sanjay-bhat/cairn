@@ -79,8 +79,8 @@ Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `as
    | A function lent to a stream from the host | After v0.1, with the one above |
    | A list of functions, or a function that comes from JavaScript | After v0.1, with the one JavaScript keeps |
 
-   None is in v0.1's test, and no newcomer met one. For those that wait, the error would say "after v0.1" and no longer name this phase.
-3. **What may change**: a page that says what v0.1 promises and what it doesn't (the language, the runner's API, the trace format, the command line), and a Cairn version in `cairn.toml`.
+   None is in v0.1's test, and no newcomer met one. **Done** as proposed ([decision 0104](decisions/0104-what-v0-1-promises.md)): for those that wait, the error says "planned for after v0.1".
+3. **What may change**: a page that says what v0.1 promises and what it doesn't (the language, the runner's API, the trace format, the command line), and a Cairn version in `cairn.toml`. **Done**: [what v0.1 promises](promises.md), and `cairn = "0.1"` (decision 0104).
 4. **A release from `main`** with all of it, since the audits read a release.
 5. **The two audits**, each by a fresh agent that has seen none of the work ([docs/audits/README.md](audits/README.md)): security, and the readiness score, which was 47 of 100 at the end of Phase 4.
 6. **Their Critical and High findings fixed**, each with a test.

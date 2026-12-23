@@ -12,20 +12,20 @@ running under a grant and a budget, and
 read.
 
 This package is the whole compiler as WebAssembly: check, build, run, format and type Cairn
-programs with Node 22 or later. It is early (v0.0): names may still change.
+programs with Node 22 or later. It is early (v0.0): names may still change, and
+[what v0.1 promises](https://cairnlang.ing/promises/) says what will hold from v0.1.0.
 
 ```sh
-npx cairn check src/main.crn
-npx cairn build pricing.crn     # pricing.wasm, pricing.mjs and pricing.d.mts
-npx cairn run --grant "Net(api.example.com)" app.crn
-npx cairn types pricing.crn     # pricing.crn.d.ts, for a bundler's import
-npx cairn test                  # every test of the project, each on a fresh instance
-npx cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
+npx --no-install cairn check src/main.crn
+npx --no-install cairn build pricing.crn     # pricing.wasm, pricing.mjs and pricing.d.mts
+npx --no-install cairn run --grant "Net(api.example.com)" app.crn
+npx --no-install cairn types pricing.crn     # pricing.crn.d.ts, for a bundler's import
+npx --no-install cairn test                  # every test of the project, each on a fresh instance
+npx --no-install cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
 ```
 
-Those run in a project that has this package. **Install it before the first `npx`**, since npm has
-another package called `cairn`, someone else's, which `npx` would offer in its place
-(`npx --no-install cairn` never does).
+Those run in a project that has this package. **Install it first**, and keep the `--no-install`: npm
+has another package called `cairn`, someone else's, which `npx cairn` alone would offer in its place.
 
 ```sh
 npm install --save-dev --ignore-scripts cairn-lang
@@ -82,7 +82,7 @@ plugin refuse a project whose lock or `node_modules` disagree with the pin, or w
 package or anything it needs runs a script when installed: install with
 `npm ci --ignore-scripts`.
 
-`npx cairn audit` asks npm's registry about every package your pins bring: the advisories
+`npx --no-install cairn audit` asks npm's registry about every package your pins bring: the advisories
 against each version (a high or critical one fails it) and how old each pinned version is
 (one younger than seven days fails it, since most poisoned versions are found and pulled
 within days; `--wait <days>` changes that). It is the one command that goes online, and only

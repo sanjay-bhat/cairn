@@ -554,6 +554,11 @@ const CURRENT_PHASE: u8 = 5;
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";
 const NO_PHASE: &str = "no phase of the roadmap has taken this on yet";
+const AFTER_V0_1_NOTE: &str = "this is planned for after v0.1";
+
+/// The phase to give `unsupported` for a gap that decision 0104 moved to after v0.1: work
+/// that is wanted and has no phase yet.
+const AFTER_V0_1: u8 = u8::MAX;
 
 /// Whether `d` is a C0301 gap that the phase being built, or a later one, brings: something
 /// on a phase's list that isn't here yet. `cairn test` skips a file whose only errors are
@@ -567,6 +572,7 @@ pub fn later_phase_gap(d: &Diagnostic) -> bool {
     d.code == "C0301"
         && d.notes.iter().any(|n| {
             n.starts_with(LATER_PHASE)
+                || n.starts_with(AFTER_V0_1_NOTE)
                 || n.strip_prefix("Phase ")
                     .and_then(|rest| rest.split_once(" of the roadmap adds this"))
                     .and_then(|(p, _)| p.parse::<u8>().ok())
@@ -907,6 +913,7 @@ impl<'a> Gen<'a> {
             // is finished promises nothing: no phase has it on its list.
             .with_note(match phase {
                 0 => format!("{LATER_PHASE}; `cairn check` already checks it"),
+                AFTER_V0_1 => format!("{AFTER_V0_1_NOTE}; `cairn check` already checks it"),
                 p if p < CURRENT_PHASE => format!("{NO_PHASE}; `cairn check` already checks it"),
                 _ => format!(
                     "Phase {phase} of the roadmap adds this; `cairn check` already checks it"
@@ -2164,13 +2171,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.m.js_types = types;
                     return self.unsupported(
                         "a function JavaScript keeps (its type says what it uses)",
-                        5,
+                        AFTER_V0_1,
                         at,
                     );
                 }
                 if matches!(&**r, Ty::Task(_)) {
                     self.m.js_types = types;
-                    return self.unsupported("a waiting function lent to JavaScript", 5, at);
+                    return self.unsupported(
+                        "a waiting function lent to JavaScript",
+                        AFTER_V0_1,
+                        at,
+                    );
                 }
                 let mut each = Vec::new();
                 for p in ps.iter().chain(std::iter::once(&**r)) {
@@ -2213,7 +2224,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::Stream(item) if decl.is_async => {
                 self.m.js_types = types;
                 if let Some((part, span)) = failed {
-                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span);
+                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), AFTER_V0_1, span);
                 }
                 return self.host_stream(decl, &key, binds, params, descs, item, &param_types);
             }
@@ -2236,11 +2247,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         self.m.js_types = types;
         if let Some((part, span)) = failed {
-            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span);
+            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), AFTER_V0_1, span);
         }
         let ret_desc = match ret_desc {
             Ok(d) => d,
-            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, decl.ret.span),
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), AFTER_V0_1, decl.ret.span),
         };
         // An `async extern`'s import is told which task waits, before its arguments.
         let import_params: Vec<ValType> = decl
@@ -2331,7 +2342,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.js_types = types;
         let desc = match desc {
             Ok(d) => d,
-            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 5, span),
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), AFTER_V0_1, span),
         };
         let raw = crosses_as_itself(item) || self.m.is_host(item);
         let import_params: Vec<ValType> = params
@@ -2405,7 +2416,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
         for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
             if matches!(t, Ty::Func(..)) {
-                return self.unsupported("a function lent to a stream from the host", 5, span);
+                return self.unsupported(
+                    "a function lent to a stream from the host",
+                    AFTER_V0_1,
+                    span,
+                );
             }
             if !crosses_as_itself(t) && !self.m.is_host(t) {
                 self.plain_out(t);
@@ -2438,7 +2453,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Err(part) => {
                 return self.unsupported(
                     &format!("`As<{ok}>()`, where `{part}` doesn't yet cross from JavaScript"),
-                    5,
+                    AFTER_V0_1,
                     span,
                 )
             }
@@ -4534,8 +4549,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let k = match self.m.json_desc(&t) {
             Ok(k) => k,
             Err(part) => {
+                // The checker refuses this first (C0299): a program that gets here is a bug.
                 let what = format!("JSON for a `{part}`");
-                return self.unsupported(&what, 5, span);
+                return self.unsupported(&what, 4, span);
             }
         };
         if !read {

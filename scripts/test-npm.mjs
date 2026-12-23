@@ -266,7 +266,7 @@ try {
       const none = ours(["audit"], join(root, "examples/12-shop"));
       if (none.status !== 0 || !none.stdout.includes("No npm package is pinned")) bad.push(`audit, no pins: ${none.status} ${none.stdout}${none.stderr}`);
       const nat = native(["audit"], dir);
-      if (nat.status !== 2 || !nat.stderr.includes("npx cairn audit")) bad.push(`audit, native: ${nat.status} ${nat.stderr}`);
+      if (nat.status !== 2 || !nat.stderr.includes("npx --no-install cairn audit")) bad.push(`audit, native: ${nat.status} ${nat.stderr}`);
     } finally {
       server.close();
     }

@@ -4524,6 +4524,33 @@
       "decision:0103",
       "decision:0096"
      ]
+    },
+    {
+     "id": "d0104-the-vows",
+     "title": "The vows",
+     "scene": "fork",
+     "caption": "How should a project say which Cairn it is for? A range vouches for versions nobody has written yet. An exact number is npm's job already. The oldest that works is one number, and true.",
+     "options": [
+      {
+       "label": "The oldest that works",
+       "chosen": true
+      },
+      {
+       "label": "A range"
+      },
+      {
+       "label": "One exact version"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "\"Things may change\" gives a reader nothing to plan with."
+      }
+     ],
+     "sources": [
+      "decision:0104"
+     ]
     }
    ]
   },

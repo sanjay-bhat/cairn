@@ -107,5 +107,6 @@ Each record states one design decision, the options that were considered and why
 | [0101](0101-the-database-comes-first-after-v0-1.md) | The first work after v0.1 is the database, `Std.Db` with SQLite as 0043 designs it, before the typed model call; v0.1 itself doesn't grow |
 | [0102](0102-a-key-has-no-place-in-a-body.md) | A key written into a request's body is refused when compiling (C0305), since the service would be sent `Secret(***)`; with it, what else the newcomer's test on 0.0.64 found: `--help` for each command, a runner that replays without its tools, and a page for a program of your own |
 | [0103](0103-the-tool-server-waits-until-after-v0-1.md) | Milestone 4, the small tool server, moves to after v0.1: no newcomer needed it, and it would widen what the security audit covers. M5, the release, is next |
+| [0104](0104-what-v0-1-promises.md) | What v0.1 promises and what may change ([docs/promises.md](../promises.md)); `cairn = "0.1"` in `cairn.toml` is the oldest Cairn a project works with; a `Deque` doesn't cross to JavaScript; five kinds of binding wait until after v0.1 |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

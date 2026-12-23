@@ -1105,6 +1105,12 @@ Record: [0102](../decisions/0102-a-key-has-no-place-in-a-body.md).
 
 Record: [0103](../decisions/0103-the-tool-server-waits-until-after-v0-1.md).
 
+### 0104: what v0.1 promises, and the Cairn a project is for
+
+**Decided** on 23 December 2026. **The promise:** a program that builds with 0.1.0 builds with every `0.1.x` and means the same; messages' words, step counts, a build's bytes and traces may change in any release; `0.2` may change anything, listed. **Chosen** for `cairn.toml`: `cairn = "0.1"`, the oldest Cairn that works, checked by the older compiler; **over** a range, which claims to know versions not yet written, and an exact version, which `package.json` holds already. The same record answers `cairn build`'s gaps that named Phase 5: a `Deque` never crosses to JavaScript, and five kinds of binding wait until after v0.1.
+
+Record: [0104](../decisions/0104-what-v0-1-promises.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -840,6 +840,8 @@ Now for the exam. Three strangers (agents, freshly hatched, no memory of us) wer
 
 One suitcase still wouldn't close. Version 0.1 was meant to carry a little tool server too, so you could write an AI's tools in Cairn. Lovely idea. Five strangers had packed for the same trip, and not one of them asked for it. So decision 103 takes it out of the bag and leaves it on the bed, for after the holiday. The zip closes. Next stop: the release, and the inspectors.
 
+But first, vows. "Things may change" is what a language says when it doesn't want to talk about the future. Decision 104 has the talk. From 0.1 on, a program that builds keeps building and keeps meaning the same thing, for the whole 0.1 family. We never promised to phrase our error messages the same way forever; have you met us? A project can also say, in one line, which Cairn it was written for. An older Cairn that opens it admits it's out of its depth, right away, like an adult, and doesn't blame your semicolons.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

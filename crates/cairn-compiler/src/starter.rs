@@ -105,12 +105,27 @@ pub fn starter(kind: &str, name: &str, version: &str) -> Result<Vec<(String, Str
                     "\"cairn-lang\": \"*\"",
                     &format!("\"cairn-lang\": \"{asked}\""),
                 )
+            } else if *path == "cairn.toml" {
+                text.replace(
+                    "cairn = \"0.0.0\"",
+                    &format!("cairn = \"{}\"", line(version)),
+                )
             } else {
                 text
             };
             (path.to_string(), text)
         })
         .collect())
+}
+
+/// The `cairn` a project made by `version` asks for (decision 0104): its line, `0.1`, whose
+/// releases all build what the first did. Before 0.1 each release stands alone.
+fn line(version: &str) -> &str {
+    match version.rsplit_once('.') {
+        Some((line, _)) if line != "0.0" => line,
+        _ if version.is_empty() => "0.0.0",
+        _ => version,
+    }
 }
 
 /// What `cairn new` says when it has made the project in `folder`: what it is, and what to
@@ -140,6 +155,10 @@ mod tests {
         );
         let text = |p: &str| files.iter().find(|(f, _)| f == p).unwrap().1.clone();
         assert!(text("cairn.toml").contains("name = \"shop\""));
+        assert!(text("cairn.toml").contains("cairn = \"0.0.90\""));
+        assert_eq!(line("0.1.3"), "0.1");
+        assert_eq!(line("1.4.0"), "1.4");
+        assert_eq!(line("0.0.0"), "0.0.0");
         assert!(text("worker.mjs").contains("import compiled from \"./shop.wasm\";"));
         assert!(text("wrangler.toml").starts_with("name = \"shop\"\n"));
         assert!(text("package.json").contains(

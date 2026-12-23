@@ -27,6 +27,7 @@ Found by the same test, and changed with it:
 - `cairn run` and `cairn build` from npm take the project they stand in when no file is named, as the native command does.
 - A code-mode runner made with no `call` checks and replays, so a recorded run can be looked at with the tools switched off. `run` says what is missing.
 - What `explain` says of a run past its budget gives the limit it had.
+- A program ended by a key that isn't set, or by one sent where it may not go, is told by the command what to do about it. A fourth newcomer, given the fixes above, found that it wasn't.
 - [Your own program](../your-own-program.md) is a page of its own: a project, a key, a run and a test, followed word for word in CI.
 - The threat model said a key travels only over `https`. It also goes over plain `http` to the same machine, as 0100 decided, and the page says so now.
 

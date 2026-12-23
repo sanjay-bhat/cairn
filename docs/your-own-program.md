@@ -51,7 +51,7 @@ grant = ["Net(127.0.0.1:8431)"]
 BOOKS_KEY = "127.0.0.1:8431"
 ```
 
-`BOOKS_KEY` is the name of an environment variable. The key's text is never written here.
+`BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`.
 
 What the program works out goes in a file of its own, with its test beside it. Save it as `src/books.crn`:
 
@@ -141,4 +141,4 @@ One file needs no `cairn.toml`. The command says the same things:
 npx --no-install cairn run --grant "Net(127.0.0.1:8431)" --secret BOOKS_KEY=127.0.0.1:8431 app.crn
 ```
 
-`npx --no-install cairn run --help` explains each option. A key that goes in another header is `"BOOKS_KEY=api.example.com in x-api-key"`, sent with `Auth.Header("x-api-key", key)`. Everything a program can call is in [the standard library](standard-library.md).
+`npx --no-install cairn run --help` explains each option. Everything a program can call is in [the standard library](standard-library.md).

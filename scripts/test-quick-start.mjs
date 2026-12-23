@@ -114,12 +114,12 @@ async function ownProgram(file) {
     if (blocks !== 9) throw new Error(`the second page has ${blocks} blocks to follow, not 9`);
     if (!/1 test: all passed\./.test(printed)) throw new Error(`the second page's test printed:\n${printed}`);
     const main = readFileSync(join(at, "src/main.crn"), "utf8");
-    const fails = (what, from, to, wants, options = "") => {
+    const fails = (what, from, to, wants, options = "", given = env) => {
       if (!main.includes(from)) throw new Error(`the second page's program no longer has ${from}`);
       writeFileSync(join(at, "src/main.crn"), main.replace(from, to));
       let said = "it ran";
       try {
-        sh(`npx --no-install cairn run${options}`, at, env);
+        sh(`npx --no-install cairn run${options}`, at, given);
       } catch (e) {
         said = e.message;
       }
@@ -128,7 +128,8 @@ async function ownProgram(file) {
     fails("printing the key", "{key}", "{key.Reveal()}", /C0261[\s\S]*uses Reveal/);
     fails("asking for `Reveal`", "uses Env, Net;", "uses Env, Net, Reveal;\nlet read = Env.Secret(\"BOOKS_KEY\")?.Reveal();", /uses `Reveal`, which this run doesn't grant|C0/);
     fails("another address", "http://127.0.0.1:8431/books", "https://example.com", /this run may not reach `example\.com`/);
-    fails("another address, granted", "http://127.0.0.1:8431/books", "https://example.com", /`BOOKS_KEY` goes only to `127\.0\.0\.1:8431`/, " --grant Net(example.com)");
+    fails("another address, granted", "http://127.0.0.1:8431/books", "https://example.com", /`BOOKS_KEY` goes only to `127\.0\.0\.1:8431`[\s\S]*help: where `BOOKS_KEY` may go/, " --grant Net(example.com)");
+    fails("no key in the environment", "{key}", "{key}", /isn't set where this command runs: `export BOOKS_KEY=/, "", {});
     fails("the key in a body", 'Body.Form(["title": book.Title])', 'Body.Text($"{key}")', /C0305/);
     const alone = /^npx --no-install cairn run (--grant .*) app\.crn$/m.exec(own)?.[1];
     if (!alone) throw new Error("the second page no longer runs a file alone");
@@ -139,7 +140,7 @@ async function ownProgram(file) {
     const cli = join(at, "node_modules/cairn-lang/cli.mjs");
     const r = spawnSync(process.execPath, [cli, "run", ...alone.replaceAll('"', "").split(" "), "app.crn"], { cwd: single, encoding: "utf8", env: { ...process.env, ...env } });
     if (!r.stdout.startsWith('201 {"ordered":"Orbital"}')) throw new Error(`the second page's file alone printed:\n${r.stdout}${r.stderr}`);
-    console.log(`your own program: followed to the end (${blocks} blocks, five thefts refused, and one file alone)`);
+    console.log(`your own program: followed to the end (${blocks} blocks, six ways to go wrong refused, and one file alone)`);
   } finally {
     service?.kill();
   }

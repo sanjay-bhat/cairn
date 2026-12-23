@@ -6172,6 +6172,19 @@ export function cairnFrames(error, module = error.module ?? compiled) {
  * code: `Main`'s result if it returns an `int`, 101 after a panic, otherwise 0.
  */
 export async function run() {
+  // What to do about a key or a setting that stopped the program, which only whoever typed the
+  // command can (decision 0102). Said of the names the command gave, and of no others.
+  const endedHelp = (message, granted, secrets) => {
+    const unset = /Err\(Missing\(Name: "(\w+)"\)\)/.exec(message)?.[1];
+    if (unset !== undefined && (unset in secrets || granted.includes(`Env(${unset})`))) {
+      return [`help: \`${unset}\` isn't set where this command runs: \`export ${unset}=...\` first (in PowerShell, \`$env:${unset} = "..."\`)`];
+    }
+    const kept = /\`(\w+)\` goes only to /.exec(message)?.[1];
+    if (kept !== undefined && kept in secrets) {
+      return [`help: where \`${kept}\` may go is what follows it in \`--secret ${kept}=...\`, or under \`[run.secrets]\` in \`cairn.toml\``];
+    }
+    return [];
+  };
   // Started from a command line, whoever typed the command is the host: `--grant Net`
   // (more than once, or `--grant Net,Db.Read`) grants a capability (decision 0063).
   const args = HOST === "deno" ? Deno.args : typeof process !== "undefined" ? process.argv.slice(2) : [];
@@ -6277,7 +6290,7 @@ export async function run() {
     }
     // Ended by a `?` (decision 0094): an error the program met and passed on, not a bug.
     if (panic instanceof CairnEnded) {
-      console.error(["error: " + panic.message, ...frames, ...trail].join("\n"));
+      console.error(["error: " + panic.message, ...frames, ...trail, ...endedHelp(panic.message, grant, secrets)].join("\n"));
       return 1;
     }
     console.error(["panic: " + panic.message, ...frames, ...trail].join("\n"));

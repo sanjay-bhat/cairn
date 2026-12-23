@@ -2,7 +2,7 @@
 // program that calls tools; the runner checks it, says what it reaches, and refuses it
 // before any of it runs if it reaches a tool its grant doesn't cover, declares an `extern`,
 // or reaches a tool whose definition has changed since it was pinned. Then it runs it in a
-// worker thread with limits on steps, tool calls, time, memory and output, and says how it
+// process of its own with limits on steps, tool calls, time, memory and output, and says how it
 // ended: `errors`, `refused`, `finished`, `panicked`, `ended` (decision 0094) or `budget`.
 //
 //   const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
@@ -13,6 +13,7 @@
 // No dependencies, as the package has none: `fromMcp` takes any object with `callTool`, as
 // an MCP client has.
 
+import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -23,17 +24,20 @@ import { execute } from "./codemode-worker.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let compiler;
-const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));
+let module;
+const compile = async () => (compiler ??= await loadCompiler((module ??= await WebAssembly.compile(readFileSync(join(here, "compiler.wasm"))))));
 
 /**
  * The budget a run gets where its host says nothing. Provisional: decision 0093 sets the
  * defaults from what the gate's programs use, once the primer is measured.
  */
-export const DEFAULT_BUDGET = Object.freeze({ steps: 1_000_000, ms: 30_000, memoryMb: 256, output: 16_000 });
+export const DEFAULT_BUDGET = Object.freeze({ steps: 1_000_000, ms: 30_000, memoryMb: 256, output: 16_000, sent: 10_000_000, calls: Object.freeze({ Tool: 10_000 }) });
 
 /** The least memory a run's worker starts with, and the longest a run may be given. */
 const MIN_MEMORY_MB = 16;
 const MAX_MS = 2 ** 31 - 1;
+/** How long a program's check may take, unless the host says: one takes a few thousandths of a second. */
+const CHECK_MS = 10_000;
 
 const own = (o, k) => o !== null && typeof o === "object" && Object.hasOwn(o, k);
 const day = () => {
@@ -44,10 +48,19 @@ const day = () => {
 const listText = (list) => (typeof list === "string" ? list : JSON.stringify(list));
 // What a replay says of a call is at most this long.
 const shorter = (s) => (String(s).length > 2000 ? `${String(s).slice(0, 2000)}... (cut)` : String(s));
+// An error's own words. A host's function may throw anything, and what has no words is still
+// a failure.
+const words = (e) => {
+  try {
+    return String(e?.message ?? e);
+  } catch {
+    return "it failed, and gave no reason";
+  }
+};
 const sha = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
 /** The version of the trace a run records (decision 0093): milestone 3 widens it. */
-export const TRACE_VERSION = 2;
+export const TRACE_VERSION = 3;
 
 /**
  * A server's tool list, as MCP's `tools/list` gives it, as the Cairn file `cairn tools`
@@ -158,9 +171,12 @@ const pascal = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].t
  * A runner over `tools`: for each server, by the name its file was generated under,
  * `declarations` (that file's text), `call(tool, argumentsJson)` resolving to the answer as
  * JSON text (`fromMcp`, `fromFunctions`), and optionally `live`, the server's tool list now,
- * which a reached tool's pin is held to before a run.
+ * which a reached tool's pin is held to before a run. A program is checked in a thread of its
+ * own, for at most `checkMs`: a model wrote it, and one written to be slow to check would
+ * otherwise stop the host (Phase 5's security audit, 5-1).
  */
-export async function createRunner({ tools } = {}) {
+export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
+  if (!Number.isSafeInteger(checkMs) || checkMs < 1 || checkMs > MAX_MS) throw new TypeError(`\`checkMs\` is a whole number of milliseconds, from 1 to ${MAX_MS}`);
   if (tools === null || typeof tools !== "object" || Object.keys(tools).length === 0) {
     throw new TypeError("createRunner needs `tools`: each server's `declarations` and `call`");
   }
@@ -184,6 +200,8 @@ export async function createRunner({ tools } = {}) {
   const shown = await c.request({ command: "codemode", tools: handed, signatures: true });
   const signatures = shown.signatures.map(([server, text]) => `// The tools of \`${server}\`.\n${text}`).join("\n");
 
+  const ask = checker(checkMs);
+
   const report = (r) => {
     const diagnostics = r.diagnostics;
     return {
@@ -197,14 +215,14 @@ export async function createRunner({ tools } = {}) {
   /** Checks `code` without running any of it: its errors with their fixes, and its reach. */
   async function check(code) {
     if (typeof code !== "string") throw new TypeError("check takes the program's text");
-    const r = await c.request({ command: "codemode", tools: handed, program: code, build: false });
+    const r = await ask({ command: "codemode", tools: handed, program: code, build: false });
     if (!r.ok) throw new Error(r.stderr.replace(/^error: /, "").trim());
     const checked = report(r.report);
     return { ok: checked.errors.length === 0, ...checked };
   }
 
   /**
-   * Runs `code` with `grant`, under `budget`, in a worker unless `inline`. With `record`, the
+   * Runs `code` with `grant`, under `budget`, in a process of its own unless `inline`. With `record`, the
    * result has a `trace`: every tool call in order, with its arguments, its answer and the
    * step it was made at, which `replay` answers from.
    */
@@ -244,30 +262,33 @@ export async function createRunner({ tools } = {}) {
       if (!grantable(g)) throw new TypeError(`\`${g}\` isn't a tool's capability, a server's or \`Tool\`: a code-mode program is granted tools and nothing else`);
     }
     const limits = { ...DEFAULT_BUDGET, ...budget };
-    for (const k of ["steps", "ms", "memoryMb", "output"]) {
+    for (const k of ["steps", "ms", "memoryMb", "output", "sent"]) {
       if (!Number.isSafeInteger(limits[k]) || limits[k] < 0) throw new TypeError(`\`budget.${k}\` is a whole number, 0 or more`);
     }
     // A worker can't start in less, and a timer can't wait longer (review of 20 December 2026:
     // 2 MB ended the host itself, and 2^31 ms ended the run at once).
     if (limits.memoryMb < MIN_MEMORY_MB) throw new TypeError(`\`budget.memoryMb\` is at least ${MIN_MEMORY_MB}`);
     if (limits.ms > MAX_MS) throw new TypeError(`\`budget.ms\` is at most ${MAX_MS}`);
-    const calls = own(budget, "calls") ? budget.calls : {};
+    const given = own(budget, "calls") ? budget.calls : {};
     // A limit of calls names what a grant can (a tool, a server or \`Tool\`) and is a whole
     // number: a misspelt one was no limit at all (review of 20 December 2026).
-    if (calls === null || typeof calls !== "object" || Array.isArray(calls)) throw new TypeError("`budget.calls` is an object: a capability to a number of calls");
-    for (const [key, limit] of Object.entries(calls)) {
+    if (given === null || typeof given !== "object" || Array.isArray(given)) throw new TypeError("`budget.calls` is an object: a capability to a number of calls");
+    for (const [key, limit] of Object.entries(given)) {
       if (!grantable(key)) throw new TypeError(`\`budget.calls\` names \`${key}\`, which isn't a tool's capability, a server's or \`Tool\``);
       if (!Number.isSafeInteger(limit) || limit < 0) throw new TypeError(`\`budget.calls["${key}"]\` is a whole number, 0 or more`);
     }
-    return { limits, calls };
+    // A run whose host says nothing of calls has a limit of them all the same.
+    limits.calls = { ...DEFAULT_BUDGET.calls, ...given };
+    return limits;
   }
 
   async function go(code, { grant = [], budget = {}, inline = false, record = false, approve } = {}, replaying) {
     if (typeof code !== "string") throw new TypeError("run takes the program's text");
     if (approve !== undefined && typeof approve !== "function") throw new TypeError("`approve` is a function: it is asked before each call, and only `true` lets the call be made");
-    const { limits, calls } = limitsOf(grant, budget);
+    const limits = limitsOf(grant, budget);
 
-    const r = await c.request({ command: "codemode", tools: handed, program: code, build: true });
+    const asked = { command: "codemode", tools: handed, program: code, build: true, memoryMb: limits.memoryMb };
+    const r = await (inline ? c.request(asked) : ask(asked));
     if (!r.ok) throw new Error(r.stderr.replace(/^error: /, "").trim());
     // The module's bytes, copied out before the compiler is asked anything else.
     const wasm = r.wasm === undefined ? undefined : new Uint8Array(r.wasm);
@@ -312,7 +333,7 @@ export async function createRunner({ tools } = {}) {
     }
     const live = servers.filter((s) => s.live !== undefined);
     if (live.length > 0) {
-      const changed = await c.request({ command: "codemode", tools: handed, live: live.map((s) => ({ server: s.server, list: listText(s.live) })) });
+      const changed = await (inline ? c.request.bind(c) : ask)({ command: "codemode", tools: handed, live: live.map((s) => ({ server: s.server, list: listText(s.live) })) });
       if (!changed.ok) throw new Error(changed.stderr.replace(/^error: /, "").trim());
       for (const ch of changed.changed) {
         const owner = pascal(ch.server);
@@ -373,13 +394,19 @@ export async function createRunner({ tools } = {}) {
       if (!clock.over) Object.assign(entry, how, { settled: settled++ });
     };
     const answers = replaying ? inOrder(replaying.changed, inline ? () => stopRun({ outcome: "budget", output: "", steps: null, budget: { limit: "time", max: limits.ms } }) : null, limits.ms) : null;
-    // A tool call: counted against every limit that covers its capability, and made only
-    // within all of them; or, in a replay, answered from the trace.
+    // A tool call, made or, in a replay, answered from the trace. What a program sends, and how
+    // often, was held to its budget where it runs (`codemode-worker.mjs`), so nothing past it
+    // reaches this thread, whose memory and time are the host's (the audit's 5-2).
     const made = {};
-    const counted = {};
+    // The calls stopped there, the first hundred of them: the program was told of each.
+    const stoppedAt = (module, method, step, message) => {
+      const s = servers.find((x) => `tools:${x.server}` === module);
+      const pin = s?.pins.find((p) => p.method === method);
+      if (pin && !clock.over) all.push({ capability: `${s.owner}.${method}`, tool: pin.tool, step, failed: { name: "Error", message } });
+    };
     // Whether the run is over, and its clock, which stops while a call waits for a yes.
     const clock = { hold() {}, release() {}, spent: () => false, over: false };
-    const callTool = async (module, method, given, step) => {
+    const callTool = async (module, method, args, step, shown) => {
       const s = servers.find((x) => `tools:${x.server}` === module);
       const pin = s?.pins.find((p) => p.method === method);
       if (!pin) throw Object.assign(new Error(`no such tool: ${module} ${method}`), { name: "Error" });
@@ -387,7 +414,6 @@ export async function createRunner({ tools } = {}) {
       if (!grant.some((g) => covers(g, cap))) throw new Error(`\`${cap}\` isn't granted to this run`);
       // Its result is already the host's, so nothing more is made, asked or written down.
       if (clock.over || clock.spent()) throw new Error("the run has ended");
-      const { args, wrong } = exactly(given);
       if (replaying) {
         const at = next++;
         const expected = replaying.trace.calls[at];
@@ -409,31 +435,27 @@ export async function createRunner({ tools } = {}) {
         return expected.answer;
       }
       // Recorded before it is made or refused, so a replay gives the program the same.
-      const entry = { capability: cap, tool: pin.tool, arguments: args, step };
-      if (record) recorded.push(entry);
+      const entry = { capability: cap, tool: pin.tool, step };
+      if (record) {
+        entry.arguments = args;
+        recorded.push(entry);
+      }
       all.push(entry);
       const failed = (e) => {
-        settle(entry, { failed: { name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) } });
+        settle(entry, { failed: { name: "Error", message: words(e) } });
         return e;
       };
-      if (wrong) throw failed(new Error(wrong));
-      for (const [key, limit] of Object.entries(calls)) {
-        if (covers(key, cap) && (counted[key] ?? 0) >= limit) {
-          throw failed(Object.assign(new Error(JSON.stringify({ capability: key, limit })), { name: "CairnBudgetExceeded" }));
-        }
-      }
-      for (const key of Object.keys(calls)) if (covers(key, cap)) counted[key] = (counted[key] ?? 0) + 1;
       // Asked for within its budget, so a program can't ask a person more often than that
       // either. Only `true` is a yes; an error while asking is a no (decision 0097).
       if (approve !== undefined) {
         let said;
         clock.hold();
         try {
-          said = await approve({ server: s.server, tool: pin.tool, capability: cap, arguments: visible(args), step });
+          said = await approve({ server: s.server, tool: pin.tool, capability: cap, arguments: shown ?? args, step });
         } catch (e) {
-          said = `asking failed: ${e?.message ?? e}`;
+          said = `asking failed: ${words(e)}`;
         } finally {
-          clock.release();
+          await clock.release();
         }
         // The run may have ended while a person thought: nothing is called for it then.
         if (clock.over) throw new Error("the run ended before the call was approved");
@@ -456,14 +478,21 @@ export async function createRunner({ tools } = {}) {
       wasm,
       steps: limits.steps,
       output: limits.output,
+      sent: limits.sent,
+      memoryMb: limits.memoryMb,
+      calls: limits.calls,
+      // Whether a person is shown each call's arguments first.
+      asks: approve !== undefined && !replaying,
       grant,
+      // The limits of calls that cover each tool.
+      covering: Object.fromEntries(servers.flatMap((s) => s.pins.map((p) => [`tools:${s.server} ${p.method}`, Object.keys(limits.calls).filter((k) => covers(k, `${s.owner}.${p.method}`))]))),
       servers: Object.fromEntries(servers.map((s) => [`tools:${s.server}`, s.pins.map((p) => p.method)])),
       // The tools the grant covers (decision 0093, section 1, the third of the three things
       // that hold a program to its grant): every other binding is handed a function that
       // refuses, so the program loads and the server is never reached.
       granted: servers.flatMap((s) => s.pins.filter((p) => grant.some((g) => covers(g, `${s.owner}.${p.method}`))).map((p) => `tools:${s.server} ${p.method}`)),
     };
-    const ended = inline ? await runInline(job, callTool, stopped) : await runInWorker(job, limits, callTool, stopped, clock);
+    const ended = inline ? await runInline(job, callTool, stoppedAt, stopped) : await runInProcess(job, limits, callTool, stoppedAt, stopped, clock);
     clock.over = true;
     answers?.stop();
     const failures = all
@@ -473,9 +502,9 @@ export async function createRunner({ tools } = {}) {
         capability: e.capability,
         step: e.step,
         made: e.made === true,
-        message: e.failed ? (e.failed.name === "CairnBudgetExceeded" ? "past its budget of calls" : e.failed.message) : e.made ? "no answer before the run ended: it may still have been done" : "the run ended before it was allowed",
+        message: e.failed ? e.failed.message : e.made ? "no answer before the run ended: it may still have been done" : "the run ended before it was allowed",
       }));
-    const result = { ...ended, reach, calls: made, failures, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls and output" } : {}) };
+    const result = { ...ended, reach, calls: made, failures, ...(inline ? { inline: "time and memory aren't limited inline: only steps, calls, what they send, buffers and output" } : {}) };
     if (record) {
       result.trace = {
         cairnTrace: TRACE_VERSION,
@@ -483,7 +512,7 @@ export async function createRunner({ tools } = {}) {
         program: programHash,
         tools: reachedPins,
         grant,
-        budget: { ...limits, ...(Object.keys(calls).length > 0 ? { calls } : {}) },
+        budget: limits,
         calls: recorded,
         outcome: result.outcome,
         steps: result.steps,
@@ -501,78 +530,10 @@ export async function createRunner({ tools } = {}) {
   return { signatures, check, run, replay };
 }
 
-async function runInline(job, callTool, stopped) {
+async function runInline(job, callTool, stoppedAt, stopped) {
   let printed = "";
   const onOutput = (text) => (printed += text);
-  return Promise.race([execute({ ...job, call: callTool, onOutput }), stopped.then((result) => ({ ...result, output: printed }))]);
-}
-
-/**
- * A call's arguments, as the one text that is shown, recorded and sent. The program's own text
- * is read and written again, so whoever reads it reads the same: a name written twice is read
- * as its first by one reader and its last by another, and a number a `double` can't hold
- * changes in any reader that is JavaScript (review of 22 December 2026: a person was shown one address
- * and the server sent another). Either is refused, with `wrong` saying why.
- */
-function exactly(given) {
-  const refuse = (why) => ({ args: given, wrong: `the call wasn't made: ${why}` });
-  let value;
-  try {
-    value = JSON.parse(given);
-  } catch {
-    return refuse("an argument given as JSON text isn't one JSON value");
-  }
-  try {
-    const why = unlike(given);
-    return why === null ? { args: JSON.stringify(value) } : refuse(why);
-  } catch (e) {
-    return refuse(`its arguments couldn't be read: ${e?.message ?? e}`);
-  }
-}
-
-/**
- * What in a JSON text two readers would read differently, or `null`. It is known to be JSON,
- * so its strings, numbers and brackets are all there is to look at. A string is walked, not
- * matched: a pattern for one ran out of stack at a few million escapes (review of
- * 22 December 2026).
- */
-function unlike(json) {
-  const open = [];
-  const colon = /[ \t\r\n]*:/y;
-  const number = /-?\d[\d.eE+-]*/y;
-  for (let i = 0; i < json.length; i++) {
-    const c = json[i];
-    if (c === "{") open.push(new Set());
-    else if (c === "}") open.pop();
-    else if (c === '"') {
-      const start = i;
-      for (i++; json[i] !== '"'; i++) if (json[i] === "\\") i++;
-      colon.lastIndex = i + 1;
-      if (!colon.test(json)) continue;
-      const name = JSON.parse(json.slice(start, i + 1));
-      if (open.at(-1).has(name)) return `its arguments have ${JSON.stringify(name)} twice`;
-      open.at(-1).add(name);
-    } else if (c === "-" || (c >= "0" && c <= "9")) {
-      number.lastIndex = i;
-      const [token] = number.exec(json);
-      const n = Number(token);
-      if (!Number.isFinite(n) || decimal(token) !== decimal(JSON.stringify(n))) return `${token.slice(0, 40)} is a number that can't be sent exactly`;
-      i += token.length - 1;
-    }
-  }
-  return null;
-}
-
-/** A JSON number as its digits and its power of ten: one text for one value, `1.50` as `1.5`. */
-function decimal(token) {
-  const [, minus, whole, fraction = "", power = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE](.+))?$/.exec(token);
-  const digits = whole + fraction;
-  let from = 0;
-  let to = digits.length;
-  while (from < to && digits[from] === "0") from++;
-  while (to > from && digits[to - 1] === "0") to--;
-  if (from === to) return "0";
-  return `${minus}${digits.slice(from, to)}e${Number(power) - fraction.length + digits.length - to}`;
+  return Promise.race([execute({ ...job, call: callTool, onStopped: stoppedAt, onOutput }), stopped.then((result) => ({ ...result, output: printed }))]);
 }
 
 /**
@@ -625,115 +586,221 @@ function inOrder(changed, stuck, ms) {
 }
 
 /**
- * JSON text with every character in it that can't be seen, or that moves a terminal's cursor,
- * written as its escape: the same value, so what a person is shown before they say yes is what
- * will be sent (decision 0095, P-7). A space is the one blank left as it is.
- */
-function visible(json) {
-  return json.replace(/(?! )[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, (c) =>
-    Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""),
-  );
-}
-
-/**
  * The time a run has: `ms` from its start, a tool's own time included. While a call waits for
- * a person (`hold`), only the time the program is busy counts, read from the worker's event
- * loop: a program that asked and then looped in another task would otherwise loop for as long
- * as the person took to answer. Time already spent when a yes comes ends the run before the
- * call it allowed is made.
+ * a person (`hold`), only the time the program is busy counts, as its process reports it: a
+ * program that asked and then looped in another task would otherwise loop for as long as the
+ * person took to answer. Time already spent when a yes comes ends the run before the call it
+ * allowed is made. `watch(on)` asks for reports as they come, and `report()` for one now.
  */
-function makeClock(ms, worker, ended) {
-  const idle = () => worker.performance.eventLoopUtilization().idle;
+function makeClock(ms, { watch, report }, ended) {
   let left = ms;
   let at = performance.now();
-  let idleAt = 0;
   let waiting = 0;
+  // The last report while waiting: what is between two is charged.
+  let base = null;
   let timer;
+  const check = () => (left <= 0 && ended(), left <= 0);
   const charge = () => {
     const now = performance.now();
-    const idleNow = idle();
-    left -= waiting > 0 ? Math.max(0, now - at - (idleNow - idleAt)) : now - at;
+    if (waiting === 0) left -= now - at;
     at = now;
-    idleAt = idleNow;
   };
   const arm = () => {
     clearTimeout(timer);
+    if (waiting > 0) return;
     timer = setTimeout(() => {
       charge();
-      if (left <= 0) ended();
-      else arm();
-    }, Math.max(left, waiting > 0 ? 50 : 1));
+      if (!check()) arm();
+    }, Math.max(left, 1));
   };
   arm();
   return {
-    hold: () => (charge(), (waiting += 1), arm()),
-    release: () => {
+    hold: () => {
       charge();
+      waiting += 1;
+      if (waiting > 1) return;
+      base = null;
+      arm();
+      watch(true);
+    },
+    reported: (r) => {
+      if (waiting === 0) return;
+      if (base !== null) left -= Math.max(0, r.busy - base);
+      base = r.busy;
+      check();
+    },
+    release: async () => {
+      await report();
       waiting -= 1;
-      if (left <= 0) ended();
-      else arm();
+      if (waiting === 0) {
+        watch(false);
+        at = performance.now();
+      }
+      if (!check()) arm();
     },
     // Whether its time is up, which ends it: a host too busy to run the timer may read a
     // call first (review of 22 December 2026: a tool was called after its run had ended).
-    spent: () => {
-      charge();
-      if (left <= 0) ended();
-      return left <= 0;
-    },
+    spent: () => (charge(), check()),
     stop: () => clearTimeout(timer),
   };
 }
 
-function runInWorker(job, limits, callTool, stopped, clock) {
+/**
+ * The compiler in a thread of its own, one request at a time, each for at most `ms`. One that
+ * takes longer ends its thread, and the next request starts another. The thread doesn't keep
+ * the host's process alive but while a request waits.
+ */
+function checker(ms) {
+  let worker;
+  let last = Promise.resolve();
+  const one = (input) =>
+    new Promise((resolve, reject) => {
+      const w = (worker ??= new Worker(new URL("./codemode-worker.mjs", import.meta.url), { workerData: { cairnCompiler: module }, execArgv: [] }));
+      const done = (settle, value, gone) => {
+        clearTimeout(timer);
+        w.off("message", answered).off("error", failed).off("exit", exited);
+        w.unref();
+        if (gone) {
+          worker = undefined;
+          // An error after this is nobody's: the thread is being ended.
+          w.on("error", () => {});
+          w.terminate();
+        }
+        settle(value);
+      };
+      const answered = (m) => (m.ok ? done(resolve, m.reply) : done(reject, Object.assign(new Error(m.message), { name: m.name })));
+      const failed = (e) => done(reject, e, true);
+      const exited = () => done(reject, new Error("the compiler's thread stopped"), true);
+      const timer = setTimeout(() => done(resolve, tooSlow(ms), true), ms);
+      w.on("message", answered).on("error", failed).on("exit", exited);
+      w.ref();
+      w.postMessage(input);
+    });
+  return (input) => {
+    const next = last.then(() => one(input));
+    last = next.catch(() => {});
+    return next;
+  };
+}
+
+// What the compiler would say of a program it had no time for.
+const tooSlow = (ms) => ({
+  ok: true,
+  report: {
+    diagnostics: [
+      {
+        code: "C0118",
+        severity: "error",
+        message: `this program took more than ${ms / 1000} seconds to check`,
+        file: "src/main.crn",
+        span: { start: 0, end: 0, line: 1, column: 1, endLine: 1, endColumn: 1 },
+        notes: ["write a shorter or simpler one"],
+        fixes: [],
+      },
+    ],
+    reach: [],
+    externs: [],
+  },
+  uses: [],
+  parents: [],
+});
+
+/** How long a run's process may take to start: one takes a few hundredths of a second. */
+const START_MS = 30_000;
+
+/**
+ * Runs a program in a process of its own (`codemode-child.mjs`), which is killed when the run
+ * is over. A thread of the host's wasn't enough: a program that kept long strings made V8 end
+ * the whole process, and one long search of a string went on after its time (the review of
+ * the fixes to Phase 5's security audit). The process is given nothing of the host's: an
+ * empty environment, no flags, and no way to write but the messages read here.
+ */
+function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
   return new Promise((resolve) => {
-    stopped.then((result) => finish({ ...result, output: printed }));
     let settled = false;
+    let time;
     // What it has printed so far, which a run stopped for time or memory still hands back.
     let printed = "";
-    const worker = new Worker(new URL("./codemode-worker.mjs", import.meta.url), {
-      workerData: { ...job, cairnCodemode: 1 },
-      // Not the host's own flags: \`--input-type\` and the like stop a worker before it starts.
-      execArgv: [],
-      resourceLimits: { maxOldGenerationSizeMb: limits.memoryMb, maxYoungGenerationSizeMb: Math.max(4, Math.min(64, Math.floor(limits.memoryMb / 8))) },
-      // What the loader writes of its own goes nowhere: the run's output is what it printed.
-      stdout: true,
-      stderr: true,
-    });
-    worker.stdout.resume();
-    worker.stderr.resume();
+    let child;
+    // A message to a process that has just ended is lost, which its end already says.
+    const send = (m) => {
+      if (!settled && child.connected) child.send(m, () => {});
+    };
+    const reports = new Map();
+    let asked = 0;
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      time.stop();
+      clearTimeout(starting);
+      time?.stop();
       // Nothing holds or releases a clock that has stopped.
       clock.hold = clock.release = clock.spent = () => {};
       clock.over = true;
+      for (const answer of reports.values()) answer();
+      child?.kill("SIGKILL");
       resolve(result);
-      worker.terminate();
     };
-    const time = makeClock(limits.ms, worker, () => finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "time", max: limits.ms } }));
-    clock.hold = time.hold;
-    clock.release = time.release;
-    clock.spent = time.spent;
-    worker.on("message", async (m) => {
-      if (m.type === "done") return finish(m.done);
-      if (m.type === "printed") {
-        printed += m.s;
-        return;
-      }
-      // One still in the queue when the run ended isn't made.
-      if (m.type !== "call" || settled) return;
-      try {
-        const text = await callTool(m.module, m.method, m.args, m.step);
-        if (!settled) worker.postMessage({ id: m.id, ok: true, text });
-      } catch (e) {
-        if (!settled) worker.postMessage({ id: m.id, ok: false, name: e?.name === "CairnBudgetExceeded" ? e.name : "Error", message: String(e?.message ?? e) });
+    const failed = (message) => finish({ outcome: "panicked", output: printed, steps: null, panic: { message, frames: [] } });
+    const starting = setTimeout(() => failed("the runner's process didn't start"), START_MS);
+    try {
+      child = fork(join(here, "codemode-child.mjs"), [], {
+        // Electron's own program is Node only when told so, and Windows starts nothing
+        // without its root.
+        env: { ELECTRON_RUN_AS_NODE: "1", ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}) },
+        execArgv: [],
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+        serialization: "json",
+        windowsHide: true,
+      });
+    } catch (e) {
+      return failed(`the runner's process couldn't start: ${words(e)}`);
+    }
+    stopped.then((result) => finish({ ...result, output: printed }));
+    child.on("message", async (m) => {
+      if (settled) return;
+      if (m.type === "started") {
+        clearTimeout(starting);
+        time = makeClock(
+          limits.ms,
+          {
+            watch: (on) => send({ type: "watch", on }),
+            report: () =>
+              new Promise((answer) => {
+                if (settled) return answer();
+                const id = ++asked;
+                reports.set(id, answer);
+                send({ type: "report", id });
+              }),
+          },
+          () => finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "time", max: limits.ms } }),
+        );
+        clock.hold = time.hold;
+        clock.release = time.release;
+        clock.spent = time.spent;
+      } else if (m.type === "report") {
+        time.reported(m);
+        reports.get(m.id)?.();
+        reports.delete(m.id);
+      } else if (m.type === "done") finish({ ...m.done, output: printed });
+      else if (m.type === "printed") printed += m.s;
+      else if (m.type === "stopped") stoppedAt(m.module, m.method, m.step, m.message);
+      else if (m.type === "call") {
+        try {
+          const text = await callTool(m.module, m.method, m.args, m.step, m.shown);
+          send({ id: m.id, ok: true, text });
+        } catch (e) {
+          send({ id: m.id, ok: false, name: "Error", message: words(e) });
+        }
       }
     });
-    worker.on("error", (e) => {
-      if (e?.code === "ERR_WORKER_OUT_OF_MEMORY") finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "memory", max: limits.memoryMb } });
-      else finish({ outcome: "panicked", output: printed, steps: null, panic: { message: `the runner's worker stopped: ${e?.message ?? e}`, frames: [] } });
+    child.on("error", (e) => failed(`the runner's process couldn't start: ${e.message}`));
+    // V8 ends its process when it has no memory left, and a system short of it ends it from
+    // outside: either is a signal, or the code a shell gives one.
+    child.on("exit", (code, signal) => {
+      if (signal !== null || code >= 128) finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "memory", max: limits.memoryMb } });
+      else failed("the runner's process stopped before the program ended");
     });
-    worker.on("exit", () => finish({ outcome: "panicked", output: printed, steps: null, panic: { message: "the runner's worker stopped before the program ended", frames: [] } }));
+    // One that couldn't start has no way to be sent anything, and says so by its error.
+    send({ ...job, wasm: Buffer.from(job.wasm).toString("base64") });
   });
 }

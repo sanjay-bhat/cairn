@@ -124,6 +124,8 @@ pub struct Whole<'a> {
     pub log: &'a crate::project::LogSettings,
     /// Whether the module counts its steps (decision 0093).
     pub steps: bool,
+    /// The most linear memory it may have, in pages, when its host set one.
+    pub memory_pages: Option<u32>,
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
@@ -134,6 +136,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         let mut m = Gen::new(whole.file, whole.types, whole.syms);
         m.test_mode = tests;
         m.steps = whole.steps;
+        m.memory_pages = whole.memory_pages;
         m.names = Some(whole.names);
         m.consts = Some(whole.consts);
         m.sources = whole.sources;
@@ -719,6 +722,8 @@ struct Gen<'a> {
     lambdas: u32,
     /// The program uses buffers, so the module has a linear memory.
     uses_memory: bool,
+    /// The most linear memory it may have, in pages, when its host set one.
+    memory_pages: Option<u32>,
     /// Functions the loader calls by name, such as the one that releases a buffer.
     host_exports: Vec<buffers::HostExport>,
     /// A line of the `cairn.exports` section for each `public` function offered to the
@@ -921,6 +926,7 @@ impl<'a> Gen<'a> {
             next_global: 0,
             lambdas: 0,
             uses_memory: false,
+            memory_pages: None,
             host_exports: Vec::new(),
             offered: Vec::new(),
             left: Vec::new(),
@@ -1626,11 +1632,14 @@ impl<'a> Gen<'a> {
         let mut memories = wasm_encoder::MemorySection::new();
         if self.uses_memory {
             // One page to start with; the allocator grows it. The maximum is all a 32-bit
-            // memory can have: declaring it lets the host see the memory as a buffer that
-            // grows in place.
+            // memory can have, or what its host allows: declaring it lets the host see the
+            // memory as a buffer that grows in place.
             memories.memory(wasm_encoder::MemoryType {
                 minimum: 1,
-                maximum: Some(65536),
+                maximum: Some(
+                    self.memory_pages
+                        .map_or(65536, |p| u64::from(p.clamp(1, 65536))),
+                ),
                 memory64: false,
                 shared: false,
                 page_size_log2: None,
@@ -1896,6 +1905,9 @@ fn scalar_valtype(t: &Ty) -> Result<Option<ValType>, ()> {
 
 /// Which feature a type belongs to, and the phase that compiles it.
 fn type_feature(t: &Ty) -> (String, u8) {
+    if objects::ever_larger(t) {
+        return ("a type that holds ever larger copies of itself".into(), 2);
+    }
     // Generic code made for a type that can't be a key: the checker saw only `K`.
     if let Ty::Map(k, _) | Ty::Set(k) = t {
         if matches!(

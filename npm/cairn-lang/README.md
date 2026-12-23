@@ -96,7 +96,7 @@ say: `cairn why` marks each one.
 
 ## Code mode
 
-`cairn-lang/codemode` runs a program a model wrote against your tools (decision 0093): it checks it, refuses it before any of it runs if it reaches a tool you didn't grant, and runs it in a worker thread with limits on steps, tool calls, time, memory and output.
+`cairn-lang/codemode` runs a program a model wrote against your tools (decision 0093): it checks it, refuses it before any of it runs if it reaches a tool you didn't grant, and runs it in a process of its own with limits on steps, tool calls, time, memory and output.
 
 ```js
 import { PRIMER, createRunner, declareTools, explain, fromMcp } from "cairn-lang/codemode";

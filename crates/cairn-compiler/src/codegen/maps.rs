@@ -109,12 +109,12 @@ impl Gen<'_> {
 
     /// Whether `==` on `t` compares by value all the way down, so it can be hashed.
     /// Each type is looked into once, as in the checker.
-    fn hashable(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    fn hashable(&self, t: &Ty, seen: &mut crate::check::Looked) -> bool {
         match t {
             Ty::Bool | Ty::Byte | Ty::Int | Ty::Long | Ty::Float | Ty::Double | Ty::Str => true,
             Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, seen)),
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => match self.def_of(t) {
-                Some(_) if crate::check::stop_looking(t, seen) => true,
+                Some(_) if seen.stops_at(t) => true,
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Enum) => {
                     let fields = def.fields.iter().map(|f| &f.ty);
                     let in_cases = def
@@ -139,7 +139,7 @@ impl Gen<'_> {
         if let Some(found) = self.gc_ids.get(&key) {
             return found.clone();
         }
-        if !self.hashable(&k, &mut Vec::new()) {
+        if !self.hashable(&k, &mut Default::default()) {
             self.gc_ids.insert(key, Err(t.clone()));
             return Err(t.clone());
         }

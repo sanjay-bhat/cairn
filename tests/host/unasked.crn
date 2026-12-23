@@ -1,0 +1,29 @@
+// A program that reads what a service repeats and never says it wants a key, driven by
+// `unasked.mjs` (Phase 5's security audit, 5-4 to 5-7 and 5-10): it uses no `Std.Env`, so
+// nothing in it shows that its host holds one.
+using Std.Http;
+uses Net;
+
+public async string Read(string url) uses Net {
+    match await Http.Get(url) {
+        Ok(got) => { return $"{got.Status} {got.Text()} [content-length {got.Header("content-length")}]"; }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public async string Streamed(string url) uses Net {
+    match await Http.Stream(Request.Get(url)) {
+        Ok(got) => {
+            var all = "";
+            await foreach (piece in got.Lines()) {
+                all = $"{all}{piece}";
+            }
+            return all;
+        }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public async string Part(string url) uses Net {
+    return $"{await Http.Get(url, headers: ["range": "bytes=0-5"])}";
+}

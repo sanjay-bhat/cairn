@@ -1808,10 +1808,29 @@ const HTTP_METHOD = /^(?!(?:connect|trace|track)$)[A-Za-z]+$/i;
 // whose answer the next request on that connection takes for its own (decision 0100).
 const HTTP_FRAMING = new Set(["host", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-connection", "upgrade", "te", "trailer", "expect"]);
 
+const HTTP_FAILS = new WeakSet();
 const httpFail = (name, message) => {
   const e = new Error(message);
   e.name = name;
+  HTTP_FAILS.add(e);
   return e;
+};
+// What a program is told of a request that failed: an engine's own error can quote what it
+// was given, a key among it, so its words stay here, and ours are cleared like an answer.
+const told = (policy, f) => async (...given) => {
+  try {
+    return await f(...given);
+  } catch (e) {
+    if (policy.secrets.size === 0) throw e;
+    const why = "the request couldn't be finished";
+    if (!HTTP_FAILS.has(e)) throw httpFail("Unreachable", why);
+    try {
+      e.message = hideText(e.message, new Set([...policy.secrets.keys()].flatMap((name) => [...keyForms(policy, name)])));
+    } catch {
+      e.message = why;
+    }
+    throw e;
+  }
 };
 
 // Sends a request and follows its redirects to the response that isn't one, with the rules
@@ -1863,10 +1882,13 @@ const netRule = (text) => {
   if (under && (!host.includes(".") || /^[0-9.]+$/.test(host) || host.startsWith("["))) return null;
   return { text, under, host, port: m[3] === undefined || m[3] === "*" ? m[3] : String(Number(m[3])) };
 };
+// A name with a dot after it is the same name to DNS, so it is to a grant and a secret (5-6).
 const netFits = (rule, at) => {
+  const name = at.hostname.replace(/\.$/, "");
+  const named = rule.host.replace(/\.$/, "");
   const port = at.port === "" ? (at.protocol === "https:" ? "443" : "80") : at.port;
   if (rule.port === undefined ? at.port !== "" : rule.port !== "*" && rule.port !== port) return false;
-  return rule.under ? at.hostname.endsWith(`.${rule.host}`) : at.hostname === rule.host;
+  return rule.under ? name.endsWith(`.${named}`) : name === named;
 };
 
 // An address's 16 bytes, an IPv4 one's as `::ffff:a.b.c.d`; null for what isn't one.
@@ -1893,7 +1915,7 @@ const addressKind = (text) => {
   const b = addressBytes(text);
   if (b === null) return null;
   const v4 = (w, x, y, z) => {
-    if ((w === 169 && x === 254) || (w === 100 && x === 100 && y === 100 && z === 200)) return "metadata";
+    if ((w === 169 && x === 254) || (w === 100 && x === 100 && y === 100 && z === 200) || (w === 168 && x === 63 && y === 129 && z === 16)) return "metadata";
     const inside =
       w === 0 || w === 10 || w === 127 || w >= 224 ||
       (w === 100 && x >= 64 && x < 128) ||
@@ -2117,28 +2139,234 @@ const authFor = (policy, auth, at) => {
     if (/[^\x20-\x7e]/.test(text)) throw fail(`${whose === "held" ? `\`${key}\`` : "a secret"} holds a character no header can`);
   }
   const whole = how === "bearer" ? `Bearer ${text}` : how === "basic" ? `Basic ${base64Of(`${user}:${text}`)}` : text;
-  // `basic`'s form of a key the host holds, beside those `keyForms` knows.
-  if (whose === "held" && how === "basic") addForms(keyForms(policy, key), base64Of(`${user}:${text}`));
   return { header, whole };
 };
-// What an answer that repeats a key would show: the key, and it as JSON (with `/` escaped or
-// not) or a URL writes it. Kept by the key's name, with `basic`'s form once it was sent.
-const addForms = (forms, text) => {
-  const json = JSON.stringify(text).slice(1, -1);
-  const url = encodeURIComponent(text.isWellFormed?.() === false ? "" : text);
-  for (const form of [text, json, json.replaceAll("/", "\\/"), url, url.replace(/%../g, (x) => x.toLowerCase())]) {
-    // Shorter ones are left, since taking those out would spoil answers that have nothing
-    // to do with them.
-    if (form.length >= 8) forms.add(form);
-  }
-};
+// What of a key is looked for in an answer: its text, as it is now and as it was for the
+// requests before, since a host may change it while the program runs. Kept by its name.
 const keyForms = (policy, name) => {
   if (!policy.forms.has(name)) policy.forms.set(name, new Set());
   const forms = policy.forms.get(name);
-  // Read again each time: a host may change a key while the program runs.
   const text = secretText(policy, name)?.trim();
-  if (text !== undefined && !forms.has(text)) addForms(forms, text);
+  if (text !== undefined) forms.add(text);
   return forms;
+};
+// An answer may hold a key as it is, or as JSON, a URL or a page writes it, or in base64 or
+// hex, with text of its own around it, and any of these inside another. So the answer is
+// read as each would be read, a layer at a time, and the key itself looked for in what
+// that gives; never a list of the key's spellings, which always lacks one, and never a
+// pattern made from the key, which the engine may quote in an error (Phase 5's security
+// audit, 5-5 and 5-7, and the review of its fixes). Text here has one character to a byte.
+const HTML_NAMED = {
+  __proto__: null, amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", plus: "+", sol: "/", equals: "=", colon: ":", lowbar: "_", num: "#",
+  percnt: "%", dollar: "$", excl: "!", commat: "@", period: ".", comma: ",", semi: ";", ast: "*", bsol: "\\", hyphen: "-", nbsp: "\u00a0",
+};
+const JSON_SHORT = { __proto__: null, b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+const bytesAsText = (bytes) => {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 8192) out += apply(String.fromCharCode, null, bytes.subarray(i, i + 8192));
+  return out;
+};
+const utf8AsText = (text) => bytesAsText(new TextEncoder().encode(text));
+const codeAsBytes = (code) => (code < 128 ? String.fromCharCode(code) : code > 0x10ffff ? "" : utf8AsText(String.fromCodePoint(code)));
+// One layer of escapes, whichever writer's: JSON's and JavaScript's, a URL's, a page's, and
+// the zero bytes of text in UTF-16.
+const ESCAPED =
+  /\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]{1,6})\}|\\x([0-9a-fA-F]{2})|\\([bfnrt"'\\/])|%([0-9a-fA-F]{2})|&#0{0,16}([0-9]{1,7});|&#[xX]0{0,16}([0-9a-fA-F]{1,6});|&([a-z]{2,6});|\0/g;
+const unescaped = (m, high, low, u, braced, x, short, percent, dec, hex, named) => {
+  if (high !== undefined) return codeAsBytes(0x10000 + ((parseInt(high, 16) - 0xd800) << 10) + (parseInt(low, 16) - 0xdc00));
+  if (short !== undefined) return JSON_SHORT[short] ?? short;
+  // A byte, or in JavaScript a character, which `needlesOf` looks for too.
+  if ((percent ?? x) !== undefined) return String.fromCharCode(parseInt(percent ?? x, 16));
+  if (named !== undefined) return HTML_NAMED[named] === undefined ? m : codeAsBytes(HTML_NAMED[named].charCodeAt(0));
+  const code = u ?? braced ?? hex;
+  return code !== undefined ? codeAsBytes(parseInt(code, 16)) : dec !== undefined ? codeAsBytes(Number(dec)) : "";
+};
+// `text` with a layer of escapes undone, and where in `text` a place in that is; or null if
+// it has none.
+const layerOff = (text) => {
+  const at = [];
+  const from = [];
+  let out = "";
+  let last = 0;
+  ESCAPED.lastIndex = 0;
+  for (let m; (m = ESCAPED.exec(text)) !== null; ) {
+    const plain = apply(unescaped, null, m);
+    if (plain === m[0]) continue;
+    out += text.slice(last, m.index);
+    // Each escape is a piece of its own: any part of what it stands for is all of it.
+    at.push(out.length, out.length + plain.length);
+    from.push(m.index, m.index + m[0].length);
+    out += plain;
+    last = m.index + m[0].length;
+  }
+  if (at.length === 0) return null;
+  out += text.slice(last);
+  // The last mark at or before `n`.
+  const mark = (n) => {
+    let lo = 0;
+    let hi = at.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (at[mid] <= n) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1;
+  };
+  return {
+    text: out,
+    // Where what starts at `n` starts, and what ends at `n` ends: inside an escape, that
+    // escape's start or its end.
+    start: (n) => {
+      const k = mark(n);
+      return k < 0 ? n : k % 2 === 0 ? from[k] : from[k] + n - at[k];
+    },
+    end: (n) => {
+      const k = mark(n - 1);
+      return k < 0 ? n : k % 2 === 0 ? from[k + 1] : from[k] + n - at[k];
+    },
+  };
+};
+// What is looked for: the key, and what is left of it where a reader takes a part of the
+// key itself for an escape. One under eight characters is left, since taking it out would
+// spoil answers that have nothing to do with it.
+const needlesOf = (hide) => {
+  const needles = new Set();
+  let longest = 0;
+  for (const key of hide) {
+    if (key.length < 8) continue;
+    const text = utf8AsText(key);
+    longest = Math.max(longest, text.length);
+    const written = [text];
+    // In UTF-16 what isn't ASCII has other bytes, in one order or the other, and in Latin-1
+    // one byte.
+    if (text !== key) {
+      const units = Array.from({ length: key.length }, (_, i) => [String.fromCharCode(key.charCodeAt(i) >> 8), String.fromCharCode(key.charCodeAt(i) & 255)]);
+      written.push(key, ...[units.map(([h, l]) => l + h), units.map(([h, l]) => h + l)].map((pair) => pair.join("").replaceAll("\0", "")));
+    }
+    for (let form of written) {
+      for (let i = 0; i < 4 && form !== undefined && form.length >= 8; i++) {
+        // A form writes a space as `+`.
+        needles.add(form).add(form.replaceAll(" ", "+"));
+        form = layerOff(form)?.text;
+      }
+    }
+  }
+  // The least base64 or hex any of them could be in: most of a page's words are shorter.
+  const least = Math.min(...[...needles].map((n) => n.length));
+  return { needles: [...needles], longest, least, broken: [...needles].some((n) => /[\r\n]/.test(n)) };
+};
+// What a character may be part of: 1 is base64, 2 a line break in it, 4 hex.
+const CLASSES = (() => {
+  const of = new Uint8Array(256);
+  for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_") of[c.charCodeAt(0)] = 1;
+  for (const c of "0123456789abcdefABCDEF") of[c.charCodeAt(0)] |= 4;
+  of[10] = of[13] = 2;
+  return of;
+})();
+// The runs of base64 and of hex in `text` long enough to hold a needle, as a list of start,
+// end and whether it is hex. By hand: a pattern ran out of stack on a picture's base64.
+const runsOf = (text, least) => {
+  const out = [];
+  const sixes = Math.ceil((least * 4) / 3);
+  let six = -1;
+  let broken = 0;
+  let hex = -1;
+  for (let i = 0; i <= text.length; i++) {
+    const c = i < text.length ? CLASSES[text.charCodeAt(i)] : 0;
+    if (c & 1) {
+      if (six < 0) six = i;
+    } else if (six >= 0) {
+      if (c === 2) broken++;
+      else {
+        if (i - six - broken >= sixes) out.push(six, i, false);
+        six = -1;
+        broken = 0;
+      }
+    }
+    if (c & 4) {
+      if (hex < 0) hex = i;
+    } else if (hex >= 0) {
+      if (i - hex >= least * 2) out.push(hex, i, true);
+      hex = -1;
+    }
+  }
+  return out;
+};
+// Every place in `text` a needle is, as pairs of start and end, in no order. `inside` is how
+// many more times base64 or hex may be read inside base64 or hex. `work.left` is how many
+// characters may be read in all: under nothing, what was found isn't all there is.
+const placesOf = (text, sought, inside, work, found = []) => {
+  const layers = [];
+  const add = (start, end) => {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      start = layers[i].start(start);
+      end = layers[i].end(end);
+    }
+    found.push([start, end]);
+  };
+  for (let depth = 0; ; depth++) {
+    work.left -= text.length;
+    if (work.left < 0) return found;
+    for (const needle of sought.needles) {
+      for (let i = text.indexOf(needle); i >= 0; ) {
+        // One that starts inside another is part of the same place.
+        const start = i;
+        let end = i + needle.length;
+        for (i = text.indexOf(needle, i + 1); i >= 0 && i < end; i = text.indexOf(needle, i + 1)) end = i + needle.length;
+        add(start, end);
+      }
+    }
+    if (inside > 0) {
+      const runs = runsOf(text, sought.least);
+      for (let r = 0; r < runs.length; r += 3) {
+        const from = runs[r];
+        const run = text.slice(from, runs[r + 1]);
+        if (runs[r + 2]) {
+          for (const skip of [0, 1]) {
+            const bytes = new Uint8Array((run.length - skip) >> 1);
+            for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(run.slice(skip + i * 2, skip + i * 2 + 2), 16);
+            for (const [s, e] of placesOf(bytesAsText(bytes), sought, inside - 1, work)) add(from + skip + s * 2, from + skip + e * 2);
+          }
+          continue;
+        }
+        // Base64 may be broken into lines, and its first character may not be the run's.
+        const broken = /[\r\n]/.test(run);
+        const places = [];
+        if (broken) for (let i = 0; i < run.length; i++) if (run[i] !== "\r" && run[i] !== "\n") places.push(from + i);
+        const clean = (broken ? run.replace(/[\r\n]+/g, "") : run).replaceAll("-", "+").replaceAll("_", "/");
+        const at = (n) => (broken ? places[n] : from + n);
+        for (let skip = 0; skip < 4; skip++) {
+          const part = clean.slice(skip, clean.length - ((clean.length - skip) % 4 === 1 ? 1 : 0));
+          for (const [s, e] of placesOf(atob(part), sought, inside - 1, work)) {
+            const last = Math.min(clean.length, skip + Math.ceil((e * 4) / 3));
+            let end = at(last - 1) + 1;
+            // What fills the last group up says how long the key is.
+            if (last === clean.length) while (text[end] === "=") end++;
+            add(at(skip + Math.floor((s * 4) / 3)), end);
+          }
+        }
+      }
+    }
+    const under = depth < 4 ? layerOff(text) : null;
+    if (under === null) return found;
+    layers.push(under);
+    text = under.text;
+  }
+};
+// The same, in order and with none over another; or null where `text` costs too much to
+// read, as only text made to does. What can't be read can't be shown, nor can what follows
+// it: a key may start in the one and end in the other.
+const spansOf = (text, sought) => {
+  const work = { left: text.length * 64 + 100_000 };
+  const all = placesOf(text, sought, 3, work).sort((a, b) => a[0] - b[0]);
+  if (work.left < 0) return null;
+  const out = [];
+  for (const [start, end] of all) {
+    const last = out.at(-1);
+    if (last !== undefined && start < last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
 };
 // The keys a host is named for. Every request to it is one whose answer may hold them,
 // whether or not this one carries them: a service can show what it was sent before.
@@ -2152,26 +2380,36 @@ const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(
 // An answer from a host that is named for a key, with the key's exact text taken out: a
 // server that shows what it was sent would otherwise tell the program.
 const HIDDEN = "***";
-const hideText = (text, hide) => [...hide].reduce((t, key) => t.split(key).join(HIDDEN), text);
+const hideText = (text, hide) => {
+  const sought = needlesOf(hide);
+  if (sought.needles.length === 0) return text;
+  const spans = spansOf(text, sought);
+  if (spans === null) return HIDDEN;
+  let out = "";
+  let from = 0;
+  for (const [start, end] of spans) {
+    out += text.slice(from, start) + HIDDEN;
+    from = end;
+  }
+  return out + text.slice(from);
+};
 const hideReader = (reader, hide) => {
-  const keys = [...hide].map((k) => new TextEncoder().encode(k));
-  if (reader === undefined || reader === null || keys.length === 0) return reader;
+  if (reader === undefined || reader === null) return reader;
+  const sought = needlesOf(hide);
+  if (sought.needles.length === 0) return reader;
   const mark = new TextEncoder().encode(HIDDEN);
   // A piece may end in the middle of a key, so the end of each is kept back until the next
   // has come. How much is kept says nothing of the key: never whether the text there looks
   // like the start of one, which would tell a program that wrote the text how much of the
-  // key it had guessed. It is what follows the last line break, which no key holds, so
-  // lines and events arrive when they are sent; and at most a size that is the same for
-  // every key of an ordinary length.
-  const most = Math.ceil(Math.max(...keys.map((k) => k.length)) / 256) * 256 - 1;
-  const lines = keys.every((k) => !k.includes(10));
-  let held = new Uint8Array(0);
+  // key it had guessed. It is what follows the last line break, so lines and events arrive
+  // when they are sent; and at least a size that is the same for every key of up to 85
+  // bytes, forty-eight for each, as an escape inside an escape inside base64 takes.
+  const most = 2 ** Math.max(12, Math.ceil(Math.log2(sought.longest * 48)));
+  // What has come and hasn't gone, in the pieces it came in. Without a line break it is read
+  // once there is twice as much as is kept, so many small pieces cost what one large one does.
+  let held = [];
+  let size = 0;
   let ended = false;
-  const isAt = (bytes, i, key) => {
-    if (i + key.length > bytes.length) return false;
-    for (let k = 0; k < key.length; k++) if (bytes[i + k] !== key[k]) return false;
-    return true;
-  };
   const joined = (parts) => {
     const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let n = 0;
@@ -2181,34 +2419,14 @@ const hideReader = (reader, hide) => {
     }
     return whole;
   };
-  const cleared = (all) => {
-    const out = [];
-    let from = 0;
-    // The next place each key could start, looked for again only once it is passed: most of
-    // an answer is passed over here.
-    const next = keys.map(() => -1);
-    for (let i = 0; ; ) {
-      for (let k = 0; k < keys.length; k++) {
-        if (next[k] >= i) continue;
-        const at = all.indexOf(keys[k][0], i);
-        next[k] = at < 0 ? Infinity : at;
-      }
-      i = Infinity;
-      for (const at of next) if (at < i) i = at;
-      if (i === Infinity) break;
-      let key;
-      for (let k = 0; key === undefined && k < keys.length; k++) if (next[k] === i && isAt(all, i, keys[k])) key = keys[k];
-      if (key === undefined) {
-        i++;
-        continue;
-      }
-      out.push(all.subarray(from, i), mark);
-      i += key.length;
-      from = i;
+  // Where the last line ends that a key can't go on after. One of several lines can after any,
+  // and one in base64 after a line that ends in base64: `:` or `}` or a blank line ends none.
+  const lineEnd = (text) => {
+    if (sought.broken) return 0;
+    for (let i = text.lastIndexOf("\n"); i >= 0; i = i === 0 ? -1 : text.lastIndexOf("\n", i - 1)) {
+      if (!/[A-Za-z0-9+/_-]{16}\r?$/.test(text.slice(Math.max(0, i - 17), i))) return i + 1;
     }
-    if (from === 0) return all;
-    out.push(all.subarray(from));
-    return joined(out);
+    return 0;
   };
   return {
     cancel: (why) => reader.cancel(why),
@@ -2217,10 +2435,38 @@ const hideReader = (reader, hide) => {
         if (ended) return { done: true, value: undefined };
         const { done, value } = await reader.read();
         ended = done;
-        const all = cleared(done ? held : joined([held, value]));
-        const upTo = done ? all.length : Math.max(lines ? all.lastIndexOf(10) + 1 : 0, all.length - most);
-        held = all.slice(Math.max(upTo, 0));
-        if (upTo > 0) return { done: false, value: all.slice(0, upTo) };
+        if (!done) {
+          held.push(value);
+          size += value.length;
+          if (size < 2 * most && !value.includes(10)) continue;
+        }
+        const all = held.length === 1 ? held[0] : joined(held);
+        held = [all];
+        const text = bytesAsText(all);
+        const upTo = done ? all.length : Math.max(lineEnd(text), size < 2 * most ? 0 : size - most);
+        if (upTo === 0) continue;
+        const spans = spansOf(text, sought);
+        if (spans === null) {
+          ended = true;
+          held = [];
+          // The rest is asked for no more, whatever ending it says.
+          (async () => reader.cancel())().catch(() => {});
+          return { done: false, value: mark };
+        }
+        // A key that starts before there is whole in `all`, and is taken out whole.
+        const out = [];
+        let from = 0;
+        for (const [start, end] of spans) {
+          if (start >= upTo) break;
+          out.push(all.subarray(from, start), mark);
+          from = end;
+        }
+        const rest = Math.max(from, upTo);
+        out.push(all.subarray(from, rest));
+        held = rest < size ? [all.slice(rest)] : [];
+        size -= rest;
+        const clear = out.length === 1 ? out[0] : joined(out);
+        if (clear.length > 0) return { done: false, value: clear };
       }
     },
   };
@@ -2287,6 +2533,8 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       if (credential !== null) {
         if (headers.has(credential.header)) throw fail("Refused", `the request already has the header \`${credential.header}\`, which \`auth:\` writes`);
         headers.set(credential.header, credential.whole);
+        // A key too short to look for goes out whole here, and is looked for as it went.
+        if (auth[0] === "basic" && auth[2] === "held" && (secretText(policy, auth[3]) ?? "").length < 8) hide.add(credential.whole.slice(6));
       }
       // Whichever way a header came, `auth:`'s own among them: here is where it leaves.
       headers.forEach((_, name) => {
@@ -2382,10 +2630,10 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
 function httpHeaders(response, hide) {
   const names = [];
   const values = [];
-  // How long an answer was when compressed says how alike its parts are, a key among them.
-  const coded = hide.size > 0 && response.headers.has("content-encoding");
   response.headers.forEach((value, name) => {
-    if (coded && name === "content-length") return;
+    // How long the answer was says how long a key taken out of it is; and compressed, how
+    // alike its parts are, a key among them.
+    if (hide.size > 0 && name === "content-length") return;
     names.push(name);
     values.push(hideText(value, hide));
   });
@@ -2554,15 +2802,15 @@ const OWN_HTTP = {
     const policy = netPolicy(hooks);
     return {
       __proto__: null,
-      send: (...given) => httpSend(policy, ...given),
-      stream: (...given) => httpStream(policy, ...given),
-      chunk: (id, signal) => httpRead(id, false, signal),
+      send: told(policy, (...given) => httpSend(policy, ...given)),
+      stream: told(policy, (...given) => httpStream(policy, ...given)),
+      chunk: told(policy, (id, signal) => httpRead(id, false, signal)),
       hold: (id, signal) =>
         new Promise(() => {
           clearTimeout(HTTP_STREAMS.get(id)?.unread);
           signal.addEventListener("abort", () => httpClose(id), { once: true });
         }),
-      text: (id, signal) => httpRead(id, true, signal),
+      text: told(policy, (id, signal) => httpRead(id, true, signal)),
     };
   },
 };
@@ -3670,10 +3918,10 @@ function commandServes(serving, watch, finish) {
 const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.serve() };
 // @end serve
 
-// @region env: left out of a module that binds none of `cairn:env` (`loader_js_for`).
-// `Std.Env` (decision 0100): the settings and the secrets the host named, and no others. A
-// secret's text is never given to the program but by `reveal`, under the capability of that
-// name: `Env.Secret` learns only that there is one, and `cairn:http` puts the text in.
+// @region secrets: left out of a module that binds neither `cairn:env` nor `cairn:http`
+// (`loader_js_for`). A program that never asks for a key can still read an answer that
+// repeats one, so what the host named is kept from it all the same (Phase 5's security
+// audit, 5-4).
 //
 // The host names a secret with where it may go: `"api.example.com"`, several with commas,
 // and `in x-api-key` after them for a header other than `Authorization`; or an object with
@@ -3704,6 +3952,12 @@ const secretText = ({ secrets, settings }, name) => {
   const value = typeof rule.value === "string" ? rule.value : settingOf(settings, name);
   return value === "" ? undefined : value;
 };
+// @end secrets
+
+// @region env: left out of a module that binds none of `cairn:env` (`loader_js_for`).
+// `Std.Env` (decision 0100): the settings and the secrets the host named, and no others. A
+// secret's text is never given to the program but by `reveal`, under the capability of that
+// name: `Env.Secret` learns only that there is one, and `cairn:http` puts the text in.
 const OWN_ENV = {
   __proto__: null,
   needs: null,
@@ -4064,13 +4318,23 @@ const domOwnSite = (value) => {
 };
 // Whether a `srcset` names only addresses on the page's own site: each candidate's address,
 // up to its first space. Read strictly: one that can't be read so is refused.
-const domOwnSet = (value) => String(value).split(",").every((part) => {
-  const address = part.trim().split(/\s+/)[0] ?? "";
-  return address !== "" && domOwnSite(address);
-});
+// White space is a page's five characters: JavaScript counts more, one of which a browser
+// drops from a host's name. An address may hold a comma, so it is also read as a browser
+// reads it, up to the white space.
+const domOwnSet = (value) => {
+  const text = String(value);
+  const own = (address) => address !== "" && domOwnSite(address);
+  const first = (part) => part.replace(/^[\t\n\f\r ]+/, "").split(/[\t\n\f\r ]/)[0];
+  return text.split(",").every((part) => own(first(part))) && text.split(/[\t\n\f\r ]+/).every((word) => domOwnSite(word.replace(/^,+|,+$/g, "")));
+};
 // Whether CSS could name an address: `url(`, `image-set(`, `@import` or `src(`, or an
 // escape that could spell one. Read strictly, as text that names none is all that passes.
 const DOM_CSS_ADDRESS = /url|image|@import|src\s*\(|\\/i;
+// The same in an attribute: an SVG's `mask`, `fill`, `cursor` and others are CSS, and a list
+// of them would miss the next (Phase 5's security audit, 5-8). What only holds words may say
+// `url(`.
+const DOM_CSS_CALL = /(?:url|image|set|src|fade|paint)\s*\(|\\/i;
+const DOM_WORDS = /^(?:data-.*|aria-.*|class|id|title|alt|placeholder|value|label|name|for|pattern)$/;
 const OWN_DOM = {
   __proto__: null,
   needs: "Dom",
@@ -4139,6 +4403,7 @@ const OWN_DOM = {
         if (DOM_LOADS.has(n) && !(n === "srcset" || n === "imagesrcset" ? domOwnSet(value) : domOwnSite(value))) {
           return `\`${name}\` names another site, which would be sent what the address carries: ${away}`;
         }
+        if (!DOM_WORDS.test(n) && DOM_CSS_CALL.test(value)) return `this \`${name}\` could name an address on another site: ${away}`;
         if (n === "style" && DOM_CSS_ADDRESS.test(value)) return `this \`style\` could name an address on another site: ${away}`;
       }
       return null;

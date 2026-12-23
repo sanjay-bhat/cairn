@@ -226,6 +226,11 @@ const MAX_TYPE_PARTS: usize = 512;
 /// level while each type stays small: neither limit above sees it.
 const MAX_COPIES: usize = 5_000;
 
+/// Whether `t` is past what generic code is copied for.
+pub(super) fn ever_larger(t: &Ty) -> bool {
+    t.larger_than(MAX_TYPE_PARTS) || depth(t) > MAX_TYPE_DEPTH
+}
+
 fn depth(t: &Ty) -> usize {
     match t {
         Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Deque(a) | Ty::Buffer(a) | Ty::Task(a) => {
@@ -506,6 +511,10 @@ impl<'a> Gen<'a> {
 
     /// The struct type of a record, class, enum (its base) or tuple.
     fn gc_type(&mut self, t: &Ty) -> Result<u32, Ty> {
+        // `record P<T>(List<P<(T, T)>> Next)`: every type it holds holds a larger one.
+        if matches!(t, Ty::Named(..)) && ever_larger(t) {
+            return Err(t.clone());
+        }
         match t {
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) if !is_concrete(t) => Err(t.clone()),
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => match self.def_of(t) {
@@ -719,7 +728,7 @@ impl<'a> Gen<'a> {
             return None;
         };
         let def = self.syms.types.get(n)?;
-        let mut d = def.clone();
+        let mut d = TypeDef::clone(def);
         if !def.generics.is_empty() {
             let subst: Vec<(String, Ty)> = def
                 .generics
@@ -1967,10 +1976,7 @@ impl FnGen<'_, '_> {
             );
         }
         // Depth alone misses `F<(T, T)>`: one level deeper each time, and twice the size.
-        if targs
-            .iter()
-            .any(|t| depth(t) > MAX_TYPE_DEPTH || t.larger_than(MAX_TYPE_PARTS))
-        {
+        if targs.iter().any(ever_larger) {
             return self.unsupported(
                 "a generic call that needs ever larger types (it calls itself with a bigger type each time)",
                 2,

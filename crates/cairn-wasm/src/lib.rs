@@ -213,7 +213,12 @@ pub fn request(input: &str) -> Reply {
         }
         let program = req.get("program").as_str().unwrap_or("");
         let build = req.get("build").as_bool() == Some(true);
-        return match cairn_compiler::codemode::check(&tools, program, build) {
+        // Megabytes, as sixteen pages of 64 KB each.
+        let pages = req
+            .get("memoryMb")
+            .as_u32()
+            .map(|mb| mb.saturating_mul(16).clamp(1, 65536));
+        return match cairn_compiler::codemode::check(&tools, program, build, pages) {
             Ok(c) => {
                 let report = c.to_json();
                 match c.wasm {

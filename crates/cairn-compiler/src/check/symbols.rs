@@ -229,7 +229,8 @@ pub struct ConstSig {
 
 #[derive(Default)]
 pub struct Symbols {
-    pub types: HashMap<String, TypeDef>,
+    /// Shared, as each use of a type reads all of it.
+    pub types: HashMap<String, std::sync::Arc<TypeDef>>,
     pub funcs: HashMap<String, FnSig>,
     /// The project's constants, by full name. A program of one file has none: its
     /// top-level `let`s are globals.
@@ -807,16 +808,56 @@ pub fn declared(
     out
 }
 
+/// The longest name, in letters, that a suggestion is looked for: comparing two costs their
+/// lengths multiplied, and names of ten thousand letters held the compiler for seconds.
+const MAX_SUGGESTED_LETTERS: usize = 64;
+/// How much looking a file's suggestions may do between them, in pairs of letters compared.
+/// Past it an error has no suggestion: twenty thousand misspelt names among twenty thousand
+/// others would each be compared with all of them.
+const MAX_SUGGESTION_WORK: usize = 50_000_000;
+
+thread_local! {
+    static SUGGESTION_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Starts a file's suggestions from nothing, so what one file is told doesn't depend on
+/// which others were checked before it.
+pub fn start_suggestions() {
+    SUGGESTION_WORK.set(0);
+}
+
+/// Whether there is any looking left to do for this file.
+pub fn suggestions_left() -> bool {
+    SUGGESTION_WORK.get() < MAX_SUGGESTION_WORK
+}
+
 /// The closest candidate to a misspelled name, if one is close enough.
 pub fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<String> {
-    let max = (name.chars().count() / 3).max(1);
-    candidates
-        .into_iter()
-        .filter(|c| *c != name)
-        .map(|c| (edit_distance(&name.to_lowercase(), &c.to_lowercase()), c))
-        .filter(|(d, _)| *d <= max)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c.to_string())
+    let letters = name.chars().take(MAX_SUGGESTED_LETTERS + 1).count();
+    if letters > MAX_SUGGESTED_LETTERS {
+        return None;
+    }
+    let max = (letters / 3).max(1);
+    let lower = name.to_lowercase();
+    let mut best: Option<(usize, &str)> = None;
+    for c in candidates {
+        if !suggestions_left() {
+            break;
+        }
+        // A name too much longer or shorter isn't close, and is never compared.
+        let theirs = c.chars().take(letters + max + 1).count();
+        let near = theirs.abs_diff(letters) <= max;
+        let cost = if near { letters * theirs } else { 0 };
+        SUGGESTION_WORK.set(SUGGESTION_WORK.get() + cost + letters + 16);
+        if c == name || !near {
+            continue;
+        }
+        let d = edit_distance(&lower, &c.to_lowercase());
+        if d <= max && best.is_none_or(|(b, _)| d < b) {
+            best = Some((d, c));
+        }
+    }
+    best.map(|(_, c)| c.to_string())
 }
 
 /// Edit distance where swapping two neighbouring letters counts as one edit ("Shpae").
@@ -908,6 +949,7 @@ pub fn collect_in(
     names: Option<&crate::project::Names>,
     diags: &mut Vec<Diagnostic>,
 ) -> Symbols {
+    start_suggestions();
     // Pass 1: type names, so signatures can refer to types declared later.
     let mut type_names: HashMap<String, (DefKind, usize)> = HashMap::new();
     let mut first_span: HashMap<String, Span> = HashMap::new();
@@ -1010,7 +1052,7 @@ pub fn collect_in(
                     opaque: item.opaque,
                 };
                 members(&resolver, &r.members, &generics, &mut def, diags);
-                symbols.types.insert(def.name.clone(), def);
+                symbols.types.insert(def.name.clone(), def.into());
             }
             ItemKind::Class(c) => {
                 if symbols.types.contains_key(&c.name.name)
@@ -1058,7 +1100,7 @@ pub fn collect_in(
                 } else if def.ctor.is_none() {
                     def.ctor = Some(Vec::new());
                 }
-                symbols.types.insert(def.name.clone(), def);
+                symbols.types.insert(def.name.clone(), def.into());
             }
             ItemKind::Enum(e) => {
                 if symbols.types.contains_key(&e.name.name)
@@ -1112,7 +1154,7 @@ pub fn collect_in(
                     opaque: item.opaque,
                 };
                 members(&resolver, &e.members, &generics, &mut def, diags);
-                symbols.types.insert(def.name.clone(), def);
+                symbols.types.insert(def.name.clone(), def.into());
             }
             ItemKind::Interface(i) => {
                 if symbols.types.contains_key(&i.name.name)
@@ -1136,7 +1178,7 @@ pub fn collect_in(
                     opaque: false,
                 };
                 members(&resolver, &i.members, &generics, &mut def, diags);
-                symbols.types.insert(def.name.clone(), def);
+                symbols.types.insert(def.name.clone(), def.into());
             }
             _ => {}
         }
@@ -1212,12 +1254,12 @@ pub fn collect_in(
             continue;
         };
         let generics = def.generics.clone();
-        let mut def = def.clone();
+        let mut def = TypeDef::clone(def);
         for t in &x.implements {
             def.implements.push(resolver.resolve(t, &generics, diags));
         }
         members(&resolver, &x.members, &generics, &mut def, diags);
-        symbols.types.insert(name, def);
+        symbols.types.insert(name, def.into());
     }
 
     // Pass 4: constants. Only a project has them, and only the `let`s of its source files
@@ -1314,13 +1356,17 @@ pub fn collect_in(
     }
     // `JsError`, unless the program declares a type of that name itself.
     if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
-        symbols.types.insert(JS_ERROR.to_string(), js_error_def());
+        symbols
+            .types
+            .insert(JS_ERROR.to_string(), js_error_def().into());
     }
     if !symbols.types.contains_key(PATCH) && !type_names.contains_key(PATCH) {
-        symbols.types.insert(PATCH.to_string(), patch_def());
+        symbols.types.insert(PATCH.to_string(), patch_def().into());
     }
     if !symbols.types.contains_key(JS_VALUE) && !type_names.contains_key(JS_VALUE) {
-        symbols.types.insert(JS_VALUE.to_string(), js_value_def());
+        symbols
+            .types
+            .insert(JS_VALUE.to_string(), js_value_def().into());
         symbols
             .hosts
             .insert(JS_VALUE.to_string(), Default::default());

@@ -4551,6 +4551,30 @@
      "sources": [
       "decision:0104"
      ]
+    },
+    {
+     "id": "d0105-the-face-not-the-hat",
+     "title": "The face, not the hat",
+     "scene": "fork",
+     "caption": "The auditor read the key out of a letter five ways, each time in a new disguise. The first fix, a sketch of the key, was read out loud when it jammed.",
+     "options": [
+      {
+       "label": "Open every envelope and look for the key itself",
+       "chosen": true
+      },
+      {
+       "label": "Add the new spellings to the list"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The attacker writes the program, so nothing may rest on what it chooses to mention."
+      }
+     ],
+     "sources": [
+      "decision:0105"
+     ]
     }
    ]
   },

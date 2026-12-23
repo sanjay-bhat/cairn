@@ -292,6 +292,7 @@ pub struct Within<'a> {
 /// are collected from all of it, and only this file's code is checked. Only what is said
 /// about this file is returned.
 pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) -> Analysis {
+    symbols::start_suggestions();
     crate::with_big_stack(|| {
         exhaust::start_file();
         let mut diags = Vec::new();
@@ -419,6 +420,9 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             returns: Vec::new(),
             depth: 0,
             type_parts: 0,
+            types_to_look_into: MAX_FILE_TYPE_PARTS,
+            keys_checked: Default::default(),
+            errors: 0,
             bind_mutable: false,
             types: Types::default(),
             resolved: HashMap::new(),
@@ -639,17 +643,42 @@ fn exported_twice(file: &File, decls: &File, names: &Names) -> Vec<Diagnostic> {
     out
 }
 
-/// For a walk through the fields of types: whether `t` has been looked into already, or is
-/// past the limits above. Otherwise it is remembered in `seen`, so the walk ends.
-pub(crate) fn stop_looking(t: &Ty, seen: &mut Vec<Ty>) -> bool {
-    if seen.len() > MAX_TYPES_LOOKED_INTO
-        || t.parts_up_to(MAX_FIELD_TYPE_PARTS) > MAX_FIELD_TYPE_PARTS
-        || seen.contains(t)
-    {
-        return true;
+/// The types one question about a type has looked into, so its walk through their fields ends.
+pub(crate) struct Looked {
+    seen: std::collections::HashSet<Ty>,
+    /// The parts of types this question may still look at, in all.
+    left: usize,
+}
+
+impl Default for Looked {
+    fn default() -> Self {
+        Looked::within(MAX_FILE_TYPE_PARTS)
     }
-    seen.push(t.clone());
-    false
+}
+
+impl Looked {
+    fn within(left: usize) -> Self {
+        Looked {
+            seen: std::collections::HashSet::new(),
+            left,
+        }
+    }
+
+    /// Whether `t` has been looked into already, or is past the limits below. Otherwise it is
+    /// remembered. Asking costs what reading `t` does, whatever the answer.
+    pub(crate) fn stops_at(&mut self, t: &Ty) -> bool {
+        let parts = t.parts_up_to(MAX_FIELD_TYPE_PARTS);
+        self.left = self.left.saturating_sub(parts);
+        if self.left == 0
+            || parts > MAX_FIELD_TYPE_PARTS
+            || self.seen.len() > MAX_TYPES_LOOKED_INTO
+            || self.seen.contains(t)
+        {
+            return true;
+        }
+        self.seen.insert(t.clone());
+        false
+    }
 }
 
 /// Expressions nested deeper than this are reported instead of checked.
@@ -657,6 +686,9 @@ const MAX_DEPTH: usize = 20_000;
 /// The most parts (`int`, `List<..>`, each tuple and each of its items) one expression's type
 /// may have. Real programs stay in the tens.
 const MAX_TYPE_PARTS: usize = 1_000;
+/// The most errors looked for in one file. 200 are shown (`db::MAX_DIAGNOSTICS`), and a file
+/// of three hundred thousand took eight seconds to be told so.
+const MAX_ERRORS: usize = 2_000;
 /// The most parts a generic type may have for its fields to be looked into. `P<T>` with a
 /// field of `P<(T, T)>` doubles each time it is met again, and would use all the memory
 /// there is (found by the fuzzer, seed 1221).
@@ -799,6 +831,11 @@ struct Checker<'a> {
     depth: usize,
     /// The parts of every type larger than `SMALL_TYPE_PARTS` seen so far, added up.
     type_parts: usize,
+    /// The parts of types `check_keys` may still look at, and the types it found right.
+    types_to_look_into: usize,
+    keys_checked: std::collections::HashSet<Ty>,
+    /// The errors found so far: past `MAX_ERRORS`, nothing more is looked into.
+    errors: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
     bind_mutable: bool,
     /// The type of each expression checked so far.
@@ -841,6 +878,7 @@ impl Checker<'_> {
     // ------------------------------------------------------------------ helpers
 
     fn err(&mut self, d: Diagnostic) {
+        self.errors += usize::from(d.is_error());
         self.diags.push(d);
     }
 
@@ -1101,15 +1139,22 @@ impl Checker<'_> {
         // (A method's name has none either, but what it is called on does.)
         let mut found = false;
         let called = match &e.kind {
-            ExprKind::Call { callee, .. } => match &callee.kind {
-                ExprKind::Name(_) => Some(callee.span),
-                ExprKind::Field { base, .. } => {
-                    let named_type = matches!(self.types.at(base.span), Ty::TypeName(_));
-                    found = !named_type && self.has_untyped_part(base);
-                    Some(callee.span)
+            ExprKind::Call { callee, .. } => {
+                // `Buffer<int>` in `Buffer<int>(4)` is a name too, with its types written.
+                let name = match &callee.kind {
+                    ExprKind::Generic { base, .. } => base,
+                    _ => callee,
+                };
+                match &name.kind {
+                    ExprKind::Name(_) => Some(callee.span),
+                    ExprKind::Field { base, .. } => {
+                        let named_type = matches!(self.types.at(base.span), Ty::TypeName(_));
+                        found = !named_type && self.has_untyped_part(base);
+                        Some(callee.span)
+                    }
+                    _ => None,
                 }
-                _ => None,
-            },
+            }
             _ => None,
         };
         crate::syntax::walk::children(e, &mut |c| {
@@ -2079,13 +2124,13 @@ impl Checker<'_> {
     /// Whether values of `t` can be keys of a `Map` or elements of a `Set`: types compared
     /// by value. Each type is looked into once, in `seen`: a record of sixty fields of its own
     /// type was looked into millions of times, and held the compiler for minutes.
-    fn hashable(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    fn hashable(&self, t: &Ty, seen: &mut Looked) -> bool {
         match t {
             Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, seen)),
             Ty::Option(a) => self.hashable(a, seen),
             Ty::Result(a, b) => self.hashable(a, seen) && self.hashable(b, seen),
             Ty::Named(n, args) => match self.def(n) {
-                Some(_) if stop_looking(t, seen) => true,
+                Some(_) if seen.stops_at(t) => true,
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Enum) => {
                     let subst = self.type_subst(n, args);
                     let fields = def.fields.iter().map(|f| &f.ty);
@@ -2118,6 +2163,14 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether `k` can be a key, asked on the way through `seen`, which its cost counts in.
+    fn keyed(&self, k: &Ty, seen: &mut Looked) -> bool {
+        let mut inside = Looked::within(seen.left);
+        let can = self.hashable(k, &mut inside);
+        seen.left = inside.left;
+        can
+    }
+
     /// Reports a `Buffer` of `elem`, which isn't a number.
     fn check_buffer_of(&mut self, elem: &Ty, span: Span) {
         self.check_keys(&Ty::Buffer(Box::new(elem.clone())), span);
@@ -2127,7 +2180,35 @@ impl Checker<'_> {
     /// or a `Buffer` of something that isn't a number, in `t` or in a field of a generic
     /// type in it (`Frame<bool>`, where `Frame<T>` holds a `Buffer<T>`).
     fn check_keys(&mut self, t: &Ty, span: Span) {
-        if let Some((what, label, note)) = self.impossible(t, &mut Vec::new()) {
+        // The same type is asked about wherever it is written, and four records of 313 bytes,
+        // each with fields of itself of more, took 23 seconds (the review of the fixes to
+        // Phase 5's security audit).
+        if self.keys_checked.contains(t) {
+            return;
+        }
+        let mut seen = Looked::within(self.types_to_look_into);
+        let found = self.impossible(t, &mut seen);
+        self.types_to_look_into = seen.left;
+        if found.is_none() && seen.left == 0 {
+            if !self.diags.iter().any(|d| d.code == "C0118") {
+                self.err(
+                    Diagnostic::error(
+                        "C0118",
+                        "the types of this file hold too many others to check",
+                        span,
+                    )
+                    .with_label(format!(
+                        "looking into the fields of the types up to here met more than {MAX_FILE_TYPE_PARTS} parts"
+                    ))
+                    .with_note("a generic type with fields of itself, each of a larger type, holds types without end"),
+                );
+            }
+            return;
+        }
+        if found.is_none() {
+            self.keys_checked.insert(t.clone());
+        }
+        if let Some((what, label, note)) = found {
             self.err(
                 Diagnostic::error("C0229", what, span)
                     .with_label(label)
@@ -2141,7 +2222,7 @@ impl Checker<'_> {
     fn impossible(
         &self,
         t: &Ty,
-        seen: &mut Vec<Ty>,
+        seen: &mut Looked,
     ) -> Option<(String, &'static str, &'static str)> {
         match t {
             Ty::Buffer(e) => {
@@ -2154,7 +2235,7 @@ impl Checker<'_> {
                     )
                 });
             }
-            Ty::Map(k, _) | Ty::Set(k) if !self.hashable(k, &mut Vec::new()) => {
+            Ty::Map(k, _) | Ty::Set(k) if !self.keyed(k, seen) => {
                 let what = if matches!(t, Ty::Map(..)) {
                     "a key of a `Map`"
                 } else {
@@ -2175,7 +2256,7 @@ impl Checker<'_> {
             return None;
         };
         // A type that isn't generic is checked where it is declared.
-        if args.is_empty() || stop_looking(t, seen) {
+        if args.is_empty() || seen.stops_at(t) {
             return None;
         }
         let def = self.def(name)?;
@@ -2213,7 +2294,7 @@ impl Checker<'_> {
     }
 
     /// A type, by its full name or by the name this file calls it.
-    fn def(&self, name: &str) -> Option<&TypeDef> {
+    fn def(&self, name: &str) -> Option<&std::sync::Arc<TypeDef>> {
         let def = self.syms.types.get(name).or_else(|| {
             let names = self.names?;
             self.syms.types.get(names.full(name, Span::at(self.base)))
@@ -3683,7 +3764,7 @@ impl Checker<'_> {
             self_ty: if is_static {
                 None
             } else {
-                def.map(TypeDef::self_ty)
+                def.map(|d| d.self_ty())
             },
             generics: def.map(|d| d.generics.clone()).unwrap_or_default(),
             in_static: is_static,
@@ -4972,6 +5053,9 @@ impl Checker<'_> {
     }
 
     fn expr(&mut self, e: &Expr, expected: Option<&Ty>) -> Ty {
+        if self.errors > MAX_ERRORS {
+            return Ty::Unknown;
+        }
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             self.depth -= 1;
@@ -6250,27 +6334,7 @@ impl Checker<'_> {
             );
             return Ty::Unknown;
         }
-        let mut candidates: Vec<String> = Vec::new();
-        for s in &self.scopes {
-            candidates.extend(s.keys().cloned());
-        }
-        candidates.extend(self.globals.keys().cloned());
-        // In a project, the names this file can write; in a program of one file, all of
-        // its declarations.
-        match self.names {
-            Some(names) => {
-                candidates.extend(names.visible(Span::at(self.base)).map(str::to_string))
-            }
-            None => {
-                candidates.extend(self.syms.funcs.keys().cloned());
-                candidates.extend(self.syms.types.keys().cloned());
-            }
-        }
-        if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
-            candidates.extend(def.fields.iter().map(|f| f.name.clone()));
-            candidates.extend(def.methods.iter().map(|f| f.name.clone()));
-        }
-        candidates.extend(STD_VALUES.iter().map(|s| s.to_string()));
+        let near = self.nearest_name(&id.name);
         // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
         if let Some(ns) = std_ns::declaring(&id.name) {
             self.needs_using(ns, &id.name, id.span);
@@ -6278,7 +6342,7 @@ impl Checker<'_> {
         }
         let mut d = Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
             .with_label("not declared in this scope");
-        if let Some(s) = suggest(&id.name, candidates.iter().map(String::as_str)) {
+        if let Some(s) = near {
             d = d.with_fix(
                 format!("change it to `{s}`"),
                 vec![Edit {
@@ -6292,6 +6356,35 @@ impl Checker<'_> {
         }
         self.err(d);
         Ty::Unknown
+    }
+
+    /// The name in scope closest to `name`, for an error about one that isn't.
+    fn nearest_name(&self, name: &str) -> Option<String> {
+        if !symbols::suggestions_left() {
+            return None;
+        }
+        let mut candidates: Vec<&str> = Vec::new();
+        for s in &self.scopes {
+            candidates.extend(s.keys().map(String::as_str));
+        }
+        candidates.extend(self.globals.keys().map(String::as_str));
+        // In a project, the names this file can write; in a program of one file, all of
+        // its declarations.
+        match self.names {
+            Some(names) => candidates.extend(names.visible(Span::at(self.base))),
+            None => {
+                candidates.extend(self.syms.funcs.keys().map(String::as_str));
+                candidates.extend(self.syms.types.keys().map(String::as_str));
+            }
+        }
+        if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
+            candidates.extend(def.fields.iter().map(|f| f.name.as_str()));
+            candidates.extend(def.methods.iter().map(|f| f.name.as_str()));
+        }
+        candidates.extend(STD_VALUES.iter().copied());
+        // Sorted, so that of two as close the same one is always given.
+        candidates.sort_unstable();
+        suggest(name, candidates)
     }
 
     /// Whether the value `name` is there before and after the call being checked
@@ -10822,7 +10915,7 @@ impl Checker<'_> {
             }
             ([single], t) if t.is_vague() => {
                 // Unknown scrutinee and a bare case name: find a unique enum with that case.
-                let owners: Vec<TypeDef> = self
+                let owners: Vec<std::sync::Arc<TypeDef>> = self
                     .syms
                     .types
                     .values()

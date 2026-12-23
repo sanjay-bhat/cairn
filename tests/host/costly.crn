@@ -1,0 +1,25 @@
+// A program that tries to make taking a key out of an answer cost its host dear, or fail in
+// words that hold the key, driven by `costly.mjs` (the review of the fixes to Phase 5's
+// security audit).
+using Std.Http;
+using Std.Env;
+uses Net, Env;
+
+public async string As(string url, string user) uses Net, Env {
+    match Env.Secret("KEY") {
+        Ok(key) => {
+            match await Http.Stream(Request.Get(url, auth: Auth.Basic(user, key))) {
+                Ok(got) => { return $"{got.Status}"; }
+                Err(e) => { return $"{e}"; }
+            }
+        }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public async int Read(string url) uses Net {
+    match await Http.Get(url) {
+        Ok(got) => { return got.Text().Length; }
+        Err(e) => { return -1; }
+    }
+}

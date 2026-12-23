@@ -79,6 +79,18 @@ async void Main() uses Dom {
     Console.Print(picture.Attribute("style"));
     picture.SetAttribute("style", "color: red");
     Console.Print(picture.Attribute("style"));
+    // An SVG's own attributes are CSS, which can name an address too (the audit of Phase 5,
+    // 5-8); one that only holds words may say anything.
+    foreach (name in ["mask", "fill", "cursor", "clip-path", "marker-start"]) {
+        picture.SetAttribute(name, "url(https://elsewhere.example/x#m)");
+        Console.Print(picture.Attribute(name));
+    }
+    picture.SetAttribute("mask", "image-set('https://elsewhere.example/x' 1x)");
+    picture.SetAttribute("fill", "u\\72l(https://elsewhere.example/x)");
+    Console.Print((picture.Attribute("mask"), picture.Attribute("fill")));
+    picture.SetAttribute("fill", "red");
+    picture.SetAttribute("title", "url(x) and C:\\");
+    Console.Print((picture.Attribute("fill"), picture.Attribute("title")));
     let sheet = Dom.Create("style");
     sheet.SetText("@import 'https://elsewhere.example/x.css';");
     Console.Print(sheet.Text());

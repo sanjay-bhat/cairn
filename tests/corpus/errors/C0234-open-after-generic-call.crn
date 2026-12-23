@@ -1,0 +1,19 @@
+// A value whose type nothing says is reported, whatever was made before it: a call with its
+// types written (`Buffer<int>(4)`) hid it, and the build then failed (found by the fuzzer,
+// seed 1281).
+T Same<T>(T x) {
+    return x;
+}
+
+let size = {
+    using let b = Buffer<int>(1);
+    [:]
+};
+let names = {
+    let all = List<int>();
+    []
+};
+let maybe = {
+    let one = Same<int>(1);
+    None
+};

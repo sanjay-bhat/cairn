@@ -842,6 +842,16 @@ One suitcase still wouldn't close. Version 0.1 was meant to carry a little tool 
 
 But first, vows. "Things may change" is what a language says when it doesn't want to talk about the future. Decision 104 has the talk. From 0.1 on, a program that builds keeps building and keeps meaning the same thing, for the whole 0.1 family. We never promised to phrase our error messages the same way forever; have you met us? A project can also say, in one line, which Cairn it was written for. An older Cairn that opens it admits it's out of its depth, right away, like an adult, and doesn't blame your semicolons.
 
+Then the inspectors came. We hired a professional burglar (another agent, no memory of us, terrible manners) and said: go on then. It never once got a tool it wasn't allowed. It did everything *around* the tools instead. It handed the compiler two words ten thousand letters long and nearly the same, and the compiler, bless it, sat there trying to be helpful: "did you mean...?" For six seconds. With the whole server holding its breath. It asked for a forbidden tool, politely, over and over, with a twelve-million-letter letter each time, and we said no every time and *filed every letter*, until the filing cabinet fell on us. And it found the key again, because the concierge only searched the mail if you'd *mentioned* having a key. Say nothing, get your post unopened.
+
+Decision 105 is the locksmith's bill. It came in two parts, because the first repair was worse than the burglary. The compiler now thinks in a back room with a timer on the door, so it can overthink all it likes and nobody else waits. The bouncer stands where the asking happens, not at the far end of the building with a clipboard. And the concierge stopped keeping a list of disguises.
+
+Then a second inspector came to try the new locks, and picked eleven of them before lunch. The concierge had been given a sketch of the key to compare against. Ask an awkward enough question, and the sketch jammed, and the concierge read the error out loud, sketch and all. In front of the burglar. So there is no sketch now: the concierge opens every envelope inside every envelope and looks for the actual key. And guests who might explode get their own building, across the road, which we knock down when they leave. Nobody upstairs feels a thing.
+
+A third inspector got in anyway, by tearing the envelope down the middle: half a key in each piece, and neither half looked like a key. Now an envelope the concierge can't finish reading goes in the bin, along with everything behind it. Rude? Yes. Leaky? Not that way.
+
+Can the key still get out if a service reads it out backwards? Yes. We wrote that down as well, in the place where people look, because "unbreakable" is what the last fellow said.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

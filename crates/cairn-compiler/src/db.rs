@@ -125,6 +125,8 @@ pub struct Database {
     /// Texts no file has any more, most recent last.
     recent: VecDeque<Arc<str>>,
     counters: Counters,
+    /// The most linear memory a project's module may have (`limit_memory`).
+    memory_pages: Option<u32>,
 }
 
 /// The most diagnostics one file reports.
@@ -369,6 +371,13 @@ impl Database {
         self.build_project_with(tests, false)
     }
 
+    /// The most linear memory a module built from here on may have, in pages of 64 KB: what
+    /// its buffers may hold between them. A code-mode host sets it from its budget, as
+    /// JavaScript's own limits on a worker don't count it.
+    pub fn limit_memory(&mut self, pages: u32) {
+        self.memory_pages = Some(pages);
+    }
+
     /// The project's module, counting its steps (decision 0093).
     pub fn build_project_counting(&self) -> Result<Vec<u8>, ProjectErrors> {
         self.build_project_with(false, true).map(|(wasm, _)| wasm)
@@ -458,6 +467,7 @@ impl Database {
             package: layout.package.as_ref(),
             log: &layout.log,
             steps,
+            memory_pages: self.memory_pages,
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.

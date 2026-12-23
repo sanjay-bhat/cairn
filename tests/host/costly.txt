@@ -1,0 +1,7 @@
+a user's name of 3,500 characters: 200
+plain, after 400 names: read
+words, after 400 names: read
+base64 of base64, after 400 names: read
+one letter, after 400 names: read
+escapes of escapes, after 400 names: read
+a page's, never ended, after 400 names: read

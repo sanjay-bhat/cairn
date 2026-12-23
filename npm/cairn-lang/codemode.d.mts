@@ -1,6 +1,6 @@
 // `cairn-lang/codemode` (decision 0093): code mode's runner. A model writes a small Cairn
 // program that calls tools; the runner checks it, refuses it before any of it runs if it
-// reaches past its grant, and runs it in a worker under a budget.
+// reaches past its grant, and runs it in a process of its own under a budget.
 
 import type { Diagnostic } from "./compiler.mjs";
 
@@ -39,9 +39,12 @@ export interface Checked {
 export interface Budget {
   /** The program's own steps: function and lambda entries, and loop turns. */
   steps?: number;
-  /** Calls allowed for a capability, a tool's (`Tracker.AddLabel`), a server's (`Tracker`) or `Tool`. */
+  /** Calls allowed for a capability, a tool's (`Tracker.AddLabel`), a server's (`Tracker`) or `Tool`, which is 10,000 unless given. */
   calls?: Record<string, number>;
+  /** Characters of arguments its calls may send in all. */
+  sent?: number;
   ms?: number;
+  /** The most its objects may take, and its buffers (`Bytes`) besides: each is held to it. */
   memoryMb?: number;
   /** Characters of output. */
   output?: number;
@@ -71,7 +74,7 @@ export interface RunOptions {
    * It waits as long as you do: give up by answering. Never asked in a replay.
    */
   approve?: (call: Asked) => boolean | string | Promise<boolean | string>;
-  /** In the host's own thread: steps, calls and output are limited, time and memory aren't. */
+  /** In the host's own thread, its check too: steps, calls, what they send, buffers and output are limited, time and other memory aren't. */
   inline?: boolean;
   /** Keep a trace of every tool call, which `replay` answers from. Off unless asked for: it holds whatever the tools returned. */
   record?: boolean;
@@ -96,7 +99,7 @@ export interface TracedCall {
 
 /** What a recorded run keeps (decision 0093): enough to run it again exactly, calling nothing. */
 export interface Trace {
-  cairnTrace: 2;
+  cairnTrace: 3;
   compiler: string;
   /** `sha256:` of the program's text. */
   program: string;
@@ -137,7 +140,7 @@ export interface RunResult {
   outcome: "errors" | "refused" | "finished" | "panicked" | "ended" | "budget" | "diverged";
   /** What it printed, up to the budget's `output`. */
   output: string;
-  /** Steps taken; `null` where the host ended the worker. */
+  /** Steps taken; `null` where the host ended the run. */
   steps: number | null;
   /** Calls made, by tool capability; one that wasn't approved wasn't made. */
   calls: Record<string, number>;
@@ -171,7 +174,7 @@ export interface Runner {
   replay(code: string, trace: Trace, options?: { changed?: boolean; inline?: boolean }): Promise<RunResult>;
 }
 
-export declare const TRACE_VERSION: 2;
+export declare const TRACE_VERSION: 3;
 
 /** What a result comes to, as text to send back to the model: what it printed, or its errors with their fixes, or why it was refused or stopped, and which calls it had already made. */
 export declare function explain(result: RunResult): string;
@@ -179,8 +182,9 @@ export declare function explain(result: RunResult): string;
 /** What to tell a model that has never seen Cairn, before `runner.signatures`. */
 export declare const PRIMER: string;
 
-export declare const DEFAULT_BUDGET: Readonly<Required<Omit<Budget, "calls">>>;
-export declare function createRunner(options: { tools: Record<string, Server> }): Promise<Runner>;
+export declare const DEFAULT_BUDGET: Readonly<Required<Budget>>;
+/** `checkMs` is how long the check of one program may take, 10,000 unless given: it has a thread of its own, and one that takes longer is an error. */
+export declare function createRunner(options: { tools: Record<string, Server>; checkMs?: number }): Promise<Runner>;
 export declare function declareTools(server: string, list: unknown): Promise<string>;
 export declare function fromMcp(client: { callTool(request: { name: string; arguments: unknown }): Promise<unknown> }): ToolCall;
 export declare function fromFunctions(functions: Record<string, (args: any) => unknown>): ToolCall;

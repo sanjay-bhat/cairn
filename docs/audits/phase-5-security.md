@@ -155,3 +155,18 @@ Added on 23 December 2026, and not part of the auditor's report. Before the fixe
 | Medium | 5-8 | A `srcset` with U+FEFF in a host's name was read as an address on the page's own site. | Fixed in 0acc20e |
 | Medium | 5-2 | Escaping what a person is shown held the host's thread for 6 seconds. | Fixed in 0acc20e |
 | Low | 5-7 | Spellings missed: PHP's, a page's inside JSON, `\x2b`, UTF-16; and a key of backslashes took 39 seconds to look for. | Fixed in 0acc20e |
+
+### The review after that
+
+Another fresh agent, the same day, on commit 9c50e9c. The process per run and the `srcset` rule held against all it tried. What it found is fixed in ec88a43, with a test for each but the last.
+
+| Severity | Of | What | Status |
+|---|---|---|---|
+| Critical | 5-5, new in the second fix | A piece of an answer that cost too much to read was hidden whole, and reading began afresh after it. A key cut by the end of that piece came out without its start: 22 of 27 characters. | Fixed in ec88a43 |
+| High | 5-1 | The limit on types was looked at between questions about types, not inside one: 453 bytes took 38 seconds. | Fixed in ec88a43 |
+| Medium | 5-5 | A key of several lines, cut by a piece's end, was given out from the next line on. | Fixed in ec88a43 |
+| Low | 5-7 | Too little was kept back for a key escaped twice, and a key with both `é` and `%41` in it was missed in UTF-16. | Fixed in ec88a43 |
+| Low | 5-2 | Hashing counted as doing nothing while a person was asked. | Fixed in ec88a43 |
+| Low | 5-2 | A host's function that threw something with no words left the wrong ones in `failures`. | Fixed in ec88a43 |
+| Low | 5-5 | A long key's answer in many small pieces was slow to read. | Fixed in ec88a43 |
+| Low | 5-3 | Read, not run: a process that can't be started for want of file handles made `run` throw. | Fixed in ec88a43 |

@@ -1135,6 +1135,12 @@ Record: [0107](../decisions/0107-a-stop-and-a-pin-are-kept.md).
 
 Record: [0108](../decisions/0108-additions-belong-in-0-1-x.md).
 
+### 0109: a limit that isn't held is refused
+
+**Decided** on 23 December 2026. Seven attributes of the design (`[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]`, `[Replay]`, `[Durable]`) were known to the checker and read by nothing, so a record limited to five stars took 99. **The build refuses them, C0301**, **over** a warning, which would have let programs come to rely on the limit not being held, and over making them work in a release's last week. **Cost:** a program that wrote one as a note to its reader has to take it out.
+
+Record: [0109](../decisions/0109-a-limit-that-isnt-held-is-refused.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

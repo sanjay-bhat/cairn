@@ -4,7 +4,7 @@
 //! library, which has no signatures yet: anything from it has type `Unknown`, which is
 //! compatible with everything. See `ty.rs`.
 
-mod attrs;
+pub(crate) mod attrs;
 pub mod consts;
 pub mod early;
 pub mod exhaust;

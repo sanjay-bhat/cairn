@@ -858,6 +858,8 @@ Decision 107 is about the word "stop". A program lost in an endless loop is like
 
 Decision 108 is about small print, read before signing for once. We had promised that anyone who stays on version 0.1 is safe, that every new toy comes in 0.2, and that only the newest version gets repairs. Read those three together and you find we'd promised to abandon people for doing as they were told. So new toys that break nothing now come to 0.1 as well. We found this by asking a stranger to compare us with Rust, TypeScript and Bun, the big kids. They told us what to copy: nothing yet. Then they told us to stop advertising a feature we haven't built. Rude, correct, fixed.
 
+Decision 109 is about a "maximum 5" sign with nobody standing next to it. You could write `[Range(1, 5)]` beside a number of stars, Cairn would nod, and then happily take 99. The label was spelt correctly, and that was the only thing anyone had checked. Seven labels were like that. Until each one does its job, Cairn now refuses it out loud. A guard who tells you they're off duty is annoying. One who says nothing and waves everybody in is how you lose the crown jewels.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

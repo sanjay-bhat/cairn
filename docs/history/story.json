@@ -4656,6 +4656,33 @@
      "sources": [
       "decision:0108"
      ]
+    },
+    {
+     "id": "d0109-maximum-five",
+     "title": "Maximum five",
+     "scene": "fork",
+     "caption": "The sign says five stars at most. Ninety-nine walk in. The sign was spelt correctly.",
+     "options": [
+      {
+       "label": "Refuse the sign until somebody guards it",
+       "chosen": true
+      },
+      {
+       "label": "Put up a second sign, warning about the first"
+      },
+      {
+       "label": "Train a guard the week the doors open"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A limit nobody holds is worse than none."
+      }
+     ],
+     "sources": [
+      "decision:0109"
+     ]
     }
    ]
   },

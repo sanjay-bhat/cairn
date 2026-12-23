@@ -112,5 +112,6 @@ Each record states one design decision, the options that were considered and why
 | [0106](0106-no-errors-means-it-builds.md) | "No errors" means it builds: `cairn check` runs the code generator too; `cairn.toml` may hold only what Cairn reads; exit codes mean the same in the native command and npm's ([docs/commands.md](../commands.md)); a commit names a release with `Release-As:` | Accepted (v0) |
 | [0107](0107-a-stop-and-a-pin-are-kept.md) | A stop stops, and a pin holds: `cairn run` ends a service that shows no sign of life for 10 seconds after a stop, or a second after the second; the GitHub Action uses the release it is pinned to, by tag or by commit | Accepted (v0) |
 | [0108](0108-additions-belong-in-0-1-x.md) | Additions that can't break a program go into `0.1.x`, and `0.2` is for what does; a security fix may change what a running program may do; no `cairn` line means `0.1`; Node 26 is tested; the promises name the output they leave out | Accepted (v0) |
+| [0109](0109-a-limit-that-isnt-held-is-refused.md) | An attribute nothing acts on yet (`[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]`, `[Replay]`, `[Durable]`) is refused by the build until it works | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

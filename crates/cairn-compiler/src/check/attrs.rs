@@ -2,7 +2,7 @@
 //! the nearest names as fixes: a misspelt `[MaxLenght(3)]` would otherwise leave a schema
 //! with no limit, and nothing would say so. A new attribute is added to `KNOWN`.
 
-use crate::diag::{Diagnostic, Edit};
+use crate::diag::{Diagnostic, Edit, Span};
 use std::collections::HashMap;
 
 use crate::syntax::ast::{Attribute, File, Item, ItemKind, TopDecl};
@@ -32,6 +32,40 @@ pub const KNOWN: &[&str] = &[
     "Deprecated",
     "MustUse",
 ];
+
+/// Those of them that nothing acts on yet. The build refuses them (C0301), as a limit that
+/// isn't held is worse than none: `[Range(1, 5)]` let 99 through and said nothing
+/// (decision 0109). One leaves this list when it works.
+const WAITING: &[&str] = &[
+    "Pass",
+    "Replay",
+    "Range",
+    "MaxLength",
+    "Pattern",
+    "Example",
+    "Durable",
+];
+
+/// The attributes in `decls` that nothing acts on yet, with where each is. Those on a test
+/// or an evaluation count only when `tests` are built.
+pub fn waiting<'a>(decls: impl Iterator<Item = &'a TopDecl>, tests: bool) -> Vec<(String, Span)> {
+    let mut out = Vec::new();
+    for d in decls {
+        let TopDecl::Item(item) = d else { continue };
+        if !tests && matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_)) {
+            continue;
+        }
+        each(item, &mut |attrs| {
+            for a in attrs {
+                let written = a.path.to_string();
+                if WAITING.contains(&written.as_str()) {
+                    out.push((written, a.span));
+                }
+            }
+        });
+    }
+    out
+}
 
 /// What C0255 says instead: C#'s word for `[Deprecated]`, and a lowercase one.
 const ELSEWHERE: &[&str] = &["Obsolete", "deprecated"];
@@ -64,7 +98,12 @@ fn not_a_field(attrs: &[Attribute], out: &mut Vec<Diagnostic>) {
 }
 
 fn item_attrs(item: &Item, out: &mut Vec<Diagnostic>) {
-    check(&item.attrs, out);
+    each(item, &mut |attrs| check(attrs, out));
+    names(item, out);
+}
+
+/// `[Name]` where it names nothing, in `item` and its members.
+fn names(item: &Item, out: &mut Vec<Diagnostic>) {
     not_a_field(&item.attrs, out);
     if let ItemKind::Function(f) | ItemKind::Extern(f) = &item.kind {
         for p in &f.params {
@@ -76,31 +115,39 @@ fn item_attrs(item: &Item, out: &mut Vec<Diagnostic>) {
             not_a_field(&c.attrs, out);
         }
     }
-    let (params, members): (Vec<&[crate::syntax::ast::Attribute]>, &[Item]) = match &item.kind {
-        ItemKind::Function(f) | ItemKind::Extern(f) => {
-            (f.params.iter().map(|p| &p.attrs[..]).collect(), &[])
-        }
-        ItemKind::Record(r) => (r.params.iter().map(|p| &p.attrs[..]).collect(), &r.members),
-        ItemKind::Class(c) => (Vec::new(), &c.members),
-        ItemKind::Enum(e) => (
-            e.cases
-                .iter()
-                .flat_map(|c| {
-                    std::iter::once(&c.attrs[..])
-                        .chain(c.params.iter().flatten().map(|p| &p.attrs[..]))
-                })
-                .collect(),
-            &e.members,
-        ),
-        ItemKind::Interface(i) => (Vec::new(), &i.members),
-        ItemKind::Extend(x) => (Vec::new(), &x.members),
-        _ => (Vec::new(), &[]),
-    };
-    for attrs in params {
-        check(attrs, out);
+    for m in members(item) {
+        names(m, out);
     }
-    for m in members {
-        item_attrs(m, out);
+}
+
+fn members(item: &Item) -> &[Item] {
+    match &item.kind {
+        ItemKind::Record(r) => &r.members,
+        ItemKind::Class(c) => &c.members,
+        ItemKind::Enum(e) => &e.members,
+        ItemKind::Interface(i) => &i.members,
+        ItemKind::Extend(x) => &x.members,
+        _ => &[],
+    }
+}
+
+/// Each list of attributes in `item`: its own, its parameters', fields' and cases', and its
+/// members'.
+fn each<'a>(item: &'a Item, f: &mut impl FnMut(&'a [Attribute])) {
+    f(&item.attrs);
+    match &item.kind {
+        ItemKind::Function(x) | ItemKind::Extern(x) => x.params.iter().for_each(|p| f(&p.attrs)),
+        ItemKind::Record(r) => r.params.iter().for_each(|p| f(&p.attrs)),
+        ItemKind::Enum(e) => {
+            for c in &e.cases {
+                f(&c.attrs);
+                c.params.iter().flatten().for_each(|p| f(&p.attrs));
+            }
+        }
+        _ => {}
+    }
+    for m in members(item) {
+        each(m, f);
     }
 }
 

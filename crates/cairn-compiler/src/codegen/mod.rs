@@ -1156,6 +1156,9 @@ impl<'a> Gen<'a> {
                 None => {}
             }
         }
+        for (name, at) in crate::check::attrs::waiting(self.file.decls.iter(), self.test_mode) {
+            self.unsupported(&format!("the attribute `[{name}]`"), AFTER_V0_1, at);
+        }
         // The program's `public` functions, offered to the host checked.
         if !self.test_mode {
             self.offer_functions();

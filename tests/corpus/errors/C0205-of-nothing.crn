@@ -1,0 +1,5 @@
+// `()` has what every value has, and its arguments are counted too: the fuzzer found this
+// passing the checker and stopping the build (seed 1110).
+Console.Print(().ToString());
+Console.Print(().ToString(1));
+Console.Print(().Equals());

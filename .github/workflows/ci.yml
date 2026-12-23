@@ -1,10 +1,12 @@
 name: ci
 
-# Runs on every branch push and pull request. Pushes to main run it through the release
-# workflow instead, which calls this one before it releases.
+# Runs on every branch push and pull request. A milestone's fixed branch (`phase-5-m3`) is left
+# to its pull request: run for both, each version waited for a macOS machine twice over, and
+# GitHub gives up on a job after fifteen minutes without one (22 December 2026). Pushes to
+# main run it through the release workflow instead, which calls this one before it releases.
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, "phase-*-m[0-9]*"]
   pull_request:
   workflow_call:
 

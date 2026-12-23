@@ -5687,3 +5687,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **And that connections don't pile up.** Each instance has its own now, so an idle one is closed after four
   seconds on Deno and Bun too, whatever the server does.
 - **CI is green on all of it, Safari among it,** which the maintainer's Mac can't run.
+
+## 2026-12-22: three red checks on milestone 3's pull request
+
+- **The fuzzer:** `().ToString(1)` passed the checker and stopped the build (seed 1110). `()` and functions
+  answered with no type at all where a number says how many arguments it takes. They say so now, for each
+  of the methods every value has.
+- **The security scanner:** three alerts, all in the attacks' stand-in server. It looks its answers up in a
+  table now, says its text is text, and prints a credential by a name of its own.
+- **Safari:** never started. GitHub had no macOS machine within fifteen minutes and gave up; the same commit
+  passed in the third of three runs. A milestone's branch ran everything twice, once for the push and once
+  for the pull request, so the push is left out now.
+- **A mistake.** The pull request was handed over with Safari still waiting, and before the scanner and the
+  second fuzzer run had begun: those run on the pull request alone, so "green" has to be read there.

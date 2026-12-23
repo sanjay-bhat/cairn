@@ -9130,6 +9130,12 @@ impl Checker<'_> {
                 self.call_value(mt, args, &name.name, span)
             }
             Ty::Tuple(_) if name.name == "ToString" && args.is_empty() => Ty::Str,
+            // `()` and a function have what every value has, and its arguments are counted as
+            // any other value's are: `().ToString(1)` once passed here and couldn't be built.
+            Ty::Void | Ty::Func(..) if universal_member(&bt, &name.name).is_some() => {
+                let mt = universal_member(&bt, &name.name).unwrap_or(Ty::Unknown);
+                self.call_value(mt, args, &name.name, span)
+            }
             Ty::Param(p) => {
                 // Every value has `ToString()`, and a `Comparable<T>` bound gives `CompareTo`.
                 if name.name == "ToString" && args.is_empty() {

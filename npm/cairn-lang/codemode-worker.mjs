@@ -1,5 +1,5 @@
-// Runs one code-mode program (decision 0093): in a worker thread, which `codemode.mjs` starts
-// with its memory capped and ends when its time is up, or inline, in the host's own thread.
+// Runs one code-mode program (decision 0093): in a worker thread of a process of its own,
+// which `codemode-child.mjs` starts with its memory capped, or inline, in the host's own thread.
 // Either way the program gets its tools as one module per server (`tools:tracker`), each
 // call going to the host, and nothing else; its output is capped, its steps counted, and how
 // it ended is said as one of the runner's outcomes.
@@ -49,7 +49,7 @@ function unlike(json) {
       colon.lastIndex = i + 1;
       if (!colon.test(json)) continue;
       const name = JSON.parse(json.slice(start, i + 1));
-      if (open.at(-1).has(name)) return `its arguments have ${JSON.stringify(name)} twice`;
+      if (open.at(-1).has(name)) return `its arguments have ${JSON.stringify(name.length > 100 ? `${name.slice(0, 100)}...` : name)} twice`;
       open.at(-1).add(name);
     } else if (c === "-" || (c >= "0" && c <= "9")) {
       number.lastIndex = i;
@@ -74,6 +74,17 @@ function decimal(token) {
   return `${minus}${digits.slice(from, to)}e${Number(power) - fraction.length + digits.length - to}`;
 }
 
+/**
+ * JSON text with every character in it that can't be seen, or that moves a terminal's cursor,
+ * written as its escape: the same value, so what a person is shown before they say yes is what
+ * will be sent (decision 0095, P-7). A space is the one blank left as it is.
+ */
+function visible(json) {
+  return json.replace(/(?! )[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, (c) =>
+    Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""),
+  );
+}
+
 /** What the program printed went past the cap. */
 class OutputLimit extends Error {}
 
@@ -87,13 +98,13 @@ const lineOf = (frames) => {
 };
 
 /**
- * Runs the built program. `call(module, method, args, step)` makes a tool call, at the step
- * the program had taken, and resolves to its answer as JSON text, or rejects with what to
+ * Runs the built program. `call(module, method, args, step, shown)` makes a tool call, at the
+ * step the program had taken, with what a person is shown of its arguments where one `asks`, and resolves to its answer as JSON text, or rejects with what to
  * throw into the program. A call past the budget, `calls` and the `sent` characters of
  * arguments they may have between them, is refused here and never made; `onStopped` is told
  * of the first hundred. Resolves to how it ended: `{ outcome, output, steps, ... }`.
  */
-export async function execute({ loader, wasm, steps, output: cap, sent: most, memoryMb, calls = {}, covering = {}, grant, servers, granted = [], call, onStopped, onOutput }) {
+export async function execute({ loader, wasm, steps, output: cap, sent: most, memoryMb, asks = false, calls = {}, covering = {}, grant, servers, granted = [], call, onStopped, onOutput }) {
   const { instantiate, asPanic, cairnFrames } = await import(`data:text/javascript;base64,${Buffer.from(loader).toString("base64")}`);
   let printed = "";
   const add = (s) => {
@@ -119,7 +130,7 @@ export async function execute({ loader, wasm, steps, output: cap, sent: most, me
   const ask = async (module, method, given) => {
     const step = made?.stepsTaken() ?? 0;
     const stop = (message, error = new Error(message)) => {
-      if (stops++ < 100) onStopped?.(module, method, step, message);
+      if (stops++ < 100) onStopped?.(module, method, step, message.slice(0, 1000));
       return error;
     };
     const tooMuch = () => stop(`the call wasn't made: a run may send ${most} characters of arguments in all, and this would be more`);
@@ -128,6 +139,10 @@ export async function execute({ loader, wasm, steps, output: cap, sent: most, me
     if (wrong) throw stop(wrong);
     // Written again it can be longer: `1e20` is.
     if (args.length > most - sent) throw tooMuch();
+    // What a person is shown is made here, since that too costs time, and counts in its place.
+    const shown = asks ? visible(args) : undefined;
+    const size = Math.max(args.length, shown?.length ?? 0);
+    if (size > most - sent) throw tooMuch();
     const keys = covering[`${module} ${method}`] ?? [];
     for (const key of keys) {
       if ((counted[key] ?? 0) >= calls[key]) {
@@ -135,8 +150,8 @@ export async function execute({ loader, wasm, steps, output: cap, sent: most, me
       }
     }
     for (const key of keys) counted[key] = (counted[key] ?? 0) + 1;
-    sent += args.length;
-    return call(module, method, args, step);
+    sent += size;
+    return call(module, method, args, step, shown);
   };
   for (const [module, methods] of Object.entries(servers)) {
     const tools = Object.create(null);
@@ -195,11 +210,11 @@ if (!isMainThread && workerData?.cairnCodemode === 1) {
       p.reject(e);
     }
   });
-  const call = (module, method, args, step) =>
+  const call = (module, method, args, step, shown) =>
     new Promise((resolve, reject) => {
       const id = next++;
       pending.set(id, { resolve, reject });
-      parentPort.postMessage({ type: "call", id, module, method, args, step });
+      parentPort.postMessage({ type: "call", id, module, method, args, step, shown });
     });
   const onOutput = (s) => parentPort.postMessage({ type: "printed", s });
   const onStopped = (module, method, step, message) => parentPort.postMessage({ type: "stopped", module, method, step, message });

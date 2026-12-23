@@ -99,3 +99,34 @@ fn a_type_of_ever_larger_copies_is_refused_by_the_build() {
     );
     assert!(start.elapsed() < LIMIT);
 }
+
+/// Each type here holds three larger ones of itself, so there is no end of types to look into.
+#[test]
+fn records_of_ever_more_types_of_themselves() {
+    let records = |n| {
+        lines(n, |i| {
+            format!(
+                "record P{i}<A>(A X, P{i}<(A, int)>? L, P{i}<(A, string)>? R, P{i}<(A, bool)>? S);"
+            )
+        })
+    };
+    checked("four such records", &records(4));
+    assert!(checked("four hundred", &records(400)).contains(&"C0118"));
+    // As keys, and each written with another type.
+    let keys = lines(200, |i| {
+        format!("enum K{i}<A> {{ N, L(K{i}<(A, int)> X), R(K{i}<(A, string)> X), S(K{i}<(A, bool)> X) }}\nrecord M{i}(Map<K{i}<int>, int> X);")
+    });
+    checked("as keys of maps", &keys);
+    let names = ["int", "string", "bool", "long", "double", "byte"];
+    let written = lines(1_296, |i| {
+        let t = |by: usize| names[i / by % 6];
+        format!(
+            "void F{i}(P0<(({}, {}), ({}, {}))> p) {{ }}",
+            t(1),
+            t(6),
+            t(36),
+            t(216)
+        )
+    });
+    checked("in many signatures", &(records(1) + &written));
+}

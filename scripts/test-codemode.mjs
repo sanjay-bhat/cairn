@@ -915,5 +915,66 @@ await test("cost: buffers count towards the memory a run may have (5-3)", async 
   assert.equal((await runner.run(grow, { budget: { memoryMb: 512 } })).output, "20\n");
 });
 
+// The review of the fixes to Phase 5's security audit: what a thread of the host's couldn't
+// hold, each run now has a process of its own for.
+await test("cost: long strings kept end the run, and not the host", async () => {
+  const keep = `var keep: List<string> = [];\nfor (var i = 0; i < 200; i++) {\n    let s = "ab".Repeat(10000000 + i);\n    if (s.Contains("c")) { Console.Print("c"); }\n    keep.Add(s);\n}\nConsole.Print(keep.Count);\n`;
+  const { result, most } = await held(() => runner.run(`Console.Print("began");\n${keep}`));
+  assert.deepEqual([result.outcome, result.budget?.limit, result.output], ["budget", "memory", "began\n"], JSON.stringify(result).slice(0, 300));
+  assert.ok(most < 500, `the host's thread was held for ${most.toFixed(0)} ms`);
+});
+
+await test("cost: bytes copied to be hashed count towards a run's memory", async () => {
+  const copies = `using Std.Crypto;\nlet b = Bytes(200000000);\nvar l: List<Task<Bytes>> = [];\nfor (var i = 0; i < 40; i++) { l.Add(Crypto.Sha256(b)); }\nforeach (t in l) { let _ = await t; }\nConsole.Print("done");\n`;
+  const r = await runner.run(copies);
+  assert.deepEqual([r.outcome, r.budget], ["budget", { limit: "memory", max: 256 }], JSON.stringify(r).slice(0, 300));
+});
+
+await test("cost: one long search ends with its run, and the host's process with it", () => {
+  // In a process of its own, which must end by itself: the search would take a minute.
+  const url = (path) => JSON.stringify(pathToFileURL(join(root, path)).href);
+  const host = `import { createRunner } from ${url("npm/cairn-lang/codemode.mjs")};
+const runner = await createRunner({ tools: { tracker: { declarations: ${JSON.stringify(declarations)}, call: async () => "1" } } });
+const code = 'let a = "a".Repeat(20000000);\\nlet b = $"{"a".Repeat(300)}b{"a".Repeat(10000000)}";\\nConsole.Print(a.Contains(b));\\n';
+const r = await runner.run(code, { budget: { ms: 1000 } });
+console.log(r.outcome, r.budget?.limit);`;
+  const began = performance.now();
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", host], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(r.stdout, "budget time\n", r.stderr.slice(0, 500));
+  assert.ok(performance.now() - began < 20_000);
+});
+
+await test("cost: what a refusal says is short, however long the names are", async () => {
+  const code = `uses Tracker.AddLabel;\nlet k = "k".Repeat(1000000);\nfor (var i = 0; i < 20; i++) {\n    match await Tracker.AddLabel(1, k) {\n        Ok(a) => { }\n        Err(e) => Console.Print(e)\n    }\n}\n`;
+  const twice = await declareTools("raw", { tools: [{ name: "put", description: "Takes JSON.", inputSchema: { type: "object", properties: { data: {} }, required: ["data"] } }] });
+  const r = await createRunner({ tools: { raw: { declarations: twice, call: async () => "1" } } });
+  const named = await r.run(`uses Raw.Put;\nlet k = "k".Repeat(1000000);\nlet j = $"{{\\"{k}\\":1,\\"{k}\\":2}}";\nfor (var i = 0; i < 20; i++) {\n    match await Raw.Put(j) {\n        Ok(a) => { }\n        Err(e) => { }\n    }\n}\n`, { grant: ["Tool"] });
+  assert.deepEqual([named.outcome, named.failures.length, named.calls], ["finished", 20, {}], JSON.stringify(named).slice(0, 300));
+  assert.ok(named.failures.every((f) => f.message.length <= 1000 && f.message.includes("twice")));
+  assert.equal((await runner.run(code, { grant: ["Tool"], budget: { calls: { Tool: 0 } } })).outcome, "finished");
+});
+
+await test("cost: what a person is shown is made where the program runs, and counts as sent", async () => {
+  const asked = [];
+  const r = await runnerWith(tracker());
+  const approve = (q) => (asked.push(q.arguments.length), true);
+  const long = (n) => `uses Tracker.AddLabel;\nConsole.Print(await Tracker.AddLabel(1, "\\u{200b}".Repeat(${n})));\n`;
+  const { result, most } = await held(() => r.run(long(9_000_000), { grant: ["Tool"], approve, budget: { memoryMb: 1024 } }));
+  assert.match(result.output, /may send 10000000 characters/, JSON.stringify(result).slice(0, 300));
+  assert.ok(most < 500, `the host's thread was held for ${most.toFixed(0)} ms`);
+  assert.equal((await r.run(long(10), { grant: ["Tool"], approve })).outcome, "finished");
+  assert.deepEqual(asked, [JSON.stringify({ id: 1, label: "" }).length + 60]);
+});
+
+await test("a run's process is given nothing of its host's, and is gone when the run is", async () => {
+  const children = () => process.getActiveResourcesInfo().filter((r) => r === "ProcessWrap").length;
+  const before = children();
+  const r = await runner.run("Console.Print(1);\n");
+  assert.equal(r.output, "1\n");
+  for (let i = 0; i < 100 && children() > before; i++) await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(children(), before);
+  assert.doesNotMatch(readFileSync(join(root, "npm/cairn-lang/codemode.mjs"), "utf8"), /\.\.\.process\.env/);
+});
+
 console.log(failed.length ? `codemode: FAILED\n  ${failed.join("\n  ")}` : `codemode: ${passed} tests passed`);
 process.exit(failed.length ? 1 : 0);

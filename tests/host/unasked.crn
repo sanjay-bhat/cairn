@@ -11,6 +11,19 @@ public async string Read(string url) uses Net {
     }
 }
 
+public async string Streamed(string url) uses Net {
+    match await Http.Stream(Request.Get(url)) {
+        Ok(got) => {
+            var all = "";
+            await foreach (piece in got.Lines()) {
+                all = $"{all}{piece}";
+            }
+            return all;
+        }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
 public async string Part(string url) uses Net {
     return $"{await Http.Get(url, headers: ["range": "bytes=0-5"])}";
 }

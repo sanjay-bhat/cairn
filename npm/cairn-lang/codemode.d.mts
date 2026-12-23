@@ -1,6 +1,6 @@
 // `cairn-lang/codemode` (decision 0093): code mode's runner. A model writes a small Cairn
 // program that calls tools; the runner checks it, refuses it before any of it runs if it
-// reaches past its grant, and runs it in a worker under a budget.
+// reaches past its grant, and runs it in a process of its own under a budget.
 
 import type { Diagnostic } from "./compiler.mjs";
 
@@ -140,7 +140,7 @@ export interface RunResult {
   outcome: "errors" | "refused" | "finished" | "panicked" | "ended" | "budget" | "diverged";
   /** What it printed, up to the budget's `output`. */
   output: string;
-  /** Steps taken; `null` where the host ended the worker. */
+  /** Steps taken; `null` where the host ended the run. */
   steps: number | null;
   /** Calls made, by tool capability; one that wasn't approved wasn't made. */
   calls: Record<string, number>;

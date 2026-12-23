@@ -1808,10 +1808,29 @@ const HTTP_METHOD = /^(?!(?:connect|trace|track)$)[A-Za-z]+$/i;
 // whose answer the next request on that connection takes for its own (decision 0100).
 const HTTP_FRAMING = new Set(["host", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-connection", "upgrade", "te", "trailer", "expect"]);
 
+const HTTP_FAILS = new WeakSet();
 const httpFail = (name, message) => {
   const e = new Error(message);
   e.name = name;
+  HTTP_FAILS.add(e);
   return e;
+};
+// What a program is told of a request that failed: an engine's own error can quote what it
+// was given, a key among it, so its words stay here, and ours are cleared like an answer.
+const told = (policy, f) => async (...given) => {
+  try {
+    return await f(...given);
+  } catch (e) {
+    if (policy.secrets.size === 0) throw e;
+    const why = "the request couldn't be finished";
+    if (!HTTP_FAILS.has(e)) throw httpFail("Unreachable", why);
+    try {
+      e.message = hideText(e.message, new Set([...policy.secrets.keys()].flatMap((name) => [...keyForms(policy, name)])));
+    } catch {
+      e.message = why;
+    }
+    throw e;
+  }
 };
 
 // Sends a request and follows its redirects to the response that isn't one, with the rules
@@ -2120,9 +2139,6 @@ const authFor = (policy, auth, at) => {
     if (/[^\x20-\x7e]/.test(text)) throw fail(`${whose === "held" ? `\`${key}\`` : "a secret"} holds a character no header can`);
   }
   const whole = how === "bearer" ? `Bearer ${text}` : how === "basic" ? `Basic ${base64Of(`${user}:${text}`)}` : text;
-  // A key in base64 is looked for whatever comes before it; the whole of `basic`'s text is
-  // for a key too short to be.
-  if (whose === "held" && how === "basic") keyForms(policy, key).add(base64Of(`${user}:${text}`));
   return { header, whole };
 };
 // What of a key is looked for in an answer: its text, as it is now and as it was for the
@@ -2134,75 +2150,211 @@ const keyForms = (policy, name) => {
   if (text !== undefined) forms.add(text);
   return forms;
 };
-// An answer may write a key as JSON, a URL or a page would, each writer escaping what it
-// likes (.NET writes `+` as `\u002B`, Go's pages as `&#43;`), or have it in base64 after
-// text of its own. So each character is looked for in every way of writing it, not the key
-// in a list of spellings (Phase 5's security audit, 5-5 and 5-7).
-const inPattern = (c) => c.replace(/[\\^$.*+?()[\]{}|\/-]/g, "\\$&");
-const anyCase = (hex) => hex.replace(/[a-f]/g, (c) => `[${c}${c.toUpperCase()}]`);
-const JSON_SHORT = { __proto__: null, "\n": "n", "\r": "r", "\t": "t", "\b": "b", "\f": "f" };
-const HTML_NAMED = { __proto__: null, "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "apos" };
-// A byte of an answer is read as one character: which, above 127, the decoder says, and a
-// header's text has it as its number.
-const ONE_BYTE = new TextDecoder("latin1");
-const asByte = (b) => {
-  const c = String.fromCharCode(b);
-  return b < 128 ? inPattern(c) : `[${c}${ONE_BYTE.decode(Uint8Array.of(b))}]`;
+// An answer may hold a key as it is, or as JSON, a URL or a page writes it, or in base64 or
+// hex, with text of its own around it, and any of these inside another. So the answer is
+// read as each would be read, a layer at a time, and the key itself looked for in what
+// that gives; never a list of the key's spellings, which always lacks one, and never a
+// pattern made from the key, which the engine may quote in an error (Phase 5's security
+// audit, 5-5 and 5-7, and the review of its fixes). Text here has one character to a byte.
+const HTML_NAMED = {
+  __proto__: null, amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", plus: "+", sol: "/", equals: "=", colon: ":", lowbar: "_", num: "#",
+  percnt: "%", dollar: "$", excl: "!", commat: "@", period: ".", comma: ",", semi: ";", ast: "*", bsol: "\\", hyphen: "-", nbsp: "\u00a0",
 };
-// The ways to write one character, as a pattern.
-const spelled = (c) => {
-  const code = c.codePointAt(0);
-  const bytes = [...new TextEncoder().encode(c)];
-  const ways = [];
-  // Text in JSON that is itself in JSON has its backslashes doubled.
-  const units = Array.from({ length: c.length }, (_, i) => `\\\\{1,3}u${anyCase(c.charCodeAt(i).toString(16).padStart(4, "0"))}`);
-  ways.push(units.join(""));
-  if (c in JSON_SHORT) ways.push(`\\\\{1,3}${JSON_SHORT[c]}`);
-  if (c === '"' || c === "\\" || c === "/") ways.push(`\\\\{1,3}${inPattern(c)}`);
-  ways.push(bytes.map((b) => `%(?:25)?${anyCase(b.toString(16).padStart(2, "0"))}`).join(""));
-  if (c === " ") ways.push("\\+");
-  ways.push(`&#${code};`, `&#[xX]${anyCase(code.toString(16))};`);
-  if (c in HTML_NAMED) ways.push(`&${HTML_NAMED[c]};`);
-  // As it is comes last: `&` is also how `&amp;` starts.
-  return `(?:${ways.join("|")}|${bytes.map(asByte).join("")})`;
-};
-// The longest of them: three backslashes and `uXXXX` for each half, or its bytes as `%25XX`.
-const longest = (c) => Math.max(8 * c.length, 5 * new TextEncoder().encode(c).length, 10);
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-// One character of base64, or any of several: `+` and `/` are `-` and `_` in a URL's.
-const inBase64 = (sextets) => {
-  const plain = sextets.map((n) => BASE64[n]).filter((c) => c !== "+" && c !== "/").join("");
-  const rest = sextets.flatMap((n) => (n === 62 ? [spelled("+"), "-"] : n === 63 ? [spelled("/"), "_"] : []));
-  const ways = [...(plain === "" ? [] : [plain.length === 1 ? plain : `[${plain}]`]), ...rest];
-  return ways.length === 1 ? ways[0] : `(?:${ways.join("|")})`;
-};
-// The key in base64 with `before` bytes of something else ahead of it in its group of three:
-// a character that holds bits of both, or of the key and what follows, is any that could.
-const inGroup = (bytes, before) => {
-  const bits = [...Array(before * 8).fill(null), ...bytes.flatMap((b) => Array.from({ length: 8 }, (_, i) => (b >> (7 - i)) & 1))];
-  while (bits.length % 6 !== 0) bits.push(null);
+const JSON_SHORT = { __proto__: null, b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+const bytesAsText = (bytes) => {
   let out = "";
-  for (let i = Math.floor((before * 8) / 6) * 6; i < bits.length; i += 6) {
-    const six = bits.slice(i, i + 6);
-    out += inBase64(Array.from({ length: 64 }, (_, n) => n).filter((n) => six.every((bit, k) => bit === null || bit === ((n >> (5 - k)) & 1))));
-  }
-  return `${out}(?:${spelled("=")}){0,2}`;
+  for (let i = 0; i < bytes.length; i += 8192) out += apply(String.fromCharCode, null, bytes.subarray(i, i + 8192));
+  return out;
 };
-// What finds the keys in `hide`, and the most characters one can take; or null for none.
-// A key under eight characters is left, since taking it out would spoil answers that have
-// nothing to do with it.
-const finder = (hide) => {
-  const texts = [...hide].filter((t) => t.length >= 8);
-  if (texts.length === 0) return null;
-  const ways = [];
-  let most = 0;
-  for (const text of texts) {
-    const bytes = [...new TextEncoder().encode(text)];
-    ways.push([...text].map(spelled).join(""), ...[0, 1, 2].map((n) => inGroup(bytes, n)));
-    // Most of base64's characters are written as they are.
-    most = Math.max(most, [...text].reduce((n, c) => n + longest(c), 0), (Math.ceil((bytes.length + 2) / 3) * 4 + 2) * 10);
+const utf8AsText = (text) => bytesAsText(new TextEncoder().encode(text));
+const codeAsBytes = (code) => (code < 128 ? String.fromCharCode(code) : code > 0x10ffff ? "" : utf8AsText(String.fromCodePoint(code)));
+// One layer of escapes, whichever writer's: JSON's and JavaScript's, a URL's, a page's, and
+// the zero bytes of text in UTF-16.
+const ESCAPED =
+  /\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]{1,6})\}|\\x([0-9a-fA-F]{2})|\\([bfnrt"'\\/])|%([0-9a-fA-F]{2})|&#0{0,16}([0-9]{1,7});|&#[xX]0{0,16}([0-9a-fA-F]{1,6});|&([a-z]{2,6});|\0/g;
+const unescaped = (m, high, low, u, braced, x, short, percent, dec, hex, named) => {
+  if (high !== undefined) return codeAsBytes(0x10000 + ((parseInt(high, 16) - 0xd800) << 10) + (parseInt(low, 16) - 0xdc00));
+  if (short !== undefined) return JSON_SHORT[short] ?? short;
+  // A byte, or in JavaScript a character, which `needlesOf` looks for too.
+  if ((percent ?? x) !== undefined) return String.fromCharCode(parseInt(percent ?? x, 16));
+  if (named !== undefined) return HTML_NAMED[named] === undefined ? m : codeAsBytes(HTML_NAMED[named].charCodeAt(0));
+  const code = u ?? braced ?? hex;
+  return code !== undefined ? codeAsBytes(parseInt(code, 16)) : dec !== undefined ? codeAsBytes(Number(dec)) : "";
+};
+// `text` with a layer of escapes undone, and where in `text` a place in that is; or null if
+// it has none.
+const layerOff = (text) => {
+  const at = [];
+  const from = [];
+  let out = "";
+  let last = 0;
+  ESCAPED.lastIndex = 0;
+  for (let m; (m = ESCAPED.exec(text)) !== null; ) {
+    const plain = apply(unescaped, null, m);
+    if (plain === m[0]) continue;
+    out += text.slice(last, m.index);
+    // Each escape is a piece of its own: any part of what it stands for is all of it.
+    at.push(out.length, out.length + plain.length);
+    from.push(m.index, m.index + m[0].length);
+    out += plain;
+    last = m.index + m[0].length;
   }
-  return { pattern: new RegExp(ways.join("|"), "g"), most, lines: texts.every((t) => !t.includes("\n")) };
+  if (at.length === 0) return null;
+  out += text.slice(last);
+  // The last mark at or before `n`.
+  const mark = (n) => {
+    let lo = 0;
+    let hi = at.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (at[mid] <= n) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1;
+  };
+  return {
+    text: out,
+    // Where what starts at `n` starts, and what ends at `n` ends: inside an escape, that
+    // escape's start or its end.
+    start: (n) => {
+      const k = mark(n);
+      return k < 0 ? n : k % 2 === 0 ? from[k] : from[k] + n - at[k];
+    },
+    end: (n) => {
+      const k = mark(n - 1);
+      return k < 0 ? n : k % 2 === 0 ? from[k + 1] : from[k] + n - at[k];
+    },
+  };
+};
+// What is looked for: the key, and what is left of it where a reader takes a part of the
+// key itself for an escape. One under eight characters is left, since taking it out would
+// spoil answers that have nothing to do with it.
+const needlesOf = (hide) => {
+  const needles = new Set();
+  let longest = 0;
+  for (const key of hide) {
+    if (key.length < 8) continue;
+    let text = utf8AsText(key);
+    longest = Math.max(longest, text.length);
+    // In UTF-16 what isn't ASCII has other bytes, in one order or the other, and in Latin-1
+    // one byte.
+    if (text !== key) {
+      needles.add(key);
+      const units = Array.from({ length: key.length }, (_, i) => [String.fromCharCode(key.charCodeAt(i) >> 8), String.fromCharCode(key.charCodeAt(i) & 255)]);
+      for (const pair of [units.map(([h, l]) => l + h), units.map(([h, l]) => h + l)]) needles.add(pair.join("").replaceAll("\0", ""));
+    }
+    // A form writes a space as `+`.
+    for (let i = 0; i < 4 && text !== undefined && text.length >= 8; i++) {
+      needles.add(text).add(text.replaceAll(" ", "+"));
+      text = layerOff(text)?.text;
+    }
+  }
+  // The least base64 or hex any of them could be in: most of a page's words are shorter.
+  const least = Math.min(...[...needles].map((n) => n.length));
+  return { needles: [...needles], longest, least };
+};
+// What a character may be part of: 1 is base64, 2 a line break in it, 4 hex.
+const CLASSES = (() => {
+  const of = new Uint8Array(256);
+  for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_") of[c.charCodeAt(0)] = 1;
+  for (const c of "0123456789abcdefABCDEF") of[c.charCodeAt(0)] |= 4;
+  of[10] = of[13] = 2;
+  return of;
+})();
+// The runs of base64 and of hex in `text` long enough to hold a needle, as a list of start,
+// end and whether it is hex. By hand: a pattern ran out of stack on a picture's base64.
+const runsOf = (text, least) => {
+  const out = [];
+  const sixes = Math.ceil((least * 4) / 3);
+  let six = -1;
+  let broken = 0;
+  let hex = -1;
+  for (let i = 0; i <= text.length; i++) {
+    const c = i < text.length ? CLASSES[text.charCodeAt(i)] : 0;
+    if (c & 1) {
+      if (six < 0) six = i;
+    } else if (six >= 0) {
+      if (c === 2) broken++;
+      else {
+        if (i - six - broken >= sixes) out.push(six, i, false);
+        six = -1;
+        broken = 0;
+      }
+    }
+    if (c & 4) {
+      if (hex < 0) hex = i;
+    } else if (hex >= 0) {
+      if (i - hex >= least * 2) out.push(hex, i, true);
+      hex = -1;
+    }
+  }
+  return out;
+};
+// Every place in `text` a needle is, as pairs of start and end, in no order. `inside` is how
+// many more times base64 or hex may be read inside base64 or hex. `work.left` is how many
+// characters may be read in all: text made to be read for ever is taken out whole.
+const placesOf = (text, sought, inside, work, found = []) => {
+  const layers = [];
+  const add = (start, end) => {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      start = layers[i].start(start);
+      end = layers[i].end(end);
+    }
+    found.push([start, end]);
+  };
+  for (let depth = 0; ; depth++) {
+    work.left -= text.length;
+    if (work.left < 0) return found;
+    for (const needle of sought.needles) for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length)) add(i, i + needle.length);
+    if (inside > 0) {
+      const runs = runsOf(text, sought.least);
+      for (let r = 0; r < runs.length; r += 3) {
+        const from = runs[r];
+        const run = text.slice(from, runs[r + 1]);
+        if (runs[r + 2]) {
+          for (const skip of [0, 1]) {
+            const bytes = new Uint8Array((run.length - skip) >> 1);
+            for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(run.slice(skip + i * 2, skip + i * 2 + 2), 16);
+            for (const [s, e] of placesOf(bytesAsText(bytes), sought, inside - 1, work)) add(from + skip + s * 2, from + skip + e * 2);
+          }
+          continue;
+        }
+        // Base64 may be broken into lines, and its first character may not be the run's.
+        const broken = /[\r\n]/.test(run);
+        const places = [];
+        if (broken) for (let i = 0; i < run.length; i++) if (run[i] !== "\r" && run[i] !== "\n") places.push(from + i);
+        const clean = (broken ? run.replace(/[\r\n]+/g, "") : run).replaceAll("-", "+").replaceAll("_", "/");
+        const at = (n) => (broken ? places[n] : from + n);
+        for (let skip = 0; skip < 4; skip++) {
+          const part = clean.slice(skip, clean.length - ((clean.length - skip) % 4 === 1 ? 1 : 0));
+          for (const [s, e] of placesOf(atob(part), sought, inside - 1, work)) {
+            const last = Math.min(clean.length, skip + Math.ceil((e * 4) / 3));
+            let end = at(last - 1) + 1;
+            // What fills the last group up says how long the key is.
+            if (last === clean.length) while (text[end] === "=") end++;
+            add(at(skip + Math.floor((s * 4) / 3)), end);
+          }
+        }
+      }
+    }
+    const under = depth < 4 ? layerOff(text) : null;
+    if (under === null) return found;
+    layers.push(under);
+    text = under.text;
+  }
+};
+// The same, in order and with none over another.
+const spansOf = (text, sought) => {
+  const work = { left: text.length * 64 + 100_000 };
+  const all = placesOf(text, sought, 3, work).sort((a, b) => a[0] - b[0]);
+  if (work.left < 0) return [[0, text.length]];
+  const out = [];
+  for (const [start, end] of all) {
+    const last = out.at(-1);
+    if (last !== undefined && start < last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
 };
 // The keys a host is named for. Every request to it is one whose answer may hold them,
 // whether or not this one carries them: a service can show what it was sent before.
@@ -2217,20 +2369,28 @@ const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(
 // server that shows what it was sent would otherwise tell the program.
 const HIDDEN = "***";
 const hideText = (text, hide) => {
-  const keys = finder(hide);
-  return keys === null ? text : text.replace(keys.pattern, HIDDEN);
+  const sought = needlesOf(hide);
+  if (sought.needles.length === 0) return text;
+  let out = "";
+  let from = 0;
+  for (const [start, end] of spansOf(text, sought)) {
+    out += text.slice(from, start) + HIDDEN;
+    from = end;
+  }
+  return out + text.slice(from);
 };
 const hideReader = (reader, hide) => {
-  const keys = reader === undefined || reader === null ? null : finder(hide);
-  if (keys === null) return reader;
+  if (reader === undefined || reader === null) return reader;
+  const sought = needlesOf(hide);
+  if (sought.needles.length === 0) return reader;
   const mark = new TextEncoder().encode(HIDDEN);
   // A piece may end in the middle of a key, so the end of each is kept back until the next
   // has come. How much is kept says nothing of the key: never whether the text there looks
   // like the start of one, which would tell a program that wrote the text how much of the
-  // key it had guessed. It is what follows the last line break, which no key holds, so
-  // lines and events arrive when they are sent; and at most a size that is the same for
-  // every key of an ordinary length.
-  const most = Math.ceil(keys.most / 1024) * 1024 - 1;
+  // key it had guessed. It is what follows the last line break, so lines and events arrive
+  // when they are sent; and at most a size that is the same for every key of an ordinary
+  // length, sixteen for each of its characters, which is more than any writer takes.
+  const most = Math.ceil((sought.longest * 16) / 1024) * 1024 - 1;
   let held = new Uint8Array(0);
   let ended = false;
   const joined = (parts) => {
@@ -2242,20 +2402,13 @@ const hideReader = (reader, hide) => {
     }
     return whole;
   };
-  // `all` up to `upTo` with the keys out, and where the rest starts. A key that starts before
-  // there is whole in `all`, and is taken out whole.
-  const cleared = (all, upTo) => {
-    const text = ONE_BYTE.decode(all);
-    const out = [];
-    let from = 0;
-    keys.pattern.lastIndex = 0;
-    for (let m; (m = keys.pattern.exec(text)) !== null && m.index < upTo; ) {
-      out.push(all.subarray(from, m.index), mark);
-      from = m.index + m[0].length;
+  // Where the last line ends that a key can't go on after. One in base64 may be broken into
+  // lines, of 64 or 76 characters and nothing else, so after such a line there is no saying.
+  const lineEnd = (text) => {
+    for (let i = text.lastIndexOf("\n"); i >= 0; i = i === 0 ? -1 : text.lastIndexOf("\n", i - 1)) {
+      if (!/[A-Za-z0-9+/_-]{40}\r?$/.test(text.slice(Math.max(0, i - 41), i))) return i + 1;
     }
-    const rest = Math.max(from, upTo);
-    out.push(all.subarray(from, rest));
-    return [out.length === 1 ? out[0] : joined(out), rest];
+    return 0;
   };
   return {
     cancel: (why) => reader.cancel(why),
@@ -2265,13 +2418,24 @@ const hideReader = (reader, hide) => {
         const { done, value } = await reader.read();
         ended = done;
         const all = done ? held : held.length === 0 ? value : joined([held, value]);
-        const upTo = done ? all.length : Math.max(keys.lines ? all.lastIndexOf(10) + 1 : 0, all.length - most, 0);
+        const text = bytesAsText(all);
+        const upTo = done ? all.length : Math.max(lineEnd(text), all.length - most, 0);
         if (upTo === 0) {
           held = all;
           continue;
         }
-        const [clear, rest] = cleared(all, upTo);
+        // A key that starts before there is whole in `all`, and is taken out whole.
+        const out = [];
+        let from = 0;
+        for (const [start, end] of spansOf(text, sought)) {
+          if (start >= upTo) break;
+          out.push(all.subarray(from, start), mark);
+          from = end;
+        }
+        const rest = Math.max(from, upTo);
+        out.push(all.subarray(from, rest));
         held = all.slice(rest);
+        const clear = out.length === 1 ? out[0] : joined(out);
         if (clear.length > 0) return { done: false, value: clear };
       }
     },
@@ -2339,6 +2503,8 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       if (credential !== null) {
         if (headers.has(credential.header)) throw fail("Refused", `the request already has the header \`${credential.header}\`, which \`auth:\` writes`);
         headers.set(credential.header, credential.whole);
+        // A key too short to look for goes out whole here, and is looked for as it went.
+        if (auth[0] === "basic" && auth[2] === "held" && (secretText(policy, auth[3]) ?? "").length < 8) hide.add(credential.whole.slice(6));
       }
       // Whichever way a header came, `auth:`'s own among them: here is where it leaves.
       headers.forEach((_, name) => {
@@ -2606,15 +2772,15 @@ const OWN_HTTP = {
     const policy = netPolicy(hooks);
     return {
       __proto__: null,
-      send: (...given) => httpSend(policy, ...given),
-      stream: (...given) => httpStream(policy, ...given),
-      chunk: (id, signal) => httpRead(id, false, signal),
+      send: told(policy, (...given) => httpSend(policy, ...given)),
+      stream: told(policy, (...given) => httpStream(policy, ...given)),
+      chunk: told(policy, (id, signal) => httpRead(id, false, signal)),
       hold: (id, signal) =>
         new Promise(() => {
           clearTimeout(HTTP_STREAMS.get(id)?.unread);
           signal.addEventListener("abort", () => httpClose(id), { once: true });
         }),
-      text: (id, signal) => httpRead(id, true, signal),
+      text: told(policy, (id, signal) => httpRead(id, true, signal)),
     };
   },
 };
@@ -4122,10 +4288,15 @@ const domOwnSite = (value) => {
 };
 // Whether a `srcset` names only addresses on the page's own site: each candidate's address,
 // up to its first space. Read strictly: one that can't be read so is refused.
-const domOwnSet = (value) => String(value).split(",").every((part) => {
-  const address = part.trim().split(/\s+/)[0] ?? "";
-  return address !== "" && domOwnSite(address);
-});
+// White space is a page's five characters: JavaScript counts more, one of which a browser
+// drops from a host's name. An address may hold a comma, so it is also read as a browser
+// reads it, up to the white space.
+const domOwnSet = (value) => {
+  const text = String(value);
+  const own = (address) => address !== "" && domOwnSite(address);
+  const first = (part) => part.replace(/^[\t\n\f\r ]+/, "").split(/[\t\n\f\r ]/)[0];
+  return text.split(",").every((part) => own(first(part))) && text.split(/[\t\n\f\r ]+/).every((word) => domOwnSite(word.replace(/^,+|,+$/g, "")));
+};
 // Whether CSS could name an address: `url(`, `image-set(`, `@import` or `src(`, or an
 // escape that could spell one. Read strictly, as text that names none is all that passes.
 const DOM_CSS_ADDRESS = /url|image|@import|src\s*\(|\\/i;

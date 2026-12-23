@@ -20,6 +20,12 @@ const WRITTEN = {
   "basic, a user two longer": base64(`first-run23:${KEY}`),
   "basic, with more after it": base64(`u:${KEY}\nmore`),
   "base64 for a url": Buffer.from(`user:${KEY}`).toString("base64url"),
+  "a header in base64, in base64 again": base64(`Authorization: Basic ${base64(`first-run:${KEY}`)}`),
+  "base64 in lines, as mail has it": base64(`${"x".repeat(50)}${KEY}${"y".repeat(50)}`).replace(/.{76}/g, "$&\r\n"),
+  "hex": Buffer.from(KEY).toString("hex"),
+  "a page, as PHP writes it": KEY.replace(/[&<>+]/g, (c) => `&#0${c.charCodeAt(0)};`),
+  "a page in json, as Go writes it": KEY.replace(/[&<>+]/g, (c) => `\\u0026#${c.charCodeAt(0)};`),
+  "javascript": KEY.replace(/[^A-Za-z0-9_]/g, (c) => `\\x${c.charCodeAt(0).toString(16)}`),
 };
 const names = Object.keys(WRITTEN);
 const server = createServer((q, r) => {
@@ -41,10 +47,19 @@ for (const [i, how] of names.entries()) {
   for (const host of ["api.example.test", "api.example.test.", "API.example.test."]) {
     const got = await made.functions.Read(`http://${host}:${port}/${i}`);
     seen += got;
-    console.log(`${how}, from ${host}: ${got}`);
+    console.log(`${how}, from ${host}: ${got.replaceAll("\r\n", "\\r\\n")}`);
   }
 }
 console.log(`part of an answer: ${await made.functions.Part(`http://api.example.test.:${port}/0`)}`.replaceAll(String(port), "PORT"));
+// A key as long as some are, which a pattern made from it was too long for: the engine's error
+// quoted the pattern, and `Http.Stream` passed it on.
+const LONG = `sk_long_${"0123456789/+".repeat(400)}`;
+WRITTEN[names[0]] = LONG;
+const other = await instantiate({ grant: ["Net", `Net(api.example.test:${port})`], secrets: { KEY: { to: [`api.example.test:${port}`], value: LONG } } });
+for (const how of ["Read", "Streamed"]) {
+  const got = await other.functions[how](`http://api.example.test:${port}/0`);
+  console.log(`a key of ${LONG.length} characters, ${how}: ${got.length > 200 ? `${got.length} characters, ${got.includes("0123456789") ? "THE KEY AMONG THEM" : "without the key"}` : got}`);
+}
 // The key, or eight characters of it, in any of base64's three places.
 const pieces = [KEY.slice(0, 8), KEY.slice(-12), ...[0, 1, 2].map((n) => Buffer.from("x".repeat(n) + KEY).toString("base64").slice(4, 14))];
 console.log(pieces.some((p) => seen.includes(p)) ? "THE PROGRAM SAW A KEY" : "the program saw no key");

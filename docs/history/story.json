@@ -4556,10 +4556,10 @@
      "id": "d0105-the-face-not-the-hat",
      "title": "The face, not the hat",
      "scene": "fork",
-     "caption": "The auditor read the key out of a letter five ways, each time in a new disguise. A longer list of disguises would have a sixth.",
+     "caption": "The auditor read the key out of a letter five ways, each time in a new disguise. The first fix, a sketch of the key, was read out loud when it jammed.",
      "options": [
       {
-       "label": "Know each letter however it is written",
+       "label": "Open every envelope and look for the key itself",
        "chosen": true
       },
       {

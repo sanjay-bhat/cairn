@@ -93,6 +93,47 @@ fn a_key_nobody_asked_for_is_hidden_in_every_way_it_is_written() {
     attack("unasked");
 }
 
+/// The review of those fixes: a pattern made of a key grew with each name it was sent under,
+/// and one too long to compile was quoted, the key first, in the engine's error.
+#[test]
+fn hiding_a_key_costs_its_host_little_and_tells_nothing() {
+    attack("costly");
+}
+
+/// Which lists of pictures a page kit without `Net` sets, read as a browser reads them: it
+/// drops a character from a host's name that JavaScript calls white space, so what looked
+/// like this site and a word was one address elsewhere.
+#[test]
+fn a_list_of_pictures_names_only_this_site() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let loader = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../cairn-compiler/src/codegen/loader.mjs")
+        .canonicalize()
+        .unwrap();
+    let script = r##"
+const text = require("node:fs").readFileSync(process.argv[1], "utf8");
+const code = /const DOM_PICTURE = .*/.exec(text)[0] + text.slice(text.indexOf("const domOwnSite ="), text.indexOf("// Whether CSS could name"));
+const own = new Function("document", "location", `${code}; return domOwnSet;`)({ baseURI: "https://page.test/a/" }, { origin: "https://page.test" });
+const yes = ["/a.png 1x, /b.png 2x", "a.png", "https://page.test/a.png 2x,b.png", "data:image/png;base64,iVBORw0KGgo= 1x"];
+const no = ["//page.test\ufeff.evil.test/x", "//page.test\u00a0.evil.test/x 1x", "/a.png,//evil.test/b", "/a.png, //evil.test/b 2x", "a.png 1x,https://evil.test/", "/a,b //evil.test/c", ""];
+console.log(yes.every(own), no.filter(own).length);
+"##;
+    let out = Command::new(node)
+        .args(["-e", script])
+        .arg(loader)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "true 0\n",
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 const PROGRAM: &str = "using Std.Env;
 uses Env;
 

@@ -420,6 +420,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             returns: Vec::new(),
             depth: 0,
             type_parts: 0,
+            types_looked_into: 0,
+            keys_checked: Default::default(),
             errors: 0,
             bind_mutable: false,
             types: Types::default(),
@@ -641,17 +643,29 @@ fn exported_twice(file: &File, decls: &File, names: &Names) -> Vec<Diagnostic> {
     out
 }
 
-/// For a walk through the fields of types: whether `t` has been looked into already, or is
-/// past the limits above. Otherwise it is remembered in `seen`, so the walk ends.
-pub(crate) fn stop_looking(t: &Ty, seen: &mut Vec<Ty>) -> bool {
-    if seen.len() > MAX_TYPES_LOOKED_INTO
-        || t.parts_up_to(MAX_FIELD_TYPE_PARTS) > MAX_FIELD_TYPE_PARTS
-        || seen.contains(t)
-    {
-        return true;
+/// The types one question about a type has looked into, so its walk through their fields ends.
+#[derive(Default)]
+pub(crate) struct Looked {
+    seen: std::collections::HashSet<Ty>,
+    /// The parts of them all.
+    pub(crate) parts: usize,
+}
+
+impl Looked {
+    /// Whether `t` has been looked into already, or is past the limits below. Otherwise it is
+    /// remembered.
+    pub(crate) fn stops_at(&mut self, t: &Ty) -> bool {
+        if self.seen.len() > MAX_TYPES_LOOKED_INTO || self.seen.contains(t) {
+            return true;
+        }
+        let parts = t.parts_up_to(MAX_FIELD_TYPE_PARTS);
+        if parts > MAX_FIELD_TYPE_PARTS {
+            return true;
+        }
+        self.parts += parts;
+        self.seen.insert(t.clone());
+        false
     }
-    seen.push(t.clone());
-    false
 }
 
 /// Expressions nested deeper than this are reported instead of checked.
@@ -804,6 +818,9 @@ struct Checker<'a> {
     depth: usize,
     /// The parts of every type larger than `SMALL_TYPE_PARTS` seen so far, added up.
     type_parts: usize,
+    /// The parts of every type `check_keys` looked into, and the types it found right.
+    types_looked_into: usize,
+    keys_checked: std::collections::HashSet<Ty>,
     /// The errors found so far: past `MAX_ERRORS`, nothing more is looked into.
     errors: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
@@ -2087,13 +2104,13 @@ impl Checker<'_> {
     /// Whether values of `t` can be keys of a `Map` or elements of a `Set`: types compared
     /// by value. Each type is looked into once, in `seen`: a record of sixty fields of its own
     /// type was looked into millions of times, and held the compiler for minutes.
-    fn hashable(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    fn hashable(&self, t: &Ty, seen: &mut Looked) -> bool {
         match t {
             Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, seen)),
             Ty::Option(a) => self.hashable(a, seen),
             Ty::Result(a, b) => self.hashable(a, seen) && self.hashable(b, seen),
             Ty::Named(n, args) => match self.def(n) {
-                Some(_) if stop_looking(t, seen) => true,
+                Some(_) if seen.stops_at(t) => true,
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Enum) => {
                     let subst = self.type_subst(n, args);
                     let fields = def.fields.iter().map(|f| &f.ty);
@@ -2126,6 +2143,14 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether `k` can be a key, asked on the way through `seen`, which its cost counts in.
+    fn keyed(&self, k: &Ty, seen: &mut Looked) -> bool {
+        let mut inside = Looked::default();
+        let can = self.hashable(k, &mut inside);
+        seen.parts += inside.parts;
+        can
+    }
+
     /// Reports a `Buffer` of `elem`, which isn't a number.
     fn check_buffer_of(&mut self, elem: &Ty, span: Span) {
         self.check_keys(&Ty::Buffer(Box::new(elem.clone())), span);
@@ -2135,7 +2160,35 @@ impl Checker<'_> {
     /// or a `Buffer` of something that isn't a number, in `t` or in a field of a generic
     /// type in it (`Frame<bool>`, where `Frame<T>` holds a `Buffer<T>`).
     fn check_keys(&mut self, t: &Ty, span: Span) {
-        if let Some((what, label, note)) = self.impossible(t, &mut Vec::new()) {
+        // The same type is asked about wherever it is written, and four records of 313 bytes,
+        // each with fields of itself of more, took 23 seconds (the review of the fixes to
+        // Phase 5's security audit).
+        if self.keys_checked.contains(t) {
+            return;
+        }
+        if self.types_looked_into > MAX_FILE_TYPE_PARTS {
+            if !self.diags.iter().any(|d| d.code == "C0118") {
+                self.err(
+                    Diagnostic::error(
+                        "C0118",
+                        "the types of this file hold too many others to check",
+                        span,
+                    )
+                    .with_label(format!(
+                        "looking into the fields of the types up to here met more than {MAX_FILE_TYPE_PARTS} parts"
+                    ))
+                    .with_note("a generic type with fields of itself, each of a larger type, holds types without end"),
+                );
+            }
+            return;
+        }
+        let mut seen = Looked::default();
+        let found = self.impossible(t, &mut seen);
+        self.types_looked_into += seen.parts;
+        if found.is_none() {
+            self.keys_checked.insert(t.clone());
+        }
+        if let Some((what, label, note)) = found {
             self.err(
                 Diagnostic::error("C0229", what, span)
                     .with_label(label)
@@ -2149,7 +2202,7 @@ impl Checker<'_> {
     fn impossible(
         &self,
         t: &Ty,
-        seen: &mut Vec<Ty>,
+        seen: &mut Looked,
     ) -> Option<(String, &'static str, &'static str)> {
         match t {
             Ty::Buffer(e) => {
@@ -2162,7 +2215,7 @@ impl Checker<'_> {
                     )
                 });
             }
-            Ty::Map(k, _) | Ty::Set(k) if !self.hashable(k, &mut Vec::new()) => {
+            Ty::Map(k, _) | Ty::Set(k) if !self.keyed(k, seen) => {
                 let what = if matches!(t, Ty::Map(..)) {
                     "a key of a `Map`"
                 } else {
@@ -2183,7 +2236,7 @@ impl Checker<'_> {
             return None;
         };
         // A type that isn't generic is checked where it is declared.
-        if args.is_empty() || stop_looking(t, seen) {
+        if args.is_empty() || seen.stops_at(t) {
             return None;
         }
         let def = self.def(name)?;

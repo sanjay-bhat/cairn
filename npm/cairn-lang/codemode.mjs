@@ -2,7 +2,7 @@
 // program that calls tools; the runner checks it, says what it reaches, and refuses it
 // before any of it runs if it reaches a tool its grant doesn't cover, declares an `extern`,
 // or reaches a tool whose definition has changed since it was pinned. Then it runs it in a
-// worker thread with limits on steps, tool calls, time, memory and output, and says how it
+// process of its own with limits on steps, tool calls, time, memory and output, and says how it
 // ended: `errors`, `refused`, `finished`, `panicked`, `ended` (decision 0094) or `budget`.
 //
 //   const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
@@ -13,6 +13,7 @@
 // No dependencies, as the package has none: `fromMcp` takes any object with `callTool`, as
 // an MCP client has.
 
+import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -212,7 +213,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
   }
 
   /**
-   * Runs `code` with `grant`, under `budget`, in a worker unless `inline`. With `record`, the
+   * Runs `code` with `grant`, under `budget`, in a process of its own unless `inline`. With `record`, the
    * result has a `trace`: every tool call in order, with its arguments, its answer and the
    * step it was made at, which `replay` answers from.
    */
@@ -396,7 +397,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
     };
     // Whether the run is over, and its clock, which stops while a call waits for a yes.
     const clock = { hold() {}, release() {}, spent: () => false, over: false };
-    const callTool = async (module, method, args, step) => {
+    const callTool = async (module, method, args, step, shown) => {
       const s = servers.find((x) => `tools:${x.server}` === module);
       const pin = s?.pins.find((p) => p.method === method);
       if (!pin) throw Object.assign(new Error(`no such tool: ${module} ${method}`), { name: "Error" });
@@ -441,11 +442,11 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
         let said;
         clock.hold();
         try {
-          said = await approve({ server: s.server, tool: pin.tool, capability: cap, arguments: visible(args), step });
+          said = await approve({ server: s.server, tool: pin.tool, capability: cap, arguments: shown ?? args, step });
         } catch (e) {
           said = `asking failed: ${e?.message ?? e}`;
         } finally {
-          clock.release();
+          await clock.release();
         }
         // The run may have ended while a person thought: nothing is called for it then.
         if (clock.over) throw new Error("the run ended before the call was approved");
@@ -471,6 +472,8 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
       sent: limits.sent,
       memoryMb: limits.memoryMb,
       calls: limits.calls,
+      // Whether a person is shown each call's arguments first.
+      asks: approve !== undefined && !replaying,
       grant,
       // The limits of calls that cover each tool.
       covering: Object.fromEntries(servers.flatMap((s) => s.pins.map((p) => [`tools:${s.server} ${p.method}`, Object.keys(limits.calls).filter((k) => covers(k, `${s.owner}.${p.method}`))]))),
@@ -480,7 +483,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
       // refuses, so the program loads and the server is never reached.
       granted: servers.flatMap((s) => s.pins.filter((p) => grant.some((g) => covers(g, `${s.owner}.${p.method}`))).map((p) => `tools:${s.server} ${p.method}`)),
     };
-    const ended = inline ? await runInline(job, callTool, stoppedAt, stopped) : await runInWorker(job, limits, callTool, stoppedAt, stopped, clock);
+    const ended = inline ? await runInline(job, callTool, stoppedAt, stopped) : await runInProcess(job, limits, callTool, stoppedAt, stopped, clock);
     clock.over = true;
     answers?.stop();
     const failures = all
@@ -574,61 +577,61 @@ function inOrder(changed, stuck, ms) {
 }
 
 /**
- * JSON text with every character in it that can't be seen, or that moves a terminal's cursor,
- * written as its escape: the same value, so what a person is shown before they say yes is what
- * will be sent (decision 0095, P-7). A space is the one blank left as it is.
- */
-function visible(json) {
-  return json.replace(/(?! )[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, (c) =>
-    Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""),
-  );
-}
-
-/**
  * The time a run has: `ms` from its start, a tool's own time included. While a call waits for
- * a person (`hold`), only the time the program is busy counts, read from the worker's event
- * loop: a program that asked and then looped in another task would otherwise loop for as long
- * as the person took to answer. Time already spent when a yes comes ends the run before the
- * call it allowed is made.
+ * a person (`hold`), only the time the program is busy counts, as its process reports it: a
+ * program that asked and then looped in another task would otherwise loop for as long as the
+ * person took to answer. Time already spent when a yes comes ends the run before the call it
+ * allowed is made. `watch(on)` asks for reports as they come, and `report()` for one now.
  */
-function makeClock(ms, worker, ended) {
-  const idle = () => worker.performance.eventLoopUtilization().idle;
+function makeClock(ms, { watch, report }, ended) {
   let left = ms;
   let at = performance.now();
-  let idleAt = 0;
   let waiting = 0;
+  // The last report while waiting: what is between two is charged.
+  let base = null;
   let timer;
+  const check = () => (left <= 0 && ended(), left <= 0);
   const charge = () => {
     const now = performance.now();
-    const idleNow = idle();
-    left -= waiting > 0 ? Math.max(0, now - at - (idleNow - idleAt)) : now - at;
+    if (waiting === 0) left -= now - at;
     at = now;
-    idleAt = idleNow;
   };
   const arm = () => {
     clearTimeout(timer);
+    if (waiting > 0) return;
     timer = setTimeout(() => {
       charge();
-      if (left <= 0) ended();
-      else arm();
-    }, Math.max(left, waiting > 0 ? 50 : 1));
+      if (!check()) arm();
+    }, Math.max(left, 1));
   };
   arm();
   return {
-    hold: () => (charge(), (waiting += 1), arm()),
-    release: () => {
+    hold: () => {
       charge();
+      waiting += 1;
+      if (waiting > 1) return;
+      base = null;
+      arm();
+      watch(true);
+    },
+    reported: (r) => {
+      if (waiting === 0) return;
+      if (base !== null) left -= Math.max(0, r.now - base.now - (r.idle - base.idle));
+      base = r;
+      check();
+    },
+    release: async () => {
+      await report();
       waiting -= 1;
-      if (left <= 0) ended();
-      else arm();
+      if (waiting === 0) {
+        watch(false);
+        at = performance.now();
+      }
+      if (!check()) arm();
     },
     // Whether its time is up, which ends it: a host too busy to run the timer may read a
     // call first (review of 22 December 2026: a tool was called after its run had ended).
-    spent: () => {
-      charge();
-      if (left <= 0) ended();
-      return left <= 0;
-    },
+    spent: () => (charge(), check()),
     stop: () => clearTimeout(timer),
   };
 }
@@ -693,60 +696,96 @@ const tooSlow = (ms) => ({
   parents: [],
 });
 
-function runInWorker(job, limits, callTool, stoppedAt, stopped, clock) {
+/** How long a run's process may take to start: one takes a few hundredths of a second. */
+const START_MS = 30_000;
+
+/**
+ * Runs a program in a process of its own (`codemode-child.mjs`), which is killed when the run
+ * is over. A thread of the host's wasn't enough: a program that kept long strings made V8 end
+ * the whole process, and one long search of a string went on after its time (the review of
+ * the fixes to Phase 5's security audit). The process is given nothing of the host's: an
+ * empty environment, no flags, and no way to write but the messages read here.
+ */
+function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
   return new Promise((resolve) => {
-    stopped.then((result) => finish({ ...result, output: printed }));
     let settled = false;
+    let time;
     // What it has printed so far, which a run stopped for time or memory still hands back.
     let printed = "";
-    const worker = new Worker(new URL("./codemode-worker.mjs", import.meta.url), {
-      workerData: { ...job, cairnCodemode: 1 },
-      // Not the host's own flags: \`--input-type\` and the like stop a worker before it starts.
+    const child = fork(join(here, "codemode-child.mjs"), [], {
+      // Electron's own program is Node only when told so, and Windows starts nothing without
+      // its root.
+      env: { ELECTRON_RUN_AS_NODE: "1", ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}) },
       execArgv: [],
-      resourceLimits: { maxOldGenerationSizeMb: limits.memoryMb, maxYoungGenerationSizeMb: Math.max(4, Math.min(64, Math.floor(limits.memoryMb / 8))) },
-      // What the loader writes of its own goes nowhere: the run's output is what it printed.
-      stdout: true,
-      stderr: true,
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      serialization: "json",
+      windowsHide: true,
     });
-    worker.stdout.resume();
-    worker.stderr.resume();
+    // A message to a process that has just ended is lost, which its end already says.
+    const send = (m) => {
+      if (!settled && child.connected) child.send(m, () => {});
+    };
+    const reports = new Map();
+    let asked = 0;
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      time.stop();
+      clearTimeout(starting);
+      time?.stop();
       // Nothing holds or releases a clock that has stopped.
       clock.hold = clock.release = clock.spent = () => {};
       clock.over = true;
+      for (const answer of reports.values()) answer();
+      child.kill("SIGKILL");
       resolve(result);
-      worker.terminate();
     };
-    const time = makeClock(limits.ms, worker, () => finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "time", max: limits.ms } }));
-    clock.hold = time.hold;
-    clock.release = time.release;
-    clock.spent = time.spent;
-    worker.on("message", async (m) => {
-      if (m.type === "done") return finish(m.done);
-      if (m.type === "printed") {
-        printed += m.s;
-        return;
-      }
-      if (m.type === "stopped") {
-        if (!settled) stoppedAt(m.module, m.method, m.step, m.message);
-        return;
-      }
-      // One still in the queue when the run ended isn't made.
-      if (m.type !== "call" || settled) return;
-      try {
-        const text = await callTool(m.module, m.method, m.args, m.step);
-        if (!settled) worker.postMessage({ id: m.id, ok: true, text });
-      } catch (e) {
-        if (!settled) worker.postMessage({ id: m.id, ok: false, name: "Error", message: String(e?.message ?? e) });
+    const failed = (message) => finish({ outcome: "panicked", output: printed, steps: null, panic: { message, frames: [] } });
+    const starting = setTimeout(() => failed("the runner's process didn't start"), START_MS);
+    stopped.then((result) => finish({ ...result, output: printed }));
+    child.on("message", async (m) => {
+      if (settled) return;
+      if (m.type === "started") {
+        clearTimeout(starting);
+        time = makeClock(
+          limits.ms,
+          {
+            watch: (on) => send({ type: "watch", on }),
+            report: () =>
+              new Promise((answer) => {
+                if (settled) return answer();
+                const id = ++asked;
+                reports.set(id, answer);
+                send({ type: "report", id });
+              }),
+          },
+          () => finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "time", max: limits.ms } }),
+        );
+        clock.hold = time.hold;
+        clock.release = time.release;
+        clock.spent = time.spent;
+      } else if (m.type === "report") {
+        time.reported(m);
+        reports.get(m.id)?.();
+        reports.delete(m.id);
+      } else if (m.type === "done") finish({ ...m.done, output: printed });
+      else if (m.type === "printed") printed += m.s;
+      else if (m.type === "stopped") stoppedAt(m.module, m.method, m.step, m.message);
+      else if (m.type === "call") {
+        try {
+          const text = await callTool(m.module, m.method, m.args, m.step, m.shown);
+          send({ id: m.id, ok: true, text });
+        } catch (e) {
+          send({ id: m.id, ok: false, name: "Error", message: String(e?.message ?? e) });
+        }
       }
     });
-    worker.on("error", (e) => {
-      if (e?.code === "ERR_WORKER_OUT_OF_MEMORY") finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "memory", max: limits.memoryMb } });
-      else finish({ outcome: "panicked", output: printed, steps: null, panic: { message: `the runner's worker stopped: ${e?.message ?? e}`, frames: [] } });
+    child.on("error", (e) => failed(`the runner's process couldn't start: ${e.message}`));
+    // V8 ends its process when it has no memory left, and a system short of it ends it from
+    // outside: either is a signal, or the code a shell gives one.
+    child.on("exit", (code, signal) => {
+      if (signal !== null || code >= 128) finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "memory", max: limits.memoryMb } });
+      else failed("the runner's process stopped before the program ended");
     });
-    worker.on("exit", () => finish({ outcome: "panicked", output: printed, steps: null, panic: { message: "the runner's worker stopped before the program ended", frames: [] } }));
+    child.send({ ...job, wasm: Buffer.from(job.wasm).toString("base64") }, () => {});
   });
 }

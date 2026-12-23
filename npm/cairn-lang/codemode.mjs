@@ -48,6 +48,15 @@ const day = () => {
 const listText = (list) => (typeof list === "string" ? list : JSON.stringify(list));
 // What a replay says of a call is at most this long.
 const shorter = (s) => (String(s).length > 2000 ? `${String(s).slice(0, 2000)}... (cut)` : String(s));
+// An error's own words. A host's function may throw anything, and what has no words is still
+// a failure.
+const words = (e) => {
+  try {
+    return String(e?.message ?? e);
+  } catch {
+    return "it failed, and gave no reason";
+  }
+};
 const sha = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
 /** The version of the trace a run records (decision 0093): milestone 3 widens it. */
@@ -433,7 +442,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
       }
       all.push(entry);
       const failed = (e) => {
-        settle(entry, { failed: { name: "Error", message: String(e?.message ?? e) } });
+        settle(entry, { failed: { name: "Error", message: words(e) } });
         return e;
       };
       // Asked for within its budget, so a program can't ask a person more often than that
@@ -444,7 +453,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
         try {
           said = await approve({ server: s.server, tool: pin.tool, capability: cap, arguments: shown ?? args, step });
         } catch (e) {
-          said = `asking failed: ${e?.message ?? e}`;
+          said = `asking failed: ${words(e)}`;
         } finally {
           await clock.release();
         }
@@ -616,8 +625,8 @@ function makeClock(ms, { watch, report }, ended) {
     },
     reported: (r) => {
       if (waiting === 0) return;
-      if (base !== null) left -= Math.max(0, r.now - base.now - (r.idle - base.idle));
-      base = r;
+      if (base !== null) left -= Math.max(0, r.busy - base);
+      base = r.busy;
       check();
     },
     release: async () => {
@@ -712,15 +721,7 @@ function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
     let time;
     // What it has printed so far, which a run stopped for time or memory still hands back.
     let printed = "";
-    const child = fork(join(here, "codemode-child.mjs"), [], {
-      // Electron's own program is Node only when told so, and Windows starts nothing without
-      // its root.
-      env: { ELECTRON_RUN_AS_NODE: "1", ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: [],
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-      serialization: "json",
-      windowsHide: true,
-    });
+    let child;
     // A message to a process that has just ended is lost, which its end already says.
     const send = (m) => {
       if (!settled && child.connected) child.send(m, () => {});
@@ -736,11 +737,24 @@ function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
       clock.hold = clock.release = clock.spent = () => {};
       clock.over = true;
       for (const answer of reports.values()) answer();
-      child.kill("SIGKILL");
+      child?.kill("SIGKILL");
       resolve(result);
     };
     const failed = (message) => finish({ outcome: "panicked", output: printed, steps: null, panic: { message, frames: [] } });
     const starting = setTimeout(() => failed("the runner's process didn't start"), START_MS);
+    try {
+      child = fork(join(here, "codemode-child.mjs"), [], {
+        // Electron's own program is Node only when told so, and Windows starts nothing
+        // without its root.
+        env: { ELECTRON_RUN_AS_NODE: "1", ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}) },
+        execArgv: [],
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+        serialization: "json",
+        windowsHide: true,
+      });
+    } catch (e) {
+      return failed(`the runner's process couldn't start: ${words(e)}`);
+    }
     stopped.then((result) => finish({ ...result, output: printed }));
     child.on("message", async (m) => {
       if (settled) return;
@@ -775,7 +789,7 @@ function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
           const text = await callTool(m.module, m.method, m.args, m.step, m.shown);
           send({ id: m.id, ok: true, text });
         } catch (e) {
-          send({ id: m.id, ok: false, name: "Error", message: String(e?.message ?? e) });
+          send({ id: m.id, ok: false, name: "Error", message: words(e) });
         }
       }
     });
@@ -786,6 +800,7 @@ function runInProcess(job, limits, callTool, stoppedAt, stopped, clock) {
       if (signal !== null || code >= 128) finish({ outcome: "budget", output: printed, steps: null, budget: { limit: "memory", max: limits.memoryMb } });
       else failed("the runner's process stopped before the program ended");
     });
-    child.send({ ...job, wasm: Buffer.from(job.wasm).toString("base64") }, () => {});
+    // One that couldn't start has no way to be sent anything, and says so by its error.
+    send({ ...job, wasm: Buffer.from(job.wasm).toString("base64") });
   });
 }

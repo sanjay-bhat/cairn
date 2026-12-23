@@ -848,6 +848,8 @@ Decision 105 is the locksmith's bill. It came in two parts, because the first re
 
 Then a second inspector came to try the new locks, and picked eleven of them before lunch. The concierge had been given a sketch of the key to compare against. Ask an awkward enough question, and the sketch jammed, and the concierge read the error out loud, sketch and all. In front of the burglar. So there is no sketch now: the concierge opens every envelope inside every envelope and looks for the actual key. And guests who might explode get their own building, across the road, which we knock down when they leave. Nobody upstairs feels a thing.
 
+A third inspector got in anyway, by tearing the envelope down the middle: half a key in each piece, and neither half looked like a key. Now an envelope the concierge can't finish reading goes in the bin, along with everything behind it. Rude? Yes. Leaky? Not that way.
+
 Can the key still get out if a service reads it out backwards? Yes. We wrote that down as well, in the place where people look, because "unbreakable" is what the last fellow said.
 
 ## What to take from this

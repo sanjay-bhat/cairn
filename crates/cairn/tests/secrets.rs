@@ -100,6 +100,21 @@ fn hiding_a_key_costs_its_host_little_and_tells_nothing() {
     attack("costly");
 }
 
+/// The search for a key by itself, in every way one is written and wherever an answer is cut
+/// (`scripts/test-hiding.mjs`).
+#[test]
+fn a_key_is_found_however_it_is_written_and_cut() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-hiding.mjs");
+    let out = Command::new(node).arg(script).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let last: Vec<&str> = said.lines().rev().take(20).collect();
+    assert!(out.status.success(), "{last:#?}");
+}
+
 /// Which lists of pictures a page kit without `Net` sets, read as a browser reads them: it
 /// drops a character from a host's name that JavaScript calls white space, so what looked
 /// like this site and a word was one address elsewhere.

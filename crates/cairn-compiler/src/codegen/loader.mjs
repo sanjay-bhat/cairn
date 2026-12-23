@@ -2234,24 +2234,26 @@ const needlesOf = (hide) => {
   let longest = 0;
   for (const key of hide) {
     if (key.length < 8) continue;
-    let text = utf8AsText(key);
+    const text = utf8AsText(key);
     longest = Math.max(longest, text.length);
+    const written = [text];
     // In UTF-16 what isn't ASCII has other bytes, in one order or the other, and in Latin-1
     // one byte.
     if (text !== key) {
-      needles.add(key);
       const units = Array.from({ length: key.length }, (_, i) => [String.fromCharCode(key.charCodeAt(i) >> 8), String.fromCharCode(key.charCodeAt(i) & 255)]);
-      for (const pair of [units.map(([h, l]) => l + h), units.map(([h, l]) => h + l)]) needles.add(pair.join("").replaceAll("\0", ""));
+      written.push(key, ...[units.map(([h, l]) => l + h), units.map(([h, l]) => h + l)].map((pair) => pair.join("").replaceAll("\0", "")));
     }
-    // A form writes a space as `+`.
-    for (let i = 0; i < 4 && text !== undefined && text.length >= 8; i++) {
-      needles.add(text).add(text.replaceAll(" ", "+"));
-      text = layerOff(text)?.text;
+    for (let form of written) {
+      for (let i = 0; i < 4 && form !== undefined && form.length >= 8; i++) {
+        // A form writes a space as `+`.
+        needles.add(form).add(form.replaceAll(" ", "+"));
+        form = layerOff(form)?.text;
+      }
     }
   }
   // The least base64 or hex any of them could be in: most of a page's words are shorter.
   const least = Math.min(...[...needles].map((n) => n.length));
-  return { needles: [...needles], longest, least };
+  return { needles: [...needles], longest, least, broken: [...needles].some((n) => /[\r\n]/.test(n)) };
 };
 // What a character may be part of: 1 is base64, 2 a line break in it, 4 hex.
 const CLASSES = (() => {
@@ -2292,7 +2294,7 @@ const runsOf = (text, least) => {
 };
 // Every place in `text` a needle is, as pairs of start and end, in no order. `inside` is how
 // many more times base64 or hex may be read inside base64 or hex. `work.left` is how many
-// characters may be read in all: text made to be read for ever is taken out whole.
+// characters may be read in all: under nothing, what was found isn't all there is.
 const placesOf = (text, sought, inside, work, found = []) => {
   const layers = [];
   const add = (start, end) => {
@@ -2305,7 +2307,15 @@ const placesOf = (text, sought, inside, work, found = []) => {
   for (let depth = 0; ; depth++) {
     work.left -= text.length;
     if (work.left < 0) return found;
-    for (const needle of sought.needles) for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length)) add(i, i + needle.length);
+    for (const needle of sought.needles) {
+      for (let i = text.indexOf(needle); i >= 0; ) {
+        // One that starts inside another is part of the same place.
+        const start = i;
+        let end = i + needle.length;
+        for (i = text.indexOf(needle, i + 1); i >= 0 && i < end; i = text.indexOf(needle, i + 1)) end = i + needle.length;
+        add(start, end);
+      }
+    }
     if (inside > 0) {
       const runs = runsOf(text, sought.least);
       for (let r = 0; r < runs.length; r += 3) {
@@ -2343,11 +2353,13 @@ const placesOf = (text, sought, inside, work, found = []) => {
     text = under.text;
   }
 };
-// The same, in order and with none over another.
+// The same, in order and with none over another; or null where `text` costs too much to
+// read, as only text made to does. What can't be read can't be shown, nor can what follows
+// it: a key may start in the one and end in the other.
 const spansOf = (text, sought) => {
   const work = { left: text.length * 64 + 100_000 };
   const all = placesOf(text, sought, 3, work).sort((a, b) => a[0] - b[0]);
-  if (work.left < 0) return [[0, text.length]];
+  if (work.left < 0) return null;
   const out = [];
   for (const [start, end] of all) {
     const last = out.at(-1);
@@ -2371,9 +2383,11 @@ const HIDDEN = "***";
 const hideText = (text, hide) => {
   const sought = needlesOf(hide);
   if (sought.needles.length === 0) return text;
+  const spans = spansOf(text, sought);
+  if (spans === null) return HIDDEN;
   let out = "";
   let from = 0;
-  for (const [start, end] of spansOf(text, sought)) {
+  for (const [start, end] of spans) {
     out += text.slice(from, start) + HIDDEN;
     from = end;
   }
@@ -2388,10 +2402,13 @@ const hideReader = (reader, hide) => {
   // has come. How much is kept says nothing of the key: never whether the text there looks
   // like the start of one, which would tell a program that wrote the text how much of the
   // key it had guessed. It is what follows the last line break, so lines and events arrive
-  // when they are sent; and at most a size that is the same for every key of an ordinary
-  // length, sixteen for each of its characters, which is more than any writer takes.
-  const most = Math.ceil((sought.longest * 16) / 1024) * 1024 - 1;
-  let held = new Uint8Array(0);
+  // when they are sent; and at least a size that is the same for every key of up to 85
+  // bytes, forty-eight for each, as an escape inside an escape inside base64 takes.
+  const most = 2 ** Math.max(12, Math.ceil(Math.log2(sought.longest * 48)));
+  // What has come and hasn't gone, in the pieces it came in. Without a line break it is read
+  // once there is twice as much as is kept, so many small pieces cost what one large one does.
+  let held = [];
+  let size = 0;
   let ended = false;
   const joined = (parts) => {
     const whole = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -2402,11 +2419,12 @@ const hideReader = (reader, hide) => {
     }
     return whole;
   };
-  // Where the last line ends that a key can't go on after. One in base64 may be broken into
-  // lines, of 64 or 76 characters and nothing else, so after such a line there is no saying.
+  // Where the last line ends that a key can't go on after. One of several lines can after any,
+  // and one in base64 after a line that ends in base64: `:` or `}` or a blank line ends none.
   const lineEnd = (text) => {
+    if (sought.broken) return 0;
     for (let i = text.lastIndexOf("\n"); i >= 0; i = i === 0 ? -1 : text.lastIndexOf("\n", i - 1)) {
-      if (!/[A-Za-z0-9+/_-]{40}\r?$/.test(text.slice(Math.max(0, i - 41), i))) return i + 1;
+      if (!/[A-Za-z0-9+/_-]{16}\r?$/.test(text.slice(Math.max(0, i - 17), i))) return i + 1;
     }
     return 0;
   };
@@ -2417,24 +2435,36 @@ const hideReader = (reader, hide) => {
         if (ended) return { done: true, value: undefined };
         const { done, value } = await reader.read();
         ended = done;
-        const all = done ? held : held.length === 0 ? value : joined([held, value]);
+        if (!done) {
+          held.push(value);
+          size += value.length;
+          if (size < 2 * most && !value.includes(10)) continue;
+        }
+        const all = held.length === 1 ? held[0] : joined(held);
+        held = [all];
         const text = bytesAsText(all);
-        const upTo = done ? all.length : Math.max(lineEnd(text), all.length - most, 0);
-        if (upTo === 0) {
-          held = all;
-          continue;
+        const upTo = done ? all.length : Math.max(lineEnd(text), size < 2 * most ? 0 : size - most);
+        if (upTo === 0) continue;
+        const spans = spansOf(text, sought);
+        if (spans === null) {
+          ended = true;
+          held = [];
+          // The rest is asked for no more, whatever ending it says.
+          (async () => reader.cancel())().catch(() => {});
+          return { done: false, value: mark };
         }
         // A key that starts before there is whole in `all`, and is taken out whole.
         const out = [];
         let from = 0;
-        for (const [start, end] of spansOf(text, sought)) {
+        for (const [start, end] of spans) {
           if (start >= upTo) break;
           out.push(all.subarray(from, start), mark);
           from = end;
         }
         const rest = Math.max(from, upTo);
         out.push(all.subarray(from, rest));
-        held = all.slice(rest);
+        held = rest < size ? [all.slice(rest)] : [];
+        size -= rest;
         const clear = out.length === 1 ? out[0] : joined(out);
         if (clear.length > 0) return { done: false, value: clear };
       }

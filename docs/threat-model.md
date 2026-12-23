@@ -70,7 +70,7 @@ Code mode's programs get neither. This is what `cairn run`, or a host that calls
 
 What it can't promise:
 
-- **A service that gives the key back in a form the host doesn't look for.** The host undoes the escapes of JSON, JavaScript, URLs and pages, decodes base64 and hex, one inside another too, and removes the key wherever that shows it. A service that reverses it, splits it over two fields, encrypts it, or puts it in something compressed or packed, gets past that, and so does one that offers its answers in parts by a way of its own (`?from=10&to=20`). Name only hosts you would give the key to.
+- **A service that gives the key back in a form the host doesn't look for.** Taking a key out of an answer is the last line, not the first: two reviews in a row found a way past it before it was released. The first line is which hosts a key is named for. The host undoes the escapes of JSON, JavaScript, URLs and pages, decodes base64 and hex, one inside another too, and removes the key wherever that shows it. A service that reverses it, splits it over two fields, encrypts it, or puts it in something compressed or packed, gets past that, and so does one that offers its answers in parts by a way of its own (`?from=10&to=20`). Name only hosts you would give the key to.
 - **What a program without the key is shown.** A program is cleared of the keys its own host named. Another one, granted the same service and no key, sees whatever that service shows anyone.
 - **What a key can do at its own host.** A program can use it for anything the service allows it. Give a key that can do little.
 - **Guessing by effect.** A program can learn that a key works, and its name; not its text.

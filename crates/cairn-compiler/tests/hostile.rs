@@ -129,4 +129,10 @@ fn records_of_ever_more_types_of_themselves() {
         )
     });
     checked("in many signatures", &(records(1) + &written));
+    // Each of the types looked into asks about keys, and each of those looks into as many.
+    let maps = format!(
+        "record K<T>(K<(T, int)>? A, K<(int, T)>? B, K<(T, T)>? C);\nrecord M<T>(M<(T, int)>? A, M<(int, T)>? B, {});\nvoid Go(M<int> m) {{ }}\n",
+        list(40, |i| format!("Map<K<(T, int, int, int)>, int> F{i}"))
+    );
+    assert!(checked("maps in types without end", &maps).contains(&"C0118"));
 }

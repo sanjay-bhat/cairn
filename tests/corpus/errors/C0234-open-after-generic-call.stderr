@@ -1,0 +1,21 @@
+error[C0234]: can't tell the full type of this value: it's `Map<_, _>`
+  --> errors/C0234-open-after-generic-call.crn:8:12
+   |
+ 8 | let size = {
+   |            ^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0234-open-after-generic-call.crn:12:13
+   |
+12 | let names = {
+   |             ^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-open-after-generic-call.crn:16:13
+   |
+16 | let maybe = {
+   |             ^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

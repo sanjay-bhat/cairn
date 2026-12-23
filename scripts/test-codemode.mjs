@@ -976,5 +976,27 @@ await test("a run's process is given nothing of its host's, and is gone when the
   assert.doesNotMatch(readFileSync(join(root, "npm/cairn-lang/codemode.mjs"), "utf8"), /\.\.\.process\.env/);
 });
 
+await test("a failure with no words is a failure all the same", async () => {
+  const mute = await runnerWith(async () => {
+    throw Object.create(null);
+  });
+  const code = `uses Tracker.AddLabel;\nConsole.Print(await Tracker.AddLabel(1, "a"));\n`;
+  const r = await mute.run(code, { grant: ["Tool"] });
+  assert.match(r.output, /it failed, and gave no reason/);
+  assert.equal(r.failures[0].message, "it failed, and gave no reason");
+  const asked = await mute.run(code, { grant: ["Tool"], approve: async () => Promise.reject(Object.create(null)) });
+  assert.match(asked.failures[0].message, /not approved: asking failed: it failed/);
+});
+
+await test("work a program leaves to other threads is time it was busy, while a person thinks", async () => {
+  const hashing = `using Std.Crypto;\nuses Tracker.AddLabel;\nasync void Busy() {\n    let b = Bytes(100000000);\n    while (true) { let _ = await Crypto.Sha256(b); }\n}\nlet busy = Busy();\nlet _ = await Tracker.AddLabel(1, "a");\nawait busy;\n`;
+  const r = await runnerWith(tracker());
+  let asking = 0;
+  const approve = () => ((asking = performance.now()), new Promise((ok) => setTimeout(() => ok(true), 8000).unref()));
+  const got = await r.run(hashing, { grant: ["Tool"], approve, budget: { ms: 1000 } });
+  assert.deepEqual([got.outcome, got.budget?.limit, got.calls], ["budget", "time", {}], JSON.stringify(got).slice(0, 300));
+  assert.ok(performance.now() - asking < 2200, `it ran for ${(performance.now() - asking).toFixed(0)} ms`);
+});
+
 console.log(failed.length ? `codemode: FAILED\n  ${failed.join("\n  ")}` : `codemode: ${passed} tests passed`);
 process.exit(failed.length ? 1 : 0);

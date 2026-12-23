@@ -36,9 +36,24 @@ process.once("message", (job) => {
     send({ type: "done", done: result });
   };
   const outOfMemory = () => done({ outcome: "budget", steps: null, budget: { limit: "memory", max: job.memoryMb } });
-  // The clock's: how long the program has had, and how much of that it did nothing.
+  // The clock's: how long the program has been busy so far. Its worker's loop says when it did
+  // nothing, but for work it left to other threads, hashing above all, which only the time of
+  // the process shows. What this thread uses itself is far less than a fifth of one.
   let watched = false;
-  const report = (id) => send({ type: "report", id, now: performance.now(), idle: worker.performance.eventLoopUtilization().idle });
+  let busy = 0;
+  let was = { now: performance.now(), idle: 0, used: 0 };
+  const count = () => {
+    const { user, system } = process.cpuUsage();
+    const at = { now: performance.now(), idle: worker.performance.eventLoopUtilization().idle, used: (user + system) / 1000 };
+    const passed = at.now - was.now;
+    const used = at.used - was.used;
+    busy += Math.max(0, passed - (at.idle - was.idle), used > passed / 5 ? Math.min(passed, used) : 0);
+    was = at;
+  };
+  const report = (id) => {
+    count();
+    send({ type: "report", id, busy });
+  };
   // Its values and its buffers have `memoryMb` each, held by V8 and by the module's memory.
   // What it makes the process keep beyond both, bytes copied to be hashed say, is seen here.
   const most = before + (job.memoryMb * 2 + 192) * 1024 * 1024;

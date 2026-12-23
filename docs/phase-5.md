@@ -83,7 +83,7 @@ Twelve places in `cairn build` named Phase 4 when it ended, all in bindings, `as
 3. **What may change**: a page that says what v0.1 promises and what it doesn't (the language, the runner's API, the trace format, the command line), and a Cairn version in `cairn.toml`. **Done**: [what v0.1 promises](promises.md), and `cairn = "0.1"` (decision 0104).
 4. **A release from `main`** with all of it, since the audits read a release. **Done**: v0.0.66, which the security audit read.
 5. **The two audits**, each by a fresh agent that has seen none of the work ([docs/audits/README.md](audits/README.md)): security, and the readiness score, which was 47 of 100 at the end of Phase 4. **The security audit is done** (23 December 2026): [five High, three Medium, three Low](audits/phase-5-security.md). The score reads the release that has its fixes.
-6. **Their Critical and High findings fixed**, each with a test. **The security audit's are**, all eleven, and so are the eleven a fresh agent then found in the fixes, one of them Critical, before any was released ([decision 0105](decisions/0105-what-the-phase-5-audit-changed.md)).
+6. **Their Critical and High findings fixed**, each with a test. **The security audit's are**, all eleven, and so is what two fresh agents, one after the other, then found in the fixes, a Critical each, before any was released ([decision 0105](decisions/0105-what-the-phase-5-audit-changed.md)).
 7. **The newcomer's test on what v0.1.0 will be**, by an agent of each of two makers' models, and then v0.1.0.
 
 ## Status

@@ -420,7 +420,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             returns: Vec::new(),
             depth: 0,
             type_parts: 0,
-            types_looked_into: 0,
+            types_to_look_into: MAX_FILE_TYPE_PARTS,
             keys_checked: Default::default(),
             errors: 0,
             bind_mutable: false,
@@ -644,25 +644,38 @@ fn exported_twice(file: &File, decls: &File, names: &Names) -> Vec<Diagnostic> {
 }
 
 /// The types one question about a type has looked into, so its walk through their fields ends.
-#[derive(Default)]
 pub(crate) struct Looked {
     seen: std::collections::HashSet<Ty>,
-    /// The parts of them all.
-    pub(crate) parts: usize,
+    /// The parts of types this question may still look at, in all.
+    left: usize,
+}
+
+impl Default for Looked {
+    fn default() -> Self {
+        Looked::within(MAX_FILE_TYPE_PARTS)
+    }
 }
 
 impl Looked {
+    fn within(left: usize) -> Self {
+        Looked {
+            seen: std::collections::HashSet::new(),
+            left,
+        }
+    }
+
     /// Whether `t` has been looked into already, or is past the limits below. Otherwise it is
-    /// remembered.
+    /// remembered. Asking costs what reading `t` does, whatever the answer.
     pub(crate) fn stops_at(&mut self, t: &Ty) -> bool {
-        if self.seen.len() > MAX_TYPES_LOOKED_INTO || self.seen.contains(t) {
-            return true;
-        }
         let parts = t.parts_up_to(MAX_FIELD_TYPE_PARTS);
-        if parts > MAX_FIELD_TYPE_PARTS {
+        self.left = self.left.saturating_sub(parts);
+        if self.left == 0
+            || parts > MAX_FIELD_TYPE_PARTS
+            || self.seen.len() > MAX_TYPES_LOOKED_INTO
+            || self.seen.contains(t)
+        {
             return true;
         }
-        self.parts += parts;
         self.seen.insert(t.clone());
         false
     }
@@ -818,8 +831,8 @@ struct Checker<'a> {
     depth: usize,
     /// The parts of every type larger than `SMALL_TYPE_PARTS` seen so far, added up.
     type_parts: usize,
-    /// The parts of every type `check_keys` looked into, and the types it found right.
-    types_looked_into: usize,
+    /// The parts of types `check_keys` may still look at, and the types it found right.
+    types_to_look_into: usize,
     keys_checked: std::collections::HashSet<Ty>,
     /// The errors found so far: past `MAX_ERRORS`, nothing more is looked into.
     errors: usize,
@@ -1126,15 +1139,22 @@ impl Checker<'_> {
         // (A method's name has none either, but what it is called on does.)
         let mut found = false;
         let called = match &e.kind {
-            ExprKind::Call { callee, .. } => match &callee.kind {
-                ExprKind::Name(_) => Some(callee.span),
-                ExprKind::Field { base, .. } => {
-                    let named_type = matches!(self.types.at(base.span), Ty::TypeName(_));
-                    found = !named_type && self.has_untyped_part(base);
-                    Some(callee.span)
+            ExprKind::Call { callee, .. } => {
+                // `Buffer<int>` in `Buffer<int>(4)` is a name too, with its types written.
+                let name = match &callee.kind {
+                    ExprKind::Generic { base, .. } => base,
+                    _ => callee,
+                };
+                match &name.kind {
+                    ExprKind::Name(_) => Some(callee.span),
+                    ExprKind::Field { base, .. } => {
+                        let named_type = matches!(self.types.at(base.span), Ty::TypeName(_));
+                        found = !named_type && self.has_untyped_part(base);
+                        Some(callee.span)
+                    }
+                    _ => None,
                 }
-                _ => None,
-            },
+            }
             _ => None,
         };
         crate::syntax::walk::children(e, &mut |c| {
@@ -2145,9 +2165,9 @@ impl Checker<'_> {
 
     /// Whether `k` can be a key, asked on the way through `seen`, which its cost counts in.
     fn keyed(&self, k: &Ty, seen: &mut Looked) -> bool {
-        let mut inside = Looked::default();
+        let mut inside = Looked::within(seen.left);
         let can = self.hashable(k, &mut inside);
-        seen.parts += inside.parts;
+        seen.left = inside.left;
         can
     }
 
@@ -2166,7 +2186,10 @@ impl Checker<'_> {
         if self.keys_checked.contains(t) {
             return;
         }
-        if self.types_looked_into > MAX_FILE_TYPE_PARTS {
+        let mut seen = Looked::within(self.types_to_look_into);
+        let found = self.impossible(t, &mut seen);
+        self.types_to_look_into = seen.left;
+        if found.is_none() && seen.left == 0 {
             if !self.diags.iter().any(|d| d.code == "C0118") {
                 self.err(
                     Diagnostic::error(
@@ -2182,9 +2205,6 @@ impl Checker<'_> {
             }
             return;
         }
-        let mut seen = Looked::default();
-        let found = self.impossible(t, &mut seen);
-        self.types_looked_into += seen.parts;
         if found.is_none() {
             self.keys_checked.insert(t.clone());
         }

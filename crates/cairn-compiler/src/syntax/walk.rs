@@ -201,52 +201,77 @@ fn is_name(e: &Expr, name: &str) -> bool {
     matches!(&e.kind, ExprKind::Name(id) if id.name == name)
 }
 
-/// Whether `e` could let the buffer called `name` outlive the block it's declared in:
-/// any use of the name other than indexing it, reading its length, calling one of its
-/// own methods, looping over it, comparing it or printing it. A mention inside a lambda
-/// counts, since the lambda may run later.
-pub fn escapes(name: &str, e: &Expr) -> bool {
-    let rest = |e: &Expr| {
-        let mut found = false;
-        children(e, &mut |c| found = found || escapes(name, c));
-        found
-    };
+/// The names in `e` whose buffer could outlive the block it's declared in: those used in any
+/// way other than indexing one, reading its length, calling one of its own methods, looping
+/// over it, comparing it or printing it. A mention inside a lambda counts, since the lambda
+/// may run later. One walk answers for every name: asking for each in turn read the block
+/// again for each, and a function of 45,000 variables took half a minute.
+fn escaping(e: &Expr, out: &mut Escaping) {
+    // A name used in a way that keeps its buffer in; anything else is looked into.
+    fn unless_name(e: &Expr, out: &mut Escaping) {
+        if !matches!(e.kind, ExprKind::Name(_)) {
+            escaping(e, out);
+        }
+    }
     match &e.kind {
-        ExprKind::Name(id) => id.name == name,
-        ExprKind::Lambda { body, .. } => {
-            let mut mentioned = HashSet::new();
-            names(body, &mut mentioned);
-            mentioned.contains(name)
+        ExprKind::Name(id) => {
+            out.names.insert(id.name.clone());
         }
+        ExprKind::Lambda { body, .. } => names(body, &mut out.names),
         // A function or type declared inside could hand the buffer out; not looked into.
-        ExprKind::Block(b) if b.stmts.iter().any(|s| matches!(s.kind, StmtKind::Item(_))) => true,
-        ExprKind::Index { base, index } if is_name(base, name) => escapes(name, index),
-        ExprKind::Field { base, name: member } if is_name(base, name) => {
-            !["Count", "IsEmpty"].contains(&member.name.as_str())
+        ExprKind::Block(b) if b.stmts.iter().any(|s| matches!(s.kind, StmtKind::Item(_))) => {
+            out.all = true;
         }
-        ExprKind::Call { callee, args } => match &callee.kind {
-            ExprKind::Field { base, name: member }
-                if is_name(base, name) && BUFFER_METHODS.contains(&member.name.as_str()) =>
-            {
-                args.iter().any(|a| escapes(name, &a.value))
+        ExprKind::Index { base, index } => {
+            unless_name(base, out);
+            escaping(index, out);
+        }
+        ExprKind::Field { base, name: member }
+            if ["Count", "IsEmpty"].contains(&member.name.as_str()) =>
+        {
+            unless_name(base, out)
+        }
+        ExprKind::Call { callee, args } => {
+            match &callee.kind {
+                ExprKind::Field { base, name: member }
+                    if BUFFER_METHODS.contains(&member.name.as_str()) =>
+                {
+                    unless_name(base, out)
+                }
+                _ => escaping(callee, out),
             }
-            _ => rest(e),
-        },
-        ExprKind::Foreach { iter, body, .. } if is_name(iter, name) => escapes(name, body),
+            for a in args {
+                escaping(&a.value, out);
+            }
+        }
+        ExprKind::Foreach { iter, body, .. } => {
+            unless_name(iter, out);
+            escaping(body, out);
+        }
         ExprKind::Binary {
             op: BinOp::Eq | BinOp::Ne,
             lhs,
             rhs,
         } => {
-            (!is_name(lhs, name) && escapes(name, lhs))
-                || (!is_name(rhs, name) && escapes(name, rhs))
+            unless_name(lhs, out);
+            unless_name(rhs, out);
         }
-        ExprKind::Lit(Lit::Str(segments)) => segments.iter().any(|s| match s {
-            StrSegment::Expr { expr, .. } => !is_name(expr, name) && escapes(name, expr),
-            StrSegment::Text(_) | StrSegment::Half(_) => false,
-        }),
-        _ => rest(e),
+        ExprKind::Lit(Lit::Str(segments)) => {
+            for s in segments {
+                if let StrSegment::Expr { expr, .. } = s {
+                    unless_name(expr, out);
+                }
+            }
+        }
+        _ => children(e, &mut |c| escaping(c, out)),
     }
+}
+
+#[derive(Default)]
+struct Escaping {
+    names: HashSet<String>,
+    /// Something in it isn't looked into, so any name may escape.
+    all: bool,
 }
 
 /// Whether the value of `e` is, or holds, the buffer called `name`: the name itself, or a
@@ -310,6 +335,11 @@ pub fn hands_out(name: &str, e: &Expr) -> Option<Span> {
 /// types.
 pub fn local_lets(b: &Block) -> HashSet<(u32, u32)> {
     let mut found = HashSet::new();
+    let mut out = Escaping::default();
+    block_children(b, &mut |c| escaping(c, &mut out));
+    if out.all {
+        return found;
+    }
     for s in &b.stmts {
         let StmtKind::Let {
             mutable: false,
@@ -324,9 +354,7 @@ pub fn local_lets(b: &Block) -> HashSet<(u32, u32)> {
         let PatternKind::Name(id) = &pat.kind else {
             continue;
         };
-        let mut out = false;
-        block_children(b, &mut |c| out = out || escapes(&id.name, c));
-        if !out {
+        if !out.names.contains(&id.name) {
             found.insert((id.span.start, id.span.end));
         }
     }
@@ -401,5 +429,106 @@ pub fn operands(e: &Expr) -> Vec<&Expr> {
             .chain(fields.iter().map(|(_, v)| v))
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How it was asked before: of one name at a time. Kept as what `escaping` must say.
+    fn escapes(name: &str, e: &Expr) -> bool {
+        let rest = |e: &Expr| {
+            let mut found = false;
+            children(e, &mut |c| found = found || escapes(name, c));
+            found
+        };
+        match &e.kind {
+            ExprKind::Name(id) => id.name == name,
+            ExprKind::Lambda { body, .. } => {
+                let mut mentioned = HashSet::new();
+                names(body, &mut mentioned);
+                mentioned.contains(name)
+            }
+            // A function or type declared inside could hand the buffer out; not looked into.
+            ExprKind::Block(b) if b.stmts.iter().any(|s| matches!(s.kind, StmtKind::Item(_))) => {
+                true
+            }
+            ExprKind::Index { base, index } if is_name(base, name) => escapes(name, index),
+            ExprKind::Field { base, name: member } if is_name(base, name) => {
+                !["Count", "IsEmpty"].contains(&member.name.as_str())
+            }
+            ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Field { base, name: member }
+                    if is_name(base, name) && BUFFER_METHODS.contains(&member.name.as_str()) =>
+                {
+                    args.iter().any(|a| escapes(name, &a.value))
+                }
+                _ => rest(e),
+            },
+            ExprKind::Foreach { iter, body, .. } if is_name(iter, name) => escapes(name, body),
+            ExprKind::Binary {
+                op: BinOp::Eq | BinOp::Ne,
+                lhs,
+                rhs,
+            } => {
+                (!is_name(lhs, name) && escapes(name, lhs))
+                    || (!is_name(rhs, name) && escapes(name, rhs))
+            }
+            ExprKind::Lit(Lit::Str(segments)) => segments.iter().any(|s| match s {
+                StrSegment::Expr { expr, .. } => !is_name(expr, name) && escapes(name, expr),
+                StrSegment::Text(_) | StrSegment::Half(_) => false,
+            }),
+            _ => rest(e),
+        }
+    }
+
+    fn blocks<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Block)) {
+        if let ExprKind::Block(b) = &e.kind {
+            f(b);
+        }
+        children(e, &mut |c| blocks(c, f));
+    }
+
+    /// One walk says of every name in every block of the corpus what a walk for each said.
+    #[test]
+    fn one_walk_finds_what_a_walk_for_each_name_did() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/corpus/run");
+        let mut asked = 0;
+        for f in std::fs::read_dir(dir).unwrap() {
+            let path = f.unwrap().path();
+            if path.extension().is_none_or(|x| x != "crn") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            let file = crate::syntax::parser::parse_file(&src).0;
+            let mut one = |b: &Block| {
+                let mut mentioned = HashSet::new();
+                block_children(b, &mut |c| names(c, &mut mentioned));
+                let mut out = Escaping::default();
+                block_children(b, &mut |c| escaping(c, &mut out));
+                for n in &mentioned {
+                    let mut each = false;
+                    block_children(b, &mut |c| each = each || escapes(n, c));
+                    assert_eq!(out.all || out.names.contains(n), each, "`{n}` in {path:?}");
+                    asked += 1;
+                }
+            };
+            for d in &file.decls {
+                match d {
+                    TopDecl::Stmt(s) => stmt_children(s, &mut |e| blocks(e, &mut one)),
+                    TopDecl::Item(i) => {
+                        if let ItemKind::Function(f) = &i.kind {
+                            if let Some(FnBody::Block(b)) = &f.body {
+                                one(b);
+                                block_children(b, &mut |e| blocks(e, &mut one));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(asked > 1000, "only {asked} names were asked about");
     }
 }

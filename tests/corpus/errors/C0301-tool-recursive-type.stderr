@@ -1,0 +1,7 @@
+error[C0301]: the attribute `[Tool]` can't be compiled to WebAssembly yet
+  --> errors/C0301-tool-recursive-type.crn:23:2
+   |
+23 | [Tool]
+   |  ^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+

@@ -100,6 +100,13 @@ fn hiding_a_key_costs_its_host_little_and_tells_nothing() {
     attack("costly");
 }
 
+/// The review of 23 December 2026 (decision 0111): what a service shows a line at a time, under
+/// another of its names, or in a header's name; and honest answers that come slowly.
+#[test]
+fn a_service_that_repeats_a_key_shows_none_of_it() {
+    attack("echoes");
+}
+
 /// The search for a key by itself, in every way one is written and wherever an answer is cut
 /// (`scripts/test-hiding.mjs`).
 #[test]

@@ -18,7 +18,8 @@ is checked before any of it runs, and the compiler's errors come with fixes.
   the program and reports the error, which is usually what you want. Give it a name before reading a member of it:
   `let found = (await ...)?;` then `found.Issues`. `(await ...)?.Issues` is an error, since `?.`
   is for a `T?`.
-- To carry on after an error, `match` it. A failure's text is in `ToolError.Failed(message)`:
+- To carry on after an error, `match` it, and end with `Err(e) => ...` for the failures you don't
+  name. A failure's text is in `ToolError.Failed(message)`:
 
 ```cairn
 uses Tracker.CloseIssue;

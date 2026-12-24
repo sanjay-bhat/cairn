@@ -1,0 +1,56 @@
+error[C0301]: the attribute `[Range]` can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:6:6
+   |
+ 6 |     [Range(1, 5)] int Stars,
+   |      ^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+
+error[C0301]: the attribute `[MaxLength]` can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:7:6
+   |
+ 7 |     [MaxLength(3)] string Name,
+   |      ^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+
+error[C0301]: the attribute `[Pattern]` can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:8:6
+   |
+ 8 |     [Pattern("^A-")] string Code,
+   |      ^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+
+error[C0301]: the attribute `[Example]` can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:9:6
+   |
+ 9 |     [Example("late")] string Note);
+   |      ^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+
+error[C0301]: the attribute `[Durable]` can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:12:2
+   |
+12 | [Durable]
+   |  ^^^^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+
+error[C0301]: the attribute `[Tool]` can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:16:2
+   |
+16 | [Tool]
+   |  ^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+
+error[C0301]: an `eval` block can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:20:36
+   |
+20 | eval "all over five" foreach (i in [1, 2]) {
+   |                                    ^^^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+
+error[C0301]: the attribute `[Range]` can't be compiled to WebAssembly yet
+  --> errors/C0301-attribute-that-waits.crn:25:9
+   |
+25 |     Of([Range(0, 1)] double Score),
+   |         ^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: this is planned for after v0.1
+

@@ -49,8 +49,8 @@ const server = await listen((q, r) => {
   if (q.url === "/part") return r.writeHead(206, { "content-range": "bytes 0-29/90" }).end(seen(q).slice(0, 30));
   if (q.url === "/coding") return r.writeHead(200, { "content-encoding": "rot13" }).end(seen(q));
   if (q.url === "/turns") {
-    turn = () => r.end(`second, sk_test_01`);
-    return r.write("first\n");
+    turn = () => r.end(`{"line":"second, sk_test_01"}`);
+    return r.write('{"line":"first"}\n');
   }
   if (q.url === "/turn") {
     turn();

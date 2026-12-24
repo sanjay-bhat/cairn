@@ -14,7 +14,7 @@ Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Li
 | `spec:`, `fix:`, `perf:`, anything else | patch (0.2.**1**) | `spec: scoped capabilities` |
 | `feat!:` or a `BREAKING CHANGE:` line | minor while we are at 0.x, major after 1.0 | `feat!: rename Llm.Ask to Model.Ask` |
 
-**What counts as breaking** is what [docs/promises.md](docs/promises.md) says holds ([decision 0108](docs/decisions/0108-additions-belong-in-0-1-x.md)). Some additions do, and need the `!`: a new member on a type that exists (a program may have added one of that name with `extend`, C0211), a new case in a library's enum (a `match` that was complete isn't), a new field in a library's record, and a new reserved word.
+**What counts as breaking** is what [docs/promises.md](docs/promises.md) says holds ([decision 0108](docs/decisions/0108-additions-belong-in-0-1-x.md)). Some additions do, and need the `!`: a new member on a type that exists (a program may have added one of that name with `extend`, C0211), a new case in a library's enum (a `match` that was complete isn't; one of its errors, whose names end in `Error`, may gain one, [decision 0110](docs/decisions/0110-the-librarys-errors-may-grow.md)), a new field in a library's record, and a new reserved word.
 
 **Naming a version.** A commit can say which version its release is, on a line of its own among the trailers that end its message:
 

@@ -84,6 +84,31 @@ fn an_enum_of_thousands_of_cases() {
     assert_eq!(checked("an enum's cases", &source), [""; 0]);
 }
 
+/// Each block was read once for each of its variables: 90,000 took 137 s, and ended in an
+/// internal error, since an engine takes 50,000.
+#[test]
+fn a_function_of_too_many_variables_is_refused_by_the_build() {
+    let of = |n: usize| {
+        let source = format!(
+            "void F() {{\n{}}}\nF();\n",
+            lines(n, |i| format!("let v{i} = {i};"))
+        );
+        let start = Instant::now();
+        let (file, _) = parse_file(&source);
+        let made = codegen::compile(&file, &analyze(&file, &source));
+        assert!(start.elapsed() < LIMIT, "{n}: {:?}", start.elapsed());
+        made
+    };
+    assert!(of(45_000).is_ok());
+    let errors = of(60_000).expect_err("too many variables");
+    assert_eq!(errors[0].code, "C0301");
+    assert!(
+        errors[0].message.contains("this many variables"),
+        "{}",
+        errors[0].message
+    );
+}
+
 #[test]
 fn a_thousand_copies_of_a_long_function_are_refused_by_the_build() {
     let mut source = String::new();

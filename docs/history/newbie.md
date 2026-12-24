@@ -858,6 +858,12 @@ Decision 107 is about the word "stop". A program lost in an endless loop is like
 
 Decision 108 is about small print, read before signing for once. We had promised that anyone who stays on version 0.1 is safe, that every new toy comes in 0.2, and that only the newest version gets repairs. Read those three together and you find we'd promised to abandon people for doing as they were told. So new toys that break nothing now come to 0.1 as well. We found this by asking a stranger to compare us with Rust, TypeScript and Bun, the big kids. They told us what to copy: nothing yet. Then they told us to stop advertising a feature we haven't built. Rude, correct, fixed.
 
+Decision 109 is about a "maximum 5" sign with nobody standing next to it. You could write `[Range(1, 5)]` beside a number of stars, Cairn would nod, and then happily take 99. The label was spelt correctly, and that was the only thing anyone had checked. Eight labels were like that, and so was the whole exam room: you could write an `eval`, and nobody ever sat it, so everybody passed. Until each one does its job, Cairn now refuses it out loud. A guard who tells you they're off duty is annoying. One who says nothing and waves everybody in is how you lose the crown jewels.
+
+Decision 110 is about the drawer marked "other". Cairn makes you say what happens for every way a thing can fail, which is lovely until the library learns a new way to fail and every program on Earth is suddenly incomplete. The internet, bless it, has never once run out of new ways to fail. So when you sort the library's errors into drawers, Cairn now insists on one last drawer for whatever turns up next. Your own lists are still yours: name everything, and you're done.
+
+Decision 111 is about a doorman with a photograph. His job was to stop one particular key leaving the building, and he checked every parcel, unless it came from an address he didn't recognise, or the key was in two halves with a sticker on the join. The same company, writing from its other address, could have posted us the key with a bow on it. He checks every parcel now, from everybody, and he waits for the second half before he lets go of the first, which makes some honest parcels a minute late. A stranger found this by being asked to try, which is the cheapest way anybody has ever found a hole.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

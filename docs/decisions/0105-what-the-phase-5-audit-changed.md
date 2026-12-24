@@ -1,6 +1,6 @@
 # 0105: what Phase 5's security audit changed
 
-- Status: accepted (v0)
+- Status: accepted (v0); [0111](0111-every-answer-is-cleared.md) changes point 6: every host's answers are cleared
 - Date: 2026-12-23
 
 ## Context

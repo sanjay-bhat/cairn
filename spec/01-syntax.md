@@ -143,7 +143,7 @@ public Money Total(Order order) => Subtotal(order);
 - **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
 - A module's interface (chapter 6) shows the attribute whole, message and `use:` included.
 
-**An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]`, `[Pass]` and `[Replay]` (tests and evals), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Deprecated]` and `[MustUse]`.
+**An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]`, `[Pass]` and `[Replay]` (tests and evals), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Name]` (JSON, chapter 2), `[Deprecated]` and `[MustUse]`. **Eight of them wait for what will act on them, and the build refuses them until then, as it does an `eval` block** (C0301, [decision 0109](../docs/decisions/0109-a-limit-that-isnt-held-is-refused.md)): `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]`, `[Replay]` and `[Durable]`.
 
 ## Statements
 

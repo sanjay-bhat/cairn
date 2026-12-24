@@ -1,0 +1,30 @@
+// Attributes the language has and nothing acts on yet. Each once checked clean, so a limit
+// written here held nothing: 99 stars passed (decision 0109).
+using Std.Json;
+
+record Review(
+    [Range(1, 5)] int Stars,
+    [MaxLength(3)] string Name,
+    [Pattern("^A-")] string Code,
+    [Example("late")] string Note);
+
+/// Runs for days.
+[Durable]
+int Work() => 1;
+
+/// Handed to no model yet.
+[Tool]
+int Add(int a, int b) => a + b;
+
+// Never run, so it would pass whatever it says.
+eval "all over five" foreach (i in [1, 2]) {
+    Assert.True(i > 5);
+}
+
+enum Mark {
+    Of([Range(0, 1)] double Score),
+}
+
+Console.Print(Json.Read<Review>("{}"));
+Console.Print(Work());
+Console.Print(Mark.Of(0.5));

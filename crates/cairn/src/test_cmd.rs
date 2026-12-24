@@ -34,7 +34,10 @@ pub(crate) fn collect(paths: &[String]) -> Result<Vec<String>, String> {
             // that file read, and quoted in the errors.
             let linked = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink());
             if p.is_dir() {
-                if !linked && p.file_name().is_some_and(|n| n != "target") {
+                if !linked
+                    && p.file_name()
+                        .is_some_and(|n| n != "target" && n != "node_modules")
+                {
                     walk(&p, top, out)?;
                 }
             } else if p.extension().is_some_and(|e| e == "crn") {

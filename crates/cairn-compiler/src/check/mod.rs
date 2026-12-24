@@ -6098,6 +6098,17 @@ impl Checker<'_> {
                             if matches!(t, Ty::TypeName(_)) {
                                 self.whole_value(it, &t);
                             }
+                            // `((), 1)`, `(Log("x"), 1)`: as in a list, there is nothing to keep.
+                            if t == Ty::Void {
+                                self.err(
+                                    Diagnostic::error(
+                                        "C0204",
+                                        "a tuple can't hold `void`",
+                                        it.span,
+                                    )
+                                    .with_label("this gives no value"),
+                                );
+                            }
                             t
                         })
                         .collect(),

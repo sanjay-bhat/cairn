@@ -205,6 +205,68 @@ async Result<string, HttpError> Fetch(string url) uses Net {
 
 There are no files, command-line arguments or databases yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has the way round: read them in JavaScript or TypeScript, and pass the values in.
 
+## Classes
+
+A record is a value: two with the same contents are equal, and `with` makes a changed copy. A class is a thing with a life of its own: its fields change, everyone who holds it sees the change, and it equals only itself. Reach for a record first.
+
+```cairn
+class Counter {
+    int count = 0;
+
+    public int Next() {
+        count += 1;
+        return count;
+    }
+}
+
+let counter = Counter();
+counter.Next();
+Console.Print(counter.Next());             // 2
+```
+
+## Tests
+
+A `test` block sits beside what it tests, or in a project's `tests` folder. `npx --no-install cairn test` runs them, and no build carries them.
+
+```cairn
+int Double(int n) => n * 2;
+
+test "doubling" {
+    Assert.Equal(Double(4), 8);
+    Assert.True(Double(0) == 0);
+}
+```
+
+## Calling it from TypeScript
+
+What is marked `public` is what the outside can call. Say `pricing.crn` is:
+
+```cairn
+public record Line(string Name, int Cents, string? Note = None);
+
+/// What the lines come to.
+public int Total(List<Line> lines) => lines.Select(l => l.Cents).Sum();
+```
+
+With the [Vite or Rollup plugin](../npm/cairn-lang/README.md#in-a-bundler) TypeScript imports it like any module, with types:
+
+```ts
+import { Total } from "./pricing.crn";
+
+Total([{ Name: "pen", Cents: 120 }]);
+```
+
+Without a bundler, `npx --no-install cairn build pricing.crn` writes `pricing.mjs` and its types:
+
+```ts
+import { instantiate } from "./pricing.mjs";
+
+const { functions } = await instantiate();
+functions.Total([{ Name: "pen", Cents: 120 }]);
+```
+
+What crosses is copied and checked as it goes in, so a wrong value is an error that names it. Names stay as Cairn writes them, capitals and all. [How each type crosses](../spec/07-runtime.md#from-typescript) is one table.
+
 ## When you get stuck
 
 - **The compiler's messages** are written to be acted on, and most of them end with the fix. Every code is in [the list](errors.md).

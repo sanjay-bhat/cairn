@@ -108,9 +108,10 @@ const ends = (text) => (text.length <= 2000 ? text : `${text.slice(0, 1000)}\n[.
 
 // Characters that change how the text around them is shown and can't be seen themselves, each
 // written as its escape: controls but a line's end and a tab (a terminal obeys them), the marks
-// that turn text right to left, line separators, and tag characters, which spell words only a
-// model reads. A joiner in an emoji or in Persian is left as it is.
-const UNSEEN = /(?![\n\t])[\p{Cc}\p{Bidi_Control}\u2028\u2029\u{e0000}-\u{e007f}]/gu;
+// that turn text right to left, line separators, spaces of no width, and the characters that
+// spell words only a model reads (tags, variation selectors). A joiner or a selector in an
+// emoji or in Persian is left as it is; one right after another, which no writing has, isn't.
+const UNSEEN = /(?![\n\t])[\p{Cc}\p{Bidi_Control}\u2028\u2029\u200b\u2060-\u2064\ufeff\u180e\ufe00-\ufe0d\u{e0000}-\u{e0fff}]|(?<=[\u200c\u200d\ufe0e])[\u200c\u200d\ufe0e\ufe0f]|(?<=\ufe0f)[\u200c\ufe0e\ufe0f]/gu;
 const seen = (text) => text.replace(UNSEEN, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
 
 /**
@@ -191,7 +192,9 @@ const pascal = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].t
  */
 export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
   if (!Number.isSafeInteger(checkMs) || checkMs < 1 || checkMs > MAX_MS) throw new TypeError(`\`checkMs\` is a whole number of milliseconds, from 1 to ${MAX_MS}`);
-  if (tools === null || typeof tools !== "object" || Array.isArray(tools)) {
+  // A `Map`, or a promise nobody waited for, has no keys either, and would be read as "no
+  // tools". One from another realm (a test runner's) is a plain object of that realm.
+  if (tools === null || typeof tools !== "object" || Object.prototype.toString.call(tools) !== "[object Object]" || typeof tools.then === "function") {
     throw new TypeError("createRunner needs `tools`: each server's `declarations` and `call`, or `{}` for programs that have no tools");
   }
   const servers = [];

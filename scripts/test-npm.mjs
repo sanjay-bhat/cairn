@@ -365,7 +365,13 @@ try {
   // How the two read their arguments (milestone 7's review found the npm command took the
   // first path and dropped the rest, and took any option): the same answer, word for word.
   const args = join(work, "arguments");
-  mkdirSync(join(args, "loose"), { recursive: true });
+  mkdirSync(join(args, "loose/deep/node_modules/other"), { recursive: true });
+  writeFileSync(join(args, "loose/one.crn"), "public int One() => 1;\n");
+  writeFileSync(join(args, "loose/deep/two.crn"), 'public int Two() => "two";\n');
+  writeFileSync(join(args, "loose/deep/node_modules/other/theirs.crn"), "not Cairn\n");
+  writeFileSync(join(args, "loose/side.mjs"), "export const twice = (n) => n * 2;\n");
+  writeFileSync(join(args, "bound.crn"), 'uses Ffi;\n\n[Js("twice", module: "side")]\nextern int Twice(int n) uses Ffi;\n\nConsole.Print(Twice(21));\n');
+  mkdirSync(join(args, "bare"));
   writeFileSync(join(args, "good.crn"), 'Console.Print("good");\n');
   writeFileSync(join(args, "bad.crn"), 'let n: int = "no";\n');
   writeFileSync(join(args, "notes.txt"), "Console.Print(1);\n");
@@ -378,6 +384,8 @@ try {
     ["an option neither has", ["check", "--bogus", "good.crn"]],
     ["a file that isn't there", ["check", "nothere.crn"]],
     ["a folder that is no project", ["check", "loose"]],
+    ["a folder with nothing in it", ["check", "bare"]],
+    ["a folder that is no project, and a file", ["check", "loose", "good.crn"]],
     ["one file of a project, another file broken", ["check", "shop/src/money.crn"]],
     ["two files of a project, neither broken", ["check", "shop/src/money.crn", "shop/src/main.crn"]],
     ["a project's file that isn't there", ["check", "shop/src/nope.crn"]],
@@ -399,6 +407,8 @@ try {
     ["no file for types", ["types"]],
     ["an option types hasn't", ["types", "--chek", "good.crn"]],
     ["a module without its file", ["run", "--module", "foo", "good.crn"]],
+    ["a module by its path from here", ["run", "--module", "side=./loose/side.mjs", "--grant", "Ffi", "bound.crn"]],
+    ["a module the program doesn't bind", ["run", "--module", "other=./nope.mjs", "good.crn"]],
     ["run, not a Cairn file", ["run", "notes.txt"]],
     ["build, not a Cairn file", ["build", "notes.txt"]],
     ["run, one file twice", ["run", "good.crn", "good.crn"]],

@@ -50,8 +50,9 @@ two behind. The versions numbered 0.0.0 only held the name.
   command to its project, Node's permission model works: `node --permission
   --allow-fs-read=. node_modules/cairn-lang/cli.mjs check`.
 - **TypeScript**: `cairn build` writes `name.d.mts` beside the loader, so
-  `const { functions } = await instantiate()` is typed, and each function checks what it is
-  given as it is copied in.
+  `const { functions, call } = await instantiate()` is typed, and each function checks what it
+  is given as it is copied in. Where a function reads a top-level `let`, run the program's own
+  statements first, once: `await call("main")`. It refuses until then, and says so.
 
 ## In a bundler
 
@@ -64,6 +65,9 @@ export default { plugins: [cairn({ grant: ["Net"], modules: ["canvas-confetti"] 
 ```ts
 import { Price } from "./pricing.crn"; // ready when the import finishes
 ```
+
+The program's own statements, if it has any, run once as it is imported, so what they print
+is printed then. A program that serves is started and not imported.
 
 Importing a `.crn` file builds its project (or the file alone) and gives its `public`
 functions. What the program may do is granted there and nowhere else: a program that uses a

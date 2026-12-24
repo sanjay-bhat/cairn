@@ -4830,6 +4830,30 @@
      "sources": [
       "decision:0118"
      ]
+    },
+    {
+     "id": "d0119-till",
+     "title": "The till that said nothing",
+     "scene": "fork",
+     "caption": "JavaScript asked for the price before the program had written its rate down. An empty box reads as 0, so the bike was free.",
+     "options": [
+      {
+       "label": "Refuse, and name the box",
+       "chosen": true
+      },
+      {
+       "label": "Two hours times nothing"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "It is never answered with a zero or a null pointer."
+      }
+     ],
+     "sources": [
+      "decision:0119"
+     ]
     }
    ]
   },

@@ -1272,7 +1272,11 @@ impl Server {
                         "`{path}` is outside the folder this server was started in, and it only reads files inside it (send the file's `text` to ask about one that isn't)"
                     ));
                 }
-                std::fs::read_to_string(&real).map_err(|e| format!("can't read {path}: {e}"))?
+                match &self.root {
+                    Some(root) => crate::inside::read(root, std::path::Path::new(path)),
+                    None => std::fs::read_to_string(&real),
+                }
+                .map_err(|e| format!("can't read {path}: {e}"))?
             }
             _ => return Err("`text` must be a string".into()),
         };
@@ -1282,7 +1286,7 @@ impl Server {
             let found = self.project.as_ref().expect("just joined");
             for m in &found.layout.members {
                 if m.path != key {
-                    let on_disk = std::fs::read_to_string(&m.path).unwrap_or_default();
+                    let on_disk = found.read(&m.path).unwrap_or_default();
                     self.db.set_file(&m.path, on_disk);
                 }
             }
@@ -1336,7 +1340,7 @@ impl Server {
             for m in &found.layout.members {
                 self.db.remove_file(&m.path);
                 self.held.retain(|p| p != &m.path);
-                let on_disk = std::fs::read_to_string(&m.path).unwrap_or_default();
+                let on_disk = found.read(&m.path).unwrap_or_default();
                 self.db.set_file(&m.path, on_disk);
             }
             self.db.set_project(found.layout.clone());
@@ -1382,9 +1386,8 @@ impl Server {
             true => Vec::new(),
             false => vec![real],
         };
-        let text = crate::project::interface_text(&found, &under, public, true, &|p| {
-            std::fs::read_to_string(p).ok()
-        })?;
+        let text =
+            crate::project::interface_text(&found, &under, public, true, &|p| found.read(p).ok())?;
         let (text, left) = cut_interface(&text, budget);
         let mut fields = vec![
             ("path", Value::from(path)),
@@ -2134,7 +2137,10 @@ impl Server {
                 ));
             }
             if let (true, Some(names), Some(real)) = (checks, &tests, &real) {
-                fields.push(("tests", fill_tests(&tested, real, &text, names, seconds)));
+                fields.push((
+                    "tests",
+                    fill_tests(&tested, real, &text, names, seconds, self.root.as_deref()),
+                ));
             }
             results.push(Value::Obj(
                 fields
@@ -2517,6 +2523,7 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
         &[],
         None,
         false,
+        root.as_deref(),
     );
     // Failing tests are an answer; not being able to run them at all is not.
     match json::parse(outcome.stdout.trim()) {
@@ -2704,6 +2711,7 @@ fn fill_tests(
     text: &str,
     names: &[String],
     seconds: f64,
+    root: Option<&std::path::Path>,
 ) -> Value {
     let outcome = test_cmd::test_paths(
         vec![tested.to_string()],
@@ -2713,6 +2721,7 @@ fn fill_tests(
         &[],
         Some(test_cmd::Instead { file: real, text }),
         false,
+        root,
     );
     let Ok(report) = json::parse(outcome.stdout.trim()) else {
         return obj([("error", clip_message(outcome.stderr.trim()).into())]);
@@ -3183,6 +3192,51 @@ mod tests {
             ),
         );
         assert!(def.is_err(), "{def:?}");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// A `cairn.toml` that is a link out of the folder: its text was quoted in the answer
+    /// (the security review of 23 December 2026). It isn't read, whichever tool asks, and
+    /// neither is one of a project further down that the `test` tool comes to.
+    #[cfg(unix)]
+    #[test]
+    fn a_manifest_that_is_a_link_out_of_the_folder_isnt_read() {
+        let root = project_in("linked-manifest");
+        let outside = root.with_extension("outside");
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("credentials"), "token = made-up-secret\n").unwrap();
+        for dir in ["linked", "holds/linked"] {
+            std::fs::create_dir_all(root.join(dir).join("src")).unwrap();
+            std::fs::write(root.join(dir).join("src/a.crn"), "public int A() => 1;\n").unwrap();
+            std::os::unix::fs::symlink(
+                outside.join("credentials"),
+                root.join(dir).join("cairn.toml"),
+            )
+            .unwrap();
+        }
+        let mut s = Server::within(&root);
+        let mut asked = 0;
+        for (tool, key, at) in [
+            ("interface", "path", "linked"),
+            ("interface", "path", "linked/src/a.crn"),
+            ("test", "path", "linked"),
+            ("test", "path", "linked/src/a.crn"),
+            ("test", "path", "holds"),
+            ("check", "file", "linked/src/a.crn"),
+            ("context", "file", "linked/src/a.crn"),
+        ] {
+            let args = format!(r#"{{"{key}":"{}","name":"A"}}"#, root.join(at).display());
+            let said = match call(&mut s, tool, &args) {
+                Ok(v) => v.to_json(),
+                Err(why) => why,
+            };
+            assert!(!said.contains("made-up"), "{tool} {at}: {said}");
+            assert!(!said.contains("token"), "{tool} {at}: {said}");
+            asked += usize::from(said.contains("leads out of the folder"));
+        }
+        assert!(asked >= 3, "{asked} answers said why");
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
     }

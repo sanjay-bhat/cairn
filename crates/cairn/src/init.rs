@@ -92,7 +92,7 @@ pub fn init_command(args: &[String]) -> Outcome {
         Ok(meta) if !meta.is_file() => {
             return Outcome::fail(format!("error: {shown} isn't a file"))
         }
-        Ok(_) => match std::fs::read(&file) {
+        Ok(_) => match crate::inside::read_bytes(&found.root, &file) {
             Err(e) => return Outcome::fail(format!("error: can't read {shown}: {e}")),
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(text) => Some(text),
@@ -376,9 +376,7 @@ fn block(found: &Found) -> Result<String, String> {
     }
     // A project of an entry file alone offers nothing yet, which the block says.
     let interface = if members.iter().any(|m| m.role == Role::Source) {
-        crate::project::interface_text(found, &[], false, false, &|p| {
-            std::fs::read_to_string(p).ok()
-        })?
+        crate::project::interface_text(found, &[], false, false, &|p| found.read(p).ok())?
     } else {
         String::new()
     };
@@ -471,7 +469,7 @@ fn notes(root: &Path) -> Result<Vec<(String, String)>, String> {
             ));
         }
         let text =
-            std::fs::read_to_string(&real).map_err(|e| format!("can't read {shown}: {e}"))?;
+            crate::inside::read(&base, &path).map_err(|e| format!("can't read {shown}: {e}"))?;
         if text.len() > NOTE_BYTES {
             return Err(format!(
                 "`{shown}` is {} bytes, and a note is at most {NOTE_BYTES}",

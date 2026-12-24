@@ -450,6 +450,26 @@ try {
     writeFileSync(join(linked, "proj/src/main.crn"), 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(1));\n');
     const r = ours(["run", "src/main.crn"], join(linked, "proj"));
     if (r.status === 0 || r.stdout.includes("35") || !r.stderr.includes("outside the project")) bad.push(`run, a module that links out: exit ${r.status} ${r.stdout}${r.stderr}`);
+    // So is a manifest or a lock that is one, and none of its text is shown.
+    const manifest = join(linked, "manifest");
+    mkdirSync(join(manifest, "src"), { recursive: true });
+    writeFileSync(join(linked, "outside/credentials"), "token = made-up-secret\n");
+    writeFileSync(join(manifest, "src/main.crn"), "Console.Print(1);\n");
+    symlinkSync("../outside/credentials", join(manifest, "cairn.toml"));
+    for (const args of [["check"], ["build"], ["run", "src/main.crn"], ["test"], ["audit"]]) {
+      const [a, b] = [args[0] === "audit" ? null : native(args, manifest), ours(args, manifest)];
+      for (const [who, r] of [["native", a], ["npm", b]]) {
+        if (r && (r.status === 0 || `${r.stdout}${r.stderr}`.includes("token") || !`${r.stdout}${r.stderr}`.includes("leads out of the folder"))) bad.push(`${args[0]}, a manifest that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+      }
+    }
+    const lock = join(linked, "lock");
+    mkdirSync(join(lock, "src"), { recursive: true });
+    writeFileSync(join(lock, "cairn.toml"), `[package]\nname = "lock"\n\n[modules]\n"x" = { npm = "x", version = "1.0.0", integrity = "sha512-${"A".repeat(86)}==" }\n`);
+    writeFileSync(join(lock, "src/main.crn"), "Console.Print(1);\n");
+    symlinkSync("../outside/credentials", join(lock, "package-lock.json"));
+    for (const [who, r] of [["native", native(["check"], lock)], ["npm", ours(["check"], lock)]]) {
+      if (r.status === 0 || r.stderr.includes("token") || !r.stderr.includes("leads out of the folder")) bad.push(`check, a lock that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+    }
   }
 
   // A service stuck in a loop can be stopped (decision 0107), as the native command's is:

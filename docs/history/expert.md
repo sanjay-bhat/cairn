@@ -1163,6 +1163,8 @@ Record: [0112](../decisions/0112-small-things-before-v0-1.md).
 
 **Decided** on 24 December 2026, after an independent review passed one caller's text to the next through a list that a lambda held. A handler or a tool that reaches a value the checker can't follow, a made function or an interface's value, is refused, **over** letting it pass in silence, which had been the rule's behaviour without anyone deciding it. The same review bounded what a server holds for half-sent requests, and replaced a list of headers by what the browser says of a request. **Cost:** `Http.Serve(Make())` is refused even where `Make` is innocent. Loosening that later breaks no one.
 
+**Added to the same day.** A second attack came through a static method an `extend` adds and through a type of another file. Every call now goes through one place that records it by its declaration, one that nothing followed counts as state, and what the compiled program does is held against what the checker says. What never changes may be read.
+
 Record: [0116](../decisions/0116-what-cant-be-followed-may-keep-state.md).
 
 ### 0117: one error for another language's habit

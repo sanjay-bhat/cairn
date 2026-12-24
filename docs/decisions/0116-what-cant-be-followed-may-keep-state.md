@@ -25,3 +25,12 @@ An independent review before v0.1.0 found that one caller's text could reach the
 - `Http.Serve(Make())`, and a handler that arrives as a parameter, are refused although some of them keep nothing. None of the project's examples or starters does this. The rule can be loosened later without breaking a program; tightening it after v0.1.0 couldn't be done.
 - Slow callers can still use up the 64 MiB between them. A server open to strangers needs a proxy in front that reads whole bodies.
 - Deno and Bun don't let a host limit how long headers take.
+
+## Added the same day, before v0.1.0
+
+A second reviewer attacked the candidate and got one caller's data to the next twice more: through a static method an `extend` adds, and through a type of another file that the entry file extends. The rule knew the ways one piece of code can run another as a list, and the list was short.
+
+1. **Every call and every mention of a declaration goes through one place that records it**, by where it is declared and not by its name, and a project's files are joined before the rule is asked. A declaration that is mentioned and that nothing followed counts as state, so a way nobody thought of is refused, where it used to pass.
+2. **What the compiler built is held against what the checker said it does**, for every program of the corpus and every one the fuzzer makes. The check that lost sight of a call can't be the one that vouches for it.
+3. **What never changes may be read**, although its type could change: a list, map, set or deque written out in a top-level `let` that the file only indexes, loops over or asks; an answer made once; an object whose fields only its own constructor sets. This is there for honest programs, and refuses whenever it isn't sure. Its first version went by a method's name, and was tricked by an `extend` that called a method `PeekFront` and added to the list in it.
+4. **A type of the library's that a program extends with a member that keeps state** makes every handler of the program refused, the ones that don't use it included: the library's values reach a handler without their type being written.

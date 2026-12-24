@@ -3,26 +3,13 @@
 
 use super::*;
 
-/// A parameter list as another language writes it.
-pub(super) struct ParamList {
-    pub(super) params: Vec<Param>,
-    /// What puts it in Cairn's order, if every parameter says its type.
-    pub(super) edits: Vec<Edit>,
-    pub(super) typed: bool,
-    /// Whether every parameter was understood. Where one wasn't, what it names is unknown,
-    /// and the body that uses it can't be read.
-    whole: bool,
-}
-
 /// What a declaration of fields came out as.
-struct Fields {
-    params: Vec<Param>,
-    members: Vec<Item>,
+pub(super) struct Fields {
+    pub(super) params: Vec<Param>,
+    pub(super) members: Vec<Item>,
     /// Whether the fields are all there is, so that they can be written as a record's.
     plain: bool,
 }
-
-const FN_WORDS: &[&str] = &["function", "func", "fn", "fun", "def"];
 
 /// Words before a declaration that Cairn doesn't have, and what to know about each.
 fn modifier(word: &str) -> Option<&'static str> {
@@ -100,585 +87,17 @@ impl Parser<'_> {
             .with_label(modifier(&word).unwrap_or_default());
         let next = self.span().start;
         self.habit(match public {
-            true => d.with_certain_fix(
-                "use `public`",
-                vec![self.edit(at.start, at.end, "public")],
-            ),
+            true => d.with_certain_fix("use `public`", vec![self.edit(at.start, at.end, "public")]),
             false => d.with_certain_fix("remove it", vec![self.edit(at.start, next, "")]),
         });
         public
-    }
-
-    // ---------------------------------------------------------------- functions
-
-    /// `function f(a) {`, `fn f(a: int) -> int {`, `def f(a):`: a word, a name and a list no
-    /// function of Cairn's has. `function F(Foo a) { }` returns a type called `function`, and
-    /// the checker says of that one that there is no such type.
-    pub(in super::super) fn at_foreign_fn(&self) -> bool {
-        let TokenKind::Ident(word) = self.peek() else {
-            return false;
-        };
-        if !FN_WORDS.contains(&word.as_str()) || !self.is_name(1) {
-            return false;
-        }
-        let mut open = 2;
-        if self.punct(2, P::Lt) {
-            while !self.punct(open, P::LParen) {
-                if open > LOOK || *self.peek_n(open) == TokenKind::Eof {
-                    return false;
-                }
-                open += 1;
-            }
-        }
-        self.punct(open, P::LParen)
-            && (self.foreign_list_at(open) || (open == 2 && self.gives_nothing()))
-    }
-
-    /// `function f() { Go(); }`, whose list says nothing: a body that reaches its end with no
-    /// value can't be a function's that gives a type called `function`.
-    fn gives_nothing(&self) -> bool {
-        if !self.punct(3, P::RParen) || !self.punct(4, P::LBrace) {
-            return false;
-        }
-        let Some(close) = self.close_of(4) else {
-            return false;
-        };
-        let ends = close == 5
-            || matches!(
-                self.peek_n(close - 1),
-                TokenKind::Punct(P::Semi | P::RBrace)
-            );
-        ends && (5..close).all(|n| match self.peek_n(n) {
-            TokenKind::Ident(w) => w != "panic" && w != "todo",
-            TokenKind::Kw(Kw::Return) => self.punct(n + 1, P::Semi),
-            TokenKind::Kw(k) => !matches!(k, Kw::While | Kw::For | Kw::Yield | Kw::Match),
-            _ => true,
-        })
-    }
-
-    /// `add(a: number): number {` in a class: a method with its type last.
-    pub(in super::super) fn at_typed_last(&self) -> bool {
-        self.is_name(0)
-            && self.punct(1, P::LParen)
-            && self.close_of(1).is_some_and(|close| {
-                // `P(int x) : base(x)` is C#'s constructor.
-                (self.punct(close + 1, P::Colon) || self.thin_arrow(close + 1))
-                    && !self.punct(close + 3, P::LParen)
-                    && (self.punct(2, P::RParen) || self.foreign_list_at(1))
-            })
-    }
-
-    /// Is the list that opens at token `open` another language's, by its first parameter or
-    /// by what comes after it?
-    fn foreign_list_at(&self, open: usize) -> bool {
-        let first = matches!(
-            (self.peek_n(open + 1), self.peek_n(open + 2)),
-            (
-                TokenKind::Ident(_),
-                TokenKind::Punct(P::Comma | P::RParen | P::Colon | P::Eq)
-            ) | (
-                TokenKind::Punct(P::Amp | P::Star | P::DotDot | P::LBrace),
-                _
-            )
-        ) || (self.is_name(open + 1)
-            && self.punct(open + 2, P::Question)
-            && self.punct(open + 3, P::Colon))
-            || (self.word(open + 1, "mut") && self.is_name(open + 2));
-        first
-            || self
-                .close_of(open)
-                .is_some_and(|close| self.punct(close + 1, P::Colon) || self.thin_arrow(close + 1))
-    }
-
-    #[inline(never)]
-    pub(in super::super) fn foreign_fn(&mut self, is_async: bool) -> PResult<FnDecl> {
-        let start = self.span();
-        let word = match self.is_name(1) {
-            true => Some(self.bump().span),
-            false => None,
-        };
-        let keyword = word.map_or(String::new(), |w| self.text(w).to_string());
-        let name = self.ident()?;
-        let generics = match self.attempt(|p| p.generics()) {
-            Some(g) => g,
-            None => self.bounded_generics(),
-        };
-        let bounds = generics.is_empty() && !self.at(P::LParen);
-        let list = self.foreign_params();
-        let close = self.prev_end();
-        let mut edits = list.edits;
-        let mut typed = list.typed && !bounds;
-        let python = |p: &Self| keyword == "def" && p.at(P::Colon);
-        let mut ret = None;
-        if !python(self) && (self.at(P::Colon) || self.thin_arrow(0)) {
-            self.take(if self.at(P::Colon) { 1 } else { 2 });
-            match self.attempt(|p| p.ty()) {
-                Some(ty) => {
-                    edits.push(self.edit(close, ty.span.end, ""));
-                    let mut renames = Vec::new();
-                    let ty = self.cairn_type(ty, &mut renames);
-                    // `Promise<number>`, which `async` says.
-                    ret = Some(match ty.kind {
-                        TypeKind::Named { path, mut args, .. }
-                            if is_async && args.len() == 1 && path.to_string() == "Task" =>
-                        {
-                            args.remove(0)
-                        }
-                        kind => Type { kind, ..ty },
-                    });
-                }
-                None => typed = false,
-            }
-        }
-        let shown = |p: &Param| match &p.ty {
-            Some(t) if !matches!(t.kind, TypeKind::Unknown) => {
-                format!("{} {}", crate::syntax::outline::type_str(t), p.name.name)
-            }
-            _ => format!("int {}", p.name.name),
-        };
-        let body_at = self.pos;
-        // `area(): number;`, an interface's.
-        let bodyless = word.is_none() && self.eat(P::Semi);
-        let mut body = if bodyless {
-            self.unread_body(start)
-        } else if python(self) {
-            typed = false;
-            self.skip_indented(start);
-            self.unread_body(start)
-        } else if self.at(P::LBrace) && list.whole {
-            FnBody::Block(self.block()?)
-        } else if self.eat(P::FatArrow) || self.eat(P::Eq) {
-            typed = false;
-            let e = self.expr()?;
-            self.semi();
-            FnBody::Expr(e)
-        } else {
-            typed = false;
-            while !matches!(
-                self.peek(),
-                TokenKind::Eof | TokenKind::Punct(P::LBrace | P::Semi | P::RBrace)
-            ) {
-                self.bump();
-            }
-            if self.at(P::LBrace) {
-                self.skip_balanced();
-            } else {
-                self.eat(P::Semi);
-            }
-            self.unread_body(start)
-        };
-        // A function with nothing said of its result gives nothing, unless it returns.
-        let gives = self.toks[body_at..self.pos].windows(2).any(|t| {
-            t[0].kind == TokenKind::Kw(Kw::Return) && t[1].kind != TokenKind::Punct(P::Semi)
-        });
-        let unsaid = ret.is_none();
-        if unsaid && typed && !gives {
-            ret = Some(void_type(start));
-        }
-        // `a + b` last in a block is its value in Rust, and nothing's in Cairn.
-        if let FnBody::Block(b) = &mut body {
-            if let Some(tail) = b.tail.take() {
-                let nothing = matches!(
-                    ret.as_ref().map(|t| &t.kind),
-                    Some(TypeKind::Named { path, .. }) if path.segments[0].name == "void"
-                );
-                if nothing || tail.kind.is_block_like() {
-                    b.tail = Some(tail);
-                } else {
-                    let span = tail.span;
-                    edits.push(self.edit(span.start, span.start, "return "));
-                    edits.push(self.edit(span.end, span.end, ";"));
-                    b.stmts.push(Stmt {
-                        kind: StmtKind::Expr {
-                            expr: Expr {
-                                kind: ExprKind::Return(Some(tail)),
-                                span,
-                            },
-                            semi: true,
-                        },
-                        span,
-                    });
-                }
-            }
-        }
-        let result = match &ret {
-            Some(t) => crate::syntax::outline::type_str(t),
-            None if gives || !typed => "int".into(),
-            None => "void".into(),
-        };
-        let params: Vec<String> = list.params.iter().map(shown).collect();
-        let example = format!("`{result} {}({})`", name.name, params.join(", "));
-        let at = word.unwrap_or(name.span);
-        let d = match word {
-            Some(_) => Diagnostic::error("C0130", format!("Cairn has no `{keyword}`"), at)
-                .with_label("a function starts with the type of what it returns"),
-            None => Diagnostic::error("C0130", "a method's type comes before its name", at)
-                .with_label("the types come first"),
-        };
-        let d = d.with_note(match ret.is_some() && list.typed {
-            true => format!("written {example}"),
-            false => "each type is written: `int Add(int a, int b) { ... }`".into(),
-        });
-        let fixable = typed && list.typed && ret.is_some();
-        self.habit(match fixable {
-            true => {
-                edits.push(self.edit(start.start, name.span.start, format!("{result} ")));
-                d.with_certain_fix("write the types first", edits)
-            }
-            false => d,
-        });
-        Ok(FnDecl {
-            is_async,
-            ret: ret.unwrap_or(Type {
-                kind: TypeKind::Unknown,
-                span: at,
-            }),
-            name,
-            generics,
-            params: list.params,
-            params_end: close,
-            uses: Vec::new(),
-            where_clauses: Vec::new(),
-            body: (!bodyless).then_some(body),
-        })
-    }
-
-    /// `P(int x) : base(x) { }`, C#'s constructor calling another, at the `:`.
-    pub(in super::super) fn base_call(&mut self) {
-        let calls = self.at(P::Colon)
-            && self.punct(2, P::LParen)
-            && (self.word(1, "base") || *self.peek_n(1) == TokenKind::Kw(Kw::This));
-        if !calls {
-            return;
-        }
-        let start = self.span();
-        self.take(2);
-        self.skip_brackets();
-        let at = self.since(start);
-        self.habit(
-            Diagnostic::error("C0130", "a constructor calls no other", at)
-                .with_label("a class has no base class, and one constructor")
-                .with_note("set the fields in its body; another way to make one is a `static` function"),
-        );
-    }
-
-    /// The type of an `async` function, whose first token was `at`: `Task<User>`, which C#
-    /// writes for what Cairn writes `User`. A function that gives a task it never waited for
-    /// is valid, so what it returns has to say that this isn't one.
-    pub(in super::super) fn async_type(&mut self, ty: Type, at: usize) -> Type {
-        let TypeKind::Named { path, args, .. } = &ty.kind else {
-            return ty;
-        };
-        if path.segments.len() != 1 || path.segments[0].name != "Task" || args.len() > 1 {
-            return ty;
-        }
-        if !args.is_empty() {
-            let known = match self.task_types.take() {
-                Some(known) => known,
-                None => self.find_task_types(),
-            };
-            let habit = known.contains(&at);
-            self.task_types = Some(known);
-            if !habit {
-                return ty;
-            }
-        }
-        let inner = args.first().cloned().unwrap_or_else(|| void_type(ty.span));
-        let written = match args.first() {
-            Some(t) => self.text(t.span).to_string(),
-            None => "void".into(),
-        };
-        self.habit(
-            Diagnostic::error("C0130", "an `async` function's type is what it gives", ty.span)
-                .with_label("`async` already says that it is a task")
-                .with_certain_fix(
-                    format!("write `{written}`"),
-                    vec![self.edit(ty.span.start, ty.span.end, written)],
-                ),
-        );
-        inner
-    }
-
-    /// Finds the `async Task<T> F() { ... }`s that return a `T`: a value that is plainly no
-    /// task, or what they awaited, where that is plainly no task either. One pass.
-    fn find_task_types(&self) -> std::collections::HashSet<usize> {
-        let word = |i: usize, w: &str| {
-            matches!(self.toks.get(i).map(|t| &t.kind), Some(TokenKind::Ident(n)) if n == w)
-        };
-        let kw = |i: usize, k: Kw| {
-            self.toks
-                .get(i)
-                .is_some_and(|t| t.kind == TokenKind::Kw(k))
-        };
-        let mut found = std::collections::HashSet::new();
-        // Those that return only what they awaited, with its first name.
-        let mut waiting: Vec<(usize, &str)> = Vec::new();
-        // This file's `async` functions whose type isn't written as a task.
-        let mut plain: std::collections::HashSet<&str> = ["Http", "Time"].into();
-        for at in 0..self.toks.len() {
-            if !kw(at, Kw::Async) {
-                continue;
-            }
-            let task = word(at + 1, "Task") && self.punct_at(at + 2, P::Lt);
-            // The name is right before the first bracket.
-            let Some(open) = (at..(at + LOOK).min(self.toks.len()))
-                .find(|i| self.punct_at(*i, P::LParen))
-            else {
-                continue;
-            };
-            if !task {
-                if let TokenKind::Ident(name) = &self.toks[open - 1].kind {
-                    plain.insert(name);
-                }
-                continue;
-            }
-            let Some(close) = self.closes(open) else { continue };
-            // What it gives: after its `=>`, or after each `return` that isn't a lambda's.
-            let mut i = close + 1;
-            while i < close + LOOK
-                && !self.punct_at(i, P::LBrace)
-                && !self.punct_at(i, P::FatArrow)
-                && !self.punct_at(i, P::Semi)
-            {
-                i += 1;
-            }
-            let mut gives = Vec::new();
-            if self.punct_at(i, P::FatArrow) {
-                gives.push(i + 1);
-            } else if self.punct_at(i, P::LBrace) {
-                let mut depth = 0usize;
-                let mut lambda = None;
-                while i < self.toks.len() {
-                    if self.punct_at(i, P::LBrace) {
-                        depth += 1;
-                        if lambda.is_none() && self.punct_at(i - 1, P::FatArrow) {
-                            lambda = Some(depth);
-                        }
-                    } else if self.punct_at(i, P::RBrace) {
-                        if lambda == Some(depth) {
-                            lambda = None;
-                        }
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    } else if lambda.is_none() && kw(i, Kw::Return) {
-                        gives.push(i + 1);
-                    } else if kw(i, Kw::Async) {
-                        // One inside it, whose `return`s are its own: not worth telling apart.
-                        gives.clear();
-                        break;
-                    }
-                    i += 1;
-                }
-            }
-            for g in gives {
-                let kind = self.toks.get(g).map(|t| &t.kind);
-                let value = match kind {
-                    Some(
-                        TokenKind::Int { .. } | TokenKind::Float { .. } | TokenKind::Str { .. },
-                    )
-                    | Some(TokenKind::Kw(Kw::True | Kw::False))
-                    | Some(TokenKind::Punct(P::LBracket | P::Minus | P::Bang)) => true,
-                    Some(TokenKind::Ident(n)) => {
-                        matches!(n.as_str(), "None" | "Some" | "Ok" | "Err" | "new" | "null")
-                    }
-                    _ => false,
-                };
-                if value {
-                    found.insert(at + 1);
-                } else if kw(g, Kw::Await) {
-                    if let Some(TokenKind::Ident(n)) = self.toks.get(g + 1).map(|t| &t.kind) {
-                        waiting.push((at + 1, n));
-                    }
-                }
-            }
-        }
-        // One is enough to know whose way of writing this file has.
-        let habit = !found.is_empty();
-        found.extend(
-            waiting
-                .into_iter()
-                .filter(|(_, n)| habit || plain.contains(n))
-                .map(|(at, _)| at),
-        );
-        found
-    }
-
-    /// A body that was skipped: to the checker it never ends.
-    fn unread_body(&self, at: Span) -> FnBody {
-        FnBody::Block(Block {
-            stmts: vec![Stmt {
-                kind: StmtKind::Expr {
-                    expr: self.never(at),
-                    semi: true,
-                },
-                span: at,
-            }],
-            tail: None,
-            span: self.since(at),
-        })
-    }
-
-    /// `<T: Ord, U extends Foo>`: the names, with what bounds them passed over.
-    fn bounded_generics(&mut self) -> Vec<GenericParam> {
-        let mut out = Vec::new();
-        let mut depth = 0usize;
-        while !matches!(self.peek(), TokenKind::Eof | TokenKind::Punct(P::LParen)) {
-            let opens = self.at(P::Lt) || (depth == 1 && self.at(P::Comma));
-            if self.at(P::Lt) {
-                depth += 1;
-            } else if self.at(P::Gt) {
-                depth = depth.saturating_sub(1);
-            }
-            self.bump();
-            if opens && depth == 1 && out.len() < MAX_GENERICS {
-                if let TokenKind::Ident(name) = self.peek().clone() {
-                    let span = self.span();
-                    out.push(GenericParam {
-                        name: Ident { name, span },
-                    });
-                }
-            }
-        }
-        out
-    }
-
-    /// `(a, b)`, `(a: int, b?: string = "x")`, `(&self, x: &str)`, from the `(` to past the
-    /// `)`. Never fails: what it can't read is passed over.
-    pub(super) fn foreign_params(&mut self) -> ParamList {
-        let mut list = ParamList {
-            params: Vec::new(),
-            edits: Vec::new(),
-            typed: true,
-            whole: true,
-        };
-        let open = self.pos;
-        let read = self.attempt(|p| {
-            p.expect(P::LParen)?;
-            while !p.at(P::RParen) {
-                p.foreign_param(&mut list)?;
-                if !p.eat(P::Comma) {
-                    break;
-                }
-            }
-            p.expect(P::RParen)?;
-            Ok(())
-        });
-        if read.is_none() {
-            list.whole = false;
-            list.typed = false;
-            list.edits.clear();
-            self.pos = open;
-            if self.at(P::LParen) {
-                self.skip_brackets();
-            }
-        }
-        list
-    }
-
-    fn foreign_param(&mut self, list: &mut ParamList) -> PResult<()> {
-        let start = self.span();
-        // `&self`, `&mut self`, `self`: the method's own object.
-        while self.at(P::Amp) || (self.word(0, "mut") && self.is_name(1)) {
-            self.bump();
-        }
-        if self.word(0, "self") && !self.punct(1, P::Colon) {
-            self.bump();
-            let end = if self.at(P::Comma) { self.span_n(1).start } else { self.prev_end() };
-            list.edits.push(self.edit(start.start, end, ""));
-            return Ok(());
-        }
-        let cairns = self.is_name(0)
-            && !matches!(
-                self.peek_n(1),
-                TokenKind::Punct(P::Colon | P::Comma | P::RParen | P::Eq)
-            )
-            && !(self.punct(1, P::Question) && self.punct(2, P::Colon));
-        if cairns {
-            let param = self.param()?;
-            list.params.push(param);
-            return Ok(());
-        }
-        let name = self.ident()?;
-        let maybe = self.eat(P::Question);
-        let ty = if self.eat(P::Colon) {
-            self.eat(P::Amp);
-            let ty = self.ty()?;
-            let mut unused = Vec::new();
-            let ty = self.cairn_type(ty, &mut unused);
-            let written = crate::syntax::outline::type_str(&ty);
-            let q = if maybe { "?" } else { "" };
-            list.edits.push(self.edit(
-                start.start,
-                ty.span.end,
-                format!("{written}{q} {}", name.name),
-            ));
-            match maybe {
-                true => Type {
-                    span: ty.span,
-                    kind: TypeKind::Optional(Box::new(ty)),
-                },
-                false => ty,
-            }
-        } else {
-            list.typed = false;
-            Type {
-                kind: TypeKind::Unknown,
-                span: name.span,
-            }
-        };
-        let default = if self.eat(P::Eq) {
-            Some(self.expr()?)
-        } else {
-            None
-        };
-        list.params.push(Param {
-            attrs: Vec::new(),
-            doc: None,
-            ty: Some(ty),
-            name,
-            default,
-            span: self.since(start),
-        });
-        Ok(())
-    }
-
-    /// `int F(a: int, b)`: a parameter of an ordinary function written as another language
-    /// writes one, at its name.
-    pub(in super::super) fn at_foreign_param(&self) -> bool {
-        self.is_name(0)
-            && matches!(
-                self.peek_n(1),
-                TokenKind::Punct(P::Colon | P::Comma | P::RParen | P::Eq)
-            )
-    }
-
-    pub(in super::super) fn misplaced_param(&mut self) -> PResult<Param> {
-        let mut list = ParamList {
-            params: Vec::new(),
-            edits: Vec::new(),
-            typed: true,
-            whole: true,
-        };
-        let at = self.span();
-        self.foreign_param(&mut list)?;
-        let d = match list.typed {
-            true => Diagnostic::error("C0130", TYPE_FIRST, at)
-                .with_label("written `int x`, not `x: int`")
-                .with_certain_fix("put the type first", list.edits),
-            false => Diagnostic::error("C0130", "a parameter has no type", at)
-                .with_label("written before its name, as in `int x`"),
-        };
-        self.habit(d);
-        list.params.pop().ok_or(())
     }
 
     // ---------------------------------------------------------------- types
 
     /// A type with other languages' names for Cairn's changed to Cairn's, inside a
     /// declaration that is another language's anyway, so that one fix changes both.
-    pub(super) fn cairn_type(&self, ty: Type, renamed: &mut Vec<Span>) -> Type {
+    pub(super) fn cairn_type(&mut self, ty: Type) -> Type {
         let span = ty.span;
         let kind = match ty.kind {
             TypeKind::Named {
@@ -686,28 +105,206 @@ impl Parser<'_> {
                 args,
                 uses,
             } => {
-                let args = args
-                    .into_iter()
-                    .map(|t| self.cairn_type(t, renamed))
-                    .collect();
-                let cairn = type_name(&path.to_string());
-                if let ([one], Some((cairn, _))) = (path.segments.as_mut_slice(), cairn) {
-                    renamed.push(one.span);
+                let args = args.into_iter().map(|t| self.cairn_type(t)).collect();
+                let cairn = self.cairn_name(&path.to_string());
+                if let ([one], Some(cairn)) = (path.segments.as_mut_slice(), cairn) {
                     one.name = cairn.to_string();
                 }
                 TypeKind::Named { path, args, uses }
             }
-            TypeKind::Tuple(ts) => TypeKind::Tuple(
-                ts.into_iter()
-                    .map(|t| self.cairn_type(t, renamed))
-                    .collect(),
-            ),
-            TypeKind::Optional(t) => {
-                TypeKind::Optional(Box::new(self.cairn_type(*t, renamed)))
+            TypeKind::Tuple(ts) => {
+                TypeKind::Tuple(ts.into_iter().map(|t| self.cairn_type(t)).collect())
             }
+            TypeKind::Optional(t) => TypeKind::Optional(Box::new(self.cairn_type(*t))),
             TypeKind::Unknown => TypeKind::Unknown,
         };
         Type { kind, span }
+    }
+
+    /// A type as TypeScript, Rust or Go writes it: `&str`, `T | undefined`, `"a" | "b"`.
+    pub(super) fn foreign_ty(&mut self) -> PResult<Type> {
+        let start = self.span();
+        while self.at(P::Amp) || self.at(P::Star) || (self.word(0, "mut") && self.is_name(1)) {
+            self.bump();
+        }
+        let mut ty = self.union_part()?;
+        let mut absent = false;
+        while self.eat(P::Pipe) {
+            if self.word(0, "undefined") || self.word(0, "null") {
+                self.bump();
+                absent = true;
+            } else {
+                self.union_part()?;
+                ty.kind = TypeKind::Unknown;
+            }
+        }
+        if absent && !matches!(ty.kind, TypeKind::Unknown) {
+            ty = Type {
+                span: ty.span,
+                kind: TypeKind::Optional(Box::new(ty)),
+            };
+        }
+        ty.span = self.since(start);
+        // What it says of itself (`int[]`) is in the fix of what it is part of.
+        Ok(self.cairn_type(ty))
+    }
+
+    fn union_part(&mut self) -> PResult<Type> {
+        let said = self.diags.len();
+        if matches!(
+            self.peek(),
+            TokenKind::Str { .. } | TokenKind::Punct(P::LBrace)
+        ) {
+            let span = self.span();
+            self.skip_part();
+            return Ok(Type {
+                kind: TypeKind::Unknown,
+                span,
+            });
+        }
+        let ty = self.ty()?;
+        self.diags.truncate(said);
+        Ok(ty)
+    }
+
+    fn skip_part(&mut self) {
+        if self.at(P::LBrace) {
+            self.skip_brackets();
+        } else {
+            self.bump();
+        }
+    }
+
+    /// `ref int x`, `params int[] xs`, `out int n`: a word before a parameter's type.
+    pub(in super::super) fn param_word(&mut self) {
+        let TokenKind::Ident(word) = self.peek() else {
+            return;
+        };
+        let note = match word.as_str() {
+            "ref" | "out" => {
+                "a function gives back what it makes: return it, or a tuple of several"
+            }
+            "params" => "the caller writes a list: `Sum([1, 2])`",
+            "final" | "const" | "readonly" => "a parameter never changes here",
+            _ => return,
+        };
+        // `ref x`, a parameter of a type called `ref`.
+        if !self.is_name(1)
+            || matches!(
+                self.peek_n(2),
+                TokenKind::Punct(P::Comma | P::RParen | P::Eq)
+            )
+        {
+            return;
+        }
+        let certain = note.ends_with("here");
+        let word = word.clone();
+        let at = self.bump().span;
+        let gone = self.edit(at.start, self.span().start, "");
+        let d = Diagnostic::error("C0130", format!("Cairn has no `{word}` parameters"), at)
+            .with_label("C#'s")
+            .with_note(note);
+        self.habit(match certain {
+            true => d.with_certain_fix("remove it", vec![gone]),
+            false => d.with_fix("remove it", vec![gone]),
+        });
+    }
+
+    /// `get size(): number { ... }`, JavaScript's property, at the `get` or the `set`.
+    pub(in super::super) fn at_accessor(&self) -> bool {
+        // `get size() { }` is a method of Cairn's that gives a `get`.
+        (self.word(0, "get") || self.word(0, "set"))
+            && self.is_name(1)
+            && self.punct(2, P::LParen)
+            && self.foreign_list_at(2)
+    }
+
+    pub(in super::super) fn accessor(&mut self) -> PResult<ItemKind> {
+        let start = self.span();
+        let word = self.text(start).to_string();
+        self.bump();
+        let name = self.ident()?;
+        self.skip_brackets();
+        let ty = match self.eat(P::Colon) {
+            true => Some(self.foreign_ty()?),
+            false => None,
+        };
+        let shown = ty.as_ref().map(crate::syntax::outline::type_str);
+        let d = Diagnostic::error("C0130", format!("Cairn has no `{word}`"), start)
+            .with_label("a property is written `int Double => count * 2;`")
+            .with_note("it only reads; what sets a value and does more than that is a method");
+        let value = self.returned();
+        self.habit(match (&shown, &value) {
+            (Some(ty), Some((e, end))) if word == "get" => {
+                let fixed = format!("{ty} {} => {};", name.name, self.text(e.span));
+                d.with_certain_fix(
+                    "write a property",
+                    vec![self.edit(start.start, *end, fixed)],
+                )
+            }
+            _ => d,
+        });
+        let unsaid = Type {
+            kind: TypeKind::Unknown,
+            span: start,
+        };
+        Ok(ItemKind::Property(PropertyDecl {
+            ty: ty.unwrap_or(unsaid),
+            name,
+            body: value.map_or(
+                Expr {
+                    kind: ExprKind::Error,
+                    span: start,
+                },
+                |(e, _)| e,
+            ),
+        }))
+    }
+
+    /// The value of `{ return x; }`, where there is one, and where it ends; or `None`, and whatever
+    /// the braces hold is passed over.
+    fn returned(&mut self) -> Option<(Expr, u32)> {
+        if !self.at(P::LBrace) {
+            self.eat(P::Semi);
+            return None;
+        }
+        let from = self.pos;
+        let read = self.attempt(|p| {
+            p.expect(P::LBrace)?;
+            p.expect_kw(Kw::Return)?;
+            let e = p.expr()?;
+            p.expect(P::Semi)?;
+            p.expect(P::RBrace)?;
+            Ok(e)
+        });
+        match read {
+            Some(e) => Some((e, self.prev_end())),
+            None => {
+                self.pos = from;
+                self.skip_balanced();
+                None
+            }
+        }
+    }
+
+    pub(in super::super) fn at_public_const(&self) -> bool {
+        matches!(self.peek(), TokenKind::Kw(Kw::Public | Kw::Private))
+            && self.word(1, "const")
+            && self.is_name(2)
+    }
+
+    /// `using var f = Open();`, whose name can't be given another value: `let`.
+    pub(in super::super) fn using_var(&mut self) {
+        if self.at_kw(Kw::Var) {
+            let at = self.span();
+            self.habit(
+                Diagnostic::error("C0130", "a `using` name is never given another value", at)
+                    .with_label("so it is a `let`")
+                    .with_certain_fix("use `let`", vec![self.edit(at.start, at.end, "let")]),
+            );
+            let pos = self.pos;
+            self.toks[pos].kind = TokenKind::Kw(Kw::Let);
+        }
     }
 
     /// `struct P {`, at token `n`. `struct P(int x) { }` is a function returning a `struct`,
@@ -748,8 +345,10 @@ impl Parser<'_> {
         let implements = self.implements()?;
         let kind = self.text(word).to_string();
         let d = match kind.as_str() {
-            "record" => Diagnostic::error("C0130", "a record's fields go in its brackets", name.span)
-                .with_label("`record Point(int X, int Y);`"),
+            "record" => {
+                Diagnostic::error("C0130", "a record's fields go in its brackets", name.span)
+                    .with_label("`record Point(int X, int Y);`")
+            }
             "interface" => {
                 Diagnostic::error("C0130", "an `interface` has methods and no fields", word)
                     .with_label("data with names is a `record`: `record Point(int X, int Y);`")
@@ -769,7 +368,7 @@ impl Parser<'_> {
 
     /// Reads the `{ ... }` of a record's fields and reports `d`, with the record written out
     /// as its fix when the fields are all there is.
-    fn record_from(
+    pub(super) fn record_from(
         &mut self,
         d: Diagnostic,
         word: Span,
@@ -863,13 +462,13 @@ impl Parser<'_> {
         {
             self.bump();
         }
-        let named = self.punct(1, P::Colon) || (self.punct(1, P::Question) && self.punct(2, P::Colon));
+        let named =
+            self.punct(1, P::Colon) || (self.punct(1, P::Question) && self.punct(2, P::Colon));
         let (ty, name) = if named {
             let name = self.ident()?;
             let maybe = self.eat(P::Question);
             self.bump();
-            self.eat(P::Amp);
-            let ty = self.ty()?;
+            let ty = self.foreign_ty()?;
             let ty = match maybe {
                 true => Type {
                     span: ty.span,
@@ -900,11 +499,10 @@ impl Parser<'_> {
         if !ended {
             return Err(());
         }
-        let mut unused = Vec::new();
         Ok(Param {
             attrs: Vec::new(),
             doc,
-            ty: Some(self.cairn_type(ty, &mut unused)),
+            ty: Some(self.cairn_type(ty)),
             name,
             default,
             span: self.since(start),
@@ -918,7 +516,10 @@ impl Parser<'_> {
         let auto = close > 1
             && (1..close).all(|i| match self.peek_n(i) {
                 TokenKind::Ident(w) => {
-                    matches!(w.as_str(), "get" | "set" | "init" | "protected" | "internal")
+                    matches!(
+                        w.as_str(),
+                        "get" | "set" | "init" | "protected" | "internal"
+                    )
                 }
                 TokenKind::Kw(Kw::Private) | TokenKind::Punct(P::Semi) => true,
                 _ => false,
@@ -930,7 +531,7 @@ impl Parser<'_> {
         Some((self.take(close + 1), set))
     }
 
-    fn is_kw(&self, n: usize, k: Kw) -> bool {
+    pub(super) fn is_kw(&self, n: usize, k: Kw) -> bool {
         *self.peek_n(n) == TokenKind::Kw(k)
     }
 
@@ -941,16 +542,43 @@ impl Parser<'_> {
         let open = self.span();
         let d = |at| Diagnostic::error("C0130", "Cairn has no `get` and `set`", at);
         let Some((at, set)) = self.accessors() else {
-            self.skip_balanced();
-            self.habit(
-                d(open)
-                    .with_label("a property only reads: `int Double => count * 2;`")
-                    .with_note("what sets a value and does more than that is a method"),
-            );
-            let body = Expr {
+            let from = self.pos;
+            // `{ get { return n; } }` and `{ get => n; }`, which only read.
+            let value = self.attempt(|p| {
+                p.bump();
+                if !p.word(0, "get") {
+                    return Err(());
+                }
+                p.bump();
+                let e = if p.eat(P::FatArrow) {
+                    let e = p.expr()?;
+                    p.expect(P::Semi)?;
+                    e
+                } else {
+                    p.returned().ok_or(())?.0
+                };
+                p.expect(P::RBrace)?;
+                Ok(e)
+            });
+            if value.is_none() {
+                self.pos = from;
+                self.skip_balanced();
+            }
+            let said = d(open)
+                .with_label("a property only reads: `int Double => count * 2;`")
+                .with_note("what sets a value and does more than that is a method");
+            self.habit(match &value {
+                Some(e) => {
+                    let written = format!(" => {};", self.text(e.span));
+                    let edit = self.edit(name.span.end, self.prev_end(), written);
+                    said.with_certain_fix("write a property", vec![edit])
+                }
+                None => said,
+            });
+            let body = value.unwrap_or(Expr {
                 kind: ExprKind::Error,
                 span: open,
-            };
+            });
             return Ok(ItemKind::Property(PropertyDecl { ty, name, body }));
         };
         let mut init = None;
@@ -995,9 +623,7 @@ impl Parser<'_> {
         let name = self.ident()?;
         let maybe = self.eat(P::Question);
         self.expect(P::Colon)?;
-        let ty = self.ty()?;
-        let mut unused = Vec::new();
-        let ty = self.cairn_type(ty, &mut unused);
+        let ty = self.foreign_ty()?;
         let ty = match maybe {
             true => Type {
                 span: ty.span,
@@ -1024,7 +650,9 @@ impl Parser<'_> {
     /// `class A extends B`, `class A implements I`, after the name: read as `: B`.
     pub(in super::super) fn heritage(&mut self) -> PResult<Vec<Type>> {
         let mut out = Vec::new();
-        while self.is_name(1) && (self.at_kw(Kw::Extend) || self.word(0, "extends") || self.word(0, "implements")) {
+        while self.is_name(1)
+            && (self.at_kw(Kw::Extend) || self.word(0, "extends") || self.word(0, "implements"))
+        {
             let at = self.bump().span;
             let word = self.text(at).to_string();
             let d = Diagnostic::error("C0130", format!("Cairn has no `{word}`"), at);
@@ -1035,8 +663,9 @@ impl Parser<'_> {
                 );
             } else {
                 self.habit(
-                    d.with_label("a class has no subclasses")
-                        .with_note("what types share is an `interface`: `class Dog : Animal { ... }`"),
+                    d.with_label("a class has no subclasses").with_note(
+                        "what types share is an `interface`: `class Dog : Animal { ... }`",
+                    ),
                 );
             }
             loop {
@@ -1063,9 +692,9 @@ impl Parser<'_> {
             return;
         };
         let [args] = f.params.as_slice() else { return };
-        let array = self.diags[said..]
-            .iter()
-            .position(|d| d.code == "C0130" && d.span.start >= args.span.start && d.span.end <= args.span.end);
+        let array = self.diags[said..].iter().position(|d| {
+            d.code == "C0130" && d.span.start >= args.span.start && d.span.end <= args.span.end
+        });
         let Some(array) = array else { return };
         self.diags.remove(said + array);
         let d = Diagnostic::error("C0130", "a program has no class around it", f.name.span)
@@ -1110,14 +739,14 @@ impl Parser<'_> {
             .unwrap_or(0);
         let lines: Vec<&str> = text
             .lines()
-            .map(|l| l.get(deep.min(l.len() - l.trim_start().len())..).unwrap_or(l).trim_end())
+            .map(|l| {
+                l.get(deep.min(l.len() - l.trim_start().len())..)
+                    .unwrap_or(l)
+                    .trim_end()
+            })
             .collect();
         let out = lines.join("\n");
-        Some(vec![self.edit(
-            class.start,
-            self.prev_end(),
-            out.trim(),
-        )])
+        Some(vec![self.edit(class.start, self.prev_end(), out.trim())])
     }
 
     /// `Red = 1` among an enum's cases, at the `=`.
@@ -1145,243 +774,5 @@ impl Parser<'_> {
                     .with_certain_fix("remove it", vec![self.edit(at.start, at.end, "")]),
             );
         }
-    }
-
-    // ---------------------------------------------------------------- the top of a file
-
-    /// A line that only another language has at the top of a file: an import, or a `type`.
-    /// `None` when this isn't one; otherwise what it declares, if anything.
-    #[inline(never)]
-    pub(in super::super) fn foreign_line(&mut self) -> Option<Option<TopDecl>> {
-        let TokenKind::Ident(word) = self.peek() else {
-            return None;
-        };
-        let start = self.span();
-        let named = self.is_name(1);
-        let declares = matches!(
-            self.peek_n(2),
-            TokenKind::Punct(P::LParen | P::Lt | P::Eq)
-        );
-        let string = |n: usize| matches!(self.peek_n(n), TokenKind::Str { .. });
-        match word.as_str() {
-            // `import F(int a) { }` is a function of Cairn's that gives an `import`.
-            "import"
-                if (named && !declares)
-                    || string(1)
-                    || self.punct(1, P::LBrace)
-                    || (self.punct(1, P::Star) && self.word(2, "as")) =>
-            {
-                Some(self.import(start))
-            }
-            "from" if (1..16).any(|n| self.word(n, "import")) && !declares => {
-                Some(self.import(start))
-            }
-            "use" if named && (self.punct(2, P::Colon) || self.punct(2, P::Semi)) => {
-                Some(self.import(start))
-            }
-            "type" if named && self.punct(2, P::Eq) => {
-                // `type x = 3;` with a type called `type` is C#'s local, not this.
-                Some(self.type_alias(start))
-            }
-            "export" => {
-                let list = self.punct(1, P::LBrace) || self.punct(1, P::Star);
-                if list || self.word(1, "default") && !self.is_fn_at(2) {
-                    self.skip_statement();
-                    let whole = self.since(start);
-                    self.habit(
-                        Diagnostic::error("C0130", "Cairn has no `export`", start)
-                            .with_label("what other packages can use is `public`")
-                            .with_fix("remove the line", vec![self.edit(whole.start, whole.end, "")]),
-                    );
-                    return Some(None);
-                }
-                let value = self.is_kw(1, Kw::Let)
-                    || self.is_kw(1, Kw::Var)
-                    || (self.word(1, "const") && (self.is_name(2)))
-                    || (self.word(1, "type") && self.is_name(2));
-                if !value {
-                    return None;
-                }
-                let at = self.bump().span;
-                let next = self.span().start;
-                self.habit(
-                    Diagnostic::error("C0130", "Cairn has no `export`", at)
-                        .with_label("a program's own values need no word")
-                        .with_note("in a project, what other packages can use is `public`")
-                        .with_certain_fix("remove it", vec![self.edit(at.start, next, "")]),
-                );
-                Some(None)
-            }
-            _ => None,
-        }
-    }
-
-    fn is_fn_at(&self, n: usize) -> bool {
-        self.word(n, "function") || self.is_kw(n, Kw::Class) || self.is_kw(n, Kw::Async)
-    }
-
-    /// `import { readFile } from "node:fs";`, `from math import sqrt`, `use std::fs;`. The
-    /// names it brings are there afterwards, unknown, so using one isn't an error too.
-    fn import(&mut self, start: Span) -> Option<TopDecl> {
-        // To the `;`, or the end of the line where Python has none.
-        let from = self.pos;
-        let mut ended = false;
-        while *self.peek() != TokenKind::Eof {
-            if self.pos > from {
-                let gap = Span {
-                    start: self.prev_end(),
-                    end: self.span().start,
-                };
-                if self.text(gap).contains('\n') {
-                    break;
-                }
-            }
-            if matches!(self.peek(), TokenKind::Punct(P::LBrace | P::LParen)) {
-                self.skip_brackets();
-                continue;
-            }
-            if self.eat(P::Semi) {
-                ended = true;
-                break;
-            }
-            self.bump();
-        }
-        let whole = self.since(start);
-        let toks = &self.toks[from..self.pos];
-        let word = self.text(start).to_string();
-        // `import Std.Http;`: Cairn's own, but for the word.
-        let std = matches!(&toks.get(1).map(|t| &t.kind), Some(TokenKind::Ident(n)) if n == "Std");
-        let d = Diagnostic::error("C0130", format!("Cairn has no `{word}`"), start);
-        if std && word == "import" {
-            let last = toks.iter().rposition(|t| matches!(t.kind, TokenKind::Ident(_)));
-            let segments: Vec<Ident> = toks[1..=last.unwrap_or(1)]
-                .iter()
-                .filter_map(|t| match &t.kind {
-                    TokenKind::Ident(n) => Some(Ident {
-                        name: n.clone(),
-                        span: t.span,
-                    }),
-                    _ => None,
-                })
-                .collect();
-            let path = Path {
-                span: segments[0].span.to(segments[segments.len() - 1].span),
-                segments,
-            };
-            let mut edits = vec![self.edit(start.start, start.end, "using")];
-            if !ended {
-                edits.push(self.edit(whole.end, whole.end, ";"));
-            }
-            self.habit(
-                d.with_label("a namespace is opened with `using`")
-                    .with_certain_fix("use `using`", edits),
-            );
-            return Some(TopDecl::Using(path, whole));
-        }
-        // JavaScript's and Python's names. Rust's and Java's paths end in one, mostly a type,
-        // whose use the checker knows by its name.
-        let script = toks.iter().any(|t| {
-            matches!(&t.kind, TokenKind::Str { .. })
-                || matches!(&t.kind, TokenKind::Ident(w) if w == "from")
-        }) || (word == "import" && toks.len() <= 4);
-        let mut names: Vec<Ident> = Vec::new();
-        if script {
-            // `import a, { b as c } from "x"`, `from x import a as b, c`: what follows `as`
-            // is the name, and what is before it isn't.
-            let mut skip = word == "from";
-            for (i, t) in toks.iter().enumerate().skip(1) {
-                let TokenKind::Ident(n) = &t.kind else {
-                    continue;
-                };
-                let next = |w: &str| matches!(toks.get(i + 1).map(|t| &t.kind), Some(TokenKind::Ident(x)) if x == w);
-                match n.as_str() {
-                    "import" => skip = false,
-                    "from" if word == "import" => break,
-                    "as" | "type" => {}
-                    _ if skip || next("as") => {}
-                    _ if toks.get(i - 1).is_some_and(|t| t.kind == TokenKind::Punct(P::Dot)) => {}
-                    _ => names.push(Ident {
-                        name: n.clone(),
-                        span: t.span,
-                    }),
-                }
-            }
-        }
-        names.retain(|n| type_name(&n.name).is_none());
-        self.habit(
-            d.with_label("a namespace is opened with `using`")
-                .with_note("the standard library's: `using Std.Http;`; a project's: `using Shop;` for the files in `src/shop/`")
-                .with_note("a JavaScript function is declared with its type: `[Js(\"readFileSync\", module: \"node:fs\")] extern string ReadFile(string path) uses Fs;`"),
-        );
-        if names.is_empty() {
-            return None;
-        }
-        let pats = names
-            .into_iter()
-            .map(|n| Pattern {
-                span: n.span,
-                kind: PatternKind::Name(n),
-            })
-            .collect();
-        Some(TopDecl::Stmt(self.unknown_names(start, pats)))
-    }
-
-    /// `type P = { x: number };`, a record; `type Id = string;`, a name for a type, which
-    /// Cairn has none of.
-    fn type_alias(&mut self, start: Span) -> Option<TopDecl> {
-        let word = self.bump().span;
-        let name = self.ident().ok()?;
-        self.bump();
-        let d = Diagnostic::error("C0130", "Cairn has no `type`", word);
-        if self.at(P::LBrace) {
-            let d = d.with_label("data with names is a `record`: `record Point(int X, int Y);`");
-            let head = name.span;
-            let fields = self.record_from(d, word, name.clone(), head, true).ok()?;
-            return Some(TopDecl::Item(Item {
-                attrs: Vec::new(),
-                doc: None,
-                public: false,
-                private: false,
-                opaque: false,
-                is_static: false,
-                kind: ItemKind::Record(RecordDecl {
-                    name,
-                    generics: Vec::new(),
-                    params: fields.params,
-                    implements: Vec::new(),
-                    members: fields.members,
-                }),
-                span: self.since(start),
-            }));
-        }
-        let cases = self.punct(1, P::Pipe) || self.at(P::Pipe);
-        self.skip_statement();
-        self.unknown_types.insert(name.name.clone());
-        self.habit(match cases {
-            true => d
-                .with_label("one of several is an `enum`")
-                .with_note("as in `enum Size { Small, Large }`, or with data, `enum Shape { Circle(double R), Empty }`"),
-            false => d
-                .with_label("a type has no second name")
-                .with_note("write the type itself, or a record of one field, which can't be mixed up with another: `record UserId(string Value);`"),
-        });
-        None
-    }
-}
-
-fn void_type(at: Span) -> Type {
-    Type {
-        kind: TypeKind::Named {
-            path: Path {
-                segments: vec![Ident {
-                    name: "void".into(),
-                    span: at,
-                }],
-                span: at,
-            },
-            args: Vec::new(),
-            uses: Vec::new(),
-        },
-        span: at,
     }
 }

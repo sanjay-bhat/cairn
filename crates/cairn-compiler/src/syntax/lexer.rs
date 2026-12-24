@@ -430,6 +430,8 @@ impl<'a> Lexer<'a> {
                 // A C# character, `'a'`: said once, and read as the string it should be.
             } else if c == '`' {
                 self.template(start);
+            } else if c == '@' && self.peek_at(1) == Some('"') {
+                self.verbatim(start);
             } else if c == '#' {
                 self.hash(start);
             } else if self.strict_equality(start) {

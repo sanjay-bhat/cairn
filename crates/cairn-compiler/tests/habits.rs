@@ -26,7 +26,11 @@ fn wrong(code: &str, src: &str, fixed: &str) -> Option<String> {
     if d.code != code {
         return Some(format!("{} and not {code}: {}", d.code, d.message));
     }
-    let after = d.fixes.first().map(|f| apply_fix(src, f)).unwrap_or_default();
+    let after = d
+        .fixes
+        .first()
+        .map(|f| apply_fix(src, f))
+        .unwrap_or_default();
     if after != fixed {
         return Some(format!("the fix writes:\n{after}"));
     }
@@ -431,6 +435,16 @@ fn loops() {
     hold(&[
         (
             "C0130",
+            "for (const i = 0; i < 3; i++) { Console.Print(i); }",
+            "for (var i = 0; i < 3; i++) { Console.Print(i); }",
+        ),
+        (
+            "C0210",
+            "for (let i = 0; i < 3; i++) { Console.Print(i); }",
+            "for (var i = 0; i < 3; i++) { Console.Print(i); }",
+        ),
+        (
+            "C0130",
             "for (int i = 0; i < 3; i++) { Console.Print(i); }",
             "for (var i: int = 0; i < 3; i++) { Console.Print(i); }",
         ),
@@ -476,6 +490,21 @@ fn functions() {
             "int F(int a) { return a; }\nConsole.Print(F(1));",
         ),
         ("C0130", "int F(a) { return a; }\nConsole.Print(F(1));", ""),
+        (
+            "C0130",
+            "func add(a int, b int) int { return a + b; }\nConsole.Print(add(1, 2));",
+            "int add(int a, int b) { return a + b; }\nConsole.Print(add(1, 2));",
+        ),
+        (
+            "C0130",
+            "function f(a: string | undefined): string | null { return a; }\nConsole.Print(f(None) ?? \"\");",
+            "string? f(string? a) { return a; }\nConsole.Print(f(None) ?? \"\");",
+        ),
+        (
+            "C0130",
+            "void Inc(ref int x) { Console.Print(x); }\nInc(1);",
+            "void Inc(int x) { Console.Print(x); }\nInc(1);",
+        ),
         (
             "C0130",
             "let f = (int a) -> a + 1;\nConsole.Print(f(1));",
@@ -554,6 +583,16 @@ fn types() {
         ),
         (
             "C0130",
+            "class P { int n = 1; public int N { get { return n; } } }\nConsole.Print(P().N);",
+            "class P { int n = 1; public int N => n; }\nConsole.Print(P().N);",
+        ),
+        (
+            "C0130",
+            "class P { int n = 1; get size(): number { return 1.0; } }\nConsole.Print(P().size);",
+            "class P { int n = 1; double size => 1.0; }\nConsole.Print(P().size);",
+        ),
+        (
+            "C0130",
             "class P { };\nConsole.Print(1);",
             "class P { }\nConsole.Print(1);",
         ),
@@ -586,6 +625,33 @@ fn types() {
             "C0201",
             "let m: Dictionary<string, int> = [:];\nConsole.Print(m.Count);",
             "let m: Map<string, int> = [:];\nConsole.Print(m.Count);",
+        ),
+        (
+            "C0112",
+            "var m = new Dictionary<string, int> { [\"a\"] = 1, [\"b\"] = 2 };\nConsole.Print(m.Count);",
+            "var m = [\"a\": 1, \"b\": 2];\nConsole.Print(m.Count);",
+        ),
+        (
+            "C0112",
+            "var m = new Dictionary<string, int> { { \"a\", 1 } };\nConsole.Print(m.Count);",
+            "var m = [\"a\": 1];\nConsole.Print(m.Count);",
+        ),
+        // A type of the program's own keeps its name.
+        (
+            "C0112",
+            "class Stack { }\nclass Array<T> { }\nlet s = new Stack();\nConsole.Print(1);",
+            "class Stack { }\nclass Array<T> { }\nlet s = Stack();\nConsole.Print(1);",
+        ),
+        // A string's braces are read by a parser of their own, which knows them too.
+        (
+            "C0112",
+            "class Stack { public int N => 1; }\nConsole.Print($\"{new Stack().N}\");",
+            "class Stack { public int N => 1; }\nConsole.Print($\"{Stack().N}\");",
+        ),
+        (
+            "C0112",
+            "class Array<T> { }\nlet s = new Array<int>();\nConsole.Print(1);",
+            "class Array<T> { }\nlet s = Array<int>();\nConsole.Print(1);",
         ),
         (
             "C0112",
@@ -626,6 +692,26 @@ fn imports() {
         ("C0130", "from math import sqrt\nConsole.Print(sqrt(4));", ""),
         ("C0130", "import numpy as np\nConsole.Print(np.zeros(4));", ""),
         ("C0130", "use std::collections::HashMap;\nConsole.Print(1);", ""),
+        (
+            "C0130",
+            "record P(int X);\nimpl P {\n    fn len(&self) -> i32 { self.X }\n}\nConsole.Print(P(1).X);",
+            "",
+        ),
+        (
+            "C0130",
+            "enum E { A, B }\nConsole.Print(E::A);",
+            "enum E { A, B }\nConsole.Print(E.A);",
+        ),
+        (
+            "C0130",
+            "class Dog:\n    def __init__(self, name):\n        self.name = name\n\nConsole.Print(Dog(\"a\"));",
+            "",
+        ),
+        (
+            "C0130",
+            "public const int Max = 3;\nConsole.Print(Max);",
+            "public let Max: int = 3;\nConsole.Print(Max);",
+        ),
         ("C0130", "#include <stdio.h>\nConsole.Print(1);", ""),
         (
             "C0130",
@@ -673,29 +759,69 @@ fn values_and_calls() {
             "let o: int? = nil;\nConsole.Print(o ?? x);",
             "let o: int? = None;\nConsole.Print(o ?? x);",
         ),
+        (
+            "C0130",
+            "Console.Print(@\"c:\\temp \"\"q\"\"\");",
+            "Console.Print(\"c:\\\\temp \\\"q\\\"\");",
+        ),
+        (
+            "C0130",
+            "if (int.TryParse(\"3\", out var n)) { Console.Print(n + x); }",
+            "if (int.Parse(\"3\") is Some(n)) { Console.Print(n + x); }",
+        ),
+        (
+            "C0130",
+            "let xs = [1, x];\nConsole.Print([y * 2 for y in xs if y > 1]);",
+            "let xs = [1, x];\nConsole.Print(xs.Where(y => y > 1).Select(y => y * 2));",
+        ),
         ("C0130", "Console.Print(True);", "Console.Print(true);"),
         ("C0203", "Console.WriteLine(x);", "Console.Print(x);"),
         ("C0130", "console.log(x);", "Console.Print(x);"),
         ("C0130", "print(x);", "Console.Print(x);"),
-        ("C0130", "print(\"x is\", x);", "Console.Print($\"x is {x}\");"),
-        ("C0130", "println!(\"x is {}\", x);", "Console.Print($\"x is {x}\");"),
+        (
+            "C0130",
+            "print(\"x is\", x);",
+            "Console.Print($\"x is {x}\");",
+        ),
+        (
+            "C0130",
+            "println!(\"x is {}\", x);",
+            "Console.Print($\"x is {x}\");",
+        ),
         ("C0130", "System.out.println(x);", "Console.Print(x);"),
         ("C0130", "Console.Print(len([x]));", ""),
+        (
+            "C0130",
+            "record P(int X, int Y);\nConsole.Print(P(X = 1, Y=x).X);",
+            "record P(int X, int Y);\nConsole.Print(P(X: 1, Y: x).X);",
+        ),
         ("C0130", "Console.Print(typeof x);", ""),
         ("C0130", "let p = { a: x, b: 2 };\nConsole.Print(p);", ""),
-        ("C0130", "let v = vec![x, 2];\nConsole.Print(v);", "let v = [x, 2];\nConsole.Print(v);"),
+        (
+            "C0130",
+            "let v = vec![x, 2];\nConsole.Print(v);",
+            "let v = [x, 2];\nConsole.Print(v);",
+        ),
         (
             "C0203",
             "Console.Print([x].map(y => y + 1));",
             "Console.Print([x].Select(y => y + 1));",
         ),
-        ("C0203", "Console.Print([x].length);", "Console.Print([x].Count);"),
+        (
+            "C0203",
+            "Console.Print([x].length);",
+            "Console.Print([x].Count);",
+        ),
         (
             "C0203",
             "Console.Print([x].Where(y => y > 1).ToList());",
             "Console.Print([x].Where(y => y > 1));",
         ),
-        ("C0130", "# a comment\nConsole.Print(x);", "// a comment\nConsole.Print(x);"),
+        (
+            "C0130",
+            "# a comment\nConsole.Print(x);",
+            "// a comment\nConsole.Print(x);",
+        ),
     ]);
 }
 
@@ -729,6 +855,9 @@ fn what_is_valid_stays_valid() {
         "let f = (int a) => a;\nlet g = () => 1;\nConsole.Print(f(1) + g());",
         "Console.Print(3 - -1);\nlet xs = [1];\nConsole.Print(xs[0..].Count);",
         "async int One() => 1;\nasync Task<int> Later() => One();\nConsole.Print(await (await Later()));",
+        "record get(int X);\nclass A { get size() { return get(1); } int set(int x) => x; }\nConsole.Print(A().size().X + A().set(1));",
+        "record ref(int X);\nint F(ref x, ref y) => x.X + y.X;\nConsole.Print(F(ref(1), ref(2)));",
+        "int lock(int x) => x;\nlet out = lock(1);\nlet get = out;\nConsole.Print(get);",
         "let m = [\"a\": 1];\nlet s = { let x = 1; x };\nConsole.Print(m.Count + s);",
         "enum E { case, default }\nlet e = E.case;\nConsole.Print(match e { case => 1, default => 2 });",
     ] {
@@ -743,10 +872,35 @@ fn what_is_valid_stays_valid() {
 fn a_long_file_of_habits_is_read_quickly() {
     let started = std::time::Instant::now();
     for piece in [
-        "x ? (", "x ? ", "function f(", "switch (x) { case 1: ", "for (let x of ", "`${",
-        "# a\n", "struct P { ", "x switch { ", "a & ", "async Task<int> F() { return await F(); }\n",
-        "const ", "do { ", "try { ", "|x| ", "new P { X = ", "{ a: ", "readonly ", "import a, ",
-        "int[", "not ", "if x: ", "int a = 1, ", "|", "&", "f\"", "elif (", "case ", "...",
+        "x ? (",
+        "x ? ",
+        "function f(",
+        "switch (x) { case 1: ",
+        "for (let x of ",
+        "`${",
+        "# a\n",
+        "struct P { ",
+        "x switch { ",
+        "a & ",
+        "async Task<int> F() { return await F(); }\n",
+        "const ",
+        "do { ",
+        "try { ",
+        "|x| ",
+        "new P { X = ",
+        "{ a: ",
+        "readonly ",
+        "import a, ",
+        "int[",
+        "not ",
+        "if x: ",
+        "int a = 1, ",
+        "|",
+        "&",
+        "f\"",
+        "elif (",
+        "case ",
+        "...",
     ] {
         check(&piece.repeat(20_000 / piece.len()));
     }

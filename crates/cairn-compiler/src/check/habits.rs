@@ -12,7 +12,9 @@ pub(super) fn foreign_type(written: &str, span: Span) -> Option<(Diagnostic, &'s
         return Some((
             Diagnostic::error("C0130", format!("Cairn has no `{written}`"), span)
                 .with_label("a function starts with the type of what it returns")
-                .with_note("as in `int Add(int a, int b) { ... }`, or `void` where it returns nothing"),
+                .with_note(
+                    "as in `int Add(int a, int b) { ... }`, or `void` where it returns nothing",
+                ),
             "",
         ));
     }
@@ -29,9 +31,9 @@ pub(super) fn foreign_type(written: &str, span: Span) -> Option<(Diagnostic, &'s
         false => d.with_fix(message, edits),
     };
     let d = match written {
-        "Queue" | "Stack" | "VecDeque" => {
-            d.with_note("a `Deque` is a queue and a stack: `PushBack`, `PushFront`, `PopBack` and `PopFront`")
-        }
+        "Queue" | "Stack" | "VecDeque" => d.with_note(
+            "a `Deque` is a queue and a stack: `PushBack`, `PushFront`, `PopBack` and `PopFront`",
+        ),
         "char" => d.with_note("one character is a `string` of one"),
         "decimal" => d.with_note("money is best counted in its smallest unit, as a `long`"),
         "number" => d.with_note("a whole number is an `int`"),
@@ -52,6 +54,7 @@ fn function_note(name: &str) -> Option<&'static str> {
         "isinstance" | "typeof" | "nameof" => "a value's type is known when the program is written; which case of an enum it is, a pattern asks: `shape is Circle(r)`",
         "input" => "a program has no line to read from: what it is given comes in its arguments, or from a file",
         "enumerate" => "a list's items with their positions are `xs.Indexed()`: `foreach ((i, x) in xs.Indexed())`",
+        "fetch" => "after `using Std.Http;`, a page is read with `await Http.Get(url)`",
         "zip" => "go over the positions: `foreach (i in 0..xs.Count)`",
         "sorted" => "`xs.Sort()` and `xs.SortBy(x => x.Name)` put a list in order where it is",
         "map" | "filter" => "a list has `Select` and `Where`: `xs.Where(x => x > 2).Select(x => x * 2)`",
@@ -63,7 +66,14 @@ fn function_note(name: &str) -> Option<&'static str> {
 }
 
 const PRINTS: &[&str] = &[
-    "print", "println", "printf", "puts", "echo", "Print", "PrintLine", "WriteLine",
+    "print",
+    "println",
+    "printf",
+    "puts",
+    "echo",
+    "Print",
+    "PrintLine",
+    "WriteLine",
 ];
 
 /// `console.log`, `fmt.Println`, `System.out.println`, without their call.
@@ -74,7 +84,10 @@ fn prints(callee: &Expr) -> Option<&Ident> {
     match &base.kind {
         ExprKind::Name(id) => {
             let known = match id.name.as_str() {
-                "console" => matches!(name.name.as_str(), "log" | "info" | "error" | "warn" | "debug"),
+                "console" => matches!(
+                    name.name.as_str(),
+                    "log" | "info" | "error" | "warn" | "debug"
+                ),
                 "fmt" => matches!(name.name.as_str(), "Println" | "Printf" | "Print"),
                 _ => false,
             };
@@ -112,6 +125,13 @@ impl Checker<'_> {
             "self" | "Self" if self.ctx.self_ty.is_some() => {
                 let ty = self.ctx.self_ty.clone().unwrap_or(Ty::Unknown);
                 ("C0130", "this", "an object calls itself `this`", ty)
+            }
+            "default" => {
+                self.err(
+                    Diagnostic::error("C0130", "Cairn has no `default`", id.span)
+                        .with_label("write the value: `0`, `false`, `\"\"`, `[]` or `None`"),
+                );
+                return Some(expected.cloned().unwrap_or(Ty::Unknown));
             }
             _ => return None,
         };
@@ -174,7 +194,10 @@ impl Checker<'_> {
             return Some(Ty::Unknown);
         }
         if !print {
-            self.err(d.with_label("not declared in this scope").with_note(note.unwrap_or_default()));
+            self.err(
+                d.with_label("not declared in this scope")
+                    .with_note(note.unwrap_or_default()),
+            );
             return Some(Ty::Unknown);
         }
         let mut d = d.with_label("a line is printed with `Console.Print(x)`");
@@ -194,7 +217,9 @@ impl Checker<'_> {
             });
             d = d.with_certain_fix(format!("write `Console.Print({text})`"), edits);
         } else {
-            d = d.with_note("it takes one value: put them in one string, as in `Console.Print($\"{a} {b}\")`");
+            d = d.with_note(
+                "it takes one value: put them in one string, as in `Console.Print($\"{a} {b}\")`",
+            );
         }
         self.err(d);
         Some(Ty::Void)
@@ -255,7 +280,8 @@ impl Checker<'_> {
                     out.push_str(plain.then(|| &text[1..text.len() - 1])?);
                 }
                 ExprKind::Name(_) | ExprKind::Field { .. } | ExprKind::Lit(Lit::Int { .. })
-                    if !text.contains(['"', '\n']) => {
+                    if !text.contains(['"', '\n']) =>
+                {
                     out.push('{');
                     out.push_str(text);
                     out.push('}');
@@ -310,7 +336,14 @@ impl Checker<'_> {
     /// `xs.Where(f).ToList()`: what gives a list needs nothing after it.
     pub(super) fn already_a_list(&self, base: &Ty, name: &Ident, d: Diagnostic) -> Diagnostic {
         const MADE: &[&str] = &[
-            "ToList", "ToArray", "AsEnumerable", "toList", "iter", "into_iter", "collect", "to_vec",
+            "ToList",
+            "ToArray",
+            "AsEnumerable",
+            "toList",
+            "iter",
+            "into_iter",
+            "collect",
+            "to_vec",
         ];
         if !matches!(base, Ty::List(_)) || !MADE.contains(&name.name.as_str()) {
             return d;
@@ -332,7 +365,10 @@ impl Checker<'_> {
 
     /// The source a span of this file covers.
     fn text_of(&self, span: Span) -> &str {
-        let (start, end) = ((span.start - self.base) as usize, (span.end - self.base) as usize);
+        let (start, end) = (
+            (span.start - self.base) as usize,
+            (span.end - self.base) as usize,
+        );
         self.src.get(start..end).unwrap_or_default()
     }
 
@@ -344,6 +380,23 @@ impl Checker<'_> {
         )
         .then_some("Print")
     }
+}
+
+/// What a C# type's own function is in Cairn: `string.Join(", ", xs)`.
+pub(super) fn static_note(ty: &str, name: &str) -> Option<&'static str> {
+    Some(match (ty, name) {
+        ("string", "Join") => "a list of strings joins itself: `xs.Join(\", \")`",
+        ("string", "Format" | "format") => "values go in the string: `$\"n is {n}\"`",
+        ("string", "IsNullOrEmpty" | "IsNullOrWhiteSpace") => {
+            "a string is never missing: `s.IsEmpty`, or `s.Trim().IsEmpty`"
+        }
+        ("string", "Concat") => "strings are joined with `+`, or put in one: `$\"{a}{b}\"`",
+        ("string", "Empty") => "the empty string is `\"\"`",
+        ("int" | "long" | "double", "TryParse") => {
+            "`Parse` gives an `Option`: `if (int.Parse(text) is Some(n)) { ... }`"
+        }
+        _ => return None,
+    })
 }
 
 /// Cairn's name for a member another language spells with a small first letter or another

@@ -1080,6 +1080,9 @@ impl Checker<'_> {
         if name.name == "FromCode" {
             d = d.with_note("`string` has `FromCode`");
         }
+        if let Some(note) = habits::static_note(&id.name, &name.name) {
+            d = d.with_note(note);
+        }
         self.err(d);
         true
     }

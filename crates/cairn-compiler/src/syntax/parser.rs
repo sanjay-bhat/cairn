@@ -11,8 +11,8 @@ use crate::diag::{Diagnostic, Edit, Span};
 
 #[path = "habits.rs"]
 mod habits;
+use habits::cast_note;
 pub use habits::type_name;
-use habits::{cast_note, Header};
 
 type PResult<T> = Result<T, ()>;
 
@@ -299,6 +299,8 @@ struct Parser<'a> {
     wanted: Option<String>,
     /// Names of `type X = ...;` lines, which were said not to be Cairn's.
     unknown_types: std::collections::HashSet<String>,
+    /// The types this file declares, once asked for.
+    own_types: Option<std::rc::Rc<std::collections::HashSet<String>>>,
     /// Where each `Task` is that C# writes as an `async` function's type, once looked for.
     task_types: Option<std::collections::HashSet<usize>>,
 }
@@ -337,6 +339,7 @@ impl<'a> Parser<'a> {
             habit_floor: 0,
             wanted: None,
             unknown_types: std::collections::HashSet::new(),
+            own_types: None,
             task_types: None,
         }
     }
@@ -582,8 +585,8 @@ impl<'a> Parser<'a> {
         let first = self.ident()?;
         let start = first.span;
         let mut segments = vec![first];
-        while self.at(P::Dot) && matches!(self.peek_n(1), TokenKind::Ident(_)) {
-            self.bump();
+        while (self.at(P::Dot) && matches!(self.peek_n(1), TokenKind::Ident(_))) || self.at_path() {
+            self.dot();
             segments.push(self.ident()?);
         }
         Ok(Path {
@@ -799,10 +802,30 @@ impl<'a> Parser<'a> {
             }
             return Ok(TopDecl::Stmt(stmt));
         }
+        if self.at_public_const() {
+            return Ok(TopDecl::Stmt(self.public_const()?));
+        }
         if self.at_item() {
             return Ok(TopDecl::Item(self.item(Ctx::Free)?));
         }
         Ok(TopDecl::Stmt(self.stmt()?))
+    }
+
+    /// `public const int Max = 3;`: a constant, at `public`.
+    fn public_const(&mut self) -> PResult<Stmt> {
+        let start = self.span();
+        let public = self.bump().kind == TokenKind::Kw(Kw::Public);
+        let mut stmt = self.foreign_local(true).unwrap_or(Err(()))?;
+        stmt.span = self.since(start);
+        if let StmtKind::Let {
+            public: p,
+            private: q,
+            ..
+        } = &mut stmt.kind
+        {
+            (*p, *q) = (public, !public);
+        }
+        Ok(stmt)
     }
 
     /// Is this `public` or `private` (or both, which is an error said elsewhere) before
@@ -1014,6 +1037,7 @@ impl<'a> Parser<'a> {
             TokenKind::Ident(_) if self.at_foreign_fn() => {
                 ItemKind::Function(self.foreign_fn(is_async)?)
             }
+            TokenKind::Ident(_) if ctx != Ctx::Free && self.at_accessor() => self.accessor()?,
             TokenKind::Ident(_) if ctx != Ctx::Free && self.at_typed_last() => {
                 ItemKind::Function(self.foreign_fn(is_async)?)
             }
@@ -1290,6 +1314,7 @@ impl<'a> Parser<'a> {
         if self.at_foreign_param() {
             return self.misplaced_param();
         }
+        self.param_word();
         let ty = self.ty()?;
         let name = self.ident()?;
         let default = if self.eat(P::Eq) {
@@ -1678,6 +1703,7 @@ impl<'a> Parser<'a> {
         let start = self.span();
         self.bump();
         let own_block = self.eat(P::LParen);
+        self.using_var();
         if !self.at_kw(Kw::Let) {
             // C# writes `using var`; here the name can't be reassigned, so it's `let`.
             self.error_expected(
@@ -1728,7 +1754,7 @@ impl<'a> Parser<'a> {
         self.at_kw(Kw::Using)
             && matches!(
                 self.toks.get(self.pos + 1).map(|t| &t.kind),
-                Some(TokenKind::Kw(Kw::Let) | TokenKind::Punct(P::LParen))
+                Some(TokenKind::Kw(Kw::Let | Kw::Var) | TokenKind::Punct(P::LParen))
             )
     }
 
@@ -2117,8 +2143,8 @@ impl<'a> Parser<'a> {
                 self.chain_link(links)?;
             }
             match self.peek() {
-                TokenKind::Punct(P::Dot) => {
-                    self.bump();
+                TokenKind::Punct(P::Dot | P::Colon) if self.at(P::Dot) || self.at_path() => {
+                    self.dot();
                     // `pair.0`, as Rust writes it (C0121). The tuple is taken apart instead.
                     if matches!(self.peek(), TokenKind::Int { .. } | TokenKind::Float { .. }) {
                         let number = self.bump().span;
@@ -2190,6 +2216,9 @@ impl<'a> Parser<'a> {
                         },
                         start,
                     );
+                }
+                TokenKind::Punct(P::LParen) if self.at_try_parse(&e) => {
+                    e = self.try_parse(start, e)?;
                 }
                 TokenKind::Punct(P::LParen) => {
                     let args = self.args()?;
@@ -2269,6 +2298,7 @@ impl<'a> Parser<'a> {
         while !self.at(P::RParen) {
             let name = if matches!(self.peek(), TokenKind::Ident(_))
                 && *self.peek_n(1) == TokenKind::Punct(P::Colon)
+                && *self.peek_n(2) != TokenKind::Punct(P::Colon)
             {
                 // A label names a parameter; it declares nothing, so a reserved word is
                 // one: `[Js("confetti", module: "canvas-confetti")]` (decision 0069).
@@ -2279,7 +2309,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Some(Ident { name, span })
             } else {
-                None
+                self.label_by_equals()
             };
             let value = self.expr()?;
             out.push(Arg { name, value });
@@ -2383,7 +2413,7 @@ impl<'a> Parser<'a> {
                     self.expect(P::RParen)?;
                     cond
                 } else {
-                    match self.bare_header(Header::While, start)? {
+                    match self.bare_header(start)? {
                         Some(cond) => cond,
                         None => return Ok(self.empty_block(start)),
                     }
@@ -2466,6 +2496,7 @@ impl<'a> Parser<'a> {
                         self.base,
                     );
                     let mut sub = Parser::new(self.src, toks);
+                    sub.own_types = Some(self.own_types());
                     sub.base = self.base;
                     sub.depth = self.depth;
                     let expr = match sub.expr() {
@@ -2668,6 +2699,9 @@ impl<'a> Parser<'a> {
             self.expect(P::RBracket)?;
             return Ok(self.mk(ExprKind::Map(entries), start));
         }
+        if self.at_kw(Kw::For) {
+            return self.comprehension(start, first);
+        }
         let mut items = vec![first];
         while self.eat(P::Comma) {
             if self.at(P::RBracket) {
@@ -2696,7 +2730,7 @@ impl<'a> Parser<'a> {
             self.expect(P::RParen)?;
             cond
         } else {
-            match self.bare_header(Header::If, start)? {
+            match self.bare_header(start)? {
                 Some(cond) => cond,
                 None => return Ok(self.empty_block(start)),
             }
@@ -2818,6 +2852,7 @@ impl<'a> Parser<'a> {
             Some(Box::new(self.expr()?))
         };
         self.expect(P::RParen)?;
+        let init = self.counted_let(init, step.as_deref());
         let body = self.embedded()?;
         Ok(self.mk(
             ExprKind::For {

@@ -119,6 +119,56 @@ impl Lexer<'_> {
         );
     }
 
+    /// `@"c:\temp"`, C#'s string with nothing escaped but `""`, at the `@`.
+    pub(super) fn verbatim(&mut self, start: usize) {
+        self.bump();
+        self.bump();
+        let open = self.pos;
+        let mut text = String::new();
+        let mut edits = vec![self.edit(start, start + 1, "")];
+        let mut closed = false;
+        while let Some(c) = self.peek() {
+            let at = self.pos;
+            self.bump();
+            match c {
+                '"' if self.peek() == Some('"') => {
+                    self.bump();
+                    edits.push(self.edit(at, self.pos, "\\\""));
+                }
+                '"' => {
+                    closed = true;
+                    break;
+                }
+                '\\' => edits.push(self.edit(at, self.pos, "\\\\")),
+                _ => {}
+            }
+            text.push(c);
+        }
+        if !closed {
+            let span = self.span(start, open);
+            self.error("C0102", "this string is never closed", span);
+        } else {
+            let d = Diagnostic::error(
+                "C0130",
+                "Cairn has no `@` before a string",
+                self.span(start, start + 1),
+            )
+            .with_label("C#'s")
+            .with_note("in `\"\"\"...\"\"\"` nothing is escaped, over as many lines as it takes");
+            self.diags.push(match text.contains('\n') {
+                true => d,
+                false => d.with_certain_fix("escape what is in it", edits),
+            });
+        }
+        self.push(
+            TokenKind::Str {
+                parts: vec![StrPart::Text(text)],
+                interpolated: false,
+            },
+            start,
+        );
+    }
+
     fn edit(&self, start: usize, end: usize, replacement: &str) -> Edit {
         Edit {
             span: self.span(start, end),
@@ -232,9 +282,13 @@ impl Lexer<'_> {
         }
         self.hash_said = Some(self.diags.len());
         self.diags.push(
-            Diagnostic::error("C0130", "a comment starts with `//`, not `#`", self.span(start, start + 1))
-                .with_label("Python's")
-                .with_certain_fix("write `//`", vec![edit]),
+            Diagnostic::error(
+                "C0130",
+                "a comment starts with `//`, not `#`",
+                self.span(start, start + 1),
+            )
+            .with_label("Python's")
+            .with_certain_fix("write `//`", vec![edit]),
         );
     }
 }

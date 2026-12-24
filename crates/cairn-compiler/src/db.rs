@@ -401,6 +401,7 @@ impl Database {
             let analysis = self.member_analysis(&mut st, i);
             let seen = st.seen[i].as_ref().expect("refreshed");
             let mut diags = seen.parsed.diags.clone();
+            crate::check::habits::settle(&mut diags, &analysis.doubts);
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             if diags.iter().any(Diagnostic::is_error) {
@@ -532,6 +533,7 @@ impl Database {
             let consts = self.consts(&mut st);
             let parsed = st.seen[i].as_ref().expect("refreshed").parsed.clone();
             let mut diags = parsed.diags.clone();
+            crate::check::habits::settle(&mut diags, &analysis.doubts);
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(self.unlisted_modules(&parsed.file));
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
@@ -720,7 +722,9 @@ impl Database {
         r.diagnostics
             .get_or_init(|| {
                 let mut diags = self.parse_of(text, r).diags.clone();
-                diags.extend(self.analysis_of(text, r).diags.iter().cloned());
+                let analysis = self.analysis_of(text, r);
+                crate::check::habits::settle(&mut diags, &analysis.doubts);
+                diags.extend(analysis.diags.iter().cloned());
                 if may_mark(text) {
                     let parsed = self.parse_of(text, r);
                     let analysis = self.analysis_of(text, r);

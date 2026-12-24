@@ -267,6 +267,7 @@ impl Local<'_> {
             syms: Arc::new(local),
             types,
             locals,
+            doubts: Vec::new(),
         }
     }
 }

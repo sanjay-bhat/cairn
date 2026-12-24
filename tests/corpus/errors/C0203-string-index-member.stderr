@@ -3,6 +3,7 @@ error[C0203]: `string` has no member `Count`
    |
  3 | int Width(string text) => text[0].Count;
    |                                   ^^^^^ not in the standard library
+   = note: it counts UTF-16 units, as C# and JavaScript do; `s.Runes().Count` counts characters, as Python does, and `s.ToBytes().Count` bytes, as Rust does
 help: change it to `Length`
 
 error[C0204]: expected `byte`, found `string`

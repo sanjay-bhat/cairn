@@ -12,7 +12,7 @@ use crate::diag::{Diagnostic, Edit, Span};
 #[path = "habits.rs"]
 mod habits;
 use habits::cast_note;
-pub use habits::type_name;
+pub use habits::{type_name, LOOP, LOOP_TYPE, LOOP_WORD};
 
 type PResult<T> = Result<T, ()>;
 
@@ -303,6 +303,9 @@ struct Parser<'a> {
     own_types: Option<std::rc::Rc<std::collections::HashSet<String>>>,
     /// Where each `Task` is that C# writes as an `async` function's type, once looked for.
     task_types: Option<std::collections::HashSet<usize>>,
+    /// Another language's name for a type was just written as the nearest of Cairn's, which
+    /// isn't quite it (`uint`, `char`), so what is written around it is a guess.
+    doubtful: bool,
 }
 
 /// What kind of body a member is being parsed in; decides which member forms are allowed.
@@ -341,6 +344,7 @@ impl<'a> Parser<'a> {
             unknown_types: std::collections::HashSet::new(),
             own_types: None,
             task_types: None,
+            doubtful: false,
         }
     }
 
@@ -2448,6 +2452,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Kw(Kw::Break) => {
                 self.bump();
+                self.loop_name();
                 // Said of the `switch`; the case ends here.
                 if self.in_switch {
                     return Ok(self.mk(ExprKind::Lit(Lit::Unit), start));
@@ -2456,6 +2461,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Kw(Kw::Continue) => {
                 self.bump();
+                self.loop_name();
                 Ok(self.mk(ExprKind::Continue, start))
             }
             _ => {

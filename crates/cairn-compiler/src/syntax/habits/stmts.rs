@@ -9,6 +9,10 @@ impl Parser<'_> {
     pub(in super::super) fn foreign_stmt(&mut self) -> Option<PResult<Stmt>> {
         self.statement_at = self.span().start;
         let start = self.span();
+        if self.at_label() {
+            self.label();
+            return Some(self.stmt());
+        }
         let word = match self.peek() {
             TokenKind::Ident(w) => w.as_str(),
             TokenKind::Punct(P::LParen) => "(",
@@ -56,6 +60,39 @@ impl Parser<'_> {
                 span: self.since(start),
             }
         }))
+    }
+
+    /// `outer: for (...)`, a name for a loop.
+    fn at_label(&self) -> bool {
+        self.is_name(0)
+            && self.punct(1, P::Colon)
+            && (matches!(
+                self.peek_n(2),
+                TokenKind::Kw(Kw::For | Kw::Foreach | Kw::While)
+            ) || (self.word(2, "do") && self.punct(3, P::LBrace)))
+    }
+
+    fn label(&mut self) {
+        let at = self.take(2);
+        self.habit(
+            Diagnostic::error("C0130", "a loop has no name", at)
+                .with_label("`break` and `continue` are the innermost loop's")
+                .with_note("to leave two at once, put them in a function and `return`"),
+        );
+    }
+
+    /// The name after a `break` or a `continue`, passed over: the loop's name was said.
+    pub(in super::super) fn loop_name(&mut self) {
+        if self.is_name(0) && self.punct(1, P::Semi) {
+            let name = self.text(self.span()).to_string();
+            let known = self.toks[..self.pos].windows(2).any(|t| {
+                t[1].kind == TokenKind::Punct(P::Colon)
+                    && matches!(&t[0].kind, TokenKind::Ident(n) if *n == name)
+            });
+            if known {
+                self.bump();
+            }
+        }
     }
 
     // ---------------------------------------------------------------- locals
@@ -213,7 +250,10 @@ impl Parser<'_> {
         }
         // What the type itself had to say (`int[]`) is in the one fix.
         self.diags.truncate(said);
+        self.doubtful = false;
         let ty = self.cairn_type(ty);
+        // `global x = 1;` isn't a type's name, whatever it is.
+        let doubt = std::mem::take(&mut self.doubtful) || !plausible;
         let fixed = before.is_some_and(|(_, fixed)| fixed);
         let cairn = if fixed { "let" } else { "var" };
         let written = crate::syntax::outline::type_str(&ty);
@@ -254,8 +294,18 @@ impl Parser<'_> {
             Ok(one) => one,
             Err(()) => return Some(Err(())),
         };
+        // `double half = 1 / 2;` is 0 in C#, and 0.5 here.
+        let halves = matches!(written.as_str(), "double" | "float")
+            && pats
+                .iter()
+                .any(|(_, _, value)| value.as_ref().is_some_and(whole_division));
+        let message = format!("write it as a `{cairn}`");
         self.habit(match one {
-            true => d.with_certain_fix(format!("write it as a `{cairn}`"), edits),
+            true if halves => d
+                .with_note("whole numbers written where a `double` goes are `double`s here, so the division keeps its fraction")
+                .with_fix(message, edits),
+            true if doubt => d.with_fix(message, edits),
+            true => d.with_certain_fix(message, edits),
             false => d.with_note(
                 "each name has a statement of its own; one of them goes before the `for`",
             ),
@@ -554,13 +604,13 @@ impl Parser<'_> {
                 start: ty.span.start,
                 end: name.span.end,
             };
+            self.doubtful = false;
             let written = crate::syntax::outline::type_str(&self.cairn_type(ty));
             let edit = self.edit(whole.start, whole.end, format!("{}: {written}", name.name));
-            self.habit(
-                Diagnostic::error("C0130", "a type comes after the name, and a `:`", whole)
-                    .with_label(format!("`{}: {written}`", name.name))
-                    .with_certain_fix("put the type after the name", vec![edit]),
-            );
+            let d = Diagnostic::error("C0130", "a type comes after the name, and a `:`", whole)
+                .with_label(format!("`{}: {written}`", name.name));
+            let d = self.typed_fix(d, "put the type after the name", vec![edit]);
+            self.habit(d);
             // Read on from the name: what type it has is its value's.
             self.pos -= 1;
         }
@@ -654,6 +704,30 @@ impl Parser<'_> {
             end
         };
         let test = self.text(cond.span).to_string();
+        // `do { let i = 5; } while (i < 2)` asks about the `i` outside, and a test at the
+        // loop's end about the one inside.
+        let mut inside = Vec::new();
+        for s in &body.stmts {
+            match &s.kind {
+                StmtKind::Let { pat, .. } => names_in(pat, &mut inside),
+                StmtKind::Item(item) => {
+                    if let ItemKind::Function(f) = &item.kind {
+                        inside.push(f.name.name.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let shadows = self.toks.iter().any(|t| {
+            t.span.start >= cond.span.start
+                && t.span.end <= cond.span.end
+                && match &t.kind {
+                    TokenKind::Ident(n) => inside.contains(n),
+                    // Its holes hold names too.
+                    TokenKind::Str { interpolated, .. } => *interpolated && !inside.is_empty(),
+                    _ => false,
+                }
+        });
         // The `}` is on its own line, or the whole is on one.
         let line = self.src[..(close.start - self.base) as usize]
             .rfind('\n')
@@ -667,7 +741,10 @@ impl Parser<'_> {
             self.edit(start.start, start.end, "while (true)"),
             self.edit(close.start, end.end, test),
         ];
-        self.habit(match skips {
+        self.habit(match skips || shadows {
+            true if shadows => d.with_note(
+                "the test asks about a name the body has another of, so one of the two needs a new name first",
+            ),
             true => d,
             false => d.with_certain_fix("write a `while`", edits),
         });

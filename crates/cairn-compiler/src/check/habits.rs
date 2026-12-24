@@ -4,7 +4,48 @@
 //! rest of the habits (C0130) are the parser's, in `syntax/habits.rs`.
 
 use super::*;
-use crate::syntax::parser::type_name;
+use crate::syntax::parser::{type_name, LOOP, LOOP_TYPE, LOOP_WORD};
+
+/// A place where what the parser read out of habit means something else for the types that are
+/// there, which only the checker knows: its fix isn't certain, and `note` says why.
+#[derive(Clone, Copy, Debug)]
+pub struct Doubt {
+    span: Span,
+    note: &'static str,
+    /// What the errors in doubt say.
+    of: &'static [&'static str],
+}
+
+const STRICT: &[&str] = &["Cairn has no `===`", "Cairn has no `!==`"];
+
+const CHARACTERS: &str = "a string is gone over by its UTF-16 units, so an emoji comes in two halves; `s.Runes()` has whole characters, as JavaScript's `of` and Python's `in` give them";
+const MAY_BE_TEXT: &str = "if this is a string, `s.Runes()` has its whole characters";
+const CONVERTS: &str = "the type before the name turned each one into another kind of number; here that is written: `int(x)`";
+const SAME_OBJECT: &str =
+    "JavaScript asks whether two objects are one; `==` compares what is in them";
+
+/// Makes a guess of each certain fix in the parser's `diags` that a doubt is about.
+pub fn settle(diags: &mut [Diagnostic], doubts: &[Doubt]) {
+    if doubts.is_empty() {
+        return;
+    }
+    for d in diags.iter_mut().filter(|d| d.code == "C0130") {
+        if !d.fixes.iter().any(|f| f.certain) {
+            continue;
+        }
+        // One error may be of several places in a statement, so its edits are asked too.
+        let doubt = doubts.iter().find(|doubt| {
+            let inside = |at: Span| doubt.span.start <= at.start && at.end <= doubt.span.end;
+            let mut edits = d.fixes.iter().flat_map(|f| &f.edits);
+            doubt.of.contains(&d.message.as_str())
+                && (inside(d.span) || edits.any(|e| inside(e.span)))
+        });
+        if let Some(doubt) = doubt {
+            d.fixes.iter_mut().for_each(|f| f.certain = false);
+            d.notes.push(doubt.note.into());
+        }
+    }
+}
 
 /// A type another language has: the error, and Cairn's name for it.
 pub(super) fn foreign_type(written: &str, span: Span) -> Option<(Diagnostic, &'static str)> {
@@ -135,17 +176,22 @@ impl Checker<'_> {
             }
             _ => return None,
         };
-        self.err(
-            Diagnostic::error(code, format!("Cairn has no `{}`", id.name), id.span)
-                .with_label(label)
-                .with_certain_fix(
-                    format!("use `{written}`"),
-                    vec![Edit {
-                        span: id.span,
-                        replacement: written.to_string(),
-                    }],
-                ),
-        );
+        let d = Diagnostic::error(code, format!("Cairn has no `{}`", id.name), id.span)
+            .with_label(label);
+        let edits = vec![Edit {
+            span: id.span,
+            replacement: written.to_string(),
+        }];
+        // `let x = undefined;`: a `None` of what?
+        let before = self.src[..(id.span.start - self.base) as usize].trim_end();
+        let given = before.ends_with("=>")
+            || (before.ends_with('=') && !before.ends_with("==") && !before.ends_with("!="));
+        self.err(match written == "None" && given && expected.is_none() {
+            true => d
+                .with_note("a name that starts with nothing in it says what it may hold: `var x: int? = None;`")
+                .with_fix(format!("use `{written}`"), edits),
+            false => d.with_certain_fix(format!("use `{written}`"), edits),
+        });
         Some(ty)
     }
 
@@ -201,10 +247,34 @@ impl Checker<'_> {
             return Some(Ty::Unknown);
         }
         let mut d = d.with_label("a line is printed with `Console.Print(x)`");
-        let single = args.len() < 2;
+        let single = args.len() < 2 && args.iter().all(|a| a.name.is_none());
+        let word = match &callee.kind {
+            ExprKind::Field { name, .. } => name.name.as_str(),
+            _ => name,
+        };
+        // These say nothing of a line's end, and the others end one.
+        let open = matches!(word, "printf" | "Printf" | "Write")
+            || (field && matches!(word, "print" | "Print"));
+        let error = matches!(word, "error" | "warn");
+        // `puts` prints a list on several lines, and `echo` is a shell's.
+        let same = !open && !error && !matches!(word, "puts" | "echo");
+        // Only these put a space between several.
+        let spaced = same && matches!(word, "print" | "log" | "info" | "debug" | "Println");
+        if error {
+            d = d.with_note("this one goes where errors do; a program says what went wrong in its log: `Log.Error(\"...\")`");
+        }
         if single {
-            d = d.with_certain_fix("use `Console.Print`", edit("Console.Print".into()));
-        } else if let Some(text) = self.in_one_string(args) {
+            let to = if open {
+                "Console.Write"
+            } else {
+                "Console.Print"
+            };
+            let message = format!("use `{to}`");
+            d = match same || word == "Write" {
+                true => d.with_certain_fix(message, edit(to.into())),
+                false => d.with_fix(message, edit(to.into())),
+            };
+        } else if let Some(text) = self.in_one_string(args).filter(|_| spaced) {
             // From the first argument to the last, so the brackets stay as they are.
             let span = Span {
                 start: args[0].value.span.start,
@@ -334,20 +404,96 @@ impl Checker<'_> {
     }
 
     /// `xs.Where(f).ToList()`: what gives a list needs nothing after it.
-    pub(super) fn already_a_list(&self, name: &Ident, d: Diagnostic) -> Diagnostic {
-        let d = d.with_label("this is a list already: `Where` and `Select` give one");
+    ///
+    /// `fresh` is whether it was made just before, so that nothing else holds it: of any other,
+    /// `ToList()` is a copy.
+    pub(super) fn already_a_list(&self, name: &Ident, fresh: bool, d: Diagnostic) -> Diagnostic {
+        let word = name.name.to_lowercase().replace('_', "");
+        let view = matches!(
+            word.as_str(),
+            "iter" | "intoiter" | "asenumerable" | "values"
+        );
+        let copy = !fresh && !view;
+        let d = d.with_label(match copy {
+            true => "this is a list already: `xs[..]` is a copy of it",
+            false => "this is a list already: `Where` and `Select` give one",
+        });
         let (dot, end) = (name.span.start.saturating_sub(1), name.span.end + 2);
         let span = Span { start: dot, end };
         if dot < self.base || self.text_of(span) != format!(".{}()", name.name) {
             return d;
         }
+        let (message, replacement) = match copy {
+            true => ("write `[..]`, a copy", "[..]"),
+            false => ("remove it", ""),
+        };
         d.with_certain_fix(
-            "remove it",
+            message,
             vec![Edit {
                 span,
-                replacement: String::new(),
+                replacement: replacement.into(),
             }],
         )
+    }
+
+    /// `for (const c of s)` over a string, or over what nobody knows yet; and C#'s
+    /// `foreach (int x in prices)`, which cuts each price to a whole number.
+    pub(super) fn doubt_loop(&mut self, whole: Span, pat: Span, iter: Span, over: &Ty) {
+        let (note, of): (_, &'static [_]) = match over {
+            Ty::Str => (CHARACTERS, &[LOOP, LOOP_WORD]),
+            Ty::Unknown => (MAY_BE_TEXT, &[LOOP, LOOP_WORD]),
+            Ty::List(item) if item.is_numeric() => {
+                let head = self.text_of(Span {
+                    start: whole.start,
+                    end: pat.start,
+                });
+                let word = head.rsplit(['(', ' ']).find(|w| !w.is_empty());
+                let written = word.map(|w| type_name(w).map_or(w, |(cairn, _)| cairn));
+                let number = matches!(written, Some("int" | "long" | "byte" | "float" | "double"));
+                if !number || written == Some(item.to_string().as_str()) {
+                    return;
+                }
+                (CONVERTS, &[LOOP, LOOP_WORD, LOOP_TYPE])
+            }
+            _ => return,
+        };
+        self.doubts.push(Doubt {
+            span: Span {
+                start: whole.start,
+                end: iter.start,
+            },
+            note,
+            of,
+        });
+    }
+
+    /// `a === b` where `==` compares what the two hold.
+    pub(super) fn doubt_equality(&mut self, l: Span, r: Span, left: &Ty, right: &Ty) {
+        if self.by_content(left) && self.by_content(right) && l.end <= r.start {
+            self.doubts.push(Doubt {
+                span: Span {
+                    start: l.end,
+                    end: r.start,
+                },
+                note: SAME_OBJECT,
+                of: STRICT,
+            });
+        }
+    }
+
+    /// Is a value of this type an object to JavaScript, and compared here by what it holds?
+    fn by_content(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Unknown | Ty::Param(_) => true,
+            Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => true,
+            Ty::Tuple(_) | Ty::Result(..) => true,
+            Ty::Option(inner) => self.by_content(inner),
+            Ty::Named(n, _) => self.def(n).is_some_and(|d| {
+                d.kind != DefKind::Class
+                    && !(d.kind == DefKind::Enum && d.cases.iter().all(|c| c.fields.is_none()))
+            }),
+            _ => false,
+        }
     }
 
     /// The source a span of this file covers.

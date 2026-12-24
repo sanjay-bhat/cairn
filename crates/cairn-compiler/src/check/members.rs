@@ -4,7 +4,8 @@
 //! has another language's word for it. Those words are in the tables here, by type, and are
 //! asked before the nearest spelling is: `map` is one letter from `Max`, `set` one from
 //! `Get`, and neither means the other. A fix is certain only where the two words mean the
-//! same thing and take the same; the nearest spelling is always a guess.
+//! same thing and take the same, and where what Cairn's gives isn't wanted in a way the other
+//! language's could be (`guess`); the nearest spelling is always a guess.
 
 use super::*;
 
@@ -26,12 +27,72 @@ pub(super) struct Called {
     name: Span,
     call: Span,
     args: Vec<Passed>,
+    on: Receiver,
+    /// A statement of its own: nothing takes what it gives.
+    alone: bool,
+    /// What takes it knows that it is an option: `?? 0`, `?.`, `is Some(x)`.
+    asked: bool,
+}
+
+/// What a method is called on, as its fix sees it.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Receiver {
+    /// A name, or a field of one.
+    Name,
+    /// A list a call has just made, which nothing else holds.
+    Fresh,
+    Other,
+}
+
+pub(super) fn receiver(base: &Expr) -> Receiver {
+    match &base.kind {
+        ExprKind::Name(_) | ExprKind::This => Receiver::Name,
+        ExprKind::Field { base, .. } => match receiver(base) {
+            Receiver::Name => Receiver::Name,
+            _ => Receiver::Other,
+        },
+        ExprKind::Call { callee, .. } => match &callee.kind {
+            ExprKind::Field { name, .. } if gives_a_new_one(&plain(&name.name)) => Receiver::Fresh,
+            _ => Receiver::Other,
+        },
+        ExprKind::List(_) => Receiver::Fresh,
+        _ => Receiver::Other,
+    }
+}
+
+/// Members, Cairn's and the others', that make a list.
+fn gives_a_new_one(word: &str) -> bool {
+    matches!(
+        word,
+        "where"
+            | "select"
+            | "selectmany"
+            | "distinct"
+            | "chunk"
+            | "zip"
+            | "indexed"
+            | "split"
+            | "runes"
+            | "keys"
+            | "slice"
+            | "groupby"
+            | "filter"
+            | "map"
+            | "flatmap"
+            | "chars"
+            | "findall"
+            | "enumerate"
+            | "entries"
+            | "tolist"
+            | "tochararray"
+    )
 }
 
 #[derive(Clone)]
 struct Passed {
     span: Span,
-    lambda: bool,
+    /// A lambda's parameters, if it is one.
+    lambda: Option<usize>,
     named: bool,
 }
 
@@ -54,6 +115,16 @@ const SORTING: &str = "`Sort()` puts numbers and strings in order, and `SortBy` 
 const PADDING: &str =
     "it pads with spaces; a number with zeros in front is a format: `$\"{n:D2}\"`";
 const DECIMALS: &str = "a number is written with a format: `$\"{x:F2}\"` for two decimals, `$\"{n:D3}\"` for zeros in front";
+const OR_DEFAULT: &str =
+    "it gives an option, `None` where C# gives `0` or `null`: `?? 0` puts the `0` back";
+const UNITS: &str = "it counts UTF-16 units, as C# and JavaScript do; `s.Runes().Count` counts characters, as Python does, and `s.ToBytes().Count` bytes, as Rust does";
+const POSITION: &str = "its function takes the item alone; `xs.Indexed()` pairs each with its position: `xs.Indexed().Select(p => { let (i, x) = p; return x * i; })`";
+const GIVES_NOTHING: &str = "it changes what it is called on and gives nothing back";
+const GIVES_AN_OPTION: &str =
+    "it gives an option, `None` when there is none: `?? 0` or `is Some(x)` takes the value out";
+const FROM_THE_START: &str =
+    "a place is counted from the start, so `-1` stops the program; the last is `xs[xs.Count - 1]`";
+const NO_PATTERN: &str = "it looks for the text as it is, not for a pattern";
 const DEFAULT: &str = "`??` gives a value to use when there is none: `m.Get(key) ?? 0`";
 const SET_TOGETHER: &str = "there is no such method: go over the other with `foreach` and `Add`, or keep what fits with `a.ToList().Where(x => b.Contains(x)).ToSet()`";
 
@@ -79,8 +150,8 @@ fn of_list(word: &str, called: Option<&Called>) -> Option<Word> {
         "every" => Same("All"),
         "includes" | "has" => Same("Contains"),
         "firstordefault" => match n {
-            Some(1) => Same("Find"),
-            _ => Same("First"),
+            Some(1) => Near("Find", OR_DEFAULT),
+            _ => Near("First", OR_DEFAULT),
         },
         "single" | "singleordefault" => {
             const FIRST: &str = "it gives the first and doesn't mind if there are more";
@@ -89,7 +160,7 @@ fn of_list(word: &str, called: Option<&Called>) -> Option<Word> {
                 _ => Near("First", FIRST),
             }
         }
-        "lastordefault" if n != Some(1) => Same("Last"),
+        "lastordefault" if n != Some(1) => Near("Last", OR_DEFAULT),
         "at" | "elementat" | "elementatordefault" | "nth" => Near("Get", PLACE),
         "orderby" | "sorted" | "tosorted" | "order" | "sortbykey" => match n {
             Some(0) => Near("Sort", IN_PLACE),
@@ -147,9 +218,10 @@ fn of_string(word: &str, called: Option<&Called>) -> Option<Word> {
         "count" if n.is_some_and(|n| n > 0) => {
             Write("the parts between say how many there are: `s.Split(\",\").Count - 1`")
         }
-        "count" | "size" | "len" => Same("Length"),
+ "count" | "size" | "len" => Near("Length", UNITS),
         "upper" | "touppercase" | "toupperinvariant" | "uppercase" => Same("ToUpper"),
-        "lower" | "tolowercase" | "tolowerinvariant" | "lowercase" | "casefold" => Same("ToLower"),
+        "lower" | "tolowercase" | "tolowerinvariant" | "lowercase" => Same("ToLower"),
+        "casefold" => Near("ToLower", "it changes only case, so `ß` and `ss` stay two things"),
         "strip" | "trimmed" => Same("Trim"),
         "lstrip" | "trimleft" => Same("TrimStart"),
         "rstrip" | "trimright" => Same("TrimEnd"),
@@ -167,7 +239,10 @@ fn of_string(word: &str, called: Option<&Called>) -> Option<Word> {
         "padend" | "ljust" => Near("PadRight", "it pads with spaces"),
         "zfill" => Write(PADDING),
         "splitlines" | "lines" => Write("`s.Split(\"\\n\")` gives the lines"),
-        "chars" | "tochararray" | "toarray" | "tolist" | "characters" => Same("Runes"),
+        "chars" => Same("Runes"),
+        "tochararray" | "toarray" | "tolist" | "characters" => {
+            Near("Runes", "it gives whole characters, and not the two halves C# has of an emoji")
+        }
         "encode" | "getbytes" | "bytes" | "asbytes" => Same("ToBytes"),
         "concat" => Write("strings are joined with `+`, or put in one: `$\"{a}{b}\"`"),
         "format" => Write("values go in the string: `$\"{name} is {age}\"`"),
@@ -275,7 +350,7 @@ fn of_buffer(word: &str) -> Option<Word> {
 }
 
 fn of_option(word: &str, called: Option<&Called>) -> Option<Word> {
-    let lambda = called.is_some_and(|c| c.args.first().is_some_and(|a| a.lambda));
+    let lambda = called.is_some_and(|c| c.args.first().is_some_and(|a| a.lambda.is_some()));
     Some(match word {
         "orelse" if lambda => return None,
         "unwrapor" | "getorelse" | "orelse" | "valueor" | "getvalueordefault" | "or"
@@ -403,7 +478,8 @@ fn of_std_type(ty: &str, word: &str) -> Option<Word> {
         ("Instant", "gettime" | "valueof" | "tounixtimemilliseconds" | "millis") => {
             Same("UnixMilliseconds")
         }
-        ("Instant", "toisostring" | "isoformat" | "torfc3339" | "tojson") => Same("ToString"),
+        ("Instant", "toisostring" | "torfc3339" | "tojson") => Same("ToString"),
+        ("Instant", "isoformat") => Near("ToString", "it ends in `Z` where Python's ends in `+00:00`"),
         ("Instant", "diff" | "subtract" | "durationsince" | "sub") => Near(
             "Since",
             "the time between two moments is `later.Since(earlier)`; a `Duration` is taken away with `Minus`",
@@ -509,6 +585,11 @@ impl Checker<'_> {
     ) -> Ty {
         let before = self.diags.len();
         let of = bt.clone();
+        let after = self
+            .src
+            .get((span.end - self.base) as usize..)
+            .unwrap_or_default()
+            .trim_start();
         let called = Called {
             name: name.span,
             call: span,
@@ -516,24 +597,54 @@ impl Checker<'_> {
                 .iter()
                 .map(|a| Passed {
                     span: a.value.span,
-                    lambda: matches!(a.value.kind, ExprKind::Lambda { .. }),
+                    lambda: match &a.value.kind {
+                        ExprKind::Lambda { params, .. } => Some(params.len()),
+                        _ => None,
+                    },
                     named: a.name.is_some(),
                 })
                 .collect(),
+            on: std::mem::replace(&mut self.receiver, Receiver::Other),
+            alone: !self.value_ctx || expected == Some(&Ty::Void),
+            asked: matches!(expected, Some(Ty::Option(_)))
+                || ["??", "?.", "is "].iter().any(|w| after.starts_with(w)),
         };
         let outer = self.called.replace(called);
-        let made = self.method_call(bt, name, args, expected, span);
+        let made = match self.under_its_name(&bt, name) {
+            // A property: what it gives is known, though it was called.
+            Some((_, t)) if !matches!(t, Ty::Func(..)) => t,
+            // Said, and read as what was meant, so that its arguments and what is done with
+            // it are held to Cairn's.
+            Some((to, _)) => {
+                let said = self.diags.len();
+                let meant = Ident {
+                    name: to,
+                    span: name.span,
+                };
+                let made = self.method_call(bt, &meant, args, expected, span);
+                let wrong = self.diags[said..]
+                    .iter()
+                    .any(|d| d.is_error() && !d.fixes.iter().any(|f| f.certain));
+                if let (true, Some(d)) = (wrong, self.diags.get_mut(said.wrapping_sub(1))) {
+                    d.fixes.iter_mut().for_each(|f| f.certain = false);
+                }
+                made
+            }
+            None => self.method_call(bt, name, args, expected, span),
+        };
         self.called = outer;
+        let close = self.close_of_call(name.span, &[]);
         let wrong = self.diags[before..]
             .iter_mut()
             .find(|d| d.span == span && matches!(d.code, "C0205" | "C0207"));
         if let Some(d) = wrong {
-            if d.code == "C0207" && args.is_empty() && !d.message.contains("has no data") {
+            let close = close.filter(|_| d.code == "C0207" && args.is_empty());
+            if let (Some(close), false) = (close, d.message.contains("has no data")) {
                 // `xs.Count()`: a property, which is read and not called.
                 d.fixes.push(crate::diag::Fix {
                     message: "remove the parentheses".into(),
                     edits: vec![Edit {
-                        span: Span::new(name.span.end as usize, span.end as usize),
+                        span: Span::new(name.span.end as usize, close as usize),
                         replacement: String::new(),
                     }],
                     certain: true,
@@ -543,6 +654,64 @@ impl Checker<'_> {
             }
         }
         made
+    }
+
+    /// Another language's word for a member `base` has, or Cairn's in another case, being
+    /// called: says so, and gives the member's name and type where the fix is certain.
+    fn under_its_name(&mut self, base: &Ty, name: &Ident) -> Option<(String, Ty)> {
+        let d = match base {
+            Ty::Option(_) | Ty::Result(..) if name.name != "Unwrap" => {
+                if stdlib::option_method(base, &name.name).is_some() {
+                    return None;
+                }
+                self.instead_of_inside(base, name)?
+            }
+            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_)
+                if stdlib::member(base, &name.name).is_none() =>
+            {
+                self.no_such_member(base, name)
+            }
+            _ => return None,
+        };
+        if base.has_unknown()
+            || universal_member(base, &name.name).is_some()
+            || self.ext_method(base, &name.name).is_some()
+            || name.name == "CompareTo"
+        {
+            return None;
+        }
+        let meant = meant(base, name, &d)?;
+        self.err(d);
+        Some(meant)
+    }
+
+    /// The error of a member one of the language's own types hasn't got.
+    pub(super) fn no_such_member(&self, base: &Ty, name: &Ident) -> Diagnostic {
+        let d = Diagnostic::error(
+            "C0203",
+            format!("`{base}` has no member `{}`", name.name),
+            name.span,
+        )
+        .with_label("not in the standard library");
+        self.instead(base, name, d)
+    }
+
+    /// Where the brackets of the call of `name` close: `(xs.len())` is a call to its last
+    /// bracket, which isn't the call's own.
+    pub(super) fn close_of_call(&self, name: Span, args: &[Span]) -> Option<u32> {
+        let from = args.last().map_or(name.end, |a| a.end);
+        let rest = self.src.get((from - self.base) as usize..)?;
+        let mut open = args.is_empty();
+        for (i, c) in rest.char_indices() {
+            match c {
+                '(' if open => open = false,
+                ')' if !open => return Some(from + i as u32 + 1),
+                ',' => {}
+                c if c.is_whitespace() => {}
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// How `name` is being called, if it is.
@@ -579,7 +748,10 @@ impl Checker<'_> {
                 .collect(),
             t => stdlib::members(t).unwrap_or_default(),
         };
+        // A list of strings joins itself, and one of numbers adds itself up.
+        let has = members.iter().any(|(n, _)| plain(n) == word);
         let theirs = match base {
+            Ty::List(_) if has && matches!(word.as_str(), "join" | "sum") => None,
             Ty::List(_) => of_list(&word, called),
             Ty::Str => of_string(&word, called),
             Ty::Map(..) => of_map(&word, called),
@@ -597,7 +769,10 @@ impl Checker<'_> {
             .find(|(n, _)| *n != name.name && plain(n) == word)
             .map(|(n, _)| Same(n));
         match theirs.or(own) {
-            Some(Write(IS_A_LIST)) => self.already_a_list(name, d),
+            Some(Write(IS_A_LIST)) => {
+                let fresh = called.is_some_and(|c| c.on == Receiver::Fresh);
+                self.already_a_list(name, fresh, d)
+            }
             Some(word) => self.use_word(word, base, name, &members, d),
             None => match nearest(&name.name, members.iter().map(|(n, _)| *n)) {
                 Some(s) => d.with_fix(format!("change it to `{s}`"), vec![change(name, s)]),
@@ -662,8 +837,11 @@ impl Checker<'_> {
     }
 
     /// The same for `Console`.
-    pub(super) fn instead_of_console(&self, name: &Ident, d: Diagnostic) -> Diagnostic {
+    pub(super) fn instead_of_console(&self, name: &Ident, one: bool, d: Diagnostic) -> Diagnostic {
         match of_console(&plain(&name.name)) {
+            Some(Same(_) | Near(..)) if !one => d.with_note(
+                "`Print` takes one value: put them in one string, as in `Console.Print($\"{a} {b}\")`",
+            ),
             Some(Same(s) | Near(s, _)) => {
                 d.with_certain_fix(format!("change it to `{s}`"), vec![change(name, s.into())])
             }
@@ -697,13 +875,34 @@ impl Checker<'_> {
                 };
             }
         };
+        let Some((_, t)) = members.iter().find(|(n, _)| *n == to) else {
+            return match how {
+                Some(how) => d.with_note(how),
+                None => d,
+            };
+        };
+        // `xs.pop(-1)` is Python's for the last one.
+        if let ("RemoveAt", Some(c), [last]) = (to, called, called.map_or(&[][..], |c| &c.args)) {
+            let end = self.close_of_call(c.name, &[last.span]);
+            if let (Some(end), "-1") = (end, self.text_of(last.span)) {
+                let edit = Edit {
+                    span: Span::new(c.name.start as usize, end as usize),
+                    replacement: "RemoveLast()".into(),
+                };
+                let d = d.with_label("the last one is `RemoveLast()`'s");
+                return match c.alone {
+                    true => d.with_certain_fix("write `RemoveLast()`", vec![edit]),
+                    false => d
+                        .with_note(GIVES_AN_OPTION)
+                        .with_fix("write `RemoveLast()`", vec![edit]),
+                };
+            }
+        }
+        let how = how.or_else(|| called.and_then(|c| self.guess(base, to, name, t, c)));
         let certain = how.is_none();
         let d = match how {
             Some(how) => d.with_note(how),
             None => d,
-        };
-        let Some((_, t)) = members.iter().find(|(n, _)| *n == to) else {
-            return d;
         };
         let message = format!("change it to `{to}`");
         match (t, called) {
@@ -712,17 +911,23 @@ impl Checker<'_> {
                 if !c.args.is_empty() {
                     return d.with_note(format!("`{to}` is a property, and takes nothing"));
                 }
-                let span = Span::new(name.span.start as usize, c.call.end as usize);
+                let Some(end) = self.close_of_call(name.span, &[]) else {
+                    return d;
+                };
+                let span = Span::new(name.span.start as usize, end as usize);
                 let edit = Edit {
                     span,
                     replacement: to.into(),
                 };
-                d.with_certain_fix(message, vec![edit])
+                match certain {
+                    true => d.with_certain_fix(message, vec![edit]),
+                    false => d.with_fix(message, vec![edit]),
+                }
             }
             (Ty::Func(ps, ..), Some(c)) if ps.len() == c.args.len() => {
                 // `xs.reduce((sum, x) => sum + x, 0)`: the two change places.
                 if let (true, [f, start]) = (to == "Fold", c.args.as_slice()) {
-                    if f.lambda && !start.lambda {
+                    if f.lambda.is_some() && start.lambda.is_none() {
                         let edits = vec![
                             change(name, to.into()),
                             Edit {
@@ -760,7 +965,68 @@ impl Checker<'_> {
                 };
                 d.with_fix(format!("change it to `{to}`"), vec![change(name, to)])
             }
-            (_, _) => d.with_certain_fix(message, vec![change(name, to.into())]),
+            (_, _) => match certain {
+                true => d.with_certain_fix(message, vec![change(name, to.into())]),
+                false => d.with_fix(message, vec![change(name, to.into())]),
+            },
+        }
+    }
+
+    /// Why `to`, which does what `name` does, may still not be what was meant where it is
+    /// called: what it gives is another thing, or an argument means another.
+    fn guess(&self, base: &Ty, to: &str, name: &Ident, t: &Ty, c: &Called) -> Option<&'static str> {
+        let Ty::Func(ps, ret, _) = t else { return None };
+        let text = |n: usize| c.args.get(n).map_or("", |a| self.text_of(a.span));
+        // The text of a plain string, or `None` for anything else.
+        let literal = |n: usize| text(n).strip_prefix('"')?.strip_suffix('"');
+        for (p, a) in ps.iter().zip(&c.args) {
+            if let (Ty::Func(takes, ..), Some(has)) = (p, a.lambda) {
+                if takes.len() != has {
+                    return Some(match base {
+                        Ty::List(_) if has == takes.len() + 1 => POSITION,
+                        _ => "its function takes something else",
+                    });
+                }
+            }
+        }
+        match (base, to) {
+            (Ty::List(_), "RemoveAt" | "InsertAt")
+                if !text(0).chars().all(|c| c.is_ascii_digit()) =>
+            {
+                return Some(FROM_THE_START)
+            }
+            // `.` and `|` are a pattern's, and nothing splits at nothing.
+            (Ty::Str, "Split") if literal(0).is_some_and(str::is_empty) => {
+                return Some("it takes some text to split at; `s.Runes()` gives the characters")
+            }
+            (Ty::Str, "Replace") if literal(0).is_some_and(str::is_empty) => {
+                return Some(NO_PATTERN)
+            }
+            (Ty::Str, "Replace") if literal(1).is_some_and(|s| s.contains('$')) => {
+                return Some("a `$` in what it puts there is only a `$`")
+            }
+            (Ty::List(e), "Sort") if name.name == "sort" && e.is_numeric() => {
+                return Some(
+                    "it puts numbers in order of size, where JavaScript's puts `10` before `9`",
+                )
+            }
+            _ => {}
+        }
+        match &**ret {
+            Ty::Void if !c.alone => Some(GIVES_NOTHING),
+            // What an option gives of itself is one wherever it comes from.
+            Ty::Option(_) if !c.alone && !c.asked && !matches!(base, Ty::Option(_)) => {
+                Some(GIVES_AN_OPTION)
+            }
+            _ => match (base, to) {
+                (Ty::Set(_), "Add") if !c.alone => {
+                    Some("it says whether it was new, and not the set")
+                }
+                (Ty::Map(..), "Remove") if !c.alone => Some(
+                    "it says whether the key was there; read the value first, with `m.Get(key)`",
+                ),
+                _ => None,
+            },
         }
     }
 
@@ -782,7 +1048,12 @@ impl Checker<'_> {
             self.text_of(key.span),
             self.text_of(value.span)
         );
-        let alone = self.stmt_expr == Some(c.call);
+        // `m.set("a", 1).set("b", 2)` goes on from the map; and `TryAdd` keeps a value that is
+        // there.
+        let same = c.on == Receiver::Name
+            && self.close_of_call(c.name, &[key.span, value.span]) == Some(c.call.end)
+            && plain(self.text_of(c.name)) != "tryadd";
+        let alone = c.alone && same;
         let message = match new.contains('\n') {
             true => "set it by its key".to_string(),
             false => format!("write `{new}`"),
@@ -796,6 +1067,24 @@ impl Checker<'_> {
             false => d.with_fix(message, edits),
         }
     }
+}
+
+/// The member a certain fix of `d` writes for `name`, and its type: `None` where there is no
+/// such fix, or it writes more than a name.
+pub(super) fn meant(base: &Ty, name: &Ident, d: &Diagnostic) -> Option<(String, Ty)> {
+    let fix = d.fixes.first().filter(|f| f.certain)?;
+    let [edit] = fix.edits.as_slice() else {
+        return None;
+    };
+    if edit.span.start != name.span.start {
+        return None;
+    }
+    let to = edit.replacement.as_str();
+    let t = match base {
+        Ty::Option(_) | Ty::Result(..) => stdlib::option_method(base, to),
+        _ => stdlib::member(base, to).or_else(|| universal_member(base, to)),
+    }?;
+    Some((to.to_string(), t))
 }
 
 fn change(name: &Ident, to: String) -> Edit {

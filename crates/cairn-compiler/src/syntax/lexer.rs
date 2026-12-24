@@ -350,6 +350,8 @@ pub fn lex_range(src: &str, start: usize, end: usize, base: u32) -> (Vec<Token>,
         diags: Vec::new(),
         doc: Vec::new(),
         hash_said: None,
+        private_said: false,
+        private_names: None,
     };
     lx.run();
     (lx.tokens, lx.diags)
@@ -366,6 +368,10 @@ struct Lexer<'a> {
     doc: Vec<String>,
     /// The error about the file's first `#` comment, which the others join.
     hash_said: Option<usize>,
+    /// Whether the file reads a private name of JavaScript's (`this.#n`), once asked for, and
+    /// whether that was said.
+    private_names: Option<bool>,
+    private_said: bool,
 }
 
 impl<'a> Lexer<'a> {

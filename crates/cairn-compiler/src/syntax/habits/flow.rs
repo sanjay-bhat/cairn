@@ -168,11 +168,12 @@ impl Parser<'_> {
         Ok(match label {
             [one] => literal(one),
             [minus, n] if minus.kind == TokenKind::Punct(P::Minus) => literal(n),
-            // `Color.Red`; a single name could be a constant, which a pattern would bind.
-            [.., dot, last] if label.len() >= 3 => {
+            // `Color.Red`, of an enum of this file's: a name alone, or one in a class, could
+            // be a constant, which no pattern asks for.
+            [of, dot, last] => {
                 dot.kind == TokenKind::Punct(P::Dot)
                     && matches!(last.kind, TokenKind::Ident(_))
-                    && !matches!(label[0].kind, TokenKind::Punct(_))
+                    && matches!(&of.kind, TokenKind::Ident(n) if self.own_enum(n))
             }
             _ => false,
         })
@@ -308,11 +309,14 @@ impl Parser<'_> {
         if self.word(0, "case") && self.value_at(1) {
             let at = self.bump().span;
             let gone = self.edit(at.start, self.span().start, "");
-            self.habit(
-                Diagnostic::error("C0130", "an arm of a `match` has no `case`", at)
-                    .with_label("it starts with its pattern")
-                    .with_certain_fix("remove `case`", vec![gone]),
-            );
+            let d = Diagnostic::error("C0130", "an arm of a `match` has no `case`", at)
+                .with_label("it starts with its pattern");
+            // `case Low =>`: a constant in Python and Scala, and a name for any value here.
+            let named = self.is_name(0) && self.punct(1, P::FatArrow) && !self.word(0, "_");
+            self.habit(match named {
+                true => d.with_fix("remove `case`", vec![gone]),
+                false => d.with_certain_fix("remove `case`", vec![gone]),
+            });
         }
     }
 
@@ -353,28 +357,54 @@ impl Parser<'_> {
         if self.eat_kw(Kw::Let) {
             let pat = self.pattern()?;
             self.expect(P::Eq)?;
-            let value = self.binary(0)?;
-            let edits = vec![self.edit(
-                start.start,
-                value.span.end,
-                format!("({} is {})", self.text(value.span), self.text(pat.span)),
-            )];
-            self.habit(
-                Diagnostic::error(
-                    "C0130",
-                    format!("Cairn has no `{} let`", self.text(at)),
-                    start,
-                )
-                .with_label("a pattern is tested with `is`")
-                .with_certain_fix("use `is`", edits),
-            );
-            return Ok(Some(self.mk(
+            let value = self.binary(2)?;
+            let d = Diagnostic::error(
+                "C0130",
+                format!("Cairn has no `{} let`", self.text(at)),
+                start,
+            )
+            .with_label("a pattern is tested with `is`");
+            // `if let Some(x) = a ?? b`, which is Swift's.
+            if self.at(P::QuestionQuestion) {
+                self.bump();
+                let other = self.coalesce()?;
+                self.habit(d);
+                return Ok(Some(self.unknown_of(start, vec![value, other], start)));
+            }
+            let written = match value.kind {
+                ExprKind::Binary { .. } | ExprKind::Is { .. } | ExprKind::Range { .. } => {
+                    format!("(({}) is {}", self.text(value.span), self.text(pat.span))
+                }
+                _ => format!("({} is {}", self.text(value.span), self.text(pat.span)),
+            };
+            let mut edits = vec![self.edit(start.start, value.span.end, written)];
+            let mut test = self.mk(
                 ExprKind::Is {
                     expr: Box::new(value),
                     pat,
                 },
                 start,
-            )));
+            );
+            // `if let Some(x) = v && x > 1`: the rest asks about what the pattern gave.
+            while self.eat(P::AndAnd) {
+                if self.at_kw(Kw::Let) {
+                    self.error_expected("a value");
+                    return Err(());
+                }
+                let rest = self.binary(2)?;
+                test = self.mk(
+                    ExprKind::Binary {
+                        op: BinOp::And,
+                        lhs: Box::new(test),
+                        rhs: Box::new(rest),
+                    },
+                    start,
+                );
+            }
+            let end = self.prev_end();
+            edits.push(self.edit(end, end, ")"));
+            self.habit(d.with_certain_fix("use `is`", edits));
+            return Ok(Some(test));
         }
         let cond = self.expr()?;
         let name = self.text(at).to_string();
@@ -585,17 +615,17 @@ impl Parser<'_> {
             self.expect(P::RParen)?;
         }
         let d = match (is_for, of) {
-            (true, _) => Diagnostic::error("C0130", "a loop over a list is a `foreach`", word)
-                .with_label("`foreach (x in xs)`"),
-            (false, true) => Diagnostic::error("C0130", "a `foreach` is written with `in`", at)
-                .with_label("`foreach (x in xs)`"),
-            (false, false) => {
-                Diagnostic::error("C0130", "a `foreach` has no type before its name", from)
-                    .with_label("the name has the type of what is in the list")
+            (true, _) => Diagnostic::error("C0130", LOOP, word).with_label("`foreach (x in xs)`"),
+            (false, true) => {
+                Diagnostic::error("C0130", LOOP_WORD, at).with_label("`foreach (x in xs)`")
             }
+            (false, false) => Diagnostic::error("C0130", LOOP_TYPE, from)
+                .with_label("the name has the type of what is in the list"),
         };
-        // JavaScript's `for (let k in xs)` goes over the positions, and not the items.
-        let d = match is_for && declared && !of && !bare {
+        // JavaScript's `for (k in xs)` goes over the positions, and not the items. What only
+        // the checker knows, that a string is gone over, it says itself (`check/habits.rs`).
+        let positions = is_for && !of && !bare && !matches!(iter.kind, ExprKind::Range { .. });
+        let d = match positions {
             true => d
                 .with_note("`foreach (i in 0..xs.Count)` goes over the positions")
                 .with_fix("write a `foreach`", edits),

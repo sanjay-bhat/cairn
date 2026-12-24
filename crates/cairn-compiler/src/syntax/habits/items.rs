@@ -88,6 +88,10 @@ impl Parser<'_> {
         let next = self.span().start;
         self.habit(match public {
             true => d.with_certain_fix("use `public`", vec![self.edit(at.start, at.end, "public")]),
+            // Without it, more of the program can use what it was on.
+            false if word == "protected" => {
+                d.with_fix("remove it", vec![self.edit(at.start, next, "")])
+            }
             false => d.with_certain_fix("remove it", vec![self.edit(at.start, next, "")]),
         });
         public
@@ -225,10 +229,12 @@ impl Parser<'_> {
         self.bump();
         let name = self.ident()?;
         self.skip_brackets();
+        self.doubtful = false;
         let ty = match self.eat(P::Colon) {
             true => Some(self.foreign_ty()?),
             false => None,
         };
+        let doubt = std::mem::take(&mut self.doubtful);
         let shown = ty.as_ref().map(crate::syntax::outline::type_str);
         let d = Diagnostic::error("C0130", format!("Cairn has no `{word}`"), start)
             .with_label("a property is written `int Double => count * 2;`")
@@ -237,10 +243,11 @@ impl Parser<'_> {
         self.habit(match (&shown, &value) {
             (Some(ty), Some((e, end))) if word == "get" => {
                 let fixed = format!("{ty} {} => {};", name.name, self.text(e.span));
-                d.with_certain_fix(
-                    "write a property",
-                    vec![self.edit(start.start, *end, fixed)],
-                )
+                let edits = vec![self.edit(start.start, *end, fixed)];
+                match doubt {
+                    true => d.with_fix("write a property", edits),
+                    false => d.with_certain_fix("write a property", edits),
+                }
             }
             _ => d,
         });
@@ -582,6 +589,7 @@ impl Parser<'_> {
             return Ok(ItemKind::Property(PropertyDecl { ty, name, body }));
         };
         let mut init = None;
+        let mut started = true;
         let edit = if self.eat(P::Eq) {
             init = Some(self.expr()?);
             self.semi();
@@ -595,14 +603,18 @@ impl Parser<'_> {
                 "string" => " = \"\";",
                 t if t.ends_with('?') => " = None;",
                 t if t.starts_with("List<") => " = [];",
-                _ => ";",
+                // C# starts it as `null`, and nothing here is one.
+                _ => {
+                    started = false;
+                    ";"
+                }
             };
             self.edit(name.span.end, at.end, zero)
         };
         let said = d(at)
             .with_label("a class's field can be read and set as it is")
             .with_note("only a method can keep a `private` field from being set from outside");
-        self.habit(match set {
+        self.habit(match set && started {
             true => said.with_certain_fix("write a field", vec![edit]),
             false => said.with_fix("write a field", vec![edit]),
         });
@@ -623,6 +635,7 @@ impl Parser<'_> {
         let name = self.ident()?;
         let maybe = self.eat(P::Question);
         self.expect(P::Colon)?;
+        self.doubtful = false;
         let ty = self.foreign_ty()?;
         let ty = match maybe {
             true => Type {
@@ -633,11 +646,10 @@ impl Parser<'_> {
         };
         let written = crate::syntax::outline::type_str(&ty);
         let edit = self.edit(start.start, ty.span.end, format!("{written} {}", name.name));
-        self.habit(
-            Diagnostic::error("C0130", "a field's type comes before its name", start)
-                .with_label(format!("`{written} {};`", name.name))
-                .with_certain_fix("put the type first", vec![edit]),
-        );
+        let d = Diagnostic::error("C0130", "a field's type comes before its name", start)
+            .with_label(format!("`{written} {};`", name.name));
+        let d = self.typed_fix(d, "put the type first", vec![edit]);
+        self.habit(d);
         let init = if self.eat(P::Eq) {
             Some(self.expr()?)
         } else {

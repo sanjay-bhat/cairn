@@ -10,7 +10,7 @@ pub mod early;
 pub mod exhaust;
 pub mod externs;
 pub mod fields;
-mod habits;
+pub mod habits;
 pub mod log;
 mod members;
 mod settle;
@@ -95,6 +95,8 @@ pub struct Analysis {
     pub types: Types,
     /// The locals of the file and every use of them, for editors (`ide.rs`).
     pub locals: Locals,
+    /// Where a fix the parser was certain of turned out to be a guess (`habits::settle`).
+    pub doubts: Vec<habits::Doubt>,
 }
 
 /// A local name: a `let` or `var`, a parameter, a name bound by a pattern, or a function
@@ -456,6 +458,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             own_depth: 0,
             stmt_expr: None,
             called: None,
+            receiver: members::Receiver::Other,
+            doubts: Vec::new(),
             untyped_holes: Default::default(),
             let_names: HashMap::new(),
             wants: HashMap::new(),
@@ -510,6 +514,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             syms: c.syms,
             types: c.types,
             locals: c.locals,
+            doubts: c.doubts,
         }
     })
 }
@@ -850,6 +855,10 @@ struct Checker<'a> {
     stmt_expr: Option<Span>,
     /// The method call whose member is being looked up (`members.rs`).
     called: Option<members::Called>,
+    /// What the method about to be called is called on (`members.rs`).
+    receiver: members::Receiver,
+    /// Fixes of the parser's that a type makes a guess (`habits.rs`).
+    doubts: Vec<habits::Doubt>,
     /// Signatures of local functions, so calls to generic ones infer their parameters.
     local_fns: Vec<FnSig>,
     /// Is the expression being checked used as a value (rather than as a statement)?
@@ -1616,7 +1625,7 @@ impl Checker<'_> {
             self.whole_value(&a.value, &t);
         }
         if !CONSOLE.contains(&name.name.as_str()) {
-            return self.console_unknown(name);
+            return self.console_unknown(name, args.len() < 2);
         }
         if args.len() > 1 {
             self.err(
@@ -1639,7 +1648,7 @@ impl Checker<'_> {
     /// `Console.Print` with no call: not a value.
     fn console_member(&mut self, name: &Ident, span: Span) -> Ty {
         if !CONSOLE.contains(&name.name.as_str()) {
-            return self.console_unknown(name);
+            return self.console_unknown(name, true);
         }
         self.err(
             Diagnostic::error(
@@ -1652,14 +1661,15 @@ impl Checker<'_> {
         Ty::Unknown
     }
 
-    fn console_unknown(&mut self, name: &Ident) -> Ty {
+    /// `one` is whether it is given one thing to show, or none: `Print` takes no more.
+    fn console_unknown(&mut self, name: &Ident, one: bool) -> Ty {
         let d = Diagnostic::error(
             "C0203",
             format!("`Console` has no member `{}`", name.name),
             name.span,
         )
         .with_label("it has `Print` and `Write`");
-        let d = self.instead_of_console(name, d);
+        let d = self.instead_of_console(name, one, d);
         self.err(d);
         Ty::Unknown
     }
@@ -5746,6 +5756,7 @@ impl Checker<'_> {
                     self.may_await(Span::new(e.span.start as usize, e.span.start as usize + 5));
                 }
                 let it = self.header(|c| c.value(iter, None));
+                self.doubt_loop(e.span, pat.span, iter.span, &it);
                 self.whole_value(iter, &it);
                 // `await foreach` pulls a stream's items; a plain `foreach` can't (0060).
                 let elem = match (*is_await, &it) {
@@ -6886,19 +6897,15 @@ impl Checker<'_> {
                 if every || base.has_unknown() {
                     return Ty::Unknown;
                 }
-                let what = match base {
-                    Ty::Str => "`string`".to_string(),
-                    t => format!("`{t}`"),
-                };
-                let d = Diagnostic::error(
-                    "C0203",
-                    format!("{what} has no member `{}`", name.name),
-                    name.span,
-                )
-                .with_label("not in the standard library");
-                let d = self.instead(base, name, d);
+                let d = self.no_such_member(base, name);
+                let meant = members::meant(base, name, &d);
                 self.err(d);
-                Ty::Unknown
+                // `xs.length` is an `int` whatever it is called, so what is done with it is
+                // checked too.
+                match meant {
+                    Some((_, Ty::Func(..))) | None => Ty::Unknown,
+                    Some((_, t)) => t,
+                }
             }
             _ => {
                 if self.memberless(base, &name.name) {
@@ -7069,6 +7076,7 @@ impl Checker<'_> {
             BinOp::Eq | BinOp::Ne => {
                 let (l, r) = self.operands(lhs, rhs, None);
                 let types = matches!(l, Ty::TypeName(_)) || matches!(r, Ty::TypeName(_));
+                self.doubt_equality(lhs.span, rhs.span, &l, &r);
                 if types {
                     // `R == R`: a type's name on either side.
                     for (side, t) in [(lhs, &l), (rhs, &r)] {
@@ -8647,6 +8655,7 @@ impl Checker<'_> {
                 if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
                     return self.with_timeout(base, name, args, span);
                 }
+                self.receiver = members::receiver(base);
                 self.call_member(bt, name, args, expected, span)
             }
             // `x?.Method(...)`: call it on the value inside, and wrap the result.
@@ -9337,26 +9346,26 @@ impl Checker<'_> {
                                 )
                             }
                             None => {
-                                self.err(
-                                    Diagnostic::error(
-                                        "C0207",
-                                        format!(
-                                            "`{tn}.{}` has no data, so it can't be called",
-                                            case.name
-                                        ),
-                                        span,
-                                    )
-                                    .with_certain_fix(
+                                let passed: Vec<Span> = args.iter().map(|a| a.value.span).collect();
+                                let end = self.close_of_call(name.span, &passed);
+                                let d = Diagnostic::error(
+                                    "C0207",
+                                    format!(
+                                        "`{tn}.{}` has no data, so it can't be called",
+                                        case.name
+                                    ),
+                                    span,
+                                );
+                                self.err(match end {
+                                    Some(end) => d.with_certain_fix(
                                         "remove the parentheses",
                                         vec![Edit {
-                                            span: Span::new(
-                                                name.span.end as usize,
-                                                span.end as usize,
-                                            ),
+                                            span: Span::new(name.span.end as usize, end as usize),
                                             replacement: String::new(),
                                         }],
                                     ),
-                                );
+                                    None => d,
+                                });
                                 Ty::Named(tn, Vec::new())
                             }
                         };

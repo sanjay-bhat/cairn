@@ -36,6 +36,12 @@ mod values;
 /// How many tokens a look ahead reads at most.
 const LOOK: usize = 256;
 
+/// What is said of `for (x of xs)` and `foreach (x of xs)`, whose fix the checker makes a guess
+/// where a string is gone over.
+pub const LOOP: &str = "a loop over a list is a `foreach`";
+pub const LOOP_TYPE: &str = "a `foreach` has no type before its name";
+pub const LOOP_WORD: &str = "a `foreach` is written with `in`";
+
 const TERNARY: &str = "Cairn has no `? :`";
 
 /// Other languages' names for Cairn's types, and whether nothing else can be meant.
@@ -55,7 +61,9 @@ pub fn type_name(name: &str) -> Option<(&'static str, bool)> {
         "number" | "decimal" => ("double", false),
         "Vec" | "Array" | "ArrayList" | "IList" => ("List", true),
         "IEnumerable" | "IReadOnlyList" | "ICollection" | "Iterable" | "list" => ("List", false),
-        "Dictionary" | "HashMap" | "IDictionary" | "BTreeMap" => ("Map", true),
+        "Dictionary" | "HashMap" | "IDictionary" => ("Map", true),
+        // One kept in the order of its keys, as Cairn's isn't.
+        "BTreeMap" | "SortedDictionary" => ("Map", false),
         "HashSet" => ("Set", true),
         "Queue" | "Stack" | "VecDeque" => ("Deque", false),
         "Promise" | "Future" => ("Task", true),
@@ -141,9 +149,41 @@ impl Parser<'_> {
     }
 
     /// Cairn's name for another language's type, unless this file declares one called that.
+    /// Where it isn't quite the same type (`uint`), what is written around it is a guess.
     fn cairn_name(&mut self, name: &str) -> Option<&'static str> {
         let cairn = sure_name(name)?;
-        (!self.own_types().contains(name)).then_some(cairn)
+        if self.own_types().contains(name) {
+            return None;
+        }
+        self.doubtful |= name != "number" && type_name(name).is_some_and(|(_, sure)| !sure);
+        Some(cairn)
+    }
+
+    /// `d` with a fix that is certain unless a type in it was a guess since `doubtful` was
+    /// last cleared.
+    fn typed_fix(
+        &mut self,
+        d: Diagnostic,
+        message: impl Into<String>,
+        edits: Vec<Edit>,
+    ) -> Diagnostic {
+        match std::mem::take(&mut self.doubtful) {
+            true => d.with_fix(message, edits),
+            false => d.with_certain_fix(message, edits),
+        }
+    }
+
+    /// The token before this one, if there is one.
+    fn before(&self) -> Option<&TokenKind> {
+        self.pos.checked_sub(1).map(|i| &self.toks[i].kind)
+    }
+
+    /// The names of the enums this file declares.
+    fn own_enum(&self, name: &str) -> bool {
+        self.toks.windows(2).any(|t| {
+            t[0].kind == TokenKind::Kw(Kw::Enum)
+                && matches!(&t[1].kind, TokenKind::Ident(n) if n == name)
+        })
     }
 
     /// The names of the types this file declares, looked for once. What is inside a string's
@@ -493,6 +533,56 @@ fn a_bool(e: &Expr) -> bool {
                 | BinOp::And
                 | BinOp::Or
         ),
+        _ => false,
+    }
+}
+
+/// `a.b.c`, and nothing else.
+fn dotted(text: &str) -> bool {
+    !text.is_empty()
+        && text.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+        })
+}
+
+/// Can working `text` out do anything besides give its value? A call may, and an index may
+/// stop the program.
+fn may_act(text: &str) -> bool {
+    text.contains(['(', '['])
+}
+
+/// The names a pattern gives.
+fn names_in(p: &Pattern, out: &mut Vec<String>) {
+    match &p.kind {
+        PatternKind::Name(n) => out.push(n.name.clone()),
+        PatternKind::Case {
+            args: Some(parts), ..
+        }
+        | PatternKind::Tuple(parts)
+        | PatternKind::List { items: parts, .. } => parts.iter().for_each(|p| names_in(p, out)),
+        _ => {}
+    }
+}
+
+/// A division of whole numbers written out, `5 / 2`: 2 in C# whatever it is put in, and 2.5
+/// here where a `double` is wanted.
+fn whole_division(e: &Expr) -> bool {
+    fn whole(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Lit(Lit::Int { .. }) => true,
+            ExprKind::Unary { expr, .. } => whole(expr),
+            ExprKind::Binary { lhs, rhs, .. } => whole(lhs) && whole(rhs),
+            _ => false,
+        }
+    }
+    match &e.kind {
+        ExprKind::Binary { op, lhs, rhs } => {
+            (*op == BinOp::Div && whole(lhs) && whole(rhs))
+                || whole_division(lhs)
+                || whole_division(rhs)
+        }
+        ExprKind::Unary { expr, .. } => whole_division(expr),
         _ => false,
     }
 }

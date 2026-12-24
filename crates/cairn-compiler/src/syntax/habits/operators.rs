@@ -89,11 +89,13 @@ impl Parser<'_> {
             "&&" | "||" => {
                 let whole = format!("{0} = {0} {bare} ", self.text(target.span));
                 let edit = self.edit(start.start, value.span.start, whole);
-                let d = d.with_label("write the whole assignment");
-                // The value isn't worked out when it isn't needed, as here.
+                let d = d.with_label("write the whole assignment").with_note(
+                    "right for a `bool`; a value that may not be there yet is an option: `if (x is None) { x = Some(value); }`",
+                );
+                // JavaScript has it for any value, and here only a `bool` can be on either side.
                 match (&target.kind, &value.kind) {
                     (ExprKind::Name(_), ExprKind::Binary { .. }) => d,
-                    (ExprKind::Name(_), _) => d.with_certain_fix("write it out", vec![edit]),
+                    (ExprKind::Name(_), _) => d.with_fix("write it out", vec![edit]),
                     _ => d,
                 }
             }
@@ -179,6 +181,7 @@ impl Parser<'_> {
                 };
                 let written = self.text(named).to_string();
                 let cairn = self.cairn_name(&written).unwrap_or(&written);
+                self.doubtful = false;
                 let d = Diagnostic::error("C0117", "Cairn has no casts", whole)
                     .with_label("a cast with `as`");
                 if !matches!(cairn, "byte" | "int" | "long" | "float" | "double") {
@@ -195,7 +198,15 @@ impl Parser<'_> {
                         self.edit(start.start, start.start, format!("{cairn}(")),
                         self.edit(lhs.span.end, whole.end, ")"),
                     ];
-                    d = d.with_certain_fix(format!("use `{cairn}(...)`"), edits);
+                    let message = format!("use `{cairn}(...)`");
+                    // A number that doesn't fit is cut to size by Rust's `as`, and stops the
+                    // program here.
+                    d = match cairn {
+                        "double" => d.with_certain_fix(message, edits),
+                        _ => d
+                            .with_note("one that doesn't fit stops the program")
+                            .with_fix(message, edits),
+                    };
                 }
                 self.habit(d);
                 let callee = Expr {
@@ -252,8 +263,18 @@ impl Parser<'_> {
         let regroups = [&lhs, &rhs].iter().any(
             |e| matches!(&e.kind, ExprKind::Binary { op: o, .. } if *o != op && matches!(o, BinOp::And | BinOp::Or)),
         );
+        // `a == 1 & b == 2` is one thing in C# and another in Python, and `&` works out both
+        // sides, where `&&` may stop at the first.
+        let closed = |p: &Self, e: &Expr| {
+            let grouped = p.text(e.span).starts_with('(') && p.text(e.span).ends_with(')');
+            grouped || !matches!(e.kind, ExprKind::Binary { .. } | ExprKind::Is { .. })
+        };
+        let same = closed(self, &lhs) && closed(self, &rhs) && {
+            let text = self.text(rhs.span);
+            !may_act(text.strip_prefix('(').unwrap_or(text))
+        };
         let d = match bools {
-            true if !regroups => d.with_certain_fix(message, edits),
+            true if !regroups && same => d.with_certain_fix(message, edits),
             true => d.with_fix(message, edits),
             false => d.with_fix(message, edits).with_note(
                 "between numbers there is nothing to write yet: Cairn has no operators on bits",
@@ -317,8 +338,15 @@ impl Parser<'_> {
             ];
             let d = d
                 .with_label("put `!` before the whole test")
-                .with_note("to leave when it doesn't match and use its names after, write `let Some(v) = x else { return ...; };`")
-                .with_certain_fix("write `!(x is ...)`", edits);
+                .with_note("to leave when it doesn't match and use its names after, write `let Some(v) = x else { return ...; };`");
+            // `x is not other`: a name in a pattern takes any value, and Python's asks
+            // whether the two are one.
+            let d = match &pat.kind {
+                PatternKind::Name(n) if n.name != "None" => {
+                    d.with_note("two values are compared with `!=`")
+                }
+                _ => d.with_certain_fix("write `!(x is ...)`", edits),
+            };
             (pat, d)
         };
         self.habit(d);
@@ -374,7 +402,8 @@ impl Parser<'_> {
         let d = match p {
             P::Amp | P::Star if self.value_at(1) || self.can_start_at(1) => {
                 self.bump();
-                if self.word(0, "mut") && self.is_name(1) {
+                let changes = self.word(0, "mut") && self.is_name(1);
+                if changes {
                     self.bump();
                 }
                 let gone = self.edit(start.start, self.span().start, "");
@@ -383,10 +412,14 @@ impl Parser<'_> {
                 } else {
                     "pointers"
                 };
-                Diagnostic::error("C0130", format!("Cairn has no {what}"), start)
+                let d = Diagnostic::error("C0130", format!("Cairn has no {what}"), start)
                     .with_label("Rust's or C's")
-                    .with_note("lists, maps and classes are shared when they are passed, and nothing marks it")
-                    .with_certain_fix("remove it", vec![gone])
+                    .with_note("lists, maps and classes are shared when they are passed, and nothing marks it");
+                // A number is passed as a copy, so what changes it has to give it back.
+                match changes {
+                    true => d.with_fix("remove it", vec![gone]),
+                    false => d.with_certain_fix("remove it", vec![gone]),
+                }
             }
             P::Tilde => {
                 self.bump();
@@ -403,6 +436,19 @@ impl Parser<'_> {
             }
             P::PlusPlus | P::MinusMinus => {
                 let inc = p == P::PlusPlus;
+                // Its value is wanted in `f(++i)`, and in `let v = if (c) ++i else 0;`.
+                let i = self
+                    .toks
+                    .partition_point(|t| t.span.start < self.statement_at);
+                let bodied = matches!(
+                    self.toks[i.min(self.toks.len() - 1)].kind,
+                    TokenKind::Kw(Kw::If | Kw::While | Kw::For | Kw::Foreach)
+                );
+                let alone = match self.before() {
+                    None | Some(TokenKind::Punct(P::Semi | P::LBrace | P::RBrace)) => true,
+                    Some(TokenKind::Punct(P::RParen) | TokenKind::Kw(Kw::Else)) => bodied,
+                    _ => false,
+                };
                 self.bump();
                 let target = match self.postfix(true) {
                     Ok(t) => t,
@@ -413,11 +459,12 @@ impl Parser<'_> {
                     self.edit(start.start, target.span.start, ""),
                     self.edit(target.span.end, target.span.end, sign),
                 ];
-                self.habit(
-                    Diagnostic::error("C0130", format!("`{sign}` goes after the name"), start)
-                        .with_label("a statement of its own")
-                        .with_certain_fix(format!("write `x{sign}`"), edits),
-                );
+                let d = Diagnostic::error("C0130", format!("`{sign}` goes after the name"), start)
+                    .with_label("a statement of its own");
+                self.habit(match alone {
+                    true => d.with_certain_fix(format!("write `x{sign}`"), edits),
+                    false => d,
+                });
                 return Some(Ok(self.mk(
                     ExprKind::IncDec {
                         target: Box::new(target),
@@ -449,7 +496,9 @@ impl Parser<'_> {
         self.bump();
         let gap = self.span().start;
         let e = self.binary(2)?;
-        let wide = matches!(e.kind, ExprKind::Binary { .. } | ExprKind::Is { .. })
+        // `not x in xs`, read just now, is a call of something unknown.
+        let unread = matches!(&e.kind, ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Error));
+        let wide = (unread || matches!(e.kind, ExprKind::Binary { .. } | ExprKind::Is { .. }))
             && !self.text(e.span).starts_with('(');
         let mut edits = vec![self.edit(start.start, gap, if wide { "!(" } else { "!" })];
         if wide {
@@ -476,15 +525,27 @@ impl Parser<'_> {
 
     #[inline(never)]
     pub(in super::super) fn power(&mut self, start: Span, lhs: Expr) -> PResult<Expr> {
+        // `a / x ** 2` is `a / (x * x)`.
+        let from = self.toks.partition_point(|t| t.span.start < start.start);
+        let inside = from > 0
+            && [P::Star, P::Slash, P::Percent]
+                .iter()
+                .any(|p| self.punct_at(from - 1, *p));
         let at = self.take(2);
         let rhs = self.unary()?;
         let d = Diagnostic::error("C0130", "Cairn has no `**`", at)
             .with_label("`x * x`, or `Math.Pow(x, y)` for the rest");
         // The one power that is the same for every kind of number.
-        let square = self.text(rhs.span) == "2" && matches!(lhs.kind, ExprKind::Name(_));
+        let square =
+            self.text(rhs.span) == "2" && matches!(lhs.kind, ExprKind::Name(_)) && !self.at_power();
         self.habit(match square {
             true => {
-                let edit = self.edit(at.start, rhs.span.end, format!("* {}", self.text(lhs.span)));
+                let x = self.text(lhs.span);
+                let written = match inside {
+                    true => format!("({x} * {x})"),
+                    false => format!("{x} * {x}"),
+                };
+                let edit = self.edit(lhs.span.start, rhs.span.end, written);
                 d.with_certain_fix("multiply it by itself", vec![edit])
             }
             false => d.with_note(

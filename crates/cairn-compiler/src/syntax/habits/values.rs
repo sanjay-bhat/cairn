@@ -20,6 +20,13 @@ impl Parser<'_> {
 
     #[inline(never)]
     pub(in super::super) fn foreign_postfix(&mut self, start: Span, e: Expr) -> PResult<Expr> {
+        // `-n switch { ... }` is `(-n) switch` in C#, and `-match n` isn't.
+        let from = self.toks.partition_point(|t| t.span.start < start.start);
+        let led = from > 0
+            && matches!(
+                self.toks[from - 1].kind,
+                TokenKind::Punct(P::Minus | P::Bang | P::Tilde) | TokenKind::Kw(Kw::Await)
+            );
         let at = self.bump().span;
         if self.text(at) == "!" {
             self.habit(
@@ -56,7 +63,14 @@ impl Parser<'_> {
             self.edit(e.span.start, e.span.start, "match "),
             self.edit(e.span.end, at.end, ""),
         ];
-        self.habit(d.with_certain_fix("use `match`", edits));
+        // `Low => ...`: a constant in C#, and here a name that takes any value.
+        let named = arms
+            .iter()
+            .any(|a| matches!(&a.pat.kind, PatternKind::Name(_)));
+        self.habit(match led || named {
+            true => d.with_fix("use `match`", edits),
+            false => d.with_certain_fix("use `match`", edits),
+        });
         Ok(self.mk(
             ExprKind::Match {
                 scrutinee: Box::new(e),
@@ -220,16 +234,22 @@ impl Parser<'_> {
         .with_label("Python's");
         if f {
             d = d.with_note("values are put in a string that starts with `$`: `$\"n is {n}\"`");
-            // `{x!r}`, `{x:>8}`: what Cairn's holes don't take. `{x:.2f}` is `{x:F2}`.
-            let plain = text.split('{').skip(1).all(|h| {
-                h.split('}')
-                    .next()
-                    .is_some_and(|e| !e.contains([':', '!', '=', '\'']))
-            });
+            // `{x!r}`, `{x:>8}`: what Cairn's holes don't take. `{x:.2f}` is `{x:F2}`. And
+            // `{a / b}` is Python's own arithmetic, so only names are sure to be the same.
+            let holes: Vec<String> = text
+                .replace("{{", "")
+                .replace("}}", "")
+                .split('{')
+                .skip(1)
+                .map(|h| h.split('}').next().unwrap_or_default().to_string())
+                .collect();
             let edit = vec![self.edit(start.start, start.end, "$")];
-            d = match plain {
-                true => d.with_certain_fix("use `$`", edit),
-                false => d,
+            d = if holes.iter().any(|h| h.contains([':', '!', '=', '\''])) {
+                d
+            } else if holes.iter().all(|h| dotted(h)) {
+                d.with_certain_fix("use `$`", edit)
+            } else {
+                d.with_fix("use `$`", edit)
             };
         } else {
             d = d.with_note("in `\"\"\"...\"\"\"` nothing is escaped");
@@ -283,18 +303,20 @@ impl Parser<'_> {
     fn function_value(&mut self, start: Span) -> PResult<Expr> {
         self.bump();
         let open = self.span();
+        self.doubtful = false;
         let list = self.foreign_params();
+        let doubt = std::mem::take(&mut self.doubtful);
         let close = self.prev_end();
         let mut edits = vec![self.edit(start.start, open.start, "")];
         edits.extend(list.edits);
         edits.push(self.edit(close, close, " =>"));
         let body = self.block()?;
         let span = body.span;
-        self.habit(
-            Diagnostic::error("C0130", "Cairn has no `function`", start)
-                .with_label("a function without a name is a lambda: `x => { ... }`")
-                .with_certain_fix("write a lambda", edits),
-        );
+        let d = Diagnostic::error("C0130", "Cairn has no `function`", start)
+            .with_label("a function without a name is a lambda: `x => { ... }`");
+        self.doubtful = doubt;
+        let d = self.typed_fix(d, "write a lambda", edits);
+        self.habit(d);
         Ok(self.mk(
             ExprKind::Lambda {
                 params: list.params,
@@ -380,6 +402,13 @@ impl Parser<'_> {
         let mut d = Diagnostic::error("C0130", format!("Cairn has no `{name}!`"), head)
             .with_label("Cairn has no macros");
         if name == "vec" && self.at(P::LBracket) {
+            // `vec![0; n]`: `n` of them.
+            let close = self.close_of(0).unwrap_or(0);
+            if (1..close).any(|n| self.punct(n, P::Semi)) {
+                self.skip_brackets();
+                self.habit(d.with_note("`(0..n).Select(i => 0)` is a list of `n` zeros"));
+                return Ok(self.unknown_of(head, Vec::new(), start));
+            }
             let edit = self.edit(start.start, bang.end, "");
             self.habit(
                 d.with_note("a list is written `[1, 2]`")
@@ -388,8 +417,15 @@ impl Parser<'_> {
             return self.primary();
         }
         if name == "panic" && self.at(P::LParen) && self.close_of(0) == Some(2) {
+            // `panic!("no {name}")` has a hole, which a string without a `$` hasn't.
+            let holes = self.text(self.span_n(1)).contains('{');
             let edit = self.edit(bang.start, bang.end, "");
-            self.habit(d.with_certain_fix("remove the `!`", vec![edit]));
+            self.habit(match holes {
+                true => d.with_note(
+                    "values go in a string that starts with `$`: `panic($\"no {name}\")`",
+                ),
+                false => d.with_certain_fix("remove the `!`", vec![edit]),
+            });
             let args = self.args()?;
             let callee = Expr {
                 kind: ExprKind::Name(Ident { name, span: start }),
@@ -427,7 +463,12 @@ impl Parser<'_> {
             if let Some(s) = string {
                 let end = self.prev_end();
                 let edit = self.edit(start.start, end, format!("{open}{s}{close}"));
-                d = d.with_certain_fix("write it as Cairn does", vec![edit]);
+                // `{:?}` puts a string in quotes, and `eprintln!` writes where errors go.
+                let same = !name.starts_with('e') && !self.text(first).contains(":?");
+                d = match same {
+                    true => d.with_certain_fix("write it as Cairn does", vec![edit]),
+                    false => d.with_fix("write it as Cairn does", vec![edit]),
+                };
             }
         }
         self.habit(d);
@@ -530,8 +571,14 @@ impl Parser<'_> {
             written = format!("({written})");
         }
         let mut made = list;
+        // Python tests an item and changes it before it takes the next; `Where` tests them
+        // all first, which shows where the two do more than work something out.
+        let acts = |e: &Expr| may_act(self.text(e.span));
+        let ordered = test.as_ref().is_some_and(acts) && acts(&item);
         let same = matches!(&item.kind, ExprKind::Name(n) if n.name == name.name);
-        let steps = [("Where", test), ("Select", (!same).then_some(item))];
+        // `[x for x in xs]` is a copy, and `xs` alone the list itself.
+        let copy = same && test.is_none();
+        let steps = [("Where", test), ("Select", (!same || copy).then_some(item))];
         for (method, body) in steps {
             let Some(body) = body else { continue };
             written.push_str(&format!(
@@ -568,7 +615,10 @@ impl Parser<'_> {
             );
         }
         let edit = self.edit(start.start, self.prev_end(), written);
-        self.habit(d.with_certain_fix("use `Where` and `Select`", vec![edit]));
+        self.habit(match ordered {
+            true => d.with_fix("use `Where` and `Select`", vec![edit]),
+            false => d.with_certain_fix("use `Where` and `Select`", vec![edit]),
+        });
         Ok(made)
     }
 
@@ -588,6 +638,8 @@ impl Parser<'_> {
             return Err(());
         };
         let at = name.span;
+        let from = self.toks.partition_point(|t| t.span.start < start.start);
+        let not = from > 0 && self.punct_at(from - 1, P::Bang);
         self.expect(P::LParen)?;
         let text = self.with_colon(false, |p| p.expr())?;
         let comma = self.expect(P::Comma)?;
@@ -597,7 +649,7 @@ impl Parser<'_> {
         }
         let binder = self.ident()?;
         let close = self.expect(P::RParen)?;
-        let edits = vec![
+        let mut edits = vec![
             self.edit(at.start, at.end, "Parse"),
             self.edit(
                 comma.start,
@@ -605,11 +657,18 @@ impl Parser<'_> {
                 format!(") is Some({})", binder.name),
             ),
         ];
+        // `is` holds looser than `!`.
+        if not {
+            edits.insert(0, self.edit(start.start, start.start, "("));
+            edits.push(self.edit(close.end, close.end, ")"));
+        }
+        // Never certain: C#'s reads `" 5 "` too, and gives the name a value either way.
         self.habit(
             Diagnostic::error("C0130", "Cairn has no `TryParse`", at)
                 .with_label("`Parse` gives an `Option`, and nothing is passed to be filled in")
                 .with_note("where it has to be a number: `let Some(n) = int.Parse(text) else { return ...; };`")
-                .with_certain_fix("test what `Parse` gives", edits),
+                .with_note("`Parse` takes no spaces round the number: `text.Trim()` takes them off")
+                .with_fix("test what `Parse` gives", edits),
         );
         name.name = "Parse".into();
         let span = Span {
@@ -688,6 +747,7 @@ impl Parser<'_> {
 
     #[inline(never)]
     pub(in super::super) fn named_lambda(&mut self, start: Span) -> PResult<Expr> {
+        self.doubtful = false;
         let list = self.foreign_params();
         let close = self.prev_end();
         let mut edits = list.edits;
@@ -697,10 +757,11 @@ impl Parser<'_> {
         }
         let d = Diagnostic::error("C0130", TYPE_FIRST, self.span_of_first(start))
             .with_label("written `int x`, not `x: int`");
-        self.habit(match list.typed {
-            true => d.with_certain_fix("put the types first", edits),
+        let d = match list.typed {
+            true => self.typed_fix(d, "put the types first", edits),
             false => d,
-        });
+        };
+        self.habit(d);
         if !self.lambda_arrow() {
             self.error_expected("`=>`");
             return Err(());

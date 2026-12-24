@@ -24,6 +24,7 @@ error[C0203]: `Deque<int>` has no member `dequeue`
    |
 11 | Console.Print(queue.dequeue());
    |                     ^^^^^^^ not in the standard library
+   = note: it gives an option, `None` when there is none: `?? 0` or `is Some(x)` takes the value out
 help: change it to `PopFront`
 
 error[C0203]: `int?` has no member `unwrapOr`
@@ -96,6 +97,7 @@ error[C0203]: `string` has no member `indexOf`
    |
 26 | Console.Print("a-b".indexOf("-"));
    |                     ^^^^^^^ not in the standard library
+   = note: it gives an option, `None` when there is none: `?? 0` or `is Some(x)` takes the value out
 help: change it to `IndexOf`
 
 error[C0204]: a function can't be printed

@@ -1,0 +1,15 @@
+error[C0130]: Cairn has no `switch`
+  --> errors/C0130-switch.crn:3:5
+   |
+ 3 |     switch (n) {
+   |     ^^^^^^ it is `match x { 1 => ..., _ => ... }`
+   = note: a `match` covers every case, and an arm never falls into the next, so nothing ends with `break`
+help: write a `match`
+
+error[C0130]: Cairn has no `switch`
+  --> errors/C0130-switch.crn:10:11
+   |
+10 | let s = 2 switch { 2 => "two", _ => Name(1) };
+   |           ^^^^^^ `match` comes before the value: `match x { ... }`
+help: use `match`
+

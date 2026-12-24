@@ -2,7 +2,7 @@
 // 0049 and 0086): the `cairn` command and the bundler plugin both hand it what this finds.
 // Nothing outside the project is read: no hidden names, no links, no nested project.
 
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // Whether `child` is inside the folder `parent`, on any platform: on Windows a path's
@@ -28,6 +28,44 @@ export function reallyWithin(parent, child) {
 // out the same, whichever way each was first written.
 export function realPath(p) {
   return realpathSync.native(p);
+}
+
+// What a file that isn't inside its folder is refused with, as the native command says it.
+const LEADS_OUT = "it is, or is reached through, a link that leads out of the folder it has to be inside";
+
+// The text of the file at `path`, which has to be inside `folder`. A path looked at and then
+// opened can be made to lead somewhere else in between, so the file is opened first, and it is
+// the opened file that is held to the folder: it has to be the very file that the path, its
+// links followed, has inside it (`crates/cairn/src/inside.rs` does the same).
+export function readInside(folder, path) {
+  const refused = () => Object.assign(new Error(LEADS_OUT), { leadsOut: true });
+  // Opening a pipe waits for somebody to write to it.
+  if (!statSync(path).isFile()) throw new Error("it isn't a file");
+  const file = openSync(path, "r");
+  try {
+    const real = realPath(path);
+    if (!within(realPath(folder), real)) throw refused();
+    const there = lstatSync(real, { bigint: true });
+    // Asked again last: a folder on the way made a link since would have answered for
+    // another file.
+    const still = realPath(real) === real;
+    const opened = fstatSync(file, { bigint: true });
+    if (!still || !there.isFile() || opened.dev !== there.dev || opened.ino !== there.ino) throw refused();
+    return readFileSync(file, "utf8");
+  } finally {
+    closeSync(file);
+  }
+}
+
+// A project's manifest, read from inside its folder or not at all.
+export function readManifest(root, show) {
+  const path = join(root, "cairn.toml");
+  try {
+    return readInside(root, path);
+  } catch (e) {
+    if (e.leadsOut) throw new Error(`can't read ${show(path)}: ${e.message}`);
+    throw e;
+  }
 }
 
 // The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a
@@ -86,10 +124,10 @@ export function project(root, show) {
   const files = [];
   for (const [top, test] of [["src", false], ["tests", true]]) {
     for (const f of walk(join(root, top))) {
-      files.push({ folders: f.folders, path: show(f.path), folder: show(dirname(f.path)), test, text: readFileSync(f.path, "utf8") });
+      files.push({ folders: f.folders, path: show(f.path), folder: show(dirname(f.path)), test, text: readInside(root, f.path) });
     }
   }
-  const manifest = readFileSync(join(root, "cairn.toml"), "utf8");
+  const manifest = readManifest(root, show);
   return { manifest, shown: show(join(root, "cairn.toml")), files };
 }
 
@@ -99,9 +137,15 @@ export function project(root, show) {
 export async function installed(root, manifest, compiler) {
   const { npm } = await compiler.request({ command: "pins", project: { manifest } });
   if (!npm || npm.length === 0) return {};
-  const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : undefined);
+  const read = (p) => (existsSync(p) ? readInside(root, p) : undefined);
   const out = { installed: {} };
-  const lock = read(join(root, "package-lock.json"));
+  let lock;
+  try {
+    lock = read(join(root, "package-lock.json"));
+  } catch (e) {
+    if (e.leadsOut) throw new Error(`can't read \`package-lock.json\`: ${e.message}`);
+    throw e;
+  }
   if (lock !== undefined) out.lock = lock;
   // No lock beside it: another one above (a workspace's, another package manager's), named
   // as the native command names it, which isn't read yet.
@@ -132,7 +176,13 @@ export async function installed(root, manifest, compiler) {
       out.installed[name] = '{"cairn:link":true}';
       continue;
     }
-    const text = read(join(folder, "package.json"));
+    let text;
+    try {
+      text = read(join(folder, "package.json"));
+    } catch (e) {
+      if (!e.leadsOut) throw e;
+      text = '{"cairn:link":true}';
+    }
     if (text !== undefined) out.installed[name] = text;
   }
   return out;

@@ -62,16 +62,27 @@ fn attack(name: &str) {
     let script = format!("{name}.mjs");
     std::fs::rename(dir.join(&script), dir.join(format!("{script}.loader.mjs"))).unwrap();
     std::fs::copy(host.join(&script), dir.join(&script)).unwrap();
-    let out = Command::new(node)
-        .arg(&script)
-        .current_dir(&dir)
-        .output()
-        .unwrap();
-    let got = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let run = |fetched: &[&str]| {
+        let out = Command::new(&node)
+            .arg(&script)
+            .args(fetched)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+    let got = run(&[]);
+    if name == "secrets" {
+        assert_eq!(
+            run(&["fetched"]),
+            got,
+            "a host that has used `fetch` itself"
+        );
+    }
     std::fs::remove_dir_all(&dir).ok();
     let path = host.join(format!("{name}.txt"));
     if std::env::var_os("CAIRN_BLESS").is_some() {

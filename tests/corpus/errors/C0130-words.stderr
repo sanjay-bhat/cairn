@@ -1,0 +1,35 @@
+error[C0130]: Cairn has no `and`
+  --> errors/C0130-words.crn:3:11
+   |
+ 3 | if (x > 1 and x < 9 and not (x === 5)) { Console.Print("a"); } elif (x === 0) { Console.Print("b"); }
+   |           ^^^ it is written `&&`
+help: use `&&`
+
+error[C0130]: Cairn has no `not`
+  --> errors/C0130-words.crn:3:25
+   |
+ 3 | if (x > 1 and x < 9 and not (x === 5)) { Console.Print("a"); } elif (x === 0) { Console.Print("b"); }
+   |                         ^^^ it is written `!`
+help: use `!`
+
+error[C0130]: Cairn has no `===`
+  --> errors/C0130-words.crn:3:32
+   |
+ 3 | if (x > 1 and x < 9 and not (x === 5)) { Console.Print("a"); } elif (x === 0) { Console.Print("b"); }
+   |                                ^^^ `==` never converts between types
+help: use `==`
+
+error[C0130]: Cairn has no `elif`
+  --> errors/C0130-words.crn:3:64
+   |
+ 3 | if (x > 1 and x < 9 and not (x === 5)) { Console.Print("a"); } elif (x === 0) { Console.Print("b"); }
+   |                                                                ^^^^ it is `else if`
+help: use `else if`
+
+error[C0130]: Cairn has no `===`
+  --> errors/C0130-words.crn:3:72
+   |
+ 3 | if (x > 1 and x < 9 and not (x === 5)) { Console.Print("a"); } elif (x === 0) { Console.Print("b"); }
+   |                                                                        ^^^ `==` never converts between types
+help: use `==`
+

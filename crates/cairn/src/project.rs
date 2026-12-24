@@ -1,6 +1,7 @@
 //! Finding a project on disk (decision 0039): the nearest `cairn.toml`, the files under its
 //! `src/` and `tests/`, and the namespace each folder gives.
 
+use crate::inside;
 pub use cairn_compiler::manifest::{capabilities, manifest};
 use cairn_compiler::project::{Layout, Role};
 use std::path::{Component, Path, PathBuf};
@@ -25,10 +26,23 @@ pub struct Found {
     pub modules: Vec<(String, cairn_compiler::manifest::Source)>,
 }
 
+impl Found {
+    /// The text of one of the project's files, by the path its layout has. It is read from
+    /// inside the project's folder or not at all.
+    pub fn read(&self, path: &str) -> std::io::Result<String> {
+        inside::read(&self.root, Path::new(path))
+    }
+}
+
 /// Holds what npm installed to the npm packages the project's `[modules]` pins (decision
 /// 0068, item 10), from `package-lock.json` and `node_modules` beside its `cairn.toml`.
 pub fn pins(found: &Found) -> Result<(), String> {
-    let lock = std::fs::read_to_string(found.root.join("package-lock.json")).ok();
+    let lock = match inside::read(&found.root, &found.root.join("package-lock.json")) {
+        Err(e) if inside::leads_out(&e) => {
+            return Err(format!("can't read `package-lock.json`: {e}"));
+        }
+        read => read.ok(),
+    };
     let installed = |npm: &str| {
         let folder = found.root.join("node_modules").join(npm);
         // A package's folder that is a link (`npm link` makes one, and leaves the lock as it
@@ -37,7 +51,10 @@ pub fn pins(found: &Found) -> Result<(), String> {
         if linked {
             return Some("{\"cairn:link\":true}".to_string());
         }
-        std::fs::read_to_string(folder.join("package.json")).ok()
+        match inside::read(&found.root, &folder.join("package.json")) {
+            Err(e) if inside::leads_out(&e) => Some("{\"cairn:link\":true}".to_string()),
+            read => read.ok(),
+        }
     };
     cairn_compiler::manifest::check_pins(
         &found.modules,
@@ -162,7 +179,7 @@ pub fn load(root: &Path) -> Result<Found, String> {
         .unwrap_or_else(|_| root.clone());
     let toml = root.join("cairn.toml");
     let shown = relative(&cwd, &toml);
-    let text = std::fs::read_to_string(&toml).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let text = inside::read(&root, &toml).map_err(|e| format!("can't read {shown}: {e}"))?;
     let m = manifest(&text).map_err(|why| format!("{shown}: {why}"))?;
     let mut found = Vec::new();
     for (top, test) in [("src", false), ("tests", true)] {

@@ -89,6 +89,9 @@ dns.lookup = (name, options, done) => {
   queueMicrotask(() => (address === undefined ? done(Object.assign(new Error("no such name here"), { code: "ENOTFOUND" })) : done(null, [{ address, family: 4 }])));
 };
 
+// Node makes what connects for `fetch` when it is first used, and the loader takes its own
+// from there: a host that has used it must see all of this just the same.
+if (process.argv.includes("fetched")) await (await fetch(`http://127.0.0.1:${port}/early`)).text();
 const { instantiate } = await import("./secrets.mjs.loader.mjs");
 const hidden = (text) => text.replaceAll(String(port), "PORT").replaceAll(String(other.address().port), "OTHER");
 let out = "";

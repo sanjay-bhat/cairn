@@ -4,7 +4,7 @@
 use super::ty::{Caps, Declared, Ty, CAPABILITIES, PRIMITIVE_NAMES, STD_TYPES};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 pub struct ParamSig {
@@ -99,6 +99,20 @@ pub struct TypeDef {
     /// Written `opaque`: outside the file it is declared in, its fields, its cases and
     /// its constructor don't exist (decision 0040).
     pub opaque: bool,
+    /// Where each member is, by its name: ask with `field`, `property`, `method`, `case`.
+    pub places: Places,
+}
+
+/// The places of a type's members in its lists, made the first time one is asked for. Reading
+/// the lists through for each use of a member took time that grew with the square of them.
+#[derive(Debug, Default)]
+pub struct Places(std::sync::OnceLock<Vec<HashMap<String, usize>>>);
+
+/// A copy may be changed, so it makes its own.
+impl Clone for Places {
+    fn clone(&self) -> Places {
+        Places::default()
+    }
 }
 
 /// `JsError(string Name, string Message)`: what an `extern` whose result is
@@ -128,6 +142,7 @@ pub fn js_value_def() -> TypeDef {
         span: Span::new(0, 0),
         private_members: HashMap::new(),
         opaque: false,
+        places: Places::default(),
     }
 }
 
@@ -166,6 +181,7 @@ pub fn patch_def() -> TypeDef {
         span: Span::new(0, 0),
         private_members: HashMap::new(),
         opaque: false,
+        places: Places::default(),
     }
 }
 
@@ -196,6 +212,7 @@ pub fn js_error_def() -> TypeDef {
         span: Span::new(0, 0),
         private_members: HashMap::new(),
         opaque: false,
+        places: Places::default(),
     }
 }
 
@@ -211,8 +228,60 @@ impl TypeDef {
         )
     }
 
+    pub fn field(&self, name: &str) -> Option<&FieldSig> {
+        self.field_at(name).map(|i| &self.fields[i])
+    }
+
+    pub fn field_at(&self, name: &str) -> Option<usize> {
+        self.place(0, &self.fields, name, |f| &f.name)
+    }
+
+    pub fn property(&self, name: &str) -> Option<&(String, Ty)> {
+        self.place(1, &self.properties, name, |p| &p.0)
+            .map(|i| &self.properties[i])
+    }
+
+    pub fn method(&self, name: &str) -> Option<&FnSig> {
+        self.place(2, &self.methods, name, |m| &m.name)
+            .map(|i| &self.methods[i])
+    }
+
     pub fn case(&self, name: &str) -> Option<&CaseSig> {
-        self.cases.iter().find(|c| c.name == name)
+        self.case_at(name).map(|i| &self.cases[i])
+    }
+
+    pub fn case_at(&self, name: &str) -> Option<usize> {
+        self.place(3, &self.cases, name, |c| &c.name)
+    }
+
+    /// The first of `list` called `name`: `which` of the four it is.
+    fn place<T>(
+        &self,
+        which: usize,
+        list: &[T],
+        name: &str,
+        of: impl Fn(&T) -> &String,
+    ) -> Option<usize> {
+        // A short list is read faster than it is looked up in.
+        if list.len() <= 16 {
+            return list.iter().position(|x| of(x) == name);
+        }
+        fn by_name<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, usize> {
+            let mut at = HashMap::new();
+            for (i, n) in names.enumerate() {
+                at.entry(n.clone()).or_insert(i);
+            }
+            at
+        }
+        let places = self.places.0.get_or_init(|| {
+            vec![
+                by_name(self.fields.iter().map(|f| &f.name)),
+                by_name(self.properties.iter().map(|p| &p.0)),
+                by_name(self.methods.iter().map(|m| &m.name)),
+                by_name(self.cases.iter().map(|c| &c.name)),
+            ]
+        });
+        places[which].get(name).copied()
     }
 }
 
@@ -240,7 +309,10 @@ pub struct Symbols {
     /// and properties and nothing else. One entry for each type.
     pub std_ext: Vec<(Ty, TypeDef)>,
     /// Where each such block's type is written, and the entry of `std_ext` it added to.
-    pub std_ext_at: Vec<(Span, usize)>,
+    pub std_ext_at: HashMap<Span, usize>,
+    /// Which entry of `std_ext` a type has, and the first whose type is written so.
+    pub std_ext_of: HashMap<Ty, usize>,
+    pub std_ext_named: HashMap<String, usize>,
     /// What each `extern` binds, by the function's name (decision 0069). The function
     /// itself is in `funcs`, like any other.
     pub externs: HashMap<String, super::externs::Extern>,
@@ -268,15 +340,13 @@ impl Symbols {
 
     /// What `extend` blocks add to `t`, a type the program didn't declare.
     pub fn ext(&self, t: &Ty) -> Option<&TypeDef> {
-        self.std_ext.iter().find(|(x, _)| x == t).map(|(_, d)| d)
+        self.std_ext_of.get(t).map(|&i| &self.std_ext[i].1)
     }
 
     /// The same, for a type written by its name before a dot: `int.Zero()`.
     pub fn ext_named(&self, name: &str) -> Option<(&Ty, &TypeDef)> {
-        self.std_ext
-            .iter()
-            .find(|(x, _)| x.to_string() == name)
-            .map(|(t, d)| (t, d))
+        let (t, d) = &self.std_ext[*self.std_ext_named.get(name)?];
+        Some((t, d))
     }
 }
 
@@ -357,6 +427,7 @@ impl Resolver<'_> {
             AstTypeKind::Optional(inner) => {
                 Ty::Option(Box::new(self.resolve(inner, generics, diags)))
             }
+            AstTypeKind::Unknown => Ty::Unknown,
             AstTypeKind::Tuple(ts) => Ty::Tuple(
                 ts.iter()
                     .map(|t| self.resolve(t, generics, diags))
@@ -529,6 +600,14 @@ impl Resolver<'_> {
                         diags.extend(unseen.map(|u| out_of_reach(&written, u, path.span)));
                         Ty::Unknown
                     }
+                    _ if super::habits::foreign_type(&written, path.span).is_some() => {
+                        let said = super::habits::foreign_type(&written, path.span);
+                        let Some((d, cairn)) = said else {
+                            return Ty::Unknown;
+                        };
+                        diags.push(d);
+                        foreign_ty(cairn, args)
+                    }
                     _ => {
                         let mut candidates: Vec<&str> = match self.names {
                             Some(names) => names.visible(path.span).collect(),
@@ -587,6 +666,28 @@ impl Resolver<'_> {
                 }
             }
         }
+    }
+}
+
+/// Cairn's type by a name another language's stood for, if its arguments fit it.
+fn foreign_ty(cairn: &str, args: Vec<Ty>) -> Ty {
+    let mut args = args.into_iter().map(Box::new);
+    match (cairn, args.next(), args.next()) {
+        ("bool", None, _) => Ty::Bool,
+        ("byte", None, _) => Ty::Byte,
+        ("int", None, _) => Ty::Int,
+        ("long", None, _) => Ty::Long,
+        ("float", None, _) => Ty::Float,
+        ("double", None, _) => Ty::Double,
+        ("string", None, _) => Ty::Str,
+        ("void", None, _) => Ty::Void,
+        ("List", Some(e), None) => Ty::List(e),
+        ("Set", Some(e), None) => Ty::Set(e),
+        ("Deque", Some(e), None) => Ty::Deque(e),
+        ("Task", Some(e), None) => Ty::Task(e),
+        ("Option", Some(e), None) => Ty::Option(e),
+        ("Map", Some(k), Some(v)) => Ty::Map(k, v),
+        _ => Ty::Unknown,
     }
 }
 
@@ -1062,8 +1163,12 @@ pub fn collect_in(
                     span: r.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
+                    places: Places::default(),
                 };
-                members(&resolver, &r.members, &generics, &mut def, diags);
+                let mut taken = names_of(&def);
+                members(
+                    &resolver, &r.members, &generics, &mut def, &mut taken, diags,
+                );
                 symbols.types.insert(def.name.clone(), def.into());
             }
             ItemKind::Class(c) => {
@@ -1090,8 +1195,12 @@ pub fn collect_in(
                     span: c.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
+                    places: Places::default(),
                 };
-                members(&resolver, &c.members, &generics, &mut def, diags);
+                let mut taken = names_of(&def);
+                members(
+                    &resolver, &c.members, &generics, &mut def, &mut taken, diags,
+                );
                 // A host object is made in JavaScript: it has no constructor here.
                 if c.is_extern {
                     let host = super::externs::read_host(&item.attrs, &mut Vec::new());
@@ -1122,8 +1231,11 @@ pub fn collect_in(
                 }
                 let generics = generic_names(&e.generics);
                 let mut cases: Vec<CaseSig> = Vec::new();
+                // A set, as every "declared twice" here is: a file can declare a hundred
+                // thousand of a thing, and comparing each with those before it took minutes.
+                let mut seen: HashSet<&str> = HashSet::new();
                 for c in &e.cases {
-                    if cases.iter().any(|x| x.name == c.name.name) {
+                    if !seen.insert(&c.name.name) {
                         diags.push(
                             Diagnostic::error(
                                 "C0211",
@@ -1164,8 +1276,12 @@ pub fn collect_in(
                     span: e.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
+                    places: Places::default(),
                 };
-                members(&resolver, &e.members, &generics, &mut def, diags);
+                let mut taken = names_of(&def);
+                members(
+                    &resolver, &e.members, &generics, &mut def, &mut taken, diags,
+                );
                 symbols.types.insert(def.name.clone(), def.into());
             }
             ItemKind::Interface(i) => {
@@ -1188,8 +1304,12 @@ pub fn collect_in(
                     span: i.name.span,
                     private_members: HashMap::new(),
                     opaque: false,
+                    places: Places::default(),
                 };
-                members(&resolver, &i.members, &generics, &mut def, diags);
+                let mut taken = names_of(&def);
+                members(
+                    &resolver, &i.members, &generics, &mut def, &mut taken, diags,
+                );
                 symbols.types.insert(def.name.clone(), def.into());
             }
             _ => {}
@@ -1197,6 +1317,8 @@ pub fn collect_in(
     }
 
     // Pass 3: `extend` blocks add methods and interfaces to existing types.
+    // The names each type extended has taken so far, by the type's own.
+    let mut taken_by: HashMap<String, HashSet<String>> = HashMap::new();
     for item in &items {
         let ItemKind::Extend(x) = &item.kind else {
             continue;
@@ -1209,7 +1331,7 @@ pub fn collect_in(
             },
             _ => String::new(),
         };
-        let Some(def) = symbols.types.get(&name) else {
+        let Some(def) = symbols.types.get_mut(&name) else {
             if type_names.contains_key(&name) {
                 continue;
             }
@@ -1219,8 +1341,8 @@ pub fn collect_in(
             if target.has_unknown() {
                 continue;
             }
-            let at = match symbols.std_ext.iter().position(|(t, _)| *t == target) {
-                Some(i) => i,
+            let at = match symbols.std_ext_of.get(&target) {
+                Some(&i) => i,
                 None => {
                     let def = TypeDef {
                         name: target.to_string(),
@@ -1235,13 +1357,16 @@ pub fn collect_in(
                         span: x.target.span,
                         private_members: HashMap::new(),
                         opaque: false,
+                        places: Places::default(),
                     };
+                    let i = symbols.std_ext.len();
+                    symbols.std_ext_of.insert(target.clone(), i);
+                    symbols.std_ext_named.entry(def.name.clone()).or_insert(i);
                     symbols.std_ext.push((target.clone(), def));
-                    symbols.std_ext.len() - 1
+                    i
                 }
             };
-            symbols.std_ext_at.push((x.target.span, at));
-            let mut def = symbols.std_ext[at].1.clone();
+            symbols.std_ext_at.insert(x.target.span, at);
             for m in &x.members {
                 // The library's own member of that name is the one a call would reach.
                 let name = match &m.kind {
@@ -1261,8 +1386,10 @@ pub fn collect_in(
                     );
                 }
             }
-            members(&resolver, &x.members, &[], &mut def, diags);
-            symbols.std_ext[at].1 = def;
+            let def = &mut symbols.std_ext[at].1;
+            def.places = Places::default();
+            let taken = taken_by.entry(def.name.clone()).or_default();
+            members(&resolver, &x.members, &[], def, taken, diags);
             continue;
         };
         // One of the library's that may gain a member in a later `0.1.x`, which a program's
@@ -1279,12 +1406,13 @@ pub fn collect_in(
             );
         }
         let generics = def.generics.clone();
-        let mut def = TypeDef::clone(def);
+        let def = std::sync::Arc::make_mut(def);
+        def.places = Places::default();
         for t in &x.implements {
             def.implements.push(resolver.resolve(t, &generics, diags));
         }
-        members(&resolver, &x.members, &generics, &mut def, diags);
-        symbols.types.insert(name, def.into());
+        let taken = taken_by.entry(name).or_insert_with(|| names_of(def));
+        members(&resolver, &x.members, &generics, def, taken, diags);
     }
 
     // Pass 4: constants. Only a project has them, and only the `let`s of its source files
@@ -1433,8 +1561,9 @@ fn param_sigs(
     diags: &mut Vec<Diagnostic>,
 ) -> Vec<ParamSig> {
     let mut out: Vec<ParamSig> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for p in ps {
-        if out.iter().any(|q| q.name == p.name.name) {
+        if !seen.insert(&p.name.name) {
             diags.push(
                 Diagnostic::error(
                     "C0211",
@@ -1516,11 +1645,13 @@ pub fn fn_sig(
     }
 }
 
+/// `taken` is the names of `def`'s fields, properties and methods so far.
 fn members(
     r: &Resolver,
     items: &[ast::Item],
     generics: &[String],
     def: &mut TypeDef,
+    taken: &mut HashSet<String>,
     diags: &mut Vec<Diagnostic>,
 ) {
     for m in items {
@@ -1544,7 +1675,7 @@ fn members(
                 let sig = fn_sig(r, f, m.is_static, generics, diags);
                 diags
                     .extend(kept(&f.name).filter(|_| PRIMITIVE_NAMES.contains(&sig.name.as_str())));
-                if taken(def, &sig.name) {
+                if !taken.insert(sig.name.clone()) {
                     diags.push(
                         Diagnostic::error(
                             "C0211",
@@ -1558,7 +1689,7 @@ fn members(
                 def.methods.push(sig);
             }
             ItemKind::Field(fd) => {
-                if taken(def, &fd.name.name) {
+                if !taken.insert(fd.name.name.clone()) {
                     diags.push(twice(&def.name, &fd.name));
                     continue;
                 }
@@ -1570,7 +1701,7 @@ fn members(
                 })
             }
             ItemKind::Property(p) => {
-                if taken(def, &p.name.name) {
+                if !taken.insert(p.name.name.clone()) {
                     diags.push(twice(&def.name, &p.name));
                     continue;
                 }
@@ -1585,11 +1716,12 @@ fn members(
     }
 }
 
-/// Does `def` already have a field, a property or a method called `name`?
-fn taken(def: &TypeDef, name: &str) -> bool {
-    def.fields.iter().any(|f| f.name == name)
-        || def.properties.iter().any(|(n, _)| n == name)
-        || def.methods.iter().any(|m| m.name == name)
+/// The names of a type's fields, properties and methods, which share one space.
+fn names_of(def: &TypeDef) -> HashSet<String> {
+    let fields = def.fields.iter().map(|f| f.name.clone());
+    let properties = def.properties.iter().map(|(n, _)| n.clone());
+    let methods = def.methods.iter().map(|m| m.name.clone());
+    fields.chain(properties).chain(methods).collect()
 }
 
 fn twice(owner: &str, name: &ast::Ident) -> Diagnostic {

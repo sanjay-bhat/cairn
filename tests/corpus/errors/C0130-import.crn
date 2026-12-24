@@ -1,0 +1,3 @@
+// The names an import brings are known afterwards, so using one isn't an error too.
+import { readFile } from "node:fs";
+Console.Print(readFile("notes.txt"));

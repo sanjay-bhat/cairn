@@ -35,6 +35,7 @@ use crate::syntax::walk::operands;
 use objects::{GcDef, GcKey, Member, TypeAst};
 use runtime::{Helper, Import};
 use std::collections::HashMap;
+use std::rc::Rc;
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, ElementSection, Elements,
     EntityType, ExportKind, ExportSection, FuncType, Function, FunctionSection, GlobalSection,
@@ -201,6 +202,9 @@ fn compile_options(
 fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
     {
         m.program();
+        if m.diags.is_empty() {
+            m.made_too_wide();
+        }
         if !m.diags.is_empty() {
             let mut diags = m.diags;
             diags.sort_by_key(|d| d.span.start);
@@ -607,6 +611,17 @@ const NO_PLACE: u32 = u32::MAX;
 /// The most variables, its parameters among them, that an engine lets one function have.
 const MAX_LOCALS: u32 = 50_000;
 
+/// The most parameters an engine lets a function have, a method's `this` among them, and
+/// the most fields it lets a struct have.
+const MAX_PARAMS: usize = 1_000;
+const MAX_FIELDS: usize = 10_000;
+const TOO_MANY_PARAMS: &str =
+    "a function with this many parameters (1,000 is the most WebAssembly allows, and `this` is one of a method's)";
+const TOO_MANY_IN_RECORD: &str =
+    "a record with this many fields (its constructor takes each as a parameter, and 1,000 is the most WebAssembly allows)";
+const TOO_MANY_FIELDS: &str =
+    "a type with this many fields (10,000 is the most WebAssembly allows, and some are the compiler's own)";
+
 /// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
 /// same). A C0301 gap from an earlier phase names no phase to bring it.
 const CURRENT_PHASE: u8 = 5;
@@ -678,7 +693,8 @@ struct Gen<'a> {
     type_order: Vec<String>,
     /// What `extend` blocks add to types the program didn't declare (`extend int`): the
     /// type, and the members as written.
-    ext_asts: Vec<(Ty, Vec<&'a Item>)>,
+    ext_asts: Vec<(Ty, objects::Members<'a>)>,
+    ext_ids: HashMap<Ty, usize>,
     members: Vec<Member>,
     /// The instructions its generic copies come to (`MAX_COPIED`).
     copied: usize,
@@ -695,7 +711,7 @@ struct Gen<'a> {
     /// Each type's declaration with its type arguments filled in (`Gen::def_of`).
     defs: std::cell::RefCell<HashMap<Ty, std::rc::Rc<crate::check::symbols::TypeDef>>>,
     /// The types of each interface used as a value.
-    ifaces: HashMap<Ty, objects::Iface>,
+    ifaces: HashMap<Ty, Rc<objects::Iface>>,
     diags: Vec<Diagnostic>,
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
@@ -904,6 +920,7 @@ impl<'a> Gen<'a> {
             type_asts: HashMap::new(),
             builtin_patch: false,
             ext_asts: Vec::new(),
+            ext_ids: HashMap::new(),
             type_order: Vec::new(),
             members: Vec::new(),
             member_ids: HashMap::new(),
@@ -999,7 +1016,72 @@ impl<'a> Gen<'a> {
 
     // ------------------------------------------------------------------------ the program
 
+    /// Reports each declaration with more parameters or fields than an engine takes: once,
+    /// where it is declared, and before anything is made of it.
+    fn declared_too_wide(&mut self) {
+        let syms: &'a Symbols = self.syms;
+        let mut wide: Vec<(Span, &str)> = Vec::new();
+        let mut params = |f: &crate::check::symbols::FnSig, this: usize| {
+            if f.params.len() + this > MAX_PARAMS {
+                wide.push((f.span, TOO_MANY_PARAMS));
+            }
+        };
+        for f in syms.funcs.values() {
+            params(f, 0);
+        }
+        for d in syms
+            .types
+            .values()
+            .map(|d| &**d)
+            .chain(syms.std_ext.iter().map(|(_, d)| d))
+        {
+            for m in &d.methods {
+                params(m, usize::from(!m.is_static));
+            }
+        }
+        for d in syms.types.values() {
+            if d.fields.len() > MAX_FIELDS {
+                wide.push((d.span, TOO_MANY_FIELDS));
+            }
+            for c in &d.cases {
+                if c.fields.as_ref().is_some_and(|f| f.len() >= MAX_FIELDS) {
+                    wide.push((c.span, TOO_MANY_FIELDS));
+                }
+            }
+            // Its constructor is a function, with no `this`: it makes one.
+            if d.ctor.as_ref().is_some_and(|ps| ps.len() > MAX_PARAMS) {
+                wide.push(match d.kind {
+                    DefKind::Record => (d.span, TOO_MANY_IN_RECORD),
+                    _ => (d.span, TOO_MANY_PARAMS),
+                });
+            }
+        }
+        wide.sort_by_key(|(span, _)| span.start);
+        for (span, what) in wide {
+            self.unsupported(what, 2, span);
+        }
+    }
+
+    /// The same for what no declaration shows: what a lambda holds, a tuple, a function's
+    /// type, a parameter of the compiler's own. Looked at once everything is made, so that
+    /// no program is refused as an error of the compiler's.
+    fn made_too_wide(&mut self) {
+        let wide = |s: &Sig| s.0.len() > MAX_PARAMS;
+        let params = self.gc.iter().filter_map(|d| d.func.as_ref()).any(wide)
+            || self.bodies.values().any(|b| wide(&b.sig));
+        let at = self.entry_at;
+        if params {
+            self.unsupported(TOO_MANY_PARAMS, 2, at);
+        } else if self.gc.iter().any(|d| d.fields.len() > MAX_FIELDS) {
+            self.unsupported(TOO_MANY_FIELDS, 2, at);
+        }
+    }
+
     fn program(&mut self) {
+        self.declared_too_wide();
+        if !self.diags.is_empty() {
+            return;
+        }
         let file = self.file;
         // Pass 1: functions, types and top-level bindings, so code can refer to ones declared
         // later.
@@ -1417,15 +1499,15 @@ impl<'a> Gen<'a> {
         // Struct types come first in the type section (see `objects.rs`), then signatures.
         let gc_count = self.gc.len() as u32;
         let mut sigs: Vec<Sig> = Vec::new();
-        let sig_index = |s: &Sig, sigs: &mut Vec<Sig>| -> u32 {
-            gc_count
-                + match sigs.iter().position(|x| x == s) {
-                    Some(i) => i as u32,
-                    None => {
-                        sigs.push(s.clone());
-                        (sigs.len() - 1) as u32
-                    }
-                }
+        let mut sig_ids: HashMap<Sig, u32> = HashMap::new();
+        let mut sig_index = |s: &Sig, sigs: &mut Vec<Sig>| -> u32 {
+            if let Some(i) = sig_ids.get(s) {
+                return gc_count + i;
+            }
+            let i = sigs.len() as u32;
+            sigs.push(s.clone());
+            sig_ids.insert(s.clone(), i);
+            gc_count + i
         };
 
         let mut imports = ImportSection::new();
@@ -4953,7 +5035,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if let Ty::TypeName(tn) = &bt {
                     if let Some(def) = self.m.syms.types.get(tn) {
                         let generic = !def.generics.is_empty();
-                        if let Some(k) = def.cases.iter().position(|c| c.name == name.name) {
+                        if let Some(k) = def.case_at(&name.name) {
                             let owner = match &here {
                                 Ty::Named(n, _) if n == tn => here.clone(),
                                 _ => Ty::Named(tn.clone(), Vec::new()),

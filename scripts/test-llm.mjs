@@ -443,7 +443,7 @@ async function cases(made, first = false) {
   // Node's `fetch` gives up after five minutes without a word, however long was asked for: the
   // agent that connects is made without its limits, which is where they are set.
   {
-    const at = Symbol.for("undici.globalDispatcher.1");
+    const at = Symbol.for(`undici.globalDispatcher.${parseInt(process.versions.undici, 10) >= 8 ? 2 : 1}`);
     const shared = globalThis[at];
     const made = [];
     globalThis[at] = new (class Agent extends shared.constructor {

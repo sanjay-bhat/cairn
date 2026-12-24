@@ -870,6 +870,12 @@ Decision 113 is about a filing cabinet. The grand plan had three kinds of cabine
 
 Decision 114 is about ringing a very clever, very expensive friend. The program may ring them. It may not know their number, or whose phone bill it is, or call them anything but "fast". It gets a number of calls, and a number of words, and when they're gone the phone goes quiet. We didn't put the limit in money, because the price list has small print, and small print changes on New Year's Day.
 
+Decision 115 is about answering machines. A test that rings a model every time is slow, costs money, and gets a different answer on Tuesdays. So the answer is taped, and the test plays the tape. The question is how to find the right bit of tape. Counting ("the third answer") works until somebody adds a question in the middle, and then everyone gets their neighbour's answer. So each piece of tape is labelled with the question. Change the question and the label no longer fits, and the test tells you so instead of playing you something soothing.
+
+Decision 116 is about the notebook. A server isn't allowed to remember one visitor and mention them to the next, and the compiler checks. It checked every pocket. It did not check the pockets of the friend standing next to it, and that's where the notebook was. The rule now is that if we can't see into the pocket, you can't bring the friend. A few innocent friends will be turned away. That's the right way round: we can always wave more people in later, and we can't un-read somebody's notebook.
+
+Decision 117 is about accents. People arrive speaking other languages, and out come `throw` and `switch` and `const`, because that's what mouths do. We used to answer each one with a small riot: eleven complaints for one `switch`, not one of which mentioned the word they needed. Now the compiler hears the accent, says the Cairn word once, and carries on with the conversation. It's a lot of code for good manners. But good manners are most of what a compiler has to offer a stranger.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

@@ -222,7 +222,7 @@ pub fn test_command(args: &[String]) -> Outcome {
         }
         i += 1;
     }
-    test_paths(paths, json, limit, doc_tests, &granted, &asking, None, true)
+    test_paths(paths, json, limit, doc_tests, &granted, &asking, None, true, None)
 }
 
 /// One file's text taken as given, in place of what is on disk, for a run that grants
@@ -234,7 +234,9 @@ pub struct Instead<'a> {
     pub text: &'a str,
 }
 
-/// Runs the tests of `paths` and reports them, as `cairn test` does.
+/// Runs the tests of `paths` and reports them, as `cairn test` does. No file outside
+/// `within` is read, if it names a folder, and no file of a project from outside the
+/// project.
 #[allow(clippy::too_many_arguments)]
 pub fn test_paths(
     mut paths: Vec<String>,
@@ -245,6 +247,7 @@ pub fn test_paths(
     asking: &Asking,
     instead: Option<Instead>,
     project_grants: bool,
+    within: Option<&Path>,
 ) -> Outcome {
     if paths.is_empty() {
         // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
@@ -301,7 +304,14 @@ pub fn test_paths(
                 return Ok(i.text.to_string());
             }
         }
-        std::fs::read_to_string(path).map_err(|e| format!("error: can't read {path}: {e}\n"))
+        let project = projects
+            .iter()
+            .find(|(_, p)| p.as_ref().is_ok_and(|p| p.layout.index(path).is_some()));
+        match project.map(|(root, _)| root.as_path()).or(within) {
+            Some(folder) => crate::inside::read(folder, Path::new(path)),
+            None => std::fs::read_to_string(path),
+        }
+        .map_err(|e| format!("error: can't read {path}: {e}\n"))
     };
     let mut run = |wasm: &[u8], tests: &[TestInfo], granted: &[String], asks: &Asks| {
         run_built(&node, limit, wasm, tests, granted, asks)
@@ -309,7 +319,7 @@ pub fn test_paths(
     let cwd = std::env::current_dir()
         .and_then(std::fs::canonicalize)
         .unwrap_or_default();
-    let projects: Vec<Result<testing::Project, String>> = projects
+    let named: Vec<Result<testing::Project, String>> = projects
         .iter()
         .map(|(_, found)| match found {
             Ok(found) => Ok(testing::Project {
@@ -330,7 +340,7 @@ pub fn test_paths(
         })
         .collect();
     let results = match testing::test_all(
-        &files, &member_of, &projects, &read, limit, doc_tests, granted, asking, &mut run,
+        &files, &member_of, &named, &read, limit, doc_tests, granted, asking, &mut run,
     ) {
         Ok(r) => r,
         Err(e) => return Outcome::fail(e),

@@ -263,6 +263,8 @@ pub enum TypeKind {
     Tuple(Vec<Type>),
     /// `T?`, shorthand for `Option<T>`
     Optional(Box<Type>),
+    /// Not said, where it had to be: a diagnostic was already reported (`function f(a)`).
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq)]

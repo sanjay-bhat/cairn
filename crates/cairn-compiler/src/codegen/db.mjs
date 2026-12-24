@@ -64,10 +64,18 @@ const makeDb = (hooks) => {
   const drop = (n) => {
     nodes.delete(n.id);
     n.ending = true;
+    // Whoever waited for a transaction inside this one is told that this one is over too.
+    for (const wake of [...n.waiting]) wake();
     if (n.parent === null) return;
     n.parent.child = null;
-    // In the order they came, and each looks again: the first may begin a transaction.
-    for (const wake of [...n.parent.waiting]) wake();
+    pass(n.parent);
+  };
+  // Wakes the one that has waited longest. When it has had its turn it wakes the next, unless
+  // it began a transaction. To wake them all, for the first to begin one and the rest to
+  // sleep again, made 4,000 transactions take 5.6 seconds.
+  const pass = (n) => {
+    if (n.child !== null) return;
+    for (const wake of n.waiting) return wake();
   };
 
   // Everything that waits now, so that the end of the run leaves no timer behind.
@@ -92,6 +100,14 @@ const makeDb = (hooks) => {
   // transaction. And while another process holds the lock, it is asked for again. The turn
   // is looked at after every wait, with nothing between that and `job`.
   const inTurn = async (id, signal, job, table) => {
+    const n = find(id);
+    try {
+      return await turn(id, signal, job, table);
+    } finally {
+      pass(n);
+    }
+  };
+  const turn = async (id, signal, job, table) => {
     const until = dbNow() + wait();
     let tries = 0;
     for (;;) {
@@ -108,6 +124,7 @@ const makeDb = (hooks) => {
           if (n.depth > 0 && !c.made.isTransaction) lose(n);
           if (why.name !== "Busy" || dbNow() >= until) throw why;
         }
+        pass(n);
         await sleep(Math.min(DB_AGAIN[tries++] ?? 50, Math.max(until - dbNow(), 0)), null, signal);
       } else {
         const left = until - dbNow();
@@ -334,7 +351,12 @@ const makeDb = (hooks) => {
       return (parent.child = node(parent));
     });
     // A task cancelled as this is handed to it never learns its number, and the transaction
-    // would keep everything after it waiting.
+    // would keep everything after it waiting. One cancelled before this line has had its
+    // signal already, and it won't come again.
+    if (signal?.aborted) {
+      await rollback(n.id);
+      throw dbError("Busy");
+    }
     signal?.addEventListener("abort", () => {
       if (!n.used && nodes.has(n.id)) rollback(n.id).catch(() => {});
     });
@@ -450,16 +472,22 @@ const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Dat
   const place = await dbPlace(file, root, true);
   const connect = (reads) => dbPatient(wait, () => dbConnect(Database, place.path, { reads, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false }));
   const c = await connect(false);
+  let backup = null;
+  let saving = false;
   try {
     await dbPatient(wait, () => c.exec("begin immediate"));
     const state = dbState(c);
     const pending = await dbPending(state, files);
     if (pending.length === 0) return { applied: [], backup: null };
-    const backup = state.schema === "[]" && state.applied.length === 0 ? null : await dbCopy(sqlite?.backup, connect, place.path, now());
+    backup = state.schema === "[]" && state.applied.length === 0 ? null : await dbCopy(sqlite?.backup, connect, place.path, now());
     await dbApply(c, pending, () => BigInt(now()));
+    saving = true;
     await dbPatient(wait, () => c.exec("commit"));
     return { applied: pending.map(({ number, name }) => ({ number, name })), backup };
   } catch (e) {
+    // Nothing was changed, so the copy is of nothing that is gone, and each try would leave
+    // another. Kept if it was the saving that failed.
+    if (backup !== null && !saving) (await import("node:fs")).rmSync(`${place.path}${backup.slice(backup.lastIndexOf(".backup-"))}`, { force: true });
     throw dbFailure(e);
   } finally {
     // Undoes whatever wasn't committed.
@@ -469,23 +497,27 @@ const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Dat
 
 // A copy of the whole database, its WAL included, read through a second connection while the
 // first holds the lock, so that it can't change. The empty file is made first, with the
-// original's permissions, and only if there is none of that name.
+// original's permissions, and only if there is none of that name. It gets a backup's name when
+// it is whole: one stopped half way can't be opened, and looked like any other.
 const dbCopy = async (backup, connect, path, at) => {
   const fs = await import("node:fs");
   const { basename } = await import("node:path");
   const stamp = new Date(at).toISOString().replace(/[-:]/g, "").replace(".", "-");
   const to = `${path}.backup-${stamp}`;
+  const part = `${to}.partial`;
   const failed = () => dbError("Unavailable", "the database couldn't be copied first, so nothing was applied");
   if (typeof backup !== "function") throw failed();
   let from;
   let made = false;
   try {
-    fs.closeSync(fs.openSync(to, "wx", fs.statSync(path).mode & 0o777));
+    if (fs.existsSync(to)) throw failed();
+    fs.closeSync(fs.openSync(part, "wx", fs.statSync(path).mode & 0o777));
     made = true;
     from = await connect(true);
-    await backup(from.made, to);
+    await backup(from.made, part);
+    fs.renameSync(part, to);
   } catch {
-    if (made) fs.rmSync(to, { force: true });
+    if (made) fs.rmSync(part, { force: true });
     throw failed();
   } finally {
     from?.close();

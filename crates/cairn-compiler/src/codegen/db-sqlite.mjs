@@ -625,7 +625,7 @@ const dbFiles = async (migrations) => {
     if (typeof name !== "string" || typeof text !== "string") throw dbError("Unavailable", "the host gave a migration with no name or no text");
     // SQLite stops reading at one, so what comes after would never be applied.
     if (text.includes("\0")) throw dbError("Failed", `migration ${number} has a zero character in it`);
-    out.push({ number, name, text, sha256: await dbHash(text) });
+    out.push({ number, name, text, sha256: await dbHash(text.replaceAll("\r\n", "\n")) });
   }
   return dbInOrder(out);
 };

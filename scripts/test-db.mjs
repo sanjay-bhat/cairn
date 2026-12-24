@@ -43,6 +43,13 @@ const cut = (name, from, to = "") => without(name, [from, to]);
 const DEFENCES = {
   "one connection for a run, and the same `Db` each time it is asked for": [cut("one connection", "(opening ??= connect())", "(opening = connect())")],
   "the loader is handed the seven, and closes them when the run ends": [cut("the loader's end closes it", "hooks.atEnd(close);")],
+  "a `begin` cancelled at any moment leaves nothing open": [cut("a `begin` cancelled as it is made", "    if (signal?.aborted) {\n", "    if (false) {\n")],
+  "those that wait have their turns one after another, and none is forgotten": [
+    cut("one is woken at a time", "for (const wake of n.waiting) return wake();", "for (const wake of [...n.waiting]) wake();"),
+    cut("the next is woken when one has had its turn", "    } finally {\n      pass(n);\n    }", "    } finally {\n    }"),
+  ],
+  "a copy has a backup's name only when it is whole": [cut("a copy half made is named so", "const part = `${to}.partial`;", "const part = to;")],
+  "a migration's line endings may change, as git changes them on Windows": [cut("the hash is of `\\n`", 'text.replaceAll("\\r\\n", "\\n")', "text")],
   "a section that isn't one is refused": [cut("the section's version", "if (given.v !== 1 || given.dialect !== \"sqlite\") throw", "if (false) throw"), cut("a type that isn't one", "if (!DB_TYPES.has(v)) throw", "if (false) throw")],
   "a number that names no statement, or the wrong sort, is refused": [cut("a statement's number", "if (!isInteger(i) || i < 0 || i >= statements.length) throw", "if (false) throw"), cut("`execute` is for a statement that writes", "if (!s.writes) throw dbRefused", "if (false) throw dbRefused")],
   "a file outside the project is refused, whatever its path says": [
@@ -188,7 +195,7 @@ const DEFENCES = {
     cut("the run's end wakes what waits", "for (const wake of [...sleeping]) wake();", ""),
   ],
   "a lock someone else holds is waited for, with the thread free, and then Busy": [
-    cut("a lock is waited for", 'why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        await sleep(Math.min', "true) throw why;\n        }\n        await sleep(Math.min"),
+    cut("a lock is waited for", 'why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        pass(n);\n        await sleep(Math.min', "true) throw why;\n        }\n        await sleep(Math.min"),
     cut("SQLite doesn't wait itself", "timeout: 0,", "timeout: 200,"),
     cut("a commit is tried again", 'if (why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        await sleep(DB_AGAIN', "throw why;\n        }\n        await sleep(DB_AGAIN"),
     cut("a statement while it commits", "n === undefined || n.ending", "n === undefined"),
@@ -204,10 +211,11 @@ const DEFENCES = {
     cut("a copy is as private as the file", ", fs.statSync(path).mode & 0o777", ""),
   ],
   "no copy, no migration": [
-    cut("a copy takes no one's name", 'fs.openSync(to, "wx"', 'fs.openSync(to, "w"'),
+    cut("a copy takes no one's name", 'if (fs.existsSync(to)) throw', 'if (false) throw'),
     cut("a copy that failed isn't left", "if (made) fs.rmSync", "if (false) fs.rmSync"),
   ],
   "the first failure undoes them all": [
+    cut("the copy goes when nothing was changed", "if (backup !== null && !saving) (await", "if (false) (await"),
     cut("references are checked after migrating", "if (broken !== undefined) throw", "if (false) throw"),
   ],
   "a migration may change tables, indexes and rows, and nothing else": [

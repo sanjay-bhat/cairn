@@ -43,9 +43,13 @@ The compiler writes a section `cairn.db` in the module: JSON, version 1.
 - **No import takes SQL.** The program calls a statement by its number, and the host prepares every statement when the database is opened, under the authorizer. A module that was changed can't say `read` of a statement that writes: the engine decides.
 - The host's module is `cairn:db`: `open()`, `query(db, statement, values)`, `first(db, statement, values)`, `execute(db, statement, values)`, `begin(db)`, `commit(db)`, `rollback(db)`. `values` is a JSON array and rows come back as JSON text. A failure is an error whose `name` is `DbError`'s case and whose message is what the case carries.
 - Names that start with `_cairn` are the tool's own, and no statement may use them.
+- **A migration's `sha256`** is of its text in UTF-8, with each `\r\n` turned into `\n` first: git on Windows writes one for the other, and the database would then say that a migration was changed after it was applied.
 
 ## Consequences
 
 - A `long` column can fill an `Instant` field, and the compiler can't tell a time from a count. It is the price of storing both the way SQLite does.
 - The compiler carries a SQL parser: an estimated 85 to 130 KB more to download, compressed.
+- An `Instant` loses what is below a millisecond when it is stored, so the one read back may not equal it.
+- A statement on the outer `Db`, awaited inside its own transaction, can only end in `Busy`, after the whole wait: the transaction waits for the statement and the statement for the transaction.
+- Text in the file that isn't valid UTF-8, which another tool can write, is read with `U+FFFD` in its place.
 - Nothing recorded can be replayed against a database yet.

@@ -151,6 +151,69 @@ test("a task cancelled while it waits runs nothing, and leaves no transaction be
   await db.commit(mine);
   same(await n(db, h, 1), 1);
 });
+test("a `begin` cancelled at any moment leaves nothing open", async () => {
+  const root = await ready();
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 200 });
+  for (const inside of [false, true]) {
+    for (let ticks = 0; ticks < 12; ticks++) {
+      const outer = inside ? await db.begin(h) : h;
+      const stop = new AbortController();
+      const begun = db.begin(outer, stop.signal).catch((e) => e.name);
+      for (let i = 0; i < ticks; i++) await null;
+      stop.abort();
+      await begun;
+      same(await n(db, outer, 1), 0, `${ticks} ticks`);
+      if (inside) await db.commit(outer);
+    }
+  }
+  // One that waited its turn, cancelled as it gets it.
+  for (let ticks = 0; ticks < 12; ticks++) {
+    const t = await db.begin(h);
+    const stop = new AbortController();
+    const waiting = db.begin(h, stop.signal).catch((e) => e.name);
+    await sleep(1);
+    const ended = db.rollback(t);
+    for (let i = 0; i < ticks; i++) await null;
+    stop.abort();
+    await Promise.all([waiting, ended]);
+    same(await n(db, h, 1), 0, `${ticks} ticks after a wait`);
+  }
+});
+test("those that wait have their turns one after another, and none is forgotten", async () => {
+  const root = await ready();
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 5000 });
+  const one = async (i) => {
+    // Some begin a transaction, some ask, and some give up while they wait.
+    if (i % 3 === 0) return db.execute(h, 0, `["s${i}",null,null]`);
+    if (i % 3 === 1) {
+      const stop = new AbortController();
+      const asked = db.query(h, 1, "[]", stop.signal).catch(() => {});
+      if (i % 2) stop.abort();
+      return asked;
+    }
+    const t = await db.begin(h);
+    await db.execute(t, 0, `["t${i}",null,null]`);
+    return i % 2 ? db.commit(t) : db.rollback(t);
+  };
+  const first = performance.now();
+  await Promise.all(Array.from({ length: 300 }, (_, i) => one(i)));
+  // One that nobody wakes runs when its patience is over, five seconds on.
+  yes(performance.now() - first < 4000, `${Math.round(performance.now() - first)} ms`);
+  same(await n(db, h, 1), 150);
+  // A tenth of a second. Waking all of them each time took over five.
+  const from = performance.now();
+  await Promise.all(Array.from({ length: 4000 }, () => db.begin(h).then((t) => db.rollback(t))));
+  yes(performance.now() - from < 2000, `${Math.round(performance.now() - from)} ms`);
+  // Those who wait inside a transaction that is over are told at once.
+  const t = await db.begin(h);
+  const inner = await db.begin(t);
+  const waits = [db.query(t, 1, "[]"), db.query(t, 1, "[]")].map((p) => p.then(() => "ran", (e) => e.name));
+  await sleep(1);
+  const asked = performance.now();
+  const done = db.rollback(inner).then(() => db.rollback(t));
+  await Promise.all([done, ...waits]);
+  yes(performance.now() - asked < 100, "they waited on");
+});
 test("when the run ends everything is undone and closed, and nothing waits on", async () => {
   const root = await ready();
   const [db, h] = await opened([ADD, COUNT], { root, wait: 60_000 });
@@ -354,7 +417,28 @@ test("the first failure undoes them all", async () => {
   await attempt("insert into people (name) values ('x'); insert or rollback into people (id, name) values (1, 'x')", /two rows have the same/);
   same(tables(), before);
   same(raw(root, "select name from people"), [{ name: "kept" }, { name: "kept" }]);
+  // Each had copied the database first, and nothing had changed.
+  same(fs.readdirSync(root), ["app.db"]);
   same((await plan({ file: "app.db", root, migrations: FILES, open })).applied, 1);
+});
+test("a copy has a backup's name only when it is whole", async () => {
+  const root = await ready(FILES.slice(0, 1));
+  const { DatabaseSync, backup } = await import("node:sqlite");
+  let during;
+  const watched = async (...given) => {
+    during = fs.readdirSync(root).filter((f) => f.includes("backup"));
+    return backup(...given);
+  };
+  const made = await migrate({ file: "app.db", root, migrations: FILES, now: () => Date.UTC(2026, 0, 1), open: () => ({ DatabaseSync, backup: watched }) });
+  same(during, ["app.db.backup-20260101T000000-000Z.partial"]);
+  same(fs.readdirSync(root).filter((f) => f.includes("backup")), [made.backup]);
+});
+test("a migration's line endings may change, as git changes them on Windows", async () => {
+  const root = folder();
+  const lines = (end) => [{ number: 1, name: "0001-a", text: `create table a (${end}  id integer primary key${end}) strict;${end}` }];
+  await migrate({ file: "app.db", root, migrations: lines("\n"), open });
+  same((await plan({ file: "app.db", root, migrations: lines("\r\n"), open })).pending, []);
+  await fails(plan({ file: "app.db", root, migrations: lines(" \n"), open }), "WrongSchema", /was changed after/);
 });
 test("a migration may change tables, indexes and rows, and nothing else", async () => {
   const root = await ready(FILES.slice(0, 1));

@@ -2025,12 +2025,16 @@ const refusedWithin = (e) => {
 async function httpConnect(at, init, kind, agents) {
   if (HOST === "bun" || HOST === "deno") return httpRequest(at, init, kind, agents);
   if (HOST !== "node" || IN_WORKERD) return fetch(at, init);
-  const shared = globalThis[Symbol.for("undici.globalDispatcher.1")];
+  // The one this Node's `fetch` uses. From undici 8 (Node 26) that is the second, and what the
+  // first holds is a wrapper of it for older callers: taken for a host's own, it left a name
+  // free to lead anywhere once the host had used `fetch`.
+  const shared = globalThis[Symbol.for(`undici.globalDispatcher.${parseInt(process.versions.undici, 10) >= 8 ? 2 : 1}`)];
+  const by = shared?.constructor?.name;
   // A host that set a dispatcher of its own, a proxy's, resolves names there.
-  if (shared !== undefined && shared.constructor?.name !== "Agent") return fetch(at, init);
+  if (shared !== undefined && by !== "Agent" && !by?.endsWith("Wrapper")) return fetch(at, init);
   if (agents[kind] === undefined) {
     const lookup = await lookupFor(kind);
-    if (shared === undefined) return httpRequest(at, init, kind, agents);
+    if (by !== "Agent") return httpRequest(at, init, kind, agents);
     agents[kind] ??= new shared.constructor({ connect: { lookup } });
   }
   return fetch(at, { ...init, dispatcher: agents[kind] });

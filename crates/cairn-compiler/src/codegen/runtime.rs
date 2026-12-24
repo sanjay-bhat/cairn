@@ -735,9 +735,6 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
-    if logs && host && json && http && serve && crypto && dom && env && llm {
-        return loader_js(wasm_file_name);
-    }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
@@ -747,6 +744,10 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         ])
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
+            // What only `cairn test` uses, whose loader is the whole one.
+            for region in TEST_REGIONS {
+                src = without_region(&src, region, "");
+            }
             if !llm {
                 // The part itself, and what it needs of the rest.
                 for region in LLM_REGIONS {
@@ -819,6 +820,16 @@ const LLM_REGIONS: [&str; 7] = [
     "llm-flag",
     "llm-give",
     "llm-keys",
+];
+
+/// The regions no program's loader has: how a test's model answers from a recording
+/// (decision 0115).
+const TEST_REGIONS: [&str; 5] = [
+    "llm-test",
+    "llm-kit",
+    "llm-asks",
+    "llm-asks-hook",
+    "llm-asks-clock",
 ];
 
 /// Whether the module imports a function of the loader's whose name starts with `prefix`.
@@ -1021,7 +1032,13 @@ mod loader_tests {
         ] {
             assert!(has(&asking, part) && !has(&silent, part), "{part}");
         }
-        assert_eq!(with(&all, &[send, next, digest, find, get, ask]), full);
+        // A program that uses every part has the whole loader, but for what is a test's.
+        let every = with(&all, &[send, next, digest, find, get, ask]);
+        for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
+            assert!(!has(&every, part), "{part}");
+        }
+        assert!(has(&full, "llmKit") && has(&full, "options.asks?.busy()"));
+        assert!(full.len() - every.len() < 4000);
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
@@ -1039,6 +1056,7 @@ mod loader_tests {
         ]
         .iter()
         .chain(&LLM_REGIONS)
+        .chain(&TEST_REGIONS)
         {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");

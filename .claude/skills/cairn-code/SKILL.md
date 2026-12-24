@@ -27,7 +27,7 @@ The compiler is partly built (see the roadmap in `docs/roadmap.html`): `cairn ch
 - **Every function that does I/O declares `uses`.** Calling a `uses Net` function requires `uses Net` on the caller. The entry file declares its capabilities with a `uses ...;` line. `Console.Print` is pure.
 - **Model calls need `uses Llm`.** Use `Llm.Ask<T>` with a record or enum `T`; put descriptions in `///` doc comments, because they become the schema.
 - **Tools** are functions marked `[Tool]` with a `///` description; their parameters need doc comments too.
-- **Tests** are `test "name" { ... }` blocks using `Assert.Equal`, `Assert.True`, `Assert.Near`. Tests that call a model need `[Replay("cassettes/<name>.jsonl")]`.
+- **Tests** are `test "name" { ... }` blocks using `Assert.Equal`, `Assert.True`, `Assert.Near`. Tests that call a model need `[Replay("recordings/<name>.jsonl")]`; write its lines by hand, and leave `cairn test --record`, which costs money, to the user.
 - **Evals** are `eval "name" foreach (row in Dataset.Csv<T>("evals/x.csv")) { ... }` with `Score.*` calls and a `[Pass(min: ...)]` threshold.
 - **Naming:** `PascalCase` types, methods, properties and enum cases; `camelCase` locals and parameters.
 

@@ -8,6 +8,7 @@
 uses Llm;
 
 using Std.Ai;
+using Std.Time;
 
 /// How the customer feels about the product.
 enum Sentiment {
@@ -50,7 +51,26 @@ match await Triage(input) {
     Err(e) => Console.Print($"no answer: {e}"),
 }
 
-// A test never asks a model: it hands the program an answer.
+// A test never asks a model. `[Replay]` names the file its answers come from: `cairn test
+// --record` writes it, asking the model once, and a line written by hand tests what a model
+// won't do when you'd like it to. These were all written by hand (decision 0115).
+[Replay("recordings/08-ai-triage.jsonl")]
+test "an angry review is negative" {
+    let review = (await Triage("Broke after one day. Avoid.")).Unwrap();
+    Assert.Equal(review.Sentiment, Sentiment.Negative);
+    Assert.Equal(review.Problems, ["broke after one day"]);
+}
+
+[Replay("recordings/08-ai-triage.jsonl")]
+test "a model that is busy, or answers with another shape" {
+    Assert.Equal(await Triage("busy"), Err(ModelError.Busy(Some(Duration.Seconds(2L)))));
+    match await Triage("a word for a number") {
+        Err(ModelError.Mismatch(path, _, _)) => Assert.Equal(path, "$.stars"),
+        other => Assert.Fail($"{other}"),
+    }
+}
+
+// What the program does with an answer needs no model at all.
 test "a mixed review is reported with its problems" {
     let review = Review(3, Sentiment.Mixed("fast, but broken"), "Good until the lid broke.", ["the lid broke"]);
     Assert.Equal(Report(review), "3 stars, Mixed(Reason: \"fast, but broken\")\nGood until the lid broke.\n  - the lid broke");

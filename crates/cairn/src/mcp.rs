@@ -2515,6 +2515,7 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
         Some(std::time::Duration::from_secs_f64(seconds)),
         true,
         &[],
+        &Default::default(),
         None,
         false,
     );
@@ -2711,6 +2712,7 @@ fn fill_tests(
         Some(std::time::Duration::from_secs_f64(seconds)),
         false,
         &[],
+        &Default::default(),
         Some(test_cmd::Instead { file: real, text }),
         false,
     );

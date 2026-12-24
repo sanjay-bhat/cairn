@@ -140,7 +140,7 @@ async Result<Review, ModelError> Triage(string text) uses Llm =>
     await Llm.Ask<Review>($"Classify this product review.\n\n{text}", model: "fast");
 ```
 
-No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Still to come: tests that answer from a recording, tools, agents and evals.
+No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Tests answer from a recording, so they run offline and cost nothing. Still to come: tools, agents and evals.
 
 </details>
 

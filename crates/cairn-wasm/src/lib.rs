@@ -706,6 +706,7 @@ pub fn request(input: &str) -> Reply {
 pub fn test_request(input: &str) -> Reply {
     use cairn_compiler::codegen::TestInfo;
     use cairn_compiler::json::{self, Value};
+    use cairn_compiler::recordings::{self, Asking, Asks};
     use cairn_compiler::testing::{self, Finished, Ran};
     use std::collections::HashMap;
     use std::time::Duration;
@@ -733,6 +734,20 @@ pub fn test_request(input: &str) -> Reply {
             Err(why) => return refuse(format!("error: `--grant`: {why}")),
         }
     }
+    // `--record` and `--model`, held to the native command's rules (decision 0115).
+    let mut asking = Asking::default();
+    for value in strings(req.get("record")) {
+        match recordings::record_flag(value.strip_prefix("--record=")) {
+            Ok(record) => asking.record = Some(record),
+            Err(why) => return refuse(why),
+        }
+    }
+    for given in strings(req.get("asked")) {
+        match cairn_compiler::services::model_flag(&given) {
+            Ok(model) => asking.models.push(model),
+            Err(why) => return refuse(format!("error: `--model`: {why}")),
+        }
+    }
     let doc_tests = req.get("docTests").as_bool() != Some(false);
     let json_out = req.get("json").as_bool() == Some(true);
     let limit = match req.get("timeout") {
@@ -756,18 +771,22 @@ pub fn test_request(input: &str) -> Reply {
         None => (Vec::new(), 0),
     };
     // The next run, if the step needs one: its module and runner.
-    let mut next: Option<(Vec<u8>, String)> = None;
+    let mut next: Option<(Vec<u8>, String, bool)> = None;
     const PENDING: &str = "\u{0}pending";
-    let mut run =
-        |wasm: &[u8], tests: &[TestInfo], granted: &[String]| -> Result<Finished, String> {
-            match ran.take() {
-                Some(f) => Ok(f),
-                None => {
-                    next = Some((wasm.to_vec(), testing::runner(wasm, tests, granted)));
-                    Err(PENDING.to_string())
-                }
+    let mut run = |wasm: &[u8],
+                   tests: &[TestInfo],
+                   granted: &[String],
+                   asks: &Asks|
+     -> Result<Finished, String> {
+        match ran.take() {
+            Some(f) => Ok(f),
+            None => {
+                let runner = testing::runner(wasm, tests, granted, asks);
+                next = Some((wasm.to_vec(), runner, recordings::tells(tests, asks)));
+                Err(PENDING.to_string())
             }
-        };
+        }
+    };
     // Every file's text, by the path it was named by, and the projects' manifests and files.
     let mut texts: HashMap<String, String> = HashMap::new();
     let text_of = |f: &Value| {
@@ -812,13 +831,27 @@ pub fn test_request(input: &str) -> Reply {
                 .and_then(|m| cairn_compiler::manifest::layout(&m, found, &shown).map(|l| (m, l))),
         );
     }
+    let roots: Vec<String> = req
+        .get("projects")
+        .as_array()
+        .iter()
+        .map(|p| {
+            let shown = p.get("shown").as_str().unwrap_or("cairn.toml");
+            shown
+                .rfind('/')
+                .map_or(String::new(), |i| shown[..i].to_string())
+        })
+        .collect();
     let projects: Vec<Result<testing::Project, String>> = laid
         .iter()
-        .map(|p| match p {
+        .zip(roots)
+        .map(|(p, root)| match p {
             Ok((m, layout)) => Ok(testing::Project {
                 name: &m.name,
                 layout,
                 test_grant: &m.test_grant,
+                root,
+                models: &m.models,
             }),
             Err(why) => Err(why.clone()),
         })
@@ -861,7 +894,7 @@ pub fn test_request(input: &str) -> Reply {
     let units = testing::units(&files, &member_of);
     while let Some(unit) = units.get(step) {
         match testing::test_unit(
-            unit, &files, &projects, &read, limit, doc_tests, &granted, &mut run,
+            unit, &files, &projects, &read, limit, doc_tests, &granted, &asking, &mut run,
         ) {
             Ok(r) => results.extend(r),
             Err(e) if e == PENDING => break,
@@ -869,11 +902,11 @@ pub fn test_request(input: &str) -> Reply {
         }
         step += 1;
     }
-    if let Some((wasm, runner)) = next {
+    if let Some((wasm, runner, tells)) = next {
         TESTING.with(|t| *t.borrow_mut() = Some((results, step)));
         return Reply {
             json: format!(
-                "{{\"ok\":true,\"pending\":true,\"runner\":{},\"loader\":{}}}",
+                "{{\"ok\":true,\"pending\":true,\"tells\":{tells},\"runner\":{},\"loader\":{}}}",
                 json_str(&runner),
                 json_str(&codegen::loader_js("p.wasm"))
             ),

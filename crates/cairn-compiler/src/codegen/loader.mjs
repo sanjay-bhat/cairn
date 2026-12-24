@@ -5385,6 +5385,11 @@ function makeHost(options, memory) {
   const timers = [];
   let ticking = false;
   const tick = () => {
+    // @region llm-asks-clock: left out with the llm-test region.
+    // While a real question is out, no task's wait is over: a test that gives a model ten
+    // seconds is recorded as it will be replayed, with the answer there first.
+    if (options.asks?.busy()) return void setTimeout(tick, 5);
+    // @end llm-asks-clock
     ticking = false;
     timers.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     const next = timers.shift();
@@ -5550,6 +5555,10 @@ export async function instantiate(given = {}) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   try {
+    // @region llm-asks: left out with the llm-test region.
+    // What answers a test that names a recording (decision 0115).
+    if (Object.hasOwn(given, "asks")) options.asks = given.asks;
+    // @end llm-asks
     // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.
     options.spent ??= llmLimits(options.llm === "test" ? undefined : options.llm);
     llmKept(options.llm, options.grant);
@@ -5653,6 +5662,9 @@ export async function instantiate(given = {}) {
     secrets,
     // @region llm-hooks: left out with the llm region (`loader_js_for`).
     llm: options.llm,
+    // @region llm-asks-hook: left out with the llm-test region.
+    asks: options.asks,
+    // @end llm-asks-hook
     limits: [options.spent],
     hides: options.llm === "test" ? secrets : llmHides(options.llm, secrets),
     // @end llm-hooks

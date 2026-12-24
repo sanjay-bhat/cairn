@@ -6,6 +6,7 @@
 
 use super::{node_problem, Outcome};
 use cairn_compiler::codegen::{self, TestInfo};
+use cairn_compiler::recordings::{self, Asking, Asks};
 use cairn_compiler::testing::{self, Finished, Ran};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -71,8 +72,10 @@ pub(crate) fn collect(paths: &[String]) -> Result<Vec<String>, String> {
 }
 
 /// Runs the runner in `dir`. With a limit, Node is stopped when it has run that long: a
-/// test that never finishes is then a failed test, not a command that never returns.
-fn run_node(node: &str, dir: &Path, limit: Option<Duration>) -> Result<Ran, String> {
+/// test that never finishes is then a failed test, not a command that never returns. With
+/// `tells`, what it says goes to this command's standard error: what a recording will ask,
+/// before it does, and what it cost.
+fn run_node(node: &str, dir: &Path, limit: Option<Duration>, tells: bool) -> Result<Ran, String> {
     let start_failed = |e: std::io::Error| format!("error: couldn't start {node}: {e}");
     // Standard error goes to a file, so a runner that says a lot can't fill a pipe and
     // wait for a reader that is waiting for it.
@@ -84,7 +87,11 @@ fn run_node(node: &str, dir: &Path, limit: Option<Duration>) -> Result<Ran, Stri
         // Held open for as long as this command lives: the runner stops when it closes,
         // so nothing is left running if this command is killed.
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(if tells {
+            Stdio::from(std::io::stderr())
+        } else {
+            Stdio::null()
+        })
         .stderr(Stdio::from(err_file))
         .spawn()
         .map_err(start_failed)?;
@@ -115,6 +122,7 @@ fn run_built(
     wasm: &[u8],
     tests: &[TestInfo],
     granted: &[String],
+    asks: &Asks,
 ) -> Result<Finished, String> {
     // A folder made new for this run and private to its owner, never one already there
     // (the security audit of Phase 4, 4-12); two runs that start together on two threads
@@ -122,14 +130,14 @@ fn run_built(
     let dir = crate::fresh_folder(std::env::temp_dir(), "cairn-test")
         .map_err(|e| e.trim_end().to_string())?;
     let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
-    let runner = testing::runner(wasm, tests, granted);
+    let runner = testing::runner(wasm, tests, granted, asks);
     let written = std::fs::write(dir.join("p.wasm"), wasm)
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
         .and_then(|()| std::fs::write(dir.join("run.mjs"), runner));
     // The runner prints nothing itself; what Node says when it dies is kept for the report.
     let ran = written
         .map_err(fail)
-        .and_then(|()| run_node(node, &dir, limit));
+        .and_then(|()| run_node(node, &dir, limit, recordings::tells(tests, asks)));
     let results = std::fs::read_to_string(dir.join("results.txt")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     Ok(Finished {
@@ -143,6 +151,7 @@ pub fn test_command(args: &[String]) -> Outcome {
     let mut limit = None;
     let mut doc_tests = true;
     let mut granted: Vec<String> = Vec::new();
+    let mut asking = Asking::default();
     let mut paths = Vec::new();
     let mut i = 0;
     let args = &crate::equals_apart(args)[..];
@@ -190,16 +199,30 @@ pub fn test_command(args: &[String]) -> Outcome {
                 }
             }
             "--no-doc-tests" => doc_tests = false,
+            // Real questions, and money: only ever because this was typed (decision 0115).
+            flag if flag == "--record" || flag.starts_with("--record=") => {
+                match recordings::record_flag(flag.strip_prefix("--record=")) {
+                    Ok(record) => asking.record = Some(record),
+                    Err(why) => return Outcome::usage(why),
+                }
+            }
+            "--model" => {
+                i += 1;
+                match cairn_compiler::services::model_flag(args.get(i).map_or("", String::as_str)) {
+                    Ok(model) => asking.models.push(model),
+                    Err(why) => return Outcome::usage(format!("error: `--model`: {why}")),
+                }
+            }
             flag if flag.starts_with('-') => {
                 return Outcome::usage(format!(
-                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]..."
+                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]..."
                 ))
             }
             path => paths.push(path.to_string()),
         }
         i += 1;
     }
-    test_paths(paths, json, limit, doc_tests, &granted, None, true)
+    test_paths(paths, json, limit, doc_tests, &granted, &asking, None, true)
 }
 
 /// One file's text taken as given, in place of what is on disk, for a run that grants
@@ -212,12 +235,14 @@ pub struct Instead<'a> {
 }
 
 /// Runs the tests of `paths` and reports them, as `cairn test` does.
+#[allow(clippy::too_many_arguments)]
 pub fn test_paths(
     mut paths: Vec<String>,
     json: bool,
     limit: Option<Duration>,
     doc_tests: bool,
     granted: &[String],
+    asking: &Asking,
     instead: Option<Instead>,
     project_grants: bool,
 ) -> Outcome {
@@ -278,9 +303,12 @@ pub fn test_paths(
         }
         std::fs::read_to_string(path).map_err(|e| format!("error: can't read {path}: {e}\n"))
     };
-    let mut run = |wasm: &[u8], tests: &[TestInfo], granted: &[String]| {
-        run_built(&node, limit, wasm, tests, granted)
+    let mut run = |wasm: &[u8], tests: &[TestInfo], granted: &[String], asks: &Asks| {
+        run_built(&node, limit, wasm, tests, granted, asks)
     };
+    let cwd = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_default();
     let projects: Vec<Result<testing::Project, String>> = projects
         .iter()
         .map(|(_, found)| match found {
@@ -295,12 +323,14 @@ pub fn test_paths(
                 } else {
                     &found.test_grant
                 },
+                root: crate::project::relative(&cwd, &found.root),
+                models: &found.models,
             }),
             Err(why) => Err(why.clone()),
         })
         .collect();
     let results = match testing::test_all(
-        &files, &member_of, &projects, &read, limit, doc_tests, granted, &mut run,
+        &files, &member_of, &projects, &read, limit, doc_tests, granted, asking, &mut run,
     ) {
         Ok(r) => r,
         Err(e) => return Outcome::fail(e),

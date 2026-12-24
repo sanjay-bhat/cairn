@@ -1017,6 +1017,25 @@ fn a_wait_leaves_nothing_in_the_old_generation() {
     );
 }
 
+/// A string is imported by its own text, and a name in a module has at most 100,000 bytes.
+/// The lexer refuses a literal over 64 KB, but not one inside an interpolation: that was an
+/// internal compiler error, and is joined from pieces cut between characters.
+#[test]
+fn a_string_longer_than_a_modules_names_may_be() {
+    for (text, units) in [
+        ("x".repeat(100_000), 100_000),
+        ("ab🐸".repeat(50_001), 200_004),
+    ] {
+        prints(
+            &format!(
+                "Console.Print($\"{{\"{text}\".Length}} {{\"{text}\".EndsWith(\"{}\")}}\");\n",
+                &text[text.len() - 6..]
+            ),
+            &format!("{units} true\n"),
+        );
+    }
+}
+
 /// Decision 0079: `Json.Read` reads a text in one pass when it is what nearly every caller
 /// sends, and the long way otherwise. The two must give one answer, on the texts a caller
 /// sends and on every small change to them; and the quick way has to be the way a text in

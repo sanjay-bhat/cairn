@@ -19,6 +19,7 @@ pub mod json;
 pub mod manifest;
 pub mod project;
 pub mod reach;
+pub mod schema;
 pub mod starter;
 pub mod syntax;
 pub mod testing;

@@ -1,0 +1,74 @@
+// Types no model can be asked for (`src/schema/tests.rs`). Each `//@ Type` line at the end is
+// one of them, and `refused.txt` is what is said of it.
+using Std.Time;
+
+record Tagged(string Name, Map<string, int> Tags);
+record Deep(List<Tagged> Items);
+enum Holder { Empty, Full(Deep Inside) }
+record Tree(string Name, List<Tree> Children);
+record Ping(Pong? Next);
+record Pong(Ping? Back);
+record Nest<T>(Nest<Pair<T, T>>? Inner);
+record Wide<T>(Wide<Pair<Pair<Pair<Pair<T, T>, Pair<T, T>>, T>, Pair<Pair<T, T>, Pair<T, T>>>>? Inner);
+record Pair<A, B>(A First, B Second);
+record Twice(int UserId, [Name("user_id")] int Other);
+enum Kinds { Bad(string Kind) }
+record Sets(Set<int> Ids);
+record Tuples((int, string) Both);
+record Results(Result<int, string> Done);
+record Buffers(Bytes Raw);
+record Queue(Deque<int> Waiting);
+record Funcs(Func<int, int> Next);
+record Patched(Patch<int> Age);
+record Hidden(Secret<string> Key);
+record Timed(Duration Took);
+opaque record Email(string Text);
+record Mailed(Email To);
+class Counter { int n = 0; }
+record Counted(Counter By);
+interface Shape { double Area(); }
+record Shaped(List<Shape> Shapes);
+record Doubled(List<Option<int?>> Gaps);
+record T11(int N);
+record T10(T11 In);
+record T9(T10 In);
+record T8(T9 In);
+record T7(T8 In);
+record T6(T7 In);
+record T5(T6 In);
+record T4(T5 In);
+record T3(T4 In);
+record T2(T3 In);
+record T1(T2 In);
+record Four(int? A, int? B, int? C, int? D);
+record Seventeen(Four A, Four B, Four C, Four D, List<bool?> Last);
+
+//@ Tagged
+//@ Deep
+//@ Holder
+//@ Map<string, int>
+//@ List<Map<string, int>>
+//@ Tree
+//@ Ping
+//@ Nest<int>
+//@ Wide<int>
+//@ Twice
+//@ Kinds
+//@ Sets
+//@ Tuples
+//@ Results
+//@ Buffers
+//@ Queue
+//@ Funcs
+//@ Patched
+//@ Hidden
+//@ Timed
+//@ Email
+//@ Mailed
+//@ Counted
+//@ Counter
+//@ Shaped
+//@ Doubled
+//@ T1
+//@ List<T2>
+//@ Seventeen

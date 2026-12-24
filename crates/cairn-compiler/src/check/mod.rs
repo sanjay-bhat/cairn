@@ -1536,7 +1536,8 @@ impl Checker<'_> {
             self.err(d);
             return Ty::Unknown;
         };
-        let generic = params.iter().chain([&ret]).any(Ty::has_param);
+        let generic = params.iter().chain([&ret]).any(Ty::has_param)
+            || std_ns::OF_A_TYPE.contains(&name.name.as_str());
         let sig = FnSig {
             name: format!("Host.{}", name.name),
             generics: if generic {
@@ -9817,6 +9818,30 @@ impl Checker<'_> {
                         .with_note("JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums"),
                     );
                 }
+            }
+        }
+        // `Llm.Ask<Review>(...)`: the same for what a model is asked for, which has to be a
+        // type that has a schema (decision 0114). It has to be written: one worked out later,
+        // from where the answer goes, would never be looked at here.
+        if std_ns::asks_for(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
+            let said = match explicit.map(|ts| ts.first()) {
+                None => Some((
+                    "this doesn't say what the model is asked for".to_string(),
+                    "no type here",
+                    format!("write the type of the answer, as in `{label}<Review>(...)`"),
+                )),
+                Some(t) => t.and_then(|t| {
+                    let no = crate::schema::of(t, &self.syms, &Default::default()).err()?;
+                    let what = format!("a model can't be asked for a `{t}`: {}", no.what);
+                    Some((what, "no schema for this", no.instead))
+                }),
+            };
+            if let Some((what, at, note)) = said {
+                self.err(
+                    Diagnostic::error("C0306", what, span)
+                        .with_label(at)
+                        .with_note(note),
+                );
             }
         }
         if !sig.generics.is_empty() {

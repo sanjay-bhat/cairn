@@ -1,0 +1,153 @@
+// The types the schema tests ask for (`src/schema/tests.rs`). Each `//@ name: Type` line
+// at the end is one of them, and `name.json` is its schema.
+
+/// How the customer feels about the product.
+enum Mood {
+    Positive,
+    Negative,
+    /// Both good and bad points. `Reason` says
+    /// what is mixed.
+    Mixed(
+        /// In the customer's words.
+        string Reason),
+}
+
+/// Who should answer.
+enum Topic {
+    /// Money: charges, refunds and
+    /// invoices.
+    Billing,
+    Shipping,
+    /// Anything else.
+    Other,
+}
+
+/// A customer's review.
+record Review(
+    /// 1 to 5.
+    int Stars,
+    Mood Mood,
+    /// One sentence, under 30 words.
+    string Summary,
+    List<string> Problems);
+
+record Numbers(int A, long B, byte C, float D, double E, bool F);
+record Plain(string Text);
+record Nothing();
+
+// Names in JSON: camelCase, and the ones `[Name]` gives.
+record Names(
+    int ID,
+    string HTTPStatus,
+    [Name("stargazers_count")] long Stars,
+    [Name("odd \"name\"\\")] bool Odd,
+    [Name("naïve")] string? Naive);
+
+// What may be left out: each a choice of its type and `null`.
+record Maybe(
+    /// Two letters.
+    string? Country,
+    int? Age,
+    Topic? Topic,
+    /// How it was said.
+    Mood? Mood,
+    Plain? Note,
+    List<int>? Scores,
+    List<int?> Gaps);
+
+record Point(double X, double Y);
+record Line(Point From, Point To);
+record Drawing(string Title, List<Line> Lines, List<List<Point>> Paths);
+
+enum Shape {
+    Circle(Point Centre, double Radius),
+    Polygon(List<Point> Corners),
+    Empty,
+    Nested(Topic About, Mood? Mood),
+    Bare(),
+}
+enum One { Only }
+enum OneWithData { Only(int N) }
+record Shapes(List<Shape> Shapes, Shape First);
+
+// Generic types: each argument's own fields.
+record Page<T>(List<T> Items, int? Next);
+record Pair<A, B>(A First, B Second);
+enum Either<A, B> { Left(A Value), Right(B Value) }
+record Both(Pair<int, string> One, Pair<Pair<bool, Topic>, Page<Plain>> Two);
+
+// Ten levels, the most there may be.
+record L10(int Deep);
+record L9(L10 In);
+record L8(L9 In);
+record L7(L8 In);
+record L6(L7 In);
+record L5(List<L7> In);
+record L3(L5 In);
+record L2(L3 In);
+record L1(L2 In);
+
+// Sixteen choices, the most there may be.
+record Choices(
+    int? A, int? B, int? C, int? D, int? E, int? F, int? G, int? H,
+    int? I, int? J, int? K, int? L, int? M, int? N, int? O, Mood P);
+
+/// First line.
+///
+///   - an "item" with a back\slash
+/// Последняя строка 🐸
+record Said(
+    /// 
+    int Blank,
+    /// A field whose type says something too.
+    Topic Topic,
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    /// This is past what is sent.
+    string Long,
+    /// From 1 to 9.
+    byte Small);
+
+//@ review: Review
+//@ numbers: Numbers
+//@ plain: Plain
+//@ nothing: Nothing
+//@ names: Names
+//@ maybe: Maybe
+//@ point: Point
+//@ line: Line
+//@ drawing: Drawing
+//@ shapes: Shapes
+//@ page-of-review: Page<Review>
+//@ page-of-int: Page<int>
+//@ pair: Pair<string, List<double>>
+//@ both: Both
+//@ ten-levels: L1
+//@ choices: Choices
+//@ said: Said
+//@ topic: Topic
+//@ mood: Mood
+//@ shape: Shape
+//@ one: One
+//@ one-with-data: OneWithData
+//@ either: Either<Review, string>
+//@ int: int
+//@ long: long
+//@ byte: byte
+//@ double: double
+//@ bool: bool
+//@ string: string
+//@ optional-record: Review?
+//@ optional-topic: Topic?
+//@ optional-mood: Mood?
+//@ list-of-string: List<string>
+//@ list-of-review: List<Review>
+//@ list-of-lists: List<List<int?>>

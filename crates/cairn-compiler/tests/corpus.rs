@@ -31,6 +31,11 @@ const NOT_IN_CORPUS: &[(&str, &str)] = &[
         "needs a file with more than 200 errors; `tests/check_errors.rs` makes one",
     ),
     (
+        "C0306",
+        "said of `Std.Ai`'s `Llm.Ask<T>`, which isn't built yet; `src/schema/tests.rs` has a \
+         program for each reason",
+    ),
+    (
         "C0399",
         "an internal compiler error: a bug, so no program should produce it",
     ),

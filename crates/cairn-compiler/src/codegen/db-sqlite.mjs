@@ -221,7 +221,8 @@ const dbValues = (text, params) => {
     }
     DB_NUMBER.lastIndex = at;
     const m = DB_NUMBER.exec(text);
-    if (m === null) throw wrong();
+    // What a program's NaN or infinity comes as: JSON has neither, and a column mayn't.
+    if (m === null) throw /^-?(?:NaN|Infinity)/.test(text.slice(at, at + 9)) ? dbRefused("a statement was given a number that isn't finite") : wrong();
     at = DB_NUMBER.lastIndex;
     return { digits: m[0] };
   };

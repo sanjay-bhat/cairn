@@ -1,0 +1,142 @@
+// Std.Db (decision 0113): the project's one database, under `Db`. `cairn.toml` names its
+// file, so a program opens "the database". Its tables are what the project's migrations make,
+// the files in `db/`, and every statement is checked against them as the program is.
+//
+// The SQL of a call is a string written there. The compiler numbers each one and lists them in
+// the module, the host prepares them all when the database is opened, and a call says which by
+// its number: no text made while the program runs reaches the database but as a value.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Db;`. `Host.X(...)` and the `extern`s below reach the
+// loader's own functions, which only a file of the standard library may.
+using Std.Json;
+
+/// Why the database didn't do what was asked. Nothing a statement was given is in it. A later
+/// `0.1.x` may add a case, so a `match` on one needs a catch-all.
+public enum DbError {
+    /// There is no database here, or its file can't be used.
+    Unavailable(string Why),
+    /// The host refused: this run isn't granted that, or the `Db` is of a transaction that
+    /// has ended.
+    Refused(string Why),
+    /// The tables aren't what the program was checked against: a migration hasn't been
+    /// applied, or someone changed them by hand.
+    WrongSchema(string Why),
+    /// Another row has this already: the columns that may not repeat, `users.email`.
+    Duplicate(string Key),
+    /// A row refers to one that isn't there, or is referred to by one that is.
+    BrokenReference,
+    /// A `check` of the table's, or a column that may not be null.
+    CheckFailed(string Why),
+    /// Another had the database for as long as this waited.
+    Busy,
+    /// The rows, or one value, are over this many: rows, or bytes.
+    TooLarge(long Limit),
+    /// The host's limit on this run is reached.
+    BudgetExceeded(string Capability, long Limit),
+    /// Anything else, a column that holds what its type can't say among it.
+    Failed(string Why),
+}
+
+/// SQL written as a string at a call of `Db`'s: `$"select name from users where id = {id}"`.
+/// Each `{value}` is sent beside it and is never part of it. Nothing else makes one.
+public opaque record Sql(int Statement, string Values);
+
+/// The project's database, or a transaction on it: `let db = (await Db.Open())?;`.
+public opaque record Db(int Id) {
+    /// The database `cairn.toml` names. Asked again, it is the same one.
+    public static async Result<Db, DbError> Open() uses Db.Read
+        => (await HostDbOpen()).Map(id => Db(id)).MapErr(e => Db.Failure(e));
+
+    /// Every row, each a `T`, whose fields are filled by the columns of their names.
+    public async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read {
+        let rows = (await HostDbQuery(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
+        return match rows {
+            Ok(text) => Host.DbRead<List<T>>(text).MapErr(why => Db.Unread(why)),
+            Err(e) => Err(e),
+        };
+    }
+
+    /// The first row, or `None` where there is none.
+    public async Result<T?, DbError> First<T>(Sql sql) uses Db.Read {
+        let row = (await HostDbFirst(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
+        return match row {
+            Ok(Some(text)) => Host.DbRead<T>(text).Map(one => Some(one)).MapErr(why => Db.Unread(why)),
+            Ok(None) => Ok(None),
+            Err(e) => Err(e),
+        };
+    }
+
+    /// Changes rows, and says how many. Needs `Db.Write`.
+    public async Result<long, DbError> Execute(Sql sql) uses Db.Read
+        => (await HostDbExecute(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
+
+    /// What `work` does is saved when it gives `Ok`, and undone when it doesn't, however it
+    /// ends. `work` is handed a `Db` of its own, which ends with it; until then, a statement
+    /// on this one waits. A transaction inside a transaction is undone alone.
+    public async Result<Result<T, E>, DbError> Transaction<T, E>(Func<Db, Task<Result<T, E>>> work) uses Db.Read {
+        // Held from before the transaction begins until this returns, or stops: whatever is
+        // open then, and wasn't saved, the host undoes.
+        let ticket = HostDbTicket();
+        Db.Keep(HostDbHold(ticket));
+        let begun = await HostDbBegin(Id, ticket);
+        if (begun is Err(e)) {
+            return Err(Db.Failure(e));
+        }
+        let inside = begun.Unwrap();
+        let made = await work(Db(inside));
+        if (made is Ok(_)) {
+            let saved = await HostDbCommit(inside);
+            if (saved is Err(e)) {
+                return Err(Db.Failure(e));
+            }
+        }
+        return Ok(made);
+    }
+
+    private static void Keep(Task<int> task) { }
+
+    /// A row that wasn't what the host said it was.
+    private static DbError Unread(JsonError why) => DbError.Failed($"a row has {why.Found} at `{why.Path}`, where {why.Wanted} belongs");
+
+    /// Why a call failed, from the host's word for it.
+    private static DbError Failure(JsError e) => match e.Name {
+        "Unavailable" => DbError.Unavailable(e.Message),
+        "Refused" => DbError.Refused(e.Message),
+        "WrongSchema" => DbError.WrongSchema(e.Message),
+        "Duplicate" => DbError.Duplicate(e.Message),
+        "BrokenReference" => DbError.BrokenReference,
+        "CheckFailed" => DbError.CheckFailed(e.Message),
+        "Busy" => DbError.Busy,
+        "TooLarge" => DbError.TooLarge(long.Parse(e.Message) ?? 0L),
+        _ => DbError.Failed(e.Message),
+    };
+}
+
+[Js("open", module: "cairn:db")]
+async extern Result<int, JsError> HostDbOpen() uses Db.Read;
+
+[Js("query", module: "cairn:db", signal: true)]
+async extern Result<string, JsError> HostDbQuery(int db, int statement, string values) uses Db.Read;
+
+[Js("first", module: "cairn:db", signal: true)]
+async extern Result<string?, JsError> HostDbFirst(int db, int statement, string values) uses Db.Read;
+
+[Js("execute", module: "cairn:db", signal: true)]
+async extern Result<long, JsError> HostDbExecute(int db, int statement, string values) uses Db.Read;
+
+[Js("ticket", module: "cairn:db")]
+extern int HostDbTicket() uses Db.Read;
+
+// Never settled: it is cancelled when the transaction's call ends, however it ends, and the
+// host then undoes what was begun with this ticket and not saved.
+[Js("hold", module: "cairn:db", signal: true)]
+async extern int HostDbHold(int ticket) uses Db.Read;
+
+[Js("begin", module: "cairn:db", signal: true)]
+async extern Result<int, JsError> HostDbBegin(int db, int ticket) uses Db.Read;
+
+// It takes no signal: by then `work` has said `Ok`, and a commit half told of is worse than
+// one that is late.
+[Js("commit", module: "cairn:db")]
+async extern Result<void, JsError> HostDbCommit(int db) uses Db.Read;

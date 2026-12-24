@@ -35,7 +35,7 @@ pub const FIRST_FILE: usize = MAX_USER_FILES;
 
 /// How many there are. The compiler's own tests have one more, which gives them a schema
 /// and reads an answer as `Std.Ai` does.
-const COUNT: usize = if cfg!(test) { 12 } else { 11 };
+const COUNT: usize = if cfg!(test) { 13 } else { 12 };
 
 pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
@@ -129,10 +129,18 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         names: &["Llm", "LlmAnswered", "LlmFailure", "ModelError"],
         always: false,
     },
+    // The project's database (decision 0113).
+    Namespace {
+        path: "Std.Db",
+        file: FIRST_FILE + 11,
+        src: include_str!("../std/db.crn"),
+        names: &["Db", "DbError", "Sql"],
+        always: false,
+    },
     #[cfg(test)]
     Namespace {
         path: "Std.SchemaTest",
-        file: FIRST_FILE + 11,
+        file: FIRST_FILE + 12,
         src: crate::schema::tests::LIBRARY,
         names: &["Answered", "SchemaTest"],
         always: false,
@@ -180,7 +188,7 @@ pub fn asks_for(at: Span, name: &str) -> bool {
 /// The library's types that may gain members in a `0.1.x` (decision 0114), so a program may
 /// not add its own to them: `extend` on one is C0307. A type of the program's own that has
 /// one of these names is its own to extend.
-pub const MAY_GROW: &[&str] = &["Llm", "ModelError", "Db"];
+pub const MAY_GROW: &[&str] = &["Llm", "ModelError", "Db", "DbError"];
 
 /// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
 pub fn may_grow(at: Span, name: &str) -> bool {
@@ -194,6 +202,23 @@ pub const NAMES_A_MODEL: &[(&str, &str)] = &[("Std.Ai", "Ask"), ("Std.Ai", "Text
 /// Whether the method declared at `at` and called `name` is one of `NAMES_A_MODEL`.
 pub fn names_a_model(at: Span, name: &str) -> bool {
     of_span(at).is_some_and(|ns| NAMES_A_MODEL.contains(&(ns.path, name)))
+}
+
+/// The method of `Db`'s that takes SQL, if the one declared at `at` and called `name` does.
+pub fn takes_sql(at: Span, name: &str) -> Option<super::db::Method> {
+    use super::db::Method;
+    of_span(at).filter(|ns| ns.path == "Std.Db")?;
+    Some(match name {
+        "Query" => Method::Query,
+        "First" => Method::First,
+        "Execute" => Method::Execute,
+        _ => return None,
+    })
+}
+
+/// Whether the method declared at `at` and called `name` is `Db.Open`.
+pub fn opens_database(at: Span, name: &str) -> bool {
+    name == "Open" && of_span(at).is_some_and(|ns| ns.path == "Std.Db")
 }
 
 /// Those of `Host`'s functions that take a type and nothing that has it, so that it has to
@@ -234,6 +259,17 @@ pub fn host(name: &str) -> Option<(Vec<Ty>, Ty, &'static str, bool)> {
             "",
             false,
         ),
+        // A database's rows as the records they fill: JSON, but for an `Instant`, which is a
+        // whole number of nanoseconds (decision 0113).
+        "DbRead" => (
+            vec![Ty::Str],
+            Ty::Result(
+                Box::new(Ty::Param("T".into())),
+                Box::new(Ty::Named("JsonError".into(), Vec::new())),
+            ),
+            "",
+            false,
+        ),
         // The schema a model is asked to answer in for a `T`, as a constant; and whether it
         // asks for `{"value": ...}`, since `T` isn't a record (decision 0114). Neither calls
         // the loader: the compiler puts the answer in the code.
@@ -265,6 +301,7 @@ pub const HOST: &[&str] = &[
     "JsonWrite",
     "JsonArgument",
     "JsonRead",
+    "DbRead",
     "JsonSchema",
     "JsonWrapped",
     "TextLossy",

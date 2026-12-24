@@ -17,6 +17,7 @@ pub mod dts;
 pub mod ide;
 pub mod json;
 pub mod manifest;
+pub mod migrations;
 pub mod project;
 pub mod reach;
 pub mod schema;

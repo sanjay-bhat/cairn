@@ -669,7 +669,8 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
 
 /// The loader, with `llm.mjs` read into it where it says `@join llm` (decision 0114). That
 /// one is a file of its own, whose `export`s are for `scripts/test-llm.mjs`: joined, its names
-/// are the loader's.
+/// are the loader's. `db-sqlite.mjs` and `db.mjs` go in where it says `@join db` (decision
+/// 0113), without what they need only alone and what only `cairn db` uses.
 fn whole_loader() -> &'static str {
     static WHOLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     WHOLE.get_or_init(|| {
@@ -685,12 +686,26 @@ fn whole_loader() -> &'static str {
                 out.push('\n');
             }
         }
-        out
+        let (before, after) = out.split_once("// @join db").expect("the loader joins it");
+        let after = after.split_once('\n').map_or("", |(_, after)| after);
+        format!("{before}{}{}{after}", joined(DB_SQLITE), joined(DB))
     })
 }
 
 const LOADER: &str = include_str!("loader.mjs");
 const LLM: &str = include_str!("llm.mjs");
+const DB_SQLITE: &str = include_str!("db-sqlite.mjs");
+const DB: &str = include_str!("db.mjs");
+
+/// One of the database's two files as it is in the loader.
+fn joined(src: &str) -> String {
+    let own = without_region(src, "db-alone", "");
+    without_region(&own, "db-migrate", "")
+        .lines()
+        .filter(|l| !l.starts_with("import {") && !l.starts_with("export {"))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
 
 /// The JavaScript loader for `<name>.wasm`. `cairn build` writes it next to the module as
 /// `<name>.mjs`; `node <name>.mjs` runs the program.
@@ -710,7 +725,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 10], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 11], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -735,7 +750,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
-    if logs && host && json && http && serve && crypto && dom && env && llm {
+    // `Std.Db`'s database (decision 0113).
+    let db = own.iter().any(|m| m == "cairn:db");
+    if logs && host && json && http && serve && crypto && dom && env && llm && db {
         return loader_js(wasm_file_name);
     }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -743,13 +760,18 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .entry([
-            logs, host, json, http, serve, bindings, crypto, dom, env, llm,
+            logs, host, json, http, serve, bindings, crypto, dom, env, llm, db,
         ])
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
             if !llm {
                 // The part itself, and what it needs of the rest.
                 for region in LLM_REGIONS {
+                    src = without_region(&src, region, "");
+                }
+            }
+            if !db {
+                for region in DB_REGIONS {
                     src = without_region(&src, region, "");
                 }
             }
@@ -819,6 +841,19 @@ const LLM_REGIONS: [&str; 7] = [
     "llm-flag",
     "llm-give",
     "llm-keys",
+];
+
+/// The regions of the loader only a module that has a database has.
+const DB_REGIONS: [&str; 9] = [
+    "db-sqlite",
+    "db",
+    "db-own",
+    "db-options",
+    "db-hooks",
+    "db-given",
+    "db-flag",
+    "db-give",
+    "db-ready",
 ];
 
 /// Whether the module imports a function of the loader's whose name starts with `prefix`.
@@ -1021,7 +1056,25 @@ mod loader_tests {
         ] {
             assert!(has(&asking, part) && !has(&silent, part), "{part}");
         }
-        assert_eq!(with(&all, &[send, next, digest, find, get, ask]), full);
+        // `Std.Db`'s goes with a binding of `cairn:db`, and no program has the part that
+        // applies migrations, but for the tests' own tables in memory.
+        let open = "{\"name\":\"Open\",\"module\":\"cairn:db\",\"js\":\"open\",\"params\":[],\"ret\":\"void\"}";
+        let keeping = with(&bare, &[open]);
+        for part in [
+            "OWN_DB",
+            "dbConnect",
+            "dbGiven(",
+            "--database",
+            "node:sqlite",
+        ] {
+            assert!(has(&keeping, part) && !has(&silent, part), "{part}");
+            assert!(!has(&asking, part), "{part}");
+        }
+        assert!(!has(&full, "dbCopy") && !has(&full, "const plan ="));
+        assert_eq!(
+            with(&all, &[send, next, digest, find, get, ask, open]),
+            full
+        );
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
@@ -1039,6 +1092,7 @@ mod loader_tests {
         ]
         .iter()
         .chain(&LLM_REGIONS)
+        .chain(&DB_REGIONS)
         {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");
@@ -1068,13 +1122,24 @@ mod loader_tests {
                 })
                 .collect()
         };
-        let (ours, theirs) = (declared(LOADER), declared(LLM));
-        assert!(ours.len() > 100 && theirs.len() > 20);
-        let both: Vec<&String> = ours.intersection(&theirs).collect();
-        assert!(both.is_empty(), "{both:?}");
+        let parts = [
+            declared(LOADER),
+            declared(LLM),
+            declared(&joined(DB_SQLITE)),
+            declared(&joined(DB)),
+        ];
+        assert!(parts[0].len() > 100 && parts[1].len() > 20 && parts[2].len() > 20);
+        for (i, one) in parts.iter().enumerate() {
+            for other in &parts[i + 1..] {
+                let both: Vec<&String> = one.intersection(other).collect();
+                assert!(both.is_empty(), "{both:?}");
+            }
+        }
         // Read in whole, in its place, with none of its `export`s left.
         let whole = whole_loader();
         assert_eq!(whole.matches("OWN_LLM = {").count(), 1);
+        assert_eq!(whole.matches("const OWN_DB = {").count(), 1);
+        assert!(!whole.contains("db-alone") && !whole.contains("from \"./db-sqlite"));
         assert_eq!(
             whole.lines().filter(|l| l.starts_with("export ")).count(),
             LOADER.lines().filter(|l| l.starts_with("export ")).count()

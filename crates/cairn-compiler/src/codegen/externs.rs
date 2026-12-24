@@ -86,6 +86,8 @@ impl Gen<'_> {
             Ty::Bool => "\"bool\"".into(),
             Ty::Str => "\"string\"".into(),
             Ty::Void => "\"void\"".into(),
+            // To and from a database, its nanoseconds (`db.rs`).
+            Ty::Named(..) if self.storing && self.is_instant(t) => "\"long\"".into(),
             // `undefined` is `None`, so an option inside an option can't be told apart.
             Ty::Option(x) if matches!(**x, Ty::Option(_)) => return Err(t.clone()),
             Ty::Option(x) => format!("{{\"opt\":{}}}", self.js_desc(x, types)?),
@@ -333,8 +335,9 @@ impl Gen<'_> {
     }
 
     /// `(value) -> externref`: a compound value in the plain form.
-    pub(super) fn plain_out_body(&mut self, t: &Ty) -> Option<Body> {
+    pub(super) fn plain_out_body(&mut self, t: &Ty, stored: bool) -> Option<Body> {
         let mut g = FnGen::new(self, Ty::Void, false);
+        g.stored = stored;
         let vt = g.vt(t)?;
         g.nparams = 1;
         let span = Span::new(0, 0);
@@ -542,8 +545,9 @@ impl Gen<'_> {
 
     /// `(externref) -> value`: a compound value built from the plain form, which the loader
     /// has checked, so every part is what the type says.
-    pub(super) fn plain_in_body(&mut self, t: &Ty) -> Option<Body> {
+    pub(super) fn plain_in_body(&mut self, t: &Ty, stored: bool) -> Option<Body> {
         let mut g = FnGen::new(self, Ty::Void, false);
+        g.stored = stored;
         let vt = g.vt(t)?;
         g.nparams = 1;
         let span = Span::new(0, 0);
@@ -751,13 +755,27 @@ impl FnGen<'_, '_> {
             Ty::Double => self.import(Import::JsFromF64),
             Ty::Bool => self.import(Import::JsFromBool),
             Ty::Str => {}
+            // To a database, its nanoseconds (`db.rs`).
+            _ if self.stored && self.m.is_instant(t) => {
+                let made = self.m.struct_index(t);
+                self.emit(I::StructGet {
+                    struct_type_index: made,
+                    field_index: 0,
+                });
+                self.import(Import::JsFromI64);
+            }
             _ if self.m.is_host(t) => {}
             // A handle: the object itself.
             _ if self.m.is_handle(t) => self.emit(I::ExternConvertAny),
             // The `Bytes` itself, for the loader to copy out of the module's memory.
             Ty::Buffer(x) if **x == Ty::Byte => self.emit(I::ExternConvertAny),
             _ => {
-                let key = self.m.member_key(Member::ToJs(t.clone()));
+                let key = self
+                    .m
+                    .member_key(match self.stored && self.m.holds_instant(t) {
+                        true => Member::ToStored(t.clone()),
+                        false => Member::ToJs(t.clone()),
+                    });
                 self.call(key);
             }
         }
@@ -775,6 +793,11 @@ impl FnGen<'_, '_> {
             Ty::Double => self.import(Import::JsToF64),
             Ty::Bool => self.import(Import::JsToBool),
             Ty::Str => {}
+            _ if self.stored && self.m.is_instant(t) => {
+                self.import(Import::JsToI64);
+                let made = self.m.struct_index(t);
+                self.emit(I::StructNew(made));
+            }
             _ if self.m.is_host(t) => {}
             // A handle the loader checked it handed out as this type.
             _ if self.m.is_handle(t) => {
@@ -795,7 +818,12 @@ impl FnGen<'_, '_> {
                 }
             }
             _ => {
-                let key = self.m.member_key(Member::FromJs(t.clone()));
+                let key = self
+                    .m
+                    .member_key(match self.stored && self.m.holds_instant(t) {
+                        true => Member::FromStored(t.clone()),
+                        false => Member::FromJs(t.clone()),
+                    });
                 self.call(key);
             }
         }

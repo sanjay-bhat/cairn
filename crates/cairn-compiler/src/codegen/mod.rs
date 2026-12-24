@@ -13,6 +13,7 @@
 
 mod buffers;
 mod closures;
+mod db;
 mod deques;
 mod externs;
 pub mod lines;
@@ -122,6 +123,8 @@ pub struct Whole<'a> {
     pub package: Option<&'a (String, String)>,
     /// `[log]`'s settings, and whether this is a release build (decision 0087).
     pub log: &'a crate::project::LogSettings,
+    /// The project's database, whose migrations the module names (decision 0113).
+    pub database: Option<&'a crate::migrations::Database>,
     /// Whether the module counts its steps (decision 0093).
     pub steps: bool,
     /// The most linear memory it may have, in pages, when its host set one.
@@ -142,6 +145,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.sources = whole.sources;
         m.root = whole.root.to_string();
         m.package = whole.package.cloned();
+        m.database = whole.database;
         m.log_crumbs = whole.log.crumbs;
         if whole.log.building_release {
             m.log_release = whole.log.release.clone();
@@ -404,6 +408,16 @@ pub fn json_lines(wasm: &[u8]) -> Vec<String> {
 
 pub fn json_section(lines: &[String]) -> Vec<u8> {
     lines_of(JSON, lines)
+}
+
+/// The statements a module asks its database, and the migrations they were checked against
+/// (decision 0113).
+pub fn db_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, db::DB)
+}
+
+pub fn db_section(lines: &[String]) -> Vec<u8> {
+    lines_of(db::DB, lines)
 }
 
 /// The JavaScript modules a module's `extern`s bind, each once, in order: what its host has
@@ -705,6 +719,11 @@ struct Gen<'a> {
     logs: Vec<logs::LogEvent>,
     log_types: std::collections::BTreeMap<String, String>,
     package: Option<(String, String)>,
+    /// The project's database, the statements asked of it as `cairn.db` lists them, and
+    /// whether a descriptor is being made for its values (`db.rs`, decision 0113).
+    database: Option<&'a crate::migrations::Database>,
+    statements: Vec<String>,
+    storing: bool,
     /// A release build's `[log] release`: the level below which `Log` calls are left out;
     /// and `[log] crumbs`, the crash trail's length (decision 0087).
     log_release: Option<String>,
@@ -920,6 +939,9 @@ impl<'a> Gen<'a> {
             logs: Vec::new(),
             log_types: std::collections::BTreeMap::new(),
             package: None,
+            database: None,
+            statements: Vec::new(),
+            storing: false,
             log_release: None,
             log_crumbs: None,
             json_descs: Vec::new(),
@@ -1832,6 +1854,10 @@ impl<'a> Gen<'a> {
         if !json_lines.is_empty() {
             bytes.extend(lines_of(JSON, &json_lines));
         }
+        let db_lines = self.db_lines();
+        if !db_lines.is_empty() {
+            bytes.extend(lines_of(db::DB, &db_lines));
+        }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(
                 &bytes,
@@ -2053,6 +2079,8 @@ struct FnGen<'g, 'a> {
     returns_this: bool,
     /// In generic code: what each generic parameter stands for in this copy.
     subst: Vec<(String, Ty)>,
+    /// Values are going to or from the project's database (`db.rs`).
+    stored: bool,
     /// Expressions whose type arguments came from where they're used (see `expr_inner`).
     refined: HashMap<(u32, u32), Ty>,
     /// How many hidden locals `?.` has made, for their names.
@@ -2115,6 +2143,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             home: None,
             returns_this: false,
             subst: Vec::new(),
+            stored: false,
             refined: HashMap::new(),
             hidden: 0,
             is_binds: Vec::new(),
@@ -3477,6 +3506,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         match &e.kind {
             ExprKind::Lit(lit) => {
+                if self.m.types.statement(e.span).is_some() {
+                    let Lit::Str(parts) = lit else { return Err(()) };
+                    return self.sql(parts, e.span);
+                }
                 self.lit(lit, &t, e.span, false)?;
                 Ok(t)
             }
@@ -4632,7 +4665,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         // A value as JSON text, and a text read as a `T` (decision 0078): the value crosses
         // in the plain form, with the number of its type's descriptor.
-        if matches!(name, "JsonWrite" | "JsonArgument" | "JsonRead") {
+        if matches!(name, "JsonWrite" | "JsonArgument" | "JsonRead" | "DbRead") {
             return self.host_json(name, args, &ret, span);
         }
         if crate::check::std_ns::OF_A_TYPE.contains(&name) {
@@ -4702,7 +4735,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn host_json(&mut self, name: &str, args: &[Arg], ret: &Ty, span: Span) -> R<Ty> {
-        let read = name == "JsonRead";
+        let stored = name == "DbRead";
+        let read = name == "JsonRead" || stored;
         // What `T` is here: written (`JsonRead<T>`), or the argument's own type.
         let t = match read {
             true => {
@@ -4711,7 +4745,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             false => self.ty(&args[0].value),
         };
-        let k = match self.m.json_desc(&t) {
+        let desc = match stored {
+            true => self.m.stored_desc(&t),
+            false => self.m.json_desc(&t),
+        };
+        let k = match desc {
             Ok(k) => k,
             Err(part) => {
                 // The checker refuses this first (C0299): a program that gets here is a bug.
@@ -4737,6 +4775,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return Ok(Ty::Never);
             }
         }
+        // The host writes a row's fields by their exact names.
+        if stored {
+            self.emit(Instruction::I32Const(1));
+        }
         // The descriptor's number goes between the text and `strict`.
         let strict = self.new_local(ValType::I32);
         self.emit(Instruction::LocalSet(strict));
@@ -4745,7 +4787,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.import(Import::JsonRead);
         let made = self.concrete(ret.clone().subst(&[("T".to_string(), t)]));
         self.valtype(&made, span)?;
-        self.plain_in(&made);
+        match stored {
+            true => self.as_stored(|g| g.plain_in(&made)),
+            false => self.plain_in(&made),
+        }
         Ok(made)
     }
 

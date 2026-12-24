@@ -57,6 +57,9 @@ pub struct Layout {
     /// The models its `[llm.<name>]` tables name (decision 0114). A call that names another
     /// is C0308. `None` where nothing was read from a manifest.
     pub models: Option<Vec<String>>,
+    /// Its database (decision 0113): the migrations in `db` and what they make. `None` where
+    /// its `cairn.toml` has no `[database]`, or nothing was read.
+    pub database: Option<crate::migrations::Database>,
     /// `[package]`'s name and version, which log records carry as `service` and `version`
     /// (decision 0073). `None` where nothing was read from a manifest.
     pub package: Option<(String, String)>,
@@ -815,6 +818,7 @@ mod tests {
         let layout = Layout {
             modules: None,
             models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: "Acme".into(),
@@ -892,6 +896,7 @@ mod tests {
         let layout = Layout {
             modules: None,
             models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: "Acme".into(),
@@ -974,6 +979,7 @@ mod tests {
         let layout = Layout {
             modules: None,
             models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: "Acme".into(),

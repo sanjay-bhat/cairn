@@ -143,6 +143,8 @@ pub struct Column {
     pub named: bool,
     pub ty: SqlType,
     pub nullable: bool,
+    /// Where it is selected.
+    pub at: At,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,6 +213,7 @@ pub fn check_query(schema: &Schema, parts: &[Part]) -> Result<Checked, Vec<SqlEr
             for param in &mut checked.params {
                 param.null_safe.iter_mut().for_each(|(at, _)| place(at));
             }
+            checked.columns.iter_mut().for_each(|c| place(&mut c.at));
             Ok(checked)
         }
         Err(mut errors) => {
@@ -248,6 +251,7 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
     let columns = columns.into_iter().map(|c| Column {
         named: c.name.is_some(),
         name: c.name.unwrap_or_else(|| write(c.span)),
+        at: lx.at(c.span),
         ty: c.ty,
         nullable: c.null,
     });

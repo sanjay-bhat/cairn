@@ -1224,6 +1224,11 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                     bytes.extend(codegen::json_section(&json));
                     changed = true;
                 }
+                let db = codegen::db_lines(&original);
+                if codegen::db_lines(&bytes) != db {
+                    bytes.extend(codegen::db_section(&db));
+                    changed = true;
+                }
                 if changed {
                     std::fs::write(path, &bytes)
                         .map_err(|e| format!("error: can't write {}: {e}", path.display()))?;
@@ -1552,6 +1557,7 @@ fn run_command(args: &[String]) -> Outcome {
     let mut granted = o.grant.clone();
     let mut secrets = Vec::new();
     let mut models = Vec::new();
+    let mut database = None;
     // The JavaScript modules this run hands the program: a project's from its manifest, a
     // file's from `--module` (decision 0063). Each a file, as a URL Node can import.
     let mut handed: Vec<(String, String)> = Vec::new();
@@ -1564,6 +1570,7 @@ fn run_command(args: &[String]) -> Outcome {
             granted.extend(found.run_grant.iter().cloned());
             secrets.extend(found.run_secrets.iter().cloned());
             models.extend(found.models.iter().cloned());
+            database = found.database.map(|d| (d.file, found.root.clone()));
             modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
         }
@@ -1706,6 +1713,10 @@ fn run_command(args: &[String]) -> Outcome {
             }
             for model in &models {
                 command.arg("--model").arg(model.flag());
+            }
+            if let Some((file, root)) = &database {
+                command.arg("--database").arg(file);
+                command.arg("--project").arg(plain_path(root.clone()));
             }
             for (name, url) in &handed {
                 command.arg("--module").arg(format!("{name}={url}"));

@@ -142,6 +142,10 @@ pub(super) enum Member {
     /// A compound value taken apart for JavaScript, and one built back (decision 0069).
     ToJs(Ty),
     FromJs(Ty),
+    /// The same two for a value a database holds, whose `Instant`s are whole numbers
+    /// (`db.rs`).
+    ToStored(Ty),
+    FromStored(Ty),
     /// The way into a function value of this type that was lent to JavaScript (decision
     /// 0085): `(the value, its arguments in the plain form) -> its result in that form`,
     /// exported as `cairn.fn.N`.
@@ -1055,8 +1059,10 @@ impl<'a> Gen<'a> {
             Member::Eq(t) => self.eq_body(&t),
             Member::Order(t) => self.order_body(&t),
             Member::Str(t) => self.str_body(&t),
-            Member::ToJs(t) => self.plain_out_body(&t),
-            Member::FromJs(t) => self.plain_in_body(&t),
+            Member::ToJs(t) => self.plain_out_body(&t, false),
+            Member::FromJs(t) => self.plain_in_body(&t, false),
+            Member::ToStored(t) => self.plain_out_body(&t, true),
+            Member::FromStored(t) => self.plain_in_body(&t, true),
             Member::Lent(t) => self.lent_body(&t),
             Member::HostStream(key, item) => self.host_stream_body(&key, &item),
             Member::Exported(i) => self.exported_body(i),

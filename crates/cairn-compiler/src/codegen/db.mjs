@@ -1,0 +1,497 @@
+// The host's half of `Std.Db` (decision 0113): SQLite, through Node's own `node:sqlite`.
+//
+// The module it serves isn't trusted. Its `cairn.db` section holds a numbered list of
+// statements, and it calls them by number, so no import takes SQL. But the section came with
+// the module, so it may lie: what a statement does is what SQLite says it does, when it is
+// prepared under an authorizer that allows only what the run was granted. Every statement is
+// prepared before the program is handed anything.
+//
+// The loader joins this file to itself. What it needs of the host is `hooks`:
+//   hooks.granted(capability)   whether the run was granted it
+//   hooks.panic(text)           ends the program
+//   hooks.atEnd(f)              calls `f` when the run is over, however it ends
+//   hooks.db                    undefined for a project with no database, or
+//     { file, root,             the database's file, and the project's folder it must be in
+//       section,                the module's `cairn.db`, parsed
+//       open,                   gives `node:sqlite`, or its class (`Database`, once `DatabaseSync`)
+//       memory,                 for a test: the project's migrations, `[{ number, name, text }]`,
+//                               instead of `file`. The same array for each test is quicker.
+//       wait }                  how long a statement waits for its turn, in milliseconds (5,000)
+//
+// Every failure is an `Error` whose `name` is the case of `DbError` and whose `message` is
+// what the case carries. No message holds a value, a path or a statement's text.
+//
+// `db-sqlite.mjs` is the other half, before this one. Joined to the loader, both lose their
+// `import` and `export` lines and the `db-alone` region, whose names the loader has.
+import { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbImage } from "./db-sqlite.mjs";
+
+// @region db-alone: what the loader has already, under the same name.
+const getRandom = globalThis.crypto?.getRandomValues?.bind(globalThis.crypto);
+// @end db-alone
+
+// @region db: left out of a module that binds none of `cairn:db`.
+// ---- A program's database ----
+
+/** `cairn:db` for one instance of a program, and `close`, for when its run is over. */
+const makeDb = (hooks) => {
+  let c = null;
+  let statements = [];
+  let writes = false;
+  let version = 0n;
+  let over = false;
+  let opening = null;
+  const ended = () => over;
+  const wait = () => hooks.db?.wait ?? DB_WAIT;
+
+  // Each `Db` the program holds, by its number: the connection, or a transaction, whose
+  // `parent` is the one it was begun on. The numbers are random, so one from another
+  // instance, or a guess, is none of these.
+  const nodes = new Map();
+  const node = (parent) => {
+    const pick = new Uint32Array(1);
+    do getRandom(pick);
+    while ((pick[0] >>>= 1) === 0 || nodes.has(pick[0]));
+    const n = { id: pick[0], parent, depth: parent === null ? 0 : parent.depth + 1, child: null, waiting: new Set(), used: false, ending: false, lost: false };
+    nodes.set(n.id, n);
+    return n;
+  };
+  const find = (id) => {
+    const n = nodes.get(id);
+    if (over || n === undefined || n.ending) throw dbRefused("that `Db` isn't open: a transaction's ends with it");
+    n.used = true;
+    return n;
+  };
+  const drop = (n) => {
+    nodes.delete(n.id);
+    n.ending = true;
+    if (n.parent === null) return;
+    n.parent.child = null;
+    // In the order they came, and each looks again: the first may begin a transaction.
+    for (const wake of [...n.parent.waiting]) wake();
+  };
+
+  // Everything that waits now, so that the end of the run leaves no timer behind.
+  const sleeping = new Set();
+  const sleep = (ms, among, signal) =>
+    new CorePromise((resolve) => {
+      const wake = () => {
+        dbUntimer(timer);
+        sleeping.delete(wake);
+        among?.delete(wake);
+        signal?.removeEventListener("abort", wake);
+        resolve();
+      };
+      const timer = dbTimer(wake, ms);
+      sleeping.add(wake);
+      among?.add(wake);
+      signal?.addEventListener("abort", wake);
+    });
+
+  // Runs `job` on a `Db` when it is that one's turn. While a transaction begun on it is open
+  // it isn't: there is one connection, so a statement run then would be part of the
+  // transaction. And while another process holds the lock, it is asked for again. The turn
+  // is looked at after every wait, with nothing between that and `job`.
+  const inTurn = async (id, signal, job, table) => {
+    const until = dbNow() + wait();
+    let tries = 0;
+    for (;;) {
+      const n = find(id);
+      if (signal?.aborted) throw dbError("Busy");
+      if (n.child === null) {
+        if (n.lost || (n.depth > 0 && !c.made.isTransaction)) throw lose(n);
+        try {
+          return job(n);
+        } catch (e) {
+          const why = explain(e, table);
+          // Some failures end the whole transaction (a full disk, `insert or rollback`). What
+          // came next would then be saved by itself, with nothing to undo it.
+          if (n.depth > 0 && !c.made.isTransaction) lose(n);
+          if (why.name !== "Busy" || dbNow() >= until) throw why;
+        }
+        await sleep(Math.min(DB_AGAIN[tries++] ?? 50, Math.max(until - dbNow(), 0)), null, signal);
+      } else {
+        const left = until - dbNow();
+        if (left <= 0) throw dbError("Busy");
+        await sleep(left, n.waiting, signal);
+      }
+    }
+  };
+  const lose = (n) => {
+    for (let at = n; at.parent !== null; at = at.parent) at.lost = true;
+    return dbError("Failed", "the database ended this transaction by itself, and nothing in it was saved");
+  };
+  const explain = (e, table) => {
+    const why = dbFailure(e, table);
+    // Prepared once already, so if it can't be read now the tables aren't the same.
+    if (e?.errcode === 1) {
+      try {
+        if (c.ask("pragma schema_version")[0][0] !== version) return dbError("WrongSchema", "the database's tables changed while the program ran");
+      } catch {
+        // Someone holds the lock: then there is only the first failure to tell.
+      }
+    }
+    return why;
+  };
+
+  // ---- Opening ----
+
+  // What the authorizer saw while a statement was prepared: whether it is one that reads or
+  // writes rows at all, and which tables it writes.
+  let tables = new Set();
+  let seen = null;
+  const guard = (does, a, b, base) => {
+    if (seen !== null) seen.rows = true;
+    switch (does) {
+      case DB_DOES.select:
+        return true;
+      case DB_DOES.function:
+        return DB_FUNCTIONS.has(b);
+      case DB_DOES.read:
+        return (tables.has(a) || a === "json_each") && (base === "main" || !base);
+      case DB_DOES.insert:
+      case DB_DOES.update:
+      case DB_DOES.delete:
+        if (!writes || base !== "main" || !tables.has(a)) return false;
+        if (seen !== null) seen.table ??= a;
+        return true;
+    }
+    // Everything else: `attach`, `pragma`, making or changing a table, a transaction of the
+    // program's own, a temporary table, `with recursive`, and what SQLite adds next.
+    return false;
+  };
+
+  // Prepares a statement and holds what the section says of it against what SQLite does.
+  const prepare = (s, i) => {
+    const refused = (why) => dbRefused(`the program's statement ${i} ${why}`);
+    if (s.sql.includes("\0")) throw refused("has a zero character in it");
+    seen = { rows: false, table: undefined };
+    let made, whole, columns;
+    try {
+      made = c.prepare(s.sql);
+      // Nothing was asked: nothing but a comment, or `vacuum into`, which asks when it runs.
+      // First, since Deno crashes when it is asked about a statement that isn't one.
+      if (!seen.rows) throw refused("isn't a `select`, `insert`, `update` or `delete`");
+      whole = made.sourceSQL;
+      columns = made.columns().length;
+    } catch (e) {
+      if (e.errcode === 23) throw refused("does something this run isn't granted, or no program may");
+      const why = dbFailure(e);
+      throw why.name === "Failed" ? refused(`can't be prepared: ${dbSays(e)}`) : why.name === "TooLarge" ? refused("is too long") : why;
+    }
+    const { table } = seen;
+    seen = null;
+    // SQLite reads up to the first `;` and says nothing of what follows it.
+    if (whole !== s.sql) throw refused("is more than one statement");
+    if ((table !== undefined) !== s.writes) throw refused(s.writes ? "says it writes, and it reads" : "says it reads, and it writes");
+    if (columns !== s.columns.length) throw refused("gives other columns than the program says");
+    // A parameter given no value is null, in silence. How many there are SQLite tells only by
+    // refusing one too many: a text too long to bind is refused before anything runs, for
+    // its length where there is a parameter, and for its place where there isn't.
+    const count = s.params.length;
+    if (tooFar(made, count + 1) !== 25 || (count > 0 && tooFar(made, count) !== 18)) throw refused("has other parameters than the program says");
+    s.made = made;
+    s.table = table;
+  };
+  const tooFar = (made, place) => {
+    const values = Array(place).fill(null);
+    // SQLite takes no limit under 30.
+    values[place - 1] = " ".repeat(64);
+    c.made.limits.length = 32;
+    try {
+      made.get(...values);
+    } catch (e) {
+      return e?.errcode;
+    } finally {
+      c.made.limits.length = DB_LIMITS.length;
+    }
+    return undefined;
+  };
+
+  const connect = async () => {
+    const given = hooks.db;
+    if (given === undefined || given === null) throw dbError("Unavailable", "this program's host gives it no database");
+    const section = dbSection(given.section);
+    const Database = dbClass(await dbDriver(given.open));
+    writes = hooks.granted("Db.Write");
+    const options = { reads: !writes, limits: DB_LIMITS, guard, keys: true };
+    let made;
+    if (given.memory) {
+      const image = await dbImage(Database, given.memory);
+      made = dbConnect(Database, ":memory:", options);
+      made.mine(() => made.made.deserialize(image));
+    } else {
+      const place = await dbPlace(given.file, given.root, false);
+      made = await dbPatient(wait(), () => dbConnect(Database, place.path, options), ended);
+    }
+    try {
+      const state = await dbPatient(wait(), () => dbState(made), ended);
+      const pending = await dbPending(state, section.migrations);
+      if (pending.length > 0) throw dbError("WrongSchema", `the database is without migration ${pending[0].number}: \`cairn db migrate --apply\` applies it`);
+      if (over) throw dbRefused("the run is over");
+      c = made;
+      tables = new Set(state.tables);
+      await dbPatient(wait(), () => {
+        version = made.ask("pragma schema_version")[0][0];
+        section.statements.forEach(prepare);
+      }, ended);
+      if (over) throw dbRefused("the run is over");
+    } catch (e) {
+      c = null;
+      made.close();
+      throw dbFailure(e);
+    } finally {
+      seen = null;
+    }
+    statements = section.statements;
+    return node(null).id;
+  };
+
+  const open = async () => {
+    if (!hooks.granted("Db.Read")) hooks.panic("opening the database needs `Db.Read`, which this program's host doesn't grant");
+    if (over) throw dbRefused("the run is over");
+    // One connection for the run: asked again, it is the same `Db`.
+    try {
+      return await (opening ??= connect());
+    } catch (e) {
+      opening = null;
+      throw e;
+    }
+  };
+
+  // ---- Statements ----
+
+  const statement = (i) => {
+    if (!isInteger(i) || i < 0 || i >= statements.length) throw dbRefused("the program has no such statement");
+    return statements[i];
+  };
+
+  // The rows of a statement as JSON texts, no more than `most`, each read and written before
+  // the next, so that an answer too large is stopped where it becomes one.
+  const rows = (s, values, most) => {
+    const out = [];
+    let bytes = 2;
+    const it = apply(s.made.iterate, s.made, values);
+    try {
+      while (out.length < most) {
+        const { done, value } = it.next();
+        if (done) break;
+        if (out.length === DB_ROWS) throw dbError("TooLarge", `${DB_ROWS}`);
+        let text = "";
+        for (let i = 0; i < s.columns.length; i++) {
+          const piece = s.columns[i].before + dbWrite(s.columns[i], value[i]);
+          bytes += dbBytes(piece);
+          if (bytes > DB_BYTES) throw dbError("TooLarge", `${DB_BYTES}`);
+          text += piece;
+        }
+        bytes += 2;
+        out.push(`${text}}`);
+      }
+    } finally {
+      // Puts the statement back at its start: one left halfway holds the lock.
+      it.return?.();
+    }
+    return out;
+  };
+  // A statement that writes and gives rows has written all of them by the first it gives. If
+  // the answer is then too large, or a row isn't what it should be, the writing is undone.
+  const returned = (n, s, values, most) => {
+    if (!s.writes) return rows(s, values, most);
+    c.exec(n.depth === 0 ? "begin immediate" : "savepoint cairn_statement");
+    try {
+      const out = rows(s, values, most);
+      c.exec(n.depth === 0 ? "commit" : "release cairn_statement");
+      return out;
+    } catch (e) {
+      if (c.made.isTransaction) c.exec(n.depth === 0 ? "rollback" : "rollback to cairn_statement; release cairn_statement");
+      throw e;
+    }
+  };
+  const ask = async (id, i, text, most, signal) => {
+    find(id);
+    const s = statement(i);
+    if (s.columns.length === 0) throw dbRefused("that statement gives no rows");
+    const values = dbValues(text, s.params);
+    return inTurn(id, signal, (n) => returned(n, s, values, most), s.table);
+  };
+  const query = async (id, i, text, signal) => `[${(await ask(id, i, text, Infinity, signal)).join(",")}]`;
+  // The first row's JSON, or `undefined` where there is none.
+  const first = async (id, i, text, signal) => (await ask(id, i, text, 1, signal))[0];
+  const execute = async (id, i, text, signal) => {
+    find(id);
+    const s = statement(i);
+    if (!s.writes) throw dbRefused("that statement changes nothing");
+    const values = dbValues(text, s.params);
+    return inTurn(id, signal, () => BigInt(apply(s.made.run, s.made, values).changes), s.table);
+  };
+
+  // ---- Transactions ----
+
+  // With `Db.Write` the lock is taken at once: a transaction that read first and then wrote
+  // could find another had written between, and no wait would mend that.
+  const begin = async (id, signal) => {
+    const n = await inTurn(id, signal, (parent) => {
+      c.exec(parent.depth > 0 ? `savepoint cairn_${parent.depth}` : writes ? "begin immediate" : "begin");
+      return (parent.child = node(parent));
+    });
+    // A task cancelled as this is handed to it never learns its number, and the transaction
+    // would keep everything after it waiting.
+    signal?.addEventListener("abort", () => {
+      if (!n.used && nodes.has(n.id)) rollback(n.id).catch(() => {});
+    });
+    return n.id;
+  };
+  const ending = (id) => {
+    const n = find(id);
+    if (n.parent === null) throw dbRefused("that `Db` isn't a transaction");
+    if (n.child !== null) throw dbRefused("a transaction begun inside that one is still open");
+    return n;
+  };
+  const undo = (n) => {
+    if (n.lost || !c.made.isTransaction) return;
+    c.exec(n.depth === 1 ? "rollback" : `rollback to cairn_${n.depth - 1}; release cairn_${n.depth - 1}`);
+  };
+  // Saved, or, if it throws, undone. A reader elsewhere can hold it up, so it is tried for as
+  // long as a statement is; nothing else runs on the transaction meanwhile.
+  const commit = async (id) => {
+    const n = ending(id);
+    n.ending = true;
+    try {
+      if (n.lost || !c.made.isTransaction) throw lose(n);
+      const until = dbNow() + wait();
+      for (let i = 0; ; i++) {
+        try {
+          c.exec(n.depth === 1 ? "commit" : `release cairn_${n.depth - 1}`);
+          return;
+        } catch (e) {
+          const why = dbFailure(e);
+          if (why.name !== "Busy" || dbNow() >= until) throw why;
+        }
+        await sleep(DB_AGAIN[i] ?? 50, null);
+        if (over) throw dbRefused("the run is over");
+      }
+    } catch (e) {
+      if (!over) undo(n);
+      throw e;
+    } finally {
+      drop(n);
+    }
+  };
+  const rollback = async (id) => {
+    const n = ending(id);
+    try {
+      undo(n);
+    } catch (e) {
+      throw dbFailure(e);
+    } finally {
+      drop(n);
+    }
+  };
+
+  const close = () => {
+    if (over) return;
+    over = true;
+    nodes.clear();
+    // Closing undoes what wasn't committed.
+    c?.close();
+    for (const wake of [...sleeping]) wake();
+  };
+  return { __proto__: null, open, query, first, execute, begin, commit, rollback, close };
+};
+
+// Granted by `Db.Read`, the least that opens one: `Db` and `Db.Write` cover it, and a run
+// granted only `Db.Read` isn't granted `Db`.
+const OWN_DB = {
+  __proto__: null,
+  needs: "Db.Read",
+  exports: (hooks) => {
+    const { open, query, first, execute, begin, commit, rollback, close } = makeDb(hooks);
+    hooks.atEnd(close);
+    return { __proto__: null, open, query, first, execute, begin, commit, rollback };
+  },
+};
+// @end db
+
+// @region db-migrate: `cairn db migrate`'s own. No program carries it.
+/**
+ * What `migrate` would do, changing nothing: `{ made, applied, pending }`, whether the file is
+ * there, how many migrations it has, and those it hasn't, as `[{ number, name }]`. Throws as
+ * `migrate` does where the files and the database can't both be right. `open` gives
+ * `node:sqlite`.
+ */
+const plan = async ({ file, root, migrations, open, wait = DB_WAIT }) => {
+  const files = await dbFiles(migrations);
+  const Database = dbClass(await dbDriver(open));
+  const place = await dbPlace(file, root, true);
+  const listed = (pending) => pending.map(({ number, name }) => ({ number, name }));
+  if (!place.made) return { made: false, applied: 0, pending: listed(files) };
+  const c = await dbPatient(wait, () => dbConnect(Database, place.path, { reads: true, limits: { attach: 0 }, guard: () => false, keys: true }));
+  try {
+    const state = await dbPatient(wait, () => dbState(c));
+    return { made: true, applied: state.applied.length, pending: listed(await dbPending(state, files)) };
+  } finally {
+    c.close();
+  }
+};
+
+/**
+ * Applies the migrations a database hasn't had, all or none, and gives
+ * `{ applied: [{ number, name }], backup }`: the backup is the name of a copy made beside the
+ * file first, or null where there was nothing to copy. `now` gives the time to write down, in
+ * milliseconds.
+ *
+ * They run in one transaction that takes the lock before it looks at what was applied. So two
+ * of these at once can't both apply one, the copy is of the database as they found it, and a
+ * failure in the last undoes the first.
+ */
+const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Date.now }) => {
+  const files = await dbFiles(migrations);
+  const sqlite = await dbDriver(open);
+  const Database = dbClass(sqlite);
+  const place = await dbPlace(file, root, true);
+  const connect = (reads) => dbPatient(wait, () => dbConnect(Database, place.path, { reads, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false }));
+  const c = await connect(false);
+  try {
+    await dbPatient(wait, () => c.exec("begin immediate"));
+    const state = dbState(c);
+    const pending = await dbPending(state, files);
+    if (pending.length === 0) return { applied: [], backup: null };
+    const backup = state.schema === "[]" && state.applied.length === 0 ? null : await dbCopy(sqlite?.backup, connect, place.path, now());
+    await dbApply(c, pending, () => BigInt(now()));
+    await dbPatient(wait, () => c.exec("commit"));
+    return { applied: pending.map(({ number, name }) => ({ number, name })), backup };
+  } catch (e) {
+    throw dbFailure(e);
+  } finally {
+    // Undoes whatever wasn't committed.
+    c.close();
+  }
+};
+
+// A copy of the whole database, its WAL included, read through a second connection while the
+// first holds the lock, so that it can't change. The empty file is made first, with the
+// original's permissions, and only if there is none of that name.
+const dbCopy = async (backup, connect, path, at) => {
+  const fs = await import("node:fs");
+  const { basename } = await import("node:path");
+  const stamp = new Date(at).toISOString().replace(/[-:]/g, "").replace(".", "-");
+  const to = `${path}.backup-${stamp}`;
+  const failed = () => dbError("Unavailable", "the database couldn't be copied first, so nothing was applied");
+  if (typeof backup !== "function") throw failed();
+  let from;
+  let made = false;
+  try {
+    fs.closeSync(fs.openSync(to, "wx", fs.statSync(path).mode & 0o777));
+    made = true;
+    from = await connect(true);
+    await backup(from.made, to);
+  } catch {
+    if (made) fs.rmSync(to, { force: true });
+    throw failed();
+  } finally {
+    from?.close();
+  }
+  return basename(to);
+};
+// @end db-migrate
+
+export { OWN_DB, makeDb, migrate, plan };

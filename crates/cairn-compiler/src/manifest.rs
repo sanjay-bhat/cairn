@@ -431,6 +431,12 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         if let Some((what, inside)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
             match what {
                 "Net" => host_named(inside).map_err(|why| format!("`{name}`: {why}"))?,
+                "Llm" if services::model_name(inside) => {}
+                "Llm" => {
+                    return Err(format!(
+                        "`{name}` doesn't name a model: write one as in `Llm(fast)`, in small letters, digits and `-`"
+                    ))
+                }
                 "Env" if variable(inside) => {}
                 "Env" => {
                     return Err(format!(
@@ -439,7 +445,7 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
                 }
                 _ => {
                     return Err(format!(
-                        "`{name}`: only `Net` and `Env` are granted for what they name, as in `Net(api.example.com)` and `Env(PORT)`"
+                        "`{name}`: only `Net`, `Env` and `Llm` are granted for what they name, as in `Net(api.example.com)`, `Env(PORT)` and `Llm(fast)`"
                     ))
                 }
             }
@@ -982,6 +988,7 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
     }
     Ok(Layout {
         modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
+        models: Some(m.models.iter().map(|x| x.name.clone()).collect()),
         root: root_space,
         members,
         package: Some((m.name.clone(), m.version.clone().unwrap_or_default())),

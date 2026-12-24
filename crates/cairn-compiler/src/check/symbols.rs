@@ -1253,6 +1253,19 @@ pub fn collect_in(
             symbols.std_ext[at].1 = def;
             continue;
         };
+        // One of the library's that may gain a member in a later `0.1.x`, which a program's
+        // own of that name would stand in the way of (decision 0114).
+        if super::std_ns::may_grow(def.span, &def.name) && !super::std_ns::is_std(x.target.span) {
+            diags.push(
+                Diagnostic::error(
+                    "C0307",
+                    format!("`{}` can't be extended", def.name),
+                    x.target.span,
+                )
+                .with_label("the library's, and still growing")
+                .with_note("a later 0.1.x may add a member, and one of your own by that name would stop your program building: write a function that takes what you need, or a type of your own"),
+            );
+        }
         let generics = def.generics.clone();
         let mut def = TypeDef::clone(def);
         for t in &x.implements {

@@ -446,13 +446,12 @@ pub const STD_TYPES: &[&str] = &[
     "From",
     "Hashable",
     "Iterable",
-    "ModelError",
     "Schema",
 ];
 
 /// Standard-library values: namespaces and functions with no signatures yet.
 pub const STD_VALUES: &[&str] = &[
-    "Agent", "Assert", "Chat", "Console", "Dataset", "Llm", "Log", "Math", "Schema", "Score",
+    "Agent", "Assert", "Chat", "Console", "Dataset", "Log", "Math", "Schema", "Score",
     "Std", "Task", "panic",
 ];
 

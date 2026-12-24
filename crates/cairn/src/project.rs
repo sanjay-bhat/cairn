@@ -19,6 +19,8 @@ pub struct Found {
     pub test_grant: Vec<String>,
     /// The secrets it names for a run, and where each may go (decision 0100).
     pub run_secrets: Vec<(String, String)>,
+    /// The models it names, as `[llm.<name>]` has them (decision 0114).
+    pub models: Vec<cairn_compiler::services::Model>,
     /// The JavaScript modules its manifest lists, and where each comes from.
     pub modules: Vec<(String, cairn_compiler::manifest::Source)>,
 }
@@ -193,6 +195,7 @@ pub fn load(root: &Path) -> Result<Found, String> {
         run_grant: m.run_grant,
         test_grant: m.test_grant,
         run_secrets: m.run_secrets,
+        models: m.models,
         modules: m.modules,
     })
 }

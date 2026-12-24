@@ -126,7 +126,7 @@ fn usage() -> String {
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach|logs|wire] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] [file.crn or project folder]\n");
     out.push_str("cairn new <starter> <folder>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--model \"<name>=<who>/<model> key <NAME>\"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
@@ -772,6 +772,9 @@ struct BuildOptions {
     /// `cairn run --secret STRIPE_KEY=api.stripe.com`: a secret of the environment's, and
     /// where it may go (decision 0100).
     secrets: Vec<(String, String)>,
+    /// `cairn run --model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"`: a model,
+    /// by the name the program asks for it by (decision 0114).
+    models: Vec<cairn_compiler::services::Model>,
     /// `cairn run --module shapes=./shapes.mjs`: a JavaScript module handed to a program of
     /// one file, which has no manifest to list it (decision 0063).
     modules: Vec<(String, String)>,
@@ -786,7 +789,9 @@ struct BuildOptions {
 /// `--grant=Net` as `--grant Net`, for the options that take a value: the npm command reads
 /// both, and so does most of what people type every day.
 fn equals_apart(args: &[String]) -> Vec<String> {
-    let valued = ["--grant", "--secret", "--module", "--listen", "--steps"];
+    let valued = [
+        "--grant", "--secret", "--model", "--module", "--listen", "--steps",
+    ];
     args.iter()
         .flat_map(|a| match a.split_once('=') {
             Some((name, value)) if valued.contains(&name) => vec![name.into(), value.into()],
@@ -835,6 +840,12 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                     return Err(Outcome::usage(format!("error: `--secret`: {why}")));
                 }
                 o.secrets.push((name.to_string(), to.to_string()));
+            }
+            "--model" if !allow_out => {
+                match cairn_compiler::services::model_flag(it.next().map_or("", String::as_str)) {
+                    Ok(model) => o.models.push(model),
+                    Err(why) => return Err(Outcome::usage(format!("error: `--model`: {why}"))),
+                }
             }
             "--listen" if !allow_out => match it.next() {
                 Some(address) if !address.is_empty() && !address.starts_with('-') => {
@@ -1445,6 +1456,9 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
     if missing.iter().any(|m| m == "Env") {
         out.push_str(cairn_compiler::testing::ENV_HELP);
     }
+    if missing.iter().any(|m| m == "Llm") {
+        out.push_str(cairn_compiler::testing::LLM_HELP);
+    }
     if missing.iter().any(|m| m == "Reveal") {
         out.push_str(cairn_compiler::testing::REVEAL_HELP);
     }
@@ -1537,6 +1551,7 @@ fn run_command(args: &[String]) -> Outcome {
     // the command to type.
     let mut granted = o.grant.clone();
     let mut secrets = Vec::new();
+    let mut models = Vec::new();
     // The JavaScript modules this run hands the program: a project's from its manifest, a
     // file's from `--module` (decision 0063). Each a file, as a URL Node can import.
     let mut handed: Vec<(String, String)> = Vec::new();
@@ -1548,6 +1563,7 @@ fn run_command(args: &[String]) -> Outcome {
             }
             granted.extend(found.run_grant.iter().cloned());
             secrets.extend(found.run_secrets.iter().cloned());
+            models.extend(found.models.iter().cloned());
             modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
         }
@@ -1630,6 +1646,7 @@ fn run_command(args: &[String]) -> Outcome {
     }
     // What the command names after the project's own, so the command's is the one that counts.
     secrets.extend(o.secrets.iter().cloned());
+    models.extend(o.models.iter().cloned());
     let parents = codegen::declared_parents(&wasm);
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
@@ -1686,6 +1703,9 @@ fn run_command(args: &[String]) -> Outcome {
             }
             for (name, to) in &secrets {
                 command.arg("--secret").arg(format!("{name}={to}"));
+            }
+            for model in &models {
+                command.arg("--model").arg(model.flag());
             }
             for (name, url) in &handed {
                 command.arg("--module").arg(format!("{name}={url}"));

@@ -493,6 +493,21 @@ export const makeLlm = (hooks) => {
 };
 
 /**
+ * The run's secrets with each model's key among them, by where it may go: what every answer
+ * the program is given is cleared of, `cairn:http`'s too (decision 0111). It is never what
+ * the program may name.
+ */
+export const llmHides = (llm, given) => {
+  const secrets = new Map(given);
+  for (const m of llmModels(llm).values()) {
+    if (m.key === undefined || given.has(m.key)) continue;
+    const to = secrets.get(m.key)?.hosts ?? [];
+    secrets.set(m.key, { hosts: [...to, new URL(m.url).host], header: "authorization", value: undefined });
+  }
+  return secrets;
+};
+
+/**
  * `key` and `send` over the loader's own functions, so that a question goes out under the
  * rules every request does (decision 0100): the address checked as the connection is made,
  * a size and a time limit, and the answer cleared of every key the run holds, however it is
@@ -504,12 +519,7 @@ export const makeLlm = (hooks) => {
  */
 export const llmWire = ({ httpGet, netRule, keysFor, secretText }, given) => {
   const models = [...llmModels(given.llm).values()];
-  const secrets = new Map(given.secrets);
-  for (const m of models) {
-    if (m.key === undefined || given.secrets.has(m.key)) continue;
-    const to = secrets.get(m.key)?.hosts ?? [];
-    secrets.set(m.key, { hosts: [...to, new URL(m.url).host], header: "authorization", value: undefined });
-  }
+  const secrets = llmHides(given.llm, given.secrets);
   // Any public address, though only the models' own are ever asked for. One on this machine
   // or a private network only where the host wrote it itself, as `Net(localhost:11434)` does
   // for a program.
@@ -521,6 +531,7 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText }, given) => {
     agents: { __proto__: null },
     forms: new Map(),
   };
+  policy.hiding = policy;
   return {
     __proto__: null,
     // A key the host also named as a secret goes only to the hosts it named there.
@@ -541,4 +552,71 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText }, given) => {
 };
 
 export const OWN_LLM = { __proto__: null, needs: "Llm", exports: (hooks) => makeLlm(hooks) };
+
+// --- Joined to the loader -----------------------------------------------------------
+//
+// From here on the names are the loader's: this file is read into it where `loader.mjs`
+// says `@join llm`, so nothing imports it alone.
+
+// `cairn:llm`, as the program's `extern` finds it. A test never asks (`cairn test` says so
+// with `llm: "test"`): one that reaches a question fails, and nothing is spent.
+OWN_MODULES["cairn:llm"] = {
+  __proto__: null,
+  needs: "Llm",
+  exports: (hooks) => {
+    if (hooks.llm === "test") {
+      throw new CairnHostError("a test never asks a model, and answers recorded for one to replay aren't built yet: test what the program does with an answer by handing it one");
+    }
+    // `Llm` is every model the run has, and `Llm(fast)` that one.
+    const granted = (capability) => hooks.grants.includes("Llm") || hooks.grants.includes(capability);
+    return OWN_LLM.exports({ ...hooks, granted, ...llmWire({ httpGet, netRule, keysFor, secretText }, hooks) });
+  },
+};
+
+/**
+ * The models a command names, `fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY`: what
+ * `[llm.fast]` says on lines of its own, on one. The last of two by one name counts, so the
+ * command's own comes after the project's.
+ */
+const llmFlags = (given) => {
+  const llm = Object.create(null);
+  for (const text of given) {
+    const at = text.indexOf("=");
+    const [which = "", ...rest] = text.slice(at + 1).trim().split(/\s+/);
+    const slash = which.indexOf("/");
+    const model = { __proto__: null, provider: which.slice(0, Math.max(0, slash)), model: which.slice(slash + 1) };
+    for (let i = 0; i < rest.length; i += 2) {
+      if (!["key", "url", "calls", "tokens"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\` and \`tokens\`, each with what it is`);
+      model[rest[i]] = /^[ct]/.test(rest[i]) ? Number(rest[i + 1]?.replaceAll("_", "")) : (rest[i + 1] ?? "");
+    }
+    llm[text.slice(0, Math.max(0, at))] = model;
+  }
+  return llm;
+};
+
+/**
+ * What a command says instead of running a program that couldn't ask, or null: of the models
+ * it may ask, one whose key isn't there would fail only when it was asked.
+ */
+const llmUnready = (llm, grants, uses) => {
+  if (!uses.includes("Llm")) return null;
+  const models = llmModels(llm);
+  const example = "anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY";
+  if (models.size === 0) {
+    return `error: this program asks a model, and this run names none\nhelp: name one: \`--model "fast=${example}"\`, or in a project, \`[llm.fast]\` in \`cairn.toml\``;
+  }
+  for (const grant of grants) {
+    const name = /^Llm\((.*)\)$/.exec(grant)?.[1];
+    if (name !== undefined && !models.has(name)) {
+      return `error: this run grants \`${grant}\` and names no model \`${name}\`: it has \`${[...models.keys()].join("`, `")}\``;
+    }
+  }
+  for (const { name, key } of models.values()) {
+    if (key === undefined || !(grants.includes("Llm") || grants.includes(`Llm(${name})`))) continue;
+    if ((hostEnv(key) ?? "").trim() === "") {
+      return `error: \`${key}\` isn't set where this command runs, and the model \`${name}\` is asked with it\nhelp: \`export ${key}=...\` first (in PowerShell, \`$env:${key} = "..."\`)`;
+    }
+  }
+  return null;
+};
 // @end llm

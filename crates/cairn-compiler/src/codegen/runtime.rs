@@ -667,7 +667,30 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
     }
 }
 
+/// The loader, with `llm.mjs` read into it where it says `@join llm` (decision 0114). That
+/// one is a file of its own, whose `export`s are for `scripts/test-llm.mjs`: joined, its names
+/// are the loader's.
+fn whole_loader() -> &'static str {
+    static WHOLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    WHOLE.get_or_init(|| {
+        let mut out = String::with_capacity(LOADER.len() + LLM.len());
+        for line in LOADER.lines() {
+            if !line.starts_with("// @join llm") {
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+            for line in LLM.lines() {
+                out.push_str(line.strip_prefix("export ").unwrap_or(line));
+                out.push('\n');
+            }
+        }
+        out
+    })
+}
+
 const LOADER: &str = include_str!("loader.mjs");
+const LLM: &str = include_str!("llm.mjs");
 
 /// The JavaScript loader for `<name>.wasm`. `cairn build` writes it next to the module as
 /// `<name>.mjs`; `node <name>.mjs` runs the program.
@@ -675,7 +698,7 @@ pub fn loader_js(wasm_file_name: &str) -> String {
     static SHIPPED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let quoted = crate::diag::json_str(wasm_file_name);
     SHIPPED
-        .get_or_init(|| without_comments(LOADER))
+        .get_or_init(|| without_comments(whole_loader()))
         .replace("\"__CAIRN_WASM__\"", &quoted)
 }
 
@@ -687,7 +710,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 9], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 10], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -696,8 +719,11 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let logs = serve || !super::logs_lines(wasm).is_empty();
     let host = imports_with_prefix(wasm, "host_");
     let json = imports_with_prefix(wasm, "json_");
+    // `Std.Ai`'s questions to a model (decision 0114), which go out as `Std.Http`'s requests
+    // do, so that part comes along.
+    let llm = own.iter().any(|m| m == "cairn:llm");
     // The loader's own request function, for a module `Std.Http` is joined to.
-    let http = own.iter().any(|m| m == "cairn:http");
+    let http = llm || serve || own.iter().any(|m| m == "cairn:http");
     // `Std.Crypto`'s hashes and checks (decision 0085).
     let crypto = own.iter().any(|m| m == "cairn:crypto");
     // `Std.Dom`'s page kit (decision 0085).
@@ -709,16 +735,24 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
-    if logs && host && json && http && serve && crypto && dom && env {
+    if logs && host && json && http && serve && crypto && dom && env && llm {
         return loader_js(wasm_file_name);
     }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry([logs, host, json, http, serve, bindings, crypto, dom, env])
+        .entry([
+            logs, host, json, http, serve, bindings, crypto, dom, env, llm,
+        ])
         .or_insert_with(|| {
-            let mut src = LOADER.to_string();
+            let mut src = whole_loader().to_string();
+            if !llm {
+                // The part itself, and what it needs of the rest.
+                for region in LLM_REGIONS {
+                    src = without_region(&src, region, "");
+                }
+            }
             if !logs {
                 src = without_region(&src, "logs", "const makeLogs = () => ({});");
             }
@@ -772,6 +806,17 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let quoted = crate::diag::json_str(wasm_file_name);
     shipped.replace("\"__CAIRN_WASM__\"", &quoted)
 }
+
+/// The regions of the loader only a module that asks a model has.
+const LLM_REGIONS: [&str; 7] = [
+    "llm",
+    "llm-options",
+    "llm-hooks",
+    "llm-given",
+    "llm-flag",
+    "llm-give",
+    "llm-keys",
+];
 
 /// Whether the module imports a function of the loader's whose name starts with `prefix`.
 fn imports_with_prefix(wasm: &[u8], prefix: &str) -> bool {
@@ -949,7 +994,17 @@ mod loader_tests {
         // or not (Phase 5's security audit, 5-4).
         assert!(has(&requesting, "settingOf") && has(&with(&bare, &[get]), "settingOf"));
         assert!(!has(&serving, "settingOf"));
-        assert_eq!(with(&all, &[send, next, digest, find, get]), full);
+        // `Std.Ai`'s goes with a binding of `cairn:llm`, and takes the requests with it; a
+        // module that asks nothing has no line of it, nor of what it needs elsewhere.
+        let ask = "{\"name\":\"Ask\",\"module\":\"cairn:llm\",\"js\":\"ask\",\"params\":[],\"ret\":\"void\"}";
+        let asking = with(&bare, &[ask]);
+        assert!(has(&asking, "OWN_MODULES[\"cairn:llm\"]") && has(&asking, "async function httpGet"));
+        assert!(has(&asking, "--model") && has(&asking, "llmUnready("));
+        let silent = with(&all, &[send, next, digest, find, get]);
+        for part in ["llmLimits", "llmHides", "llmFlags", "llmUnready", "--model", "anthropic"] {
+            assert!(has(&asking, part) && !has(&silent, part), "{part}");
+        }
+        assert_eq!(with(&all, &[send, next, digest, find, get, ask]), full);
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
@@ -963,19 +1018,56 @@ mod loader_tests {
             "crypto",
             "dom",
             "env",
-        ] {
+        ]
+        .iter()
+        .chain(&LLM_REGIONS)
+        {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");
-            assert_eq!(LOADER.matches(&begin).count(), 1, "{name}");
-            assert_eq!(LOADER.matches(&end).count(), 1, "{name}");
+            assert_eq!(whole_loader().matches(&begin).count(), 1, "{name}");
+            assert_eq!(whole_loader().matches(&end).count(), 1, "{name}");
         }
+    }
+
+    /// Joined, the two files are one module: a name both declare would stop every program.
+    #[test]
+    fn no_name_is_declared_by_both_files() {
+        let declared = |src: &str| -> std::collections::BTreeSet<String> {
+            src.lines()
+                .filter_map(|l| {
+                    let l = l.strip_prefix("export ").unwrap_or(l);
+                    let l = l.strip_prefix("async ").unwrap_or(l);
+                    ["const ", "let ", "var ", "function ", "class "]
+                        .iter()
+                        .find_map(|w| l.strip_prefix(w))
+                })
+                .map(|l| {
+                    l.trim_start_matches('*')
+                        .trim_start()
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '$'))
+                        .collect()
+                })
+                .collect()
+        };
+        let (ours, theirs) = (declared(LOADER), declared(LLM));
+        assert!(ours.len() > 100 && theirs.len() > 20);
+        let both: Vec<&String> = ours.intersection(&theirs).collect();
+        assert!(both.is_empty(), "{both:?}");
+        // Read in whole, in its place, with none of its `export`s left.
+        let whole = whole_loader();
+        assert_eq!(whole.matches("OWN_LLM = {").count(), 1);
+        assert_eq!(
+            whole.lines().filter(|l| l.starts_with("export ")).count(),
+            LOADER.lines().filter(|l| l.starts_with("export ")).count()
+        );
     }
 
     #[test]
     fn the_loader_has_no_string_that_spans_lines() {
         // A line with an odd number of backticks or quotes opens a string another line
         // closes, and stripping whole comment lines inside it would change its text.
-        for (i, line) in LOADER.lines().enumerate() {
+        for (i, line) in whole_loader().lines().enumerate() {
             let code = line.split(" // ").next().unwrap_or(line);
             let ticks = code.matches('`').count() - code.matches("\\`").count();
             assert!(
@@ -986,7 +1078,7 @@ mod loader_tests {
         }
         // A block comment ends at the end of its line, so nothing after `*/` is dropped.
         let mut in_block = false;
-        for (i, line) in LOADER.lines().enumerate() {
+        for (i, line) in whole_loader().lines().enumerate() {
             let t = line.trim();
             if t.starts_with("/*") || in_block {
                 if let Some(at) = t.find("*/") {
@@ -1006,7 +1098,7 @@ mod loader_tests {
 
     #[test]
     fn the_shipped_loader_keeps_every_line_of_code() {
-        let shipped = without_comments(LOADER);
+        let shipped = without_comments(whole_loader());
         assert!(shipped.starts_with("// Loader written by `cairn build`"));
         let code = |s: &str| {
             s.lines()
@@ -1019,9 +1111,9 @@ mod loader_tests {
                 })
                 .count()
         };
-        assert_eq!(code(&shipped), code(LOADER));
+        assert_eq!(code(&shipped), code(whole_loader()));
         assert!(
-            shipped.len() * 10 < LOADER.len() * 9,
+            shipped.len() * 10 < whole_loader().len() * 9,
             "comments are more than a tenth of it"
         );
     }

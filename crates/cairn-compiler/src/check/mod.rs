@@ -285,6 +285,9 @@ pub struct Within<'a> {
     /// What the file is to the project: only the entry file runs code, a source file's
     /// top-level `let`s are constants, and a test file's are made afresh for each test.
     pub role: Role,
+    /// The models the project's `cairn.toml` names (decision 0114), or `None` where nothing
+    /// was read from a manifest.
+    pub models: Option<&'a [String]>,
 }
 
 /// Checks one file. `base` is where its spans start. In a project, `file` is the file with
@@ -400,6 +403,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             opened_std,
             names,
             role: within.map_or(Role::Entry, |w| w.role),
+            models: within.and_then(|w| w.models),
             syms,
             type_names,
             diags,
@@ -800,6 +804,8 @@ struct Checker<'a> {
     names: Option<&'a Names>,
     /// What this file is to its project. A program of one file is its own entry file.
     role: Role,
+    /// The models the project names, if a manifest was read (`Within::models`).
+    models: Option<&'a [String]>,
     syms: Arc<Symbols>,
     type_names: Arc<HashMap<String, (DefKind, usize)>>,
     diags: Vec<Diagnostic>,
@@ -9760,6 +9766,65 @@ impl Checker<'_> {
         )
     }
 
+    /// `Llm.Ask<Review>(text, model: "fast")` in a project: the model it names has to be one
+    /// `cairn.toml` does (decision 0114), or nobody would know until a customer asked. One
+    /// worked out while running is the host's to refuse.
+    fn model_named(&mut self, args: &[Arg], label: &str, span: Span) {
+        let Some(models) = self.models else { return };
+        let given = args
+            .iter()
+            .enumerate()
+            .find(|(i, a)| match &a.name {
+                Some(n) => n.name == "model",
+                None => *i == 2,
+            })
+            .map(|(_, a)| &a.value);
+        let (name, at) = match given.map(|e| (&e.kind, e.span)) {
+            None => ("default", span),
+            Some((ExprKind::Lit(Lit::Str(parts)), at)) => match &parts[..] {
+                [] => ("", at),
+                [StrSegment::Text(text)] => (text.as_str(), at),
+                _ => return,
+            },
+            Some(_) => return,
+        };
+        if models.iter().any(|m| m == name) {
+            return;
+        }
+        let shown: String = name.chars().take(60).collect();
+        let list = models.join("`, `");
+        let mut d = Diagnostic::error(
+            "C0308",
+            format!("this project has no model `{shown}`"),
+            at,
+        );
+        d = match (given, models.is_empty()) {
+            (_, true) => d.with_label("`cairn.toml` names none").with_note(format!(
+                "a program asks a model by the name its host gives it: add `[llm.{}]` to `cairn.toml`, with `model = \"anthropic/claude-haiku-5-5\"` and `key = \"ANTHROPIC_API_KEY\"`",
+                if crate::services::model_name(name) { name } else { "fast" }
+            )),
+            (None, _) => d.with_label("asked when no `model:` is given").with_note(format!(
+                "`cairn.toml` has `{list}`: say which, as in `{label}(..., model: \"{}\")`, or call one of them `default`",
+                models[0]
+            )),
+            (Some(_), _) => d
+                .with_label("not in `cairn.toml`")
+                .with_note(format!("it has `{list}`, each a table `[llm.<name>]`")),
+        };
+        if given.is_some() {
+            if let Some(near) = suggest(name, models.iter().map(String::as_str)) {
+                d = d.with_fix(
+                    format!("change it to `{near}`"),
+                    vec![Edit {
+                        span: at,
+                        replacement: format!("\"{near}\""),
+                    }],
+                );
+            }
+        }
+        self.err(d);
+    }
+
     fn call_sig(
         &mut self,
         sig: &FnSig,
@@ -9843,6 +9908,9 @@ impl Checker<'_> {
                         .with_note(note),
                 );
             }
+        }
+        if std_ns::names_a_model(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
+            self.model_named(args, label, span);
         }
         if !sig.generics.is_empty() {
             let args = sig

@@ -43,6 +43,9 @@ pub const ENV_HELP: &str = "help: NAME is a setting the program reads. A secret 
 /// What granting `Reveal` gives away, said where the command is told how to (decision 0102).
 pub const REVEAL_HELP: &str = "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
 
+/// What granting `Llm` gives, and how to give less (decision 0114).
+pub const LLM_HELP: &str = "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
+
 /// Capabilities as a command to type grants them: `Env` is granted by name only (decision
 /// 0100), so it is shown as `Env(NAME)`, in quotes for the shell.
 pub fn as_granted(capabilities: &[String]) -> String {
@@ -217,6 +220,11 @@ pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
         }
         all.extend(given);
     }
+    // Every test may reach a question to a model, and none asks one (decision 0114): the
+    // loader says so in place of the answer (`llm: "test"`).
+    if !all.iter().any(|c| c == "\"Llm\"") {
+        all.push(json_str("Llm"));
+    }
     RUNNER
         .replace("__TESTS__", &format!("[{}]", exports.join(", ")))
         .replace("__GRANT__", &format!("[{}]", all.join(", ")))
@@ -348,7 +356,7 @@ for (const [setup, name, needs] of tests) {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, llm: "test", late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();

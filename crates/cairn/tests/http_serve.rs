@@ -40,6 +40,7 @@ fn built(name: &str) -> PathBuf {
         "serve-inside.mjs",
         "serve-stop.mjs",
         "serve-streams.mjs",
+        "serve-rough.mjs",
     ] {
         std::fs::copy(source().join(file), dir.join(file)).unwrap();
     }
@@ -133,6 +134,20 @@ fn a_program_serves_requests_and_stops_when_it_is_told_to() {
     );
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(run, own);
+}
+
+/// Callers who mean harm, and answers that can't be sent, cost their own request and no
+/// other (the security review of 23 December 2026).
+#[test]
+fn a_rough_caller_or_an_answer_that_fails_ends_its_own_request() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = built("rough");
+    let got = said(&node, &dir, &["serve-rough.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    expect("serve-rough.txt", &got);
 }
 
 /// A handler that computes without pausing keeps the program from hearing that it should

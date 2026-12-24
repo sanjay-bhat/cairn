@@ -77,6 +77,11 @@ async Response Handle(Request request) uses Clock {
     if (request.Path == "/thinking") {
         return Response.Events(Thinking());
     }
+    // Any header at all, for the names Node treats in a way of its own.
+    if (request.Path == "/header") {
+        let status = int.Parse(request.Query("status") ?? "200").Unwrap();
+        return Response.Text("sent").WithStatus(status).WithHeader(request.Query("name") ?? "x-a", request.Query("value") ?? "");
+    }
     if (request.Path == "/split") {
         return Response.Text("x").WithHeader("X-A", "ok").WithHeader("X-Bad", "a\r\nSet-Cookie: evil=1").WithHeader("Cache-Control", "public");
     }

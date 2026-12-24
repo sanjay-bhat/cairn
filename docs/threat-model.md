@@ -38,6 +38,7 @@ Given that the trusted parts below are right:
 - **What a tool's error says.** Its text goes to the program as it was thrown, and so can the reason a person gave for a no. A host that puts a secret in an error has given it to the program, and to the model.
 - **What the program prints.** Its output goes back to the model and may carry text a tool gave it.
 - **How a server reads two names that differ only in case.** `{"to":"a","To":"b"}` inside an argument given as JSON text is sent as written, and a server that ignores case may take either. A person asked to approve it sees both.
+- **That a trace is what happened.** A trace isn't signed. Whoever can change the file can change the answers recorded in it, and a replay gives the program those answers without knowing. Keep a trace where only people you trust can write it, and don't take one from a stranger as proof of what a run did.
 - **Side channels,** and how long a run takes within its budget.
 
 ## Readings that mislead
@@ -78,6 +79,12 @@ What it can't promise:
 - **Keys of fewer than eight characters** aren't removed from answers.
 - **The host's own JavaScript,** a binding's included, has everything the process has.
 - **A key kept as a `string`,** by a program that has it from somewhere else, is protected by none of this.
+
+## A program that serves
+
+What `Http.Serve` holds a request to is in [chapter 7](../spec/07-runtime.md) and [the guide to deploying](deploying.md). One thing it expects of whoever runs it:
+
+- **A proxy in front that reads whole bodies, if strangers can reach the server.** The server limits a body's size, the time a request may take to arrive, and the bytes all the bodies still arriving may hold between them. It doesn't know one caller from another, so somebody who sends many bodies slowly can take all that room, and everyone else who sends a body is told to come back (`503`). A proxy that waits for the whole body, and limits how many each caller sends, is what stops that. The server listens on its own machine only, so a proxy is there already in any deployment.
 
 ## How it has been tested
 

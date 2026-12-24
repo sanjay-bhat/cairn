@@ -1,0 +1,77 @@
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `remember`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-that-cant-be-seen.crn:41:22
+   |
+41 |     await Http.Serve(request => Response.Text($"{remember(request.Path)}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 20; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `twice`, which calls `again`, which calls `remember`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-that-cant-be-seen.crn:47:22
+   |
+47 |     await Http.Serve(request => Response.Text($"{twice(request.Path)}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 20; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `store`, which is there before the request and after it, and what `store` keeps can't be seen
+  --> errors/C0295-state-that-cant-be-seen.crn:51:22
+   |
+51 |     await Http.Serve(request => Response.Text($"{store.Put(request.Path)}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `store`, at line 51, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `made`, which is there before the request and after it, and what `made` keeps can't be seen
+  --> errors/C0295-state-that-cant-be-seen.crn:55:22
+   |
+55 |     await Http.Serve(request => Response.Text($"{made(request.Path)}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `made`, at line 55, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `count`, which is there before the request and after it, and what `count` keeps can't be seen
+  --> errors/C0295-state-that-cant-be-seen.crn:59:22
+   |
+59 |     await Http.Serve(request => Response.Text($"{count(value)}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `count`, at line 59, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `either`, which is there before the request and after it, and what `either` keeps can't be seen
+  --> errors/C0295-state-that-cant-be-seen.crn:64:22
+   |
+64 |     await Http.Serve(request => Response.Text($"{either.Put(request.Path)}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `either`, at line 64, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `handler`, which is there before the request and after it, and what `handler` keeps can't be seen
+  --> errors/C0295-state-that-cant-be-seen.crn:68:22
+   |
+68 |     await Http.Serve(handler);
+   |                      ^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `handler`, at line 68, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it is what `Handler()` gives back, made before the first request, and what that keeps can't be seen
+  --> errors/C0295-state-that-cant-be-seen.crn:72:22
+   |
+72 |     await Http.Serve(Handler());
+   |                      ^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: a function another one made may have captured a list or a `var` that one request changes and the next reads; write the handler as a lambda or a function of its own, which is followed, and make what it needs inside it: `request => Handler()(request)` makes it for each request
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `numbers`, which is there before the request and after it
+  --> errors/C0295-state-that-cant-be-seen.crn:85:22
+   |
+85 |     await Http.Serve(request => {
+   |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `numbers` is touched at line 86; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `n`, which is there before the request and after it
+   --> errors/C0295-state-that-cant-be-seen.crn:102:26
+    |
+102 |         await Http.Serve(request => {
+    |                          ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+    = note: `n` is touched at line 103; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `this`, which is there before the request and after it
+   --> errors/C0295-state-that-cant-be-seen.crn:109:26
+    |
+109 |         await Http.Serve(request => Response.Text($"{Up()}"));
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+    = note: `this` is touched at line 109; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+

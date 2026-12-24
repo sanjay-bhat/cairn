@@ -253,6 +253,18 @@ await test("a program that asks a model is refused, and no grant or option lets 
   for (const grant of ["Llm", "Llm(default)"]) await assert.rejects(runner.run(asks, { grant: [grant] }), /a code-mode program is granted tools and nothing else/);
 });
 
+// Decision 0113: nor has it a database, whatever its host has.
+await test("a program that uses a database is refused, and no grant or option lets it", async () => {
+  for (const uses of ["Db", "Db.Read"]) {
+    const asks = `using Std.Db;\nuses ${uses};\n\nlet db = await Db.Open();\nConsole.Print("opened");\n`;
+    const r = await runner.run(asks, { grant: ["Tool"], database: { file: "a.db", root: "." } });
+    assert.equal(r.outcome, "errors", JSON.stringify(r));
+    assert.equal(r.errors[0].code, "C0314");
+    assert.equal(r.output ?? "", "");
+    await assert.rejects(runner.run(asks, { grant: [uses] }), /a code-mode program is granted tools and nothing else/);
+  }
+});
+
 await test("a grant is tools only, and a budget is whole numbers", async () => {
   await assert.rejects(runner.run(LABEL, { grant: ["Net"] }), /a code-mode program is granted tools and nothing else/);
   await assert.rejects(runner.run(LABEL, { grant: ["Tracker.Nope"] }), /isn't a tool's capability/);

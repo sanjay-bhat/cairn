@@ -48,7 +48,8 @@ public opaque record Db(int Id) {
     public static async Result<Db, DbError> Open() uses Db.Read
         => (await HostDbOpen()).Map(id => Db(id)).MapErr(e => Db.Failure(e));
 
-    /// Every row, each a `T`, whose fields are filled by the columns of their names.
+    /// Every row, each a `T`, whose fields are filled by the columns of their names. SQL that
+    /// writes (`... returning id`) needs `Db.Write`.
     public async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read {
         let rows = (await HostDbQuery(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
         return match rows {
@@ -57,7 +58,7 @@ public opaque record Db(int Id) {
         };
     }
 
-    /// The first row, or `None` where there is none.
+    /// The first row, or `None` where there is none. SQL that writes needs `Db.Write`.
     public async Result<T?, DbError> First<T>(Sql sql) uses Db.Read {
         let row = (await HostDbFirst(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
         return match row {
@@ -67,8 +68,8 @@ public opaque record Db(int Id) {
         };
     }
 
-    /// Changes rows, and says how many. Needs `Db.Write`.
-    public async Result<long, DbError> Execute(Sql sql) uses Db.Read
+    /// Changes rows, and says how many.
+    public async Result<long, DbError> Execute(Sql sql) uses Db.Write
         => (await HostDbExecute(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
 
     /// What `work` does is saved when it gives `Ok`, and undone when it doesn't, however it
@@ -123,7 +124,7 @@ async extern Result<string, JsError> HostDbQuery(int db, int statement, string v
 async extern Result<string?, JsError> HostDbFirst(int db, int statement, string values) uses Db.Read;
 
 [Js("execute", module: "cairn:db", signal: true)]
-async extern Result<long, JsError> HostDbExecute(int db, int statement, string values) uses Db.Read;
+async extern Result<long, JsError> HostDbExecute(int db, int statement, string values) uses Db.Write;
 
 [Js("ticket", module: "cairn:db")]
 extern int HostDbTicket() uses Db.Read;

@@ -27,29 +27,29 @@ const DB_BYTES = 64_000_000;
 const DB_WAIT = 5_000;
 // SQLite's own limits. The longest value, or row, is `length`; nothing may be attached. A
 // `like` pattern can come from whoever uses the program, and a long one is slow to match.
+// None is under what the compiler accepts (a test in `db.rs` holds them to it).
 const DB_LIMITS = {
   __proto__: null,
   length: 16_000_000,
-  sqlLength: 100_000,
-  column: 256,
+  sqlLength: 150_000,
+  column: 500,
   exprDepth: 250,
-  compoundSelect: 50,
+  compoundSelect: 64,
   functionArg: 100,
   attach: 0,
   likePatternLength: 1_000,
-  variableNumber: 999,
+  variableNumber: 1_000,
 };
 // How long to leave a lock someone else holds before asking again, in milliseconds.
 const DB_AGAIN = [1, 2, 5, 10, 20];
 
-// The functions a statement may call. None reads a clock, a file or a random number: a
-// program needs `Clock` or `Random` for those, and passes what it got as a value.
+// The functions a statement may call: those the compiler accepts, and no others (a test in
+// `db.rs` holds the two lists together). None reads a file or a random number. A date's read
+// the clock when they are given `'now'`, which the compiler refuses: a program needs `Clock`
+// for that, and passes what it got as a value.
 const DB_FUNCTIONS = new Set(
-  ("abs avg ceil ceiling char coalesce concat concat_ws count floor glob group_concat hex ifnull iif if instr " +
-    "json json_array json_array_length json_extract json_group_array json_group_object json_object json_type json_valid -> ->> " +
-    "length like lower ltrim max min mod nullif octet_length replace round rtrim sign string_agg substr substring sum total trim " +
-    "trunc typeof unhex unicode upper " +
-    "row_number rank dense_rank percent_rank cume_dist ntile lag lead first_value last_value nth_value").split(" "),
+  ("abs avg coalesce count date datetime glob group_concat ifnull iif instr julianday length like lower ltrim max min nullif " +
+    "replace round rtrim strftime substr substring sum time total trim unixepoch upper").split(" "),
 );
 
 // What SQLite's authorizer is told is about to happen, by its numbers, which are fixed.
@@ -222,7 +222,7 @@ const dbValues = (text, params) => {
     DB_NUMBER.lastIndex = at;
     const m = DB_NUMBER.exec(text);
     // What a program's NaN or infinity comes as: JSON has neither, and a column mayn't.
-    if (m === null) throw /^-?(?:NaN|Infinity)/.test(text.slice(at, at + 9)) ? dbRefused("a statement was given a number that isn't finite") : wrong();
+    if (m === null) throw /^-?(?:NaN|Infinity)/.test(text.slice(at, at + 9)) ? dbRefused("a statement was given a value that isn't a finite number") : wrong();
     at = DB_NUMBER.lastIndex;
     return { digits: m[0] };
   };

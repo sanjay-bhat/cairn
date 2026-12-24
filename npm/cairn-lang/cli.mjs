@@ -377,6 +377,8 @@ const commands = {
     // The project's secrets first, so one the command names is the one that counts. A
     // secret the host names is one the program may ask for (decision 0100).
     if (root) flags.unshift(...reply.secrets.flatMap((s) => ["--secret", s]), ...reply.models.flatMap((m) => ["--model", m]));
+    // Its database's file, which stays inside its folder (decision 0113).
+    if (root && reply.database) flags.unshift("--database", reply.database, "--project", resolve(root));
     if (flags.includes("--secret")) granted.push("Env");
     const listed = (names) => {
       const q = names.map((n) => `\`${n}\``);

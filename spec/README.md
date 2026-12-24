@@ -15,7 +15,7 @@ When the spec and an example disagree, the spec wins and the example is a bug. W
 | 5 | [AI building blocks](05-ai.md) | Schemas from types, `Llm.Ask<T>`, tools, agents, replay, evals |
 | 6 | [Modules and packages](06-modules-and-packages.md) | Namespaces, `cairn.toml`, dependencies from git, publishing |
 | 7 | [Runtime and hosts](07-runtime.md) | Wasm mapping, hosts, feature detection, JS interop, size |
-| 8 | [Databases](08-databases.md) | `Std.Db` for SQLite and Postgres, SQL checked against the migrations, the `Db` capability (designed, not built) |
+| 8 | [Databases](08-databases.md) | `Std.Db` for SQLite, SQL checked against the migrations, transactions, the `Db` capability; Postgres later |
 
 ## Sample programs
 
@@ -54,6 +54,6 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - Lists in order element by element, `SortDescending`, and `Take`: candidates for the standard library's list ([decision 0051](../docs/decisions/0051-the-standard-library-list.md))
 - `is not` binding and list patterns, a record before milestone 5 ([decision 0052](../docs/decisions/0052-research-batch-one.md))
 - Whether `Std.Db` has an unchecked form for SQL built at run time, and what it needs ([decision 0043](../docs/decisions/0043-databases.md))
-- How each dialect's column types map to Cairn types, and whether a project may have two databases ([chapter 8](08-databases.md))
+- How Postgres's column types map to Cairn types, and whether a project may have two databases ([chapter 8](08-databases.md))
 - The policy language for values tagged by where they came from, how far a tag follows a value, and whether `[Durable]` is an attribute or a kind of function ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md))
 - The application framework's name, and whether `cairn new` takes its templates from packages ([decision 0044](../docs/decisions/0044-a-framework-for-ai-services.md))

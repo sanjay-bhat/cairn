@@ -226,12 +226,12 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
 | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments written as one JSON object, and its answer read as the type it promised ([decision 0093](decisions/0093-code-modes-runner.md)). A program has no need to open it; `ToolError`, which it may name, needs no `using` | built |
 | `Std.Ai` | A question to a language model, answered as text or as a type (`Llm`) ([decision 0114](decisions/0114-asking-a-model.md), [below](#stdais-names)). Tools, chats, agents and evals ([chapter 5](../spec/05-ai.md)), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)), later | built |
-| `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | after v0.1 |
+| `Std.Db` | The project's database: SQLite, with SQL checked when compiling (`Db`) ([decision 0113](decisions/0113-sqlite-first-and-smaller.md), [chapter 8](../spec/08-databases.md), [below](#stddbs-names)). Postgres later | built, on Node |
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | after v0.1 |
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
 
-`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom` and `Std.Ai` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Ai` and `Std.Db` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 
 ### Std.Http's names
 
@@ -261,6 +261,20 @@ From [decision 0114](decisions/0114-asking-a-model.md). A program may not `exten
 | `Llm.Ask<T>(prompt)`, with `system:`, `model:`, `maxTokens:` and `timeout:` | `Result<T, ModelError>`: the prompt is sent with `T`'s JSON Schema, and what comes back is read as a `T`. `model:` is a name the host gives one (`"default"` unless said), `maxTokens:` 16,000 and `timeout:` five minutes | `Llm` | built |
 | `Llm.Text(prompt)`, with the same | `Result<string, ModelError>` | `Llm` | built |
 | `ModelError` | `Refused`, `CutOff`, `Mismatch(Path, Wanted, Found)`, `TooLong`, `Busy(RetryAfter)`, `Spent`, `Rejected(Status, Message)`, `Unreachable` | — | built |
+
+### Std.Db's names
+
+From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](../spec/08-databases.md) says what each does. A program may not `extend` these types (C0307).
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Db.Open()` | `Result<Db, DbError>`: the database `cairn.toml` names, the same one each time in a run | `Db.Read` | built |
+| `db.Query<T>(sql)` | `Result<List<T>, DbError>`: every row, each a record `T` | `Db.Read`, or `Db.Write` if the SQL writes | built |
+| `db.First<T>(sql)` | `Result<T?, DbError>`: the first row, or `None` | the same | built |
+| `db.Execute(sql)` | `Result<long, DbError>`: how many rows it changed | `Db.Write` | built |
+| `db.Transaction(tx => ...)` | `Result<Result<T, E>, DbError>`: saved if the function gives `Ok`, and undone however else it ends | `Db.Read`, and what the function uses | built |
+| `Sql` | What a string written at one of these calls becomes; nothing else makes one (C0309) | — | built |
+| `DbError` | `Unavailable`, `Refused`, `WrongSchema`, `Duplicate(Key)`, `BrokenReference`, `CheckFailed`, `Busy`, `TooLarge(Limit)`, `BudgetExceeded(Capability, Limit)`, `Failed` | — | built |
 
 ### Std.Time's names
 

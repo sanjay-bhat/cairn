@@ -154,6 +154,11 @@ fn walk(dir: &Path, folders: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathB
     }
 }
 
+/// The project's migrations as they are now, to see whether they changed since it was read.
+pub fn migrations_now(root: &Path) -> Vec<(String, String)> {
+    migrations(root, root, "cairn.toml").unwrap_or_default()
+}
+
 /// The files of the project's `db` folder (decision 0113), each by its path from `cwd` and
 /// its text. A migration that can't be read is an error: the tables would be others.
 fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, String)>, String> {

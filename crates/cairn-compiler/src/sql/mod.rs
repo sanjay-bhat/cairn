@@ -35,15 +35,15 @@ pub const MAX_QUERY: usize = 64 * 1024;
 pub const MAX_MIGRATION: usize = 1024 * 1024;
 /// How deeply SQL may nest, as it is read and as a tree. SQLite's own limit is 1,000.
 const MAX_NESTING: usize = 100;
-const MAX_HEIGHT: u16 = 200;
+pub const MAX_HEIGHT: u16 = 200;
 /// Tables one statement may read. SQLite joins at most 64.
 const MAX_SOURCES: usize = 60;
 /// Arguments, `group by` terms, and `select`s in one statement.
-const MAX_LIST: usize = 64;
+pub const MAX_LIST: usize = 64;
 /// Values one statement may take.
 pub const MAX_PARAMS: usize = 1000;
 /// Columns of a table, and of a query's rows.
-const MAX_COLUMNS: usize = 500;
+pub const MAX_COLUMNS: usize = 500;
 const MAX_TABLES: usize = 1000;
 const MAX_INDEXES: usize = 2000;
 /// After this many errors in one query or migration, the rest are left for the next check.

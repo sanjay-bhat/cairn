@@ -1070,7 +1070,7 @@ mod loader_tests {
             assert!(has(&keeping, part) && !has(&silent, part), "{part}");
             assert!(!has(&asking, part), "{part}");
         }
-        assert!(!has(&full, "dbCopy") && !has(&full, "const plan ="));
+        assert!(!has(&full, "dbCopy") && !has(&full, "const migrate ="));
         assert_eq!(
             with(&all, &[send, next, digest, find, get, ask, open]),
             full
@@ -1139,7 +1139,7 @@ mod loader_tests {
         let whole = whole_loader();
         assert_eq!(whole.matches("OWN_LLM = {").count(), 1);
         assert_eq!(whole.matches("const OWN_DB = {").count(), 1);
-        assert!(!whole.contains("db-alone") && !whole.contains("from \"./db-sqlite"));
+        assert!(!whole.contains("@region db-alone") && !whole.contains("from \"./db-sqlite"));
         assert_eq!(
             whole.lines().filter(|l| l.starts_with("export ")).count(),
             LOADER.lines().filter(|l| l.starts_with("export ")).count()

@@ -1,0 +1,26 @@
+using Std.Db;
+
+test "someone joins, once" {
+    let db = (await Db.Open()).Unwrap();
+    Assert.Equal(await Join(db, "ann@example.com", "Ann"), Ok(User(1L, "ann@example.com", "Ann")));
+    Assert.Equal(await Join(db, "ann@example.com", "Bo"), Err(JoinError.Taken("ann@example.com")));
+}
+
+test "no test sees another's rows" {
+    let db = (await Db.Open()).Unwrap();
+    Assert.Equal(await Named(db, ["Ann"]), Ok([]));
+    let _ = await Join(db, "bo@example.com", "Bo'); drop table users; --");
+    Assert.Equal((await Named(db, ["Bo'); drop table users; --", "Ann"])).Unwrap().Count, 1);
+}
+
+test "two joins, or none" {
+    let db = (await Db.Open()).Unwrap();
+    let made = await db.Transaction(tx => Both(tx, "ann@example.com", "ann@example.com"));
+    Assert.Equal(made, Ok(Err(JoinError.Taken("ann@example.com"))));
+    Assert.Equal(await Named(db, ["one", "two"]), Ok([]));
+}
+
+async Result<User, JoinError> Both(Db tx, string one, string two) uses Db {
+    let _ = (await Join(tx, one, "one"))?;
+    return await Join(tx, two, "two");
+}

@@ -4585,6 +4585,11 @@ impl Checker<'_> {
                 "a secret doesn't cross to JavaScript, which could read it: `Reveal()` it first, under the capability of that name".into(),
                 "C0274",
             )),
+            // JavaScript could make one, and SQL is only ever a string written at a call.
+            Ty::Named(n, _) if self.is_sql(t) || self.is_database(t) => Some((
+                format!("a `{n}` doesn't cross to JavaScript: only `Std.Db` makes one"),
+                "C0274",
+            )),
             // `Set(None)` would be left out or `null`, which are `Keep` and `Clear`.
             Ty::Named(n, args)
                 if n == symbols::PATCH
@@ -9874,7 +9879,7 @@ impl Checker<'_> {
                 self.asks = Some(db::Asked {
                     method,
                     row: explicit.and_then(|ts| ts.first()).cloned(),
-                    label: label.to_string(),
+                    label: format!("Db.{}", sig.name),
                     kind: crate::sql::Kind::Read,
                 });
                 true

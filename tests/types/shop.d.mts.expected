@@ -35,6 +35,8 @@ export interface Options {
   env?: Record<string, unknown>;
   /** The models the program may ask, by the name it asks each by: `key` names a variable of `env`, and `calls` and `tokens` are the most this run may spend. */
   llm?: Record<string, { provider: "anthropic" | "openai"; model: string; key?: string; url?: string; calls?: number; tokens?: number }>;
+  /** The program's one database: a SQLite file, and the folder it must be in, which is the current one unless it is said. */
+  database?: { file: string; root?: string };
   modules?: Record<string, unknown> | Map<string, unknown>;
   output?: { print(text: string): void; write(text: string): void; flush(): void };
   [option: string]: unknown;

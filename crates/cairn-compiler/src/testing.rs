@@ -18,7 +18,13 @@ pub type Read<'a> = dyn Fn(&str) -> Result<String, String> + 'a;
 
 /// Runs a module of tests under the runner, with what is granted, and gives back what the
 /// runner wrote and how it ended.
-pub type Run<'a> = dyn FnMut(&[u8], &[TestInfo], &[String]) -> Result<Finished, String> + 'a;
+pub type Run<'a> = dyn FnMut(
+        &[u8],
+        &[TestInfo],
+        &[String],
+        Option<&crate::migrations::Database>,
+    ) -> Result<Finished, String>
+    + 'a;
 
 /// A project as its tests need it: its name, its files and what its manifest grants tests.
 pub struct Project<'a> {
@@ -174,7 +180,15 @@ pub fn test_all(
 
 /// The runner for `tests` of the module `wasm`, under what `granted` grants: each test's
 /// setup and export, and what it allows itself that isn't granted, written in.
-pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
+///
+/// Each test of a project with a database gets one of its own, in memory, with the project's
+/// migrations applied and nothing in it (decision 0113).
+pub fn runner(
+    wasm: &[u8],
+    tests: &[TestInfo],
+    granted: &[String],
+    database: Option<&crate::migrations::Database>,
+) -> String {
     let parents = codegen::declared_parents(wasm);
     // For each test: the function that makes its file's `let`s (or nothing), and the test.
     let exports: Vec<String> = tests
@@ -226,9 +240,16 @@ pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
     if !all.iter().any(|c| c == "\"Llm\"") {
         all.push(json_str("Llm"));
     }
+    if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
+        all.push(json_str("Db"));
+    }
     RUNNER
         .replace("__TESTS__", &format!("[{}]", exports.join(", ")))
         .replace("__GRANT__", &format!("[{}]", all.join(", ")))
+        .replace(
+            "__DATABASE__",
+            &database.map_or("undefined".into(), |d| d.for_tests()),
+        )
 }
 
 /// What the runner wrote to `results.txt`, a row of fields for each test that finished.
@@ -322,6 +343,7 @@ if (isMainThread) {
   process.stdin.resume();
 } else {
 const tests = __TESTS__;
+const memory = __DATABASE__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
@@ -357,7 +379,7 @@ for (const [setup, name, needs] of tests) {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, llm: "test", late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, llm: "test", database: memory && { memory }, late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -771,7 +793,7 @@ pub fn test_file(
     if tests.is_empty() {
         return Ok(None);
     }
-    let finished = run(&wasm, &tests, granted)?;
+    let finished = run(&wasm, &tests, granted, None)?;
     let place = |offset: u32| (None, file.place(offset));
     let moved = |_: &str, line: usize, col: usize| file.moved(line, col);
     let out = tests
@@ -887,7 +909,7 @@ pub fn test_project(
     if tests.is_empty() {
         return Ok(out);
     }
-    let finished = run(&wasm, &tests, granted)?;
+    let finished = run(&wasm, &tests, granted, found.layout.database.as_ref())?;
     // A frame names its file as the project knows it, once a project's module says where
     // its instructions came from; until then a frame has no place to move.
     let moved = |file: &str, line: usize, col: usize| match files.iter().find(|f| f.path == file) {

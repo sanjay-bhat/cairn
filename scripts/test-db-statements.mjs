@@ -75,10 +75,10 @@ test("without a grant the program ends", async () => {
   await fails(program([NAMES], { grant: "none", root: await ready() }).open(), "Error", /^panic: .*`Db\.Read`/);
   same(OWN_DB.needs, "Db.Read");
 });
-test("the loader is handed the seven, and closes them when the run ends", async () => {
+test("the loader is handed its functions, and closes them when the run ends", async () => {
   const enders = [];
   const own = OWN_DB.exports({ granted: () => true, panic: () => {}, atEnd: (f) => enders.push(f), db: { memory: FILES, open, section: { v: 1, dialect: "sqlite", migrations: hashed(FILES), statements: [NAMES] } } });
-  same(Object.keys(own), ["open", "query", "first", "execute", "begin", "commit", "rollback"]);
+  same(Object.keys(own), ["open", "query", "first", "execute", "begin", "commit", "ticket", "hold"]);
   const h = await own.open();
   same([await own.query(h, 0, "[]"), enders.length], ["[]", 1]);
   enders[0]();
@@ -166,7 +166,7 @@ test("SQLite's own tables, the tool's, and tables that run code can't be read or
 });
 test("a function that isn't on the list is refused, and so is `with recursive`", async () => {
   const root = await ready();
-  for (const f of ["load_extension('x')", "random()", "randomblob(9)", "zeroblob(9)", "current_timestamp", "current_date", "datetime('now')", "strftime('%s')", "unixepoch()", "julianday('now')", "sqlite_version()", "sqlite_source_id()", "changes()", "total_changes()", "last_insert_rowid()", "printf('%d', 1)", "format('%d', 1)", "sqlite_compileoption_get(1)", "likely(1)"]) {
+  for (const f of ["load_extension('x')", "random()", "randomblob(9)", "zeroblob(9)", "current_timestamp", "current_date", "typeof(1)", "json_extract('{}', '$')", "sqlite_version()", "sqlite_source_id()", "changes()", "total_changes()", "last_insert_rowid()", "printf('%d', 1)", "format('%d', 1)", "sqlite_compileoption_get(1)", "likely(1)"]) {
     for (const grant of ["Db.Read", "Db.Write"]) await refuses(read(`select ${f}`, "", "x:string?"), /no program may|can't be prepared/, { root, grant });
   }
   for (const recursive of ["with recursive c (x) as (select 1 union all select x + 1 from c) select x from c", "with c (x) as (select 1 union all select x + 1 from c) select x from c"]) await refuses(read(recursive, "", "x:long"), /no program may/, { root });
@@ -227,9 +227,9 @@ test("a section that isn't one is refused", async () => {
   }
 });
 test("a statement too long, or too deep, is refused", async () => {
-  await refuses(read(`select id from people where name = '${"x".repeat(100_000)}'`, "", "id:long"), /too long|can't be prepared/);
+  await refuses(read(`select id from people where name = '${"x".repeat(150_000)}'`, "", "id:long"), /too long|can't be prepared/);
   await refuses(read(`select ${"1 + ".repeat(300)}1`, "", "x:long"), /can't be prepared/);
-  await refuses(read("select id from people where id = ?1000", "long", "id:long"), /can't be prepared/);
+  await refuses(read("select id from people where id = ?1001", "long", "id:long"), /can't be prepared/);
 });
 
 // ---- The tables are what the program was compiled for ----
@@ -308,7 +308,7 @@ test("a list is one value, and an empty one is none", async () => {
     read("select id from people where id in (select value from json_each(?1)) order by id", "long[]", "id:long"),
     read("select id from people where name in (select value from json_each(?1))", "string[]", "id:long"),
     ...["double", "bool", "long", "instant"].map((t) => read("select value from json_each(?1)", `${t}[]`, `v:${t}`)),
-    read("select typeof(value) from json_each(?1)", "double[]", "t:string"),
+    read("select value || '' from json_each(?1)", "double[]", "t:string"),
   ]);
   for (const name of ["a", "b'); drop table people; --", "c", "\\u0000é"]) await db.execute(h, 0, `["${name}",null,null]`);
   same(await db.query(h, 1, "[[1,3,3,9]]"), '[{"id":1},{"id":3}]');
@@ -318,7 +318,7 @@ test("a list is one value, and an empty one is none", async () => {
   same(await db.query(h, 4, "[[true,false]]"), '[{"v":true},{"v":false}]');
   same(await db.query(h, 5, "[[9223372036854775807]]"), '[{"v":9223372036854775807}]');
   same(await db.query(h, 6, "[[1767225600123000000]]"), '[{"v":1767225600123000000}]');
-  same(await db.query(h, 7, "[[1,2.5,1e21]]"), '[{"t":"real"},{"t":"real"},{"t":"real"}]');
+  same(await db.query(h, 7, "[[1,2.5,1e21]]"), '[{"t":"1.0"},{"t":"2.5"},{"t":"1.0e+21"}]', "whole numbers in it are real ones");
   for (const bad of ["[1]", '["1,2"]', "[[1,null]]", '[["1"]]', "[[1,]]", "[[1]", "[null]", "[[[1]]]"]) await fails(db.query(h, 1, bad), "Refused", /./, bad);
   await fails(db.query(h, 1, "[[1,null]]"), "Refused", /with a `null` in it/);
 });

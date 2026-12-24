@@ -230,6 +230,35 @@ fn the_type_of_a_value() {
     assert!(unknown.help.unwrap().contains("cast({value} as text)"));
 }
 
+/// `(select count(*) ...)` has a row whatever is in the tables, so only what it counts can
+/// make it null. Anything that can leave that row out makes it null again.
+#[test]
+fn a_subquery_that_always_has_a_row() {
+    let null = |sql: &str| good(&format!("select ({sql}) as x")).columns[0].nullable;
+    for always in [
+        "select count(*) from orders",
+        "select count(*) from orders where id = 1",
+        "select total(weight) from orders",
+        "select 1",
+        "select 'a'",
+    ] {
+        assert!(!null(always), "{always}");
+    }
+    for sometimes in [
+        "select id from orders",
+        "select max(cents) from orders",
+        "select cast(null as text)",
+        "select 1 where false",
+        "select 1 from orders",
+        "select count(*) from orders group by user_id",
+        "select count(*) from orders having count(*) > 1",
+        "select count(*) from orders limit 0",
+        "select count(*) from orders limit 1 offset 1",
+    ] {
+        assert!(null(sometimes), "{sometimes}");
+    }
+}
+
 #[test]
 fn every_row_has_to_be_meant() {
     let sql = "delete from users";
@@ -630,7 +659,12 @@ fn changed_queries_dont_stop_it() {
                 // What is written out is read the same again.
                 let again: Vec<Part> = vec![Part::Text(&c.sql)];
                 if c.params.is_empty() {
-                    assert_eq!(check_query(&schema, &again).as_ref(), Ok(&c), "{text}");
+                    let mut read = check_query(&schema, &again).unwrap();
+                    // But for where a column stands: comments and line ends are gone.
+                    for (one, other) in read.columns.iter_mut().zip(&c.columns) {
+                        one.at = other.at.clone();
+                    }
+                    assert_eq!(read, c, "{text}");
                 }
             }
             Err(es) => {

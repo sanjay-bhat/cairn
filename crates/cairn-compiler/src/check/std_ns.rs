@@ -188,7 +188,7 @@ pub fn asks_for(at: Span, name: &str) -> bool {
 /// The library's types that may gain members in a `0.1.x` (decision 0114), so a program may
 /// not add its own to them: `extend` on one is C0307. A type of the program's own that has
 /// one of these names is its own to extend.
-pub const MAY_GROW: &[&str] = &["Llm", "ModelError", "Db", "DbError"];
+pub const MAY_GROW: &[&str] = &["Llm", "ModelError", "Db", "DbError", "Sql"];
 
 /// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
 pub fn may_grow(at: Span, name: &str) -> bool {

@@ -167,3 +167,51 @@ impl FnGen<'_, '_> {
         self.stored = outer;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::sql;
+    use std::collections::BTreeSet;
+
+    const HOST: &str = include_str!("db-sqlite.mjs");
+
+    /// The host lets a statement call the functions the checker accepts and no others: one
+    /// missing there would stop every program that calls it, as it starts.
+    #[test]
+    fn the_host_and_the_checker_have_the_same_functions() {
+        let from = HOST.split_once("const DB_FUNCTIONS = new Set(").unwrap().1;
+        let list = from.split_once(".split(").unwrap().0;
+        let theirs: BTreeSet<&str> = list
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .flat_map(str::split_whitespace)
+            .collect();
+        // `like` and `glob` are operators to the checker and functions to SQLite.
+        let ours: BTreeSet<&str> = sql::functions().chain(["like", "glob"]).collect();
+        let only = |a: &BTreeSet<&str>, b: &BTreeSet<&str>| {
+            a.difference(b).copied().collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(
+            (only(&ours, &theirs), only(&theirs, &ours)),
+            Default::default()
+        );
+    }
+
+    /// Nor does the host stop at a smaller size than the checker does.
+    #[test]
+    fn the_host_takes_what_the_checker_accepts() {
+        let limit = |name: &str| -> usize {
+            let from = HOST.split_once(&format!("\n  {name}: ")).unwrap().1;
+            let digits = from.split_once(',').unwrap().0;
+            digits.replace('_', "").parse().unwrap()
+        };
+        assert!(limit("variableNumber") >= sql::MAX_PARAMS);
+        assert!(limit("column") >= sql::MAX_COLUMNS);
+        assert!(limit("compoundSelect") >= sql::MAX_LIST);
+        assert!(limit("functionArg") >= sql::MAX_LIST);
+        assert!(limit("exprDepth") > sql::MAX_HEIGHT as usize);
+        // A hole is one byte of the text, and a list's becomes some forty.
+        assert!(limit("sqlLength") >= sql::MAX_QUERY + 60 * sql::MAX_PARAMS);
+    }
+}

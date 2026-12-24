@@ -48,6 +48,15 @@ jobs:
         env:
           CAIRN_REQUIRE_NODE: "1"
           CAIRN_REQUIRE_WASM_OPT: "1"
+      # Decision 0113: what the compiler takes for SQL, the real SQLite prepares, with the
+      # rows and the nulls it said; and the host holds a database to its grant. The queries
+      # are others on each run: the seed is printed, and makes them again.
+      - name: The database's two halves against the real SQLite
+        run: |
+          cargo build --locked -p cairn-compiler --example sql_check
+          echo "seed ${{ github.run_number }}"
+          node scripts/test-sql.mjs --seed "${{ github.run_number }}"
+          node scripts/test-db.mjs
       - name: Run the examples that compile, with and without --release
         run: |
           for f in examples/01-hello.crn examples/11-numbers.crn; do

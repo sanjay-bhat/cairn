@@ -75,6 +75,15 @@ fn wants(ty: SqlType) -> &'static str {
     }
 }
 
+/// What SQL holds of each, in words.
+fn kind(ty: SqlType) -> &'static str {
+    match ty {
+        SqlType::Integer => "a whole number",
+        SqlType::Real => "a real number",
+        SqlType::Text => "text",
+    }
+}
+
 /// `a, b and c`.
 fn listed(names: &[String]) -> String {
     match names.split_last() {
@@ -87,9 +96,18 @@ fn listed(names: &[String]) -> String {
 impl Checker<'_> {
     /// Whether `t` is `Std.Db`'s `Sql`.
     pub(super) fn is_sql(&self, t: &Ty) -> bool {
+        self.is_of_db(t, "Sql")
+    }
+
+    /// Whether `t` is `Std.Db`'s `Db`.
+    pub(super) fn is_database(&self, t: &Ty) -> bool {
+        self.is_of_db(t, "Db")
+    }
+
+    fn is_of_db(&self, t: &Ty, name: &str) -> bool {
         let Ty::Named(n, _) = t else { return false };
         self.syms.types.get(n).is_some_and(|d| {
-            std_ns::of_span(d.span).is_some_and(|ns| ns.path == "Std.Db") && d.name == "Sql"
+            std_ns::of_span(d.span).is_some_and(|ns| ns.path == "Std.Db") && d.name == name
         })
     }
 
@@ -122,7 +140,7 @@ impl Checker<'_> {
                 span,
             )
             .with_label("no `[database]` in a `cairn.toml`")
-            .with_note("SQL is checked against the tables a project's migrations make: add `[database]` with `file = \"data/app.db\"` to its `cairn.toml`, and the first migration as `db/0001-tables.sql`");
+            .with_note("SQL is checked against the tables a project's migrations make: add `[database]` with `dialect = \"sqlite\"` and `file = \"data/app.db\"` to its `cairn.toml`, and the first migration as `db/0001-tables.sql`");
             self.err(d);
         }
         false
@@ -131,10 +149,12 @@ impl Checker<'_> {
     /// The SQL argument `e` of the call `asked`, whose type is always `sql`: what is wrong
     /// with it has been said.
     pub(super) fn sql_argument(&mut self, e: &Expr, sql: &Ty, asked: &mut Asked) -> Ty {
-        self.types.0.insert((e.span.start, e.span.end), sql.clone());
         let ExprKind::Lit(Lit::Str(parts)) = &e.kind else {
-            self.value(e, None);
-            self.types.0.insert((e.span.start, e.span.end), sql.clone());
+            let given = self.value(e, None);
+            if given == Ty::Never || given.is_vague() {
+                // It never gets there, or what is wrong with it has been said.
+                return given;
+            }
             let label = &asked.label;
             let d = Diagnostic::error(
                 "C0309",
@@ -147,6 +167,7 @@ impl Checker<'_> {
             self.err(d);
             return sql.clone();
         };
+        self.types.0.insert((e.span.start, e.span.end), sql.clone());
         let holes: Vec<&Expr> = parts
             .iter()
             .filter_map(|p| match p {
@@ -224,7 +245,7 @@ impl Checker<'_> {
                 d = d.with_note(help);
             }
             if let Some(edit) = error.fix.and_then(|(at, text)| place.edit(&at, text)) {
-                d = d.with_fix(format!("write `{}`", edit.replacement), vec![edit]);
+                d = d.with_fix(format!("write `{}`", edit.replacement.trim()), vec![edit]);
             }
             self.err(d);
         }
@@ -288,7 +309,7 @@ impl Checker<'_> {
                     })
                 }
                 Some((_, ty)) if ty == param.ty => self.sql_null(hole, &t, param, place),
-                Some(_) => wrong(format!("a `{t}` can't stand here: the SQL wants {}", param.ty.as_str()))
+                Some(_) => wrong(format!("a `{t}` can't stand here: the SQL wants {}", kind(param.ty)))
                     .with_label(format!("this place takes {wanted}")),
                 None => {
                     let d = wrong(format!("a `{t}` can't be stored"))
@@ -397,7 +418,9 @@ impl Checker<'_> {
         };
         let def = def.filter(|d| d.kind == DefKind::Record && !d.opaque && !self.is_secret(row));
         let (Some(def), Ty::Named(name, args)) = (def, row) else {
-            let example = if row.is_numeric() || matches!(row, Ty::Str | Ty::Bool) {
+            let example = if matches!(row, Ty::Param(_)) {
+                format!("the SQL is checked against the record it fills, and `{row}` is whatever a caller says: write a method for each record")
+            } else if row.is_numeric() || matches!(row, Ty::Str | Ty::Bool) {
                 format!("a single column is a record of one field: `record Total({row} Count);` for `select count(*) as count`")
             } else {
                 "a row is a record with a field for each column: `record User(long Id, string Name);`".to_string()
@@ -430,19 +453,16 @@ impl Checker<'_> {
         let mut out: Vec<Filled> = Vec::new();
         let mut taken: Vec<Option<String>> = vec![None; fields.len()];
         let mut strangers: Vec<(String, Span)> = Vec::new();
+        let mut unnamed: Vec<Span> = Vec::new();
         let mut errors = Vec::new();
         for c in &checked.columns {
             let at = place.span(&c.at);
             let wrong = |what: String| Diagnostic::error("C0312", what, at);
             let found = c.named.then(|| field_of(&c.name)).flatten();
             let Some(i) = found else {
-                if c.named {
-                    strangers.push((c.name.clone(), at));
-                } else {
-                    let d = wrong("this column has no name to match a field by".into())
-                        .with_label("has no name")
-                        .with_note("give it one with `as`: `count(*) as total`");
-                    errors.push(d);
+                match c.named {
+                    true => strangers.push((c.name.clone(), at)),
+                    false => unnamed.push(at),
                 }
                 continue;
             };
@@ -484,7 +504,7 @@ impl Checker<'_> {
                     let d = wrong(format!(
                         "`{}` is {}, and `{shown}.{field}` is `{ty}`",
                         c.name,
-                        c.ty.as_str()
+                        kind(c.ty)
                     ))
                     .with_label(format!("fills {}", wants(c.ty)))
                     .with_note("a database holds `long`, `int`, `double`, `string`, `bool` and `Instant`, each of which may be optional");
@@ -492,10 +512,26 @@ impl Checker<'_> {
                 }
             }
         }
-        let empty: Vec<usize> = (0..fields.len()).filter(|i| taken[*i].is_none()).collect();
+        let mut empty: Vec<usize> = (0..fields.len()).filter(|i| taken[*i].is_none()).collect();
+        // A field with nothing to fill it may be what a column with no name is for.
+        for (i, at) in unnamed.iter().enumerate() {
+            let name = match empty.is_empty() {
+                true => "total",
+                false => &fields[empty.remove(0)].1,
+            };
+            let d = Diagnostic::error("C0312", "this column has no name to match a field by", *at)
+                .with_label("has no name")
+                .with_note(format!("give it one with `as`: `... as {name}`"));
+            errors.insert(i, d);
+        }
+        // One of each is one mistake, whatever the two are called.
+        let single = strangers.len() == 1 && empty.len() == 1;
         for (column, at) in &strangers {
             let free = empty.iter().map(|i| fields[*i].1.as_str());
-            let near = suggest(column, free);
+            let near = match single {
+                true => Some(fields[empty[0]].1.clone()),
+                false => suggest(column, free),
+            };
             let mut d = Diagnostic::error(
                 "C0312",
                 format!("`{shown}` has no field for the column `{column}`"),
@@ -505,6 +541,8 @@ impl Checker<'_> {
             d = match near {
                 Some(near) => {
                     let field = fields.iter().find(|f| f.1 == near).map_or("", |f| &f.0);
+                    // Said here, so not again as a field no column fills.
+                    empty.retain(|i| fields[*i].1 != near);
                     d.with_note(format!("it has `{field}`: write `{column} as {near}` if that is the one"))
                 }
                 None => d.with_note("a column fills the field of its own name, case and `_` aside: add the field, or leave the column out"),
@@ -521,8 +559,6 @@ impl Checker<'_> {
             .with_label("selects nothing for it");
             let has: Vec<&str> = checked.columns.iter().map(|c| c.name.as_str()).collect();
             let first = &fields[empty[0]];
-            // One of the columns that fill nothing, before a column of the tables'.
-            let stray = suggest(&first.1, strangers.iter().map(|(n, _)| n.as_str()));
             let table = self.database.into_iter().flat_map(|db| {
                 let read = checked.tables.iter();
                 read.filter_map(|(t, _)| db.schema.table(t))
@@ -530,23 +566,15 @@ impl Checker<'_> {
                     .filter(|c| !has.contains(c))
                     .collect::<Vec<_>>()
             });
-            d = match stray {
-                Some(near) => d.with_note(format!("did you mean `{near} as {}`?", first.1)),
-                None => {
-                    let same: Vec<&str> = table.collect();
-                    let exact = same.iter().find(|c| loose(c) == loose(&first.1));
-                    let near = exact
-                        .map(|c| c.to_string())
-                        .or_else(|| suggest(&first.1, same.iter().copied()));
-                    match near {
-                        Some(c) => d.with_note(format!("there is a column `{c}`: select it too")),
-                        None => d.with_note(format!(
-                            "select a column called `{}`, or take the field out",
-                            first.1
-                        )),
-                    }
-                }
-            };
+            let same: Vec<&str> = table.collect();
+            let exact = same.iter().find(|c| loose(c) == loose(&first.1));
+            let near = exact
+                .map(|c| c.to_string())
+                .or_else(|| suggest(&first.1, same.iter().copied()));
+            d = d.with_note(match near {
+                Some(c) => format!("there is a column `{c}`: select it too"),
+                None => format!("select something as `{}`, or take the field out", first.1),
+            });
             errors.push(d);
         }
         if errors.is_empty() {
@@ -585,6 +613,10 @@ struct Placed {
 impl Placed {
     fn new(c: &Checker, e: &Expr, parts: &[StrSegment]) -> Placed {
         let start = (e.span.start - c.base) as usize;
+        // `("select ...")`: the span has the brackets in it.
+        let before = |b: &u8| *b == b'(' || b.is_ascii_whitespace();
+        let written = &c.src.as_bytes()[start.min(c.src.len())..];
+        let start = start + written.iter().take_while(|b| before(b)).count();
         let mut places = string_places(c.src, start, c.base).into_iter();
         let parts = parts.iter().map(|p| {
             let at = places.next().unwrap_or_default();

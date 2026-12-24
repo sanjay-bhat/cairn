@@ -187,10 +187,10 @@ mod tests {
         let two = made(&[("db/0001-a.sql", &text.replace('\n', "\r\n"))]).unwrap();
         assert_eq!(one.migrations[0].sha256, two.migrations[0].sha256);
         assert_eq!(two.schema.tables().count(), 1);
-        // What the host's half gives for the same text (`scripts/test-db.mjs` holds it too).
+        // What the host's half gives for the same text (`scripts/test-db-transactions.mjs`).
         assert_eq!(
-            digest("a\r\nb\n"),
-            "911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2"
+            digest("-- a\r\ncreate table t (id integer primary key) strict;\n"),
+            "9e19d854d037ad902b2b0b982cbddbaf9693bbd3439b961de4f749c016667560"
         );
     }
 }

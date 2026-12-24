@@ -1,16 +1,28 @@
 # 8. Databases
 
-Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.md); built after v0.1 ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)), SQLite first and then Postgres. Nothing here compiles yet.
+Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.md) and cut down to a first release by [decision 0113](../docs/decisions/0113-sqlite-first-and-smaller.md): SQLite, on Node 24.15 or later. What isn't built is under [Later](#later).
 
-## One `Db`, two dialects
+## One `Db`
 
-`Std.Db` reaches SQLite and Postgres through one `Db` interface. Other databases come as packages. The drivers are the host's (chapter 7), not part of the program.
+`Std.Db` reaches the project's one database through a `Db`. The driver is the host's (chapter 7), not part of the program.
 
-**The host opens the database.** `cairn.toml` names the project's database, the host's grant says where it is and with which key, and the program asks for it with `Db.Open()`. A connection string never passes through the program.
+**The host opens the database.** `cairn.toml` names its file, and the program asks for it:
+
+<!-- unchecked: a file by itself has no database, which is a project's -->
+```cairn
+using Std.Db;
+uses Db.Read;
+
+let db = (await Db.Open())?;
+```
+
+- `Db.Open()` gives a `Result<Db, DbError>`. Asked again in the same run, it gives the same `Db`: a run has one connection.
+- A program never says where the database is, and never sees its path. The file has to be inside the project's folder, links followed.
+- `Db` is opaque, and only `Std.Db` makes one. It doesn't cross to JavaScript, nor become JSON.
 
 ## Queries are SQL, checked when compiling
 
-<!-- unchecked: `Std.Db` comes after v0.1 -->
+<!-- unchecked: a file by itself has no database, which is a project's -->
 ```cairn
 using Std.Db;
 
@@ -25,26 +37,97 @@ async Result<List<Order>, DbError> Recent(Db db, string customer) uses Db.Read {
 }
 ```
 
-- A parameter of type `Sql` takes a string literal written at the call, on one line or raw (`$"""..."""`), and nothing else: not a variable, a constant or a string built by `+`. Only `Std.Db` declares parameters of it. The compiler reads the literal as SQL in the project's dialect.
-- Each `{...}` is a bound parameter, never text pasted into the query, so a value can't change the query's text. It may stand only where a value of a known type may: compared with a column, assigned in `set`, in `values`, as `limit` or `offset`, or as an argument of a listed function. Elsewhere (inside a quoted SQL string or a comment, as a name, in `order by`) it is a compile error, and so is a format (`{x:F2}`).
-- `where id in {ids}` takes a list. An optional value compared with `=` is an error, with the null-safe comparison as its fix.
-- A table or column that the schema doesn't have is a compile error, with the closest name as the fix.
-- `Query<T>` gives a `List<T>`, `First<T>` an `Option<T>`, `Execute` the number of rows changed, each inside a `Result` with a `DbError`. A record's fields match the selected columns by name, with case and underscores ignored (`created_at` is `CreatedAt`), and by type; a column that can be `NULL` needs an optional field.
-- An `update` or `delete` with no `where` is a compile error; `where true` means every row.
+| Call | Gives |
+|---|---|
+| `await db.Query<T>(sql)` | `Result<List<T>, DbError>`: every row |
+| `await db.First<T>(sql)` | `Result<T?, DbError>`: the first row, or `None` |
+| `await db.Execute(sql)` | `Result<long, DbError>`: how many rows it changed, those a cascade changed not counted |
 
-The SQL checked is `select` (joins, `where`, grouping, ordering, `limit`, subqueries), `insert` (with `returning`), `update` and `delete`, with the functions on the dialect's list. Anything else is an error that says so.
+**The SQL is a string written at the call**, plain, raw (`"""..."""`) or with values in it (`$"..."`), and nothing else: not a variable, a constant, a call, an `if` or a string built by `+` (C0309). The parameter's type is `Sql`, which only such a string becomes. For a condition only some calls have, write a statement for each.
+
+**Each `{value}` is sent beside the SQL and is never part of it**, so what it holds can't change what the SQL does. It may stand only where SQL takes a value: compared with a column, in `set`, in `values`, as `limit` or `offset`, or as an argument of a function. As a table's or a column's name, in `order by`, or inside quoted text it is an error, and so is a format (`{x:F2}`) (C0310).
+
+- **Its type** is what its place wants (C0311): `long`, `int`, `bool` or `Instant` for `integer`, `double` for `real`, `string` for `text`.
+- **An optional value** may stand where null can be stored. Compared with `=` it is an error, since nothing equals null: `where nick is {nick}` compares null as a value like any other.
+- **A list** goes after `in`, with no brackets of its own: `where id in {ids}`. An empty one finds nothing.
+- A `double` that isn't finite is refused when the statement runs, as `DbError.Refused`.
+
+**The SQL is held to the project's tables** (C0310), and an error points at the word inside the string: a table or a column that isn't there, with the closest name as its fix; a comparison of a number with text; an `update` or `delete` with no `where` (`where true` means every row); a second statement after a `;`. What is checked is `select` (joins, `where`, grouping, ordering, `limit`, subqueries, `with`), `insert` (with `on conflict`), `update` and `delete`, each with `returning`, and the functions on a list. Anything else is an error that says so. `with recursive` is refused: it is the easiest way to write a query that never ends.
+
+**A row fills a record** (C0312). Each column fills the field of its name, with case and underscores ignored (`created_at` is `CreatedAt`; `[Name("...")]` on the field says another); a column with no field and a field with no column are both errors. A column that can be null needs an optional field, and `where nick is not null` doesn't change that: `coalesce(nick, '')` does. A single column is a record of one field.
+
+**The method has to suit the statement** (C0313): `Query` and `First` for rows, `Execute` for a change that gives none.
+
+A program that asks for a database and has none, a file by itself or a project with no `[database]`, is told so (C0314).
+
+### What is stored
+
+| SQLite | Cairn |
+|---|---|
+| `integer` | `long`; `int`, which fails if the number is too large; `bool`, as 0 or 1; `Instant`, as whole milliseconds since 1970 |
+| `real` | `double` |
+| `text` | `string` |
+
+The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits is the usual way to meet it.
+
+### When it fails
+
+`DbError` says why. A later `0.1.x` may add a case, so a `match` on one needs a catch-all ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)), and neither it nor `Db` can be extended (C0307).
+
+| Case | When |
+|---|---|
+| `Unavailable(Why)` | There is no database here, or its file can't be used |
+| `Refused(Why)` | The run isn't granted that, a number wasn't finite, or the `Db` is of a transaction that has ended |
+| `WrongSchema(Why)` | The tables aren't what the program was checked against |
+| `Duplicate(Key)` | Another row has this already; `Key` is the columns, like `users.email` |
+| `BrokenReference` | A row refers to one that isn't there, or is referred to by one that is |
+| `CheckFailed(Why)` | A `check` of the table's, or a column that may not be null |
+| `Busy` | Something else had the database for as long as this waited, five seconds |
+| `TooLarge(Limit)` | An answer over 100,000 rows or 64 MB |
+| `BudgetExceeded(Capability, Limit)` | A limit of the host's on this run; no host sets one yet |
+| `Failed(Why)` | Anything else |
+
+No message holds a value the statement was given.
+
+**A slow statement can't be stopped.** SQLite runs on the program's own thread, and until a statement is done nothing else in the program runs: not a timeout, nor another request a server has. A cancelled task stops at its next `await`.
 
 ## Transactions
 
-`db.Transaction(async tx => ...)` commits when the lambda returns `Ok`, and rolls back on `Err`, cancellation or a panic. `tx` holds its connection alone until the block ends. The lambda may not capture a `Db`: inside it, only `tx` reaches the database. Transactions don't nest.
+<!-- unchecked: a file by itself has no database, which is a project's -->
+```cairn
+using Std.Db;
+
+enum OrderError { NoStock, Db(DbError Why) }
+
+async Result<long, OrderError> Place(Db db, long item) uses Db {
+    let taken = await db.Execute($"update items set stock = stock - 1 where id = {item} and stock > 0");
+    return match taken {
+        Ok(1L) => (await db.Execute($"insert into orders (item) values ({item})")).MapErr(e => OrderError.Db(e)),
+        Ok(_) => Err(OrderError.NoStock),
+        Err(e) => Err(OrderError.Db(e)),
+    };
+}
+
+async Result<Result<long, OrderError>, DbError> Buy(Db db, long item) uses Db
+    => await db.Transaction(tx => Place(tx, item));
+```
+
+`db.Transaction(tx => ...)` saves what the function did when it gives `Ok`. **Whatever else ends it undoes everything it did**: an `Err`, a `?` that returns one, a panic, the run's step limit, or its task being cancelled. The result has the function's own result inside: the outer `Err` is the database's (it couldn't begin, or couldn't save, and then nothing was saved).
+
+- **`tx` is a `Db`**, so a helper is written once and takes either. It ends with the transaction: used afterwards, it is `Refused`.
+- **While a transaction is open, a statement on the `Db` it was started from waits**, and never joins it. So the outer `db` awaited inside its own transaction is `Busy` after the whole wait: use `tx`.
+- **A transaction inside a transaction** is undone by itself; if the outer one is undone, so is it.
+- Cairn has no `async` lambda, so the lambda calls an `async` function.
+- With `Db.Write` granted, a transaction takes the file's lock as it begins; another program that wants to write waits.
 
 ## The schema is the migrations
 
-A project with a database names its dialect in `cairn.toml` and keeps numbered SQL files in `db/`:
+A project with a database says so in `cairn.toml` and keeps numbered SQL files in `db/`:
 
 ```toml
 [database]
-dialect = "postgres"   # or "sqlite"
+dialect = "sqlite"
+file = "data/shop.db"
 ```
 
 ```text
@@ -53,30 +136,40 @@ db/
   0002-order-status.sql
 ```
 
-- The compiler applies them in order to a model of the schema, so no database is reached when building. Two files with one number are an error.
-- A migration holds `create table`, `alter table`, `drop table`, `create index`, `create extension` for listed extensions, and `insert`, `update` and `delete` to move data. A SQLite table must be `STRICT`.
-- Only `cairn db migrate` changes a schema; a program can't. It shows what it would do and applies it only with `--apply`. A step that destroys data needs a comment that names what (`-- destroys: orders.status`), or it is refused.
-- The database keeps a table of the migrations applied, each with a hash of its file. Opening a `Db` whose table differs from what the program was compiled against is a `DbError`, before any query runs.
+- The compiler applies them in order to a model of the schema, so no database is reached when building. A mistake in one is an error at its line. Two files with one number are an error.
+- A migration holds `create table`, `alter table`, `drop table`, `create index`, `drop index`, and `insert`, `update` and `delete` to move data. A table must be `strict`.
+- The database keeps a table of the migrations applied, each with a hash of its file, whose line endings don't count, since git changes them on Windows. A `Db` whose migrations or tables differ from what the program was checked against is `WrongSchema`, before any statement runs. Names that start with `_cairn` are Cairn's own.
+- A program can't change a schema. The command that applies migrations, `cairn db migrate`, isn't built yet.
 
 ## Permissions
 
-`Db` is a capability (chapter 3).
+`Db` is a capability (chapter 3): `Db.Read` reads, and `Db.Write` also changes rows and includes `Db.Read`. `Db` is both.
 
-- A statement's kind is worked out over the whole statement: a `with` that deletes, `select ... for update` and a call to a function that changes something are writes. `uses` is checked against it: `Db.Read` can only read; `Db.Write` can also change rows, and satisfies a callee's `Db.Read`.
-- Under a grant of `Db.Read` the host opens the connection read-only, so the engine refuses a write whatever the module says.
-- The compiler writes the tables a program touches, and how, into the module. A grant can name tables and kinds, and a program that asks for more is refused when it is loaded.
-- A grant can cap the rows one statement may change; going past the cap rolls the statement back and returns the `DbError` case that carries `BudgetExceeded`.
-- `db.Preview(...)` needs `Db.Write`. It runs a statement in a transaction it rolls back, and gives the rows it would change and whether cascades or triggers would change more.
+- **Each call uses what its SQL does**: `Query<T>("select ...")` uses `Db.Read`, and `Query<T>("delete ... returning id")` uses `Db.Write`. `uses` is checked against that. Opening the database, and a transaction, use `Db.Read`.
+- **Under a grant of `Db.Read` the host opens the file for reading only**, and an authorizer refuses everything but reading, whatever the module says of itself. No import takes SQL: a program calls a statement by its number, and all of them are prepared, under the authorizer, before the program is given a `Db`.
+- **A program a model wrote can't have one.** Code mode (chapter 5) grants tools and nothing else.
 
-How a capability is narrowed (`Db.Read`) is settled with scoped capabilities; the names here are a sketch.
+`cairn run` gives a project's program the file its `cairn.toml` names. A module run by hand is told: `node app.mjs --grant Db --database data/shop.db`, with `--project <folder>` where the file is inside another folder than this one. From JavaScript, it is `instantiate({ grant: ["Db"], database: { file: "data/shop.db", root } })`.
 
-## Tests and agents
+| Host | |
+|---|---|
+| Node 24.15 or later | Works, and is tested |
+| Deno, Bun | Not promised: what lacks the authorizer or the limits is `Unavailable` |
+| `workerd`, a browser | `Unavailable`: there is no database there yet |
 
-- `cairn test` gives each test a fresh in-memory database with the migrations applied, and grants the test `Db` on it.
-- A recorded run (chapter 3) carries the rows each query returned, so a replayed test sees the same data.
-- `db.Fork()` copies a SQLite database, for an agent to change and throw away.
-- `cairn check --emit schema`, and the `schema` tool of `cairn mcp`, list every table and column with its type and keys, from the migrations.
+**A server's instances each open their own connection.** `Http.Serve` runs each request in an instance of the program with nothing shared (chapter 7), and an instance's statements before `Serve` open its `Db`. Requests that read run beside each other; those that write take turns by the file's own lock, each waiting up to five seconds.
 
-## Vectors
+## Tests
 
-A migration can declare a column of vectors, a `List<float>` in Cairn, and a checked query can order by distance to a parameter: pgvector on Postgres, sqlite-vec on SQLite. How a program writes it is designed with the AI library (Phase 6).
+`cairn test` gives each test a database of its own, in memory, with the project's migrations applied and nothing else in it, and grants the test `Db`. The project's file isn't opened. What one test writes, no other sees.
+
+## Later
+
+Designed in decision 0043 and not built:
+
+- **`cairn db migrate`**, which shows what it would do, and with `--apply` copies the file and does it; and the `schema` tool of `cairn mcp`, with `cairn check --emit schema`: every table and column, from the migrations.
+- **Postgres**, through the same `Db`.
+- **Grants that name tables**, and a cap on the rows one statement may change.
+- **`db.Preview(...)`**, which runs a statement in a transaction it undoes and gives the rows it would change; and `db.Fork()`, a copy for an agent to change and throw away.
+- **`Bytes` columns**, and columns of vectors with a distance to order by.
+- **Recorded runs** (chapter 3) that carry the rows each query gave.

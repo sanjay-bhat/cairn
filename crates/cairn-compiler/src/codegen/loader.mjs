@@ -6737,7 +6737,7 @@ export async function run() {
   }
   // @end llm-keys
   // @region db-ready: left out with the db region (`loader_js_for`).
-  if (kept.file === undefined) {
+  if (kept.file === undefined && sectionLines(compiled, "cairn.db").length > 0) {
     console.error("error: this program has a database, and this run names none\nhelp: name its file: `--database data/shop.db`, or in a project, in `cairn.toml`:\n      [database]\n      dialect = \"sqlite\"\n      file = \"data/shop.db\"");
     return 2;
   }

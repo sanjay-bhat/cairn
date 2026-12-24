@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 const at = process.argv.indexOf("--cairn");
@@ -373,6 +374,52 @@ try {
     } finally {
       provider.close();
       provider.closeAllConnections();
+    }
+  }
+
+  // A project with a database (decision 0113): the file `cairn.toml` names, made here as
+  // `cairn db migrate` will make it, and what each says of SQL and of migrations.
+  {
+    const { migrate } = await import(pathToFileURL(join(root, "crates/cairn-compiler/src/codegen/db.mjs")).href);
+    const dir = join(work, "keeps");
+    for (const part of ["src", "db", "data", "tests"]) mkdirSync(join(dir, part), { recursive: true });
+    const put = (path, text) => writeFileSync(join(dir, path), text);
+    const tables = "create table users (id integer primary key, name text not null) strict;\n";
+    put("cairn.toml", '[package]\nname = "keeps"\nversion = "0.1.0"\n\n[database]\ndialect = "sqlite"\nfile = "data/keeps.db"\n\n[run]\ngrant = ["Db"]\n');
+    put("db/0001-users.sql", tables);
+    const program = (sql, method = "Query<User>") => `using Std.Db;\nuses Db;\n\nrecord User(long Id, string Name);\n\nlet db = (await Db.Open())?;\nConsole.Print($"{await db.${method}(${sql})}");\n`;
+    const all = '"select id, name from users"';
+    const compared = (what, args, part) => {
+      const [a, b] = [native(args, dir), ours(args, dir)];
+      same(what, a, b);
+      if (!(b.stdout + b.stderr).includes(part)) bad.push(`${what}: npm said ${(b.stdout + b.stderr).trim()}`);
+    };
+    put("src/main.crn", program(all));
+    compared("run, a database that isn't made", ["run"], "Unavailable");
+    await migrate({ file: "data/keeps.db", root: dir, migrations: [{ number: 1, name: "users", text: tables }], open: () => import("node:sqlite") });
+    compared("run, a project's database", ["run"], "Ok([])");
+    put("src/main.crn", program('$"insert into users (id, name) values ({7L}, {"Bo\'); --"}) on conflict (id) do nothing"', "Execute"));
+    const added = ours(["run"], dir);
+    if (added.stdout !== "Ok(1)\n") bad.push(`run, a row added: ${added.stdout}${added.stderr}`);
+    put("src/main.crn", program(all));
+    compared("run, the row again", ["run"], "Bo'); --");
+    put("tests/users.crn", 'using Std.Db;\n\ntest "its own" {\n    let db = (await Db.Open()).Unwrap();\n    Assert.Equal(await db.Execute("insert into users (name) values (\'x\')"), Ok(1L));\n}\n');
+    const tested = (r) => ({ ...r, stdout: r.stdout.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)") });
+    same("test, a project's database", tested(native(["test"], dir)), tested(ours(["test"], dir)));
+    if (!ours(["test"], dir).stdout.includes("1 test: passed")) bad.push(`test, a project's database: ${ours(["test"], dir).stdout}`);
+    put("src/main.crn", program('"select id, nmae from users"'));
+    for (const command of ["check", "build", "run"]) compared(`${command}, a column that isn't there`, [command], "C0310");
+    put("src/main.crn", program(all));
+    put("db/0002-more.sql", "alter table user add column age integer;\n");
+    for (const command of ["check", "run", "test"]) compared(`${command}, a wrong migration`, [command], "db/0002-more.sql:1:13: ");
+    rmSync(join(dir, "db/0002-more.sql"));
+    if (process.platform !== "win32") {
+      symlinkSync(join(root, "README.md"), join(dir, "db/0002-more.sql"));
+      compared("check, a migration that is a link", ["check"], "is a link");
+      rmSync(join(dir, "db"), { recursive: true });
+      mkdirSync(join(work, "elsewhere"));
+      symlinkSync(join(work, "elsewhere"), join(dir, "db"));
+      compared("check, a folder of migrations that is a link", ["check"], "`db` is a link");
     }
   }
 

@@ -168,6 +168,10 @@ export default function cairn(options = {}) {
           f.path = shown(f.path);
           f.folder = shown(f.folder);
         }
+        for (const f of p.migrations) {
+          this.addWatchFile(f.path);
+          f.path = shown(f.path);
+        }
         p.shown = shown(join(root, "cairn.toml"));
         // Its pinned npm modules, held to what npm installed (decision 0068).
         Object.assign(p, await installed(root, p.manifest, await compile()));

@@ -1,0 +1,33 @@
+error[C0309]: `Db.Query` takes its SQL as a string written here, in the call
+  --> src/main.crn:10:30
+   |
+10 | let _ = await db.Query<User>(sql);
+   |                              ^^^ not a string written here
+   = note: SQL made while the program runs could hold anything a user typed. A value goes in a `{ }`, and stays a value: `$"select id, name from users where id = {id}"`
+   = note: for a condition only some calls have, write a statement for each
+
+error[C0309]: `Db.Query` takes its SQL as a string written here, in the call
+  --> src/main.crn:11:30
+   |
+11 | let _ = await db.Query<User>("select id, name from users where name = '" + wanted + "'");
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a string written here
+   = note: SQL made while the program runs could hold anything a user typed. A value goes in a `{ }`, and stays a value: `$"select id, name from users where id = {id}"`
+   = note: for a condition only some calls have, write a statement for each
+
+error[C0309]: `Db.First` takes its SQL as a string written here, in the call
+  --> src/main.crn:12:30
+   |
+12 | let _ = await db.First<User>(if (wanted == "") "select id, name from users" else "select id, name from users where id = 1");
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a string written here
+   = note: SQL made while the program runs could hold anything a user typed. A value goes in a `{ }`, and stays a value: `$"select id, name from users where id = {id}"`
+   = note: for a condition only some calls have, write a statement for each
+
+error[C0309]: `Db.Execute` takes its SQL as a string written here, in the call
+  --> src/main.crn:13:26
+   |
+13 | let _ = await db.Execute(Wipe("users"));
+   |                          ^^^^^^^^^^^^^ not a string written here
+   = note: SQL made while the program runs could hold anything a user typed. A value goes in a `{ }`, and stays a value: `$"select id, name from users where id = {id}"`
+   = note: for a condition only some calls have, write a statement for each
+
+Checked 1 file: 4 errors.

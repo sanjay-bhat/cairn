@@ -382,10 +382,15 @@ pub fn request(input: &str) -> Reply {
                 test: f.get("test").as_bool() == Some(true),
             });
         }
-        let layout = match cairn_compiler::manifest::layout(&manifest, found, &shown) {
-            Ok(l) => l,
-            Err(why) => return fail(format!("error: {why}\n")),
-        };
+        let layout =
+            match cairn_compiler::manifest::layout(&manifest, found, &shown).and_then(|l| {
+                cairn_compiler::manifest::with_database(l, &manifest, || {
+                    migrations(p.get("migrations"))
+                })
+            }) {
+                Ok(l) => l,
+                Err(why) => return fail(format!("error: {why}\n")),
+            };
         let paths: Vec<String> = layout.members.iter().map(|m| m.path.clone()).collect();
         db.set_project(layout);
         // What npm installed, held to the pins, where the command needs the modules.
@@ -409,7 +414,7 @@ pub fn request(input: &str) -> Reply {
             })
             .collect();
         granted = format!(
-            ",\"run\":[{}],\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}]",
+            ",\"run\":[{}],\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{}",
             list(&manifest.run_grant),
             list(
                 &manifest
@@ -420,7 +425,11 @@ pub fn request(input: &str) -> Reply {
             ),
             list(&manifest.models.iter().map(|m| m.flag()).collect::<Vec<_>>()),
             list(&manifest.test_grant),
-            modules.join(",")
+            modules.join(","),
+            manifest
+                .database
+                .as_ref()
+                .map_or("null".into(), |d| json_str(&d.file))
         );
         (paths, Some(manifest.name))
     } else if req.has("files") {
@@ -776,12 +785,13 @@ pub fn test_request(input: &str) -> Reply {
     let mut run = |wasm: &[u8],
                    tests: &[TestInfo],
                    granted: &[String],
-                   asks: &Asks|
+                   asks: &Asks,
+                   database: Option<&cairn_compiler::migrations::Database>|
      -> Result<Finished, String> {
         match ran.take() {
             Some(f) => Ok(f),
             None => {
-                let runner = testing::runner(wasm, tests, granted, asks);
+                let runner = testing::runner(wasm, tests, granted, asks, database);
                 next = Some((wasm.to_vec(), runner, recordings::tells(tests, asks)));
                 Err(PENDING.to_string())
             }
@@ -828,7 +838,12 @@ pub fn test_request(input: &str) -> Reply {
         laid.push(
             cairn_compiler::manifest::manifest(p.get("manifest").as_str().unwrap_or(""))
                 .map_err(|why| format!("{shown}: {why}"))
-                .and_then(|m| cairn_compiler::manifest::layout(&m, found, &shown).map(|l| (m, l))),
+                .and_then(|m| {
+                    let l = cairn_compiler::manifest::layout(&m, found, &shown)?;
+                    let given = || migrations(p.get("migrations"));
+                    let l = cairn_compiler::manifest::with_database(l, &m, given)?;
+                    Ok((m, l))
+                }),
         );
     }
     let roots: Vec<String> = req
@@ -1076,6 +1091,17 @@ pub extern "C" fn cairn_out_len(slot: u32) -> usize {
 }
 
 /// The strings of a request's list, or none.
+/// The files of a project's `db` folder, as the npm command read them (`project.mjs`).
+fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String)>, String> {
+    let text =
+        |f: &cairn_compiler::json::Value, k: &str| f.get(k).as_str().unwrap_or("").to_string();
+    Ok(given
+        .as_array()
+        .iter()
+        .map(|f| (text(f, "path"), text(f, "text")))
+        .collect())
+}
+
 fn strings(v: &cairn_compiler::json::Value) -> Vec<String> {
     v.as_array()
         .iter()

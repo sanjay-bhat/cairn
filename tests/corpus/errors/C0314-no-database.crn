@@ -1,0 +1,9 @@
+// A program's tables are its project's migrations, and a file by itself has none. Said once.
+using Std.Db;
+uses Db;
+
+record User(long Id);
+
+let db = (await Db.Open())?;
+let _ = await db.Query<User>("select id from users");
+let _ = await db.Execute($"delete from users where id = {1L}");

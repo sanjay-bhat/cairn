@@ -999,6 +999,8 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
     Ok(Layout {
         modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
         models: Some(m.models.iter().map(|x| x.name.clone()).collect()),
+        // Whoever reads the project's files reads these too (`with_database`).
+        database: None,
         root: root_space,
         members,
         package: Some((m.name.clone(), m.version.clone().unwrap_or_default())),
@@ -1008,6 +1010,19 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
             building_release: false,
         },
     })
+}
+
+/// `layout` with the project's database, if its manifest has `[database]`: `read` gives the
+/// files of its `db` folder, each a path as a message shows it and its text.
+pub fn with_database(
+    mut layout: Layout,
+    m: &Manifest,
+    read: impl FnOnce() -> Result<Vec<(String, String)>, String>,
+) -> Result<Layout, String> {
+    if m.database.is_some() {
+        layout.database = Some(crate::migrations::database(read()?)?);
+    }
+    Ok(layout)
 }
 
 /// The places in a lock's `packages` of the package at `at` and of everything it needs,

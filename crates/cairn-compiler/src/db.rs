@@ -343,6 +343,7 @@ impl Database {
             names: &st.names,
             role: layout.members[i].role,
             models: layout.models.as_deref(),
+            database: layout.database.as_ref(),
         };
         let analysis = Arc::new(analyze_in(
             &seen.renamed,
@@ -468,6 +469,7 @@ impl Database {
             sources: &sources,
             package: layout.package.as_ref(),
             log: &layout.log,
+            database: layout.database.as_ref(),
             steps,
             memory_pages: self.memory_pages,
         };
@@ -1484,6 +1486,7 @@ mod tests {
         db.set_project(Layout {
             modules: None,
             models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: files[0].1.split('.').next().unwrap_or("").to_string(),

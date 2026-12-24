@@ -1,0 +1,25 @@
+// A row fills a record: a column for each field, of its name and its type.
+using Std.Db;
+uses Db;
+
+record User(long Id, string FullName);
+record Named(string Name, string Nick);
+record Maybe(string? Name, string? Nick);
+record Total(long Count);
+
+let db = (await Db.Open())?;
+let _ = await db.Query("select id, name from users");
+let _ = await db.Query<long>("select count(*) as count from users");
+let _ = await db.Query<User>("select id, name from users");
+let _ = await db.Query<User>("select id, name as full_name, score from users");
+let _ = await db.Query<User>("select name as full_name from users");
+let _ = await db.Query<User>("select score as id, name as full_name from users");
+let _ = await db.Query<Named>("select name, nick from users where nick is not null");
+let _ = await db.First<Total>("select count(*) from users");
+let _ = await db.First<Total>("select count(*) as count, 1 as count from users");
+// These are right.
+let _ = await db.Query<User>("select id, name as full_name from users");
+let _ = await db.Query<Maybe>("select name, nick from users");
+let _ = await db.First<Total>("select count(*) as count from users");
+
+async Result<List<T>, DbError> All<T>(Db db) uses Db.Read => await db.Query<T>("select id from users");

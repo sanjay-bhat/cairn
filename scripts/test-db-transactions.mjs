@@ -30,6 +30,70 @@ test("a transaction is saved, or undone, and one inside it by itself", async () 
   await db.rollback(lost);
   same(await n(db, h, 1), 2);
 });
+test("what was begun on a ticket is undone when its holder ends, whatever is open", async () => {
+  const root = await ready();
+  const [db, h] = await opened([ADD, COUNT], { root });
+  const add = (on) => db.execute(on, 0, '["x",null,null]');
+  const kept = () => raw(root, "select count(*) c from people")[0].c;
+  const held = () => {
+    const stop = new AbortController();
+    const which = db.ticket();
+    return { stop: () => stop.abort(), which, done: db.hold(which, stop.signal) };
+  };
+  // Saved: ending afterwards changes nothing.
+  const a = held();
+  const t = await db.beginHeld(h, a.which);
+  await add(t);
+  await db.commit(t);
+  a.stop();
+  await a.done;
+  same([kept(), await n(db, h, 1)], [1, 1]);
+  // Not saved, with two more open inside it, all undone in the same turn.
+  const b = held();
+  const outer = await db.beginHeld(h, b.which);
+  await add(outer);
+  const inner = held();
+  const second = await db.beginHeld(outer, inner.which);
+  await add(second);
+  await add(await db.beginHeld(second, held().which));
+  const after = db.execute(h, 0, '["after",null,null]');
+  b.stop();
+  await after;
+  same(kept(), 2);
+  for (const id of [outer, second]) await fails(add(id), "Refused", /isn't open/);
+  inner.stop();
+  same(await n(db, h, 1), 2);
+  // Inside one that goes on: undone alone.
+  const c = held();
+  const whole = await db.beginHeld(h, c.which);
+  const part = held();
+  await add(await db.beginHeld(whole, part.which));
+  part.stop();
+  await add(whole);
+  await db.commit(whole);
+  same(kept(), 3);
+  // Ended while it waited for its turn, and in the turn it got it: nothing is left open.
+  const d = held();
+  const open1 = await db.beginHeld(h, d.which);
+  const e = held();
+  const late = db.beginHeld(h, e.which);
+  e.stop();
+  d.stop();
+  await fails(late, "Busy");
+  const f = held();
+  const now = db.beginHeld(h, f.which);
+  f.stop();
+  await fails(now, "Busy");
+  await add(h);
+  same(kept(), 4);
+  // A ticket is for one transaction, by whoever holds it.
+  const g = held();
+  const one = await db.beginHeld(h, g.which);
+  await fails(db.beginHeld(one, g.which), "Refused", /ticket/);
+  await fails(db.beginHeld(one, 9999), "Refused", /ticket/);
+  await db.commit(one);
+  yes(open1 !== one, "two transactions of one number");
+});
 test("a statement beside a transaction waits for it, and never joins it", async () => {
   const root = await ready();
   const [db, h] = await opened([ADD, COUNT], { root, wait: 5000 });
@@ -438,6 +502,10 @@ test("a migration's line endings may change, as git changes them on Windows", as
   const lines = (end) => [{ number: 1, name: "0001-a", text: `create table a (${end}  id integer primary key${end}) strict;${end}` }];
   await migrate({ file: "app.db", root, migrations: lines("\n"), open });
   same((await plan({ file: "app.db", root, migrations: lines("\r\n"), open })).pending, []);
+  // The hash the compiler gives the same text (`migrations.rs` holds the other end).
+  const other = folder();
+  await migrate({ file: "app.db", root: other, migrations: [{ number: 1, name: "t", text: "-- a\r\ncreate table t (id integer primary key) strict;\n" }], open });
+  same(raw(other, "select sha256 from _cairn_migrations")[0].sha256, "9e19d854d037ad902b2b0b982cbddbaf9693bbd3439b961de4f749c016667560");
   await fails(plan({ file: "app.db", root, migrations: lines(" \n"), open }), "WrongSchema", /was changed after/);
 });
 test("a migration may change tables, indexes and rows, and nothing else", async () => {

@@ -1,0 +1,5 @@
+./tests/users.crn
+  ok    someone joins, once
+  ok    no test sees another's rows
+  ok    two joins, or none
+3 tests: all passed.

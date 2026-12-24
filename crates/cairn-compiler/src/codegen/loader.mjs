@@ -4857,6 +4857,29 @@ const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OW
 
 // @join llm: `llm.mjs`, which is a file of its own (`whole_loader`).
 
+// @join db: `db-sqlite.mjs` and `db.mjs`, which are files of their own (`whole_loader`).
+
+// @region db-own: left out with the db region (`loader_js_for`).
+OWN_MODULES["cairn:db"] = OWN_DB;
+// What the host gave of a database, `{ file, root }`, or a test's `{ memory }`, with what
+// `makeDb` needs of the module and of Node.
+const dbGiven = (given, module) => {
+  if (given === undefined || given === null) return undefined;
+  const own = (name) => (typeof given === "object" && hasOwn(given, name) ? given[name] : undefined);
+  const list = sectionLines(module, "cairn.db")[0];
+  return {
+    __proto__: null,
+    file: own("file"),
+    root: own("root") ?? (typeof process !== "undefined" ? process.cwd?.() : undefined),
+    // @region db-tables: left out with the db-test region.
+    memory: own("memory"),
+    // @end db-tables
+    section: list === undefined ? null : JSON.parse(list),
+    open: () => import("node:sqlite"),
+  };
+};
+// @end db-own
+
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript
 // by, in the plain form. A field's third entry is its name in JSON: its `[Name]`, or its
@@ -5767,6 +5790,11 @@ export async function instantiate(given = {}) {
     throw new CairnHostError(e.message);
   }
   // @end llm-options
+  // @region db-options: left out with the db region (`loader_js_for`).
+  // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop" }`,
+  // a file and the folder it must be in.
+  if (given !== null && typeof given === "object" && Object.hasOwn(given, "database")) options.database = given.database;
+  // @end db-options
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
   // already holds (the playground compiles one in the browser); otherwise it's the .wasm
@@ -5869,6 +5897,9 @@ export async function instantiate(given = {}) {
     limits: [options.spent],
     hides: options.llm === "test" ? secrets : llmHides(options.llm, secrets),
     // @end llm-hooks
+    // @region db-hooks: left out with the db region (`loader_js_for`).
+    db: dbGiven(options.database, module),
+    // @end db-hooks
     settings: options.env,
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
@@ -6849,6 +6880,9 @@ export async function run() {
   // @region llm-given: left out with the llm region (`loader_js_for`).
   const asked = [];
   // @end llm-given
+  // @region db-given: left out with the db region (`loader_js_for`).
+  const kept = Object.create(null);
+  // @end db-given
   let listen;
   let steps;
   for (let i = 0; i < args.length; i++) {
@@ -6872,6 +6906,15 @@ export async function run() {
       continue;
     }
     // @end llm-flag
+    // @region db-flag: left out with the db region (`loader_js_for`).
+    // `--database data/shop.db`: the program's database, and `--project <folder>`: the folder
+    // that file must be in, which is this one unless it is said.
+    if (args[i] === "--database" || args[i] === "--project") {
+      const name = args[i] === "--project" ? "root" : "file";
+      kept[name] = args[++i] ?? "";
+      continue;
+    }
+    // @end db-flag
     // `--steps 1000`: how many steps the run may take (decision 0093).
     if (args[i] === "--steps") {
       steps = BigInt(args[++i]);
@@ -6889,6 +6932,9 @@ export async function run() {
       // @region llm-give: left out with the llm region (`loader_js_for`).
       llm: llmFlags(asked),
       // @end llm-give
+      // @region db-give: left out with the db region (`loader_js_for`).
+      database: kept.file === undefined ? undefined : kept,
+      // @end db-give
       grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
@@ -6905,6 +6951,12 @@ export async function run() {
     return 2;
   }
   // @end llm-keys
+  // @region db-ready: left out with the db region (`loader_js_for`).
+  if (kept.file === undefined && sectionLines(compiled, "cairn.db").length > 0) {
+    console.error("error: this program has a database, and this run names none\nhelp: name its file: `--database data/shop.db`, or in a project, in `cairn.toml`:\n      [database]\n      dialect = \"sqlite\"\n      file = \"data/shop.db\"");
+    return 2;
+  }
+  // @end db-ready
   const { exports, output, call } = made;
   if (typeof exports.main !== "function") {
     console.error("error: this program has nothing to run: add top-level statements or a `Main` function");

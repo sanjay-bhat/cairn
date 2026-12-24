@@ -23,7 +23,7 @@
 //
 // `db-sqlite.mjs` is the other half, before this one. Joined to the loader, both lose their
 // `import` and `export` lines and the `db-alone` region, whose names the loader has.
-import { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbImage } from "./db-sqlite.mjs";
+import { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbInMemory } from "./db-sqlite.mjs";
 
 // @region db-alone: what the loader has already, under the same name.
 const getRandom = globalThis.crypto?.getRandomValues?.bind(globalThis.crypto);
@@ -234,11 +234,10 @@ const makeDb = (hooks) => {
     writes = hooks.granted("Db.Write");
     const options = { reads: !writes, limits: DB_LIMITS, guard, keys: true };
     let made;
-    if (given.memory) {
-      const image = await dbImage(Database, given.memory);
-      made = dbConnect(Database, ":memory:", options);
-      made.mine(() => made.made.deserialize(image));
-    } else {
+    // @region db-memory: left out with the db-test region.
+    if (given.memory) made = await dbInMemory(Database, given.memory, options);
+    // @end db-memory
+    if (made === undefined) {
       const place = await dbPlace(given.file, given.root, false);
       made = await dbPatient(wait(), () => dbConnect(Database, place.path, options), ended);
     }
@@ -411,6 +410,47 @@ const makeDb = (hooks) => {
     }
   };
 
+  // A program can stop while a transaction it began is open: `work` gave an `Err`, or its
+  // task was cancelled between one line and the next, when no call of its hears a signal. So
+  // the call that begins one first holds a ticket for as long as it runs. When it ends,
+  // however it does, that is told here, and what was begun on the ticket and not saved is
+  // undone, with whatever was begun inside it.
+  const held = new Map();
+  let tickets = 0;
+  const ticket = () => ++tickets;
+  const hold = (which, signal) =>
+    new CorePromise((resolve) => {
+      held.set(which, null);
+      signal.addEventListener("abort", () => {
+        const n = nodes.get(held.get(which));
+        held.delete(which);
+        abandon(n);
+        resolve(0);
+      });
+    });
+  const abandon = (n) => {
+    // One being saved is past undoing, and tells by itself how that went.
+    if (over || n === undefined || n.ending) return;
+    if (n.child !== null) abandon(n.child);
+    try {
+      undo(n);
+    } catch {
+      // It says so itself, on the next statement.
+    }
+    drop(n);
+  };
+  const beginHeld = async (id, which, signal) => {
+    if (held.get(which) !== null) throw dbRefused("a transaction needs a ticket of its own");
+    const made = await begin(id, signal);
+    // It ended while this waited for its turn.
+    if (held.get(which) !== null) {
+      abandon(nodes.get(made));
+      throw dbError("Busy");
+    }
+    held.set(which, made);
+    return made;
+  };
+
   const close = () => {
     if (over) return;
     over = true;
@@ -419,7 +459,7 @@ const makeDb = (hooks) => {
     c?.close();
     for (const wake of [...sleeping]) wake();
   };
-  return { __proto__: null, open, query, first, execute, begin, commit, rollback, close };
+  return { __proto__: null, open, query, first, execute, begin, commit, rollback, ticket, hold, beginHeld, close };
 };
 
 // Granted by `Db.Read`, the least that opens one: `Db` and `Db.Write` cover it, and a run
@@ -428,9 +468,9 @@ const OWN_DB = {
   __proto__: null,
   needs: "Db.Read",
   exports: (hooks) => {
-    const { open, query, first, execute, begin, commit, rollback, close } = makeDb(hooks);
+    const { open, query, first, execute, beginHeld, commit, ticket, hold, close } = makeDb(hooks);
     hooks.atEnd(close);
-    return { __proto__: null, open, query, first, execute, begin, commit, rollback };
+    return { __proto__: null, open, query, first, execute, begin: beginHeld, commit, ticket, hold };
   },
 };
 // @end db

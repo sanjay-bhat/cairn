@@ -75,10 +75,10 @@ test("without a grant the program ends", async () => {
   await fails(program([NAMES], { grant: "none", root: await ready() }).open(), "Error", /^panic: .*`Db\.Read`/);
   same(OWN_DB.needs, "Db.Read");
 });
-test("the loader is handed the seven, and closes them when the run ends", async () => {
+test("the loader is handed its functions, and closes them when the run ends", async () => {
   const enders = [];
   const own = OWN_DB.exports({ granted: () => true, panic: () => {}, atEnd: (f) => enders.push(f), db: { memory: FILES, open, section: { v: 1, dialect: "sqlite", migrations: hashed(FILES), statements: [NAMES] } } });
-  same(Object.keys(own), ["open", "query", "first", "execute", "begin", "commit", "rollback"]);
+  same(Object.keys(own), ["open", "query", "first", "execute", "begin", "commit", "ticket", "hold"]);
   const h = await own.open();
   same([await own.query(h, 0, "[]"), enders.length], ["[]", 1]);
   enders[0]();
@@ -166,7 +166,7 @@ test("SQLite's own tables, the tool's, and tables that run code can't be read or
 });
 test("a function that isn't on the list is refused, and so is `with recursive`", async () => {
   const root = await ready();
-  for (const f of ["load_extension('x')", "random()", "randomblob(9)", "zeroblob(9)", "current_timestamp", "current_date", "datetime('now')", "strftime('%s')", "unixepoch()", "julianday('now')", "sqlite_version()", "sqlite_source_id()", "changes()", "total_changes()", "last_insert_rowid()", "printf('%d', 1)", "format('%d', 1)", "sqlite_compileoption_get(1)", "likely(1)"]) {
+  for (const f of ["load_extension('x')", "random()", "randomblob(9)", "zeroblob(9)", "current_timestamp", "current_date", "typeof(1)", "json_extract('{}', '$')", "sqlite_version()", "sqlite_source_id()", "changes()", "total_changes()", "last_insert_rowid()", "printf('%d', 1)", "format('%d', 1)", "sqlite_compileoption_get(1)", "likely(1)"]) {
     for (const grant of ["Db.Read", "Db.Write"]) await refuses(read(`select ${f}`, "", "x:string?"), /no program may|can't be prepared/, { root, grant });
   }
   for (const recursive of ["with recursive c (x) as (select 1 union all select x + 1 from c) select x from c", "with c (x) as (select 1 union all select x + 1 from c) select x from c"]) await refuses(read(recursive, "", "x:long"), /no program may/, { root });
@@ -181,7 +181,7 @@ test("extensions are off, attaching is limited to none, and the engine is on its
       made = this;
     }
   };
-  await opened([NAMES], { open: () => Kept });
+  await opened([NAMES], { open: () => Kept, root: await ready() });
   const attempt = (f) => {
     try {
       f();
@@ -218,6 +218,10 @@ test("a host that can't hold a program to its grant is refused", async () => {
   await fails(program([NAMES], { ...has, open: without((d) => ({ exec: (sql) => { try { return d.exec(sql); } catch { throw new Error("no"); } } })) }).open(), "Unavailable", /every failure/);
   await fails(program([NAMES], { ...has, open: without({ limits: undefined }) }).open(), "Unavailable", /to its grant/);
   await fails(program([NAMES], { ...has, open: without({ limits: { attach: 10 } }) }).open(), "Unavailable", /limits/);
+  // For a test, whose limits are set again once its migrations are in.
+  await opened([NAMES], { open: without({}) });
+  const fixed = (d) => ({ limits: new Proxy(d.limits, { get: (l, k) => l[k], set: () => true }) });
+  await fails(program([NAMES], { open: without(fixed) }).open(), "Unavailable", /limits/);
 });
 test("a section that isn't one is refused", async () => {
   const good = { v: 1, dialect: "sqlite", migrations: hashed(FILES), statements: [NAMES] };
@@ -227,9 +231,9 @@ test("a section that isn't one is refused", async () => {
   }
 });
 test("a statement too long, or too deep, is refused", async () => {
-  await refuses(read(`select id from people where name = '${"x".repeat(100_000)}'`, "", "id:long"), /too long|can't be prepared/);
+  await refuses(read(`select id from people where name = '${"x".repeat(150_000)}'`, "", "id:long"), /too long|can't be prepared/);
   await refuses(read(`select ${"1 + ".repeat(300)}1`, "", "x:long"), /can't be prepared/);
-  await refuses(read("select id from people where id = ?1000", "long", "id:long"), /can't be prepared/);
+  await refuses(read("select id from people where id = ?1001", "long", "id:long"), /can't be prepared/);
 });
 
 // ---- The tables are what the program was compiled for ----
@@ -270,7 +274,7 @@ const ECHO = (type) => read("select ?1", type, `v:${type}?`);
 test("values go in and come out exactly", async () => {
   const cases = [
     ["long", "9223372036854775807"], ["long", "-9223372036854775808"], ["long", "9007199254740993"], ["int", "-2147483648"], ["int", "2147483647"], ["double", "0.1"], ["double", "5e-324"], ["double", "1.7976931348623157e+308"], ["bool", "true"], ["bool", "false"],
-    ["string", '"é\\u0000😀\\"\\\\"'], ["string", '""'], ["string", '"\\\\"'], ["instant", "1767225600123000000"], ["instant", "-1000000"], ["long", "null"], ["string", "null"],
+    ["string", '"é\\u0001😀\\"\\\\"'], ["string", '""'], ["string", '"\\\\"'], ["instant", "1767225600123000000"], ["instant", "-1000000"], ["long", "null"], ["string", "null"],
   ];
   const [db, h] = await opened(cases.map(([type]) => ECHO(type)));
   for (let i = 0; i < cases.length; i++) same(JSON.parse(await db.query(h, i, `[${cases[i][1]}]`), (k, v, c) => (typeof v === "number" ? c.source : v))[0].v, JSON.parse(cases[i][1], (k, v, c) => (typeof v === "number" ? c.source : v)), cases[i].join(" "));
@@ -282,7 +286,7 @@ test("a value that isn't of its type is refused, never converted", async () => {
     int: ["2147483648", "-2147483649", "1.5", '"1"'],
     double: ['"1"', "1e999", "-1e999", "NaN", "Infinity", "true"],
     bool: ["0", "1", '"true"'],
-    string: ["5", "true", '"\\ud800"', '"\\udc00x"', '"a\nb"', '"', '"\\"', "'a'"],
+    string: ["5", "true", '"a\\u0000b"', '"\\ud800"', '"\\udc00x"', '"a\nb"', '"', '"\\"', "'a'"],
     instant: ['"2026-01-01T00:00:00Z"', "1.5", "9223372036854775808"],
   };
   const types = Object.keys(cases);
@@ -308,17 +312,17 @@ test("a list is one value, and an empty one is none", async () => {
     read("select id from people where id in (select value from json_each(?1)) order by id", "long[]", "id:long"),
     read("select id from people where name in (select value from json_each(?1))", "string[]", "id:long"),
     ...["double", "bool", "long", "instant"].map((t) => read("select value from json_each(?1)", `${t}[]`, `v:${t}`)),
-    read("select typeof(value) from json_each(?1)", "double[]", "t:string"),
+    read("select value || '' from json_each(?1)", "double[]", "t:string"),
   ]);
-  for (const name of ["a", "b'); drop table people; --", "c", "\\u0000é"]) await db.execute(h, 0, `["${name}",null,null]`);
+  for (const name of ["a", "b'); drop table people; --", "c", "\\u0001é"]) await db.execute(h, 0, `["${name}",null,null]`);
   same(await db.query(h, 1, "[[1,3,3,9]]"), '[{"id":1},{"id":3}]');
   same(await db.query(h, 1, "[[]]"), "[]");
-  same(await db.query(h, 2, '[["b\'); drop table people; --","\\u0000é","zz"]]'), '[{"id":2},{"id":4}]');
+  same(await db.query(h, 2, '[["b\'); drop table people; --","\\u0001é","zz"]]'), '[{"id":2},{"id":4}]');
   same(await db.query(h, 3, "[[1.5,2,1e300,-0.0]]"), '[{"v":1.5},{"v":2},{"v":1e+300},{"v":0}]');
   same(await db.query(h, 4, "[[true,false]]"), '[{"v":true},{"v":false}]');
   same(await db.query(h, 5, "[[9223372036854775807]]"), '[{"v":9223372036854775807}]');
   same(await db.query(h, 6, "[[1767225600123000000]]"), '[{"v":1767225600123000000}]');
-  same(await db.query(h, 7, "[[1,2.5,1e21]]"), '[{"t":"real"},{"t":"real"},{"t":"real"}]');
+  same(await db.query(h, 7, "[[1,2.5,1e21]]"), '[{"t":"1.0"},{"t":"2.5"},{"t":"1.0e+21"}]', "whole numbers in it are real ones");
   for (const bad of ["[1]", '["1,2"]', "[[1,null]]", '[["1"]]', "[[1,]]", "[[1]", "[null]", "[[[1]]]"]) await fails(db.query(h, 1, bad), "Refused", /./, bad);
   await fails(db.query(h, 1, "[[1,null]]"), "Refused", /with a `null` in it/);
 });
@@ -463,19 +467,11 @@ test("a number that names no statement, or the wrong sort, is refused", async ()
 
 // ---- A database for each test ----
 
-test("each test has a fresh database, with the migrations applied once", async () => {
-  let applied = 0;
-  const Counted = class extends Raw {
-    exec(sql) {
-      if (sql.startsWith("create table people")) applied++;
-      return super.exec(sql);
-    }
-  };
-  const o = { files: [...FILES], open: () => Counted };
+test("each test has a fresh database, with the migrations applied", async () => {
+  const o = { files: [...FILES] };
   const all = await Promise.all(Array.from({ length: 20 }, () => opened([ADD, COUNT], o)));
   await Promise.all(all.slice(0, 10).map(([db, h]) => db.execute(h, 0, '["x",null,null]')));
   same(await Promise.all(all.map(([db, h]) => n(db, h, 1))), all.map((_, i) => (i < 10 ? 1 : 0)));
-  same(applied, 1);
   // It grows as a file does, and a grant holds on it as on a file.
   const [db, h] = await opened([ADD, COUNT, NAMES], o);
   for (let i = 0; i < 40; i++) await db.execute(h, 0, `["${"x".repeat(100_000)}",null,null]`);
@@ -484,6 +480,37 @@ test("each test has a fresh database, with the migrations applied once", async (
   await opened([NAMES], { ...o, grant: "Db.Read" });
   await fails(program([NAMES], { files: [{ number: 1, name: "bad", text: "nonsense" }] }).open(), "Failed", /migration 1 can't be applied/);
   await fails(program([NAMES], { section: { v: 1, dialect: "sqlite", migrations: [...hashed(FILES.slice(0, 2)), { number: 3, name: "x", sha256: "0" }], statements: [] } }).open(), "WrongSchema", /was changed/);
+});
+test("a test's database is the program's once its migrations are in", async () => {
+  // One connection has both been a migration's and the program's: nothing of the first is left.
+  for (const grant of ["Db.Read", "Db.Write"]) {
+    let made;
+    const Kept = class extends Raw {
+      constructor(...a) {
+        super(...a);
+        made = this;
+      }
+    };
+    const [db] = await opened([NAMES, COUNT], { grant, open: () => Kept });
+    const code = (sql) => {
+      try {
+        made.exec(sql);
+      } catch (e) {
+        return e.errcode;
+      }
+      return "let by";
+    };
+    // A migration may do each of these, and no program may. Asked of the connection, not of
+    // the program, whose statements are looked at in other ways as well.
+    for (const sql of ["create table more (a)", "drop table orders", "alter table people add column z text", "drop index orders_person", "create index i on people (name)"]) same(code(sql), 23, `${grant}: ${sql}`);
+    same(code("insert into people (name) values ('x')"), grant === "Db.Read" ? 23 : "let by", "a row");
+    same(Object.fromEntries(["sqlLength", "variableNumber", "length", "attach"].map((l) => [l, made.limits[l]])), { sqlLength: 150_000, variableNumber: 1_000, length: 16_000_000, attach: 0 }, "the limits");
+    // What the engine holds to by itself.
+    made.setAuthorizer(null);
+    same(code("insert into people (name) values ('y')"), grant === "Db.Read" ? 8 : "let by", "a write past the authorizer");
+    same(Number(made.prepare("pragma foreign_keys").get()[0]), 1, "references");
+    db.close();
+  }
 });
 test("a slow statement holds the thread until it is done", async () => {
   // Not a defence: what decision 0113 says can't be helped, kept here so that the day a host

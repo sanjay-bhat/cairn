@@ -128,7 +128,27 @@ export function project(root, show) {
     }
   }
   const manifest = readManifest(root, show);
-  return { manifest, shown: show(join(root, "cairn.toml")), files };
+  return { manifest, shown: show(join(root, "cairn.toml")), files, migrations: migrations(root, manifest, show) };
+}
+
+// The files of the project's `db` folder (decision 0113), for a project whose manifest names
+// a database: the compiler reads the manifest, so this only looks for the word. One that is a
+// link is an error, as the native command holds: without it the tables would be others.
+function migrations(root, manifest, show) {
+  if (!manifest.includes("database")) return [];
+  const isLink = (p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  const outside = "and a project's files have to be inside its own folder";
+  const folder = join(root, "db");
+  if (isLink(folder)) throw new Error(`${show(join(root, "cairn.toml"))}: \`db\` is a link, ${outside}`);
+  if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return [];
+  const out = [];
+  for (const name of readdirSync(folder).sort()) {
+    if (name.startsWith(".") || !name.endsWith(".sql")) continue;
+    const path = join(folder, name);
+    if (isLink(path)) throw new Error(`${show(path)} is a link, ${outside}`);
+    out.push({ path: show(path), text: readInside(root, path) });
+  }
+  return out;
 }
 
 // What npm installed of each package the project's `[modules]` pins (decision 0068): its

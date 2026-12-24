@@ -209,6 +209,56 @@ Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`, `
 - `static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for a `T`, whose shape and `///` comments go with the question as a JSON Schema. An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be false.
 - `static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for text, and gives it as the model wrote it.
 
+## Std.Db
+
+The project's database, its SQL checked when compiling. Needs `Db`.
+
+### DbError
+
+Why the database didn't do what was asked. Nothing a statement was given is in it. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+
+```text
+enum DbError {
+    /// There is no database here, or its file can't be used.
+    Unavailable(string Why),
+    /// The host refused: this run isn't granted that, the `Db` is of a transaction that has
+    /// ended, or a value can't be stored whole (a number that isn't finite, or a string with a
+    /// zero character in it).
+    Refused(string Why),
+    /// The tables aren't what the program was checked against: a migration hasn't been
+    /// applied, or someone changed them by hand.
+    WrongSchema(string Why),
+    /// Another row has this already: the columns that may not repeat, `users.email`.
+    Duplicate(string Key),
+    /// A row refers to one that isn't there, or is referred to by one that is.
+    BrokenReference,
+    /// A `check` of the table's, or a column that may not be null.
+    CheckFailed(string Why),
+    /// Another had the database for as long as this waited.
+    Busy,
+    /// The rows, or one value, are over this many: rows, or bytes.
+    TooLarge(long Limit),
+    /// The host's limit on this run is reached.
+    BudgetExceeded(string Capability, long Limit),
+    /// Anything else, a column that holds what its type can't say among it.
+    Failed(string Why),
+}
+```
+
+### Sql
+
+SQL written as a string at a call of `Db`'s: `$"select name from users where id = {id}"`. Each `{value}` is sent beside it and is never part of it. Nothing else makes one.
+
+### Db
+
+The project's database, or a transaction on it: `let db = (await Db.Open())?;`.
+
+- `static async Result<Db, DbError> Open() uses Db.Read`: The database `cairn.toml` names. Asked again, it is the same one.
+- `async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read`: Every row, each a `T`, whose fields are filled by the columns of their names. SQL that writes (`... returning id`) needs `Db.Write`.
+- `async Result<T?, DbError> First<T>(Sql sql) uses Db.Read`: The first row, or `None` where there is none. SQL that writes needs `Db.Write`.
+- `async Result<long, DbError> Execute(Sql sql) uses Db.Write`: Changes rows, and says how many.
+- `async Result<Result<T, E>, DbError> Transaction<T, E>(Func<Db, Task<Result<T, E>>> work) uses Db.Read`: What `work` does is saved when it gives `Ok`, and undone when it doesn't, however it ends. `work` is handed a `Db` of its own, which ends with it; until then, a statement on this one waits. A transaction inside a transaction is undone alone.
+
 ## Std.Json
 
 Values as JSON and back.

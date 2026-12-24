@@ -33,7 +33,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Spawn` | Starting workers |
 | `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
 | `Tool` | Calling a tool the host handed the program, such as an MCP server's. Each tool has a capability of its own, a narrower one of `Tool` ([Capabilities a file declares](#capabilities-a-file-declares), [decision 0093](../docs/decisions/0093-code-modes-runner.md)) |
-| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), after v0.1) |
+| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant that names tables or caps rows comes later ([chapter 8](08-databases.md)) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.
 

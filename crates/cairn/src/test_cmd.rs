@@ -123,6 +123,7 @@ fn run_built(
     tests: &[TestInfo],
     granted: &[String],
     asks: &Asks,
+    database: Option<&cairn_compiler::migrations::Database>,
 ) -> Result<Finished, String> {
     // A folder made new for this run and private to its owner, never one already there
     // (the security audit of Phase 4, 4-12); two runs that start together on two threads
@@ -130,7 +131,7 @@ fn run_built(
     let dir = crate::fresh_folder(std::env::temp_dir(), "cairn-test")
         .map_err(|e| e.trim_end().to_string())?;
     let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
-    let runner = testing::runner(wasm, tests, granted, asks);
+    let runner = testing::runner(wasm, tests, granted, asks, database);
     let written = std::fs::write(dir.join("p.wasm"), wasm)
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
         .and_then(|()| std::fs::write(dir.join("run.mjs"), runner));
@@ -315,8 +316,12 @@ pub fn test_paths(
         }
         .map_err(|e| format!("error: can't read {path}: {e}\n"))
     };
-    let mut run = |wasm: &[u8], tests: &[TestInfo], granted: &[String], asks: &Asks| {
-        run_built(&node, limit, wasm, tests, granted, asks)
+    let mut run = |wasm: &[u8],
+                   tests: &[TestInfo],
+                   granted: &[String],
+                   asks: &Asks,
+                   database: Option<&cairn_compiler::migrations::Database>| {
+        run_built(&node, limit, wasm, tests, granted, asks, database)
     };
     let cwd = std::env::current_dir()
         .and_then(std::fs::canonicalize)

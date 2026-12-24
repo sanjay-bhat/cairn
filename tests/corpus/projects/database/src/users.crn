@@ -1,0 +1,22 @@
+// A project with a database: its SQL is checked against the tables `db/` makes, and each of
+// its tests has a database of its own.
+using Std.Db;
+
+public record User(long Id, string Email, string Name);
+public enum JoinError { Taken(string Email), Db(DbError Why) }
+
+public async Result<User, JoinError> Join(Db db, string email, string name) uses Db {
+    let made = await db.First<User>($"""
+        insert into users (email, name) values ({email}, {name})
+        returning id, email, name
+        """);
+    return match made {
+        Ok(Some(user)) => Ok(user),
+        Ok(None) => Err(JoinError.Db(DbError.Failed("no row"))),
+        Err(DbError.Duplicate(_)) => Err(JoinError.Taken(email)),
+        Err(e) => Err(JoinError.Db(e)),
+    };
+}
+
+public async Result<List<User>, DbError> Named(Db db, List<string> names) uses Db.Read
+    => await db.Query<User>($"select id, email, name from users where name in {names} order by id");

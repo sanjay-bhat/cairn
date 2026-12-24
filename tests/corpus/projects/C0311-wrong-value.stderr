@@ -1,0 +1,65 @@
+error[C0311]: a `long` can't stand here: the SQL wants text
+  --> src/main.crn:12:73
+   |
+12 | let _ = await db.Query<User>($"select id, name from users where name = {id}");
+   |                                                                         ^^ this place takes a `string`
+
+error[C0311]: a `float` can't be stored
+  --> src/main.crn:13:74
+   |
+13 | let _ = await db.Query<User>($"select id, name from users where score > {half}");
+   |                                                                          ^^^^ this place takes a `double`
+   = note: convert it first: `{double(x)}`
+
+error[C0311]: this is `string?`, and nothing here can be null
+  --> src/main.crn:14:73
+   |
+14 | let _ = await db.Query<User>($"select id, name from users where nick = {nick}");
+   |                                                                         ^^^^ a comparison with null is never true
+   = note: `is` compares null as a value like any other; or take the value out first
+help: compare with `is`
+
+error[C0311]: this is `string?`, and nothing here can be null
+  --> src/main.crn:15:74
+   |
+15 | let _ = await db.Query<User>($"select id, name from users where nick != {nick}");
+   |                                                                          ^^^^ a comparison with null is never true
+   = note: `is not` compares null as a value like any other; or take the value out first
+help: compare with `is not`
+
+error[C0311]: this is `long?`, and nothing here can be null
+  --> src/main.crn:16:66
+   |
+16 | let _ = await db.Query<User>($"select id, name from users limit {maybe}");
+   |                                                                  ^^^^^ may be `None`
+   = note: take the value out first, as in `if (x is Some(value)) { ... }`
+
+error[C0311]: `in` takes a list, and this is `long`
+  --> src/main.crn:17:72
+   |
+17 | let _ = await db.Query<User>($"select id, name from users where id in {id}");
+   |                                                                        ^^ a list of `long`, `int`, `bool` or `Instant`
+   = note: one value is compared with `=`, and a list goes after `in` with no brackets: `where id in {ids}`
+
+error[C0311]: a `List<long>` can't stand here
+  --> src/main.crn:18:73
+   |
+18 | let _ = await db.Query<User>($"select id, name from users where id in ({[1L, 2L]})");
+   |                                                                         ^^^^^^^^ one value goes here
+   = note: a list goes straight after `in`, with no brackets of its own: `where id in {ids}`
+
+error[C0311]: this is `string?`, and nothing here can be null
+  --> src/main.crn:19:69
+   |
+19 | let _ = await db.Execute($"insert into users (email, name) values ({nick}, {User(1L, "x")})");
+   |                                                                     ^^^^ may be `None`
+   = note: take the value out first, as in `if (x is Some(value)) { ... }`
+
+error[C0311]: a `User` can't be stored
+  --> src/main.crn:19:77
+   |
+19 | let _ = await db.Execute($"insert into users (email, name) values ({nick}, {User(1L, "x")})");
+   |                                                                             ^^^^^^^^^^^^^ this place takes a `string`
+   = note: a database holds `long`, `int`, `double`, `string`, `bool` and `Instant`; for an enum, store a text or a number you give each case
+
+Checked 1 file: 9 errors.

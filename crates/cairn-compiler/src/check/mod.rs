@@ -6,6 +6,7 @@
 
 pub(crate) mod attrs;
 pub mod consts;
+pub mod db;
 pub mod early;
 pub mod exhaust;
 pub mod externs;
@@ -146,6 +147,8 @@ pub struct Types(
     /// The bodies of lambdas that wait for nothing and stand where a function that gives a
     /// task is wanted (decision 0078): the code generator runs each as a task.
     std::collections::HashSet<(u32, u32)>,
+    /// The SQL written at a call of `Std.Db`'s (decision 0113), as the host is to prepare it.
+    HashMap<(u32, u32), Arc<db::Statement>>,
 );
 
 impl Types {
@@ -157,6 +160,12 @@ impl Types {
         self.2.extend(other.2.iter().copied());
         self.3.extend(other.3.iter().map(|(k, v)| (*k, v.clone())));
         self.4.extend(other.4.iter().copied());
+        self.5.extend(other.5.iter().map(|(k, v)| (*k, v.clone())));
+    }
+
+    /// The statement the string at `span` is, if it is SQL (`db.rs`).
+    pub fn statement(&self, span: Span) -> Option<&Arc<db::Statement>> {
+        self.5.get(&(span.start, span.end))
     }
 
     /// Whether the lambda whose body is at `body` waits for nothing but stands where a
@@ -289,6 +298,8 @@ pub struct Within<'a> {
     /// The models the project's `cairn.toml` names (decision 0114), or `None` where nothing
     /// was read from a manifest.
     pub models: Option<&'a [String]>,
+    /// The project's database (decision 0113), or `None` where its manifest has none.
+    pub database: Option<&'a crate::migrations::Database>,
 }
 
 /// Checks one file. `base` is where its spans start. In a project, `file` is the file with
@@ -405,6 +416,9 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             names,
             role: within.map_or(Role::Entry, |w| w.role),
             models: within.and_then(|w| w.models),
+            database: within.and_then(|w| w.database),
+            asks: None,
+            no_database_said: false,
             syms,
             type_names,
             diags,
@@ -810,6 +824,12 @@ struct Checker<'a> {
     role: Role,
     /// The models the project names, if a manifest was read (`Within::models`).
     models: Option<&'a [String]>,
+    /// The project's database (`Within::database`), and what `db.rs` keeps: the call of
+    /// `Std.Db`'s whose SQL is about to be checked, and whether this file was told there is
+    /// no database.
+    database: Option<&'a crate::migrations::Database>,
+    asks: Option<db::Asked>,
+    no_database_said: bool,
     syms: Arc<Symbols>,
     type_names: Arc<HashMap<String, (DefKind, usize)>>,
     diags: Vec<Diagnostic>,
@@ -4587,6 +4607,11 @@ impl Checker<'_> {
             // JavaScript shows what it is given, so a secret never leaves by a binding.
             Ty::Named(..) if self.is_secret(t) => Some((
                 "a secret doesn't cross to JavaScript, which could read it: `Reveal()` it first, under the capability of that name".into(),
+                "C0274",
+            )),
+            // JavaScript could make one, and SQL is only ever a string written at a call.
+            Ty::Named(n, _) if self.is_sql(t) || self.is_database(t) => Some((
+                format!("a `{n}` doesn't cross to JavaScript: only `Std.Db` makes one"),
                 "C0274",
             )),
             // `Set(None)` would be left out or `null`, which are `Keep` and `Clear`.
@@ -9897,8 +9922,34 @@ impl Checker<'_> {
             }
             subst.extend(sig.generics.iter().cloned().zip(ts.iter().cloned()));
         }
-        self.need(&sig.uses, span, Why::Calls(label));
+        // `db.Query<User>($"select ...")`: its SQL is checked as the argument it is, and says
+        // what the call uses (decision 0113). A call without its SQL is a call wrong in
+        // another way.
+        let asks = match std_ns::takes_sql(sig.span, &sig.name) {
+            Some(method) if !std_ns::is_std(Span::at(self.base)) => {
+                self.asks = Some(db::Asked {
+                    method,
+                    row: explicit.and_then(|ts| ts.first()).cloned(),
+                    label: format!("Db.{}", sig.name),
+                    kind: crate::sql::Kind::Read,
+                });
+                true
+            }
+            _ => {
+                self.need(&sig.uses, span, Why::Calls(label));
+                false
+            }
+        };
         let inferred = self.check_args(&sig.params, &subst, args, label, span, &sig.generics);
+        if asks {
+            if let Some(asked) = self.asks.take() {
+                self.sql_needs(&asked, span);
+            }
+        } else if std_ns::opens_database(sig.span, &sig.name)
+            && !std_ns::is_std(Span::at(self.base))
+        {
+            self.needs_database(label, span);
+        }
         for (n, t) in inferred {
             if !subst.iter().any(|(m, _)| *m == n) {
                 subst.push((n, t));
@@ -10129,6 +10180,13 @@ impl Checker<'_> {
     /// function (chapter 3), the argument may be a borrowed function passed on as it is,
     /// and whatever the function given uses, the call needs of the code that makes it.
     fn argument(&mut self, e: &Expr, want: &Ty, callee: &str) -> Ty {
+        // The SQL of a call of `Std.Db`'s. Kept for `call_sig`, which asks what it does.
+        if self.asks.is_some() && self.is_sql(want) {
+            let mut asked = self.asks.take().expect("just looked");
+            let sql = self.sql_argument(e, want, &mut asked);
+            self.asks = Some(asked);
+            return sql;
+        }
         let lends = matches!(want, Ty::Func(_, _, c) if c.open);
         if lends {
             self.lending = Some((e.span.start, e.span.end));

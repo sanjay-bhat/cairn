@@ -94,6 +94,18 @@ cargo clippy --all-targets --locked -- -D warnings
 step "Tests (cargo test)"
 cargo test --locked --quiet
 
+step "The database's two halves against the real SQLite (scripts/test-sql.mjs, scripts/test-db.mjs)"
+if command -v node >/dev/null; then
+  cargo build --quiet --locked -p cairn-compiler --example sql_check
+  # Other queries each time; the seed is printed, and the same one makes them again.
+  seed="${CAIRN_SQL_SEED:-$(( $(date +%s) % 100000 ))}"
+  echo "seed $seed"
+  node scripts/test-sql.mjs --seed "$seed" | tail -3
+  node scripts/test-db.mjs | tail -1
+else
+  echo "skipped: Node isn't installed"
+fi
+
 # Building the site also runs the benchmarks (scripts/bench.mjs), which checks that the
 # Cairn, TypeScript and Rust versions of each agree. The 10% guard against the last
 # release runs in CI, where that release's compiler is at hand.

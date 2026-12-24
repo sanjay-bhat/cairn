@@ -18,9 +18,17 @@ use std::time::Duration;
 /// Gives a file's text, by its path, or what to say when it can't be read.
 pub type Read<'a> = dyn Fn(&str) -> Result<String, String> + 'a;
 
-/// Runs a module of tests under the runner, with what is granted and what answers a model's
-/// questions, and gives back what the runner wrote and how it ended.
-pub type Run<'a> = dyn FnMut(&[u8], &[TestInfo], &[String], &Asks) -> Result<Finished, String> + 'a;
+/// Runs a module of tests under the runner, with what is granted, what answers a model's
+/// questions and the project's database, and gives back what the runner wrote and how it
+/// ended.
+pub type Run<'a> = dyn FnMut(
+        &[u8],
+        &[TestInfo],
+        &[String],
+        &Asks,
+        Option<&crate::migrations::Database>,
+    ) -> Result<Finished, String>
+    + 'a;
 
 /// A project as its tests need it: its name, its files, what its manifest grants tests, its
 /// folder from where the command runs, and its models.
@@ -181,7 +189,16 @@ pub fn test_all(
 
 /// The runner for `tests` of the module `wasm`, under what `granted` grants: each test's
 /// setup and export, what it allows itself that isn't granted, and its recording, written in.
-pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String], asks: &Asks) -> String {
+///
+/// Each test of a project with a database gets one of its own, in memory, with the project's
+/// migrations applied and nothing in it (decision 0113).
+pub fn runner(
+    wasm: &[u8],
+    tests: &[TestInfo],
+    granted: &[String],
+    asks: &Asks,
+    database: Option<&crate::migrations::Database>,
+) -> String {
     let parents = codegen::declared_parents(wasm);
     // For each test: the function that makes its file's `let`s (or nothing), and the test.
     let exports: Vec<String> = tests
@@ -238,9 +255,16 @@ pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String], asks: &Asks) 
     if !all.iter().any(|c| c == "\"Llm\"") {
         all.push(json_str("Llm"));
     }
+    if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
+        all.push(json_str("Db"));
+    }
     let (recordings, told) = recordings::in_runner(tests, asks);
     RUNNER
         .replace("__GRANT__", &format!("[{}]", all.join(", ")))
+        .replace(
+            "__DATABASE__",
+            &database.map_or("undefined".into(), |d| d.for_tests()),
+        )
         .replace("__ASKS__", &told)
         .replace("__RECORDINGS__\n", &recordings)
         .replace("__TESTS__", &format!("[{}]", exports.join(", ")))
@@ -362,6 +386,7 @@ if (isMainThread) {
   process.stdin.resume();
 } else {
 const tests = __TESTS__;
+const memory = __DATABASE__;
 // What answers a model's questions, where a test names a recording (decision 0115).
 const answers = __ASKS__;
 const file = new URL("./results.txt", import.meta.url);
@@ -395,7 +420,7 @@ const runOne = async ([setup, name], asking) => {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -859,7 +884,13 @@ pub fn test_file(
     }
     // A file that is no project's keeps its recordings beside it.
     let folder = path.rfind(['/', '\\']).map_or("", |i| &path[..i.max(1)]);
-    let finished = run(&wasm, &tests, granted, &Asks::new(folder, asking, &[]))?;
+    let finished = run(
+        &wasm,
+        &tests,
+        granted,
+        &Asks::new(folder, asking, &[]),
+        None,
+    )?;
     let place = |offset: u32| (None, file.place(offset));
     let moved = |_: &str, line: usize, col: usize| file.moved(line, col);
     let out = tests
@@ -980,7 +1011,13 @@ pub fn test_project(
     }
     let mut asks = Asks::new(&found.root, asking, found.models);
     asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
-    let finished = run(&wasm, &tests, granted, &asks)?;
+    let finished = run(
+        &wasm,
+        &tests,
+        granted,
+        &asks,
+        found.layout.database.as_ref(),
+    )?;
     // A frame names its file as the project knows it, once a project's module says where
     // its instructions came from; until then a frame has no place to move.
     let moved = |file: &str, line: usize, col: usize| match files.iter().find(|f| f.path == file) {

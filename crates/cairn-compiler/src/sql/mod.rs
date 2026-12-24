@@ -35,15 +35,15 @@ pub const MAX_QUERY: usize = 64 * 1024;
 pub const MAX_MIGRATION: usize = 1024 * 1024;
 /// How deeply SQL may nest, as it is read and as a tree. SQLite's own limit is 1,000.
 const MAX_NESTING: usize = 100;
-const MAX_HEIGHT: u16 = 200;
+pub const MAX_HEIGHT: u16 = 200;
 /// Tables one statement may read. SQLite joins at most 64.
 const MAX_SOURCES: usize = 60;
 /// Arguments, `group by` terms, and `select`s in one statement.
-const MAX_LIST: usize = 64;
+pub const MAX_LIST: usize = 64;
 /// Values one statement may take.
 pub const MAX_PARAMS: usize = 1000;
 /// Columns of a table, and of a query's rows.
-const MAX_COLUMNS: usize = 500;
+pub const MAX_COLUMNS: usize = 500;
 const MAX_TABLES: usize = 1000;
 const MAX_INDEXES: usize = 2000;
 /// After this many errors in one query or migration, the rest are left for the next check.
@@ -143,6 +143,8 @@ pub struct Column {
     pub named: bool,
     pub ty: SqlType,
     pub nullable: bool,
+    /// Where it is selected.
+    pub at: At,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,6 +213,7 @@ pub fn check_query(schema: &Schema, parts: &[Part]) -> Result<Checked, Vec<SqlEr
             for param in &mut checked.params {
                 param.null_safe.iter_mut().for_each(|(at, _)| place(at));
             }
+            checked.columns.iter_mut().for_each(|c| place(&mut c.at));
             Ok(checked)
         }
         Err(mut errors) => {
@@ -248,6 +251,7 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
     let columns = columns.into_iter().map(|c| Column {
         named: c.name.is_some(),
         name: c.name.unwrap_or_else(|| write(c.span)),
+        at: lx.at(c.span),
         ty: c.ty,
         nullable: c.null,
     });

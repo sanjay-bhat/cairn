@@ -274,7 +274,7 @@ const ECHO = (type) => read("select ?1", type, `v:${type}?`);
 test("values go in and come out exactly", async () => {
   const cases = [
     ["long", "9223372036854775807"], ["long", "-9223372036854775808"], ["long", "9007199254740993"], ["int", "-2147483648"], ["int", "2147483647"], ["double", "0.1"], ["double", "5e-324"], ["double", "1.7976931348623157e+308"], ["bool", "true"], ["bool", "false"],
-    ["string", '"é\\u0000😀\\"\\\\"'], ["string", '""'], ["string", '"\\\\"'], ["instant", "1767225600123000000"], ["instant", "-1000000"], ["long", "null"], ["string", "null"],
+    ["string", '"é\\u0001😀\\"\\\\"'], ["string", '""'], ["string", '"\\\\"'], ["instant", "1767225600123000000"], ["instant", "-1000000"], ["long", "null"], ["string", "null"],
   ];
   const [db, h] = await opened(cases.map(([type]) => ECHO(type)));
   for (let i = 0; i < cases.length; i++) same(JSON.parse(await db.query(h, i, `[${cases[i][1]}]`), (k, v, c) => (typeof v === "number" ? c.source : v))[0].v, JSON.parse(cases[i][1], (k, v, c) => (typeof v === "number" ? c.source : v)), cases[i].join(" "));
@@ -286,7 +286,7 @@ test("a value that isn't of its type is refused, never converted", async () => {
     int: ["2147483648", "-2147483649", "1.5", '"1"'],
     double: ['"1"', "1e999", "-1e999", "NaN", "Infinity", "true"],
     bool: ["0", "1", '"true"'],
-    string: ["5", "true", '"\\ud800"', '"\\udc00x"', '"a\nb"', '"', '"\\"', "'a'"],
+    string: ["5", "true", '"a\\u0000b"', '"\\ud800"', '"\\udc00x"', '"a\nb"', '"', '"\\"', "'a'"],
     instant: ['"2026-01-01T00:00:00Z"', "1.5", "9223372036854775808"],
   };
   const types = Object.keys(cases);
@@ -314,10 +314,10 @@ test("a list is one value, and an empty one is none", async () => {
     ...["double", "bool", "long", "instant"].map((t) => read("select value from json_each(?1)", `${t}[]`, `v:${t}`)),
     read("select value || '' from json_each(?1)", "double[]", "t:string"),
   ]);
-  for (const name of ["a", "b'); drop table people; --", "c", "\\u0000é"]) await db.execute(h, 0, `["${name}",null,null]`);
+  for (const name of ["a", "b'); drop table people; --", "c", "\\u0001é"]) await db.execute(h, 0, `["${name}",null,null]`);
   same(await db.query(h, 1, "[[1,3,3,9]]"), '[{"id":1},{"id":3}]');
   same(await db.query(h, 1, "[[]]"), "[]");
-  same(await db.query(h, 2, '[["b\'); drop table people; --","\\u0000é","zz"]]'), '[{"id":2},{"id":4}]');
+  same(await db.query(h, 2, '[["b\'); drop table people; --","\\u0001é","zz"]]'), '[{"id":2},{"id":4}]');
   same(await db.query(h, 3, "[[1.5,2,1e300,-0.0]]"), '[{"v":1.5},{"v":2},{"v":1e+300},{"v":0}]');
   same(await db.query(h, 4, "[[true,false]]"), '[{"v":true},{"v":false}]');
   same(await db.query(h, 5, "[[9223372036854775807]]"), '[{"v":9223372036854775807}]');

@@ -221,8 +221,9 @@ Why the database didn't do what was asked. Nothing a statement was given is in i
 enum DbError {
     /// There is no database here, or its file can't be used.
     Unavailable(string Why),
-    /// The host refused: this run isn't granted that, or the `Db` is of a transaction that
-    /// has ended.
+    /// The host refused: this run isn't granted that, the `Db` is of a transaction that has
+    /// ended, or a value can't be stored whole (a number that isn't finite, or a string with a
+    /// zero character in it).
     Refused(string Why),
     /// The tables aren't what the program was checked against: a migration hasn't been
     /// applied, or someone changed them by hand.

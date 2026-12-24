@@ -134,6 +134,7 @@ const DEFENCES = {
     cut("32 bits on the way in", "if (n === null || !dbInt(n)) throw", "if (n === null) throw"),
     cut("finite on the way in", "if (n - n !== 0) throw", "if (false) throw"),
     cut("half a character", " || !v.isWellFormed()", ""),
+    cut("a zero character in a value", 'if (v.includes("\\0")) throw', "if (false) throw"),
     cut("too many values", 'throw dbRefused("a statement was given too many values")', "return out"),
     cut("what follows the values", "if (DB_SPACE.lastIndex !== text.length) throw", "if (false) throw"),
   ],

@@ -292,6 +292,8 @@ const dbFits = (type, v, which) => {
     default:
       // Half of a surrogate pair has no UTF-8, and would be stored as another character.
       if (typeof v !== "string" || !v.isWellFormed()) throw wrong("text that can be stored");
+      // SQLite's `length` stops at one, and Node 24.15 reads no further back.
+      if (v.includes("\0")) throw dbRefused(`${which} has a zero character in it`);
       return v;
   }
 };

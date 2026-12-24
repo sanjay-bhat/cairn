@@ -66,7 +66,9 @@ A program that asks for a database and has none, a file by itself or a project w
 |---|---|
 | `integer` | `long`; `int`, which fails if the number is too large; `bool`, as 0 or 1; `Instant`, as whole milliseconds since 1970 |
 | `real` | `double` |
-| `text` | `string` |
+| `text` | `string`, with no zero character (`\0`) in it |
+
+A string with a zero character in it is refused on its way in, since SQLite takes one for the end of the text in some places and not in others. Text that another program stored with one may come back cut short there, depending on the version of Node.
 
 The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits is the usual way to meet it.
 
@@ -77,7 +79,7 @@ The compiler can't tell a time from a count, since both are `integer`: that is t
 | Case | When |
 |---|---|
 | `Unavailable(Why)` | There is no database here, or its file can't be used |
-| `Refused(Why)` | The run isn't granted that, a number wasn't finite, or the `Db` is of a transaction that has ended |
+| `Refused(Why)` | The run isn't granted that, a number wasn't finite, a string has a zero character in it, or the `Db` is of a transaction that has ended |
 | `WrongSchema(Why)` | The tables aren't what the program was checked against |
 | `Duplicate(Key)` | Another row has this already; `Key` is the columns, like `users.email` |
 | `BrokenReference` | A row refers to one that isn't there, or is referred to by one that is |

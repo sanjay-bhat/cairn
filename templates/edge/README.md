@@ -16,3 +16,17 @@ npm run audit     # what you installed, against npm's advisories: run it in CI, 
 
 A capability the program comes to use (`Net`, `Clock`) is granted in two places on purpose:
 `cairn.toml`'s `[run]` for `cairn run`, and `worker.mjs`'s `grant` for Cloudflare.
+
+## If npm says it has no such version
+
+`package.json` asks npm for the exact `cairn-lang` that made this project. A person approves
+each version before npm shows it, so npm can be a release or two behind, and `npm install`
+then stops with `No matching version found for cairn-lang`. Take the newest one npm has:
+
+```sh
+npm install --save-dev --save-exact --ignore-scripts cairn-lang@latest
+npx --no-install cairn --version
+```
+
+Then write the number that prints in `cairn.toml`, after `cairn =`: that line is the oldest
+Cairn the project works with, and an older one stops there and says so.

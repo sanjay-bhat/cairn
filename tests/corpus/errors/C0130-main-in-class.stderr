@@ -1,0 +1,8 @@
+error[C0130]: a program has no class around it
+  --> errors/C0130-main-in-class.crn:3:17
+   |
+ 3 |     static void Main(string[] args) {
+   |                 ^^^^ the statements at the top of the file are the program
+   = note: they run from the first to the last; what the class has besides `Main` can stand at the top too
+help: take the statements out of the class
+

@@ -1,0 +1,7 @@
+error[C0130]: Cairn has no `struct`
+  --> errors/C0130-struct.crn:2:1
+   |
+ 2 | struct Point { public int X; public int Y; }
+   | ^^^^^^ it is a `record`: `record Point(int X, int Y);`
+help: write `record Point(int X, int Y);`
+

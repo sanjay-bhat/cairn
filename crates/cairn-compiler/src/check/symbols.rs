@@ -427,6 +427,7 @@ impl Resolver<'_> {
             AstTypeKind::Optional(inner) => {
                 Ty::Option(Box::new(self.resolve(inner, generics, diags)))
             }
+            AstTypeKind::Unknown => Ty::Unknown,
             AstTypeKind::Tuple(ts) => Ty::Tuple(
                 ts.iter()
                     .map(|t| self.resolve(t, generics, diags))
@@ -599,6 +600,14 @@ impl Resolver<'_> {
                         diags.extend(unseen.map(|u| out_of_reach(&written, u, path.span)));
                         Ty::Unknown
                     }
+                    _ if super::habits::foreign_type(&written, path.span).is_some() => {
+                        let said = super::habits::foreign_type(&written, path.span);
+                        let Some((d, cairn)) = said else {
+                            return Ty::Unknown;
+                        };
+                        diags.push(d);
+                        foreign_ty(cairn, args)
+                    }
                     _ => {
                         let mut candidates: Vec<&str> = match self.names {
                             Some(names) => names.visible(path.span).collect(),
@@ -645,6 +654,28 @@ impl Resolver<'_> {
                 }
             }
         }
+    }
+}
+
+/// Cairn's type by a name another language's stood for, if its arguments fit it.
+fn foreign_ty(cairn: &str, args: Vec<Ty>) -> Ty {
+    let mut args = args.into_iter().map(Box::new);
+    match (cairn, args.next(), args.next()) {
+        ("bool", None, _) => Ty::Bool,
+        ("byte", None, _) => Ty::Byte,
+        ("int", None, _) => Ty::Int,
+        ("long", None, _) => Ty::Long,
+        ("float", None, _) => Ty::Float,
+        ("double", None, _) => Ty::Double,
+        ("string", None, _) => Ty::Str,
+        ("void", None, _) => Ty::Void,
+        ("List", Some(e), None) => Ty::List(e),
+        ("Set", Some(e), None) => Ty::Set(e),
+        ("Deque", Some(e), None) => Ty::Deque(e),
+        ("Task", Some(e), None) => Ty::Task(e),
+        ("Option", Some(e), None) => Ty::Option(e),
+        ("Map", Some(k), Some(v)) => Ty::Map(k, v),
+        _ => Ty::Unknown,
     }
 }
 

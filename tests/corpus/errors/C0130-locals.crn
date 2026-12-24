@@ -1,0 +1,7 @@
+// C#'s and Rust's ways to declare a local. What uses the names is checked as usual.
+const int Limit = 10;
+int total = 0;
+let mut count = 0;
+total += Limit;
+count += 1;
+Console.Print(total + count);

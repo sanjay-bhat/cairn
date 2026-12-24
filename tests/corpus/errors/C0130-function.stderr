@@ -1,0 +1,16 @@
+error[C0130]: Cairn has no `function`
+  --> errors/C0130-function.crn:2:1
+   |
+ 2 | function add(a: number, b: number): number { return a + b; }
+   | ^^^^^^^^ a function starts with the type of what it returns
+   = note: written `double add(double a, double b)`
+help: write the types first
+
+error[C0130]: Cairn has no `fn`
+  --> errors/C0130-function.crn:3:1
+   |
+ 3 | fn twice(x: i32) -> i32 { x * 2 }
+   | ^^ a function starts with the type of what it returns
+   = note: written `int twice(int x)`
+help: write the types first
+

@@ -1,0 +1,16 @@
+error[C0130]: Cairn has no `get` and `set`
+  --> errors/C0130-property.crn:3:24
+   |
+ 3 |     public string Name { get; set; } = "none";
+   |                        ^^^^^^^^^^^^^ a class's field can be read and set as it is
+   = note: only a method can keep a `private` field from being set from outside
+help: write a field
+
+error[C0130]: Cairn has no `get` and `set`
+  --> errors/C0130-property.crn:4:24
+   |
+ 4 |     public int Balance { get; set; }
+   |                        ^^^^^^^^^^^^^ a class's field can be read and set as it is
+   = note: only a method can keep a `private` field from being set from outside
+help: write a field
+

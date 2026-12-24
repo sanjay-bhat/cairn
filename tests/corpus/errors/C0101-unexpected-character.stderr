@@ -3,5 +3,6 @@ error[C0101]: unexpected character `&`
    |
  2 | bool Both(bool a, bool b) => a & b;
    |                                ^ 
+   = note: between numbers there is nothing to write yet: Cairn has no operators on bits
 help: use `&&` for "and"
 

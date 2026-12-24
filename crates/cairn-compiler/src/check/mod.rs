@@ -10,6 +10,7 @@ pub mod early;
 pub mod exhaust;
 pub mod externs;
 pub mod fields;
+mod habits;
 pub mod log;
 mod settle;
 mod state;
@@ -1625,7 +1626,15 @@ impl Checker<'_> {
             name.span,
         )
         .with_label("it has `Print` and `Write`");
-        if let Some(s) = suggest(&name.name, CONSOLE.iter().copied()) {
+        if let Some(s) = Self::console_alias(&name.name) {
+            d = d.with_certain_fix(
+                format!("change it to `{s}`"),
+                vec![Edit {
+                    span: name.span,
+                    replacement: s.to_string(),
+                }],
+            );
+        } else if let Some(s) = suggest(&name.name, CONSOLE.iter().copied()) {
             d = d.with_fix(
                 format!("change it to `{s}`"),
                 vec![Edit {
@@ -5520,6 +5529,9 @@ impl Checker<'_> {
             },
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, expected),
             ExprKind::Assign { op, target, value } => {
+                if *op == AssignOp::Set && self.assigned_undeclared(target, value) {
+                    return Ty::Void;
+                }
                 let tt = self.assign_target(target);
                 let before = match &target.kind {
                     ExprKind::Name(id) => self.assigning.replace(id.name.clone()),
@@ -6372,6 +6384,9 @@ impl Checker<'_> {
             );
             return Ty::Unknown;
         }
+        if let Some(t) = self.foreign_name(id, expected) {
+            return t;
+        }
         let near = self.nearest_name(&id.name);
         // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
         if let Some(ns) = std_ns::declaring(&id.name) {
@@ -6837,7 +6852,8 @@ impl Checker<'_> {
                     (Ty::Str, "Substring") => Some("Slice".to_string()),
                     (Ty::List(_), other) => stdlib::alias(other).map(str::to_string),
                     _ => None,
-                };
+                }
+                .or_else(|| habits::member_alias(base, &name.name, &members));
                 // `Remove(x)` takes a value in C#; `RemoveAt` takes an index, so it's no fix.
                 let near = (name.name != "Remove")
                     .then(|| suggest(&name.name, members.iter().map(|(n, _)| *n)))
@@ -6857,6 +6873,7 @@ impl Checker<'_> {
                         d.with_fix(message, edits)
                     };
                 }
+                let d = self.already_a_list(base, name, d);
                 self.err(d);
                 Ty::Unknown
             }
@@ -8111,6 +8128,9 @@ impl Checker<'_> {
     }
 
     fn call_of(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
+        if let Some(t) = self.foreign_call(callee, args) {
+            return t;
+        }
         match &callee.kind {
             ExprKind::Name(id) => {
                 // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases whatever a type

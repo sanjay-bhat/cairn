@@ -1,0 +1,7 @@
+// What prints a line elsewhere, and strings with values in them.
+let n = 3;
+Console.Print(n);
+Console.Print($"n is {n}");
+Console.Print($"n is {n}");
+Console.Print($"n is {n}");
+Console.Print($"n is {n}");

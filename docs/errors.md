@@ -8,7 +8,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 
 | Code | Meaning | Fix offered | Spec |
 |---|---|---|---|
-| C0101 | Unexpected character | `&` → `&&`, `\|` → `\|\|` | [Operators, highest precedence first](../spec/01-syntax.md#operators-highest-precedence-first) |
+| C0101 | Unexpected character; and `&` or `\|` where the sides aren't plainly numbers (between numbers it is C0130) | `&` → `&&`, `\|` → `\|\|` | [Operators, highest precedence first](../spec/01-syntax.md#operators-highest-precedence-first) |
 | C0102 | String never closed | Close it at the end of the line | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0103 | Invalid number | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0104 | Block comment never closed | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
@@ -16,12 +16,12 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0106 | Interpolation `{` never closed | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0110 | Expected something else here; and a `{` never closed, found by the indentation where its block ends, not at the end of the file | Insert a missing `;`, `)` or `,`; close a lost `{` after its block's last line | [Grammar sketch](../spec/01-syntax.md#grammar-sketch) |
 | C0111 | Reserved word used as a name, or a function or type called `Some`, `None`, `Ok`, `Err` or `panic`, which are the language's own | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
-| C0112 | `new` (Cairn has none) | Remove it | [Differences from C#](../spec/01-syntax.md#differences-from-c) |
-| C0113 | `null` (Cairn has none) | Use `None` | [No null: Option](../spec/02-types.md#no-null-option) |
+| C0112 | `new` (Cairn has none) | Remove it; `new int[] { 1, 2 }` → `[1, 2]`, `new P { X = 1 }` → `P(X: 1)` | [Differences from C#](../spec/01-syntax.md#differences-from-c) |
+| C0113 | `null` (Cairn has none), and `undefined`, `nil` and `nullptr`, unless the program declares them | Use `None` | [No null: Option](../spec/02-types.md#no-null-option) |
 | C0114 | `var`/`let` in a `foreach` binding | Remove it | [Differences from C#](../spec/01-syntax.md#differences-from-c) |
 | C0115 | Interpolated string used as a pattern | | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0116 | Nested too deeply (the parser allows 1024 levels, and a bracket or block can take more than one, so about 500 brackets inside each other is the most), or a chain of more than 10,000 operators or `.member`s, or a type ending in more than 8 `?`, or a piece of text in a string longer than 64 KB, or a file built to make the parser read the same text over and over, or a declaration with more than 64 type parameters | | — |
-| C0117 | A C# cast, `(long)x`: Cairn has none. A number is converted by calling its type, `long(x)`, and read from text with `int.Parse(s)`; text comes from `ToString()`, a `bool` from a comparison, and for any other type a pattern (`is`, `match`) asks what a value is | `(long)x` → `long(x)`, unless what follows is text | [Built-in types](../spec/02-types.md#built-in-types) |
+| C0117 | A C# cast, `(long)x`, or `x as long`: Cairn has none. A number is converted by calling its type, `long(x)`, and read from text with `int.Parse(s)`; text comes from `ToString()`, a `bool` from a comparison, and for any other type a pattern (`is`, `match`) asks what a value is | `(long)x` → `long(x)`, unless what follows is text | [Built-in types](../spec/02-types.md#built-in-types) |
 | C0118 | An expression too deeply nested to type-check, or one whose type has more than 1,000 parts (`(a, a)` doubles a type; give the repeated part a name), or a file whose large types come to more than 1,000,000 parts between them, or types whose fields hold more than 1,000,000 parts of other types between them, or a `match` with too many combinations of cases to check, or a program a code-mode host gave up checking after its time (`checkMs`) | | — |
 | C0119 | A source file of more than 2 MB, or a code-mode program of more than 128 KB | | — |
 | C0120 | More than 200 errors and warnings in one file: the rest are counted, not listed | | — |
@@ -34,6 +34,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0127 | **Warning:** an invisible character written as itself inside a string (a zero-width joiner, which emoji are built from, excepted): the string looks like another one (decision 0095) | Write it as its escape, `\u{200b}` | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0128 | A comment inside an interpolation's `{ }`: the hole ends at its `}`, so `$"{n // }"` reads as if the comment ran on and hid the code after it, which it doesn't (decision 0095) | Take the comment out of the string | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0129 | A `namespace` line or block, as C# has: a file's folder is its namespace ([decision 0112](decisions/0112-small-things-before-v0-1.md)) | Remove the line | [Namespaces](../spec/06-modules-and-packages.md#projects-and-namespaces) |
+| C0130 | Written as another language writes it: C#, JavaScript, Python or Rust. Each habit is one error, is read as what it means, and says what Cairn has: `c ? a : b`; `const x = 1;`, `int x = 1;`, `let mut x`, `x := 1`; `and`, `or`, `not`, `===`; `throw`, `try`, `switch`, `do`, `loop`, `elif`, `for (x of xs)`, a condition without its brackets, a block by its indentation; `function f(a)`, `fn f(a: int) -> int`, `def f(a):`, `async Task<int> F()`; `import`, `#include`, `require`; `struct P { }`, `type P = { }`, `{ get; set; }`, `int[]`, `Main` in a class; text in backticks, `f"..."`, `console.log(x)`, `print(x)`, `println!(x)`; and the operators on bits (`&`, `\|`, `^`, `~`, `<<`, `>>`), which Cairn doesn't have yet | Cairn's own form, where the rewrite is mechanical | [Differences from C#](../spec/01-syntax.md#differences-from-c) |
 
 ## Names and types (C02xx)
 

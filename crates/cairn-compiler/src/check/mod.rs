@@ -1483,7 +1483,7 @@ impl Checker<'_> {
         let bound = self
             .def("Time")
             .filter(|d| std_ns::is_std(d.span))
-            .and_then(|d| d.methods.iter().find(|m| m.name == "Bound").cloned());
+            .and_then(|d| d.method("Bound").cloned());
         let Some(sig) = bound else {
             self.args_unknown(args);
             self.err(
@@ -2595,7 +2595,7 @@ impl Checker<'_> {
         // An opaque type's fields, cases and constructor, from another file.
         if let Some(path) = self.walled(tn) {
             let inside = name == symbols::PRIVATE_CTOR
-                || def.fields.iter().any(|f| f.name == name)
+                || def.field(name).is_some()
                 || def.case(name).is_some();
             if inside {
                 let owner = crate::project::short(&def.name).to_string();
@@ -3233,9 +3233,7 @@ impl Checker<'_> {
         match &item.kind {
             ItemKind::Function(f) => {
                 let sig = match owner {
-                    Some(o) => self
-                        .def(o)
-                        .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name).cloned()),
+                    Some(o) => self.def(o).and_then(|d| d.method(&f.name.name).cloned()),
                     None => self.func(&f.name.name).cloned(),
                 };
                 if let Some(sig) = sig {
@@ -3272,7 +3270,7 @@ impl Checker<'_> {
                 self.missing_interface_methods(&e.name.name, e.name.span);
                 for case in &e.cases {
                     let sigs = self.def(&e.name.name).and_then(|d| {
-                        let found = d.cases.iter().find(|c| c.name == case.name.name)?;
+                        let found = d.case(&case.name.name)?;
                         found.fields.clone()
                     });
                     let written = case.params.as_deref().unwrap_or_default();
@@ -3520,8 +3518,7 @@ impl Checker<'_> {
             }
             let subst = self.type_subst(iname, iargs);
             for (pname, pty) in &idef.properties {
-                let own = def.properties.iter().any(|(n, _)| n == pname)
-                    || def.fields.iter().any(|f| f.name == *pname);
+                let own = def.property(pname).is_some() || def.field(pname).is_some();
                 if own {
                     continue;
                 }
@@ -3563,16 +3560,9 @@ impl Checker<'_> {
             for (pname, pty) in &idef.properties {
                 let want = pty.subst(&subst);
                 let own = def
-                    .properties
-                    .iter()
-                    .find(|(n, _)| n == pname)
+                    .property(pname)
                     .map(|(_, t)| t.clone())
-                    .or_else(|| {
-                        def.fields
-                            .iter()
-                            .find(|f| f.name == *pname)
-                            .map(|f| f.ty.clone())
-                    });
+                    .or_else(|| def.field(pname).map(|f| f.ty.clone()));
                 if let Some(have) = own {
                     if have != want && !have.has_unknown() && !want.has_unknown() {
                         self.err(
@@ -3589,15 +3579,15 @@ impl Checker<'_> {
                 }
             }
             for m in &idef.methods {
-                if let Some(x) = def.methods.iter().find(|x| x.name == m.name) {
+                if let Some(x) = def.method(&m.name) {
                     self.compare_to_interface(ty_name, x, iface, m, &subst);
                     continue;
                 }
                 // A field or property can't stand for a method: `Hello` would mean one
                 // thing to the type and another to the interface's own code.
-                let what = if def.fields.iter().any(|f| f.name == m.name) {
+                let what = if def.field(&m.name).is_some() {
                     Some("field")
-                } else if def.properties.iter().any(|(n, _)| *n == m.name) {
+                } else if def.property(&m.name).is_some() {
                     Some("property")
                 } else {
                     None
@@ -4430,7 +4420,7 @@ impl Checker<'_> {
         let x = externs::read_member(&item.attrs, f, item.is_static, &mut self.diags);
         let Some(sig) = self
             .def(owner)
-            .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name))
+            .and_then(|d| d.method(&f.name.name))
             .cloned()
         else {
             return;
@@ -4603,7 +4593,7 @@ impl Checker<'_> {
                     DefKind::Record => {
                         // A field JavaScript would read as the object's prototype
                         // (decision 0068).
-                        if let Some(f) = def.fields.iter().find(|f| f.name == "__proto__") {
+                        if let Some(f) = def.field("__proto__") {
                             return Some((
                                 format!("`{n}` has a field named `{}`, which JavaScript reads as an object's prototype", f.name),
                                 "C0274",
@@ -6367,8 +6357,7 @@ impl Checker<'_> {
         // that type: reached through `this`.
         let added = self.ctx.self_ty.as_ref().and_then(|t| self.syms.ext(t));
         if added.is_some_and(|d| {
-            d.methods.iter().any(|m| m.name == id.name && !m.is_static)
-                || d.properties.iter().any(|(n, _)| *n == id.name)
+            d.method(&id.name).is_some_and(|m| !m.is_static) || d.property(&id.name).is_some()
         }) {
             self.err(
                 Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
@@ -6492,12 +6481,10 @@ impl Checker<'_> {
     /// What kind of member of the current type `name` is, if it is one.
     fn self_member_kind(&self, name: &str) -> Option<Resolved> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if def.fields.iter().any(|f| f.name == name) {
+        if def.field(name).is_some() {
             return Some(Resolved::Field);
         }
-        if def.properties.iter().any(|(n, _)| n == name)
-            || self.inherited_property(def, name).is_some()
-        {
+        if def.property(name).is_some() || self.inherited_property(def, name).is_some() {
             return Some(Resolved::Member);
         }
         let m = self.method_of(&def.name, name)?;
@@ -6534,10 +6521,10 @@ impl Checker<'_> {
     /// An unqualified name inside a method that refers to the type's own member.
     fn self_member(&self, name: &str) -> Option<Ty> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if let Some(f) = def.fields.iter().find(|f| f.name == name) {
+        if let Some(f) = def.field(name) {
             return Some(f.ty.clone());
         }
-        if let Some((_, t)) = def.properties.iter().find(|(n, _)| n == name) {
+        if let Some((_, t)) = def.property(name) {
             return Some(t.clone());
         }
         if let Some(t) = self.inherited_property(def, name) {
@@ -6557,7 +6544,7 @@ impl Checker<'_> {
                 return None;
             };
             let idef = self.def(iname)?;
-            let (_, t) = idef.properties.iter().find(|(n, _)| n == name)?;
+            let (_, t) = idef.property(name)?;
             Some(t.subst(&self.type_subst(iname, iargs)))
         })
     }
@@ -6565,16 +6552,13 @@ impl Checker<'_> {
     /// A method of a type, including default methods of user interfaces it implements.
     fn method_of(&self, ty_name: &str, name: &str) -> Option<FnSig> {
         let def = self.def(ty_name)?;
-        if let Some(m) = def.methods.iter().find(|m| m.name == name) {
+        if let Some(m) = def.method(name) {
             return Some(m.clone());
         }
         for iface in &def.implements {
             if let Ty::Named(n, _) = iface {
                 if n != ty_name {
-                    if let Some(m) = self
-                        .def(n)
-                        .and_then(|d| d.methods.iter().find(|m| m.name == name))
-                    {
+                    if let Some(m) = self.def(n).and_then(|d| d.method(name)) {
                         // In terms of the type's own parameters: `Scorer<T>`'s `T` is
                         // whatever the type said it implements `Scorer` for.
                         let Ty::Named(_, iargs) = iface else { continue };
@@ -6610,7 +6594,7 @@ impl Checker<'_> {
             self.note_member(&base.to_string(), &name.name);
         }
         if let Some(def) = self.syms.ext(base) {
-            if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+            if let Some((_, t)) = def.property(&name.name) {
                 return t.clone();
             }
         }
@@ -6638,7 +6622,7 @@ impl Checker<'_> {
                         ),
                     };
                 }
-                if let Some(m) = def.methods.iter().find(|m| m.name == name.name) {
+                if let Some(m) = def.method(&name.name) {
                     if !m.is_static {
                         self.err(
                             Diagnostic::error(
@@ -6688,10 +6672,10 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 };
                 let subst = self.type_subst(tn, args);
-                if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
+                if let Some(f) = def.field(&name.name) {
                     return f.ty.subst(&subst);
                 }
-                if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                if let Some((_, t)) = def.property(&name.name) {
                     return t.subst(&subst);
                 }
                 if let Some(t) = self.inherited_property(&def, &name.name) {
@@ -6911,7 +6895,7 @@ impl Checker<'_> {
                         return m.func_ty().subst(&subst);
                     }
                     if let Some(def) = self.def(iface) {
-                        if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                        if let Some((_, t)) = def.property(&name.name) {
                             let t = t.subst(&subst);
                             self.locals
                                 .names
@@ -7235,12 +7219,12 @@ impl Checker<'_> {
                     .and_then(|n| self.def(n))
                     .cloned()
                 {
-                    if let Some(f) = def.fields.iter().find(|f| f.name == id.name) {
+                    if let Some(f) = def.field(&id.name) {
                         self.resolve_as(id.span, Resolved::Field);
                         self.field_assign(&def, f.mutable, &id.name, id.span);
                         return f.ty.clone();
                     }
-                    if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == id.name) {
+                    if let Some((_, t)) = def.property(&id.name) {
                         self.resolve_as(id.span, Resolved::Member);
                         self.computed_assign(&id.name, id.span);
                         return t.clone();
@@ -7295,9 +7279,9 @@ impl Checker<'_> {
                 if let Ty::Named(n, _) = &bt {
                     self.reach(n, &name.name, name.span);
                     if let Some(def) = self.def(n).cloned() {
-                        if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
+                        if let Some(f) = def.field(&name.name) {
                             self.field_assign(&def, f.mutable, &name.name, name.span);
-                        } else if def.properties.iter().any(|(p, _)| *p == name.name) {
+                        } else if def.property(&name.name).is_some() {
                             self.computed_assign(&name.name, name.span);
                         }
                     }
@@ -9333,7 +9317,7 @@ impl Checker<'_> {
                             }
                         };
                     }
-                    if let Some(sig) = def.methods.iter().find(|m| m.name == name.name).cloned() {
+                    if let Some(sig) = def.method(&name.name).cloned() {
                         if !sig.is_static {
                             self.err(
                                 Diagnostic::error(

@@ -40,6 +40,7 @@ use crate::diag::{Diagnostic, Span};
 use crate::syntax::ast::{Expr, ExprKind, Ident};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
 /// What the entry file's functions touch and call, as their bodies are checked.
 #[derive(Default)]
@@ -56,8 +57,18 @@ pub(super) struct StateGraph {
     /// The `let`s whose value is followed, by where the name is written: the key what they
     /// were given is kept under.
     values: HashMap<u32, String>,
+    /// What the type of each value says, by where its name is written: it may be a thousand
+    /// parts to read through, and is asked about at each mention.
+    known: HashMap<u32, Rc<Known>>,
     /// What each type asked about says (`changes`).
     asked: RefCell<HashMap<Ty, Change>>,
+}
+
+/// What a value's type says of it: whether it can change, and the types in it, each once, as
+/// the keys their making is counted under.
+struct Known {
+    change: Change,
+    made: Vec<String>,
 }
 
 struct Touch {
@@ -82,6 +93,22 @@ impl Mentions {
             self.order.push(callee);
         }
     }
+}
+
+/// The keys under which the making of each type in `ty` is counted, each once.
+fn made_keys(ty: &Ty) -> Vec<String> {
+    let mut stack = vec![ty];
+    let mut seen = HashSet::new();
+    let mut keys = Vec::new();
+    while let Some(t) = stack.pop() {
+        if let Ty::Named(n, _) = t {
+            if seen.insert(n) {
+                keys.push(made_key(n));
+            }
+        }
+        stack.extend(t.parts());
+    }
+    keys
 }
 
 /// Whether a value of a type can change in place.
@@ -206,9 +233,26 @@ impl Checker<'_> {
         let Some(local) = self.lookup_local(&id.name) else {
             return;
         };
-        let (ty, def, var) = (local.ty.clone(), local.def.start, local.mutable());
-        self.made(&ty, at);
-        let change = changes(self, &ty);
+        let (place, var) = (local.def, local.mutable());
+        let def = place.start;
+        let known = match self.state.known.get(&def).cloned() {
+            Some(known) => known,
+            None => {
+                let known = Rc::new(Known {
+                    change: changes(self, &local.ty),
+                    made: made_keys(&local.ty),
+                });
+                // A type not all known yet may still turn out to change.
+                if !place.is_empty() && !local.ty.has_unknown() {
+                    self.state.known.insert(def, known.clone());
+                }
+                known
+            }
+        };
+        for key in &known.made {
+            self.count_call(holders.clone(), key.clone());
+        }
+        let change = known.change;
         if write && var {
             self.touch(holders, &id.name, id.span, false);
         } else if change != Change::No {
@@ -227,7 +271,7 @@ impl Checker<'_> {
         }
         let field = member.and_then(|m| {
             let def = self.def(self.ctx.self_def.as_ref()?)?;
-            let f = def.fields.iter().find(|f| f.name == m.name)?;
+            let f = def.field(&m.name)?;
             Some((f.ty.clone(), f.mutable))
         });
         let change = match &field {
@@ -295,15 +339,7 @@ impl Checker<'_> {
     /// A value of `ty`, declared in the scope `at`, is here: so are the methods of its types
     /// that are called without being named.
     fn made(&mut self, ty: &Ty, at: Option<usize>) {
-        let mut stack = vec![ty];
-        let mut named = Vec::new();
-        while let Some(t) = stack.pop() {
-            if let Ty::Named(n, _) = t {
-                named.push(made_key(n));
-            }
-            stack.extend(t.parts());
-        }
-        for key in named {
+        for key in made_keys(ty) {
             let holders = self.holders(at);
             self.count_call(holders, key);
         }
@@ -456,8 +492,7 @@ impl Checker<'_> {
                     let default = format!("{i}#{m}");
                     edges.push((made.clone(), own.clone()));
                     edges.push((made.clone(), default.clone()));
-                    let has = d.methods.iter().any(|x| x.name == *m)
-                        || d.properties.iter().any(|(x, _)| x == m);
+                    let has = d.method(m).is_some() || d.property(m).is_some();
                     if !has {
                         edges.push((own, default));
                     }

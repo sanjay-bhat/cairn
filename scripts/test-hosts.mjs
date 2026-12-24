@@ -76,13 +76,13 @@ const built = [...PROGRAMS, ...WAITING, ...Object.keys(GRANTED)].map((name) => {
   return { name, expected, waits: WAITING.includes(name) || !!GRANTED[name]?.waits, grant: GRANTED[name]?.grant };
 });
 
-const run = (cmd, argv, opts = {}) =>
+const run = (cmd, argv, opts = {}, ms = 60_000) =>
   new Promise((done) => {
     const p = spawn(cmd, argv, { cwd: dir, ...opts });
     let out = "", err = "";
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (err += d));
-    const timer = setTimeout(() => p.kill(), 60_000);
+    const timer = setTimeout(() => p.kill(), ms);
     p.on("close", (code) => {
       clearTimeout(timer);
       done({ out, err, code });
@@ -181,20 +181,29 @@ const listens = (cmd, argv = []) => async () => {
   const streamed = parts(s.out, STREAMED);
   return streamed ? `streamed answers: ${streamed}` : null;
 };
-// Settings, secrets and the hosts a run may reach (decision 0100): what
+// Settings, secrets and the hosts a run may reach (decision 0100), and a service that shows a
+// key back in every disguise it was ever got through in (decision 0111): what
 // `crates/cairn/tests/secrets.rs` records from Node, on a host whose connections the loader
-// checks another way.
-const ATTACKED = readFileSync(resolve("tests/host/secrets.txt"), "utf8");
+// checks another way. Then the search for a key by itself, since it is made of patterns and
+// each engine has its own reading of those.
+const ATTACKS = ["secrets", "echoes"];
 let attackBuilt = false;
 const attacked = (cmd, argv = []) => async () => {
   if (!attackBuilt) {
-    execFileSync(cairn, ["build", resolve("tests/host/secrets.crn"), "-o", join(dir, "attack.wasm")], { stdio: "pipe" });
-    copyFileSync(join(dir, "attack.mjs"), join(dir, "secrets.mjs.loader.mjs"));
-    copyFileSync(resolve("tests/host/secrets.mjs"), join(dir, "secrets.mjs"));
+    for (const name of ATTACKS) {
+      execFileSync(cairn, ["build", resolve(`tests/host/${name}.crn`), "-o", join(dir, `attack-${name}.wasm`)], { stdio: "pipe" });
+      copyFileSync(join(dir, `attack-${name}.mjs`), join(dir, `${name}.mjs.loader.mjs`));
+      copyFileSync(resolve(`tests/host/${name}.mjs`), join(dir, `${name}.mjs`));
+    }
     attackBuilt = true;
   }
-  const r = await run(cmd, [...argv, "secrets.mjs"]);
-  return parts(r.out + r.err, ATTACKED);
+  for (const name of ATTACKS) {
+    const r = await run(cmd, [...argv, `${name}.mjs`]);
+    const wrong = parts(r.out + r.err, readFileSync(resolve(`tests/host/${name}.txt`), "utf8"));
+    if (wrong) return `${name}: ${wrong}`;
+  }
+  const search = await run(cmd, [...argv, resolve("scripts/test-hiding.mjs")], {}, 240_000);
+  return search.code === 0 ? "" : `test-hiding: ${(search.err || search.out).trim().split("\n").slice(-3).join(" ")}`;
 };
 // A worker's way: nothing listens, and each `fetch` is handed to `serve.handle`.
 const handed = async () => {

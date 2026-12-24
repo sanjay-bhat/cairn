@@ -352,6 +352,94 @@ impl Database {
         analysis
     }
 
+    /// The tools and handlers in file `i` that keep state (C0295) by way of another file's
+    /// code, which its own check can't see: `asked` is that check.
+    fn kept_between(&self, st: &mut ProjectState, i: usize, asked: &Analysis) -> Vec<Diagnostic> {
+        if !asked.state.asks() {
+            return Vec::new();
+        }
+        let members = &self.layout.as_ref().expect("a project").members;
+        // A test file's code is there only when its own tests run.
+        let files: Vec<Arc<Analysis>> = (0..members.len())
+            .filter(|&j| j == i || members[j].role != Role::Test)
+            .map(|j| self.member_analysis(st, j))
+            .collect();
+        let graphs: Vec<&crate::check::state_report::Kept> =
+            files.iter().map(|a| &a.state).collect();
+        let collected = self.collected(st);
+        let line = |at: crate::diag::Span| {
+            let seen = st.seen.get(at.file()).and_then(Option::as_ref);
+            let text = seen.map_or("", |s| &*s.text);
+            let to = (at.local().start as usize).min(text.len());
+            let line = text.as_bytes()[..to]
+                .iter()
+                .filter(|&&b| b == b'\n')
+                .count()
+                + 1;
+            match members.get(at.file()).filter(|_| at.file() != i) {
+                Some(m) => format!("line {line} of {}", m.path),
+                None => format!("line {line}"),
+            }
+        };
+        let clean = files
+            .iter()
+            .all(|a| !a.diags.iter().any(Diagnostic::is_error));
+        let mut found = crate::check::state_report::report(
+            &graphs,
+            &asked.state,
+            &collected.syms,
+            &line,
+            clean,
+        );
+        found.retain(|d| {
+            let mut said = asked.diags.iter();
+            !said.any(|s| s.code == d.code && s.span == d.span)
+        });
+        found
+    }
+
+    /// The file, or the whole project, built and held against what the rule on state says of
+    /// it (`unfollowed.rs`), for the tests. One that keeps state (C0295) is built all the
+    /// same. `None` if it has another error.
+    #[doc(hidden)]
+    pub fn unfollowed(&self, path: &str) -> Option<crate::unfollowed::Compared> {
+        use crate::unfollowed::{compare, Part};
+        let stops = |d: &&Diagnostic| d.is_error() && d.code != "C0295";
+        if self.member(path).is_none() {
+            let (text, r) = self.text_and_results(path);
+            if self.diagnostics_of(&text, &r).iter().any(|d| stops(&d)) {
+                return None;
+            }
+            let analysis = self.analysis_of(&text, &r);
+            let source = crate::diag::SourceFile::new(path, &*text);
+            let file = &self.parse_of(&text, &r).file;
+            let wasm = codegen::compile_from(file, &analysis, &source).ok()?;
+            let part = Part {
+                path,
+                text: &text,
+                kept: &analysis.state,
+            };
+            return Some(compare(&wasm, &[part], &analysis.syms));
+        }
+        let (wasm, _) = self.build_project_but(false, false, &["C0295"]).ok()?;
+        let members = &self.layout.as_ref()?.members;
+        let mut st = self.project.lock().unwrap();
+        let program = (0..members.len()).filter(|&i| members[i].role != Role::Test);
+        let files: Vec<(usize, Arc<Analysis>)> = program
+            .map(|i| (i, self.member_analysis(&mut st, i)))
+            .collect();
+        let collected = self.collected(&mut st);
+        let parts: Vec<Part> = files
+            .iter()
+            .map(|(i, a)| Part {
+                path: &members[*i].path,
+                text: st.seen[*i].as_ref().map_or("", |s| &*s.text),
+                kept: &a.state,
+            })
+            .collect();
+        Some(compare(&wasm, &parts, &collected.syms))
+    }
+
     /// A diagnostic as it is handed out: its places are places in its file's own text.
     fn local(mut d: Diagnostic) -> Diagnostic {
         d.span = d.span.local();
@@ -388,6 +476,16 @@ impl Database {
         tests: bool,
         steps: bool,
     ) -> Result<codegen::TestBuild, ProjectErrors> {
+        self.build_project_but(tests, steps, &[])
+    }
+
+    /// The same, built whatever errors of the codes in `but` it has.
+    fn build_project_but(
+        &self,
+        tests: bool,
+        steps: bool,
+        but: &[&str],
+    ) -> Result<codegen::TestBuild, ProjectErrors> {
         let layout = self.layout.as_ref().expect("a project");
         let mut st = self.project.lock().unwrap();
         self.refresh(&mut st);
@@ -399,12 +497,15 @@ impl Database {
         let consts = self.consts(&mut st);
         for &i in &built {
             let analysis = self.member_analysis(&mut st, i);
+            let kept = self.kept_between(&mut st, i, &analysis);
             let seen = st.seen[i].as_ref().expect("refreshed");
             let mut diags = seen.parsed.diags.clone();
             crate::check::habits::settle(&mut diags, &analysis.doubts);
             diags.extend(analysis.diags.iter().cloned());
+            diags.extend(kept);
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
-            if diags.iter().any(Diagnostic::is_error) {
+            let stops = |d: &Diagnostic| d.is_error() && !but.contains(&d.code);
+            if diags.iter().any(stops) {
                 let local = diags.into_iter().map(Self::local).collect();
                 errors.push((layout.members[i].path.clone(), listed(local).to_vec()));
             }
@@ -530,11 +631,13 @@ impl Database {
         if let Some(i) = self.member(path) {
             let mut st = self.project.lock().unwrap();
             let analysis = self.member_analysis(&mut st, i);
+            let kept = self.kept_between(&mut st, i, &analysis);
             let consts = self.consts(&mut st);
             let parsed = st.seen[i].as_ref().expect("refreshed").parsed.clone();
             let mut diags = parsed.diags.clone();
             crate::check::habits::settle(&mut diags, &analysis.doubts);
             diags.extend(analysis.diags.iter().cloned());
+            diags.extend(kept);
             diags.extend(self.unlisted_modules(&parsed.file));
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             drop(st);

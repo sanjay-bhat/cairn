@@ -480,7 +480,7 @@ fn deep<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
 }
 
 /// The expressions of an item's code, each with everything inside it.
-fn item_exprs<'a>(it: &'a Item, f: &mut dyn FnMut(&'a Expr)) {
+pub(crate) fn item_exprs<'a>(it: &'a Item, f: &mut dyn FnMut(&'a Expr)) {
     match &it.kind {
         ItemKind::Function(fd) => match &fd.body {
             Some(FnBody::Expr(e)) => deep(e, f),

@@ -1,0 +1,30 @@
+error[C0204]: a tuple can't hold `void`
+  --> errors/C0204-void-in-a-tuple.crn:7:16
+   |
+ 7 | Console.Print(((()), Text("x")));
+   |                ^^^^ this gives no value
+
+error[C0204]: a tuple can't hold `void`
+  --> errors/C0204-void-in-a-tuple.crn:8:13
+   |
+ 8 | let pair = (Log("a"), 1);
+   |             ^^^^^^^^ this gives no value
+
+error[C0204]: a tuple can't hold `void`
+  --> errors/C0204-void-in-a-tuple.crn:9:21
+   |
+ 9 | let kept = Some((1, ()));
+   |                     ^^ this gives no value
+
+error[C0204]: a tuple can't hold `void`
+  --> errors/C0204-void-in-a-tuple.crn:10:32
+   |
+10 | let both = [1, 2].Select(n => (Log($"{n}"), n));
+   |                                ^^^^^^^^^^^ this gives no value
+
+error[C0204]: a tuple can't hold `void`
+  --> errors/C0204-void-in-a-tuple.crn:11:23
+   |
+11 | let (nothing, one) = (Log("b"), 1);
+   |                       ^^^^^^^^ this gives no value
+

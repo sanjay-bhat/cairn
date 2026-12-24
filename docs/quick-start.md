@@ -166,6 +166,9 @@ person one question at a time (the example's
 can be used, and so asked about, by its name: `budget: { calls: { "Inbox.DeleteMessage": 5 } }`.
 Set one: a program that loops can make thousands of calls before its steps run out.
 
+A runner with no tools at all, `createRunner({ tools: {} })`, runs programs that work things out and
+print, and can reach nothing.
+
 ## 5. Your own MCP server
 
 `fromMcp` takes any MCP client with a `callTool` method. With the official one

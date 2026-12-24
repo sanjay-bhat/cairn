@@ -21,7 +21,7 @@ const { default: cairn } = await from(join(root, "npm/cairn-lang/vite.mjs"));
 const rollup = await from(join(hosts, "rollup/dist/es/rollup.js"));
 const vite = await from(join(hosts, "vite/dist/node/index.js"));
 
-const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35 | *pin* | one program";
+const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35 | *pin* | one program | 600 1 2";
 const config = { grant: ["Clock", "Ffi"], modules: ["./burst.mjs", "burst", "sparkle"] };
 const bad = [];
 let passed = 0;
@@ -65,8 +65,9 @@ import { Format, Orders, Quintuple, Shine } from "./shop/src/money.crn";
 import { Format as AlsoFormat } from "./shop/src/orders/count.crn";
 import { Answer } from "./waits.crn";
 import { Party } from "./party.crn";
+import { Asked, Price } from "./rates.crn";
 export const answer = async () =>
-  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7), Shine("pin"), Format === AlsoFormat ? "one program" : "two programs"].join(" | ");
+  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7), Shine("pin"), Format === AlsoFormat ? "one program" : "two programs", [Price(2), Asked(), Asked()].join(" ")].join(" | ");
 `,
   );
   writeFileSync(join(work, "main.mjs"), `import { answer } from "./app.mjs";\nconsole.log(await answer());\n`);
@@ -79,6 +80,17 @@ export const answer = async () =>
   await bundle.write({ dir: join(work, "rollup"), format: "es" });
   await bundle.close();
   expect("rollup, run with Node", node(join(work, "rollup/main.js")).stdout.trim(), EXPECTED);
+
+  // The program's own statements run as it is imported: what they print is printed, once,
+  // and a panic in them fails the import.
+  writeFileSync(join(work, "speaks.crn"), 'Console.Write("read");\nConsole.Print("y");\nlet Half = 21;\npublic int Whole() => Half * 2;\n');
+  writeFileSync(join(work, "breaks.crn"), 'let xs = [1];\nlet Third = xs[2];\npublic int Get() => Third;\n');
+  writeFileSync(join(work, "both.mjs"), 'import { Whole } from "./speaks.crn";\nconsole.log(Whole());\nconsole.log(await import("./breaks.crn").then((m) => m.Get(), (e) => String(e.message).split("\\n")[0]));\n');
+  const spoken = await rollup.rollup({ input: join(work, "both.mjs"), plugins: [cairn({ types: false })], ...quiet });
+  await spoken.write({ dir: join(work, "spoken"), format: "es" });
+  await spoken.close();
+  expect("a program's own statements, as it is imported", node(join(work, "spoken/both.js")).stdout.trim().split("\n").slice(0, 2).join(" "), "ready 42");
+  expect("a panic in them", /index|range|2/.test(node(join(work, "spoken/both.js")).stdout.trim().split("\n")[2] ?? ""), true);
 
   // What isn't granted or listed stops the build, saying where it is needed.
   await expectError(
@@ -140,6 +152,13 @@ export const answer = async () =>
   await expectError("types somebody wrote", () => price(), "pricing.crn.d.ts wasn't written by `cairn`");
   expect("and they are left as they were", typesOf("pricing.crn"), "export function Hello(name: string): string;\n");
   rmSync(join(work, "pricing.crn.d.ts"));
+  if (process.platform !== "win32") {
+    // A link leads out of the project: nothing is made or written where it goes.
+    symlinkSync(join(top, "elsewhere.ts"), join(work, "pricing.crn.d.ts"));
+    await expectError("types that are a link", () => price(), "pricing.crn.d.ts is a link, so it is left as it is");
+    expect("and nothing is made where it leads", existsSync(join(top, "elsewhere.ts")), false);
+    rmSync(join(work, "pricing.crn.d.ts"));
+  }
   if (process.platform !== "win32" && process.getuid() !== 0) {
     chmodSync(work, 0o555);
     try {
@@ -152,11 +171,11 @@ export const answer = async () =>
   writeFileSync(join(work, "pricing.crn"), pricing);
   await price();
 
-  // One instance of a project, however many of its files are imported: four programs
-  // (pricing, waits, party and the shop, two of whose files are imported), so four
-  // `instantiate` calls, where a project built for each import made five.
+  // One instance of a project, however many of its files are imported: five programs
+  // (pricing, waits, party, rates and the shop, two of whose files are imported), so five
+  // `instantiate` calls, where a project built for each import made six.
   const bundled = readFileSync(join(work, "rollup/main.js"), "utf8");
-  expect("rollup: one instance for each program", (bundled.match(/await instantiate(\$\d+)?\(\{ bytes/g) ?? []).length, 4);
+  expect("rollup: one instance for each program", (bundled.match(/await instantiate(\$\d+)?\(\{ bytes/g) ?? []).length, 5);
 
   // The types, as a strict TypeScript project sees them (decision 0049): a configuration
   // with the plugin, and a script using the compiler; a wrong option is an error.

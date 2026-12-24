@@ -146,7 +146,7 @@ A test is never given a key, and reaches the network only if it says `[Allow(Net
   public int Full(List<string> lines) => lines.CountWhere(l => !l.Trim().IsEmpty);
   ```
 
-  Then Node reads the file, or your database's own client reads its rows, and Cairn is handed the result:
+  Then Node reads the file, or your database's own client reads its rows, and Cairn is handed the result. (Node takes the file below as it is once `package.json` says `"type": "module"`: `npm pkg set type=module`.)
 
   ```ts
   import { readFileSync } from "node:fs";
@@ -155,6 +155,8 @@ A test is never given a key, and reaches the network only if it says `[Allow(Net
   const { functions } = await instantiate();
   console.log(functions.Full(readFileSync("notes.txt", "utf8").split("\n")));
   ```
+
+  Where the functions read a top-level `let` of the program's, run its statements first: `const { functions, call } = await instantiate(); await call("main");`. A function that needs one refuses until then.
 
   In a bundler, `import { Full } from "./lines.crn"` does the same ([the package's page](../npm/cairn-lang/README.md#in-a-bundler) says how).
 - **A setting in place of an argument:** `Env.Get("NOTES")?` with `--grant "Env(NOTES)"`, run as `NOTES=notes.txt npx --no-install cairn run ...`.

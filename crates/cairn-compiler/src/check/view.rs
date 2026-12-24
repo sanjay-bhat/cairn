@@ -268,6 +268,7 @@ impl Local<'_> {
             types,
             locals,
             doubts: Vec::new(),
+            state: Default::default(),
         }
     }
 }

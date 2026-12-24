@@ -1,0 +1,11 @@
+// A tuple holds values, and `void` is none, as in a list. (The fuzzer found that this checked
+// and then couldn't be built.)
+record Text(string S);
+
+void Log(string s) => Console.Print(s);
+
+Console.Print(((()), Text("x")));
+let pair = (Log("a"), 1);
+let kept = Some((1, ()));
+let both = [1, 2].Select(n => (Log($"{n}"), n));
+let (nothing, one) = (Log("b"), 1);

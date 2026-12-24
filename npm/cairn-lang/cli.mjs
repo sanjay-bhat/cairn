@@ -138,7 +138,7 @@ function collect(paths) {
       if (info?.isDirectory()) {
         // A link to a folder isn't followed; a link to a file is taken only if the file is
         // under the folder that was named.
-        if (!linked && name !== "target") walkAll(path, top);
+        if (!linked && name !== "target" && name !== "node_modules") walkAll(path, top);
       } else if (name.endsWith(".crn")) {
         let stays = !linked;
         if (linked) {
@@ -253,14 +253,17 @@ In a project, \`[run]\` and \`[run.secrets]\` in \`cairn.toml\` say the same for
 const commands = {
   async check(args) {
     const { paths: named, given } = read("check", args, { valued: ["--format"] });
-    const paths = [...new Set(named)];
+    // A folder that is no project's, or no path in one: the files in it, each a program of
+    // its own, as `cairn test` takes them.
+    const inFolder = (p) => (existsSync(p) && statSync(p).isDirectory() && !projectAbove(p) ? collect([p]) : [p]);
+    const paths = [...new Set(named.length === 0 && projectHere() ? [] : (named.length === 0 ? ["."] : named).flatMap(inFolder))];
     const json = format(given.map(([, value]) => value).at(-1) ?? "text");
     const checked = (reply) => {
       if (json && reply.report !== undefined) out(reply.report);
       else err(reply.stderr);
       return reply.ok ? 0 : 1;
     };
-    if (paths.length === 0 && !projectHere()) throw new Usage("error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)\n");
+    if (paths.length === 0 && !(named.length === 0 && projectHere())) throw new Usage("error: there are no `.crn` files to check here: name one, or a folder\n");
     if (paths.length <= 1) {
       const { reply } = await ask("check", paths[0] ?? ".", true);
       return checked(reply);
@@ -396,6 +399,22 @@ const commands = {
           : `${first || "hand it over: "}\`cairn run --module ${name}=${at} ${target}\``;
         err(`error: this program binds the JavaScript module \`${name}\`, which this run wasn't given\nhelp: ${how}\n`);
         return 2;
+      }
+    }
+    // The program runs from a folder of its own, so a module's path is made whole here: from
+    // where the command was run, as the native command takes it. One the program doesn't
+    // bind isn't handed over, nor any in a project, whose manifest lists its own.
+    for (let i = flags.length - 2; i >= 0; i -= 2) {
+      if (flags[i] !== "--module") continue;
+      const [name, from] = flags[i + 1].split(/=(.*)/s);
+      if (root || !reply.binds.includes(name)) flags.splice(i, 2);
+      else if (!/^(file|node):/.test(from)) {
+        const path = resolve(from);
+        if (!existsSync(path)) {
+          err(`error: can't read the module \`${name}\` at ${path}\n`);
+          return 1;
+        }
+        flags[i + 1] = `${name}=${pathToFileURL(path).href}`;
       }
     }
     const missing = reply.uses.filter((c) => !granted.some((g) => covers(g, c)));

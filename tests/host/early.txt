@@ -1,0 +1,26 @@
+before
+  Plain: 2
+  Direct: CairnHostError: `Direct` reads `Rate`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  ThroughAnInterface: CairnHostError: `ThroughAnInterface` reads `Last`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  NotThroughIt: 4
+  ThroughALambda: CairnHostError: `ThroughALambda` reads `Last`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  ThroughAValue: CairnHostError: `ThroughAValue` reads `Last`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  ThroughALaterValue: CairnHostError: `ThroughALaterValue` reads `Last`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  First: CairnHostError: `First` reads `Names`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  Widest: CairnHostError: `Widest` reads `Low`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  Asked: CairnHostError: `Asked` reads `asked`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  Asked: CairnHostError: `Asked` reads `asked`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+  Many: CairnHostError: `Many` reads `Names`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: `await call("main")`, where `instantiate()` gave you `call`
+after
+  Plain: 2
+  Direct: 600
+  ThroughAnInterface: 600
+  NotThroughIt: 4
+  ThroughALambda: 600
+  ThroughAValue: 900
+  ThroughALaterValue: 21
+  First: Ana
+  Widest: 8
+  Asked: 1
+  Asked: 2
+  Many: 300 2

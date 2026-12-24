@@ -1163,6 +1163,8 @@ Record: [0112](../decisions/0112-small-things-before-v0-1.md).
 
 **Decided** on 24 December 2026, after an independent review passed one caller's text to the next through a list that a lambda held. A handler or a tool that reaches a value the checker can't follow, a made function or an interface's value, is refused, **over** letting it pass in silence, which had been the rule's behaviour without anyone deciding it. The same review bounded what a server holds for half-sent requests, and replaced a list of headers by what the browser says of a request. **Cost:** `Http.Serve(Make())` is refused even where `Make` is innocent. Loosening that later breaks no one.
 
+**Added to the same day.** A second attack came through a static method an `extend` adds and through a type of another file. Every call now goes through one place that records it by its declaration, one that nothing followed counts as state, and what the compiled program does is held against what the checker says. What never changes may be read.
+
 Record: [0116](../decisions/0116-what-cant-be-followed-may-keep-state.md).
 
 ### 0117: one error for another language's habit
@@ -1176,6 +1178,18 @@ Record: [0117](../decisions/0117-one-error-for-anothers-habit.md).
 **Decided** on 24 December 2026, from the same newcomer's other stumbles. The Vite plugin writes a program's types again whenever it builds it, **over** leaving that to a command someone has to remember, because types that are behind let TypeScript pass a wrong call. The language got a page of its own for people who know TypeScript or C#, compiled on every change like the specification. **Cost:** a build writes a file into the source folder, and a program with `using Std.Collections;`, which never was a namespace, stops checking.
 
 Record: [0118](../decisions/0118-what-the-package-tells-a-newcomer.md).
+
+### 0119: a top-level value is never read before it is set
+
+**The problem.** `let Rate = 300; public int Price(int h) => h * Rate;`, called from JavaScript through `instantiate()` or the Vite plugin, answered 0. The host had the functions before the program's statements had run, a Wasm global starts at zero, and nothing checked. The plugin was also at odds with 0049, which says an import is ready when the statements have finished. The tests passed because `cairn test` runs them first.
+
+**Chosen.** The plugin runs the statements before it exports anything, unless the program serves. And after all code is generated, a walk from each offered function through its calls, function references and method tables lists the top-level values it can reach; the loader refuses the call until the program's own counter says they are set.
+
+**Why not run the statements in `instantiate()`.** A program that serves never finishes them, and a host that runs `main` itself would run it twice.
+
+**What it costs.** A few bytes where a module has both functions and top-level values, one comparison a call, and an error for callers that had been taking zeros for answers.
+
+Record: [0119](../decisions/0119-a-value-is-never-read-before-it-is-set.md).
 
 ## Where it stands
 

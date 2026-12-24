@@ -23,6 +23,8 @@ pub mod starter;
 pub mod syntax;
 pub mod testing;
 pub mod tools;
+#[doc(hidden)]
+pub mod unfollowed;
 
 /// Runs `f` on a thread with a large stack. The parser and checker recurse once per level of
 /// nesting, and generated or pathological code can nest deeply; a big stack (reserved, not

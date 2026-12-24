@@ -1,0 +1,11 @@
+// Its functions read what its own statements set: an import runs those first (decisions 0049
+// and 0119).
+using Std.Time;
+uses Clock;
+
+let Rate = 300;
+await Time.Sleep(Duration.Milliseconds(1L));
+var asked = 0;
+
+public int Price(int hours) => hours * Rate;
+public int Asked() { asked += 1; return asked; }

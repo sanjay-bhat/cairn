@@ -1,0 +1,46 @@
+// What `extend` adds is code like any other: a static method, a method of the language's own
+// types, and what the language calls by itself on a type of the standard library. Each of
+// these once passed in silence, and gave one caller what the last had sent.
+using Std.Http;
+uses Serve;
+
+var last = "";
+string Swap(string s) {
+    let was = last;
+    last = s;
+    return was;
+}
+
+interface Store { string Keep(string s); }
+extend int { public static string Kept(string s) => Swap(s); }
+extend string { public string Held() => Swap(this); }
+extend ServerEvent : Store {
+    public string Keep(string s) => Swap(s);
+    public string ToString() => Swap("event");
+}
+string Through(Store to, string s) => to.Keep(s);
+string Bound<T>(T to, string s) where T : Store => to.Keep(s);
+
+async void AStatic() uses Serve {
+    await Http.Serve(r => Response.Text(int.Kept(r.Url)));
+}
+
+async void AMethod() uses Serve {
+    await Http.Serve(r => Response.Text(r.Url.Held()));
+}
+
+async void InAString() uses Serve {
+    await Http.Serve(r => Response.Text($"{ServerEvent("x")}"));
+}
+
+async void AnInterface() uses Serve {
+    await Http.Serve(r => Response.Text(Through(ServerEvent("x"), r.Url)));
+}
+
+async void ABound() uses Serve {
+    await Http.Serve(r => Response.Text(Bound(ServerEvent("x"), r.Url)));
+}
+
+// Refused too, though it uses none of them: a value of a library type can come from the host
+// or the library without its name being written, so a handler is taken to have one of each.
+await Http.Serve(r => Response.Status(204));

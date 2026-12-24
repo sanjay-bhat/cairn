@@ -252,6 +252,10 @@ pub const ENTRY: &str = "main";
 /// its host sets before calling in. When it is zero, the next step stops the program.
 pub const STEPS: &str = "cairn.steps";
 
+/// The global that says how many of the top-level `let`s have been given their values, in
+/// order: a `public` function that needs one isn't let in before (decision 0119).
+pub const SET: &str = "cairn.set";
+
 /// Whether a module built by `compile` has something to run: top-level statements or `Main`.
 pub fn has_entry(wasm: &[u8]) -> bool {
     wasmparser::Parser::new(0).parse_all(wasm).any(|p| match p {
@@ -528,7 +532,8 @@ pub const EXTERNS: &str = "cairn.externs";
 /// The `cairn.exports` section: a line of JSON for each `public` function the host is
 /// offered checked (`name`, as the host sees it; `export`, the adapter that takes and
 /// gives the plain form; `params` and `names`; `ret`; `async`), and a last line with
-/// `types`, as `cairn.externs` has (decisions 0049 and 0086). In a program with nothing to
+/// `types`, as `cairn.externs` has (decisions 0049 and 0086). `reads` names the last top-level
+/// value the function needs, and which `let` gives it (decision 0119). In a program with nothing to
 /// run, which is there for JavaScript to import, the last line also has `left`: each
 /// `public` function it isn't offered, and why.
 pub const EXPORTS: &str = "cairn.exports";
@@ -584,6 +589,9 @@ enum GlobalKey {
     /// The steps left (decision 0093), a `long` the host sets before it calls in, exported
     /// as `cairn.steps`: only in a module built to count them.
     Steps,
+    /// How many top-level `let`s have their values, an `int`, exported as `cairn.set`: only
+    /// in a program that has some and offers functions to its host.
+    Set,
 }
 
 /// A function type: parameters and results.
@@ -600,6 +608,8 @@ struct UserFn<'a> {
 struct UserGlobal {
     name: String,
     ty: Ty,
+    /// Which of the top-level `let`s gives it its value, counted from 1.
+    nth: u32,
 }
 
 /// Generated code for one function.
@@ -730,6 +740,8 @@ struct Gen<'a> {
     json_descs: Vec<String>,
     json_types: std::collections::BTreeMap<String, String>,
     globals: Vec<UserGlobal>,
+    /// Which each top-level `let` is, from 1 in the order they run, by where it is written.
+    lets: HashMap<u32, u32>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
     func_keys: Vec<FuncKey>,
@@ -750,6 +762,8 @@ struct Gen<'a> {
     /// A line of the `cairn.exports` section for each `public` function offered to the
     /// host checked (decisions 0049 and 0086).
     offered: Vec<String>,
+    /// What each of them calls, in the same order.
+    offered_keys: Vec<FuncKey>,
     /// Each `public` function that isn't offered, and why.
     left: Vec<(String, String)>,
     /// Building for `cairn test`: `test` blocks are compiled, and only the top-level
@@ -873,6 +887,7 @@ impl<'a> Gen<'a> {
             let export = format!("cairn.export.{name}");
             self.host_exports.push((export.clone(), key));
             let quoted: Vec<String> = names.iter().map(|n| externs::json_str(n)).collect();
+            self.offered_keys.push(key);
             self.offered.push(format!(
                 "{{\"name\":{},\"export\":{},\"params\":[{}],\"names\":[{}],\"ret\":{ret_desc},\"async\":{is_async}}}",
                 externs::json_str(&name),
@@ -940,6 +955,7 @@ impl<'a> Gen<'a> {
             json_descs: Vec::new(),
             json_types: std::collections::BTreeMap::new(),
             globals: Vec::new(),
+            lets: HashMap::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
             func_ids: HashMap::new(),
@@ -952,6 +968,7 @@ impl<'a> Gen<'a> {
             memory_pages: None,
             host_exports: Vec::new(),
             offered: Vec::new(),
+            offered_keys: Vec::new(),
             left: Vec::new(),
             test_mode: false,
             steps: false,
@@ -1274,6 +1291,100 @@ impl<'a> Gen<'a> {
                 _ => {}
             }
         }
+        self.say_what_is_read();
+    }
+
+    /// Adds to each offered function's line the last of the top-level values it needs, itself
+    /// or through anything it calls or makes (`"reads":["Rate",1]`, with which `let` gives it
+    /// its value). A host can call a function before the program's statements have run, and a
+    /// number not set yet would be read as 0 (decision 0119). Each function is gone through
+    /// once, however many are offered.
+    fn say_what_is_read(&mut self) {
+        if self.offered.is_empty() || self.globals.is_empty() {
+            return;
+        }
+        // Who calls or makes each function, who reads each value, and who calls a function
+        // held as a value or a method through an interface.
+        let mut callers: HashMap<FuncKey, Vec<FuncKey>> = HashMap::new();
+        let mut readers: HashMap<usize, Vec<FuncKey>> = HashMap::new();
+        let mut callees: HashMap<FuncKey, Vec<(FuncKey, bool)>> = HashMap::new();
+        let mut call_values = Vec::new();
+        for (key, body) in &self.bodies {
+            for ins in &body.code {
+                match ins {
+                    Instruction::Call(id)
+                    | Instruction::ReturnCall(id)
+                    | Instruction::RefFunc(id) => {
+                        let to = self.func_keys[*id as usize];
+                        callers.entry(to).or_default().push(*key);
+                        let made = matches!(ins, Instruction::RefFunc(_));
+                        callees.entry(*key).or_default().push((to, made));
+                    }
+                    Instruction::CallRef(_) | Instruction::ReturnCallRef(_) => {
+                        call_values.push(*key);
+                    }
+                    Instruction::GlobalGet(id) => {
+                        if let GlobalKey::User(i) = &self.global_keys[*id as usize] {
+                            readers.entry(*i).or_default().push(*key);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // The last value each function needs: from the last `let` back, everything that
+        // leads to a function that reads it and isn't known to need a later one.
+        let mut values: Vec<usize> = readers.keys().copied().collect();
+        values.sort_by_key(|i| (std::cmp::Reverse(self.globals[*i].nth), *i));
+        let mut needs: HashMap<FuncKey, usize> = HashMap::new();
+        for i in values {
+            let mut next = readers.remove(&i).unwrap_or_default();
+            while let Some(key) = next.pop() {
+                if let std::collections::hash_map::Entry::Vacant(e) = needs.entry(key) {
+                    e.insert(i);
+                    next.extend(callers.get(&key).into_iter().flatten());
+                }
+            }
+        }
+        // What the program's own statements make, and may keep (a lambda, an object behind an
+        // interface), can be called by a function that reads where it is kept: such a one
+        // needs what they need.
+        let mut kept: Option<usize> = None;
+        let mut seen = std::collections::HashSet::from([FuncKey::Main]);
+        let mut next = vec![FuncKey::Main];
+        while let Some(key) = next.pop() {
+            for (to, made) in callees.get(&key).into_iter().flatten() {
+                if let Some(&i) = needs.get(to).filter(|_| *made) {
+                    let order = |i: usize| (self.globals[i].nth, std::cmp::Reverse(i));
+                    if kept.is_none_or(|k| order(i) > order(k)) {
+                        kept = Some(i);
+                    }
+                }
+                if seen.insert(*to) {
+                    next.push(*to);
+                }
+            }
+        }
+        let mut calling = std::collections::HashSet::new();
+        while let Some(key) = call_values.pop() {
+            if calling.insert(key) {
+                call_values.extend(callers.get(&key).into_iter().flatten());
+            }
+        }
+        for (line, key) in self.offered.iter_mut().zip(&self.offered_keys) {
+            let Some(&own) = needs.get(key) else {
+                continue;
+            };
+            let last = match kept {
+                Some(k) if calling.contains(key) && self.globals[k].nth > self.globals[own].nth => {
+                    k
+                }
+                _ => own,
+            };
+            let name = externs::json_str(crate::project::short(&self.globals[last].name));
+            line.truncate(line.len() - 1);
+            line.push_str(&format!(",\"reads\":[{name},{}]}}", self.globals[last].nth));
+        }
     }
 
     fn declare_item(&mut self, item: &'a Item) {
@@ -1301,6 +1412,7 @@ impl<'a> Gen<'a> {
     /// Makes the globals for a top-level `let`: one per name it binds, in order.
     fn declare_global(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) {
         let t = self.let_type(ty, init);
+        self.lets.insert(pat.span.start, self.lets.len() as u32 + 1);
         let file = self.file_of(pat.span.start);
         for (name, t) in self.top_bindings(pat, &t) {
             self.add_global(file, &name, t);
@@ -1321,6 +1433,7 @@ impl<'a> Gen<'a> {
         self.globals.push(UserGlobal {
             name: name.to_string(),
             ty,
+            nth: self.lets.len() as u32,
         });
         self.global_names.insert((file, name.to_string()), idx);
     }
@@ -1389,9 +1502,20 @@ impl<'a> Gen<'a> {
         g.open_owner(false);
         // Entering the program is its first step (decision 0093).
         g.count_step();
+        // Only the program's own `main`, beside functions its host can call without it.
+        let counts = key == FuncKey::Main && !g.m.test_mode && g.m.fns.iter().any(|f| f.public);
         for s in stmts {
             match g.stmt(s) {
-                Ok(true) => {}
+                Ok(true) => {
+                    let StmtKind::Let { pat, .. } = &s.kind else {
+                        continue;
+                    };
+                    if let Some(&nth) = g.m.lets.get(&pat.span.start).filter(|_| counts) {
+                        let v = g.m.global(GlobalKey::Set);
+                        g.emit(Instruction::I32Const(nth as i32));
+                        g.emit(Instruction::GlobalSet(v));
+                    }
+                }
                 // Dead code after a `return` or `panic`, or an error already reported.
                 Ok(false) => break,
                 // The error may have left blocks open; the next statement is top-level.
@@ -1483,9 +1607,9 @@ impl<'a> Gen<'a> {
                 next += 1;
             }
         }
-        for (v, k) in self.global_keys.iter().enumerate() {
-            if matches!(k, GlobalKey::Steps) {
-                final_global[v] = next;
+        for wanted in [GlobalKey::Steps, GlobalKey::Set] {
+            if let Some(&v) = self.global_ids.get(&wanted) {
+                final_global[v as usize] = next;
                 next += 1;
             }
         }
@@ -1676,10 +1800,26 @@ impl<'a> Gen<'a> {
                 steps_global = Some(final_global[v]);
             }
         }
+        // And how many of the top-level `let`s have their values: none yet.
+        let set_global = self.global_ids.get(&GlobalKey::Set).map(|&v| {
+            globals.global(
+                GlobalType {
+                    val_type: ValType::I32,
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::i32_const(0),
+            );
+            global_names.append(final_global[v as usize], SET);
+            final_global[v as usize]
+        });
 
         let mut exports = ExportSection::new();
         if let Some(g) = steps_global {
             exports.export(STEPS, ExportKind::Global, g);
+        }
+        if let Some(g) = set_global {
+            exports.export(SET, ExportKind::Global, g);
         }
         if let Some(entry) = self.entry {
             exports.export(

@@ -1,0 +1,39 @@
+// A program whose functions its host may call before its own statements have run; the host's
+// half is `early.mjs` (decision 0119). A number not set yet would be read as 0.
+interface Priced { int Cents(); }
+
+let Rate = 300;
+let Names = ["Ana", "Bo"];
+let (Low, High) = (1, 9);
+
+record Ticket(int Hours) {
+    public int Doubled() => Hours * 2;
+}
+extend Ticket : Priced {
+    public int Cents() => Hours * Rate;
+}
+
+int Through(Priced p) => p.Cents();
+int Later(Func<int, int> f) => f(2);
+
+let Fixed = (int n) => n * Rate;
+let Kept = Made();
+await Later1();
+let Last = 7;
+var asked = 0;
+
+Func<int, int> Made() => n => Hidden(n);
+int Hidden(int n) => n * Last;
+async void Later1() { }
+
+public int Plain(int n) => n + 1;
+public int Direct(int hours) => hours * Rate;
+public int ThroughAnInterface(int hours) => Through(Ticket(hours));
+public int NotThroughIt(int hours) => Ticket(hours).Doubled();
+public int ThroughALambda() => Later(n => n * Rate);
+public int ThroughAValue(int n) => Fixed(n);
+public string First() => Names[0];
+public int Widest() => High - Low;
+public int ThroughALaterValue(int n) => Kept(n);
+public int Asked() { asked += 1; return asked; }
+public string Many() => $"{Rate} {Names.Count}";

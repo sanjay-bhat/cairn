@@ -16,7 +16,7 @@
 // that is imported, so they can't fall behind the program (`types` in the configuration).
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
@@ -104,6 +104,10 @@ export default function cairn(options = {}) {
   const keep = (self, id, shown, text) => {
     if (types === false) return;
     const path = `${id}.d.ts`;
+    // Writing to a link writes where it leads, which may be anybody's file.
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      return (serving || self.meta?.watchMode ? self.warn : self.error).call(self, `${shown(path)} is a link, so it is left as it is, and nothing holds it to the program\nhelp: put a file in its place, or set \`types: false\` in the plugin's configuration`);
+    }
     const now = text.replace(NAME, () => basename(id));
     const there = existsSync(path) ? readFileSync(path, "utf8") : null;
     // A checkout on Windows may have given it other line endings.
@@ -294,7 +298,11 @@ export default function cairn(options = {}) {
         `  if (!response.ok) throw new Error(\`couldn't fetch the Cairn module at \${url}: \${response.status}\`);`,
         `  return new Uint8Array(await response.arrayBuffer());`,
         `}`,
-        `const { functions: cairnFunctions } = await cairnInstantiate({ bytes: ${bytes}, grant: ${JSON.stringify(grant)}, modules: { ${given.join(", ")} } });`,
+        `const { functions: cairnFunctions, call: cairnCall, output: cairnOutput } = await cairnInstantiate({ bytes: ${bytes}, grant: ${JSON.stringify(grant)}, modules: { ${given.join(", ")} } });`,
+        // The import is ready when the program's own statements have finished (decision
+        // 0049): they give its top-level values what the functions read (decision 0119).
+        // One that serves never finishes them: it is started, not imported.
+        ...(reply.runs && !reply.uses.includes("Serve") ? [`try { await cairnCall("main"); } finally { cairnOutput.flush(); }`] : []),
         // Each under a name of this module's own, exported as the function's: a function
         // may be named as this module's own names are, or as a word JavaScript keeps.
         ...reply.exports.map((n, i) => `const cairnExport${i} = cairnFunctions[${JSON.stringify(n)}];`),

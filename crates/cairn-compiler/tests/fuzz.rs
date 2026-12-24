@@ -520,7 +520,7 @@ fn inspect(text: &str, strict: bool, rng_seed: u64) -> Option<Broken> {
         })
     });
     let strict = strict && !waits;
-    // The rule on state answers for everything the built program does (`tests/state.rs`).
+    // The rule on state answers for everything the built program does (`tests/state/`).
     if let Some(missed) = db
         .unfollowed("f.crn")
         .and_then(|c| c.missed.into_iter().next())

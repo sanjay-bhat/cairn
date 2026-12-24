@@ -68,8 +68,15 @@ pub(super) struct StateGraph {
     /// The `let`s that hold a list, a map, a set or a deque written there, whose parts can't
     /// change (`unchanged.rs`).
     pub(super) tables: HashSet<u32>,
-    /// The classes of this file with a field assigned outside the constructor.
+    /// The classes of this file with a field assigned other than by a constructor on the
+    /// object it makes.
     pub(super) assigned: HashSet<String>,
+    /// Where a member's name is written and is one of the language's own that only read.
+    pub(super) reading: HashSet<u32>,
+    /// Where a value's name is written only to read what the value holds.
+    pub(super) read: HashSet<u32>,
+    /// Where a value's name is written to assign to a part of it.
+    pub(super) changed: HashSet<u32>,
 }
 
 /// What a value's type says of it: whether it can change, and the types in it, each once, as
@@ -487,7 +494,7 @@ impl Checker<'_> {
             self.state.tables.insert(at);
             seen = true;
         }
-        if !mutable && self.same_answer(init) {
+        if !mutable && found == ty && self.same_answer(init) {
             self.state.settled.insert(at);
         }
         if seen {

@@ -6912,6 +6912,7 @@ impl Checker<'_> {
             | Ty::Buffer(_)
             | Ty::Stream(_) => {
                 if let Some(t) = stdlib::member(base, &name.name) {
+                    self.note_own_member(name);
                     return t;
                 }
                 // Members every value has. A stream is work and no value (chapter 4): it
@@ -7302,7 +7303,7 @@ impl Checker<'_> {
                 {
                     if let Some(f) = def.field(&id.name) {
                         self.resolve_as(id.span, Resolved::Field);
-                        self.field_assign(&def, f.mutable, &id.name, id.span);
+                        self.field_assign(&def, f.mutable, &id.name, id.span, true);
                         return f.ty.clone();
                     }
                     if let Some((_, t)) = def.property(&id.name) {
@@ -7361,7 +7362,8 @@ impl Checker<'_> {
                     self.reach(n, &name.name, name.span);
                     if let Some(def) = self.def(n).cloned() {
                         if let Some(f) = def.field(&name.name) {
-                            self.field_assign(&def, f.mutable, &name.name, name.span);
+                            let own = matches!(base.kind, ExprKind::This);
+                            self.field_assign(&def, f.mutable, &name.name, name.span, own);
                         } else if def.property(&name.name).is_some() {
                             self.computed_assign(&name.name, name.span);
                         }
@@ -7374,6 +7376,7 @@ impl Checker<'_> {
             }
             ExprKind::Index { base, .. } => {
                 let t = self.value(target, None);
+                self.note_part_assigned(base);
                 // What can be changed in place: a list, a map, a deque or a buffer.
                 let held = self.types.at(base.span);
                 let fixed = match &held {
@@ -7776,8 +7779,10 @@ impl Checker<'_> {
         );
     }
 
-    fn field_assign(&mut self, def: &TypeDef, mutable: bool, field: &str, span: Span) {
-        self.note_field_assigned(&def.name);
+    /// `own`: the field is the object's that the code is in, `N` or `this.N`, and not
+    /// another's of its type.
+    fn field_assign(&mut self, def: &TypeDef, mutable: bool, field: &str, span: Span, own: bool) {
+        self.note_field_assigned(&def.name, own);
         if def.kind == DefKind::Record {
             self.err(
                 Diagnostic::error(
@@ -9528,6 +9533,9 @@ impl Checker<'_> {
                 }
                 let method = stdlib::member(&bt, &name.name)
                     .or_else(|| stdlib::option_method(&bt, &name.name));
+                if method.is_some() {
+                    self.note_own_member(name);
+                }
                 if let (
                     Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Stream(_),
                     Some(Ty::Func(ps, ret, _)),
@@ -9884,6 +9892,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Ty {
         self.note_decl(sig);
+        self.note_written(sig, args);
         self.call_followed(sig, outer, explicit, args, label, span)
     }
 

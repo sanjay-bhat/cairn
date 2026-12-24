@@ -1,0 +1,63 @@
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `front`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:50:22
+   |
+50 |     await Http.Serve(r => Response.Text($"{front.PeekFront()}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `front` is touched at line 50; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `back`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:54:22
+   |
+54 |     await Http.Serve(r => Response.Text($"{back.PeekBack()}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `back` is touched at line 54; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `named`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:58:22
+   |
+58 |     await Http.Serve(r => {
+   |                      ^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `named` is touched at line 59; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `map`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:65:22
+   |
+65 |     await Http.Serve(r => Response.Text($"{map.First()}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `map` is touched at line 65; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `written`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:69:22
+   |
+69 |     await Http.Serve(r => Response.Text(Response.Write(written, r.Url)));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `written` is touched at line 69; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `told`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:73:22
+   |
+73 |     await Http.Serve(r => Response.Text(Json.Json(told, r.Url)));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `told` is touched at line 73; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `among`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:77:22
+   |
+77 |     await Http.Serve(r => {
+   |                      ^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `among` is touched at line 78; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `counted`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:86:22
+   |
+86 |     await Http.Serve(r => {
+   |                      ^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `counted` is touched at line 87; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it changes or reads `inside`, which is there before the request and after it
+  --> errors/C0295-looks-like-reading.crn:93:22
+   |
+93 |     await Http.Serve(r => {
+   |                      ^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `inside` is touched at line 94; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+

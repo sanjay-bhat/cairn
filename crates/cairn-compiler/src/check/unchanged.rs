@@ -3,24 +3,27 @@
 //! A list of users written at the top of a program and only read is a constant in all but
 //! its type, and a handler that reads it keeps nothing. This says when that is sure. What it
 //! can't show stays an error (C0295): it is there to let honest programs through, never to
-//! guess.
+//! guess. So each of these is a list of what is known to be harmless, asked of what the
+//! checker found a name to mean and never of how it is written: an `extend` can give a type
+//! a method of any name. What isn't on a list is taken to change the value.
 //!
 //! - **A list, a map, a set or a deque** written out in a `let`, whose parts can't change,
-//!   where every use of the name in the file only reads it. Nothing else can have it: what
+//!   where every use of the name in the file only reads it, by an index, a loop, one of the
+//!   language's own members (`READS`) or the library's JSON. Nothing else can have it: what
 //!   it was made from was written there, and no use hands it on.
 //! - **An answer** made by `Response.Text` and its like in a `let`. The type is opaque, and
 //!   nothing it offers changes one. Not one that streams: a stream is used up.
 //! - **A class** of the entry file whose fields hold what can't change, and are assigned
-//!   only in the constructor.
+//!   only by its constructor, on the object it makes.
 
 use super::state::{changes, Change};
 use super::state_report::{held, Unless};
-use super::symbols::DefKind;
+use super::symbols::{DefKind, FnSig};
 use super::ty::Ty;
-use super::{std_ns, Checker, Named};
+use super::{std_ns, Checker};
 use crate::project::Role;
 use crate::reach::item_exprs;
-use crate::syntax::ast::{Expr, ExprKind, File, TopDecl};
+use crate::syntax::ast::{Arg, Expr, ExprKind, File, Ident, TopDecl};
 use crate::syntax::walk;
 use std::collections::HashSet;
 
@@ -90,18 +93,60 @@ impl Checker<'_> {
         let ExprKind::Field { base, name } = &callee.kind else {
             return false;
         };
-        let made = ANSWERS.contains(&name.name.as_str())
-            && matches!(&base.kind, ExprKind::Name(id)
-                if self.lookup_local(&id.name).is_none()
-                    && self.self_member(&id.name).is_none()
-                    && self.is_std_type(&id.name, "Response"));
-        made || (COPIES.contains(&name.name.as_str()) && self.same_answer(base))
+        // The library's own method, and not one an `extend` gave the type.
+        let theirs = |owner: &str, is_static: bool| {
+            let of = self
+                .def(owner)
+                .filter(|d| std_ns::is_std(d.span) && crate::project::short(&d.name) == "Response");
+            of.and_then(|_| self.method_of(owner, &name.name))
+                .is_some_and(|m| std_ns::is_std(m.span) && m.is_static == is_static)
+        };
+        if let ExprKind::Name(id) = &base.kind {
+            return ANSWERS.contains(&name.name.as_str())
+                && self.lookup_local(&id.name).is_none()
+                && self.self_member(&id.name).is_none()
+                && theirs(&id.name, true);
+        }
+        COPIES.contains(&name.name.as_str())
+            && matches!(self.types.at(base.span), Ty::Named(n, _) if theirs(&n, false))
+            && self.same_answer(base)
     }
 
-    /// Whether the type `name` is the standard library's `short`.
-    fn is_std_type(&self, name: &str, short: &str) -> bool {
-        self.def(name)
-            .is_some_and(|d| std_ns::is_std(d.span) && crate::project::short(&d.name) == short)
+    /// `name` is found to be a member the language itself gives a type, and no `extend`'s.
+    #[inline(never)]
+    pub(super) fn note_own_member(&mut self, name: &Ident) {
+        if READS.contains(&name.name.as_str()) {
+            self.state.reading.insert(name.span.start);
+        }
+    }
+
+    /// The function `sig` is called with `args`: what the library writes as JSON
+    /// (`Response.Json(users)`, `Json.Write(users)`) is read there and then, and not kept.
+    #[inline(never)]
+    pub(super) fn note_written(&mut self, sig: &FnSig, args: &[Arg]) {
+        let writes = std_ns::is_std(sig.span)
+            && sig.is_static
+            && matches!(sig.name.as_str(), "Json" | "Write");
+        if writes {
+            for a in args {
+                if let ExprKind::Name(id) = &a.value.kind {
+                    self.state.read.insert(id.span.start);
+                }
+            }
+        }
+    }
+
+    /// `users[0] = x`, `users[0] += x`, `(users[0], n) = (x, 1)`: a part of `base` is
+    /// assigned to, however far in it is.
+    #[inline(never)]
+    pub(super) fn note_part_assigned(&mut self, base: &Expr) {
+        let mut at = base;
+        while let ExprKind::Index { base, .. } | ExprKind::Field { base, .. } = &at.kind {
+            at = base;
+        }
+        if let ExprKind::Name(id) = &at.kind {
+            self.state.changed.insert(id.span.start);
+        }
     }
 
     /// If `t` is a class that never changes so long as nothing assigns its fields: which.
@@ -125,10 +170,11 @@ impl Checker<'_> {
         self.class_of_values(&local.ty)
     }
 
-    /// A field of the class `owner` is assigned. In its constructor, before there is a value
-    /// for anyone to have, that changes nothing; in a lambda there, it may run later.
-    pub(super) fn note_field_assigned(&mut self, owner: &str) {
-        if !self.ctx.in_ctor || !self.lambdas.is_empty() {
+    /// A field of the class `owner` is assigned. In its constructor, on the object it is
+    /// making (`own`), that changes nothing anyone has. On another's, or in a function
+    /// written there, which may run later, it does.
+    pub(super) fn note_field_assigned(&mut self, owner: &str, own: bool) {
+        if !own || !self.ctx.in_ctor || !self.lambdas.is_empty() {
             self.state.assigned.insert(owner.to_string());
         }
     }
@@ -149,10 +195,11 @@ impl Checker<'_> {
             .collect();
         let mut read = tables.clone();
         if !tables.is_empty() {
-            let reads = self.reads(file);
+            self.see_reads(file);
+            let (reads, changed) = (&self.state.read, &self.state.changed);
             // Any use not seen to be a read is taken to change it.
             for (at, def) in &self.locals.uses {
-                if !reads.contains(&at.start) {
+                if !reads.contains(&at.start) || changed.contains(&at.start) {
                     read.remove(&def.start);
                 }
             }
@@ -164,87 +211,38 @@ impl Checker<'_> {
         });
     }
 
-    /// Where the file writes a name only to read what a collection holds: `users[0]`,
-    /// `users.Count`, `foreach (u in users)`, `Response.Json(users)`.
-    fn reads(&self, file: &File) -> HashSet<u32> {
-        let mut out = Reads::default();
-        for (at, named) in &self.locals.names {
-            if let Named::Type(n) = named {
-                if self.is_std_type(n, "Response") || self.is_std_type(n, "Json") {
-                    out.writers.insert(at.start);
-                }
-            }
-        }
+    /// Finds where the file names something only to read what it holds: `users[0]`,
+    /// `users.Count`, `foreach (u in users)`. The language's own index and loop are the only
+    /// ones a collection has; a member is asked for where it was found (`note_own_member`).
+    fn see_reads(&mut self, file: &File) {
+        let mut found = Vec::new();
+        let reading = &self.state.reading;
         for decl in &file.decls {
             match decl {
-                TopDecl::Stmt(s) => walk::stmt_children(s, &mut |e| Self::read_in(e, &mut out)),
-                TopDecl::Item(it) => item_exprs(it, &mut |e| Self::read_here(e, &mut out)),
+                TopDecl::Stmt(s) => {
+                    walk::stmt_children(s, &mut |e| read_in(e, reading, &mut found));
+                }
+                TopDecl::Item(it) => item_exprs(it, &mut |e| read_here(e, reading, &mut found)),
                 _ => {}
             }
         }
-        out.changed.iter().for_each(|at| {
-            out.read.remove(at);
-        });
-        out.read
-    }
-
-    fn read_in(e: &Expr, out: &mut Reads) {
-        Self::read_here(e, out);
-        walk::children(e, &mut |c| Self::read_in(c, out));
-    }
-
-    fn read_here(e: &Expr, out: &mut Reads) {
-        match &e.kind {
-            ExprKind::Index { base, .. } => out.reads(base),
-            ExprKind::Field { base, name } if READS.contains(&name.name.as_str()) => {
-                out.reads(base);
-            }
-            ExprKind::Foreach { iter, .. } => out.reads(iter),
-            // The library writes it as JSON there and then.
-            ExprKind::Call { callee, args } => {
-                let callee = match &callee.kind {
-                    ExprKind::Generic { base, .. } => base,
-                    _ => callee,
-                };
-                let ExprKind::Field { base, name } = &callee.kind else {
-                    return;
-                };
-                // `Response.Json` and `Json.Write`: the only ones of those two types with a
-                // name of these.
-                let writes = matches!(name.name.as_str(), "Json" | "Write")
-                    && matches!(&base.kind, ExprKind::Name(_));
-                if writes && out.writers.contains(&base.span.start) {
-                    args.iter().for_each(|a| out.reads(&a.value));
-                }
-            }
-            // `users[0] = x;`: what is assigned to is changed, however far in it is.
-            ExprKind::Assign { target, .. } | ExprKind::IncDec { target, .. } => {
-                let mut at = target;
-                while let ExprKind::Index { base, .. } | ExprKind::Field { base, .. } = &at.kind {
-                    at = base;
-                }
-                if let ExprKind::Name(id) = &at.kind {
-                    out.changed.insert(id.span.start);
-                }
-            }
-            _ => {}
-        }
+        self.state.read.extend(found);
     }
 }
 
-/// Where names are written, by what is done with what they hold.
-#[derive(Default)]
-struct Reads {
-    read: HashSet<u32>,
-    changed: HashSet<u32>,
-    /// Where `Response` and `Json`, the standard library's, are named.
-    writers: HashSet<u32>,
+fn read_in(e: &Expr, reading: &HashSet<u32>, out: &mut Vec<u32>) {
+    read_here(e, reading, out);
+    walk::children(e, &mut |c| read_in(c, reading, out));
 }
 
-impl Reads {
-    fn reads(&mut self, e: &Expr) {
-        if let ExprKind::Name(id) = &e.kind {
-            self.read.insert(id.span.start);
-        }
+fn read_here(e: &Expr, reading: &HashSet<u32>, out: &mut Vec<u32>) {
+    let read = match &e.kind {
+        ExprKind::Index { base, .. } => base,
+        ExprKind::Field { base, name } if reading.contains(&name.span.start) => base,
+        ExprKind::Foreach { iter, .. } => iter,
+        _ => return,
+    };
+    if let ExprKind::Name(id) = &read.kind {
+        out.push(id.span.start);
     }
 }

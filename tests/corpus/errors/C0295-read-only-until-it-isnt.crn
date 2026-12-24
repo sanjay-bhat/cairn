@@ -1,4 +1,4 @@
-// A list that is only read is a constant (`tests/state.rs` in the compiler), until one use of it
+// A list that is only read is a constant (`tests/state/` in the compiler), until one use of it
 // does something else: this one is lent to a function, which may keep it or add to it.
 using Std.Http;
 uses Serve;

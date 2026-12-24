@@ -1518,12 +1518,23 @@ pub(crate) fn fresh_folder(parent: PathBuf, prefix: &str) -> Result<PathBuf, Str
     ))
 }
 
+/// A file as Node imports it. On Windows `canonicalize` gives `\\?\C:\...`, and for a file on
+/// another computer `\\?\UNC\server\share\...`, whose URL names that computer.
 fn file_url(path: &Path) -> String {
     let mut out = String::from("file://");
-    let text = path.to_string_lossy().replace('\\', "/");
-    if !text.starts_with('/') {
-        out.push('/');
-    }
+    let text = path.to_string_lossy();
+    let text = match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => rest.replace('\\', "/"),
+        None => {
+            let text = plain_path(path.to_path_buf())
+                .to_string_lossy()
+                .replace('\\', "/");
+            if !text.starts_with('/') {
+                out.push('/');
+            }
+            text
+        }
+    };
     for b in text.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
@@ -2087,6 +2098,29 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_files_url_is_one_node_can_import() {
+        for (path, url) in [
+            (
+                "/home/ana/my app/side.mjs",
+                "file:///home/ana/my%20app/side.mjs",
+            ),
+            (
+                r"\\?\C:\Users\ana\side.mjs",
+                "file:///C:/Users/ana/side.mjs",
+            ),
+            (r"C:\Users\ana\side.mjs", "file:///C:/Users/ana/side.mjs"),
+            (
+                r"\\?\UNC\server\share\side.mjs",
+                "file://server/share/side.mjs",
+            ),
+        ] {
+            // A backslash is a letter like any other in a name elsewhere, but no `.mjs` this
+            // is given has one there.
+            assert_eq!(file_url(Path::new(path)), url, "{path}");
+        }
+    }
 
     #[test]
     fn the_young_generation_is_capped_unless_its_owner_sized_it() {

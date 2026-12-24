@@ -33,6 +33,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0126 | An invisible character in code or a comment: one that changes the direction text is shown in (U+202E and the other bidirectional controls), shows nothing (U+200B, U+2060, U+FEFF), is a tag character (U+E0000 to U+E007F) or a variation selector other than U+FE0F, so the text can read unlike how it compiles (decision 0095) | Remove it | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0127 | **Warning:** an invisible character written as itself inside a string (a zero-width joiner, which emoji are built from, excepted): the string looks like another one (decision 0095) | Write it as its escape, `\u{200b}` | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0128 | A comment inside an interpolation's `{ }`: the hole ends at its `}`, so `$"{n // }"` reads as if the comment ran on and hid the code after it, which it doesn't (decision 0095) | Take the comment out of the string | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
+| C0129 | A `namespace` line or block, as C# has: a file's folder is its namespace ([decision 0112](decisions/0112-small-things-before-v0-1.md)) | Remove the line | [Namespaces](../spec/06-modules-and-packages.md#projects-and-namespaces) |
 
 ## Names and types (C02xx)
 

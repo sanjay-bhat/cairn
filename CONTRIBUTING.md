@@ -12,6 +12,7 @@ Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Li
 |---|---|---|
 | `feat:` | patch while we are at 0.x (0.2.**1**), minor after 1.0 | `feat: parse match expressions` |
 | `spec:`, `fix:`, `perf:`, anything else | patch (0.2.**1**) | `spec: scoped capabilities` |
+| `chore:`, and nothing else since the last release | none: it goes out with the next | `chore: Bump the cargo group` |
 | `feat!:` or a `BREAKING CHANGE:` line | minor while we are at 0.x, major after 1.0 | `feat!: rename Llm.Ask to Model.Ask` |
 
 **What counts as breaking** is what [docs/promises.md](docs/promises.md) says holds ([decision 0108](docs/decisions/0108-additions-belong-in-0-1-x.md)). Some additions do, and need the `!`: a new member on a type that exists (a program may have added one of that name with `extend`, C0211), a new case in a library's enum (a `match` that was complete isn't; one of its errors, whose names end in `Error`, may gain one, [decision 0110](docs/decisions/0110-the-librarys-errors-may-grow.md)), a new field in a library's record, and a new reserved word.
@@ -23,6 +24,8 @@ Release-As: 0.1.0
 ```
 
 It wins over the table. It has to be one version, `x.y.z`, later than the last release, or CI fails and the release stops before anything is built. The newest commit that names one counts, so the next commit puts a wrong one right. v0.1.0 is made this way ([decision 0106](docs/decisions/0106-no-errors-means-it-builds.md)). Never push a tag by hand: it starts no build, and a `v*` tag can't be moved or deleted, so the number would be spent on nothing. `scripts/test-next-version.sh` holds the script to all of this.
+
+**An update that fixes a security problem is a `fix:`,** whoever proposed it, so that it goes out. Dependabot's own title says `chore:`, which makes no stable release ([decision 0112](docs/decisions/0112-small-things-before-v0-1.md)), so change it before merging.
 
 The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records.
 

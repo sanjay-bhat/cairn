@@ -1,0 +1,7 @@
+namespace Shop {
+    record Order(long Id);
+
+    int Two() => 2;
+}
+
+Console.Print($"{Two()}");

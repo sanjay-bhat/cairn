@@ -587,13 +587,28 @@ Console.Print(await Desk.Reply("2"));
   assert.deepEqual((await desk.run(code, {})).failures, []);
 });
 
+await test("a number JSON hasn't got is no call with `null` in its place", async () => {
+  const declarations = await declareTools("shop", { tools: [{ name: "refund", description: "Pays back.", inputSchema: { type: "object", properties: { amount: { type: "number" }, all: { type: "array", items: { type: "number" } } }, required: ["amount"] } }] });
+  const sent = [], shown = [];
+  const shop = await createRunner({ tools: { shop: { declarations, call: fromMcp({ callTool: async (c) => (sent.push(c.arguments), { content: [{ type: "text", text: "paid" }] }) }) } } });
+  const refund = async (given) => shop.run(`uses Shop.Refund;\nlet zero = 0.0;\nConsole.Print(await Shop.Refund(${given}));\n`, { grant: ["Shop"], approve: (c) => (shown.push(c.arguments), true) });
+  for (const bad of ["zero / zero", "1.0 / zero", "-1.0 / zero", "2.5, all: Some([1.0, zero / zero])"]) {
+    const r = await refund(bad);
+    assert.match(r.output, /the call wasn't made: an argument isn't one JSON value/, `${bad}: ${JSON.stringify(r)}`);
+    assert.deepEqual([shown, sent, r.calls], [[], [], {}], bad);
+  }
+  const good = await refund("2.5, all: Some([1.0, 0.25])");
+  assert.match(good.output, /paid/, JSON.stringify(good));
+  assert.deepEqual(sent, [{ amount: 2.5, all: [1, 0.25] }]);
+});
+
 await test("a result can be explained to the model that wrote the program", async () => {
   const m = await mail([]);
   const grant = ["Mail"];
   const of = async (code, o = { grant }) => explain(await m.run(code, o));
   assert.equal(await of("Console.Print(3);\n"), "3\n");
   assert.match(await of("let x = 1;\n"), /printed nothing/);
-  assert.match(await of('uses Mail.Send;\nlet sent = await Mail.Send("a", "{");\n'), /printed nothing\.\n\nCalls that came to nothing, or may have:\n- Mail\.Send: the call wasn't made: an argument given as JSON text isn't one JSON value$/);
+  assert.match(await of('uses Mail.Send;\nlet sent = await Mail.Send("a", "{");\n'), /printed nothing\.\n\nCalls that came to nothing, or may have:\n- Mail\.Send: the call wasn't made: an argument isn't one JSON value: a number that is `NaN` or infinite, or JSON text that isn't JSON$/);
   assert.match(await of("let xs = new List<int>();\n"), /fix: remove `new` \(take out line 1, columns 10 to 13\)/);
   assert.match(await of('let n = 3;\nlet big: long = n;\n'), /none of it ran:\n\nerror\[C0204\] line 2: expected `long`, found `int`\n  possible fix: make it a `long` \(write `long\(` at line 2, column 17; write `\)` at line 2, column 18\)/);
   assert.match(await of('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', {}), /refused, so none of it ran:\n\n- the program uses `Mail\.Send`, which this run doesn't grant \(line 2\)$/);

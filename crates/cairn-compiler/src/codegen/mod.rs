@@ -4612,8 +4612,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         // A value as JSON text, and a text read as a `T` (decision 0078): the value crosses
         // in the plain form, with the number of its type's descriptor.
-        if name == "JsonWrite" || name == "JsonRead" {
-            return self.host_json(name == "JsonRead", args, &ret, span);
+        if matches!(name, "JsonWrite" | "JsonArgument" | "JsonRead") {
+            return self.host_json(name, args, &ret, span);
         }
         // A buffer the library keeps: the loader forgets it for a test's count, and it is
         // handed back as it was.
@@ -4652,7 +4652,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(ret)
     }
 
-    fn host_json(&mut self, read: bool, args: &[Arg], ret: &Ty, span: Span) -> R<Ty> {
+    fn host_json(&mut self, name: &str, args: &[Arg], ret: &Ty, span: Span) -> R<Ty> {
+        let read = name == "JsonRead";
         // What `T` is here: written (`JsonRead<T>`), or the argument's own type.
         let t = match read {
             true => {
@@ -4675,7 +4676,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             self.valtype(&t, span)?;
             self.plain_out(&t);
-            self.emit(Instruction::I32Const(k as i32));
+            // An argument's descriptor goes over as `!k`, a negative number (`json_write`).
+            let k = k as i32;
+            let k = if name == "JsonArgument" { !k } else { k };
+            self.emit(Instruction::I32Const(k));
             self.import(Import::JsonWrite);
             return Ok(Ty::Str);
         }

@@ -1,0 +1,5 @@
+
+
+int Two() => 2;
+
+Console.Print($"{Two()}");

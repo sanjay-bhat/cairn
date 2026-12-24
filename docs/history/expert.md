@@ -1153,6 +1153,12 @@ Record: [0110](../decisions/0110-the-librarys-errors-may-grow.md).
 
 Record: [0111](../decisions/0111-every-answer-is-cleared.md).
 
+### 0112: seven small things before v0.1
+
+**Decided** on 24 December 2026, from what a review of v0.1's gaps had left open. A `double` that is `NaN` or infinite, given to a tool, was sent as `null`; the call isn't made now, **over** a panic, since a refused call is something a program already handles, and **over** changing `Json.Write`, where `null` is what every JavaScript program writes. A `namespace` line is one error, C0129. `chore:` alone makes no stable release, **over** a release for every dependency's weekly update. The rest is documentation: what a program can't do yet, where the downloads run, a source build that names its release, and how a security fix is announced.
+
+Record: [0112](../decisions/0112-small-things-before-v0-1.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

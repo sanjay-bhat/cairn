@@ -85,11 +85,15 @@ npm install --save-dev --ignore-scripts cairn-lang
 
 Then `npx --no-install cairn --help`. Keep the `--no-install`: the npm package called plain `cairn` is somebody else's.
 
-**As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it:
+That is the same package on macOS, Linux and Windows, on Intel and ARM: it is WebAssembly, so there is nothing to build or download for your machine.
+
+**As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it. The downloads are for macOS 11 or later (Apple silicon and Intel), Linux on x64 with glibc, and Windows on x64; anywhere else, use npm or build it. Apple hasn't been asked to notarise the Mac one, so a Mac may refuse a copy that came through a browser: `xattr -d com.apple.quarantine cairn` lets it run, once you have checked it. `cairn run` and `cairn test` need Node too.
 
 ```bash
-cargo install --git https://github.com/sanjay-bhat/cairn cairn
+cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.0 cairn
 ```
+
+The tag is the release to build (without one you get whatever `main` holds that minute), and `--locked` builds it with the dependencies it was tested with.
 
 ```bash
 echo 'Console.Print("hello");' > hello.crn && cairn run hello.crn
@@ -154,8 +158,9 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
 | **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | **v0.1** (Phase 5) |
-| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | After v0.1: model calls, tools and agents (Phase 6), files, a database |
-| Programs of many files, with namespaces and `opaque` types | After v0.1: evals, and replay of every call (Phase 7) |
+| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | After v0.1: a database, then model calls, tools and agents (Phase 6) |
+| Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
+| Tests, in the file with the code or beside it | After v0.1: evals, and replay of every call (Phase 7) |
 | `async` and `await`, tasks that can't outlive their owner, streams | After v0.1: packages (Phase 8) |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |

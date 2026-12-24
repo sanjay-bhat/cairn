@@ -864,6 +864,8 @@ Decision 110 is about the drawer marked "other". Cairn makes you say what happen
 
 Decision 111 is about a doorman with a photograph. His job was to stop one particular key leaving the building, and he checked every parcel, unless it came from an address he didn't recognise, or the key was in two halves with a sticker on the join. The same company, writing from its other address, could have posted us the key with a bow on it. He checks every parcel now, from everybody, and he waits for the second half before he lets go of the first, which makes some honest parcels a minute late. A stranger found this by being asked to try, which is the cheapest way anybody has ever found a hole.
 
+Decision 112 is about the drawer by the door with the dead batteries in it: seven small things everybody had been stepping over. The best of them was a till. Ask it to refund zero divided by zero, which is not a number, and it filled in the form with a blank and sent it. A blank on a refund form is how somebody's cousin ends up with the whole shop. Now the form isn't sent, and the till says why. The other six were notes that should have been on the wall already, including one that says "there are no files here yet, stop looking".
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

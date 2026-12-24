@@ -164,6 +164,9 @@ pub fn host(name: &str) -> Option<(Vec<Ty>, Ty, &'static str, bool)> {
         // A value of any type JSON can carry, as JSON text; and a text read as a `T`,
         // exactly or as a client reads (decision 0078). They use nothing.
         "JsonWrite" => (vec![Ty::Param("T".into())], Ty::Str, "", false),
+        // The same for a tool's argument, where a number JSON hasn't got is written as no
+        // JSON at all, so the call is refused, not made with `null` (decision 0112).
+        "JsonArgument" => (vec![Ty::Param("T".into())], Ty::Str, "", false),
         "JsonRead" => (
             vec![Ty::Str, Ty::Bool],
             Ty::Result(
@@ -197,6 +200,7 @@ pub const HOST: &[&str] = &[
     "RandomInt",
     "RandomDouble",
     "JsonWrite",
+    "JsonArgument",
     "JsonRead",
     "TextLossy",
     "Kept",

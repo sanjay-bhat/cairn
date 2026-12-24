@@ -5249,8 +5249,9 @@ function jsonOut(d, v, cx) {
     if (d === "bool") return v ? "true" : "false";
     if (d === "long") return `${v}`;
     if (d === "void") return "null";
-    // JSON has no number for these, and JavaScript writes them so.
-    return Number.isFinite(v) ? `${v}` : "null";
+    // JSON has no number for these, and JavaScript writes them so. In a tool's arguments
+    // they are written as they are, which no reader of JSON takes (`json_write`).
+    return Number.isFinite(v) || cx.exact ? `${v}` : "null";
   }
   if (hasOwn(d, "opt")) return v === undefined ? undefined : jsonOut(d.opt, v, cx);
   if (hasOwn(d, "patch")) return v[0] === 0 ? undefined : v[0] === 1 ? "null" : jsonOut(d.patch, v[1], cx);
@@ -5300,14 +5301,21 @@ function makeJson(module) {
   const load = () => {
     if (table === null) {
       const lines = sectionLines(module, "cairn.json").map((l) => JSON.parse(l));
-      table = { descs: lines.slice(0, -1), cx: { __proto__: null, types: lines.at(-1)?.types ?? {} } };
+      const types = lines.at(-1)?.types ?? {};
+      table = {
+        descs: lines.slice(0, -1),
+        cx: { __proto__: null, types, exact: false },
+        // For a tool's arguments: `null` in place of a number nobody could work out would
+        // be a call the program didn't ask for (decision 0112).
+        exact: { __proto__: null, types, exact: true },
+      };
     }
     return table;
   };
   return {
     json_write: (plain, k) => {
       const t = load();
-      return jsonOut(t.descs[k], plain, t.cx) ?? "null";
+      return k < 0 ? jsonOut(t.descs[~k], plain, t.exact) ?? "null" : jsonOut(t.descs[k], plain, t.cx) ?? "null";
     },
     // `Result<T, JsonError>` in the plain form: the value, or where and why it isn't one.
     json_read: (text, k, strict) => {

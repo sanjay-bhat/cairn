@@ -19,7 +19,7 @@ function exactly(given) {
   try {
     value = JSON.parse(given);
   } catch {
-    return refuse("an argument given as JSON text isn't one JSON value");
+    return refuse("an argument isn't one JSON value: a number that is `NaN` or infinite, or JSON text that isn't JSON");
   }
   try {
     const why = unlike(given);

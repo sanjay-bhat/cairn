@@ -251,7 +251,8 @@ const defences = async () => {
     }
     const dir = folder();
     for (const f of files) fs.writeFileSync(join(dir, f), now[f]);
-    const child = spawn(process.execPath, [self, "--from", dir, "--first", "--only", by], { stdio: ["ignore", "pipe", "ignore"] });
+    // Its own folders go in this one, so that they are taken away even if it has to be stopped.
+    const child = spawn(process.execPath, [self, "--from", dir, "--first", "--only", by], { stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TMPDIR: dir } });
     const slow = setTimeout(() => child.kill("SIGKILL"), 8_000);
     const { code, out } = await said(child);
     clearTimeout(slow);

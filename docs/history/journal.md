@@ -5785,3 +5785,10 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **A refund of nothing in particular** (decision 0112). A tool given `0.0 / 0.0` was sent `null`, because that is what JavaScript writes for a number JSON hasn't got. The same writer is right for a report and wrong for a till, so a tool's arguments have their own rule.
 - **An example in the documentation was wrong for ten minutes**, because it was typed and not run: `ReadText(...)?.Split` is C#'s `?.`, and wants `(...)?`. The compiler said so. Every example in a new section gets run before it is kept.
 - **The Safari test runs on an Intel Mac now.** `macos-latest` means Apple silicon, the machines GitHub is short of. Its Intel ones have the same Safari and nobody queues for them. Three releases had been worked around before anybody asked whether there was another kind of Mac.
+
+## 2026-12-24: the database and the AI library begin
+
+- **Two records first, so that four could build at once** (decisions 0113 and 0114). Each says what the module hands the host, down to the names in the JSON. The part that reads SQL, the part that talks to SQLite, the schema from a type and the two providers' adapters then had nothing to wait for from each other.
+- **The project's file names the database and the models.** `[database]` and `[llm.fast]` are read, and twenty-five wrong ways of writing them are refused. A key pasted where its variable's name belongs is refused without being shown again.
+- **The adapters came back with four warnings for whoever joins them**, the best of which: Node's own `fetch` gives up after five minutes. A slow answer would have failed there, been asked for again, and been paid for twice.
+- **Asking for a schema found a hole in the reader.** `1e39` read as a `float` was infinity. It is an error now, in v0.1.

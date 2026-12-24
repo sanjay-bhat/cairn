@@ -866,6 +866,10 @@ Decision 111 is about a doorman with a photograph. His job was to stop one parti
 
 Decision 112 is about the drawer by the door with the dead batteries in it: seven small things everybody had been stepping over. The best of them was a till. Ask it to refund zero divided by zero, which is not a number, and it filled in the form with a blank and sent it. A blank on a refund form is how somebody's cousin ends up with the whole shop. Now the form isn't sent, and the till says why. The other six were notes that should have been on the wall already, including one that says "there are no files here yet, stop looking".
 
+Decision 113 is about a filing cabinet. The grand plan had three kinds of cabinet, a preview window, and a photocopier. The first one we'll build has drawers that open and shut, and a clerk who reads every request before the drawer moves. The best discovery was about the key marked "look, don't touch". Somebody tried it, and it was perfectly happy to photocopy the entire cabinet into the corridor. So the key alone isn't trusted any more: the clerk checks that too. One thing we can't fix yet is the customer who asks for something enormous and makes everybody behind them wait. That's written on the door.
+
+Decision 114 is about ringing a very clever, very expensive friend. The program may ring them. It may not know their number, or whose phone bill it is, or call them anything but "fast". It gets a number of calls, and a number of words, and when they're gone the phone goes quiet. We didn't put the limit in money, because the price list has small print, and small print changes on New Year's Day.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

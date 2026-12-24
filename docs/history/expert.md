@@ -1159,6 +1159,18 @@ Record: [0111](../decisions/0111-every-answer-is-cleared.md).
 
 Record: [0112](../decisions/0112-small-things-before-v0-1.md).
 
+### 0113: the database's first release
+
+**Decided** on 24 December 2026, from a plan that tried [0043](#0043-databases) against today's SQLite and Node. The first release is checked queries, transactions, migrations and a fresh database for each test, on **SQLite and Node 24.15 or later**, **over** waiting until Postgres, previews and row caps are ready too. A transaction hands its lambda a `Db`, **over** a type of its own, so a helper is written once. An authorizer holds `Db.Read`, since a read-only connection still wrote a copy of the whole database to a new file. **Cost:** a slow statement can't be stopped, and a `bool` and an `Instant` are stored as whole numbers for good.
+
+Record: [0113](../decisions/0113-sqlite-first-and-smaller.md).
+
+### 0114: asking a model
+
+**Decided** on 24 December 2026. `Std.Ai` starts with `Llm.Ask<T>` and `Llm.Text` and one error, **over** everything chapter 5 sketched, because providers change theirs every few months and what is released is promised. A program names a model by its host's name for it, **over** a model's own name in the code, so the key, the address and the limits are the host's. Limits are calls and tokens, **over** money: prices have tiers and dates, and a sum would be wrong. **Cost:** no temperature, no streaming and no tools yet.
+
+Record: [0114](../decisions/0114-asking-a-model.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

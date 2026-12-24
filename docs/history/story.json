@@ -4758,6 +4758,54 @@
      "sources": [
       "decision:0112"
      ]
+    },
+    {
+     "id": "d0113-photocopier",
+     "title": "Look, don't touch",
+     "scene": "fork",
+     "caption": "A key that only lets you look is tried on the filing cabinet. It photocopies the lot into the corridor.",
+     "options": [
+      {
+       "label": "A clerk reads every request as well",
+       "chosen": true
+      },
+      {
+       "label": "Trust the key marked read-only"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Read-only mode isn't enough."
+      }
+     ],
+     "sources": [
+      "decision:0113"
+     ]
+    },
+    {
+     "id": "d0114-clever-friend",
+     "title": "The expensive friend",
+     "scene": "fork",
+     "caption": "The program may ring a clever friend. Somebody else pays for the call.",
+     "options": [
+      {
+       "label": "Limit the calls and the words",
+       "chosen": true
+      },
+      {
+       "label": "Limit the money, by a price list that changes"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Prices have tiers and dates, so a sum would be wrong."
+      }
+     ],
+     "sources": [
+      "decision:0114"
+     ]
     }
    ]
   },

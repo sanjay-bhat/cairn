@@ -442,7 +442,9 @@ try {
     const program = (sql, method = "Query<User>") => `using Std.Db;\nuses Db;\n\nrecord User(long Id, string Name);\n\nlet db = (await Db.Open())?;\nConsole.Print($"{await db.${method}(${sql})}");\n`;
     const all = '"select id, name from users"';
     const compared = (what, args, part) => {
-      const [a, b] = [native(args, dir), ours(args, dir)];
+      // The last line of a failed build names the project here, and its entry file there.
+      const said = (r) => ({ ...r, stderr: r.stderr.replace(/^Couldn't build \S+:/m, "Couldn't build it:") });
+      const [a, b] = [said(native(args, dir)), said(ours(args, dir))];
       same(what, a, b);
       if (!(b.stdout + b.stderr).includes(part)) bad.push(`${what}: npm said ${(b.stdout + b.stderr).trim()}`);
     };
@@ -458,7 +460,7 @@ try {
     put("tests/users.crn", 'using Std.Db;\n\ntest "its own" {\n    let db = (await Db.Open()).Unwrap();\n    Assert.Equal(await db.Execute("insert into users (name) values (\'x\')"), Ok(1L));\n}\n');
     const tested = (r) => ({ ...r, stdout: r.stdout.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)") });
     same("test, a project's database", tested(native(["test"], dir)), tested(ours(["test"], dir)));
-    if (!ours(["test"], dir).stdout.includes("1 test: passed")) bad.push(`test, a project's database: ${ours(["test"], dir).stdout}`);
+    if (!ours(["test"], dir).stdout.includes("1 test: all passed.")) bad.push(`test, a project's database: ${ours(["test"], dir).stdout}`);
     put("src/main.crn", program('"select id, nmae from users"'));
     for (const command of ["check", "build", "run"]) compared(`${command}, a column that isn't there`, [command], "C0310");
     put("src/main.crn", program(all));

@@ -60,6 +60,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
         "Turn a server's tool list into Cairn declarations (`cairn tools tracker tools.json`)",
         5,
     ),
+    (
+        "types",
+        "Write the types TypeScript reads for a file's functions",
+        4,
+    ),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -74,8 +79,8 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "tools", "lsp",
-    "mcp",
+    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "tools", "types",
+    "lsp", "mcp",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -293,8 +298,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     }
     if o.files.is_empty() {
         return Outcome::usage(
-            "error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)"
-                .into(),
+            "error: there are no `.crn` files to check here: name one, or a folder".into(),
         );
     }
     // A project's pinned npm modules are held to what npm installed (decision 0068).
@@ -544,13 +548,22 @@ impl CheckOptions {
             o.layout = Some(found.layout);
             Ok::<(), String>(())
         };
-        if given.is_empty() {
-            if project::root_above(Path::new(".")).is_some() {
-                whole(self, Path::new("."), &mut roots)?;
-            }
-            return Ok(());
+        if given.is_empty() && project::root_above(Path::new(".")).is_some() {
+            return whole(self, Path::new("."), &mut roots);
         }
-        for path in given {
+        // A folder that is no project's, or no path in one: the files in it, each a program
+        // of its own, as `cairn test` takes them.
+        let mut paths = Vec::new();
+        let here = given.is_empty().then(|| ".".to_string());
+        for path in given.into_iter().chain(here) {
+            let dir = Path::new(&path);
+            if dir.is_dir() && project::root_above(dir).is_none() {
+                paths.extend(test_cmd::collect(&[path])?);
+            } else {
+                paths.push(path);
+            }
+        }
+        for path in paths {
             if Path::new(&path).is_dir() {
                 whole(self, Path::new(&path), &mut roots)?;
                 continue;
@@ -3088,7 +3101,15 @@ mod tests {
 
     #[test]
     fn check_needs_a_file() {
-        assert!(!check(&args(&[]), &fake_fs).success);
+        let bare = temp_program("notes.txt", "");
+        let bare = bare.parent().unwrap().to_str().unwrap();
+        let none = check(&args(&[bare]), &fake_fs);
+        assert_eq!(
+            (none.success, none.code),
+            (false, Some(2)),
+            "{}",
+            none.stderr
+        );
         assert!(check(&args(&["missing.crn"]), &fake_fs)
             .stderr
             .contains("can't read"));

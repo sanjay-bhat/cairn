@@ -28,4 +28,6 @@ Until the program starts, the table holds. From then on, the code is the program
 
 "No errors" from `cairn check` says that `cairn build` and `cairn test` will compile it too ([decision 0106](decisions/0106-no-errors-means-it-builds.md)). Named one file of a project, it speaks for that file. An error in a test file doesn't stop it from building the program without the tests.
 
+With no path it checks the project it is run in. In a folder that is no project's, or given one, it checks every `.crn` file under it, each as a program of its own, as `cairn test` does; both leave `node_modules` alone.
+
 It doesn't look at the examples in your doc comments: `cairn test` compiles and runs those.

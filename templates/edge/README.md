@@ -12,7 +12,7 @@ npm run deploy    # builds, then deploys it (wrangler deploy)
 npm run audit     # what you installed, against npm's advisories: run it in CI, daily
 ```
 
-`cairn run src/main.crn` serves it with Node on 127.0.0.1:8080 instead.
+`npx --no-install cairn run src/main.crn` serves it with Node on 127.0.0.1:8080 instead.
 
 A capability the program comes to use (`Net`, `Clock`) is granted in two places on purpose:
 `cairn.toml`'s `[run]` for `cairn run`, and `worker.mjs`'s `grant` for Cloudflare.

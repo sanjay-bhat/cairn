@@ -104,7 +104,10 @@ pub fn check(
         });
         types.push((server.clone(), owner, pinned, path));
     }
-    let layout = crate::manifest::layout(&manifest, found, "cairn.toml")?;
+    let mut layout = crate::manifest::layout(&manifest, found, "cairn.toml")?;
+    // A program that asks a model is refused for its capability, as one that uses `Net` is,
+    // and not told to name the model in a manifest it doesn't have (decision 0114).
+    layout.models = None;
     db.set_project(layout);
 
     let mut diagnostics = Vec::new();

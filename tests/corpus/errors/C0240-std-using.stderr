@@ -3,7 +3,7 @@ error[C0240]: the standard library has no namespace `Std.Banana`
    |
  3 | using Std.Banana;
    | ^^^^^^^^^^^^^^^^^ not one of them
-   = note: it has `Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Tools` and `Std.Env`
+   = note: it has `Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Tools`, `Std.Env`, `Std.Ai` and `Std.Db`
 
 error[C0240]: the standard library has no namespace `Std.Tyme`
   --> errors/C0240-std-using.crn:4:1

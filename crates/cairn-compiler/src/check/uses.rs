@@ -718,8 +718,6 @@ fn with_nothing_yet(dropped: &[&Ident], d: Diagnostic) -> Diagnostic {
         .filter_map(|u| {
             Some(match u.name.split('.').next()? {
                 "Fs" => ("Fs", "files"),
-                "Db" => ("Db", "a database"),
-                "Llm" => ("Llm", "a model"),
                 "Spawn" => ("Spawn", "other programs"),
                 _ => return None,
             })

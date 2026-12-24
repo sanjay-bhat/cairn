@@ -35,16 +35,6 @@ pub struct Namespace {
 /// each will be for, and what a program does until then.
 const PLANNED: &[(&str, &str, &str)] = &[
     (
-        "Std.Ai",
-        "calling a model",
-        "a request to a model's service goes through `Std.Http`, or JavaScript makes the call and passes the answer in",
-    ),
-    (
-        "Std.Db",
-        "SQLite and Postgres",
-        "JavaScript reads the database and passes the rows to a `public` function",
-    ),
-    (
         "Std.Kv",
         "a store the host keeps",
         "JavaScript keeps it and passes in what is needed",
@@ -63,14 +53,6 @@ const PLANNED_WORDS: &[(&str, &str)] = &[
     ("Files", "Std.Fs"),
     ("FileSystem", "Std.Fs"),
     ("Path", "Std.Fs"),
-    ("Sql", "Std.Db"),
-    ("Sqlite", "Std.Db"),
-    ("Postgres", "Std.Db"),
-    ("Database", "Std.Db"),
-    ("Data", "Std.Db"),
-    ("Llm", "Std.Ai"),
-    ("Agents", "Std.Ai"),
-    ("Agent", "Std.Ai"),
     ("Cache", "Std.Kv"),
 ];
 
@@ -115,6 +97,12 @@ const HERE_AS: &[(&str, &str)] = &[
     ("Environment", "Std.Env"),
     ("Process", "Std.Env"),
     ("Serialization", "Std.Json"),
+    ("Sql", "Std.Db"),
+    ("Sqlite", "Std.Db"),
+    ("Database", "Std.Db"),
+    ("Data", "Std.Db"),
+    ("Llm", "Std.Ai"),
+    ("Models", "Std.Ai"),
 ];
 
 /// Whether `path` is one of the standard library's, there or not.
@@ -663,9 +651,13 @@ mod tests {
             fix("Std.Collections"),
             ("C0240", Some(("remove the line".into(), true)))
         );
+        assert_eq!(
+            fix("Std.Sqlite"),
+            ("C0240", Some(("change it to `Std.Db`".into(), false)))
+        );
         assert_eq!(fix("Std.Banana"), ("C0240", None));
         assert_eq!(fix("Std"), ("C0240", None));
-        for path in ["Std.Fs", "Std.Db", "Std.Ai", "Std.Kv", "Std.IO"] {
+        for path in ["Std.Fs", "Std.Kv", "Std.IO", "Std.Cache"] {
             let d = said(path).unwrap();
             assert!(crate::codegen::later_phase_gap(&d), "{path}: {d:?}");
             assert!(d.fixes.is_empty(), "{path}");

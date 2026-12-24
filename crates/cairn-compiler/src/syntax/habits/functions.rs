@@ -542,10 +542,15 @@ impl Parser<'_> {
             list.typed &= !matches!(ty.kind, TypeKind::Unknown);
             let written = crate::syntax::outline::type_str(&ty);
             let q = if maybe { "?" } else { "" };
+            // `b?: int` may be left out of a call.
+            let zero = match maybe && !self.at(P::Eq) {
+                true => " = None",
+                false => "",
+            };
             list.edits.push(self.edit(
                 start.start,
                 ty.span.end,
-                format!("{written}{q} {}", name.name),
+                format!("{written}{q} {}{zero}", name.name),
             ));
             match maybe {
                 true => Type {
@@ -564,7 +569,7 @@ impl Parser<'_> {
         let default = if self.eat(P::Eq) {
             Some(self.expr()?)
         } else {
-            None
+            maybe.then(|| self.left_out(name.span))
         };
         list.params.push(Param {
             attrs: Vec::new(),
@@ -585,6 +590,7 @@ impl Parser<'_> {
                 self.peek_n(1),
                 TokenKind::Punct(P::Colon | P::Comma | P::RParen | P::Eq)
             )
+            || (self.is_name(0) && self.at_name_first())
     }
 
     pub(in super::super) fn misplaced_param(&mut self) -> PResult<Param> {

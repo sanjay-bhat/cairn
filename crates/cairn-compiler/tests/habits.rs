@@ -559,7 +559,7 @@ fn types() {
         (
             "C0130",
             "interface P { x: number; name?: string; }\nConsole.Print(P(1.0, None).x);",
-            "record P(double x, string? name);\nConsole.Print(P(1.0, None).x);",
+            "record P(double x, string? name = None);\nConsole.Print(P(1.0, None).x);",
         ),
         (
             "C0130",
@@ -826,6 +826,169 @@ fn values_and_calls() {
 }
 
 /// Every one of these words is an ordinary name, and every one of these shapes is Cairn's.
+/// What a type or a field says that Cairn's can't, and what is written in its place.
+#[test]
+fn what_may_be_absent_and_unions() {
+    hold(&[
+        (
+            "C0130",
+            "record U(string Name, nick?: string);\nConsole.Print(U(\"a\"));",
+            "record U(string Name, string? nick = None);\nConsole.Print(U(\"a\"));",
+        ),
+        (
+            "C0130",
+            "interface U { name: string; nick?: string; }\nConsole.Print(U(\"a\"));",
+            "record U(string name, string? nick = None);\nConsole.Print(U(\"a\"));",
+        ),
+        (
+            "C0130",
+            "function f(a: int, b?: int): int { return b ?? a; }\nConsole.Print(f(1));",
+            "int f(int a, int? b = None) { return b ?? a; }\nConsole.Print(f(1));",
+        ),
+        (
+            "C0130",
+            "class C { nick?: string; }\nConsole.Print(C().nick);",
+            "class C { string? nick = None; }\nConsole.Print(C().nick);",
+        ),
+        (
+            "C0130",
+            "type Shape = { kind: \"circle\", r: number } | { kind: \"no-shape\" };\nConsole.Print(Shape.Circle(1.0));",
+            "enum Shape { Circle(double r), NoShape }\nConsole.Print(Shape.Circle(1.0));",
+        ),
+        (
+            "C0130",
+            "type Shape =\n  | { kind: \"circle\"; r: number; of?: string }\n  | { r: number; kind: \"square\" }\nConsole.Print(Shape.Square(1.0));",
+            "enum Shape { Circle(double r, string? of = None), Square(double r) }\nConsole.Print(Shape.Square(1.0));",
+        ),
+        (
+            "C0130",
+            "type Color = \"red\" | \"green\";\nConsole.Print(Color.Red);",
+            "enum Color { Red, Green }\nConsole.Print(Color.Red);",
+        ),
+        // One value isn't a type, and neither is some of several.
+        ("C0130", "type A = { kind: \"circle\", r: number };", ""),
+        (
+            "C0130",
+            "type A = { kind: \"circle\", r: string | number } | { kind: \"b\" };",
+            "",
+        ),
+        ("C0130", "type A = \"red\" | { a: number };", ""),
+        ("C0130", "type A = { a: number } | { b: number };", ""),
+        (
+            "C0130",
+            "any x = 3;\nConsole.Print(x);",
+            "var x = 3;\nConsole.Print(x);",
+        ),
+    ]);
+}
+
+/// What a `Result` holds is put in its case, as an option's is in `Some`; and the time.
+#[test]
+fn results_and_the_clock() {
+    hold(&[
+        (
+            "C0204",
+            "Result<int, string> Half(int n) { return n / 2; }\nConsole.Print(Half(4) is Ok(2));",
+            "Result<int, string> Half(int n) { return Ok(n / 2); }\nConsole.Print(Half(4) is Ok(2));",
+        ),
+        (
+            "C0204",
+            "enum E { Bad }\nResult<int, E> Half(int n) => E.Bad;\nConsole.Print(Half(4) is Ok(2));",
+            "enum E { Bad }\nResult<int, E> Half(int n) => Err(E.Bad);\nConsole.Print(Half(4) is Ok(2));",
+        ),
+        (
+            "C0204",
+            "Result<double, string> One() => 1;\nConsole.Print(One() is Ok(1.0));",
+            "Result<double, string> One() => Ok(1);\nConsole.Print(One() is Ok(1.0));",
+        ),
+        (
+            "C0202",
+            "uses Clock;\nlet at = Date.now();\nConsole.Print(at > 0L);",
+            "using Std.Time;\nuses Clock;\nlet at = Time.Now().UnixMilliseconds;\nConsole.Print(at > 0L);",
+        ),
+        (
+            "C0202",
+            "using Std.Time;\nuses Clock;\nConsole.Print(DateTime.UtcNow);",
+            "using Std.Time;\nuses Clock;\nConsole.Print(Time.Now());",
+        ),
+        (
+            "C0202",
+            "using Std.Time;\nuses Clock;\nConsole.Print(Date());",
+            "using Std.Time;\nuses Clock;\nConsole.Print(Time.Now());",
+        ),
+    ]);
+}
+
+/// Words one habit's notes and labels have to have.
+#[test]
+fn what_is_said() {
+    let table: &[(&str, &[&str])] = &[
+        (
+            "record U(string Name, string? Nick);\nConsole.Print(U(\"a\"));",
+            &["`string? Nick = None`", "where `U` is declared"],
+        ),
+        (
+            "record U(string Name, int Age);\nConsole.Print(U(\"a\"));",
+            &["missing Age"],
+        ),
+        (
+            "void F(any x) { }",
+            &["<T>(T value)", "`enum`", "`JsValue`"],
+        ),
+        (
+            "let x: object = 3;",
+            &["<T>(T value)", "`enum`", "`JsValue`"],
+        ),
+        (
+            "void F(DateTime at) { }",
+            &["`Instant`", "`using Std.Time;`"],
+        ),
+        (
+            "Console.Print(DateTime.Now);",
+            &["`using Std.Time;`", "`Time.Now()`", "`uses Clock`"],
+        ),
+        (
+            "let at = Date(\"2024-01-01\");",
+            &["Instant.Parse", "`uses Clock`"],
+        ),
+        (
+            "import { readFileSync } from \"node:fs\";",
+            &[
+                "readText = (path) => readFileSync(path, \"utf8\")",
+                "uses Ffi",
+                "--module files=./files.mjs --grant Ffi",
+            ],
+        ),
+        (
+            "let fs = require(\"fs\");",
+            &["--module files=./files.mjs --grant Ffi"],
+        ),
+        (
+            "import { a } from \"./js/b.js\";",
+            &["module: \"b\"", "--module b=./js/b.js"],
+        ),
+        ("import c from \"c-d\";", &["{ npm = \"c-d\", version"]),
+    ];
+    for (src, words) in table {
+        let ds = check(src);
+        let [d] = ds.as_slice() else {
+            panic!("{src}\nnot one error:\n{}", shown(&ds));
+        };
+        let said = format!("{d:?}").replace("\\\"", "\"");
+        for w in *words {
+            assert!(said.contains(w), "{src}\nsays nothing of {w}: {said}");
+        }
+        assert!(!said.contains("uses Fs"), "{src}\n{said}");
+    }
+    // A name of the program's own is its own.
+    for src in [
+        "record Date(int X) { public static int now() => 1; }\nConsole.Print(Date.now());",
+        "record any(int X);\nvoid F(any x) { }\nF(any(1));",
+    ] {
+        assert_eq!(shown(&check(src)), "", "{src}");
+    }
+}
+
 #[test]
 fn what_is_valid_stays_valid() {
     for src in [

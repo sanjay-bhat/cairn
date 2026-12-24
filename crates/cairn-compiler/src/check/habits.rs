@@ -4,7 +4,7 @@
 //! rest of the habits (C0130) are the parser's, in `syntax/habits.rs`.
 
 use super::*;
-use crate::syntax::parser::{type_name, LOOP, LOOP_TYPE, LOOP_WORD};
+use crate::syntax::parser::{type_name, LOOP, LOOP_TYPE, LOOP_WORD, NODE, NODE_HERE};
 
 /// A place where what the parser read out of habit means something else for the types that are
 /// there, which only the checker knows: its fix isn't certain, and `note` says why.
@@ -59,9 +59,38 @@ pub(super) fn foreign_type(written: &str, span: Span) -> Option<(Diagnostic, &'s
             "",
         ));
     }
+    let unknown = || Diagnostic::error("C0201", format!("unknown type `{written}`"), span);
+    match written {
+        "any" | "Any" | "object" | "Object" | "dynamic" | "unknown" => {
+            return Some((
+                unknown()
+                    .with_label("each value's type is known when the program is written")
+                    .with_note("where any type will do, a function takes it as a parameter: `void Show<T>(T value) { ... }`")
+                    .with_note("where it is one of a few, an `enum` has a case for each: `enum Value { Text(string S), Number(double N) }`")
+                    .with_note("what came from JavaScript is a `JsValue`, and `value.As<int>()` reads it"),
+                "",
+            ))
+        }
+        "Date" | "DateTime" | "DateTimeOffset" | "datetime" | "SystemTime" | "LocalDateTime" => {
+            return Some((
+                unknown()
+                    .with_label("a moment is an `Instant`")
+                    .with_note("it is in `Std.Time`: `using Std.Time;` at the top of the file"),
+                "",
+            ))
+        }
+        "TimeSpan" | "timedelta" => {
+            return Some((
+                unknown()
+                    .with_label("a length of time is a `Duration`")
+                    .with_note("it is in `Std.Time`: `using Std.Time;` at the top of the file"),
+                "",
+            ))
+        }
+        _ => {}
+    }
     let (cairn, certain) = type_name(written)?;
-    let d = Diagnostic::error("C0201", format!("unknown type `{written}`"), span)
-        .with_label(format!("Cairn's is `{cairn}`"));
+    let d = unknown().with_label(format!("Cairn's is `{cairn}`"));
     let edits = vec![Edit {
         span,
         replacement: cairn.to_string(),
@@ -91,9 +120,10 @@ fn function_note(name: &str) -> Option<&'static str> {
         "range" => "the numbers from 0 to `n - 1` are `0..n`: `foreach (i in 0..n)`",
         "parseInt" | "Number" => "a number is read with `int.Parse(text)`, which gives an `int?`",
         "parseFloat" => "a number is read with `double.Parse(text)`, which gives a `double?`",
-        "require" => "a namespace is opened with `using Std.Http;`, and a JavaScript function is declared: `[Js(\"readFileSync\", module: \"node:fs\")] extern string ReadFile(string path) uses Fs;`",
+        "require" => "a namespace is opened with `using Std.Http;`, and a JavaScript function is declared: `[Js(\"area\", module: \"shapes\")] extern double Area(double r) uses Ffi;`, and run with `--module shapes=./shapes.mjs --grant Ffi`",
+        "readFileSync" | "readFile" | "open" => NODE,
         "isinstance" | "typeof" | "nameof" => "a value's type is known when the program is written; which case of an enum it is, a pattern asks: `shape is Circle(r)`",
-        "input" => "a program has no line to read from: what it is given comes in its arguments, or from a file",
+        "input" => "a program can't read what is typed: a setting is `Env.Get(\"NAME\")`, after `using Std.Env;`, and a few lines of JavaScript can hand it the rest",
         "enumerate" => "a list's items with their positions are `xs.Indexed()`: `foreach ((i, x) in xs.Indexed())`",
         "fetch" => "after `using Std.Http;`, a page is read with `await Http.Get(url)`",
         "zip" => "go over the positions: `foreach (i in 0..xs.Count)`",
@@ -105,6 +135,37 @@ fn function_note(name: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// How others read the time: the name it starts with, and the whole of it.
+const CLOCKS: &[(&str, &str)] = &[
+    ("Date", "Date"),
+    ("Date", "Date.now()"),
+    ("DateTime", "DateTime"),
+    ("DateTime", "DateTime.Now"),
+    ("DateTime", "DateTime.UtcNow"),
+    ("DateTime", "DateTime.Today"),
+    ("DateTimeOffset", "DateTimeOffset.Now"),
+    ("DateTimeOffset", "DateTimeOffset.UtcNow"),
+    ("datetime", "datetime.now()"),
+    ("datetime", "datetime.utcnow()"),
+    ("datetime", "datetime.datetime.now()"),
+    ("time", "time.time()"),
+    ("performance", "performance.now()"),
+    ("System", "System.currentTimeMillis()"),
+    ("System", "System.nanoTime()"),
+    ("LocalDateTime", "LocalDateTime.now()"),
+    ("Utc", "Utc::now()"),
+    ("SystemTime", "SystemTime::now()"),
+    ("Instant", "Instant::now()"),
+];
+
+/// What an amount of money, or the text of one, is called.
+const AMOUNTS: &[&str] = &[
+    "amount", "balance", "bill", "budget", "cash", "cent", "cost", "digit", "discount", "dollar",
+    "due", "earn", "fare", "fee", "format", "income", "money", "number", "owe", "paid", "pay",
+    "price", "profit", "rent", "revenue", "salary", "shown", "spen", "sum", "tax", "tip", "total",
+    "usd", "value", "wage", "worth",
+];
 
 const PRINTS: &[&str] = &[
     "print",
@@ -153,6 +214,9 @@ impl Checker<'_> {
     /// A name nobody declared that another language has for something: its error, said, and
     /// what it stands for. `Err` says it wasn't one.
     pub(super) fn foreign_name(&mut self, id: &Ident, expected: Option<&Ty>) -> Option<Ty> {
+        if self.foreign_clock(id) {
+            return Some(Ty::Unknown);
+        }
         let (code, written, label, ty) = match id.name.as_str() {
             "undefined" | "nil" | "nullptr" | "NULL" => {
                 let ty = match expected {
@@ -195,6 +259,161 @@ impl Checker<'_> {
         Some(ty)
     }
 
+    /// `Date.now()`, `DateTime.Now`, `new Date()`, at the name, which nothing declares: how
+    /// the time is read. Says whether it was one.
+    fn foreign_clock(&mut self, id: &Ident) -> bool {
+        let name = id.name.as_str();
+        let from = (id.span.start - self.base) as usize;
+        let here = &self.src[from..];
+        let Some((_, written)) = CLOCKS
+            .iter()
+            .filter(|(_, written)| here.starts_with(written))
+            .max_by_key(|(_, written)| written.len())
+            .or_else(|| CLOCKS.iter().find(|(n, w)| *n == name && n == w))
+        else {
+            return false;
+        };
+        // `DateTime.Nowhere`, or a longer name.
+        let after = here[written.len()..].chars().next();
+        if after.is_some_and(|c| c.is_alphanumeric() || c == '_') || !written.starts_with(name) {
+            return false;
+        }
+        // It would use `Clock`, so a file that says so isn't told that nothing does.
+        self.ctx.uses.unsure = true;
+        let opened = self.def("Instant").is_some();
+        let now = *written != name || here[written.len()..].starts_with("()");
+        let mut d = Diagnostic::error("C0202", format!("unknown name `{name}`"), id.span)
+            .with_label("the time is `Time.Now()`, in `Std.Time`");
+        if !now {
+            d = d.with_note(
+                "a moment written out is read with `Instant.Parse(\"2026-01-31T09:00:00Z\")`, which gives an `Instant?`",
+            );
+        }
+        d = d.with_note(
+            "`using Std.Time;` at the top of the file, and `uses Clock` on a function that reads the time: `Instant Started() uses Clock => Time.Now();`; a file's own statements say it once, `uses Clock;`",
+        );
+        if matches!(
+            *written,
+            "performance.now()" | "System.nanoTime()" | "time.time()"
+        ) {
+            d = d.with_note(
+                "how long something took: `let watch = Stopwatch.Start();`, then `watch.Elapsed()`",
+            );
+        }
+        if now {
+            // JavaScript's and Java's are a number of milliseconds.
+            let number = matches!(*written, "Date.now()" | "System.currentTimeMillis()");
+            let new = if number {
+                "Time.Now().UnixMilliseconds"
+            } else {
+                "Time.Now()"
+            };
+            let mut end = from + written.len();
+            if *written == name {
+                end += 2;
+            }
+            let mut edits = vec![Edit {
+                span: Span::new(from + self.base as usize, end + self.base as usize),
+                replacement: new.into(),
+            }];
+            let mut message = format!("write `{new}`");
+            if !opened {
+                message.push_str(", and add `using Std.Time;` at the top");
+                edits.push(Edit {
+                    span: Span::at(self.base),
+                    replacement: "using Std.Time;\n".into(),
+                });
+            }
+            d = d.with_fix(message, edits);
+        }
+        self.err(d);
+        true
+    }
+
+    /// What to know of the options a call of `label` left out: a `= None` where it is
+    /// declared lets it.
+    pub(super) fn may_be_left_out(
+        &self,
+        label: &str,
+        missing: &[&str],
+        params: &[ParamSig],
+    ) -> Option<String> {
+        let own = self.def(label).is_some() || self.func(label).is_some();
+        if !own || super::std_ns::declaring(label).is_some() {
+            return None;
+        }
+        let p = params
+            .iter()
+            .find(|p| missing.contains(&p.name.as_str()) && matches!(p.ty, Ty::Option(_)))?;
+        let what = match self.def(label) {
+            Some(_) => "it is made",
+            None => "it is called",
+        };
+        Some(format!(
+            "`{0} {1} = None` where `{label}` is declared lets `{1}` be left out when {what}",
+            p.ty, p.name
+        ))
+    }
+
+    /// `$"hi ${name}"`, JavaScript's way in a string that has Cairn's `$` already: it prints a
+    /// `$` before the name (C0131). A `$` is also money's, so this is said only of a plain
+    /// name for a `string`, which isn't called what an amount is and wasn't made as one, and
+    /// not after a letter, a digit or another `$` (`US$`, `$$`).
+    pub(super) fn dollar_before(&mut self, before: &str, hole: &Expr, ty: &Ty) {
+        let named = match &hole.kind {
+            ExprKind::Name(id) => &id.name,
+            ExprKind::Field { name, .. } => &name.name,
+            _ => return,
+        };
+        let Some(text) = before.strip_suffix('$') else {
+            return;
+        };
+        if *ty != Ty::Str || text.ends_with(|c: char| c.is_alphanumeric() || c == '$') {
+            return;
+        }
+        // `{"$"}{name}` and `\u{24}{name}` mean it.
+        let from = self.src[..(hole.span.start - self.base) as usize].trim_end();
+        let Some(from) = from.strip_suffix("${") else {
+            return;
+        };
+        let word = named.to_ascii_lowercase();
+        if AMOUNTS.iter().any(|a| word.contains(a)) || self.made_as_text(named) {
+            return;
+        }
+        let at = Span::new(
+            from.len() + self.base as usize,
+            from.len() + 1 + self.base as usize,
+        );
+        self.err(
+            Diagnostic::warning("C0131", format!("this prints a `$` before `{named}`"), at)
+                .with_label("the `$` before the string is the only one it needs")
+                .with_note("where a `$` is meant, `{\"$\"}` before the hole says so")
+                .with_fix(
+                    "remove the `$`",
+                    vec![Edit {
+                        span: at,
+                        replacement: String::new(),
+                    }],
+                ),
+        );
+    }
+
+    /// `let shown = $"{x:F2}";`, `let shown = x.ToString();`: is `name` given text made of
+    /// something else anywhere in the file?
+    fn made_as_text(&self, name: &str) -> bool {
+        self.src.match_indices(name).any(|(at, _)| {
+            let rest = self.src[at + name.len()..].trim_start();
+            let Some(value) = rest
+                .strip_prefix('=')
+                .or_else(|| rest.strip_prefix(": string ="))
+            else {
+                return false;
+            };
+            let value = value.split(';').next().unwrap_or_default();
+            value.contains("$\"") || value.contains("ToString") || value.contains(":F")
+        })
+    }
+
     /// Is `name` what no part of the program declares?
     fn undeclared(&self, name: &str) -> bool {
         self.lookup_local(name).is_none()
@@ -212,9 +431,23 @@ impl Checker<'_> {
             _ => prints(callee)?,
         };
         let name = id.name.as_str();
+        if matches!(callee.kind, ExprKind::Name(_))
+            && self.undeclared(name)
+            && self.foreign_clock(id)
+        {
+            self.args_unknown(args);
+            return Some(Ty::Unknown);
+        }
         let field = !matches!(callee.kind, ExprKind::Name(_));
         let print = field || PRINTS.contains(&name);
-        let note = function_note(name);
+        let node = |a: &Arg| {
+            let text = self.text_of(a.value.span).trim_matches('"');
+            text.starts_with("node:") || text == "fs"
+        };
+        let note = match name == "require" && args.first().is_some_and(node) {
+            true => Some(NODE),
+            false => function_note(name),
+        };
         let ty = type_name(name).filter(|_| !field && note.is_none());
         let not = name == "not" && args.len() == 1 && !field;
         if !(not || print || note.is_some() || ty.is_some()) || !self.undeclared(name) {
@@ -241,8 +474,11 @@ impl Checker<'_> {
         }
         if !print {
             self.err(
-                d.with_label("not declared in this scope")
-                    .with_note(note.unwrap_or_default()),
+                match note {
+                    Some(note) if note == NODE => d.with_note(note).with_note(NODE_HERE),
+                    note => d.with_note(note.unwrap_or_default()),
+                }
+                .with_label("not declared in this scope"),
             );
             return Some(Ty::Unknown);
         }

@@ -253,14 +253,23 @@ impl Parser<'_> {
         self.doubtful = false;
         let ty = self.cairn_type(ty);
         // `global x = 1;` isn't a type's name, whatever it is.
-        let doubt = std::mem::take(&mut self.doubtful) || !plausible;
+        let mut doubt = std::mem::take(&mut self.doubtful) || !plausible;
+        // `any x = 1;`, `object x = 1;`: a type that says nothing, so none is written.
+        let says_nothing = matches!(&ty.kind, TypeKind::Named { path, args, .. }
+            if args.is_empty()
+                && matches!(self.text(path.span), "any" | "object" | "dynamic" | "unknown"));
+        doubt |= says_nothing;
         let fixed = before.is_some_and(|(_, fixed)| fixed);
         let cairn = if fixed { "let" } else { "var" };
         let written = crate::syntax::outline::type_str(&ty);
+        let typed = match says_nothing {
+            true => String::new(),
+            false => format!(": {written}"),
+        };
         let mut edits = vec![self.edit(
             start.start,
             name.span.end,
-            format!("{cairn} {}: {written}", name.name),
+            format!("{cairn} {}{typed}", name.name),
         )];
         let at = Span {
             start: start.start,
@@ -276,18 +285,21 @@ impl Parser<'_> {
                 at,
             ),
         }
-        .with_label(format!(
-            "`{cairn} {}: {written}`, or no type at all",
-            name.name
-        ));
-        let mut pats = vec![(name, Some(ty), None)];
-        let saved = self.wanted.replace(written.clone());
+        .with_label(match says_nothing {
+            true => format!(
+                "`{cairn} {}`: it has the type of its first value",
+                name.name
+            ),
+            false => format!("`{cairn} {}: {written}`, or no type at all", name.name),
+        });
+        let mut pats = vec![(name, (!says_nothing).then_some(ty), None)];
+        let saved = std::mem::replace(&mut self.wanted, (!says_nothing).then(|| written.clone()));
         let read = self.values(
             &mut pats,
             &mut edits,
             needs_semi,
             &format!("{cairn} "),
-            &format!(": {written}"),
+            &typed,
         );
         self.wanted = saved;
         let one = match read {

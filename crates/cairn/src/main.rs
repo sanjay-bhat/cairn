@@ -1612,14 +1612,7 @@ fn run_command(args: &[String]) -> Outcome {
                     ..Outcome::default()
                 };
             }
-            let how = if modules_from.is_some() {
-                format!("list it under `[modules]` in `cairn.toml`: `\"{name}\" = \"./path/to/{name}.mjs\"`")
-            } else {
-                format!(
-                    "hand it over: `cairn run --module {name}=./path/to/{name}.mjs {}`",
-                    o.file
-                )
-            };
+            let how = cairn_compiler::manifest::hand_over(name, modules_from.is_some(), &o.file);
             return Outcome {
                 stderr: format!("{notes}error: this program binds the JavaScript module `{name}`, which this run wasn't given\nhelp: {how}\n"),
                 success: false,

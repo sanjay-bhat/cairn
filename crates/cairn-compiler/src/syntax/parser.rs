@@ -12,7 +12,7 @@ use crate::diag::{Diagnostic, Edit, Span};
 #[path = "habits.rs"]
 mod habits;
 use habits::cast_note;
-pub use habits::{type_name, LOOP, LOOP_TYPE, LOOP_WORD};
+pub use habits::{type_name, LOOP, LOOP_TYPE, LOOP_WORD, NODE, NODE_HERE};
 
 type PResult<T> = Result<T, ()>;
 
@@ -1045,9 +1045,7 @@ impl<'a> Parser<'a> {
             TokenKind::Ident(_) if ctx != Ctx::Free && self.at_typed_last() => {
                 ItemKind::Function(self.foreign_fn(is_async)?)
             }
-            TokenKind::Ident(_)
-                if matches!(ctx, Ctx::Type(_)) && *self.peek_n(1) == TokenKind::Punct(P::Colon) =>
-            {
+            TokenKind::Ident(_) if matches!(ctx, Ctx::Type(_)) && self.at_name_first() => {
                 self.field_type_last()?
             }
             TokenKind::Kw(Kw::Interface) if self.at_shape() => self.fields_in_braces()?,

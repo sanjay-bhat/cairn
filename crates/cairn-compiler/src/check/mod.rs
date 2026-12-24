@@ -3014,6 +3014,15 @@ impl Checker<'_> {
                     }],
                 );
             }
+            (_, Ty::Result(ok, error)) if self.wrapped(expr, found, ok, error).is_some() => {
+                let cases = self.wrapped(expr, found, ok, error).unwrap_or_default();
+                for case in cases {
+                    d = d.with_fix(
+                        format!("wrap it in `{case}(...)`"),
+                        around(span, &format!("{case}("), ")"),
+                    );
+                }
+            }
             (_, Ty::Option(inner)) if self.assignable(found, inner) => {
                 d = d.with_certain_fix(
                     "wrap it in `Some(...)`",
@@ -3079,6 +3088,33 @@ impl Checker<'_> {
             _ => {}
         }
         self.err(d);
+    }
+
+    /// The cases of a `Result` that hold a value of type `found`: `Ok` for what it gives,
+    /// `Err` for its error, and both where they are one type.
+    fn wrapped(
+        &self,
+        expr: Option<&Expr>,
+        found: &Ty,
+        ok: &Ty,
+        error: &Ty,
+    ) -> Option<Vec<&'static str>> {
+        if found.is_vague() || matches!(found, Ty::Void | Ty::Result(..)) {
+            return None;
+        }
+        // A literal takes the type wanted of it once it is in the brackets.
+        let literal = *found == Ty::Int
+            && expr.is_some_and(|e| matches!(e.kind, ExprKind::Lit(Lit::Int { .. })));
+        let holds = |t: &Ty| {
+            !t.is_vague()
+                && (self.assignable(found, t) || (literal && matches!(t, Ty::Long | Ty::Double)))
+        };
+        let cases: Vec<&str> = [("Ok", ok), ("Err", error)]
+            .into_iter()
+            .filter(|(_, t)| holds(t))
+            .map(|(case, _)| case)
+            .collect();
+        (!cases.is_empty()).then_some(cases)
     }
 
     /// Whether `found` is a function of no arguments whose result is what was `expected`,
@@ -6244,9 +6280,14 @@ impl Checker<'_> {
             Lit::Bool(_) => Ty::Bool,
             Lit::Unit => Ty::Void,
             Lit::Str(segments) => {
-                for s in segments {
+                for (i, s) in segments.iter().enumerate() {
                     if let StrSegment::Expr { expr, format } = s {
                         let t = self.value(expr, None);
+                        if let (Some(StrSegment::Text(before)), None) =
+                            (i.checked_sub(1).map(|i| &segments[i]), format)
+                        {
+                            self.dollar_before(before, expr, &t);
+                        }
                         self.printable(expr, &t, "print");
                         self.whole_value(expr, &t);
                         if let (Some(spec), false) = (format, t.is_vague()) {
@@ -10258,6 +10299,9 @@ impl Checker<'_> {
             let mut d = Diagnostic::error("C0205", message, span);
             if !missing.is_empty() {
                 d = d.with_label(format!("missing {}", missing.join(", ")));
+            }
+            if let Some(note) = self.may_be_left_out(label, &missing, params) {
+                d = d.with_note(note);
             }
             self.err(d);
         }

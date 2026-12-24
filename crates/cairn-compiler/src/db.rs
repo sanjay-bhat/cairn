@@ -804,9 +804,12 @@ impl Database {
                     at,
                 )
                 .with_label("not in `[modules]`")
-                .with_note(format!(
-                    "a project's JavaScript comes only from what its manifest lists: add `\"{m}\" = \"{m}\"` for an installed package, or `\"{m}\" = \"./path/to/{m}.mjs\"` for a file in the project, under `[modules]` in `cairn.toml`"
-                )),
+                .with_note(match m.starts_with("node:") {
+                    true => crate::manifest::hand_over(&m, true, ""),
+                    false => format!(
+                        "a project's JavaScript comes only from what its manifest lists, under `[modules]` in `cairn.toml`: `\"{m}\" = \"./path/to/{m}.mjs\"` for a file in the project, or `\"{m}\" = {{ npm = \"{m}\", version = \"...\", integrity = \"sha512-...\" }}` for a package, as `package-lock.json` has them"
+                    ),
+                }),
             );
         }
         out

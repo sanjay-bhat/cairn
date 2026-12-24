@@ -191,7 +191,8 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
 | `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | built |
 | `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 7 |
-| `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
+| `Assert.Equal`, `Near` | `void Equal(T value, T expected)`, `void Near(double value, double expected, double tolerance)`: what the code gave comes first, and a failed test shows the two as `got` and `expected` ([decision 0024](decisions/0024-tests.md)) | saying so | built |
+| `Assert.NotEqual`, `True`, `False`, `Fail` | `void NotEqual(T value, T other)`, `void True(bool condition)`, `void Fail(string message)` | saying so | built |
 | `panic`, `todo` | | saying so | built |
 
 ## Task

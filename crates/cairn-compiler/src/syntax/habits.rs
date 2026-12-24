@@ -537,6 +537,18 @@ fn a_bool(e: &Expr) -> bool {
     }
 }
 
+/// Does a type have a part nothing in Cairn says (`"circle"`, `string | number`)?
+fn holds_unknown(ty: &Type) -> bool {
+    crate::syntax::outline::type_str(ty)
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|word| word == "_")
+}
+
+/// How a program gets at what Node has of its own, `node:fs` above all: the docs' way
+/// (`docs/your-own-program.md`), which gives text and not Node's buffer.
+pub const NODE: &str = "what Node has of its own comes through a few lines of JavaScript you write: in `files.mjs`, `import { readFileSync } from \"node:fs\";` and `export const readText = (path) => readFileSync(path, \"utf8\");`";
+pub const NODE_HERE: &str = "then here, `uses Ffi;` and `[Js(\"readText\", module: \"files\")] extern Result<string, JsError> ReadText(string path) uses Ffi;`, run with `cairn run --module files=./files.mjs --grant Ffi main.crn`";
+
 /// `a.b.c`, and nothing else.
 fn dotted(text: &str) -> bool {
     !text.is_empty()

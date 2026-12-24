@@ -926,8 +926,16 @@ pub fn test_project(
     Ok(out)
 }
 
+/// What a failed assertion's two values are called: the first is what the code gave.
+fn sides(message: &str) -> (&'static str, &'static str) {
+    match message.starts_with("Assert.NotEqual") {
+        true => ("left: ", "right:"),
+        false => ("got:     ", "expected:"),
+    }
+}
+
 /// For two long values that differ: where they first do, with a little of each side.
-fn first_difference(left: &str, right: &str) -> Option<String> {
+fn first_difference(left: &str, right: &str, words: (&str, &str)) -> Option<String> {
     if left.chars().count().max(right.chars().count()) < 40 {
         return None;
     }
@@ -946,9 +954,11 @@ fn first_difference(left: &str, right: &str) -> Option<String> {
         s
     };
     Some(format!(
-        "first difference at character {}:\n  left:  {}\n  right: {}",
+        "first difference at character {}:\n  {} {}\n  {} {}",
         same + 1,
+        words.0,
         piece(&l),
+        words.1,
         piece(&r)
     ))
 }
@@ -1033,11 +1043,15 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                         out.push_str(&format!("        {more}\n"));
                     }
                     if t.at.is_some() && !(t.left.is_empty() && t.right.is_empty()) {
-                        out.push_str(&format!("          left:  {}\n", t.left));
-                        out.push_str(&format!("          right: {}\n", t.right));
+                        // `Assert.Equal(value, expected)` and `Assert.Near`, in that order
+                        // (decision 0024); `NotEqual` expects neither.
+                        let (first, second) = sides(&t.message);
+                        out.push_str(&format!("          {first} {}\n", t.left));
+                        out.push_str(&format!("          {second} {}\n", t.right));
                         // (For `NotEqual` the two are the same: nothing to point at.)
                         let differ = !t.message.starts_with("Assert.NotEqual");
-                        if let Some(d) = first_difference(&t.left, &t.right).filter(|_| differ) {
+                        let d = first_difference(&t.left, &t.right, (first, second));
+                        if let Some(d) = d.filter(|_| differ) {
                             for line in d.lines() {
                                 out.push_str(&format!("          {line}\n"));
                             }

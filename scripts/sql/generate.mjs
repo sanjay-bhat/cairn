@@ -128,7 +128,15 @@ export function statements(r, tables) {
     const as = (i) => (called ? ` as ${called[i]}` : "");
     const mode = r.below(4);
     let sql;
-    if (mode === 0) {
+    if (mode === 0 && called && r.chance(0.5)) {
+      // Grouped by what the first column is, by its name, its number or its own words.
+      const key = expr(types[0], own, 1);
+      const rest = types.slice(1).map((t, i) => (r.chance(0.3) ? expr(t, own, 0) : aggregate(t, own)) + as(i + 1));
+      const by = r.pick([called[0], "1", key]);
+      const having = r.chance(0.3) ? ` having ${called[types.length - 1]} is not null` : "";
+      const order = r.pick(["", ` order by ${called[0]}`, ` order by ${aggregate("integer", own).replaceAll("{}", "2")}, 1 desc`]);
+      sql = `select ${[key + as(0), ...rest].join(", ")} from ${from}${where} group by ${by}${having}${order}`;
+    } else if (mode === 0) {
       // Grouped: keys, and aggregates of what isn't one.
       const key = expr(r.pick(["integer", "text"]), own, 1);
       const agg = types.map((t, i) => aggregate(t, own) + as(i));
@@ -177,7 +185,10 @@ export function statements(r, tables) {
     const into = `insert into ${table} (${columns.map((c) => c[0]).join(", ")})`;
     if (what === 2) {
       const row = () => `(${columns.map((c) => expr(c[1], [], 1)).join(", ")})`;
-      return `${into} values ${row()}${r.chance(0.3) ? `, ${row()}` : ""}${returning}`;
+      const both = [{ name: "excluded", columns }, scope[0]];
+      const set = () => `do update set ${columns[1][0]} = ${expr(columns[1][1], both, 2)}${r.chance(0.4) ? ` where ${test(both, 1)}` : ""}`;
+      const conflict = r.chance(0.5) ? ` on conflict${r.chance(0.7) ? ` (${columns[0][0]})` : ""} ${r.chance(0.3) ? "do nothing" : set()}` : "";
+      return `${into} values ${row()}${r.chance(0.3) ? `, ${row()}` : ""}${conflict}${returning}`;
     }
     return `${into} ${select(columns.map((c) => c[1]), [], 1)}${returning}`;
   }
@@ -185,6 +196,17 @@ export function statements(r, tables) {
   return () => {
     alias = 0;
     if (r.chance(0.25)) return change();
+    if (r.chance(0.15)) {
+      // Two `with`s, the second reading the first, and a query that reads both.
+      const kinds = [r.pick(["integer", "text"]), r.pick(["integer", "real", "text"])];
+      const one = select(kinds, [], 1, { names: ["m", "n"] });
+      const w1 = { name: "w1", columns: [["m", kinds[0]], ["n", kinds[1]]] };
+      const two = `select ${expr("integer", [w1], 2)}, ${expr("text", [w1], 1)} from w1 where ${test([w1], 1)}`;
+      const w2 = { name: "w2", columns: [["u", "integer"], ["v", "text"]] };
+      const out = r.pick(["integer", "real", "text"]);
+      const from = r.pick(["w1, w2", "w1 left join w2 on w2.u > 1", "w2 left join w1 on true"]);
+      return `with w1 as (${one}), w2 (u, v) as (${two}) select ${expr(out, [w1, w2], 2)} as c from ${from} where ${test([w1, w2], 2)}`;
+    }
     const types = Array.from({ length: 1 + r.below(3) }, () => r.pick(["integer", "real", "text"]));
     return select(types, [], 1 + r.below(3), { names: ["c1", "c2", "c3"] });
   };

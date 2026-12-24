@@ -285,8 +285,8 @@ select o.id from users u
 select id from users where nmae = 1
 select id from users where name = "paid"
 select id from users u join orders o on o.user_id = u.id
-select id from users order by nothing
-select id from users group by nothing
+select id from users order by missing
+select id from users group by missing
 select id from users order by 2
 select id from users order by 0
 select id from users order by -1
@@ -320,9 +320,9 @@ select id from users union select id from orders order by name
 select id from users limit 1 union select id from orders
 select * 
 select *, 1
-select nothing.* from users
-select nothing(id) from users
-select nothing() from users
+select missing.* from users
+select missing(id) from users
+select missing() from users
 select count(id, name) from users
 select sum() from users
 select sum(id, 2) from users
@@ -365,8 +365,8 @@ select 1 as
 select a.b.c.d from users
 insert into users
 insert into users (email)
-insert into users (nothing) values (1)
-insert into nothing (a) values (1)
+insert into users (missing) values (1)
+insert into missing (a) values (1)
 insert into users (email, created) values (1)
 insert into users (email, created) values ('a', 1, 2)
 insert into users (email, created) values ('a', 1), ('b')
@@ -375,14 +375,14 @@ insert into users (email, created) select 1
 insert into users (email, created) values (name, 1)
 insert into users (email, created) values ('a', count(*))
 insert into users (email, created) values ('a', 1) on conflict (name) do nothing
-insert into users (email, created) values ('a', 1) on conflict (nothing) do nothing
+insert into users (email, created) values ('a', 1) on conflict (missing) do nothing
 insert into users (email, created) values ('a', 1) on conflict (email, name) do nothing
 insert into orders (user_id, cents) values (1, 1) on conflict (user_id) do nothing
 insert into users (email, created) values ('a', 1) on conflict (email) do
 insert into users (email, created) values ('a', 1) on conflict (email) do update
-insert into users (email, created) values ('a', 1) on conflict (email) do update set nothing = 1
-insert into users (email, created) values ('a', 1) on conflict (email) do update set name = excluded.nothing
-insert into users (email, created) values ('a', 1) returning nothing
+insert into users (email, created) values ('a', 1) on conflict (email) do update set missing = 1
+insert into users (email, created) values ('a', 1) on conflict (email) do update set name = excluded.missing
+insert into users (email, created) values ('a', 1) returning missing
 insert into users (email, created) values ('a', 1) returning excluded.id
 insert into users (email, created) values ('a', 1) returning count(*)
 insert into users (email, created) values ('a', 1) returning users.*
@@ -390,18 +390,18 @@ insert into tags (name) select name from users on conflict (name) do nothing
 insert users (email) values ('a')
 update users
 update users set
-update users set nothing = 1 where id = 1
-update nothing set a = 1 where a = 1
-update users set name = nothing where id = 1
-update users set name = 'x' where nothing = 1
+update users set missing = 1 where id = 1
+update missing set a = 1 where a = 1
+update users set name = missing where id = 1
+update users set name = 'x' where missing = 1
 update users set age = count(*) where id = 1
 update users set users.name = 'x' where id = 1
 update users set name 'x' where id = 1
-update users set name = 'x' where id = 1 returning nothing
+update users set name = 'x' where id = 1 returning missing
 update users u set name = 'x' where u.id = 1
 delete users where id = 1
-delete from nothing where id = 1
-delete from users where nothing = 1
+delete from missing where id = 1
+delete from users where missing = 1
 delete from users where id = 1 order
 delete * from users where id = 1
 drop users
@@ -447,6 +447,7 @@ export const strict = [
   ["insert into users (email, created) values ('a', 1) on conflict (email) where true do nothing", "right after"],
   ["insert into orders (user_id, cents) values (1, 1) on conflict (user_id) where status = 'paid' do nothing", "right after"],
   ["insert into users (email, created) values ('a', 1) on conflict (email) do nothing on conflict (id) do nothing", "second `on conflict`"],
+  ["insert into odd (key) values ('a') on conflict do nothing", "no row can be in conflict"],
   ["with recursive t as (select 1 as x) select x from t", "with recursive"],
   ["with t as (select 1 as x union all select x + 1 from t where x < 5) select x from t", "before it is defined"],
   ["with a as (select x from b), b as (select 1 as x) select x from a", "before it is defined"],
@@ -466,9 +467,9 @@ export const strict = [
   ["select * from users, orders", "two columns are called `id`"],
   ["select id, id from users", "two columns are called `id`"],
   ["select id, count(*) as n from users", "one row for the whole table"],
-  ["select name, max(age) as m from users group by active", "another `name`"],
-  ["select * from users group by age", "another `id`"],
-  ["select id from orders group by user_id order by cents", "another"],
+  ["select name, max(age) as m from users group by active", "differ from row to row"],
+  ["select * from users group by age", "differ from row to row"],
+  ["select id from orders group by user_id order by cents", "differ from row to row"],
   ["select (select u.name) as x, count(*) as n from users u", "one row for the whole table"],
   ["select (select max(u.age) from orders) as x from users u", "only the query around it"],
   ["select count(*) from users where id = null", "never true"],
@@ -529,7 +530,7 @@ export const strict = [
   ["select zeroblob(1000000000) as x", "isn't a function"],
   ["select json_extract(name, '$.a') as x from users", "isn't a function"],
   ["select concat(name, 'a') as x from users", "isn't a function"],
-  ["select date() as x", "takes 1 values or more"],
+  ["select date() as x", "or more values"],
   ["select date('now') as x", "takes a number"],
   ["select date(name) as x from users", "takes a number"],
   ["select date(created, 'localtime') as x from users", "don't depend on the machine"],

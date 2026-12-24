@@ -43,16 +43,17 @@ const ON_PURPOSE = [
   /beside `(text|integer|real)`/, /, and this is (text|`)/, /whole number or a comparison/, /is always null/,
   /says what type this/, /can't be null/, /comparing with `null`/, /needs a value: it/,
   // Groups: SQLite takes any row's value.
-  /another `|many a `/, /reads only the query around it/,
+  /differ from row to row|many a `/, /reads only the query around it/,
   // Names that would mean another thing than they seem to.
   /are called `/, /already a table/, /isn't known here yet/, /joined later/, /before it is defined/, /letters a to z/,
   /could be a column of more than one/, /belong to the tools/, /set twice|given twice/,
   // What a change does to every row, and what does nothing at all.
-  /every row of the table/, /for every row, so/, /this list is empty/,
+  /every row of the table/, /for every row, so/, /so no row can be in conflict/, /this list is empty/,
   // Parts of SQL left out.
   /isn't in Cairn's SQL|aren't in Cairn's SQL/, /isn't a function Cairn's SQL has/, /isn't called like this/,
-  /isn't given a group of rows/, /date's format and its changes/, /later version of Cairn/, /takes \d+ values or more/,
-  /isn't a number Cairn's SQL/, /too large to store/, /one character in quotes/, /has no place in Cairn's SQL/, /sorted by a selected column/,
+  /isn't given a group of rows/, /date's format and its changes/, /later version of Cairn/, /takes \d+ or more values/,
+  /isn't a number Cairn's SQL/, /too large to store/, /one character in quotes/, /^`iif` takes 3/, /no column `(rowid|oid|_rowid_)`/, /no table `(pragma_|json_)/,
+  /isn't the number of a selected/, /has no place in Cairn's SQL/, /sorted by a selected column/,
   /`having` is for groups/, /has no type `/, /can't stand in `order by`/, /nested too deeply/,
   // Node runs the first statement and says nothing of the rest.
   /a query is one statement/,
@@ -175,13 +176,14 @@ class Database {
   fill() {
     // Off, or few rows would find the one they refer to.
     this.db.exec("pragma foreign_keys = off");
-    for (let i = 0; i < 60; i++) {
-      for (const t of this.tables) {
+    for (const t of this.tables) {
+      for (let tries = 0, made = 0; tries < 1000 && made < 20; tries++) {
         const values = t.columns.map((c) => (c.null && this.r.chance(0.3) ? null : this.value(c.type)));
         try {
           this.db.prepare(`insert into "${t.name}" values (${values.map(() => "?")})`).run(...values);
+          made++;
         } catch {
-          // A key taken: another row will do.
+          // A key taken, or a `check`: another row will do.
         }
       }
     }
@@ -270,10 +272,15 @@ class Database {
         const statement = db.prepare(answer.sql);
         statement.setReadBigInts(true);
         statement.setReturnArrays(true);
-        rows = statement.all(...values);
+        // Enough to see each kind of row: joins made at random can have millions.
+        rows = [];
+        for (const row of statement.iterate(...values)) {
+          rows.push(row);
+          if (rows.length === 500) break;
+        }
         ran++;
       } catch (e) {
-        if (!/constraint failed|cannot store REAL value in INTEGER/.test(e.message)) return `run on ${show(values)}: ${e.message}`;
+        if (!/constraint failed|cannot store REAL value in INTEGER|pattern too complex/.test(e.message)) return `run on ${show(values)}: ${e.message}`;
         rows = [];
         stopped++;
       } finally {
@@ -293,6 +300,9 @@ class Database {
     return null;
   }
 }
+/** Whether a `with` is never read: SQLite then doesn't look at what is in it. */
+const unread = (sql) =>
+  [...sql.matchAll(/(?:^with|,) (\w+)(?: ?\([\w, ]+\))? as ?\(/gi)].some(([, name]) => !new RegExp(`(from|join|,) ${name}\\b(?! ?(\\([\\w, ]+\\) ?)?as ?\\()`, "i").test(sql));
 const show = (values) => JSON.stringify(values, (_, v) => (typeof v === "bigint" ? Number(v) : v));
 
 const used = new Set();
@@ -333,6 +343,18 @@ known.forEach((sql, i) => {
   }
 });
 
+// What no check of the text can rule out (the head of sql/mod.rs says so): whoever reads
+// the rows has to look at each value. If SQLite stops doing one of these, say so there.
+for (const [sql, said, is] of [
+  ["select 9223372036854775807 + 1 as x", "integer", 9223372036854775808],
+  ["select 1e308 * 10 - 1e308 * 10 as x", "real", null],
+  ["select coalesce(null, 1, 2.5) as x", "real", 1],
+]) {
+  const [, answer] = ask([migrations(shop), parts(sql)]);
+  const { x } = shopDb.db.prepare(answer.sql).get();
+  if (answer.columns[0].type !== said || answer.columns[0].null || x !== is) fail(sql, `it is ${x}, and said to be ${show(answer.columns[0])}`);
+}
+
 // ---- Queries made at random ----
 
 const tally = new Map();
@@ -358,6 +380,7 @@ for (const [n, database] of databases.entries()) {
     refused++;
     if (database.prepares(sql)) return;
     const why = ON_PURPOSE.find((w) => answer.errors.some((e) => w.test(e.message)));
+    if (!why && unread(sql)) return;
     if (!why) fail(sql, `SQLite takes it, and Cairn says: ${first(answer)}`);
     else {
       tally.set(why, (tally.get(why) ?? 0) + 1);
@@ -368,7 +391,7 @@ for (const [n, database] of databases.entries()) {
 
 console.log(`${known.length} known queries (${good.length} taken, ${bad.length} refused by both, ${strict.length + holes.length} refused on purpose), ${3 + goodMigrations.length - 1 + badMigrations.length + strictMigrations.length} sets of migrations`);
 console.log(`${taken + refused} made at random with seed ${seed}: ${taken} taken, ${refused} refused, of which SQLite takes ${[...tally.values()].reduce((a, b) => a + b, 0)}`);
-console.log(`${ran} runs, ${stopped} more stopped by a constraint; ${seenRows} values looked at`);
+console.log(`${ran} runs, ${stopped} more stopped by a constraint or a pattern; ${seenRows} values looked at`);
 console.log(`functions SQLite was asked for: ${[...used].sort().join(" ")}`);
 if (process.argv.includes("--reasons")) {
   for (const [why, n] of [...tally].sort((a, b) => b[1] - a[1])) console.log(`${String(n).padStart(6)}  ${why.source}`);

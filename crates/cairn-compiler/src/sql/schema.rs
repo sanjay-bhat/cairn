@@ -8,7 +8,7 @@ use super::ast::{
 use super::check::{no_column, Checker};
 use super::lexer::{lex, Lexed, HOLE};
 use super::parser::Parser;
-use super::{At, SqlError, MAX_COLUMNS, MAX_MIGRATION, MAX_TABLES};
+use super::{At, SqlError, MAX_COLUMNS, MAX_INDEXES, MAX_MIGRATION, MAX_TABLES};
 use crate::check::symbols::suggest;
 use std::collections::BTreeMap;
 
@@ -120,7 +120,7 @@ impl Schema {
                 let e = SqlError::new(At::new(0, 0), message);
                 return Err(vec![(
                     i,
-                    e.help("Give the later one the next free number."),
+                    *e.help("Give the later one the next free number."),
                 )]);
             }
             before = Some(m);
@@ -156,20 +156,28 @@ impl Schema {
             })
     }
 
+    /// Whether two rows of `table` can be in each other's way at all.
+    pub fn has_key(&self, table: &Table) -> bool {
+        let mut indexes = self.indexes.values();
+        !table.primary_key.is_empty()
+            || !table.unique.is_empty()
+            || indexes.any(|i| i.unique && same(&i.table, &table.name))
+    }
+
     fn apply(&mut self, file: usize, text: &str) -> Result<(), Vec<SqlError>> {
-        let one = |at, message: &str| Err(vec![SqlError::new(at, message)]);
+        let one = |at, message: &str| Err(vec![*SqlError::new(at, message)]);
         if text.len() > MAX_MIGRATION {
             return one(At::new(0, 0), "this migration is over 1 MB");
         }
         if let Some(at) = text.bytes().position(|b| b == HOLE) {
             return one(At::new(at, at + 1), "SQL can't hold a zero byte");
         }
-        let lx = lex(text).map_err(|e| vec![e])?;
+        let lx = lex(text).map_err(|e| vec![*e])?;
         let mut parser = Parser::new(&lx);
         let mut last = Span::default();
         loop {
             let start = parser.i;
-            let Some(step) = parser.step().map_err(|e| vec![e])? else {
+            let Some(step) = parser.step().map_err(|e| vec![*e])? else {
                 break;
             };
             last = parser.since(start);
@@ -198,7 +206,7 @@ impl Schema {
                     false => last.clone(),
                 };
                 let message = format!("`{}` refers to {wrong}", table.name);
-                errors.push(SqlError::new(at, message));
+                errors.push(*SqlError::new(at, message));
             }
         }
         errors.truncate(super::MAX_ERRORS);
@@ -257,7 +265,7 @@ type Done = Result<(), Vec<SqlError>>;
 
 impl Applying<'_> {
     fn error<X>(&self, span: Span, message: String) -> Result<X, Vec<SqlError>> {
-        Err(vec![self.lx.error(span, message)])
+        Err(vec![*self.lx.error(span, message)])
     }
 
     fn step(&mut self, step: &Step) -> Done {
@@ -306,7 +314,7 @@ impl Applying<'_> {
         if let Some(near) = suggest(&name.text, known) {
             e = e.fix(self.lx.at(name.span), near);
         }
-        Err(vec![e])
+        Err(vec![*e])
     }
 
     fn column(&self, table: &Table, name: &Name) -> Result<usize, Vec<SqlError>> {
@@ -317,7 +325,7 @@ impl Applying<'_> {
         if let Some(near) = suggest(&name.text, table.columns.iter().map(|c| c.name.as_str())) {
             e = e.fix(self.lx.at(name.span), near);
         }
-        Err(vec![e])
+        Err(vec![*e])
     }
 
     /// Whether the migration's comments say that `what` is destroyed.
@@ -327,7 +335,7 @@ impl Applying<'_> {
             return Ok(());
         }
         let start = self.lx.at(self.step).range.start;
-        Err(vec![self
+        Err(vec![*self
             .lx
             .error(self.step, format!("this destroys what is in `{what}`"))
             .help(format!(
@@ -551,6 +559,12 @@ impl Applying<'_> {
 
     fn create_index(&mut self, i: &CreateIndex) -> Done {
         self.free(&i.name)?;
+        if self.schema.indexes.len() >= MAX_INDEXES {
+            return self.error(
+                i.name.span,
+                format!("a schema has at most {MAX_INDEXES} indexes"),
+            );
+        }
         let table_name = self.table(&i.table)?;
         let Some(table) = self.schema.table(&table_name) else {
             return Ok(());
@@ -640,7 +654,7 @@ impl Applying<'_> {
                 .lx
                 .error(span, "SQLite can't add a column that is a key".to_string());
             return Err(vec![
-                e.help("Add it without, then `create unique index` on it.")
+                *e.help("Add it without, then `create unique index` on it.")
             ]);
         }
         let literal = |e: &Expr| {
@@ -670,7 +684,9 @@ impl Applying<'_> {
                 c.span,
                 format!("the rows already there would have no `{}`", c.name.text),
             );
-            return Err(vec![e.help("Give it a `default`, or leave out `not null`.")]);
+            return Err(vec![
+                *e.help("Give it a `default`, or leave out `not null`.")
+            ]);
         }
         if let (Some(r), true) = (c.references.first(), filled) {
             return self.error(

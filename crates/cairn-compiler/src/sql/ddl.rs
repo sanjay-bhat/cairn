@@ -3,7 +3,7 @@
 use super::ast::*;
 use super::lexer::T;
 use super::parser::{Parser, Res};
-use super::{SqlError, MAX_COLUMNS};
+use super::{Fault, MAX_COLUMNS};
 
 impl Parser<'_> {
     /// The next step of a migration, or `None` at its end.
@@ -347,7 +347,7 @@ impl Parser<'_> {
         self.default_expr()
     }
 
-    fn no_clock(&self) -> SqlError {
+    fn no_clock(&self) -> Fault {
         self.error("SQL's own clock isn't in Cairn's SQL")
             .help("Let the program give the time in each `insert`: `{Time.Now()}`. A test can then set it.")
     }

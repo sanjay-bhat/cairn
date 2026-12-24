@@ -222,7 +222,7 @@ pub enum Source {
 
 #[derive(Clone, Debug)]
 pub enum Statement {
-    Select(Select),
+    Select(Box<Select>),
     Insert(Box<Insert>),
     Update(Box<Update>),
     Delete(Box<Delete>),
@@ -249,7 +249,7 @@ pub struct Insert {
 #[derive(Clone, Debug)]
 pub enum Rows {
     Values(Vec<(Vec<Expr>, Span)>),
-    Select(Select),
+    Select(Box<Select>),
     /// `default values`.
     Defaults,
 }

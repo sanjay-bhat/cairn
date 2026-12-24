@@ -17,8 +17,10 @@ mod ddl;
 mod expr;
 mod functions;
 mod lexer;
+mod parse_expr;
 mod parser;
 mod schema;
+mod select;
 
 pub use ast::{OnChange, SqlType};
 pub use functions::names as functions;
@@ -43,6 +45,7 @@ pub const MAX_PARAMS: usize = 1000;
 /// Columns of a table, and of a query's rows.
 const MAX_COLUMNS: usize = 500;
 const MAX_TABLES: usize = 1000;
+const MAX_INDEXES: usize = 2000;
 /// After this many errors in one query or migration, the rest are left for the next check.
 const MAX_ERRORS: usize = 20;
 
@@ -74,28 +77,31 @@ pub struct SqlError {
     pub fix: Option<(At, String)>,
 }
 
+/// An error on its way out: boxed, so that every step of the parser isn't as big as one.
+type Fault = Box<SqlError>;
+
 impl SqlError {
-    fn new(at: At, message: impl Into<String>) -> SqlError {
-        SqlError {
+    fn new(at: At, message: impl Into<String>) -> Fault {
+        Box::new(SqlError {
             at,
             message: message.into(),
             label: String::new(),
             help: None,
             fix: None,
-        }
+        })
     }
 
-    fn label(mut self, label: impl Into<String>) -> SqlError {
+    fn label(mut self: Box<Self>, label: impl Into<String>) -> Fault {
         self.label = label.into();
         self
     }
 
-    fn help(mut self, help: impl Into<String>) -> SqlError {
+    fn help(mut self: Box<Self>, help: impl Into<String>) -> Fault {
         self.help = Some(help.into());
         self
     }
 
-    fn fix(mut self, at: At, text: impl Into<String>) -> SqlError {
+    fn fix(mut self: Box<Self>, at: At, text: impl Into<String>) -> Fault {
         self.fix = Some((at, text.into()));
         self
     }
@@ -166,7 +172,7 @@ pub fn check_query(schema: &Schema, parts: &[Part]) -> Result<Checked, Vec<SqlEr
                 if let Some(at) = t.bytes().position(|b| b == HOLE) {
                     let mut e = SqlError::new(At::new(at, at + 1), "SQL can't hold a zero byte");
                     e.at.part = i;
-                    return Err(vec![e]);
+                    return Err(vec![*e]);
                 }
                 text.push_str(t);
             }
@@ -174,12 +180,12 @@ pub fn check_query(schema: &Schema, parts: &[Part]) -> Result<Checked, Vec<SqlEr
     }
     let holes = parts.iter().filter(|p| matches!(p, Part::Hole)).count();
     let checked = if text.len() > MAX_QUERY {
-        Err(vec![SqlError::new(
+        Err(vec![*SqlError::new(
             At::new(0, 0),
             format!("this query is over {} KB", MAX_QUERY / 1024),
         )])
     } else if holes > MAX_PARAMS {
-        Err(vec![SqlError::new(
+        Err(vec![*SqlError::new(
             At::new(0, 0),
             format!("this query takes over {MAX_PARAMS} values"),
         )
@@ -218,9 +224,9 @@ pub fn check_query(schema: &Schema, parts: &[Part]) -> Result<Checked, Vec<SqlEr
 }
 
 fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
-    let lx = lexer::lex(text).map_err(|e| vec![e])?;
+    let lx = lexer::lex(text).map_err(|e| vec![*e])?;
     let mut parser = parser::Parser::new(&lx);
-    let statement = parser.query().map_err(|e| vec![e])?;
+    let statement = parser.query().map_err(|e| vec![*e])?;
     let mut end = parser.i;
     if end > 0 && lx.slice(end - 1) == ";" {
         end -= 1;

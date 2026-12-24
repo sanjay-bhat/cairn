@@ -2,7 +2,7 @@
 //! and nobody would mean: a character here is read as SQLite reads it, or is an error.
 
 use super::ast::Span;
-use super::{At, SqlError};
+use super::{At, Fault, SqlError};
 
 /// Stands for a `{...}` in the text the lexer is given. A query can't hold one of its own.
 pub const HOLE: u8 = 0;
@@ -63,7 +63,7 @@ impl Lexed<'_> {
         At::new(end, end)
     }
 
-    pub fn error(&self, span: Span, message: impl Into<String>) -> SqlError {
+    pub fn error(&self, span: Span, message: impl Into<String>) -> Fault {
         SqlError::new(self.at(span), message)
     }
 
@@ -99,7 +99,7 @@ fn word_byte(b: u8) -> bool {
 }
 
 /// Reads all of `text`. The first thing that isn't SQL ends it.
-pub fn lex(text: &str) -> Result<Lexed<'_>, SqlError> {
+pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
     let bytes = text.as_bytes();
     let peek = |i: usize| bytes.get(i).copied();
     let mut tokens = Vec::new();
@@ -216,7 +216,7 @@ fn push(tokens: &mut Vec<Token>, kind: T, start: usize, end: usize, gap: bool) {
     });
 }
 
-fn in_text(i: usize) -> SqlError {
+fn in_text(i: usize) -> Fault {
     SqlError::new(
         At::new(i, i + 1),
         "a `{...}` can't stand inside quoted text",
@@ -225,7 +225,7 @@ fn in_text(i: usize) -> SqlError {
     .help("Take it out of the quotes. To join text to a value: `'Hello ' || {name}`.")
 }
 
-fn no_hole(bytes: &[u8], i: usize, what: &str) -> Result<(), SqlError> {
+fn no_hole(bytes: &[u8], i: usize, what: &str) -> Result<(), Fault> {
     match bytes.get(i) {
         Some(&HOLE) => Err(SqlError::new(
             At::new(i, i + 1),
@@ -245,7 +245,7 @@ fn note(comment: &str, destroys: &mut Vec<String>) {
     }
 }
 
-fn number(text: &str, start: usize) -> Result<(T, usize), SqlError> {
+fn number(text: &str, start: usize) -> Result<(T, usize), Fault> {
     let bytes = text.as_bytes();
     let digits = |mut i: usize| {
         while bytes.get(i).is_some_and(|b| b.is_ascii_digit()) {
@@ -298,7 +298,7 @@ fn number(text: &str, start: usize) -> Result<(T, usize), SqlError> {
 }
 
 /// How long the symbol at `i` is.
-fn symbol(text: &str, i: usize) -> Result<usize, SqlError> {
+fn symbol(text: &str, i: usize) -> Result<usize, Fault> {
     let rest = &text[i..];
     let two = rest.get(..2).unwrap_or("");
     if two == "->" {
@@ -319,7 +319,7 @@ fn symbol(text: &str, i: usize) -> Result<usize, SqlError> {
     }
     let error = SqlError::new(
         At::new(i, i + c.len_utf8()),
-        format!("`{}` has no place in Cairn's SQL", c.escape_default()),
+        format!("`{}` has no place in Cairn's SQL", c.escape_debug()),
     );
     Err(match c {
         '?' | ':' | '@' | '$' => error.help("Write a value as `{value}`, right in the query."),

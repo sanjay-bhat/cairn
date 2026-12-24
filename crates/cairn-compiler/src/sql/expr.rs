@@ -138,7 +138,11 @@ impl Checker<'_> {
         }
         if s >= self.levels[l].joined {
             let message = format!("`{}` is of a table joined later", short(&name.text));
-            return self.bad(span, message, "An `on` can use the tables before it, and its own.");
+            return self.bad(
+                span,
+                message,
+                "An `on` can use the tables before it, and its own.",
+            );
         }
         let source = &self.levels[l].sources[s];
         let (shown, ty, null) = source.columns.list[c].clone();
@@ -167,7 +171,7 @@ impl Checker<'_> {
         }
         let help = format!("Say which: `min({name})` or `max({name})`. Or add it to `group by`.");
         let message = match l.grouped {
-            true => format!("a group's rows can each have another `{name}`"),
+            true => format!("`{name}` can differ from row to row of a group"),
             false => format!("this gives one row for the whole table, which has many a `{name}`"),
         };
         self.bad(span, message, &help);
@@ -658,17 +662,15 @@ impl Checker<'_> {
             );
         }
         let args = &call.args;
-        let counted = |least: usize, most: usize| match n {
-            _ if (least..=most).contains(&n) => None,
-            _ if least == most => {
-                Some(format!("`{name}` takes {least} values, and this gives {n}"))
-            }
-            _ if most > 100 => Some(format!(
-                "`{name}` takes {least} values or more, and this gives {n}"
-            )),
-            _ => Some(format!(
-                "`{name}` takes {least} to {most} values, and this gives {n}"
-            )),
+        let counted = |least: usize, most: usize| {
+            let takes = match (least, most) {
+                _ if (least..=most).contains(&n) => return None,
+                (1, 1) => "one value".to_string(),
+                _ if least == most => format!("{least} values"),
+                _ if most == usize::MAX => format!("{least} or more values"),
+                _ => format!("{least} or {most} values"),
+            };
+            Some(format!("`{name}` takes {takes}, and this gives {n}"))
         };
         let (least, most) = match name {
             "coalesce" | "min" | "max" => (2, usize::MAX),

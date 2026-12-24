@@ -65,7 +65,10 @@ fn checked(c: &Checked) -> Value {
             ("type", ty(p.ty)),
             ("null", Value::Bool(p.nullable)),
             ("list", Value::Bool(p.list)),
-            ("nullSafe", p.null_safe.as_ref().map_or(Value::Null, |s| text(s.1))),
+            (
+                "nullSafe",
+                p.null_safe.as_ref().map_or(Value::Null, |s| text(s.1)),
+            ),
         ])
     });
     let columns = c.columns.iter().map(|c| {
@@ -76,7 +79,10 @@ fn checked(c: &Checked) -> Value {
             ("null", Value::Bool(c.nullable)),
         ])
     });
-    let tables = c.tables.iter().map(|(name, k)| obj([("name", text(name)), ("kind", kind(*k))]));
+    let tables = c
+        .tables
+        .iter()
+        .map(|(name, k)| obj([("name", text(name)), ("kind", kind(*k))]));
     obj([
         ("sql", text(&c.sql)),
         ("kind", kind(c.kind)),

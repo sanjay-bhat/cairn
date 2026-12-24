@@ -4,6 +4,8 @@
 
 Report security problems privately through [GitHub's private vulnerability reporting](https://github.com/sanjay-bhat/cairn/security/advisories/new), not in a public issue. You'll get a reply within a week.
 
+**How you hear of one that was fixed:** each gets a [GitHub security advisory](https://github.com/sanjay-bhat/cairn/security/advisories) that says which versions have it, what somebody could do with it, and which release fixes it. It names `cairn-lang`, so once GitHub has reviewed it `npm audit` can say so too. The release's notes link to it. To be told, choose Watch, Custom, Security alerts on the repository's page.
+
 Especially relevant to Cairn:
 
 - **Anything that lets code escape its declared permissions.** A program or package that reaches the network, files or JavaScript without declaring `uses Net`, `uses Fs` or `uses Ffi` is a security bug, even if it needs a compiler bug to do it (decision 0005).

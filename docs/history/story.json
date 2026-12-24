@@ -4734,6 +4734,30 @@
      "sources": [
       "decision:0111"
      ]
+    },
+    {
+     "id": "d0112-blank-refund",
+     "title": "The blank refund",
+     "scene": "fork",
+     "caption": "A till is asked to refund zero divided by zero. The form has a box for the amount.",
+     "options": [
+      {
+       "label": "Don't send the form, and say why",
+       "chosen": true
+      },
+      {
+       "label": "Leave the box blank and send it, as JavaScript does"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A tool's caller never wants `null` there."
+      }
+     ],
+     "sources": [
+      "decision:0112"
+     ]
     }
    ]
   },

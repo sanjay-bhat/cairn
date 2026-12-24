@@ -1,0 +1,5 @@
+namespace Shop.Orders;
+
+int Two() => 2;
+
+Console.Print($"{Two()}");

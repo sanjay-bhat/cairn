@@ -390,7 +390,7 @@ What the files `cairn tools` writes are built on; few programs need it by name.
 
 The halves of a generated tool's body: its arguments written as one JSON object, a property at a time, and its answer read.
 
-- `static void Add<T>(List<string> arguments, string name, T value)`: `"name":value`, added to a tool's arguments.
+- `static void Add<T>(List<string> arguments, string name, T value)`: `"name":value`, added to a tool's arguments. A `double` that isn't a number, or is infinite, has no JSON: it is written as something no host reads as JSON, so the call is refused (decision 0112).
 - `static void AddSome<T>(List<string> arguments, string name, T? value)`: The same for an argument that may be left out, as `None` is.
 - `static void AddJson(List<string> arguments, string name, string json)`: An argument the program wrote as JSON text itself, where its schema has no Cairn type yet. It has to be one JSON value: `{},"to":"x"` would otherwise add an argument the tool's signature doesn't have, or write over one it does (review of 22 December 2026). What isn't one is written as something no host reads as JSON, so the call is refused. The type it is read as doesn't matter, only whether it could be read at all.
 - `static void AddSomeJson(List<string> arguments, string name, string? json)`

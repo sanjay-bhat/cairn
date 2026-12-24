@@ -650,9 +650,19 @@ impl<'a> Parser<'a> {
 
     fn file(&mut self) -> File {
         let mut decls = Vec::new();
+        // How many `namespace X {` are open, whose `}` closes nothing of the program's.
+        let mut wrapped = 0usize;
         while *self.peek() != TokenKind::Eof {
             let before = self.pos;
             self.quiet = false;
+            if self.at_namespace() {
+                wrapped += usize::from(self.namespace_line());
+                continue;
+            }
+            if wrapped > 0 && self.eat(P::RBrace) {
+                wrapped -= 1;
+                continue;
+            }
             match self.top_decl() {
                 Ok(d) => decls.push(d),
                 // After "nested too deeply", abandon the whole declaration: skip to where its
@@ -665,6 +675,40 @@ impl<'a> Parser<'a> {
             }
         }
         File { decls }
+    }
+
+    /// Is this C#'s `namespace Shop;` or `namespace Shop {`? A program may call something
+    /// of its own `namespace`, but no other name follows one then.
+    fn at_namespace(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(n) if n == "namespace")
+            && matches!(self.peek_n(1), TokenKind::Ident(_))
+    }
+
+    /// Says what Cairn has instead of a `namespace` line, once, and reads on after it.
+    /// Whether it opened a block, whose `}` is still to come.
+    fn namespace_line(&mut self) -> bool {
+        let start = self.span();
+        self.bump();
+        let _ = self.path();
+        let mut d = Diagnostic::error("C0129", "Cairn has no `namespace` line", start)
+            .with_label("a file's folder is its namespace")
+            .with_note("in a project, `src/shop/cart.crn` is in the namespace `Shop`, and another file writes `using Shop;` to use what it has");
+        let block = self.at(P::LBrace);
+        if block {
+            self.bump();
+            d = d.with_note("take out `namespace ... {` and the `}` that closes it");
+        } else {
+            self.eat(P::Semi);
+            d = d.with_fix(
+                "remove the line",
+                vec![Edit {
+                    span: self.since(start),
+                    replacement: String::new(),
+                }],
+            );
+        }
+        self.diags.push(d);
+        block
     }
 
     fn top_decl(&mut self) -> PResult<TopDecl> {

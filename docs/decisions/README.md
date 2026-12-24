@@ -115,5 +115,6 @@ Each record states one design decision, the options that were considered and why
 | [0109](0109-a-limit-that-isnt-held-is-refused.md) | An attribute nothing acts on yet (`[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]`, `[Replay]`, `[Durable]`), and an `eval` block, is refused by the build until it works | Accepted (v0) |
 | [0110](0110-the-librarys-errors-may-grow.md) | A `match` on one of the standard library's errors needs a catch-all, so a `0.1.x` may add a case to one | Accepted (v0) |
 | [0111](0111-every-answer-is-cleared.md) | Every answer a run is given is cleared of every key its host holds, whichever host it comes from; `idle` counts from the last piece a service sent | Accepted (v0) |
+| [0112](0112-small-things-before-v0-1.md) | A tool is never sent `null` for a number that is `NaN` or infinite; `namespace` gets an error of its own; `chore:` alone makes no stable release; and four things the documentation owed | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

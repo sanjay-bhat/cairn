@@ -135,6 +135,33 @@ npx --no-install cairn test
 
 A test is never given a key, and reaches the network only if it says `[Allow(Net)]` and you run `cairn test --grant Net`. Give a function that takes a `Secret<string>` one made with `Secret.Of("anything")`. In a file on its own, with no `cairn.toml`, the program's own statements run before each test, so a program that needs a key fails its tests there: keep the two apart, as here.
 
+## What a program can't do yet
+
+**No files, no command-line arguments, no standard input.** Cairn has nothing of its own for them, and v0.1 won't get it. Two things do for now:
+
+- **A setting in place of an argument:** `Env.Get("NOTES")?` with `--grant "Env(NOTES)"`, run as `NOTES=notes.txt npx --no-install cairn run ...`.
+- **A few lines of JavaScript** that the program binds and you hand over. Say `files.mjs` is:
+
+  ```js
+  import { readFileSync } from "node:fs";
+
+  export const readText = (path) => readFileSync(path, "utf8");
+  export const standardInput = () => readFileSync(0, "utf8");
+  ```
+
+  Then the program declares what it uses of it:
+
+  ```cairn
+  uses Ffi;
+
+  [Js("readText", module: "files")]
+  extern Result<string, JsError> ReadText(string path) uses Ffi;
+
+  Console.Print((ReadText("notes.txt")?).Split("\n").Count);
+  ```
+
+  and is run with `--module files=./files.mjs --grant Ffi`. That module is yours, and it reads what *it* allows: this one reads any file you can. Give a program you didn't write one that names the file itself.
+
 ## Without a project
 
 One file needs no `cairn.toml`. The command says the same things:

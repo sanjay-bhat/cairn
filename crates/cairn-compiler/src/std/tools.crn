@@ -16,9 +16,11 @@ record BudgetSpent(string Capability, int Limit);
 /// The halves of a generated tool's body: its arguments written as one JSON object, a
 /// property at a time, and its answer read.
 public opaque record Tools() {
-    /// `"name":value`, added to a tool's arguments.
+    /// `"name":value`, added to a tool's arguments. A `double` that isn't a number, or is
+    /// infinite, has no JSON: it is written as something no host reads as JSON, so the call
+    /// is refused (decision 0112).
     public static void Add<T>(List<string> arguments, string name, T value) {
-        arguments.Add(Host.JsonWrite(name) + ":" + Host.JsonWrite(value));
+        arguments.Add(Host.JsonWrite(name) + ":" + Host.JsonArgument(value));
     }
 
     /// The same for an argument that may be left out, as `None` is.

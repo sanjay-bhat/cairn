@@ -26,6 +26,13 @@ if [ -z "$subjects" ]; then
 fi
 
 IFS=. read -r major minor patch <<< "$base"
+# Once releases are stable, `chore:` alone makes none: a dependency's weekly update would otherwise be a stable release
+# that nobody wrote (decision 0112). It goes out with the next one. An update that fixes something is committed as `fix:`.
+if { [ "$major" -gt 0 ] || [ "$minor" -gt 0 ]; } && [ -z "$breaking" ] && ! grep -qvE '^chore(\([^)]*\))?:' <<< "$subjects" \
+  && [ -z "$(git log "$range" --no-merges --format='%(trailers:key=Release-As)' | sed '/^$/d')" ]; then
+  echo "skip=true" >> "$out"
+  exit 0
+fi
 if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then
   patch=$((patch + 1))
 elif grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$subjects" || [ -n "$breaking" ]; then

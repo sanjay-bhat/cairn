@@ -1,0 +1,1 @@
+{"type":"object","properties":{"value":{"description":"A whole number from 0 to 255.","type":"integer"}},"required":["value"],"additionalProperties":false}

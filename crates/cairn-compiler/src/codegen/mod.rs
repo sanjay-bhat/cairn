@@ -713,6 +713,8 @@ struct Gen<'a> {
     /// records and enums they name.
     json_descs: Vec<String>,
     json_types: std::collections::BTreeMap<String, String>,
+    /// What the program's doc comments say of its types, read when a schema first needs it.
+    docs: Option<crate::schema::Docs>,
     globals: Vec<UserGlobal>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
@@ -922,6 +924,7 @@ impl<'a> Gen<'a> {
             log_crumbs: None,
             json_descs: Vec::new(),
             json_types: std::collections::BTreeMap::new(),
+            docs: None,
             globals: Vec::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
@@ -2916,9 +2919,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.call(FuncKey::Import(i));
     }
 
+    /// A string constant. It is imported by its own text, and a name in a module has at most
+    /// 100,000 bytes: a longer one, a schema with long comments, is joined from pieces.
     fn string_const(&mut self, s: &str) {
-        let id = self.m.global(GlobalKey::Str(s.to_string()));
-        self.emit(Instruction::GlobalGet(id));
+        const MOST: usize = 100_000;
+        let mut rest = s;
+        loop {
+            let mut end = rest.len().min(MOST);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            let id = self.m.global(GlobalKey::Str(rest[..end].to_string()));
+            self.emit(Instruction::GlobalGet(id));
+            if rest.len() < s.len() {
+                self.import(Import::Concat);
+            }
+            rest = &rest[end..];
+            if rest.is_empty() {
+                return;
+            }
+        }
     }
 
     /// Branch depth from here to the innermost label of `kind`.
@@ -4615,6 +4635,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if matches!(name, "JsonWrite" | "JsonArgument" | "JsonRead") {
             return self.host_json(name, args, &ret, span);
         }
+        if crate::check::std_ns::OF_A_TYPE.contains(&name) {
+            return self.host_schema(name == "JsonWrapped", span);
+        }
         // A buffer the library keeps: the loader forgets it for a test's count, and it is
         // handed back as it was.
         if name == "Kept" {
@@ -4650,6 +4673,32 @@ impl<'g, 'a> FnGen<'g, 'a> {
             _ => Import::HostRandomDouble,
         });
         Ok(ret)
+    }
+
+    /// `Host.JsonSchema<T>()` and `Host.JsonWrapped<T>()` (decision 0114): what the compiler
+    /// knows of `T`, which this copy of the code is made for, put in the code as it is.
+    fn host_schema(&mut self, wrapped: bool, span: Span) -> R<Ty> {
+        let given = self.m.types.call_args(span).cloned().unwrap_or_default();
+        let t = self.concrete(given.first().cloned().ok_or(())?);
+        if wrapped {
+            let wraps = crate::schema::wrapped(&t, self.m.syms);
+            self.emit(Instruction::I32Const(i32::from(wraps)));
+            return Ok(Ty::Bool);
+        }
+        let file = self.m.file;
+        let docs = self
+            .m
+            .docs
+            .get_or_insert_with(|| crate::schema::Docs::of(file));
+        match crate::schema::of(&t, self.m.syms, docs) {
+            Ok(text) => self.string_const(&text),
+            Err(no) => {
+                // The checker refuses this first (C0306): a program that gets here is a bug.
+                let what = format!("a schema for a `{t}` ({})", no.what);
+                return self.unsupported(&what, 4, span);
+            }
+        }
+        Ok(Ty::Str)
     }
 
     fn host_json(&mut self, name: &str, args: &[Arg], ret: &Ty, span: Span) -> R<Ty> {

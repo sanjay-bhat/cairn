@@ -33,7 +33,11 @@ pub struct Namespace {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 10] = [
+/// How many there are. The compiler's own tests have one more, which gives them a schema
+/// and reads an answer as `Std.Ai` does.
+const COUNT: usize = if cfg!(test) { 11 } else { 10 };
+
+pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -117,6 +121,14 @@ pub static NAMESPACES: [Namespace; 10] = [
         names: &["Env", "EnvError"],
         always: false,
     },
+    #[cfg(test)]
+    Namespace {
+        path: "Std.SchemaTest",
+        file: FIRST_FILE + 10,
+        src: crate::schema::tests::LIBRARY,
+        names: &["Answered", "SchemaTest"],
+        always: false,
+    },
 ];
 
 /// The methods of the standard namespaces whose type parameter is a value that is written
@@ -141,6 +153,25 @@ pub fn carries_json(at: Span, name: &str) -> bool {
             .any(|(p, n)| *p == ns.path && *n == name)
     })
 }
+
+/// The methods whose type parameter is what a model is asked for (decision 0114): a call of
+/// one is held to a type that has a schema (`schema::of`), which is always one JSON carries.
+pub const ASKS_FOR: &[(&str, &str)] = &[
+    ("Std.Ai", "Ask"),
+    #[cfg(test)]
+    ("Std.SchemaTest", "Of"),
+    #[cfg(test)]
+    ("Std.SchemaTest", "Read"),
+];
+
+/// Whether the method declared at `at` and called `name` is one of `ASKS_FOR`.
+pub fn asks_for(at: Span, name: &str) -> bool {
+    of_span(at).is_some_and(|ns| ASKS_FOR.contains(&(ns.path, name)))
+}
+
+/// Those of `Host`'s functions that take a type and nothing that has it, so that it has to
+/// be written: `Host.JsonSchema<T>()`.
+pub const OF_A_TYPE: &[&str] = &["JsonSchema", "JsonWrapped"];
 
 /// `Host.NowNanos()` and the rest: the loader's own functions, which only a namespace's file
 /// may call. Each is checked as a function of this signature: its parameters, what it
@@ -176,6 +207,11 @@ pub fn host(name: &str) -> Option<(Vec<Ty>, Ty, &'static str, bool)> {
             "",
             false,
         ),
+        // The schema a model is asked to answer in for a `T`, as a constant; and whether it
+        // asks for `{"value": ...}`, since `T` isn't a record (decision 0114). Neither calls
+        // the loader: the compiler puts the answer in the code.
+        "JsonSchema" => (vec![], Ty::Str, "", false),
+        "JsonWrapped" => (vec![], Ty::Bool, "", false),
         // Bytes as text, what isn't UTF-8 read as U+FFFD (decision 0082). It uses nothing.
         "TextLossy" => (vec![Ty::Buffer(Box::new(Ty::Byte))], Ty::Str, "", false),
         // A buffer the library keeps inside a value of its own, a response's bytes: the
@@ -202,6 +238,8 @@ pub const HOST: &[&str] = &[
     "JsonWrite",
     "JsonArgument",
     "JsonRead",
+    "JsonSchema",
+    "JsonWrapped",
     "TextLossy",
     "Kept",
 ];

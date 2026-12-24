@@ -1,0 +1,1 @@
+{"type":"object","properties":{"value":{"description":"Who should answer.\nBilling: Money: charges, refunds and invoices.\nOther: Anything else.","anyOf":[{"type":"string","enum":["Billing","Shipping","Other"]},{"type":"null"}]}},"required":["value"],"additionalProperties":false}

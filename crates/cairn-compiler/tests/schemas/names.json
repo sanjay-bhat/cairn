@@ -1,0 +1,1 @@
+{"type":"object","properties":{"id":{"type":"integer"},"httpStatus":{"type":"string"},"stargazers_count":{"type":"integer"},"odd \"name\"\\":{"type":"boolean"},"naïve":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["id","httpStatus","stargazers_count","odd \"name\"\\","naïve"],"additionalProperties":false}

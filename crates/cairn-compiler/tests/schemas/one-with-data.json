@@ -1,0 +1,1 @@
+{"type":"object","properties":{"value":{"anyOf":[{"type":"object","properties":{"kind":{"type":"string","enum":["Only"]},"n":{"type":"integer"}},"required":["kind","n"],"additionalProperties":false}]}},"required":["value"],"additionalProperties":false}

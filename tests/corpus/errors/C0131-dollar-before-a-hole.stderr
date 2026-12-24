@@ -14,3 +14,11 @@ warning[C0131]: this prints a `$` before `Name`
    = note: where a `$` is meant, `{"$"}` before the hole says so
 help: remove the `$`
 
+warning[C0131]: this prints a `$` before `n`
+  --> errors/C0131-dollar-before-a-hole.crn:7:39
+   |
+ 7 | Console.Print(["Bo"].Select(n => $"hi ${n}"));
+   |                                       ^ the `$` before the string is the only one it needs
+   = note: where a `$` is meant, `{"$"}` before the hole says so
+help: remove the `$`
+

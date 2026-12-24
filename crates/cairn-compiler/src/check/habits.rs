@@ -402,15 +402,21 @@ impl Checker<'_> {
     /// something else anywhere in the file?
     fn made_as_text(&self, name: &str) -> bool {
         self.src.match_indices(name).any(|(at, _)| {
+            let part = |c: char| c.is_alphanumeric() || c == '_';
+            if self.src[..at].ends_with(part) {
+                return false;
+            }
             let rest = self.src[at + name.len()..].trim_start();
+            let rest = rest.strip_prefix(": string").unwrap_or(rest).trim_start();
+            // Not `name => ...` or `name == ...`.
             let Some(value) = rest
                 .strip_prefix('=')
-                .or_else(|| rest.strip_prefix(": string ="))
+                .filter(|v| !v.starts_with(['=', '>']))
             else {
                 return false;
             };
             let value = value.split(';').next().unwrap_or_default();
-            value.contains("$\"") || value.contains("ToString") || value.contains(":F")
+            value.contains("$\"") || value.contains("ToString")
         })
     }
 

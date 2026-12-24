@@ -4758,6 +4758,30 @@
      "sources": [
       "decision:0112"
      ]
+    },
+    {
+     "id": "d0116-notebook",
+     "title": "The friend's pocket",
+     "scene": "fork",
+     "caption": "A server mustn't remember one visitor and tell the next. It was searched. Its friend, holding a notebook, was not.",
+     "options": [
+      {
+       "label": "No friends whose pockets we can't see into",
+       "chosen": true
+      },
+      {
+       "label": "Let them in and hope"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Where the checker can't see, it says so."
+      }
+     ],
+     "sources": [
+      "decision:0116"
+     ]
     }
    ]
   },

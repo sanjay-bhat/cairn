@@ -866,6 +866,8 @@ Decision 111 is about a doorman with a photograph. His job was to stop one parti
 
 Decision 112 is about the drawer by the door with the dead batteries in it: seven small things everybody had been stepping over. The best of them was a till. Ask it to refund zero divided by zero, which is not a number, and it filled in the form with a blank and sent it. A blank on a refund form is how somebody's cousin ends up with the whole shop. Now the form isn't sent, and the till says why. The other six were notes that should have been on the wall already, including one that says "there are no files here yet, stop looking".
 
+Decision 116 is about the notebook. A server isn't allowed to remember one visitor and mention them to the next, and the compiler checks. It checked every pocket. It did not check the pockets of the friend standing next to it, and that's where the notebook was. The rule now is that if we can't see into the pocket, you can't bring the friend. A few innocent friends will be turned away. That's the right way round: we can always wave more people in later, and we can't un-read somebody's notebook.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

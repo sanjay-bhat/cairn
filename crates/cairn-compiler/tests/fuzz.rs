@@ -520,6 +520,13 @@ fn inspect(text: &str, strict: bool, rng_seed: u64) -> Option<Broken> {
         })
     });
     let strict = strict && !waits;
+    // The rule on state answers for everything the built program does (`tests/state.rs`).
+    if let Some(missed) = db
+        .unfollowed("f.crn")
+        .and_then(|c| c.missed.into_iter().next())
+    {
+        return broken("the rule on state follows every call", missed);
+    }
     if !diags.iter().any(Diagnostic::is_error) {
         match db.build("f.crn") {
             Ok(wasm) => {

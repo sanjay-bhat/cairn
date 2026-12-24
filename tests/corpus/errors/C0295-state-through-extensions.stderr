@@ -1,0 +1,42 @@
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `int.Kept`, which calls `Swap`, which changes or reads `last`, which is there before the request and after it
+  --> errors/C0295-state-through-extensions.crn:25:22
+   |
+25 |     await Http.Serve(r => Response.Text(int.Kept(r.Url)));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `last` is touched at line 10; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `string.Held`, which calls `Swap`, which changes or reads `last`, which is there before the request and after it
+  --> errors/C0295-state-through-extensions.crn:29:22
+   |
+29 |     await Http.Serve(r => Response.Text(r.Url.Held()));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `last` is touched at line 10; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `ServerEvent.Keep`, which calls `Swap`, which changes or reads `last`, which is there before the request and after it
+  --> errors/C0295-state-through-extensions.crn:33:22
+   |
+33 |     await Http.Serve(r => Response.Text($"{ServerEvent("x")}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `last` is touched at line 10; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `ServerEvent.Keep`, which calls `Swap`, which changes or reads `last`, which is there before the request and after it
+  --> errors/C0295-state-through-extensions.crn:37:22
+   |
+37 |     await Http.Serve(r => Response.Text(Through(ServerEvent("x"), r.Url)));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `last` is touched at line 10; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `ServerEvent.Keep`, which calls `Swap`, which changes or reads `last`, which is there before the request and after it
+  --> errors/C0295-state-through-extensions.crn:41:22
+   |
+41 |     await Http.Serve(r => Response.Text(Bound(ServerEvent("x"), r.Url)));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `last` is touched at line 10; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `ServerEvent.Keep`, which calls `Swap`, which changes or reads `last`, which is there before the request and after it
+  --> errors/C0295-state-through-extensions.crn:46:18
+   |
+46 | await Http.Serve(r => Response.Status(204));
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `last` is touched at line 10; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+

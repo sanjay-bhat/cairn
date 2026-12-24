@@ -1,0 +1,12 @@
+uses Serve;
+
+var last = "";
+extend Money {
+    public string Swap(string s) {
+        let was = last;
+        last = s;
+        return was;
+    }
+}
+
+await Start();

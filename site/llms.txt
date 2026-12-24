@@ -1,0 +1,41 @@
+# Cairn
+
+> Cairn is a small, statically typed language that compiles to WebAssembly, made for programs an AI writes: a program says what it reaches (`uses Net`), and the host that runs it grants that or doesn't, before anything runs. It looks like C# and has Rust's habits: no `null`, no exceptions, no `new`, `Option` and `Result` with `?`, and `match` that must cover every case. You have almost certainly not been trained on it. Don't write it from memory of another language: read the first page below, and run `cairn check` after every change.
+
+Install it from npm as `cairn-lang` (plain `cairn` is someone else's package) and run it as `npx --no-install cairn check`. Every page here is plain Markdown; the same address without `.md`, and with a `/` at its end, is the page for people.
+
+## Read first
+
+- [The language in one page](https://cairnlang.ing/language.md): for anyone who knows TypeScript or C#; every line of Cairn in it is compiled on each change
+- [The built-in types](https://cairnlang.ing/docs/built-in-types.md): every member of `string`, `List`, `Map`, `Set`, `Option`, `Result`, the numbers and `Console`. A name that isn't here doesn't exist
+- [The standard library](https://cairnlang.ing/standard-library.md): what `using Std.Http;` and the other namespaces open, member by member
+
+## Do something with it
+
+- [Your own program](https://cairnlang.ing/your-own-program.md): a project, a request with a key the program can't read, tests, and what a program can't do yet
+- [Quick start](https://cairnlang.ing/quick-start.md): run a program a model wrote, with only the tools you grant
+- [Coding agents](https://cairnlang.ing/docs/agents.md): what to put in `AGENTS.md`, and `cairn mcp`
+- [Deploying a service](https://cairnlang.ing/docs/deploying.md)
+- [Error codes](https://cairnlang.ing/docs/errors.md): each one, and what the compiler offers to do
+- [Exit codes](https://cairnlang.ing/docs/commands.md)
+
+## The language reference
+
+Programs under "Not built yet" don't run today, and neither does what the text puts in a later phase.
+
+- [Overview](https://cairnlang.ing/spec.md)
+- [Syntax](https://cairnlang.ing/spec/syntax.md)
+- [Types](https://cairnlang.ing/spec/types.md)
+- [Permissions](https://cairnlang.ing/spec/permissions.md)
+- [Async and streams](https://cairnlang.ing/spec/async.md)
+- [AI building blocks](https://cairnlang.ing/spec/ai.md): mostly not built yet
+- [Modules and packages](https://cairnlang.ing/spec/modules-and-packages.md)
+- [Runtime and hosts](https://cairnlang.ing/spec/runtime.md)
+- [Databases](https://cairnlang.ing/spec/databases.md): not built yet
+
+## Optional
+
+- [What v0.1 promises](https://cairnlang.ing/promises.md)
+- [The threat model](https://cairnlang.ing/threat-model.md)
+- [Editors](https://cairnlang.ing/docs/editors.md)
+- [Every page](https://cairnlang.ing/docs.md)

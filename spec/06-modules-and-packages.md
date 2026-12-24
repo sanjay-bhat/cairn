@@ -36,7 +36,7 @@ src/orders/total.crn    Acme.Orders     sees lookup.crn's declarations, and they
 tests/orders/total.crn  Acme.Orders     a guest, for `cairn test` only
 ```
 
-The namespaces under `Std` are named by the standard library's list ([decision 0041](../docs/decisions/0041-questions-and-promises.md)); until it is accepted, a `using` of one is not checked.
+The namespaces under `Std` are named by the standard library's list ([decision 0041](../docs/decisions/0041-questions-and-promises.md)). A `using` of one that isn't there is an error, as it is for the project's own: C0240, or C0301 for one that is planned.
 
 ## `private`, `public` and `opaque`
 

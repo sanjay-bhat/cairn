@@ -1,0 +1,32 @@
+Node's own agent
+  127.0.0.1: 200 answered directly
+  inside.example: Refused(Why: "`inside.example` leads to this machine or a private network, which `Net` doesn't reach unless that host is named")
+a proxy
+  127.0.0.1: 200 answered by the host's proxy
+  inside.example: 200 answered by the host's proxy
+an interceptor
+  127.0.0.1: 200 answered through the host's interceptor
+  inside.example: 200 answered through the host's interceptor
+a connector
+  127.0.0.1: 200 answered directly
+  inside.example: 200 answered directly
+  the host's connector was used: true
+a lookup of the host's
+  127.0.0.1: 200 answered directly
+  inside.example: Refused(Why: "`inside.example` leads to this machine or a private network, which `Net` doesn't reach unless that host is named")
+  the host's lookup was asked: true
+a factory
+  127.0.0.1: 200 answered by the host's proxy
+  inside.example: 200 answered by the host's proxy
+limits
+  127.0.0.1: Unreachable(Why: "fetch failed")
+  inside.example: Refused(Why: "`inside.example` leads to this machine or a private network, which `Net` doesn't reach unless that host is named")
+a wrapped agent
+  127.0.0.1: 200 answered directly
+  inside.example: Refused(Why: "`inside.example` leads to this machine or a private network, which `Net` doesn't reach unless that host is named")
+a wrapped proxy
+  127.0.0.1: 200 answered by the host's proxy
+  inside.example: 200 answered by the host's proxy
+Node's own again
+  127.0.0.1: 200 answered directly
+  inside.example: Refused(Why: "`inside.example` leads to this machine or a private network, which `Net` doesn't reach unless that host is named")

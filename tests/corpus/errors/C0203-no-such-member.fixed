@@ -1,3 +1,0 @@
-record Point(int X, int Y);
-let p = Point(1, 2);
-let z = p.X;

@@ -185,6 +185,56 @@ pub fn patch_def() -> TypeDef {
     }
 }
 
+/// The type of a constant's value, where its literals and the constants declared above it
+/// settle it: what the message for a missing type offers to write. `None` when anything in
+/// it needs more than that, which the checker finds out later.
+fn constant_type(e: &ast::Expr, symbols: &Symbols) -> Option<Ty> {
+    use ast::{BinOp, ExprKind, Lit, UnOp};
+    // A whole number with no suffix takes the type of what stands beside it.
+    let bare = |e: &ast::Expr| crate::project::literal_kind(e) == Some("int");
+    match &e.kind {
+        ExprKind::Lit(Lit::Str(_)) => Some(Ty::Str),
+        ExprKind::Lit(_) => Some(match crate::project::literal_kind(e)? {
+            "long" => Ty::Long,
+            "int" => Ty::Int,
+            "float" => Ty::Float,
+            "double" => Ty::Double,
+            _ => Ty::Bool,
+        }),
+        ExprKind::Name(id) => {
+            let known = symbols.consts.get(&id.name)?.ty.clone();
+            (known != Ty::Unknown).then_some(known)
+        }
+        ExprKind::Field { base, name } => {
+            let math = matches!(&base.kind, ExprKind::Name(id) if id.name == "Math");
+            (math && matches!(name.name.as_str(), "PI" | "E")).then_some(Ty::Double)
+        }
+        ExprKind::Unary { op, expr } => match (op, constant_type(expr, symbols)?) {
+            (UnOp::Not, Ty::Bool) => Some(Ty::Bool),
+            (UnOp::Neg, t @ (Ty::Int | Ty::Long | Ty::Float | Ty::Double)) => Some(t),
+            _ => None,
+        },
+        ExprKind::Binary { op, lhs, rhs } => {
+            let (l, r) = (constant_type(lhs, symbols)?, constant_type(rhs, symbols)?);
+            let same = match (&l, &r) {
+                (a, b) if a == b => l.clone(),
+                (Ty::Int, Ty::Long) if bare(lhs) => Ty::Long,
+                (Ty::Long, Ty::Int) if bare(rhs) => Ty::Long,
+                _ => return None,
+            };
+            match op {
+                BinOp::Add if same == Ty::Str => Some(Ty::Str),
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
+                    matches!(same, Ty::Int | Ty::Long | Ty::Float | Ty::Double).then_some(same)
+                }
+                BinOp::Coalesce => None,
+                _ => Some(Ty::Bool),
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The definition of `JsError`, which the language declares.
 pub fn js_error_def() -> TypeDef {
     let field = |name: &str| FieldSig {
@@ -1460,17 +1510,10 @@ pub fn collect_in(
             }
             let literal = init.as_ref().and_then(crate::project::literal_kind);
             let written = ty.as_ref().map(|t| resolver.resolve(t, &[], diags));
-            let found = match (&written, literal) {
-                (Some(t), _) => t.clone(),
-                (None, Some(kind)) => match kind {
-                    "long" => Ty::Long,
-                    "int" => Ty::Int,
-                    "float" => Ty::Float,
-                    "double" => Ty::Double,
-                    "bool" => Ty::Bool,
-                    _ => Ty::Str,
-                },
-                (None, None) => Ty::Unknown,
+            let told = init.as_ref().and_then(|e| constant_type(e, &symbols));
+            let found = match &written {
+                Some(t) => t.clone(),
+                None => told.clone().unwrap_or(Ty::Unknown),
             };
             if written.is_none() && (literal.is_none() || *public) && init.is_some() {
                 let at = Span::at(id.span.end);
@@ -1485,8 +1528,9 @@ pub fn collect_in(
                 } else {
                     d.with_label("its value isn't a single literal")
                         .with_note("a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`")
+                        .with_note("a top-level `let` outside `src/main.crn` is a constant for the whole project, whose files read its type before any value is worked out; a `let` in a function, or in a program of one file, needs no type")
                 };
-                if let Some(kind) = literal {
+                if let Some(kind) = told {
                     d = d.with_certain_fix(
                         format!("write `: {kind}`"),
                         vec![Edit {

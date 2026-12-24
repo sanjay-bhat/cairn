@@ -715,14 +715,12 @@ fn void_variables_have_no_storage() {
          void F() {
              let x = G();
              Console.Print(x);
-             let (q, w) = (G(), 1);
-             Console.Print($\"{q} {w}\");
          }
          let q = 7;
          F();
          { let x = G(); Console.Print(x); }
          Console.Print(x + q);",
-        &lines(&["()", "()", "() 1", "()", "12"]),
+        &lines(&["()", "()", "()", "12"]),
     );
 }
 

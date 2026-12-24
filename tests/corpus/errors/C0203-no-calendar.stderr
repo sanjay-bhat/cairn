@@ -1,0 +1,33 @@
+error[C0203]: `Instant` has no member `Year`
+  --> errors/C0203-no-calendar.crn:10:21
+   |
+10 | Console.Print(start.Year);
+   |                     ^^^^ not declared on this type
+   = note: an `Instant` is a moment, and there is no calendar yet, so it has no year, month or day of its own. As text it is `2026-12-24T09:30:00.000Z`: the year is `int.Parse(now.ToString()[0..4])`, and the day `now.ToString()[0..10]`
+
+error[C0203]: `Instant` has no member `Banana`
+  --> errors/C0203-no-calendar.crn:11:21
+   |
+11 | Console.Print(start.Banana);
+   |                     ^^^^^^ not declared on this type
+
+error[C0203]: `Instant` has no member `AddDays`
+  --> errors/C0203-no-calendar.crn:12:21
+   |
+12 | Console.Print(start.AddDays(2));
+   |                     ^^^^^^^ not declared on this type
+   = note: it takes a `Duration`: `now.Plus(Duration.Hours(2))`; there is no calendar yet, so a day is 24 hours: `Duration.Days(1)`
+help: change it to `Plus`
+
+error[C0204]: a function can't be printed
+  --> errors/C0203-no-calendar.crn:13:15
+   |
+13 | Console.Print(Duration.Days(2).Hours);
+   |               ^^^^^^^^^^^^^^^^^^^^^^ call it, and print what it gives back
+
+error[C0203]: `Size` has no member `Banana`
+  --> errors/C0203-no-calendar.crn:14:23
+   |
+14 | Console.Print(Size(3).Banana);
+   |                       ^^^^^^ not declared on this type
+

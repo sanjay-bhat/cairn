@@ -13,6 +13,7 @@ pub mod externs;
 pub mod fields;
 mod habits;
 pub mod log;
+mod members;
 mod settle;
 mod state;
 pub mod std_ns;
@@ -366,17 +367,40 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             .map(|ns| ns.file)
             .chain(std_ns::of_span(crate::diag::Span::at(base)).map(|ns| ns.file))
             .collect();
+        for d in &file.decls {
+            let TopDecl::Using(path, at) = d else {
+                continue;
+            };
+            let path = path.to_string();
+            if std_ns::is_std_path(&path) {
+                diags.extend(std_ns::wrong_using(&path, *at));
+            } else if names.is_none() {
+                diags.push(
+                    Diagnostic::error("C0240", format!("there is no namespace `{path}` here"), *at)
+                        .with_label("this file is on its own")
+                        .with_note("a file under a project's `src/` can open the project's other namespaces, and any file the standard library's, as in `using Std.Http;`"),
+                );
+            }
+        }
         if let Some(names) = names {
             for (span, name) in names.unknown_usings(here) {
-                diags.push(
-                    Diagnostic::error(
-                        "C0240",
-                        format!("this project has no namespace `{name}`"),
-                        *span,
-                    )
-                    .with_label("no folder under `src/` gives this name")
-                    .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace"),
-                );
+                let d = Diagnostic::error(
+                    "C0240",
+                    format!("this project has no namespace `{name}`"),
+                    *span,
+                )
+                .with_label("no folder under `src/` gives this name")
+                .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace");
+                diags.push(match suggest(name, names.namespaces()) {
+                    Some(n) => d.with_fix(
+                        format!("change it to `{n}`"),
+                        vec![Edit {
+                            span: *span,
+                            replacement: format!("using {n};"),
+                        }],
+                    ),
+                    None => d,
+                });
             }
             if let Some(w) = within {
                 diags.extend(visibility::check(file, names, &w.collected.levels));
@@ -449,6 +473,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             block_ends: Vec::new(),
             own_depth: 0,
             stmt_expr: None,
+            called: None,
             untyped_holes: Default::default(),
             let_names: HashMap::new(),
             wants: HashMap::new(),
@@ -849,6 +874,8 @@ struct Checker<'a> {
     /// statement being checked: a `Log.With` is one of the body's own statements (C0300).
     own_depth: usize,
     stmt_expr: Option<Span>,
+    /// The method call whose member is being looked up (`members.rs`).
+    called: Option<members::Called>,
     /// Signatures of local functions, so calls to generic ones infer their parameters.
     local_fns: Vec<FnSig>,
     /// Is the expression being checked used as a value (rather than as a statement)?
@@ -1088,6 +1115,9 @@ impl Checker<'_> {
             "Comparable",
             "Equatable",
             "Hashable",
+            "Display",
+            "From",
+            "Iterable",
         ];
         let built =
             PRIMITIVE_NAMES.contains(&id.name.as_str()) || BUILT.contains(&id.name.as_str());
@@ -1650,29 +1680,13 @@ impl Checker<'_> {
     }
 
     fn console_unknown(&mut self, name: &Ident) -> Ty {
-        let mut d = Diagnostic::error(
+        let d = Diagnostic::error(
             "C0203",
             format!("`Console` has no member `{}`", name.name),
             name.span,
         )
         .with_label("it has `Print` and `Write`");
-        if let Some(s) = Self::console_alias(&name.name) {
-            d = d.with_certain_fix(
-                format!("change it to `{s}`"),
-                vec![Edit {
-                    span: name.span,
-                    replacement: s.to_string(),
-                }],
-            );
-        } else if let Some(s) = suggest(&name.name, CONSOLE.iter().copied()) {
-            d = d.with_fix(
-                format!("change it to `{s}`"),
-                vec![Edit {
-                    span: name.span,
-                    replacement: s,
-                }],
-            );
-        }
+        let d = self.instead_of_console(name, d);
         self.err(d);
         Ty::Unknown
     }
@@ -1688,16 +1702,22 @@ impl Checker<'_> {
             Ty::Stream(_) => {
                 "a stream has `Where`, `Select` and `Take`, and is read with `await foreach`"
             }
-            _ => "a number has no members",
+            Ty::Opaque(..) => {
+                "a range is what a `foreach` goes over or a slice takes, and has no members"
+            }
+            _ => "a number has only `ToString` and `CompareTo`",
         };
-        self.err(
-            Diagnostic::error(
-                "C0203",
-                format!("`{base}` has no member `{}`", name.name),
-                name.span,
-            )
-            .with_label(what),
-        );
+        let d = Diagnostic::error(
+            "C0203",
+            format!("`{base}` has no member `{}`", name.name),
+            name.span,
+        )
+        .with_label(what);
+        let d = match base.is_numeric() {
+            true => self.instead(base, name, d),
+            false => d,
+        };
+        self.err(d);
     }
 
     /// Whether `base` is a type with no members of its own: a number, a `bool`, a
@@ -1710,8 +1730,9 @@ impl Checker<'_> {
         if matches!(base, Ty::Task(_)) {
             return true;
         }
-        let bare =
-            base.is_numeric() || matches!(base, Ty::Bool | Ty::Func(..) | Ty::Tuple(_) | Ty::Void);
+        let bare = base.is_numeric()
+            || matches!(base, Ty::Bool | Ty::Func(..) | Ty::Tuple(_) | Ty::Void)
+            || matches!(base, Ty::Opaque(n, _) if n == "Range");
         bare && !["ToString", "Equals", "GetHashCode"].contains(&name)
     }
 
@@ -6069,6 +6090,17 @@ impl Checker<'_> {
                             if matches!(t, Ty::TypeName(_)) {
                                 self.whole_value(it, &t);
                             }
+                            // `((), 1)`, `(Log("x"), 1)`: as in a list, there is nothing to keep.
+                            if t == Ty::Void {
+                                self.err(
+                                    Diagnostic::error(
+                                        "C0204",
+                                        "a tuple can't hold `void`",
+                                        it.span,
+                                    )
+                                    .with_label("this gives no value"),
+                                );
+                            }
                             t
                         })
                         .collect(),
@@ -6705,7 +6737,15 @@ impl Checker<'_> {
                     format!("`{}` has no {what} `{}`", def.name, name.name),
                     name.span,
                 );
-                if let Some(s) = suggest(&name.name, candidates) {
+                let theirs = self.instead_in_std(tn, name);
+                if let Some(how) = theirs.as_ref().and_then(|(_, how)| *how) {
+                    d = d.with_note(how);
+                }
+                let to = match theirs {
+                    Some((to, _)) => Some(to).filter(|to| !to.is_empty()),
+                    None => members::nearest(&name.name, candidates),
+                };
+                if let Some(s) = to {
                     d = d.with_fix(
                         format!("change it to `{s}`"),
                         vec![Edit {
@@ -6738,20 +6778,45 @@ impl Checker<'_> {
                 if let Some(t) = universal_member(base, &name.name) {
                     return t;
                 }
-                if def.implements.iter().any(|t| matches!(t, Ty::Opaque(..))) {
+                let from_interface =
+                    |t: &Ty| matches!(t, Ty::Opaque(i, _) if may_have(i, &name.name));
+                if def.implements.iter().any(from_interface) {
                     return Ty::Unknown;
                 }
-                let mut candidates: Vec<&str> =
-                    def.fields.iter().map(|f| f.name.as_str()).collect();
-                candidates.extend(def.properties.iter().map(|(n, _)| n.as_str()));
-                candidates.extend(def.methods.iter().map(|m| m.name.as_str()));
+                // What this file can use: an opaque type's fields and another file's private
+                // members are no names to offer.
+                let walled = self.walled(tn).is_some();
+                let elsewhere = |n: &str| {
+                    def.private_members
+                        .get(n)
+                        .is_some_and(|at| at.file() != Span::at(self.base).file())
+                };
+                let fields = def
+                    .fields
+                    .iter()
+                    .filter(|_| !walled)
+                    .map(|f| f.name.as_str());
+                let methods = def.methods.iter().filter(|m| !m.is_static);
+                let candidates: Vec<&str> = fields
+                    .chain(def.properties.iter().map(|(n, _)| n.as_str()))
+                    .chain(methods.map(|m| m.name.as_str()))
+                    .filter(|n| !elsewhere(n))
+                    .collect();
                 let mut d = Diagnostic::error(
                     "C0203",
                     format!("`{tn}` has no member `{}`", name.name),
                     name.span,
                 )
                 .with_label("not declared on this type");
-                if let Some(s) = suggest(&name.name, candidates) {
+                let theirs = self.instead_in_std(tn, name);
+                if let Some(how) = theirs.as_ref().and_then(|(_, how)| *how) {
+                    d = d.with_note(how);
+                }
+                let to = match theirs {
+                    Some((to, _)) => Some(to).filter(|to| !to.is_empty()),
+                    None => members::nearest(&name.name, candidates),
+                };
+                if let Some(s) = to {
                     d = d.with_fix(
                         format!("change it to `{s}`"),
                         vec![Edit {
@@ -6773,6 +6838,10 @@ impl Checker<'_> {
                 // Whatever is inside, the Option or Result itself has no other member: an
                 // accumulator that `Fold(None, ...)` hasn't learnt the type of yet included.
                 if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str()) {
+                    return Ty::Unknown;
+                }
+                if let Some(d) = self.instead_of_inside(base, name) {
+                    self.err(d);
                     return Ty::Unknown;
                 }
                 let is_option = matches!(base, Ty::Option(_));
@@ -6860,55 +6929,17 @@ impl Checker<'_> {
                 if every || base.has_unknown() {
                     return Ty::Unknown;
                 }
-                let members = stdlib::members(base).unwrap_or_default();
                 let what = match base {
                     Ty::Str => "`string`".to_string(),
                     t => format!("`{t}`"),
                 };
-                let mut d = Diagnostic::error(
+                let d = Diagnostic::error(
                     "C0203",
                     format!("{what} has no member `{}`", name.name),
                     name.span,
                 )
                 .with_label("not in the standard library");
-                // The other collection's word for the same thing is the likeliest slip.
-                let alias = match (base, name.name.as_str()) {
-                    (Ty::List(_), "Length" | "Size") => Some("Count".to_string()),
-                    (Ty::Str, "Count" | "Size") => Some("Length".to_string()),
-                    (Ty::List(_), "Push" | "Append") => Some("Add".to_string()),
-                    (Ty::List(_), "Pop") => Some("RemoveLast".to_string()),
-                    (Ty::List(_), "Len" | "Lenght") => Some("Count".to_string()),
-                    // A name ending in `At` is a promise of position (decision 0041).
-                    (Ty::List(_), "Insert") => Some("InsertAt".to_string()),
-                    (Ty::Map(..), "TryGetValue") => Some("Get".to_string()),
-                    (Ty::List(_) | Ty::Str | Ty::Buffer(_), "ElementAt") => Some("Get".to_string()),
-                    (Ty::Str, "ToUpperCase") => Some("ToUpper".to_string()),
-                    (Ty::Str, "ToLowerCase") => Some("ToLower".to_string()),
-                    (Ty::Str, "Substring") => Some("Slice".to_string()),
-                    (Ty::List(_), other) => stdlib::alias(other).map(str::to_string),
-                    _ => None,
-                }
-                .or_else(|| habits::member_alias(base, &name.name, &members));
-                // `Remove(x)` takes a value in C#; `RemoveAt` takes an index, so it's no fix.
-                let near = (name.name != "Remove")
-                    .then(|| suggest(&name.name, members.iter().map(|(n, _)| *n)))
-                    .flatten();
-                // Another language's name for the member is certain; the nearest spelling is
-                // a guess.
-                let certain = alias.is_some();
-                if let Some(s) = alias.or(near) {
-                    let edits = vec![Edit {
-                        span: name.span,
-                        replacement: s.clone(),
-                    }];
-                    let message = format!("change it to `{s}`");
-                    d = if certain {
-                        d.with_certain_fix(message, edits)
-                    } else {
-                        d.with_fix(message, edits)
-                    };
-                }
-                let d = self.already_a_list(base, name, d);
+                let d = self.instead(base, name, d);
                 self.err(d);
                 Ty::Unknown
             }
@@ -6966,6 +6997,7 @@ impl Checker<'_> {
                 Ty::Opaque(iface, _) if iface == "Comparable" => {
                     candidates.push("CompareTo".to_string());
                 }
+                Ty::Opaque(iface, _) if !may_have(iface, &name.name) => {}
                 // A standard-library interface, whose members aren't listed yet.
                 _ => return Ty::Unknown,
             }
@@ -8658,14 +8690,14 @@ impl Checker<'_> {
                 if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
                     return self.with_timeout(base, name, args, span);
                 }
-                self.method_call(bt, name, args, expected, span)
+                self.call_member(bt, name, args, expected, span)
             }
             // `x?.Method(...)`: call it on the value inside, and wrap the result.
             ExprKind::OptField { base, name, op } => {
                 self.optional_on_a_name(base);
                 let bt = self.receiver(base);
                 match bt {
-                    Ty::Option(inner) => match self.method_call(*inner, name, args, None, span) {
+                    Ty::Option(inner) => match self.call_member(*inner, name, args, None, span) {
                         t @ (Ty::Option(_) | Ty::Void | Ty::Never) => t,
                         t if t.is_vague() => Ty::Unknown,
                         t => Ty::Option(Box::new(t)),
@@ -8676,7 +8708,7 @@ impl Checker<'_> {
                     }
                     t => {
                         let t = self.not_optional(t, *op, base.span);
-                        self.method_call(t, name, args, expected, span)
+                        self.call_member(t, name, args, expected, span)
                     }
                 }
             }
@@ -11349,6 +11381,19 @@ fn universal_member(base: &Ty, name: &str) -> Option<Ty> {
         "Equals" => Ty::Func(vec![base.clone()], Box::new(Ty::Bool), Caps::default()),
         _ => return None,
     })
+}
+
+/// Whether the standard interface `iface` may have a member `name`. Those the language has
+/// today have one each; one that comes later, such as a model's error, isn't known.
+fn may_have(iface: &str, name: &str) -> bool {
+    match iface {
+        "Comparable" => name == "CompareTo",
+        "Equatable" => name == "Equals",
+        "Hashable" => name == "GetHashCode",
+        "Display" => name == "ToDisplay",
+        "From" => name == "From",
+        _ => true,
+    }
 }
 
 /// What `Console` has.

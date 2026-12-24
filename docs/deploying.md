@@ -14,6 +14,11 @@ A program that only computes needs the same build and the same flag, and none of
 cairn build --release service.crn
 ```
 
+`cairn` here is the native command, from [a release](https://github.com/sanjay-bhat/cairn/releases):
+`--release` makes the smallest file, and npm's package doesn't have it. With the package,
+`npx --no-install cairn build service.crn` writes the same two files, larger and just as good
+to deploy.
+
 That writes two files beside each other, and both go in the image:
 
 | File | What it is |

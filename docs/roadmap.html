@@ -235,6 +235,8 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>a value is never read before it is set</b> (decision 0119). A function JavaScript called before the program's own statements had run could read a top-level number as 0. An import runs them first now, and any other early call is refused with the name of the value it is waiting for.</li>
+      <li>Draft 6, updated: <b>what a newcomer is told stays true</b> (decision 0118). The language in one page, the reference on the website, starters that install from npm, and types that the Vite plugin keeps in step with the program.</li>
       <li>Draft 6, updated: <b>one error for a habit from another language</b> (decision 0117). <code>throw</code>, <code>switch</code>, <code>const</code>, a ternary: each gets one message that says what Cairn has, where a <code>switch</code> used to get eleven that didn't.</li>
       <li>Draft 6, updated: <b>the last security review before v0.1</b> (decision 0116). Nothing critical or high; two medium and five low, all fixed. A handler can't pass one caller's data to the next through a value the compiler can't follow, <code>cairn mcp</code> reads no file through a link out of its folder, and a server bounds what half-sent requests can hold.</li>
       <li>Draft 6, updated: <b>seven small things before v0.1</b> (decision 0112). A number JSON can't hold is no longer sent to a tool as a blank; <code>namespace</code> gets an error that says what to write; the README names the right version to install, and says it is young.</li>
@@ -728,7 +730,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <div class="phase-top"><span class="num">From Phase 5</span><span class="track later">After v0.1</span></div>
       <h3>Every call recorded, files, a database, approvals</h3>
       <ul>
-        <li>Moved past v0.1 by decision 0096, with their designs as they were: record, replay and tracing for every capability, files and arguments, the typed model call, <code>Std.Db</code> and <code>Std.Kv</code>, log export, and <code>Manager</code>. <code>Std.Db</code> with SQLite is the first work after v0.1 (decision 0101); each of the others is scheduled when a user or a measurement asks for it</li>
+        <li>Moved past v0.1 by decision 0096, with their designs as they were: record, replay and tracing for every capability, files and arguments (<a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/your-own-program.md#what-a-program-cant-do-yet">the way round until then</a>), the typed model call, <code>Std.Db</code> and <code>Std.Kv</code>, log export, and <code>Manager</code>. <code>Std.Db</code> with SQLite is the first work after v0.1 (decision 0101); each of the others is scheduled when a user or a measurement asks for it</li>
       </ul>
       <details class="more">
         <summary aria-label="More of what moved from Phase 5"></summary>

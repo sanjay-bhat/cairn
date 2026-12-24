@@ -9,7 +9,10 @@
 //! plugin, which exports the functions themselves.
 
 use crate::codegen;
+use crate::db::Database;
 use crate::json::{self, Value};
+use crate::project::Role;
+use crate::syntax::ast::{ItemKind, TopDecl};
 use std::collections::{HashMap, HashSet};
 
 /// Which file the declarations are for.
@@ -21,8 +24,107 @@ pub enum Shape {
     Import,
 }
 
-/// The declarations for the module `wasm`, built from `source` (named in the header).
-pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
+/// The `///` comments of a program's declarations, which an editor shows for the import as it
+/// does for TypeScript's own. They are read from the source: a built module doesn't carry
+/// them. Each by what `cairn.exports` calls it: a function by the name JavaScript has it
+/// under, a type by its full name, and a record's field by both.
+#[derive(Default)]
+pub struct Docs {
+    functions: HashMap<String, String>,
+    types: HashMap<String, String>,
+    fields: HashMap<(String, String), String>,
+}
+
+impl Docs {
+    /// Those of every file `db` holds but a project's tests.
+    pub fn of(db: &Database) -> Docs {
+        let mut docs = Docs::default();
+        let files: Vec<(String, String)> = match db.layout() {
+            Some(l) => l
+                .members
+                .iter()
+                .filter(|m| m.role != Role::Test)
+                .map(|m| (m.path.clone(), m.namespace.clone()))
+                .collect(),
+            None => db.paths().map(|p| (p.to_string(), String::new())).collect(),
+        };
+        let root = db.layout().map_or("", |l| l.root.as_str());
+        for (path, namespace) in files {
+            // JavaScript has the root namespace's functions at the top, and `Orders.Find`
+            // for one of a namespace below it.
+            let below = namespace.strip_prefix(root).unwrap_or("");
+            let below = below.trim_start_matches('.');
+            for d in &db.parse(&path).file.decls {
+                if let TopDecl::Item(item) = d {
+                    docs.add(item, &namespace, below);
+                }
+            }
+        }
+        docs
+    }
+
+    fn add(&mut self, item: &crate::syntax::ast::Item, namespace: &str, below: &str) {
+        let full = |space: &str, name: &str| match space {
+            "" => name.to_string(),
+            s => format!("{s}.{name}"),
+        };
+        let name = match &item.kind {
+            ItemKind::Function(f) => {
+                if let Some(doc) = &item.doc {
+                    // Two of one name are told apart by nothing here: neither has a comment.
+                    self.functions
+                        .insert(full(below, &f.name.name), doc.clone());
+                }
+                return;
+            }
+            ItemKind::Record(r) => {
+                for p in &r.params {
+                    if let Some(doc) = &p.doc {
+                        let of = full(namespace, &r.name.name);
+                        self.fields.insert((of, p.name.name.clone()), doc.clone());
+                    }
+                }
+                &r.name.name
+            }
+            ItemKind::Enum(e) => &e.name.name,
+            ItemKind::Class(c) => &c.name.name,
+            ItemKind::Interface(i) => &i.name.name,
+            _ => return,
+        };
+        if let Some(doc) = &item.doc {
+            self.types.insert(full(namespace, name), doc.clone());
+        }
+    }
+
+    /// `doc` as TypeScript writes one, indented by `pad`; nothing for an empty one.
+    fn written(doc: Option<&String>, pad: &str) -> String {
+        let lines: Vec<String> = doc
+            .map(|d| d.trim())
+            .unwrap_or("")
+            .lines()
+            // The end of a comment, inside one, would end it.
+            .map(|l| l.trim_end().replace("*/", "*\\/"))
+            .collect();
+        match lines.as_slice() {
+            [] => String::new(),
+            [one] => format!("{pad}/** {} */\n", one.trim()),
+            many => {
+                let inside: String = many
+                    .iter()
+                    .map(|l| match l.is_empty() {
+                        true => format!("{pad} *\n"),
+                        false => format!("{pad} * {l}\n"),
+                    })
+                    .collect();
+                format!("{pad}/**\n{inside}{pad} */\n")
+            }
+        }
+    }
+}
+
+/// The declarations for the module `wasm`, built from `source` (named in the header), with
+/// the program's own comments, `docs`.
+pub fn declarations(wasm: &[u8], source: &str, shape: Shape, docs: &Docs) -> String {
     let lines = codegen::exports_lines(wasm);
     let parsed: Vec<Value> = lines.iter().filter_map(|l| json::parse(l).ok()).collect();
     let empty = Value::Obj(Vec::new());
@@ -32,6 +134,7 @@ pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
         names: HashMap::new(),
         taken: HashSet::new(),
         decls: Vec::new(),
+        docs,
     };
     // Each function, by its namespace: `Orders.Find` goes in `Orders`, and `Orders.Ship.Find`
     // in `Ship` within it, as the loader nests them.
@@ -65,9 +168,10 @@ pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
         }
         let path: Vec<&str> = name.split('.').collect();
         let (own, within) = path.split_last().unwrap_or((&name, &[]));
-        tree.at(within)
-            .lines
-            .push(format!("{own}({}): {ret};", params.join(", ")));
+        tree.at(within).lines.push((
+            format!("{own}({}): {ret};", params.join(", ")),
+            docs.functions.get(name),
+        ));
     }
     let mut out = format!(
         "// Written by `cairn` from {source}: the types of its `public` functions, read from what\n\
@@ -95,9 +199,10 @@ pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
             let taken: Vec<&str> = tree
                 .lines
                 .iter()
-                .map(|l| l.split('(').next().unwrap_or(""))
+                .map(|(l, _)| l.split('(').next().unwrap_or(""))
                 .collect();
-            for l in &tree.lines {
+            for (l, doc) in &tree.lines {
+                out.push_str(&Docs::written(*doc, ""));
                 // A function named as a word JavaScript keeps (`delete`) is declared under
                 // another name and exported under its own, which an export may be. The
                 // other name is one no function of the program has (`delete_` may be one).
@@ -135,13 +240,14 @@ pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
 
 /// The functions of one namespace, and the namespaces within it.
 #[derive(Default)]
-struct Tree {
-    lines: Vec<String>,
-    spaces: Vec<(String, Tree)>,
+struct Tree<'a> {
+    /// Each function's line, and its comment.
+    lines: Vec<(String, Option<&'a String>)>,
+    spaces: Vec<(String, Tree<'a>)>,
 }
 
-impl Tree {
-    fn at(&mut self, path: &[&str]) -> &mut Tree {
+impl<'a> Tree<'a> {
+    fn at(&mut self, path: &[&str]) -> &mut Tree<'a> {
         let Some((first, rest)) = path.split_first() else {
             return self;
         };
@@ -159,7 +265,8 @@ impl Tree {
     fn object(&self, depth: usize) -> String {
         let pad = "  ".repeat(depth + 1);
         let mut out = String::from("{\n");
-        for l in &self.lines {
+        for (l, doc) in &self.lines {
+            out.push_str(&Docs::written(*doc, &pad));
             out.push_str(&format!("{pad}{l}\n"));
         }
         for (s, sub) in &self.spaces {
@@ -223,6 +330,7 @@ struct Ts<'a> {
     names: HashMap<String, String>,
     taken: HashSet<String>,
     decls: Vec<String>,
+    docs: &'a Docs,
 }
 
 impl Ts<'_> {
@@ -304,8 +412,10 @@ impl Ts<'_> {
                         let desc = parts.get(1).unwrap_or(&Value::Null);
                         // An option or a patch may be left out.
                         let optional = desc.has("opt") || desc.has("patch");
+                        let of = (full_name(key).to_string(), field.to_string());
                         format!(
-                            "  {}{}: {};",
+                            "{}  {}{}: {};",
+                            Docs::written(ts.docs.fields.get(&of), "  "),
                             prop_name(field),
                             if optional { "?" } else { "" },
                             ts.ty(desc, Pos::In)
@@ -396,9 +506,18 @@ impl Ts<'_> {
         // Named before it is declared, so a type that holds itself refers to its own name.
         self.names.insert(key.to_string(), name.clone());
         let decl = declare(self, &name);
-        self.decls.push(decl);
+        // A handle has a comment of its own, about what TypeScript may do with it.
+        let own = decl.starts_with("declare const");
+        let doc = self.docs.types.get(full_name(key)).filter(|_| !own);
+        let doc = Docs::written(doc, "");
+        self.decls.push(doc + &decl);
         name
     }
+}
+
+/// The type a key of `types` names, without what it was given: `Acme.Box` of `Acme.Box<int>`.
+fn full_name(key: &str) -> &str {
+    key.split('<').next().unwrap_or(key)
 }
 
 /// `Box<int>` as an identifier: `Box_int`.

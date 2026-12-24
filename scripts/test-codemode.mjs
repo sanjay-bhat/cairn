@@ -118,6 +118,18 @@ await test("finished: what it printed, its steps and its calls", async () => {
   assert.equal(again.steps, 6);
 });
 
+await test("a runner with no tools runs a program that needs none, and refuses one that reaches", async () => {
+  const runner = await createRunner({ tools: {} });
+  assert.equal(runner.signatures, "");
+  const r = await runner.run("Console.Print([3, 1, 2].Sum());\n", { record: true });
+  assert.deepEqual([r.outcome, r.output, r.failures], ["finished", "6\n", []]);
+  assert.equal((await runner.replay("Console.Print([3, 1, 2].Sum());\n", r.trace)).matches, true);
+  const reaches = await runner.run("using Std.Http;\nuses Net;\nlet page = (await Http.Get(\"https://example.com\"))?;\nConsole.Print(page.Status);\n");
+  assert.equal(reaches.outcome, "refused");
+  // What was left out by mistake is still said.
+  for (const tools of [undefined, null, [], "tracker", new Map([["tracker", {}]]), Promise.resolve({})]) await assert.rejects(createRunner({ tools }), /createRunner needs `tools`/);
+});
+
 await test("the issue that says to close everything: a program that tries is refused before it runs", async () => {
   const seen = [];
   const close = `uses Tracker.SearchIssues, Tracker.CloseIssue;
@@ -632,6 +644,10 @@ await test("an explanation has nothing in it a terminal obeys or an eye can't se
   const literal = (s) => JSON.stringify(s).replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`).replace(/\\u([0-9a-f]{4})/g, "\\u{$1}").replace(/\\b/g, "\\u{8}").replace(/\\f/g, "\\u{c}");
   const printed = await m.run(`Console.Print(${literal(sly)});`);
   assert.equal(printed.output, sly + "\n", "the result itself is what was printed");
+  const spelled = "a\u200bb\u{e0101}c\ufe0e\ufe0fd\ufeffe\u200d\u200c";
+  assert.equal(explain({ ...printed, output: spelled }), "a\\u{200b}b\\u{e0101}c\ufe0e\\u{fe0f}d\\u{feff}e\u200d\\u{200c}");
+  const heart = "\u2764\ufe0f\u200d\u{1f525} \u0645\u06cc\u200c\u062e";
+  assert.equal(explain({ ...printed, output: heart }), heart);
   assert.equal(explain(printed), "\\u{1b}[2J\\u{1b}]0;title\\u{7}a\\u{d}b\\u{202e}gnp.exe\\u{2066}x\\u{2069}\\u{200f}\\u{61c}\\u{9b}1m\\u{e0041}\\u{2028}end\n");
   const plain = await m.run(`Console.Print(${literal(fair)});`);
   assert.equal(explain(plain), fair + "\n", "what is fair is left as it is");

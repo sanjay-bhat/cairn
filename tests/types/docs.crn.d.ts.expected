@@ -1,0 +1,24 @@
+// Written by `cairn` from docs.crn: the types of its `public` functions, read from what
+// the loader checks them against (decision 0049). Don't edit it: build again instead.
+
+/** One line of an order. */
+export interface Line {
+  /** What the shop calls it. */
+  Name: string;
+  Cents: number;
+}
+/** How far it has got. */
+export type State = { kind: "Sent" } | { kind: "Lost"; Why: string };
+declare const Basket$: unique symbol;
+/** A handle: TypeScript holds it and hands it back, and can't read or make one. */
+export type Basket = { readonly [Basket$]: true };
+
+/**
+ * The total in cents.
+ *
+ * Free postage above 5,000, and a comment that ends here: *\/ doesn't.
+ */
+export declare function Total(lines: Array<Line>): number;
+export declare function Track(id: number): State;
+/** A basket with nothing in it. */
+export declare function Empty(): Basket;

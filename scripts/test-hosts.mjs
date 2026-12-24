@@ -186,7 +186,9 @@ const listens = (cmd, argv = []) => async () => {
 // `crates/cairn/tests/secrets.rs` records from Node, on a host whose connections the loader
 // checks another way. Then the search for a key by itself, since it is made of patterns and
 // each engine has its own reading of those.
-const ATTACKS = ["secrets", "echoes"];
+// `early` calls a program before its values are set (decision 0119). `host-agents` is what a
+// Node host may have `fetch` connect with, which each Node keeps in its own way.
+const ATTACKS = ["secrets", "echoes", "early", "host-agents"];
 let attackBuilt = false;
 const attacked = (cmd, argv = []) => async () => {
   if (!attackBuilt) {
@@ -197,7 +199,7 @@ const attacked = (cmd, argv = []) => async () => {
     }
     attackBuilt = true;
   }
-  for (const name of ATTACKS) {
+  for (const name of ATTACKS.filter((name) => name !== "host-agents" || cmd === process.execPath)) {
     const r = await run(cmd, [...argv, `${name}.mjs`]);
     const want = readFileSync(resolve(`tests/host/${name}.txt`), "utf8");
     const wrong = parts(r.out + r.err, want);

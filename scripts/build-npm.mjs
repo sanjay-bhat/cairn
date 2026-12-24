@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const pkg = join(root, "npm/cairn-lang");
@@ -37,6 +37,13 @@ for (const leak of [homedir(), cargoHome, root, "/home/", "/Users/"]) {
 }
 writeFileSync(join(pkg, "compiler.wasm"), wasm);
 copyFileSync(join(root, "site/play/compiler.mjs"), join(pkg, "compiler.mjs"));
+// The language in one page, for a person or a model with only the package: its links lead to
+// the repository, since nothing they name is beside it here. (`primer.md`, for a model writing a
+// program in code mode, is measured, and is kept as it is.)
+const page = readFileSync(join(root, "docs/language.md"), "utf8")
+  .replace(/^<!-- .*? -->\n/gm, "")
+  .replace(/\]\((?!https?:)([^)#\s]+)(#[^)\s]*)?\)/g, (_, path, anchor = "") => `](https://github.com/sanjay-bhat/cairn/blob/main/${posix.join("docs", path)}${anchor})`);
+writeFileSync(join(pkg, "language.md"), page);
 // The licences, which go with every copy (Apache-2.0 asks it), and the crates compiled into
 // compiler.wasm with theirs, read from what cargo resolved, so the list can't fall behind.
 for (const f of ["LICENSE-MIT", "LICENSE-APACHE"]) copyFileSync(join(root, f), join(pkg, f));

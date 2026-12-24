@@ -1,0 +1,5 @@
+// `Length` and `Count` are properties: no parentheses.
+
+let xs = [1, 2];
+Console.Print("hello".Length);
+Console.Print(xs.Count);

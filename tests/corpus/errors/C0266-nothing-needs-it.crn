@@ -1,0 +1,5 @@
+// Nothing in the standard library needs `Fs` or `Db` yet: a binding of the program's own
+// can, and this program has none.
+uses Fs, Db;
+
+Console.Print("hello");

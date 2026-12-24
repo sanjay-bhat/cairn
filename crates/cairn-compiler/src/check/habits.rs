@@ -334,20 +334,7 @@ impl Checker<'_> {
     }
 
     /// `xs.Where(f).ToList()`: what gives a list needs nothing after it.
-    pub(super) fn already_a_list(&self, base: &Ty, name: &Ident, d: Diagnostic) -> Diagnostic {
-        const MADE: &[&str] = &[
-            "ToList",
-            "ToArray",
-            "AsEnumerable",
-            "toList",
-            "iter",
-            "into_iter",
-            "collect",
-            "to_vec",
-        ];
-        if !matches!(base, Ty::List(_)) || !MADE.contains(&name.name.as_str()) {
-            return d;
-        }
+    pub(super) fn already_a_list(&self, name: &Ident, d: Diagnostic) -> Diagnostic {
         let d = d.with_label("this is a list already: `Where` and `Select` give one");
         let (dot, end) = (name.span.start.saturating_sub(1), name.span.end + 2);
         let span = Span { start: dot, end };
@@ -364,21 +351,12 @@ impl Checker<'_> {
     }
 
     /// The source a span of this file covers.
-    fn text_of(&self, span: Span) -> &str {
+    pub(super) fn text_of(&self, span: Span) -> &str {
         let (start, end) = (
             (span.start - self.base) as usize,
             (span.end - self.base) as usize,
         );
         self.src.get(start..end).unwrap_or_default()
-    }
-
-    /// `Console.WriteLine`, C#'s name for `Print`, and the others'.
-    pub(super) fn console_alias(name: &str) -> Option<&'static str> {
-        matches!(
-            name,
-            "WriteLine" | "PrintLine" | "Println" | "Log" | "log" | "println" | "writeLine"
-        )
-        .then_some("Print")
     }
 }
 
@@ -397,40 +375,4 @@ pub(super) fn static_note(ty: &str, name: &str) -> Option<&'static str> {
         }
         _ => return None,
     })
-}
-
-/// Cairn's name for a member another language spells with a small first letter or another
-/// word (`xs.push(1)`, `s.toUpperCase()`), if the type has it.
-pub(super) fn member_alias(
-    base: &Ty,
-    name: &str,
-    members: &[(&'static str, Ty)],
-) -> Option<String> {
-    let mut letters = name.chars();
-    let first = letters.next()?;
-    let capital: String = first.to_uppercase().chain(letters).collect();
-    let word = match (base, capital.as_str()) {
-        (Ty::List(_) | Ty::Set(_) | Ty::Str, "Includes") => "Contains",
-        (Ty::Set(_), "Has") => "Contains",
-        (Ty::Map(..), "Has" | "Contains") => "ContainsKey",
-        (Ty::Map(..) | Ty::Set(_), "Size" | "Length") => "Count",
-        (Ty::Map(..) | Ty::Set(_), "Delete") => "Remove",
-        (Ty::List(_), "Length" | "Size" | "Len") => "Count",
-        (Ty::List(_), "Push" | "Append" | "Push_back") => "Add",
-        (Ty::List(_), "Pop") => "RemoveLast",
-        (Ty::Str, "Upper" | "To_uppercase" | "ToUpperCase") => "ToUpper",
-        (Ty::Str, "Lower" | "To_lowercase" | "ToLowerCase") => "ToLower",
-        (Ty::Str, "Strip") => "Trim",
-        (Ty::Str, "Startswith" | "Starts_with") => "StartsWith",
-        (Ty::Str, "Endswith" | "Ends_with") => "EndsWith",
-        (Ty::Str, "Len" | "Size") => "Length",
-        // Capitalised already, and known by the table before this one or not at all.
-        (_, same) if same == name => return None,
-        (Ty::List(_), other) => stdlib::alias(other).unwrap_or(other),
-        (_, other) => other,
-    };
-    members
-        .iter()
-        .find(|(n, _)| *n == word)
-        .map(|(n, _)| n.to_string())
 }

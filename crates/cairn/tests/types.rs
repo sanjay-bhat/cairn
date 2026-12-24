@@ -61,12 +61,13 @@ fn typescript_is_told_what_the_functions_take_and_give() {
         "shop.crn",
         "handles.crn",
         "names.crn",
+        "docs.crn",
         "use.mts",
         "import.ts",
     ] {
         std::fs::copy(here().join(f), dir.join(f)).unwrap();
     }
-    for f in ["shop.crn", "handles.crn"] {
+    for f in ["shop.crn", "handles.crn", "docs.crn"] {
         let (ok, said) = cairn(&dir, &["build", f]);
         assert!(ok, "{said}");
     }
@@ -74,11 +75,15 @@ fn typescript_is_told_what_the_functions_take_and_give() {
     assert!(ok, "{said}");
     let (ok, said) = cairn(&dir, &["types", "names.crn"]);
     assert!(ok, "{said}");
+    let (ok, said) = cairn(&dir, &["types", "docs.crn"]);
+    assert!(ok, "{said}");
     for (made, kept) in [
         ("shop.d.mts", "shop.d.mts.expected"),
         ("handles.d.mts", "handles.d.mts.expected"),
         ("shop.crn.d.ts", "shop.crn.d.ts.expected"),
         ("names.crn.d.ts", "names.crn.d.ts.expected"),
+        ("docs.d.mts", "docs.d.mts.expected"),
+        ("docs.crn.d.ts", "docs.crn.d.ts.expected"),
     ] {
         expect(kept, &std::fs::read_to_string(dir.join(made)).unwrap());
     }
@@ -186,6 +191,17 @@ fn a_public_function_javascript_doesnt_get_is_named() {
     assert!(
         said.contains("Run it with") && !types.contains("Not given"),
         "{said}{types}"
+    );
+    // One that uses something is run with it granted: the command said is one that works.
+    let (said, _) =
+        build("using Std.Time;\nuses Clock;\nConsole.Print(Time.Now() == Time.Now());\n");
+    assert!(said.contains(".mjs --grant Clock`."), "{said}");
+    let (said, _) = build(
+        "[Js(\"Q\", module: \"m\")]\nextern int Q() uses Ffi;\nuses Ffi;\nConsole.Print(Q());\n",
+    );
+    assert!(
+        said.contains(".mjs --grant Ffi --module m=<its file>`."),
+        "{said}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

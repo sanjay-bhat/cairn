@@ -3,13 +3,15 @@ error[C0248]: `Acme` is the name of this project's root namespace
    |
  4 | record Acme(int Size);
    |        ^^^^ a declaration can't take it
-   = note: a dotted name's first part is looked for as a bare name first, so this would hide every full name under `Acme`, as in `Acme.Name`; give it another name
+   = note: a dotted name's first part is looked for as a bare name first, so this would hide every full name under `Acme`, as in `Acme.Name`
+   = note: to keep `Acme`, give the namespace another name: `namespace = "AcmeApp"` under `[package]` in cairn.toml. It comes from the project's name when that line isn't there. Or give the declaration another name
 
 error[C0248]: `Std` is the name of the standard library's namespace
   --> src/names.crn:5:5
    |
  5 | int Std() => 0;
    |     ^^^ a declaration can't take it
-   = note: a dotted name's first part is looked for as a bare name first, so this would hide every full name under `Std`, as in `Std.Name`; give it another name
+   = note: a dotted name's first part is looked for as a bare name first, so this would hide every full name under `Std`, as in `Std.Name`
+   = note: give it another name
 
 Checked 2 files: 2 errors.

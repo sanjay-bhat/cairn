@@ -1,0 +1,120 @@
+error[C0203]: `Set<int>` has no member `has`
+  --> errors/C0203-foreign-members-more.crn:6:20
+   |
+ 6 | Console.Print(seen.has(1));
+   |                    ^^^ not in the standard library
+help: change it to `Contains`
+
+error[C0203]: `Set<int>` has no member `union`
+  --> errors/C0203-foreign-members-more.crn:7:20
+   |
+ 7 | Console.Print(seen.union([3].ToSet()));
+   |                    ^^^^^ not in the standard library
+   = note: there is no such method: go over the other with `foreach` and `Add`, or keep what fits with `a.ToList().Where(x => b.Contains(x)).ToSet()`
+
+error[C0203]: `Deque<int>` has no member `enqueue`
+  --> errors/C0203-foreign-members-more.crn:10:7
+   |
+10 | queue.enqueue(1);
+   |       ^^^^^^^ not in the standard library
+help: change it to `PushBack`
+
+error[C0203]: `Deque<int>` has no member `dequeue`
+  --> errors/C0203-foreign-members-more.crn:11:21
+   |
+11 | Console.Print(queue.dequeue());
+   |                     ^^^^^^^ not in the standard library
+help: change it to `PopFront`
+
+error[C0203]: `int?` has no member `unwrapOr`
+  --> errors/C0203-foreign-members-more.crn:14:20
+   |
+14 | Console.Print(some.unwrapOr(0));
+   |                    ^^^^^^^^ not a member of it, or of what is inside
+   = note: `??` gives a value to use when there is none: `x ?? 0`
+
+error[C0203]: `int?` has no member `HasValue`
+  --> errors/C0203-foreign-members-more.crn:15:20
+   |
+15 | Console.Print(some.HasValue);
+   |                    ^^^^^^^^ not a member of it, or of what is inside
+   = note: a pattern asks: `x is Some(_)`, or `x is Some(v)` to have the value as well
+
+error[C0203]: `int?` has no member `flatMap`
+  --> errors/C0203-foreign-members-more.crn:16:20
+   |
+16 | Console.Print(some.flatMap(x => Some(x)));
+   |                    ^^^^^^^ not a member of it, or of what is inside
+help: change it to `AndThen`
+
+error[C0203]: `Result<int, string>` has no member `isOk`
+  --> errors/C0203-foreign-members-more.crn:19:20
+   |
+19 | Console.Print(read.isOk());
+   |                    ^^^^ not a member of it, or of what is inside
+   = note: a pattern asks: `r is Ok(_)`, or `r is Ok(v)` to have the value as well
+
+error[C0203]: `Result<int, string>` has no member `getOrElse`
+  --> errors/C0203-foreign-members-more.crn:20:20
+   |
+20 | Console.Print(read.getOrElse(0));
+   |                    ^^^^^^^^^ not a member of it, or of what is inside
+   = note: a `match` gives a value for each: `match (r) { Ok(v) => v, Err(_) => 0 }`
+
+error[C0203]: `double` has no member `toFixed`
+  --> errors/C0203-foreign-members-more.crn:22:21
+   |
+22 | Console.Print((1.5).toFixed(2));
+   |                     ^^^^^^^ a number has only `ToString` and `CompareTo`
+   = note: a number is written with a format: `$"{x:F2}"` for two decimals, `$"{n:D3}"` for zeros in front
+
+error[C0203]: `int` has no member `abs`
+  --> errors/C0203-foreign-members-more.crn:23:20
+   |
+23 | Console.Print((-1).abs());
+   |                    ^^^ a number has only `ToString` and `CompareTo`
+   = note: it is a function of `Math`: `Math.Abs(x)`, `Math.Round(x)`, `Math.Pow(x, 2.0)`
+
+error[C0203]: `List<int>` has no member `at`
+  --> errors/C0203-foreign-members-more.crn:24:22
+   |
+24 | Console.Print([1, 2].at(0));
+   |                      ^^ not in the standard library
+   = note: it gives an option, `None` when the place isn't there; `x[i]` is for one you know is there, and counting starts at 0
+help: change it to `Get`
+
+error[C0203]: `string` has no member `charAt`
+  --> errors/C0203-foreign-members-more.crn:25:23
+   |
+25 | Console.Print("hello".charAt(0));
+   |                       ^^^^^^ not in the standard library
+   = note: it gives an option, `None` when the place isn't there; `x[i]` is for one you know is there, and counting starts at 0
+help: change it to `Get`
+
+error[C0203]: `string` has no member `indexOf`
+  --> errors/C0203-foreign-members-more.crn:26:21
+   |
+26 | Console.Print("a-b".indexOf("-"));
+   |                     ^^^^^^^ not in the standard library
+help: change it to `IndexOf`
+
+error[C0204]: a function can't be printed
+  --> errors/C0203-foreign-members-more.crn:27:15
+   |
+27 | Console.Print(Duration.Minutes(90).Seconds);
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ call it, and print what it gives back
+
+error[C0203]: `Duration` has no member `add`
+  --> errors/C0203-foreign-members-more.crn:28:36
+   |
+28 | Console.Print(Duration.Minutes(90).add(Duration.Zero()));
+   |                                    ^^^ not declared on this type
+help: change it to `Plus`
+
+error[C0203]: `Console` has no member `log`
+  --> errors/C0203-foreign-members-more.crn:29:9
+   |
+29 | Console.log("done");
+   |         ^^^ it has `Print` and `Write`
+help: change it to `Print`
+

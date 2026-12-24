@@ -4,6 +4,7 @@ warning[C0266]: this file declares Fs, and none of its statements, tests or eval
  5 | uses Net, Fs, Db;
    |           ^^ not used
    = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+   = note: nothing in the standard library uses `Fs` yet: today a program reaches files only through JavaScript, with an `extern` that says `uses Fs`
 help: remove Fs
 
 warning[C0266]: `Add` declares Net, and nothing in it uses it

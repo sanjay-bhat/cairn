@@ -1,0 +1,8 @@
+// A map has no `Set`: a value is put in it by its key.
+
+var prices = ["oslo": 300];
+prices["city"] = 400;
+prices["city"] = 400;
+prices["city"] = 400;
+Console.Print(prices.ContainsKey("city"));
+Console.Print(prices.Count);

@@ -1,0 +1,16 @@
+// Names other languages have for what a list, a string and a number do here. Each is
+// answered with Cairn's name, or with how the thing is written.
+
+var xs = [3, 1, 2];
+let text = "hello";
+let n = 7;
+
+let mapped = xs.map(x => x * 2);
+let kept = xs.filter(x => x > 1);
+xs.push(4);
+Console.Print(xs.length);
+Console.Print(text.toUpperCase());
+Console.Print(text.substring(1, 3));
+Console.Print(xs.reduce((a, x) => a + x, 0));
+Console.Print(n.toString());
+Console.Print(xs.Banana);

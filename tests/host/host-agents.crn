@@ -1,0 +1,8 @@
+// The host's half is `host-agents.mjs`: what `Http` connects with, when the host has given
+// `fetch` something of its own to connect with.
+using Std.Http;
+
+public async string Read(string url) uses Net => match (await Http.Get(url)) {
+    Ok(r) => $"{r.Status} {r.Text()}",
+    Err(e) => $"{e}",
+};

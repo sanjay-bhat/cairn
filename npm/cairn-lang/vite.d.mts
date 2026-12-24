@@ -13,6 +13,13 @@ export interface CairnOptions {
    * project's `cairn.toml` says where each comes from; anything else is resolved by name.
    */
   modules?: string[];
+  /**
+   * What to do with `pricing.crn.d.ts`, the types TypeScript reads for `import "./pricing.crn"`.
+   * `"write"` (the default) writes it beside each imported file whenever the program's types
+   * change. `"check"` writes nothing, and fails a build in which it is missing or out of
+   * date: for CI. `false` leaves it alone.
+   */
+  types?: "write" | "check" | false;
 }
 
 /** Importing a `.crn` file builds its program and gives its `public` functions. */

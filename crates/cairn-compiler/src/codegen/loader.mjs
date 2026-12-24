@@ -795,6 +795,11 @@ function offeredFunctions(lines, cx, run) {
       if (arguments.length > params.length) {
         throw new TypeError(`\`${shown}\` takes ${params.length} argument${params.length === 1 ? "" : "s"}, and was given ${arguments.length}`);
       }
+      // The values it needs are given by the program's own statements, and a number not set
+      // yet would be read as 0 (decision 0119).
+      if (x.reads !== undefined && !run.set(x.reads[1])) {
+        throw new CairnHostError(`\`${shown}\` reads \`${x.reads[0]}\`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: \`await call("main")\`, where \`instantiate()\` gave you \`call\``);
+      }
       const args = blank(params.length);
       for (let i = 0; i < params.length; i++) {
         let plain;
@@ -2007,10 +2012,12 @@ const lookups = { __proto__: null };
 const lookupFor = async (kind) =>
   (lookups[kind] ??= await (async () => {
     const { default: dns } = await import("node:dns");
-    return (hostname, options, done) => {
+    return (hostname, options, done, ask = dns.lookup) => {
       if (typeof options === "function") [done, options] = [options, {}];
-      dns.lookup(hostname, { ...options, all: true }, (error, found) => {
+      ask(hostname, { ...options, all: true }, (error, found, family) => {
         if (error) return done(error);
+        // A host's own may give one address, whatever it was asked for.
+        if (!Array.isArray(found)) found = [{ address: found, family }];
         const may = found.filter(({ address }) => {
           const is = addressKind(address);
           return is === null || (kind === "named" && is === "private");
@@ -2045,27 +2052,61 @@ const neverMade = (e) => {
   return false;
 };
 
+// Where undici keeps the agent every `fetch` connects with: from its version 8 (Node 26's) in
+// the second place, with a wrapper of it in the first for older callers.
+const agentAt = (n) => globalThis[Symbol.for(`undici.globalDispatcher.${n}`)];
+
+// How to make an agent like `set`, the one `fetch` connects with, that looks names up through
+// us: Node's own, one npm's `undici` made when something imported it, or the host's with its
+// certificates and limits. Null for one that connects in a way of the host's own (a proxy, a
+// connector, an interceptor), which nothing of ours may go round: it resolves the names.
+const agentLike = (set) => {
+  const Made = set?.constructor;
+  if (Made?.name === "Dispatcher1Wrapper") {
+    // npm's `undici` 8 on an older Node. What it wraps is in the other place.
+    const inner = set === agentAt(1) ? agentLike(agentAt(2)) : null;
+    return inner && ((lookup) => new Made(inner(lookup)));
+  }
+  if (Made?.name !== "Agent" || set.dispatch !== Made.prototype.dispatch) return null;
+  const held = (what) => set[Object.getOwnPropertySymbols(set).find((s) => s.description === what)];
+  const factory = held("factory");
+  if (factory !== undefined && factory.name !== "defaultFactory") return null;
+  const given = held("options");
+  const connect = given?.connect;
+  if (typeof connect === "function") return null;
+  // A lookup of the host's (one that keeps answers, say) is asked, and its answers checked.
+  const theirs = connect?.lookup;
+  // Its limits of five minutes, for the head and between two pieces of a body, are off unless
+  // the host set them: ours are what the program asked for, and a longer one was cut short.
+  return (lookup) => new Made({ headersTimeout: 0, bodyTimeout: 0, ...given, connect: { ...connect, lookup: theirs === undefined ? lookup : (name, options, done) => lookup(name, options, done, theirs) } });
+};
+
 // One request, with its connection held to `kind`. Node's `fetch` takes the agent that
 // connects; Bun's and Deno's take none, so there the request is Node's own `request`. A
 // page's and an edge worker's connections are their platform's to hold.
 async function httpConnect(at, init, kind, agents) {
   if (HOST === "bun" || HOST === "deno") return httpRequest(at, init, kind, agents);
   if (HOST !== "node" || IN_WORKERD) return fetch(at, init);
-  // The one this Node's `fetch` uses. From undici 8 (Node 26) that is the second, and what the
-  // first holds is a wrapper of it for older callers: taken for a host's own, it left a name
-  // free to lead anywhere once the host had used `fetch`.
-  const shared = globalThis[Symbol.for(`undici.globalDispatcher.${parseInt(process.versions.undici, 10) >= 8 ? 2 : 1}`)];
-  const by = shared?.constructor?.name;
-  // A host that set a dispatcher of its own, a proxy's, resolves names there.
-  if (shared !== undefined && by !== "Agent" && !by?.endsWith("Wrapper")) return fetch(at, init);
-  if (agents[kind] === undefined) {
-    const lookup = await lookupFor(kind);
-    if (by !== "Agent") return httpRequest(at, init, kind, agents);
-    // Its own limits of five minutes, for the head and between two pieces of a body, are
-    // off: ours are what the program asked for, and a longer one was cut short here.
-    agents[kind] ??= new shared.constructor({ connect: { lookup }, headersTimeout: 0, bodyTimeout: 0 });
+  const place = parseInt(process.versions.undici, 10) >= 8 ? 2 : 1;
+  let set = agentAt(place);
+  if (set === undefined) {
+    // Nothing has used `fetch`, and no host has set an agent: nothing of theirs to keep.
+    if (agentAt(3 - place) === undefined) {
+      await lookupFor(kind);
+      return httpRequest(at, init, kind, agents);
+    }
+    // One was set in the place this Node doesn't use. Reading a class of `fetch`'s loads it,
+    // and then there is the one it will connect with, whatever it made of that.
+    new Headers();
+    set = agentAt(place);
   }
-  return fetch(at, { ...init, dispatcher: agents[kind] });
+  // A host may set another between two requests.
+  if (agents[kind]?.set !== set) {
+    const like = agentLike(set);
+    agents[kind] = { set, own: like && like(await lookupFor(kind)) };
+  }
+  const { own } = agents[kind];
+  return own === null ? fetch(at, init) : fetch(at, { ...init, dispatcher: own });
 }
 // What undoes a coding an answer was sent in, as Node's own `fetch` does: one that ends
 // early, or holds nothing, gives what there was. `deflate` is sent with a header or without.
@@ -3160,9 +3201,10 @@ function onPurpose(method, headers) {
 
 // Whether a request comes from a page on another site, by what a browser says and a page
 // can't: `Sec-Fetch-Site`, and where there is none, an `Origin` that isn't the request's own
-// `host`. A tool or a webhook sends neither. `Origin: null` says nothing of where it is
-// from. `own` says the origin has been held to the server's names already (`misdirected`),
-// which a proxy in front makes other than the `Host`.
+// `host`. A tool or a webhook sends neither. `Origin: null` is a page the browser won't name:
+// one in a sandboxed frame, which any site can make. `own` says the origin has been held to
+// the server's names already (`misdirected`), which a proxy in front makes other than the
+// `Host`.
 function fromElsewhere(headers, host, own) {
   let site = "";
   let origin = "";
@@ -3176,7 +3218,7 @@ function fromElsewhere(headers, host, own) {
   }
   if (own && origin !== "" && origin !== "null") return false;
   if (site === "cross-site") return true;
-  if (site === "same-origin" || site === "same-site" || site === "none" || origin === "" || origin === "null") return false;
+  if (site === "same-origin" || site === "same-site" || site === "none" || origin === "") return false;
   let from;
   try {
     from = new URL(origin);
@@ -6625,7 +6667,7 @@ export async function instantiate(given = {}) {
     }
   };
   // The program's `public` functions, checked: what TypeScript imports.
-  const functions = bound[OFFERED]?.({ enter, call: (name, args) => apply(call, undefined, [name, ...fresh(args)]) }) ?? { __proto__: null };
+  const functions = bound[OFFERED]?.({ enter, set: (nth) => wasm["cairn.set"]?.value >= nth, call: (name, args) => apply(call, undefined, [name, ...fresh(args)]) }) ?? { __proto__: null };
   // `serve`, for a program that serves: `handle(request)` answers one, which is all an
   // edge worker's `fetch` is; `stop()` ends it; `listening` says where, once it listens.
   return { exports: instance.exports, functions, output, module, call, waits: waiting, serve: server?.front, stepsTaken };

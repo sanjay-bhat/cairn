@@ -94,7 +94,7 @@ if (Cheapest(books) is Some(book)) {
 Console.Print($"the key is {key}");
 ```
 
-JSON names start with a small letter: `Title` is read from `title`, and written as it.
+JSON names start with a small letter: `Title` is read from `title`, and written as it. A field that the JSON may leave out is a type with `?`, such as `double? Price`: a default value in the record doesn't cover for it.
 
 `?` ends the program with the reason if a step fails: the key isn't set, no answer came, or the answer wasn't a list of books.
 
@@ -137,8 +137,28 @@ A test is never given a key, and reaches the network only if it says `[Allow(Net
 
 ## What a program can't do yet
 
-**No files, no command-line arguments, no standard input.** Cairn has nothing of its own for them, and v0.1 won't get it. Two things do for now:
+**No files, no command-line arguments, no standard input.** Cairn has nothing of its own for them, and v0.1 won't get it. v0.1 has no database either. What does for now:
 
+- **Read it in TypeScript, and pass the values in.** The Cairn part then needs no permission at all, and is tested with no file in sight. It suits anything that already has a TypeScript or JavaScript side. Say `lines.crn` is:
+
+  ```cairn
+  /// How many of `lines` say something.
+  public int Full(List<string> lines) => lines.CountWhere(l => !l.Trim().IsEmpty);
+  ```
+
+  Then Node reads the file, or your database's own client reads its rows, and Cairn is handed the result. (Node takes the file below as it is once `package.json` says `"type": "module"`: `npm pkg set type=module`.)
+
+  ```ts
+  import { readFileSync } from "node:fs";
+  import { instantiate } from "./lines.mjs"; // `cairn build lines.crn` wrote it, with its types
+
+  const { functions } = await instantiate();
+  console.log(functions.Full(readFileSync("notes.txt", "utf8").split("\n")));
+  ```
+
+  Where the functions read a top-level `let` of the program's, run its statements first: `const { functions, call } = await instantiate(); await call("main");`. A function that needs one refuses until then.
+
+  In a bundler, `import { Full } from "./lines.crn"` does the same ([the package's page](../npm/cairn-lang/README.md#in-a-bundler) says how).
 - **A setting in place of an argument:** `Env.Get("NOTES")?` with `--grant "Env(NOTES)"`, run as `NOTES=notes.txt npx --no-install cairn run ...`.
 - **A few lines of JavaScript** that the program binds and you hand over. Say `files.mjs` is:
 
@@ -170,4 +190,4 @@ One file needs no `cairn.toml`. The command says the same things:
 npx --no-install cairn run --grant "Net(127.0.0.1:8431)" --secret BOOKS_KEY=127.0.0.1:8431 app.crn
 ```
 
-`npx --no-install cairn run --help` explains each option. Everything a program can call is in [the standard library](standard-library.md).
+`npx --no-install cairn run --help` explains each option. Everything a program can call is in [the standard library](standard-library.md), and [the language in one page](language.md) is the short way in from TypeScript or C#.

@@ -1,0 +1,10 @@
+warning[C0266]: this file declares Fs, Db, and none of its statements, tests or evals uses them
+  --> errors/C0266-nothing-needs-it.crn:3:6
+   |
+ 3 | uses Fs, Db;
+   |      ^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+   = note: nothing in the standard library uses `Fs` yet: today a program reaches files only through JavaScript, with an `extern` that says `uses Fs`
+   = note: nothing in the standard library uses `Db` yet: today a program reaches a database only through JavaScript, with an `extern` that says `uses Db`
+help: remove Fs, Db
+

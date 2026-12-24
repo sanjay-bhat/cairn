@@ -1,8 +1,6 @@
 // Benchmark: breadth-first search over a square grid with random walls.
 // Measures allocation, records as set elements, and the queue (decision 0011).
 
-using Std.Collections;
-
 record Cell(int Row, int Col);
 
 /// Searches a `size` by `size` grid from the top-left corner. The answer packs how many

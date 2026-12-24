@@ -18,7 +18,7 @@ JSON from another site, which its browser asked about first: 201
 a form from its own page, with a header: 400
 from its own page behind a proxy that renames it: 400
 from a page of the same site, with a header: 400
-from a page whose origin is `null`, with a header: 400
+from a page whose origin is `null`, with a header: 403
 from a tool or a webhook, with a header: 400
 from a tool, with none: 403
 at a port written out: 400

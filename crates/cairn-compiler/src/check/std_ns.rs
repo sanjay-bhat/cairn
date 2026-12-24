@@ -13,8 +13,9 @@
 
 use std::sync::OnceLock;
 
+use crate::check::symbols::suggest;
 use crate::check::ty::Ty;
-use crate::diag::{file_base, Span, MAX_USER_FILES};
+use crate::diag::{file_base, Diagnostic, Edit, Span, MAX_USER_FILES};
 use crate::syntax::ast::{File, ItemKind, TopDecl};
 
 pub struct Namespace {
@@ -28,6 +29,170 @@ pub struct Namespace {
     /// Whether every program opens it without a `using`: the types the language declares
     /// in Cairn (`ToolError`, decision 0093).
     pub always: bool,
+}
+
+/// Namespaces that are designed, or asked for by the roadmap, and aren't there yet: what
+/// each will be for, and what a program does until then.
+const PLANNED: &[(&str, &str, &str)] = &[
+    (
+        "Std.Ai",
+        "calling a model",
+        "a request to a model's service goes through `Std.Http`, or JavaScript makes the call and passes the answer in",
+    ),
+    (
+        "Std.Db",
+        "SQLite and Postgres",
+        "JavaScript reads the database and passes the rows to a `public` function",
+    ),
+    (
+        "Std.Kv",
+        "a store the host keeps",
+        "JavaScript keeps it and passes in what is needed",
+    ),
+    (
+        "Std.Fs",
+        "files",
+        "JavaScript reads the file and passes its text to a `public` function",
+    ),
+];
+
+/// What other languages, or a guess, call one of those.
+const PLANNED_WORDS: &[(&str, &str)] = &[
+    ("Io", "Std.Fs"),
+    ("File", "Std.Fs"),
+    ("Files", "Std.Fs"),
+    ("FileSystem", "Std.Fs"),
+    ("Path", "Std.Fs"),
+    ("Sql", "Std.Db"),
+    ("Sqlite", "Std.Db"),
+    ("Postgres", "Std.Db"),
+    ("Database", "Std.Db"),
+    ("Data", "Std.Db"),
+    ("Llm", "Std.Ai"),
+    ("Agents", "Std.Ai"),
+    ("Agent", "Std.Ai"),
+    ("Cache", "Std.Kv"),
+];
+
+/// What needs no `using`, by the name someone might look for it under.
+const ALWAYS_THERE: &[&str] = &[
+    "Collections",
+    "Console",
+    "Text",
+    "String",
+    "List",
+    "Map",
+    "Set",
+    "Deque",
+    "Option",
+    "Result",
+    "Math",
+    "Log",
+    "Logging",
+    "Assert",
+    "Testing",
+    "Test",
+    "Linq",
+    "Task",
+    "Tasks",
+    "Async",
+    "Buffer",
+    "Bytes",
+];
+
+/// The other languages' words for a namespace that is here.
+const HERE_AS: &[(&str, &str)] = &[
+    ("Net", "Std.Http"),
+    ("Web", "Std.Http"),
+    ("Fetch", "Std.Http"),
+    ("Clock", "Std.Time"),
+    ("Date", "Std.Time"),
+    ("DateTime", "Std.Time"),
+    ("Rand", "Std.Random"),
+    ("Hash", "Std.Crypto"),
+    ("Security", "Std.Crypto"),
+    ("Html", "Std.Dom"),
+    ("Environment", "Std.Env"),
+    ("Process", "Std.Env"),
+    ("Serialization", "Std.Json"),
+];
+
+/// Whether `path` is one of the standard library's, there or not.
+pub fn is_std_path(path: &str) -> bool {
+    path == "Std" || path.starts_with("Std.")
+}
+
+/// What is wrong with `using path;`, at `at`, where `path` is under `Std`: `None` if it is
+/// one of the standard library's namespaces.
+pub fn wrong_using(path: &str, at: Span) -> Option<Diagnostic> {
+    if path != "Std" && NAMESPACES.iter().any(|ns| ns.path == path) {
+        return None;
+    }
+    let short = path.strip_prefix("Std.").unwrap_or("");
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let word = |table: &[(&str, &'static str)]| {
+        table.iter().find(|(w, _)| same(w, short)).map(|(_, p)| *p)
+    };
+    let planned = PLANNED
+        .iter()
+        .find(|(p, ..)| same(p, path) || word(PLANNED_WORDS) == Some(*p));
+    if let Some((planned, what, until)) = planned {
+        // C0301 with this note, as for anything else that is planned: `cairn test` skips
+        // the file and doesn't fail it.
+        return Some(
+            Diagnostic::error("C0301", format!("`{planned}` isn't there yet"), at)
+                .with_label(format!("it will be for {what}"))
+                .with_note(crate::codegen::AFTER_V0_1_NOTE)
+                .with_note(format!("until then, {until}")),
+        );
+    }
+    let d = Diagnostic::error(
+        "C0240",
+        format!("the standard library has no namespace `{path}`"),
+        at,
+    );
+    if ALWAYS_THERE.iter().any(|w| same(w, short)) {
+        return Some(
+            d.with_label("what this would open needs no `using`")
+                .with_note("lists, maps, sets, strings, `Option`, `Result`, `Task`, `Console`, `Math`, `Log` and `Assert` are always there")
+                .with_certain_fix(
+                    "remove the line",
+                    vec![Edit {
+                        span: at,
+                        replacement: String::new(),
+                    }],
+                ),
+        );
+    }
+    let there: Vec<&'static str> = NAMESPACES
+        .iter()
+        .filter(|ns| !ns.always)
+        .map(|ns| ns.path)
+        .collect();
+    let near = word(HERE_AS).map(str::to_string).or_else(|| {
+        // The part after `Std.` alone: `Std.` would make any two names look near.
+        let parts = there.iter().filter_map(|p| p.strip_prefix("Std."));
+        suggest(short, parts).map(|n| format!("Std.{n}"))
+    });
+    let d = d.with_label("not one of them");
+    Some(match near {
+        Some(n) => d.with_fix(
+            format!("change it to `{n}`"),
+            vec![Edit {
+                span: at,
+                replacement: format!("using {n};"),
+            }],
+        ),
+        None => d.with_note(format!("it has {}", quoted(&there))),
+    })
+}
+
+fn quoted(names: &[&str]) -> String {
+    let q: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    match q.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => q.join(""),
+    }
 }
 
 /// The first file number a namespace has: every project's files come before it.
@@ -470,6 +635,47 @@ pub fn joined(file: &File, used: &[&Namespace]) -> File {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `using` under `Std` opens a namespace that is there, or says which kind of missing
+    /// it is.
+    #[test]
+    fn a_using_of_the_standard_library_is_checked() {
+        let said = |path: &str| wrong_using(path, Span::at(0));
+        for ns in NAMESPACES.iter().filter(|ns| ns.path != "Std") {
+            assert_eq!(said(ns.path), None);
+        }
+        let fix = |path: &str| {
+            let d = said(path).unwrap();
+            (
+                d.code,
+                d.fixes.first().map(|f| (f.message.clone(), f.certain)),
+            )
+        };
+        assert_eq!(
+            fix("Std.Jsn"),
+            ("C0240", Some(("change it to `Std.Json`".into(), false)))
+        );
+        assert_eq!(
+            fix("Std.DateTime"),
+            ("C0240", Some(("change it to `Std.Time`".into(), false)))
+        );
+        assert_eq!(
+            fix("Std.Collections"),
+            ("C0240", Some(("remove the line".into(), true)))
+        );
+        assert_eq!(fix("Std.Banana"), ("C0240", None));
+        assert_eq!(fix("Std"), ("C0240", None));
+        for path in ["Std.Fs", "Std.Db", "Std.Ai", "Std.Kv", "Std.IO"] {
+            let d = said(path).unwrap();
+            assert!(crate::codegen::later_phase_gap(&d), "{path}: {d:?}");
+            assert!(d.fixes.is_empty(), "{path}");
+        }
+        assert_eq!(said("Std.IO").unwrap().message, "`Std.Fs` isn't there yet");
+        // One that has been built comes off the list of those that aren't there.
+        for (path, ..) in PLANNED {
+            assert!(NAMESPACES.iter().all(|ns| ns.path != *path), "{path}");
+        }
+    }
 
     /// Each namespace checks with nothing to say: its bodies are never checked with a
     /// program, so this is where a mistake in one is found.

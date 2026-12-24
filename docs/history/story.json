@@ -4878,6 +4878,54 @@
      "sources": [
       "decision:0117"
      ]
+    },
+    {
+     "id": "d0118-map",
+     "title": "The map that redraws itself",
+     "scene": "fork",
+     "caption": "The streets moved. The map in the visitor's hand did not, and TypeScript walked them into a wall.",
+     "options": [
+      {
+       "label": "The build redraws the map",
+       "chosen": true
+      },
+      {
+       "label": "Trust somebody to remember"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A file Cairn didn't write is never overwritten."
+      }
+     ],
+     "sources": [
+      "decision:0118"
+     ]
+    },
+    {
+     "id": "d0119-till",
+     "title": "The till that said nothing",
+     "scene": "fork",
+     "caption": "JavaScript asked for the price before the program had written its rate down. An empty box reads as 0, so the bike was free.",
+     "options": [
+      {
+       "label": "Refuse, and name the box",
+       "chosen": true
+      },
+      {
+       "label": "Two hours times nothing"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "It is never answered with a zero or a null pointer."
+      }
+     ],
+     "sources": [
+      "decision:0119"
+     ]
     }
    ]
   },

@@ -1,6 +1,6 @@
-// `Llm` is the library's only where a file opens `Std.Ai`: a program's own type of that name
-// is its own, to extend as it likes, and asking a model is no part of a program that only
-// handles its errors.
+// A program that handles what asking a model can give, and asks none, so it uses nothing. And
+// a type of the program's own is its own to extend, whatever the library calls one of its
+// (C0307 is about the library's).
 using Std.Ai;
 
 record Db(string Name);

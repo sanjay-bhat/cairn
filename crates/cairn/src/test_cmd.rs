@@ -222,7 +222,9 @@ pub fn test_command(args: &[String]) -> Outcome {
         }
         i += 1;
     }
-    test_paths(paths, json, limit, doc_tests, &granted, &asking, None, true, None)
+    test_paths(
+        paths, json, limit, doc_tests, &granted, &asking, None, true, None,
+    )
 }
 
 /// One file's text taken as given, in place of what is on disk, for a run that grants

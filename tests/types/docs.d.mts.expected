@@ -1,0 +1,54 @@
+// Written by `cairn` from docs.crn: the types of its `public` functions, read from what
+// the loader checks them against (decision 0049). Don't edit it: build again instead.
+
+/** One line of an order. */
+export interface Line {
+  /** What the shop calls it. */
+  Name: string;
+  Cents: number;
+}
+/** How far it has got. */
+export type State = { kind: "Sent" } | { kind: "Lost"; Why: string };
+declare const Basket$: unique symbol;
+/** A handle: TypeScript holds it and hands it back, and can't read or make one. */
+export type Basket = { readonly [Basket$]: true };
+
+/** The program's `public` functions, each checking what it is given. */
+export interface Functions {
+  /**
+   * The total in cents.
+   *
+   * Free postage above 5,000, and a comment that ends here: *\/ doesn't.
+   */
+  Total(lines: Array<Line>): number;
+  Track(id: number): State;
+  /** A basket with nothing in it. */
+  Empty(): Basket;
+}
+
+/** What `instantiate()` takes: the capabilities granted, the JavaScript modules handed over, and where printing goes. */
+export interface Options {
+  grant?: string[];
+  secrets?: Record<string, string | { to: string | string[]; header?: string; value?: string }>;
+  env?: Record<string, unknown>;
+  modules?: Record<string, unknown> | Map<string, unknown>;
+  output?: { print(text: string): void; write(text: string): void; flush(): void };
+  [option: string]: unknown;
+}
+
+/** One instance of the program. */
+export interface Instance {
+  /** The `public` functions, checked: what TypeScript calls. */
+  functions: Functions;
+  /** The module's raw exports, which check nothing: the host's own. */
+  exports: WebAssembly.Exports;
+  /** Runs an export as a task of its own, `main` for the program's statements. */
+  call(name: string, ...args: unknown[]): Promise<unknown>;
+  /** Whether this host can pause the program while a promise settles. */
+  waits: boolean;
+}
+
+export declare function instantiate(options?: Options): Promise<Instance>;
+export declare class CairnPanic extends Error {}
+export declare class CairnHostError extends Error {}
+export declare class CancelledError extends Error {}

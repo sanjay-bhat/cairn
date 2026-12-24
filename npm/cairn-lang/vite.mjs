@@ -11,10 +11,13 @@
 //
 //   import cairn from "cairn-lang/vite";
 //   export default { plugins: [cairn({ grant: ["Net"], modules: ["canvas-confetti"] })] };
+//
+// It keeps `pricing.crn.d.ts`, the types TypeScript reads for the import, beside each file
+// that is imported, so they can't fall behind the program (`types` in the configuration).
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
 import { installed, project, projectAbove, realPath, reallyWithin, within } from "./project.mjs";
@@ -27,6 +30,15 @@ const LOADER = "\0cairn-loader:";
 // each file of the project is a module that gives what this one does (research N, item 6).
 const PROJECT = "\0cairn-project:";
 const SERVED = "/@cairn/";
+// Stands for a file's name in the types of a program, which each file imported from it has
+// a copy of; and how every file of types that Cairn wrote starts.
+const NAME = "%FILE%";
+const WRITTEN = "// Written by `cairn` from ";
+// Node's own modules are imported only where the program finds that it runs in Node. Written
+// out, a bundler making a page would follow each and warn that a browser has none, so they are
+// named in a way it leaves alone.
+const NODE = /\bimport\("node:([a-z/_]+)"\)/g;
+const inNode = (code) => code.replace(NODE, 'import(/* @vite-ignore */ ["node", "$1"].join(":"))');
 const CAPABILITY = /^[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)*$/;
 
 // The file a package installed in `dir` gives an `import` of its name: its `exports` for
@@ -67,6 +79,10 @@ function names(list, what, test) {
 export default function cairn(options = {}) {
   const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n) || /^(Net|Env)\([^()\s]+\)$/.test(n));
   const modules = names(options.modules, "modules", (n) => n.length > 0);
+  const types = options.types ?? "write";
+  if (types !== "write" && types !== "check" && types !== false) {
+    throw new TypeError('cairn-lang/vite: `types` is "write", "check" or false');
+  }
   let compiler;
   const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));
   // Each program's loader, by the hash of its module; and, under Vite's dev server, the
@@ -76,9 +92,38 @@ export default function cairn(options = {}) {
   // For each built `.crn` file, the npm packages its program imports and the project root
   // they are installed under.
   const packages = new Map();
+  // For each project, its program's types and the files of it that have been imported.
+  const projects = new Map();
   let serving = false;
   // Paths in messages are written from the build's root: Vite's, or where Rollup runs.
   let base = process.cwd();
+
+  // Keeps the types beside `id` as `text` has them. A build that can't (or is told only to
+  // check) fails: types that are behind would let a wrong call through. While a server or a
+  // watch runs, it says so and goes on.
+  const keep = (self, id, shown, text) => {
+    if (types === false) return;
+    const path = `${id}.d.ts`;
+    const now = text.replace(NAME, () => basename(id));
+    const there = existsSync(path) ? readFileSync(path, "utf8") : null;
+    // A checkout on Windows may have given it other line endings.
+    if (there?.replaceAll("\r\n", "\n") === now) return;
+    const say = (why) => (serving || self.meta?.watchMode ? self.warn(why) : self.error(why));
+    if (there !== null && !there.startsWith(WRITTEN)) {
+      return say(`${shown(path)} wasn't written by \`cairn\`, so it is left as it is, and nothing holds it to the program\nhelp: move it away and the plugin writes one, or set \`types: false\` in the plugin's configuration to keep your own`);
+    }
+    const behind = `${shown(path)} ${there === null ? "doesn't exist" : "is out of date"}`;
+    if (types === "check") return say(`${behind}\nhelp: run \`npx --no-install cairn types ${shown(id)}\``);
+    try {
+      writeFileSync(path, now);
+    } catch (e) {
+      return say(`${behind}, and can't be written: ${e.message}`);
+    }
+    // `tsc && vite build` has read the old ones by now.
+    if (there !== null && !serving && !self.meta?.watchMode) {
+      self.warn(`${shown(path)} was out of date and is written anew: check your TypeScript again`);
+    }
+  };
 
   return {
     name: "cairn",
@@ -155,6 +200,11 @@ export default function cairn(options = {}) {
       const inside = isProject || (root && ["src", "tests"].some((top) => within(join(root, top), id)));
       // A file of a project: the project's one program, under the file's name.
       if (inside && !isProject) {
+        const known = projects.get(root) ?? { files: new Set() };
+        projects.set(root, known);
+        known.files.add(id);
+        // Imported after the program was built: its types are at hand.
+        if (known.types !== undefined) keep(this, id, shown, known.types);
         return `// ${shown(id)}, a file of the project ${shown(join(root, "cairn.toml"))}: its program is built once.\nexport * from ${JSON.stringify(PROJECT + root)};\n`;
       }
       const named = isProject ? join(root, "cairn.toml") : id;
@@ -177,7 +227,7 @@ export default function cairn(options = {}) {
         this.addWatchFile(id);
         request = { file: { path: shown(id), text: readFileSync(id, "utf8") } };
       }
-      const reply = await (await compile()).request({ command: "build", bundle: true, grant, ...request });
+      const reply = await (await compile()).request({ command: "build", bundle: true, source: NAME, grant, ...request });
       if (!reply.ok) this.error(reply.stderr.trimEnd());
       if (reply.stderr) this.warn(reply.stderr.trimEnd());
       if (reply.refused) this.error(reply.refused.trimEnd());
@@ -190,8 +240,16 @@ export default function cairn(options = {}) {
           `this program binds the JavaScript module${unlisted.length === 1 ? "" : "s"} ${unlisted.map((m) => `\`${m}\``).join(", ")}, which the build's configuration doesn't list\nhelp: list ${unlisted.length === 1 ? "it" : "them"} in the plugin's configuration: \`cairn({ modules: [${all}] })\``,
         );
       }
+      if (inside) {
+        const known = projects.get(root) ?? { files: new Set() };
+        projects.set(root, known);
+        known.types = reply.importTypes;
+        for (const f of known.files) keep(this, f, shown, reply.importTypes);
+      } else {
+        keep(this, id, shown, reply.importTypes);
+      }
       const hash = createHash("sha256").update(reply.wasm).digest("hex").slice(0, 16);
-      loaders.set(hash, reply.loader);
+      loaders.set(hash, inNode(reply.loader));
       // Where the module is: for code run on a server (Vite's `ssr`), written into the code,
       // since a server build emits no assets and would look for it from the site's root;
       // under the dev server, handed out from memory; in a build, a file of the output.
@@ -231,7 +289,7 @@ export default function cairn(options = {}) {
         ...bound,
         ...(url === undefined ? [] : [`const cairnUrl = ${url};`]),
         `async function cairnBytes(url) {`,
-        `  if (url.protocol === "file:") return (await import("node:fs/promises")).readFile(url);`,
+        inNode(`  if (url.protocol === "file:") return (await import("node:fs/promises")).readFile(url);`),
         `  const response = await fetch(url);`,
         `  if (!response.ok) throw new Error(\`couldn't fetch the Cairn module at \${url}: \${response.status}\`);`,
         `  return new Uint8Array(await response.arrayBuffer());`,

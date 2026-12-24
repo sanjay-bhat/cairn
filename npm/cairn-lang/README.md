@@ -9,7 +9,8 @@ didn't grant stops it before it runs. The
 [quick start](https://cairnlang.ing/quick-start/) goes from an empty folder to a model's program
 running under a grant and a budget, and
 [your own program](https://cairnlang.ing/your-own-program/) calls a service with a key the program can't
-read.
+read. New to the language? [One page](https://cairnlang.ing/language/) covers it for people who know
+TypeScript or C#.
 
 This package is the whole compiler as WebAssembly: check, build, run, format and type Cairn
 programs with Node 22 or later. It is early (v0.0): names may still change, and
@@ -67,8 +68,39 @@ import { Price } from "./pricing.crn"; // ready when the import finishes
 Importing a `.crn` file builds its project (or the file alone) and gives its `public`
 functions. What the program may do is granted there and nowhere else: a program that uses a
 capability the configuration doesn't grant, or binds a module it doesn't list, fails the
-build, naming every chain of calls that needs it. `cairn types pricing.crn` writes the
-`pricing.crn.d.ts` TypeScript reads the import's types from.
+build, naming every chain of calls that needs it.
+
+**The types.** TypeScript reads the import's types from `pricing.crn.d.ts`, beside the file.
+The plugin writes it, in the dev server and in a build, whenever the program's `public`
+functions, their types or their `///` comments change; commit it, as you would any source.
+What each script should do:
+
+- **`vite`**: nothing. Save `pricing.crn`, and once the page asks for it again the editor knows
+  the new types.
+- **`vite build`**: run it before `tsc`, not after: `"build": "vite build && tsc --noEmit"`. The
+  other way round, `tsc` reads the types as they were. A build that finds them out of date
+  writes them and warns you to check your TypeScript again; one that can't write them fails.
+- **CI**: `cairn({ types: process.env.CI ? "check" : "write" })` writes nothing there and fails
+  the build when the types beside a file are missing or out of date. Without a bundler,
+  `npx --no-install cairn types --check pricing.crn` says the same of one file.
+
+`types: false` leaves the files alone. A `pricing.crn.d.ts` you wrote yourself is never
+overwritten: the plugin says it found one, and a build stops there until you choose.
+
+**One record, two spellings.** TypeScript has a record's fields as Cairn writes them, and JSON
+has them in camelCase, because JSON is where the rest of the world reads them:
+
+```cairn
+record Bike(string Name, int BatteryWh);
+```
+
+| | |
+| --- | --- |
+| Imported from `./bikes.crn`, or through `instantiate()` | `{ Name: "Kite", BatteryWh: 500 }` |
+| Read and written by `Json` (and an HTTP body) | `{"name":"Kite","batteryWh":500}` |
+
+So an object from `fetch(...).then((r) => r.json())` isn't one to hand to a Cairn function: give
+the function the text and let it `Json.Read<Bike>(text)`, which also checks it.
 
 An npm package a project's bindings use is pinned in its `cairn.toml`, and npm installs it:
 
@@ -135,6 +167,23 @@ an older Node. Deno and Bun run it too (`deno run -A`, `bun`), but aren't promis
 - **Install scripts:** none is needed, by this package or by a pinned module; a starter made
   by `cairn new` has an `.npmrc` with `ignore-scripts=true`.
 
-Not in the package: `cairn lsp`, `cairn mcp` and `--release`, which
+Not in the package: `cairn lsp`, `mcp`, `why`, `fix`, `init --agent`, and `--release`, which
 optimises with wasm-opt. The native `cairn`, from the
 [releases](https://github.com/sanjay-bhat/cairn/releases), has them.
+
+## Learning the language, and teaching it to an agent
+
+[Cairn for people who know TypeScript or C#](https://cairnlang.ing/language/) is one page, and is in
+this package as `language.md`. [The documentation](https://cairnlang.ing/docs/) has the reference and
+every type's members; for a model, [llms.txt](https://cairnlang.ing/llms.txt) says what to read.
+
+A coding agent that works on your project has never seen Cairn. Put this in the file it reads first
+(`AGENTS.md`, `CLAUDE.md` or its like), since `cairn init --agent`, which writes a longer one, isn't in
+this package:
+
+```md
+The `.crn` files are Cairn. Read node_modules/cairn-lang/language.md before you write any.
+After every change run `npx --no-install cairn check` and fix what it says, then
+`npx --no-install cairn test`. Never add a `uses` clause or a grant to make an error go away: say
+what needs it, and let a person decide.
+```

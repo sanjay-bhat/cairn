@@ -58,6 +58,21 @@ pub fn as_granted(capabilities: &[String]) -> String {
     }
 }
 
+/// What to add after `node name.mjs` to run a built module: what it uses is granted to the
+/// loader as it is to `cairn run`, and a module it binds is handed over. Empty for one that
+/// needs neither.
+pub fn run_arguments(wasm: &[u8]) -> String {
+    let uses = codegen::declared_uses(wasm);
+    let mut out = String::new();
+    if !uses.is_empty() {
+        out.push_str(&format!(" --grant {}", as_granted(&uses)));
+    }
+    for m in codegen::extern_modules(wasm) {
+        out.push_str(&format!(" --module {m}=<its file>"));
+    }
+    out
+}
+
 /// The same, knowing what each capability the project declared is a narrower one of
 /// (decision 0093), as a module's `cairn.parents` says: `Tool` covers `Tracker.Search`.
 pub fn covers_with(parents: &crate::check::ty::Declared, granted: &str, capability: &str) -> bool {

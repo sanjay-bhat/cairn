@@ -321,7 +321,7 @@ const commands = {
     writeFileSync(`${base}.mjs`, reply.loader);
     writeFileSync(`${base}.d.mts`, reply.types);
     const next = reply.runs
-      ? `Run it with \`node ${shown(`${base}.mjs`)}\`.`
+      ? `Run it with \`node ${shown(`${base}.mjs`)}${reply.arguments}\`.`
       : reply.forImport;
     err(`Built ${shown(`${base}.wasm`)} (${reply.wasm.length} bytes) and its loader ${shown(`${base}.mjs`)}. ${next}\n`);
     return 0;
@@ -848,7 +848,7 @@ const commands = {
     const check = given.length > 0;
     if (paths.length !== 1) throw new Usage("usage: cairn types [--check] <file.crn>\n");
     const [target] = paths;
-    const { reply } = await ask("types", target);
+    const { reply } = await ask("types", target, false, { source: basename(target) });
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -894,7 +894,7 @@ const NATIVE = {
   mcp: "`cairn mcp` reads files and runs tests for a coding agent",
   why: "`cairn why` reads the whole project to find every chain of calls",
   fix: "`cairn fix` rewrites the project's files",
-  init: "`cairn init --agent` reads the whole project to write its notes for coding agents",
+  init: "`cairn init --agent` writes notes that send a coding agent to `cairn mcp`, `why` and `fix`, which only that command has. With this package, point your agent at `node_modules/cairn-lang/language.md`, the language in one page",
 };
 
 // What the package needs, said plainly before anything fails in its own words: Node 22 or

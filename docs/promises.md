@@ -10,6 +10,7 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 - **The command line:** the commands `cairn --help` lists, the options `cairn <command> --help` does, and [what an exit code means](commands.md).
 - **What tools read:** the fields of `cairn check --format json` and `cairn test --format json`. A field may be added; none goes away or changes its meaning.
 - **`cairn.toml`:** `name`, `namespace`, `version` and `cairn` under `[package]`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `model`, `key`, `url`, `calls` and `tokens` under each `[llm.<name>]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
+- **A model's recorded answers.** You paid for them, so every `0.1.x` reads the files that `cairn test --record` wrote in an older one, and the lines you wrote yourself. A question your program still asks the same way still finds its answer. ([Chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls) says what is in one.)
 - **"No errors" means it builds.** What `cairn check` passes, `cairn build` builds.
 - **The npm package's typed parts:** `cairn-lang/codemode`, `cairn-lang/vite` and the typed part of `cairn-lang/compiler`. What isn't in their type files isn't promised.
 
@@ -31,7 +32,7 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 - **Output this page doesn't name.** It is there to be used, and its shape isn't settled: `cairn check --emit ...`, `cairn why --format json`, `cairn audit`, the fields of a log record, and the tools and answers of `cairn mcp`.
 - **How many steps a program takes.** A better compiler makes fewer. Leave room in a budget; don't set it to the exact count.
 - **The files a build writes.** Their size and bytes change, and the `.wasm` and the `.mjs` beside it belong together: always deploy both from the same build.
-- **Recordings.** A trace replays with the Cairn that recorded it, and any other refuses it by name. Keep the version with the trace, or record again.
+- **Code mode's traces.** A trace replays with the Cairn that recorded it, and any other refuses it by name. Keep the version with the trace, or record again.
 - **The text that teaches a model Cairn** (the primer). It is improved whenever models do better with other words.
 
 ## What may change in 0.2

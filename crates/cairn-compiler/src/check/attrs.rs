@@ -5,7 +5,9 @@
 use crate::diag::{Diagnostic, Edit, Span};
 use std::collections::HashMap;
 
-use crate::syntax::ast::{Attribute, File, Item, ItemKind, TopDecl};
+use crate::syntax::ast::{
+    Attribute, Expr, ExprKind, File, Item, ItemKind, Lit, StrSegment, TopDecl,
+};
 
 use super::symbols::suggest;
 
@@ -39,7 +41,6 @@ pub const KNOWN: &[&str] = &[
 const WAITING: &[&str] = &[
     "Tool",
     "Pass",
-    "Replay",
     "Range",
     "MaxLength",
     "Pattern",
@@ -98,8 +99,97 @@ fn not_a_field(attrs: &[Attribute], out: &mut Vec<Diagnostic>) {
     }
 }
 
+/// A string written out, with nothing in braces.
+fn written(e: &Expr) -> Option<String> {
+    let ExprKind::Lit(Lit::Str(parts)) = &e.kind else {
+        return None;
+    };
+    parts
+        .iter()
+        .map(|p| match p {
+            StrSegment::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Why `file` can't be a recording's, or `None` when it can. It is a place in the project,
+/// written the same on every system. Only `.jsonl`: `cairn test --record` writes the file a
+/// test names, and must never be the way to write over anything else.
+fn not_a_recording(file: &str) -> Option<&'static str> {
+    if !file.ends_with(".jsonl") || file.rsplit('/').next() == Some(".jsonl") {
+        return Some("a recording's name ends in `.jsonl`");
+    }
+    let strange = |c: char| c.is_control() || "\\:*?\"<>|".contains(c);
+    if file.len() > 200 || file.contains(strange) {
+        return Some("a recording's name has none of `\\ : * ? \" < > |`, and `/` between folders");
+    }
+    if file.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return Some("a recording is inside the project, by its path from the project's folder");
+    }
+    None
+}
+
+/// The recording a test names with `[Replay("recordings/route.jsonl")]` (decision 0115), as
+/// the check let it through.
+pub fn replay(attrs: &[Attribute]) -> Option<String> {
+    let a = attrs.iter().find(|a| a.path.to_string() == "Replay")?;
+    a.args.first().and_then(|arg| written(&arg.value))
+}
+
+/// C0320: `[Replay]` that names no file a recording can be, or on something that isn't run
+/// as a test is.
+fn replays(item: &Item, out: &mut Vec<Diagnostic>) {
+    let tested = matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_));
+    let mut seen = false;
+    each(item, &mut |attrs| {
+        for a in attrs.iter().filter(|a| a.path.to_string() == "Replay") {
+            let mut wrong = |what: &str, at, label: &str| {
+                out.push(
+                    Diagnostic::error("C0320", what.to_string(), at)
+                        .with_label(label)
+                        .with_note("it names the file a test's model answers from: `[Replay(\"recordings/route.jsonl\")]`"),
+                );
+            };
+            if !tested {
+                wrong(
+                    "`[Replay]` goes on a `test`",
+                    a.span,
+                    "asks no model by itself",
+                );
+                continue;
+            }
+            if std::mem::replace(&mut seen, true) {
+                wrong("a test has one recording", a.span, "a second one");
+                continue;
+            }
+            let [arg] = &a.args[..] else {
+                wrong(
+                    "`[Replay]` takes one file, in quotes",
+                    a.span,
+                    "which file?",
+                );
+                continue;
+            };
+            match written(&arg.value).filter(|_| arg.name.is_none()) {
+                None => wrong(
+                    "`[Replay]` takes one file, in quotes",
+                    arg.value.span,
+                    "not a file's name",
+                ),
+                Some(file) => {
+                    if let Some(why) = not_a_recording(&file) {
+                        wrong(why, arg.value.span, "not a recording's name");
+                    }
+                }
+            }
+        }
+    });
+}
+
 fn item_attrs(item: &Item, out: &mut Vec<Diagnostic>) {
     each(item, &mut |attrs| check(attrs, out));
+    replays(item, out);
     names(item, out);
 }
 
@@ -197,19 +287,7 @@ pub fn must_use(file: &File) -> HashMap<String, String> {
         let why = a
             .args
             .first()
-            .and_then(|arg| match &arg.value.kind {
-                crate::syntax::ast::ExprKind::Lit(crate::syntax::ast::Lit::Str(parts)) => {
-                    let mut text = String::new();
-                    for p in parts {
-                        match p {
-                            crate::syntax::ast::StrSegment::Text(t) => text.push_str(t),
-                            _ => return None,
-                        }
-                    }
-                    Some(text)
-                }
-                _ => None,
-            })
+            .and_then(|arg| written(&arg.value))
             .unwrap_or_else(|| format!("`{}` is marked `[MustUse]`", name.name));
         out.insert(name.name.clone(), why);
     }

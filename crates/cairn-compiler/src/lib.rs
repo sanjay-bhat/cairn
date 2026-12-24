@@ -19,6 +19,7 @@ pub mod json;
 pub mod manifest;
 pub mod project;
 pub mod reach;
+pub mod recordings;
 pub mod schema;
 pub mod services;
 pub mod sql;

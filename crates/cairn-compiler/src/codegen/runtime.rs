@@ -710,7 +710,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 10], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 11], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -723,7 +723,8 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // do, so that part comes along.
     let llm = own.iter().any(|m| m == "cairn:llm");
     // The loader's own request function, for a module `Std.Http` is joined to.
-    let http = llm || own.iter().any(|m| m == "cairn:http");
+    let requests = own.iter().any(|m| m == "cairn:http");
+    let http = llm || requests;
     // `Std.Crypto`'s hashes and checks (decision 0085).
     let crypto = own.iter().any(|m| m == "cairn:crypto");
     // `Std.Dom`'s page kit (decision 0085).
@@ -735,18 +736,19 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
-    if logs && host && json && http && serve && crypto && dom && env && llm {
-        return loader_js(wasm_file_name);
-    }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .entry([
-            logs, host, json, http, serve, bindings, crypto, dom, env, llm,
+            logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm,
         ])
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
+            // What only `cairn test` uses, whose loader is the whole one.
+            for region in TEST_REGIONS {
+                src = without_region(&src, region, "");
+            }
             if !llm {
                 // The part itself, and what it needs of the rest.
                 for region in LLM_REGIONS {
@@ -769,6 +771,13 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             }
             if !http {
                 src = without_region(&src, "http", "const OWN_HTTP = null;");
+            }
+            if http && !requests {
+                // A question to a model goes out as one of the host's own: its address and its
+                // key are the host's, and no program is told of it but by `Std.Ai`.
+                for (region, stub) in HTTP_REGIONS {
+                    src = without_region(&src, region, stub);
+                }
             }
             if !http && !serve {
                 src = without_region(&src, "workerd", "");
@@ -819,6 +828,31 @@ const LLM_REGIONS: [&str; 7] = [
     "llm-flag",
     "llm-give",
     "llm-keys",
+];
+
+/// The regions of the `http` region that only a module with `Std.Http` has, and what stands
+/// in the place of each (decision 0007).
+const HTTP_REGIONS: [(&str, &str); 6] = [
+    ("http-told", ""),
+    ("http-crumb", ""),
+    ("http-policy", ""),
+    // `cairn:llm` writes its own header, and passes no `auth`.
+    (
+        "http-auth",
+        "const authFor = (_, auth) => { if (auth.length > 0) throw httpFail(\"Refused\", \"no `auth` here\"); return null; };",
+    ),
+    ("http-send", ""),
+    ("http-program", "const OWN_HTTP = null;"),
+];
+
+/// The regions no program's loader has: how a test's model answers from a recording
+/// (decision 0115).
+const TEST_REGIONS: [&str; 5] = [
+    "llm-test",
+    "llm-kit",
+    "llm-asks",
+    "llm-asks-hook",
+    "llm-asks-clock",
 ];
 
 /// Whether the module imports a function of the loader's whose name starts with `prefix`.
@@ -1010,6 +1044,16 @@ mod loader_tests {
             has(&asking, "OWN_MODULES[\"cairn:llm\"]") && has(&asking, "async function httpGet")
         );
         assert!(has(&asking, "--model") && has(&asking, "llmUnready("));
+        // Of the requests, what only `Std.Http` reaches stays out, and comes with it.
+        for part in ["httpStream", "httpSend", "netPolicy", "httpCrumb"] {
+            assert!(!has(&asking, part), "{part}");
+        }
+        assert!(has(&asking, "const OWN_HTTP = null;") && has(&asking, "no `auth` here"));
+        let sending = with(&bare, &[ask, send]);
+        for part in ["httpStream", "httpSend(", "netPolicy", "httpCrumb"] {
+            assert!(has(&sending, part) && has(&requesting, part), "{part}");
+        }
+        assert!(!has(&sending, "no `auth` here") && !has(&requesting, "no `auth` here"));
         let silent = with(&all, &[send, next, digest, find, get]);
         for part in [
             "llmLimits",
@@ -1021,7 +1065,13 @@ mod loader_tests {
         ] {
             assert!(has(&asking, part) && !has(&silent, part), "{part}");
         }
-        assert_eq!(with(&all, &[send, next, digest, find, get, ask]), full);
+        // A program that uses every part has the whole loader, but for what is a test's.
+        let every = with(&all, &[send, next, digest, find, get, ask]);
+        for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
+            assert!(!has(&every, part), "{part}");
+        }
+        assert!(has(&full, "llmKit") && has(&full, "options.asks?.busy()"));
+        assert!(full.len() - every.len() < 4000);
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
@@ -1039,6 +1089,8 @@ mod loader_tests {
         ]
         .iter()
         .chain(&LLM_REGIONS)
+        .chain(&TEST_REGIONS)
+        .chain(HTTP_REGIONS.iter().map(|(name, _)| name))
         {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");

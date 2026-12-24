@@ -171,7 +171,8 @@ function status(code, signal) {
 
 // Runs a module of tests under its runner, as the native command does: in a folder of its
 // own, with standard input held open (the runner stops when it closes) and standard error
-// kept in a file, and stopped when it has run `limit` seconds.
+// kept in a file, and stopped when it has run `limit` seconds. What it says of a recording
+// (`tells`) goes to this command's standard error.
 async function runTests(reply, limit) {
   const dir = mkdtempSync(join(tmpdir(), "cairn-test-"));
   try {
@@ -179,7 +180,7 @@ async function runTests(reply, limit) {
     writeFileSync(join(dir, "p.mjs"), reply.loader);
     writeFileSync(join(dir, "run.mjs"), reply.runner);
     const errFile = openSync(join(dir, "stderr.txt"), "w");
-    const child = spawn(process.execPath, [join(dir, "run.mjs")], { stdio: ["pipe", "ignore", errFile] });
+    const child = spawn(process.execPath, [join(dir, "run.mjs")], { stdio: ["pipe", reply.tells ? 2 : "ignore", errFile] });
     closeSync(errFile);
     let timedOut = false;
     const timer = limit ? setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, limit * 1000) : null;
@@ -229,9 +230,20 @@ cairn types [--check] <file.crn>
 cairn new <starter> <folder>
 cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
-cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...
+cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
+`;
+
+// What `cairn test`'s options mean, as `test_help.txt` has them.
+const TEST_HELP = `  --timeout <seconds>      Stop a file's tests after that long
+  --no-doc-tests           Leave out the examples in doc comments
+  --grant <capability>     Let the tests use it, as \`cairn run --grant\` does
+  --record                 Ask the real model what the recordings of \`[Replay]\` tests lack, and
+                           keep its answers. It costs money, and only this asks a model
+  --record=all             Ask everything again. Lines written by hand stay as they are
+  --model "<name>=<who>/<model> key <NAME>"
+                           A model to record, as \`cairn run --model\` names one
 `;
 
 // What `cairn run`'s options mean, in the native command's words (`run_help.txt`, which
@@ -585,10 +597,16 @@ const commands = {
     let limit = null;
     let docTests = true;
     const grants = [];
+    const record = [];
+    const asked = [];
     const paths = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (a === "--grant") {
+      // Real questions, and money: only ever because this was typed (decision 0115).
+      if (a === "--record" || a.startsWith("--record=")) record.push(a);
+      else if (a === "--model") asked.push(args[++i] ?? "");
+      else if (a.startsWith("--model=")) asked.push(a.slice("--model=".length));
+      else if (a === "--grant") {
         if (args[i + 1] === undefined) {
           err("error: `--grant` needs a capability, like `--grant Net`\n");
           return 2;
@@ -606,7 +624,7 @@ const commands = {
         limit = n;
       } else if (a === "--no-doc-tests") docTests = false;
       else if (a.startsWith("-")) {
-        err(`error: unknown option \`${a}\`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...\n`);
+        err(`error: unknown option \`${a}\`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...\n`);
         return 2;
       } else paths.push(a);
     }
@@ -652,7 +670,7 @@ const commands = {
       files.push({ path: f, project: n, member: real(realFile) });
     }
     const c = await compile();
-    const request = { files, projects, grants, json, docTests, timeout: limit };
+    const request = { files, projects, grants, record, asked, json, docTests, timeout: limit };
     let reply = await c.test(request);
     while (reply.ok && reply.pending) {
       reply = await c.test({ ...request, ran: await runTests(reply, limit) });
@@ -926,7 +944,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
 } else if (Object.hasOwn(commands, command) && rest.some((a) => a === "--help" || a === "-h")) {
-  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : ""}`);
+  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : command === "test" ? `\n${TEST_HELP}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {

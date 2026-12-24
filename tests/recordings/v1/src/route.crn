@@ -1,0 +1,27 @@
+// What `recordings/v1.jsonl` was recorded from. If a change to Cairn makes a test here fail,
+// that change makes everybody's recordings stale, and a recording is paid for: change Cairn
+// back, never the recording (docs/promises.md, decision 0115).
+using Std.Ai;
+
+/// What the message is about.
+public enum Topic {
+    Billing,
+    Shipping,
+    /// None of the others.
+    Other(string Why),
+}
+
+public record Routed(
+    Topic Topic,
+    /// 1 to 3.
+    int Urgency,
+    long Order,
+    string? Name);
+
+public async Result<Routed, ModelError> Route(string message) uses Llm
+    => await Llm.Ask<Routed>($"Route this message.\n\n{message}", system: "3 means money was lost.", model: "fast", maxTokens: 1_000);
+
+public async Result<List<Topic>, ModelError> Topics(string message) uses Llm
+    => await Llm.Ask<List<Topic>>(message, model: "fast");
+
+public async Result<string, ModelError> Say(string message) uses Llm => await Llm.Text(message, model: "fast");

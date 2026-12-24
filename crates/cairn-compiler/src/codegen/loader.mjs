@@ -1822,6 +1822,7 @@ const httpFail = (name, message) => {
   HTTP_FAILS.add(e);
   return e;
 };
+// @region http-told: left out where only `cairn:llm` sends requests.
 // What a program is told of a request that failed: an engine's own error can quote what it
 // was given, a key among it, so its words stay here, and ours are cleared like an answer.
 const told = (policy, f) => async (...given) => {
@@ -1839,6 +1840,7 @@ const told = (policy, f) => async (...given) => {
     throw e;
   }
 };
+// @end http-told
 
 // Sends a request and follows its redirects to the response that isn't one, with the rules
 // above, and gives it with what aborts it. `timeoutMs` runs from the start until `settle`.
@@ -1857,6 +1859,7 @@ const traceAllowed = (hostname) => {
   const host = hostname.toLowerCase();
   return traceTo.some((p) => (p.startsWith("*.") ? host.endsWith(p.slice(1)) && host.length > p.length - 1 : host === p));
 };
+// @region http-crumb: left out where only `cairn:llm` sends requests.
 // A request out's crumb (decision 0075): its method, its host, and its status or how it
 // failed, with how long it took. Never its path, its query or a header.
 const httpCrumb = (ctx, method, url, began, status, failed) => {
@@ -1870,6 +1873,7 @@ const httpCrumb = (ctx, method, url, began, status, failed) => {
   else c.failed = failed;
   crumb(ctx.root, c);
 };
+// @end http-crumb
 
 // What a program granted `Net` may reach (decision 0100). `Net(api.example.com)` names a
 // host, at the port of `http` or `https`; `Net(localhost:8080)` one port of it, and
@@ -1951,6 +1955,7 @@ const isLoopback = (hostname) => {
   return b !== null && ((b[10] === 255 && b[12] === 127 && b.slice(0, 10).every((x) => x === 0)) || (b[15] === 1 && b.slice(0, 15).every((x) => x === 0)));
 };
 
+// @region http-policy: left out where only `cairn:llm` sends requests.
 // What an instance's requests are held to, read from its grants once.
 const netPolicy = (hooks) => {
   const rules = [];
@@ -1969,6 +1974,7 @@ const netPolicy = (hooks) => {
   const hiding = { secrets: hooks.hides ?? hooks.secrets, settings: hooks.settings, forms: new Map() };
   return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding };
 };
+// @end http-policy
 // Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
 // which the host has vouched for wherever its name leads, and `"public"` otherwise.
 const netAllows = (policy, at) => {
@@ -2134,6 +2140,7 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
   });
 }
 
+// @region http-auth: left out where only `cairn:llm` sends requests.
 // The credential a request carries (decision 0100): where it goes, and the text put there.
 // `auth` is how it is sent (`bearer`, `basic` or `header`), with what (`basic`'s user, the
 // header's name), whether the host holds the key (`held`) or the program made it, and its
@@ -2164,6 +2171,7 @@ const authFor = (policy, auth, at) => {
   const whole = how === "bearer" ? `Bearer ${text}` : how === "basic" ? `Basic ${base64Of(`${user}:${text}`)}` : text;
   return { header, whole };
 };
+// @end http-auth
 // What of a key is looked for in an answer: its text, as it is now and as it was for the
 // requests before, since a host may change it while the program runs. Kept by its name.
 const keyForms = (policy, name) => {
@@ -2738,6 +2746,7 @@ function httpHeaders({ response, hide }) {
   return { names, values };
 }
 
+// @region http-send: left out where only `cairn:llm` sends requests.
 async function httpSend(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
   // Whose request it is, read before anything waits (decision 0087).
   const ctx = calling;
@@ -2751,6 +2760,7 @@ async function httpSend(policy, method, url, names, values, auth, body, raw, con
     throw e;
   }
 }
+// @end http-send
 
 async function httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx) {
   const fail = httpFail;
@@ -2801,6 +2811,7 @@ async function httpGet(policy, method, url, names, values, auth, body, raw, cont
   }
 }
 
+// @region http-program: left out where only `cairn:llm` sends requests.
 // Streamed answers read as they arrive (decision 0083). `Http.Stream` is given its answer's
 // head and a number; its body is read here a piece at a time, as bytes or as text, by
 // whichever is asked first, the other finding it ended. Each read waits at most `idle` for a next piece.
@@ -2931,6 +2942,7 @@ const OWN_HTTP = {
     };
   },
 };
+// @end http-program
 // @end http
 
 // @region serve: left out of a module that binds none of `cairn:serve` (`loader_js_for`).
@@ -5385,6 +5397,11 @@ function makeHost(options, memory) {
   const timers = [];
   let ticking = false;
   const tick = () => {
+    // @region llm-asks-clock: left out with the llm-test region.
+    // While a real question is out, no task's wait is over: a test that gives a model ten
+    // seconds is recorded as it will be replayed, with the answer there first.
+    if (options.asks?.busy()) return void setTimeout(tick, 5);
+    // @end llm-asks-clock
     ticking = false;
     timers.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     const next = timers.shift();
@@ -5550,6 +5567,10 @@ export async function instantiate(given = {}) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   try {
+    // @region llm-asks: left out with the llm-test region.
+    // What answers a test that names a recording (decision 0115).
+    if (Object.hasOwn(given, "asks")) options.asks = given.asks;
+    // @end llm-asks
     // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.
     options.spent ??= llmLimits(options.llm === "test" ? undefined : options.llm);
     llmKept(options.llm, options.grant);
@@ -5653,6 +5674,9 @@ export async function instantiate(given = {}) {
     secrets,
     // @region llm-hooks: left out with the llm region (`loader_js_for`).
     llm: options.llm,
+    // @region llm-asks-hook: left out with the llm-test region.
+    asks: options.asks,
+    // @end llm-asks-hook
     limits: [options.spent],
     hides: options.llm === "test" ? secrets : llmHides(options.llm, secrets),
     // @end llm-hooks

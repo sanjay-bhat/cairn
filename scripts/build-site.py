@@ -76,6 +76,11 @@ COMPILER_BUDGET = (3 * 1024 * 1024, 10 * 1024 * 1024)
 
 # And a hello world: its .wasm plus the JavaScript beside it.
 HELLO_BUDGET = (20 * 1024, 50 * 1024)
+# And a program that asks a model. The decision's ceiling is 150 KB and this program is at
+# 171: most of it is the loader, whose indentation alone is 18. The number here is what it
+# reaches, so that it grows no further unseen; it is not a new budget, and comes down with
+# the program.
+AI_BUDGET = (60 * 1024, 172 * 1024)
 
 
 def packed_size(paths):
@@ -94,19 +99,19 @@ def packed_size(paths):
     return total, how
 
 
-def check_hello_budget(cairn):
-    """Decision 0007's first row: hello world, as `cairn build --release` writes it."""
+def check_program_budget(cairn, example, what, budget):
+    """Decision 0007's rows for a program: `example`, as `cairn build --release` writes it."""
     with tempfile.TemporaryDirectory() as tmp:
-        wasm = os.path.join(tmp, "hello.wasm")
-        r = run([cairn, "build", os.path.join(ROOT, "examples/01-hello.crn"), "--release", "-o", wasm])
+        wasm = os.path.join(tmp, "program.wasm")
+        r = run([cairn, "build", os.path.join(ROOT, example), "--release", "-o", wasm])
         if r.returncode != 0:
-            sys.exit(f"examples/01-hello.crn didn't build:\n{r.stdout}{r.stderr}")
-        files = [wasm, os.path.join(tmp, "hello.mjs")]
+            sys.exit(f"{example} didn't build:\n{r.stdout}{r.stderr}")
+        files = [wasm, os.path.join(tmp, "program.mjs")]
         size = sum(os.path.getsize(f) for f in files)
         packed, how = packed_size(files)
-    limit, ceiling = HELLO_BUDGET
+    limit, ceiling = budget
     if packed > limit or size > ceiling:
-        sys.exit(f"hello world is over its size budget (decision 0007): {size} bytes, "
+        sys.exit(f"{what} is over its size budget (decision 0007): {size} bytes, "
                  f"{packed} with {how}; the budget is {ceiling} and {limit}")
     return {"bytes": size, "compressed": packed, "compression": how}
 
@@ -398,7 +403,8 @@ def write_playground(data, out, cairn):
     os.makedirs(os.path.join(out, "play"))
     size, packed, how = build_compiler(out)
     data["compilerWasm"] = {"bytes": size, "compressed": packed, "compression": how}
-    data["helloWorld"] = check_hello_budget(cairn)
+    data["helloWorld"] = check_program_budget(cairn, "examples/01-hello.crn", "hello world", HELLO_BUDGET)
+    check_program_budget(cairn, "examples/08-ai-triage.crn", "a program that asks a model", AI_BUDGET)
     for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
         shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
     # The loader every compiled program runs with: the one `cairn build` writes.

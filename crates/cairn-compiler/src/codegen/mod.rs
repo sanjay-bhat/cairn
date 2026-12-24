@@ -58,6 +58,8 @@ pub struct TestInfo {
     /// The capabilities its `[Allow(...)]` asks for. Whoever runs it grants them, or
     /// doesn't run it (decision 0063).
     pub allows: Vec<String>,
+    /// The file its `[Replay(...)]` names, where a model's answers come from (decision 0115).
+    pub replay: Option<String>,
 }
 
 /// A module built for `cairn test`, and the tests in it.
@@ -1072,6 +1074,7 @@ impl<'a> Gen<'a> {
                     offset: item.span.start,
                     setup: None,
                     allows: crate::check::uses::allows(&item.attrs, &self.syms.capabilities),
+                    replay: crate::check::attrs::replay(&item.attrs),
                 });
             }
             if self.names.is_some() {

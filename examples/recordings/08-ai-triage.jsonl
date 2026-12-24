@@ -1,0 +1,4 @@
+{"cairn":"recording","version":1}
+{"prompt":"Classify this product review.\n\nBroke after one day. Avoid.","answer":{"stars":1,"sentiment":{"kind":"Negative"},"summary":"It broke after a day.","problems":["broke after one day"]}}
+{"prompt":"Classify this product review.\n\nbusy","error":{"kind":"Busy","retryAfterMs":2000}}
+{"prompt":"Classify this product review.\n\na word for a number","answer":{"stars":"four","sentiment":{"kind":"Positive"},"summary":"Fine.","problems":[]}}

@@ -572,20 +572,61 @@ export const OWN_LLM = { __proto__: null, needs: "Llm", exports: (hooks) => make
 // From here on the names are the loader's: this file is read into it where `loader.mjs`
 // says `@join llm`, so nothing imports it alone.
 
-// `cairn:llm`, as the program's `extern` finds it. A test never asks (`cairn test` says so
-// with `llm: "test"`): one that reaches a question fails, and nothing is spent.
+// `cairn:llm`, as the program's `extern` finds it.
 OWN_MODULES["cairn:llm"] = {
   __proto__: null,
   needs: "Llm",
   exports: (hooks) => {
-    if (hooks.llm === "test") {
-      throw new CairnHostError("a test never asks a model, and answers recorded for one to replay aren't built yet: test what the program does with an answer by handing it one");
-    }
     // `Llm` is every model the run has, and `Llm(fast)` that one.
     const granted = (capability) => hooks.grants.includes("Llm") || hooks.grants.includes(capability);
-    return OWN_LLM.exports({ ...hooks, granted, ...llmWire({ httpGet, netRule, keysFor, secretText }, hooks) });
+    const over = (more) => OWN_LLM.exports({ ...hooks, granted, ...llmWire({ httpGet, netRule, keysFor, secretText }, hooks), ...more });
+    // @region llm-test: in no program's loader, only where `cairn test` runs.
+    // A test with a recording is answered from it (decision 0115, `recordings.mjs`), and one
+    // without never asks: it stops, and nothing is spent.
+    if (typeof hooks.asks === "function") return { __proto__: null, ask: hooks.asks(llmKit(hooks, over)) };
+    if (hooks.llm === "test") {
+      throw new CairnHostError("a test never asks a model, and this one names no recording to answer from: put `[Replay(\"recordings/name.jsonl\")]` before the test, then run `cairn test --record` once, or write the answer in that file by hand");
+    }
+    // @end llm-test
+    return over({});
   },
 };
+// @region llm-kit: what `recordings.mjs` is written over, left out with `llm-test`.
+const llmKit = (hooks, over) => ({
+  __proto__: null,
+  asked: llmAsked,
+  most: llmMost,
+  limits: llmLimits,
+  failure: llmFail,
+  // Why a model can't be asked from here, if it can't: it isn't named, or its key isn't set.
+  unready: (models, name) => {
+    const one = Object.create(null);
+    if (hasOwn(models, name)) one[name] = models[name];
+    return llmUnready(one, ["Llm"], ["Llm"]);
+  },
+  // A real question, counted by these limits.
+  real: (limits) => over({ limits }).ask,
+  // Whether a text holds one of the run's keys.
+  holds: (text) => {
+    const secrets = llmHides(hooks.llm, hooks.secrets);
+    return [...secrets.keys()].some((name) => {
+      const key = secretText({ secrets, settings: hooks.settings }, name)?.trim();
+      return key !== undefined && key.length >= 8 && text.includes(key);
+    });
+  },
+  // Ends the test where it stands, whatever it would do with an error.
+  stop: (message) => {
+    queueMicrotask(() => {
+      try {
+        hooks.panic(message);
+      } catch (e) {
+        hooks.broke(e);
+      }
+    });
+    return new Promise(() => {});
+  },
+});
+// @end llm-kit
 
 /**
  * The models a command names, `fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY`: what

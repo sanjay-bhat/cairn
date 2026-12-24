@@ -1,0 +1,480 @@
+// A model's answers, kept in a file and given back to a test (decision 0115). `cairn test`
+// reads this into its runner when a test has `[Replay("recordings/route.jsonl")]`, so the
+// native command and npm's do the same.
+//
+// The file is JSON, one object to a line, each a question and what came of it:
+//
+//   {"test","model","from","system","prompt","schema","maxTokens","tokens","answer"}
+//
+// A question is `model`, `system`, `prompt`, `schema` and `maxTokens`. The first line a test
+// hasn't used yet that fits its question answers it; what a line leaves out it doesn't ask
+// about, so a person can write one with a prompt and an answer alone. `from` is the model
+// that answered, and only a line a model answered has it: a line without is a person's, and
+// no recording changes it. A key this file doesn't know is passed over, since a later
+// `0.1.x` may write one, and every `0.1.x` reads what an older one wrote.
+import * as recFs from "node:fs";
+import * as recPath from "node:path";
+import { createHash as recHash } from "node:crypto";
+
+const REC_VERSION = 1;
+const REC_HEAD = JSON.stringify({ cairn: "recording", version: REC_VERSION });
+// What each of `ModelError`'s cases carries, as the host says it: a kind of value for each.
+const REC_ERRORS = {
+  __proto__: null,
+  Refused: { why: "text" },
+  CutOff: { maxTokens: "number" },
+  Mismatch: { path: "text", wanted: "text", found: "text" },
+  TooLong: { why: "text" },
+  Busy: { retryAfterMs: "number or null" },
+  Spent: { budget: "text" },
+  Rejected: { status: "number", message: "text" },
+  Unreachable: { why: "text" },
+};
+// What a model itself said, which it would say again. The rest is about the day it was
+// asked, and a test that kept one would fail for good.
+const REC_KEPT = ["Refused", "CutOff", "Mismatch", "TooLong"];
+const REC_ASKED = { __proto__: null, model: "the model's name", system: "the system text", prompt: "the prompt", schema: "the type asked for", maxTokens: "`maxTokens`" };
+
+// JSON whose numbers keep every digit: a `long` is more than JavaScript's numbers hold.
+const recParse = (text) =>
+  JSON.parse(text, (_, value, context) => (typeof value === "number" && String(value) !== context.source ? JSON.rawJSON(context.source) : value));
+const recIsObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !JSON.isRawJSON(v);
+const recWhole = (v) => Number.isSafeInteger(v) && v >= 0;
+
+// A schema by its hash, with every object's keys in order: a compiler that writes them in
+// another order asks the same.
+const recSorted = (v) =>
+  Array.isArray(v) ? v.map(recSorted) : recIsObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, recSorted(v[k])])) : v;
+const recSchema = (schema) => (schema === null ? null : `sha256:${recHash("sha256").update(JSON.stringify(recSorted(schema))).digest("hex").slice(0, 16)}`);
+
+// An answer as its line holds it: JSON as JSON, for a person to read, where reading it back
+// gives the same, and otherwise its text.
+const recAnswer = (text, schema) => {
+  if (schema === null) return text;
+  try {
+    const value = recParse(text);
+    const packed = text.replace(/"(?:[^"\\]|\\.)*"|\s+/g, (m) => (m[0] === '"' ? JSON.stringify(JSON.parse(m)) : ""));
+    return typeof value !== "string" && JSON.stringify(value) === packed ? value : text;
+  } catch {
+    return text;
+  }
+};
+
+// One line, or a thrown `Error` that says what is wrong with it.
+const recLine = (raw) => {
+  let from;
+  try {
+    from = recParse(raw);
+  } catch {
+    throw new Error("this isn't JSON: each line is one object, all on that line");
+  }
+  if (!recIsObject(from)) throw new Error("each line is one object, like `{\"prompt\": \"...\", \"answer\": \"...\"}`");
+  const own = (key) => (Object.hasOwn(from, key) ? from[key] : undefined);
+  const line = { raw, asked: {}, test: own("test"), from: own("from"), tokens: own("tokens") ?? 0, used: false, fresh: false };
+  for (const key of ["test", "from", "model", "system", "prompt"]) {
+    if (own(key) !== undefined && typeof own(key) !== "string") throw new Error(`\`${key}\` is text`);
+  }
+  if (own("schema") !== undefined && own("schema") !== null && typeof own("schema") !== "string") throw new Error("`schema` is the text a recording wrote there, or null; a line of your own can leave it out");
+  if (own("maxTokens") !== undefined && !recWhole(own("maxTokens"))) throw new Error("`maxTokens` is a whole number");
+  if (!recWhole(line.tokens)) throw new Error("`tokens` is a whole number");
+  for (const key of Object.keys(REC_ASKED)) if (own(key) !== undefined) line.asked[key] = own(key);
+  const [answer, error] = [own("answer"), own("error")];
+  if ((answer === undefined) === (error === undefined)) throw new Error("a line has an `answer` or an `error`, and one of them only");
+  if (error === undefined) {
+    line.answer = typeof answer === "string" ? answer : JSON.stringify(answer);
+    return line;
+  }
+  const kinds = Object.keys(REC_ERRORS);
+  const kind = recIsObject(error) && Object.hasOwn(error, "kind") ? error.kind : undefined;
+  if (!kinds.includes(kind)) throw new Error(`an \`error\` says its \`kind\`, one of ${kinds.join(", ")}: \`{"kind": "Busy", "retryAfterMs": 2000}\``);
+  const carries = {};
+  for (const [key, wanted] of Object.entries(REC_ERRORS[kind])) {
+    const value = Object.hasOwn(error, key) ? error[key] : undefined;
+    const fits = wanted === "text" ? typeof value === "string" : recWhole(value) || (value === null && wanted !== "number");
+    if (!fits) throw new Error(`the error \`${kind}\` needs \`${key}\`, ${wanted === "text" ? "text" : `a whole ${wanted}`}`);
+    carries[key] = value;
+  }
+  line.error = { kind, carries };
+  return line;
+};
+
+// The lines of a recording, each with its number, or a thrown `Error` with the file's name
+// and the line's.
+const recRead = (shown, text) => {
+  const lines = [];
+  let first = true;
+  for (const [i, whole] of text.replace(/^\ufeff/, "").split("\n").entries()) {
+    const raw = whole.trim();
+    if (raw === "") continue;
+    try {
+      if (first) {
+        first = false;
+        let head;
+        try {
+          head = JSON.parse(raw);
+        } catch {}
+        if (recIsObject(head) && Object.hasOwn(head, "cairn") && Object.hasOwn(head, "version")) {
+          if (!recWhole(head.version) || head.version < 1) throw new Error("`version` is a whole number from 1");
+          if (head.version > REC_VERSION) throw new Error(`a later Cairn wrote this (version ${head.version}, and this one reads ${REC_VERSION}): update Cairn`);
+          continue;
+        }
+      }
+      lines.push({ ...recLine(raw), n: i + 1 });
+    } catch (e) {
+      throw new Error(`${shown}:${i + 1}: ${e.message}`);
+    }
+  }
+  return lines;
+};
+
+const recFits = (line, asked) => Object.keys(line.asked).every((key) => line.asked[key] === asked[key]);
+const recSame = (a, b) => Object.keys(REC_ASKED).every((key) => a.asked[key] === b.asked[key]);
+const recList = (parts) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
+const recCount = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// A piece of a text on one line, with nothing in it that can't be seen.
+const recPiece = (text, from = 0, most = 60) => {
+  const piece = text.slice(from, from + most).replace(/\s+/g, " ").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "");
+  return `${from > 0 ? "..." : ""}${piece}${from + most < text.length ? "..." : ""}`;
+};
+
+/**
+ * Where a recording is, once every link on the way is followed, or a thrown `Error` where
+ * that leads out of the project. The file, or its folder, may not be there yet.
+ */
+const recPlace = (root, file, shown) => {
+  const outside = new Error(`${shown} is a link that leads out of the project, and a recording is inside it`);
+  const top = recFs.realpathSync(recPath.resolve(root));
+  const under = (path) => {
+    const r = recPath.relative(top, path);
+    return r !== ".." && !r.startsWith(`..${recPath.sep}`) && !recPath.isAbsolute(r);
+  };
+  const missing = [];
+  let at = recPath.join(top, ...file.split("/"));
+  for (;;) {
+    let real;
+    try {
+      real = recFs.realpathSync(at);
+    } catch (e) {
+      // A link to nothing isn't a file that isn't there: writing it would follow the link.
+      if (recFs.lstatSync(at, { throwIfNoEntry: false }) !== undefined) throw e.code === "ENOENT" ? outside : e;
+      missing.unshift(recPath.basename(at));
+      at = recPath.dirname(at);
+      continue;
+    }
+    // A link in the project may lead to another recording in it, and to no other file.
+    if (!under(real) || (missing.length === 0 && !real.endsWith(".jsonl"))) throw outside;
+    if (missing.length > 0 && !recFs.statSync(real).isDirectory()) throw new Error(`${shown} can't be there: a file stands where its folder would`);
+    return { real: recPath.join(real, ...missing), folder: missing.length === 0 ? recPath.dirname(real) : real };
+  }
+};
+
+// Thrown where a question can't be answered or recorded: the test ends there, whatever the
+// program would do with an error.
+class RecStop extends Error {}
+
+/**
+ * The recordings of one run of tests. `config` is what the command was told: `root`, the
+ * project's folder; `shown`, how its paths start; `models`, by name; `defaults`, the calls
+ * and tokens of a model that says nothing; `partial`, the recordings that tests outside
+ * this run name too; and `record`: null, "missing" or "all".
+ */
+const recordings = ({ root, shown, models, defaults, partial, record }) => {
+  const files = new Map();
+  const named = Object.keys(models);
+  // What a recording has spent of each model, over every test of this run.
+  let spent = null;
+  let out = 0;
+  let kept = 0;
+
+  const open = (file) => {
+    if (files.has(file)) return files.get(file);
+    const f = { file, shown: `${shown}${file}`, lines: [], broken: null, exists: false };
+    files.set(file, f);
+    try {
+      Object.assign(f, recPlace(root, file, f.shown));
+      f.exists = recFs.existsSync(f.real);
+      if (f.exists) f.lines = recRead(f.shown, recFs.readFileSync(f.real, "utf8"));
+    } catch (e) {
+      f.broken = e.code === undefined ? e.message : `can't read ${f.shown}: ${e.code}`;
+    }
+    return f;
+  };
+
+  // Puts `group` in the file, in its order, where the test's first line was or else at the
+  // end, and takes out `gone`. The file is read again first, since another command may have
+  // written it, and replaced whole, so that whoever reads it finds the old or the new.
+  const write = (f, test, group, gone) => {
+    const now = recFs.existsSync(f.real) ? recRead(f.shown, recFs.readFileSync(f.real, "utf8")) : [];
+    // Two lines may be the same to the letter, so each is taken out as often as it is here.
+    const moved = [...group.filter((l) => !l.fresh || l.written), ...gone].map((l) => l.raw);
+    const at = now.findIndex((l) => (l.from !== undefined && l.test === test) || moved.includes(l.raw));
+    const rest = now.map((l) => {
+      const i = moved.indexOf(l.raw);
+      if (i >= 0) moved.splice(i, 1);
+      return i < 0 ? [l] : [];
+    });
+    if (at < 0) rest.push(group);
+    else rest[at].unshift(...group);
+    const lines = rest.flat();
+    const text = [REC_HEAD, ...lines.map((l) => l.raw), ""].join("\n");
+    recFs.mkdirSync(recPath.dirname(f.real), { recursive: true });
+    const beside = `${f.real}.${process.pid}.tmp`;
+    try {
+      recFs.writeFileSync(beside, text, { flag: "wx" });
+      recFs.renameSync(beside, f.real);
+    } catch (e) {
+      recFs.rmSync(beside, { force: true });
+      throw e;
+    }
+    // What this run knows of a line stays with it.
+    const known = [...group, ...f.lines.filter((l) => !group.includes(l) && !gone.includes(l))];
+    f.lines = recRead(f.shown, text).map((l) => {
+      const i = known.findIndex((k) => k.raw === l.raw);
+      const [k] = i < 0 ? [l] : known.splice(i, 1);
+      return Object.assign(k, { n: l.n });
+    });
+  };
+
+  // Why no line answers, as near as can be told: a line of this test's own that no longer
+  // fits, or another's with the same prompt.
+  const why = (f, test, asked, used) => {
+    const model = `\`${asked.model}\` was asked "${recPiece(asked.prompt)}"`;
+    const again = f.lines.filter((l) => recFits(l, asked)).length;
+    if (again > 0) return `this question was asked ${again + 1} times, and ${f.shown} has ${recCount(again, "answer")} to it: ${model}`;
+    if (!f.exists) return `${f.shown} isn't there yet, and the test asks a model: ${model}`;
+    const changed = (l) => Object.keys(l.asked).filter((key) => l.asked[key] !== asked[key]);
+    const near = f.lines
+      .filter((l) => !used.has(l) && (l.asked.prompt === asked.prompt || (l.test === test && l.from !== undefined)))
+      .sort((a, b) => changed(a).length - changed(b).length)[0];
+    if (near === undefined) return `${f.shown} has no answer to this question: ${model}`;
+    const parts = changed(near);
+    let said = `the answer in ${f.shown}:${near.n} is to another question: ${recList(parts.map((key) => REC_ASKED[key]))} changed since`;
+    const text = ["prompt", "system"].find((key) => parts.includes(key));
+    if (text !== undefined) {
+      const [a, b] = [near.asked[text], asked[text]];
+      let same = 0;
+      while (same < a.length && same < b.length && a[same] === b[same]) same++;
+      const start = Math.max(0, same - 12);
+      said += `\n  it was: "${recPiece(a, start)}"\n  it is:  "${recPiece(b, start)}"`;
+    }
+    return said;
+  };
+  const HELP = "help: `cairn test --record` asks the model, which costs what the question does, and keeps its answer; or write the answer in the file by hand";
+
+  /** One test's asking: what the loader asks in the model's place, and what came of it. */
+  const start = (test, file, live) => {
+    const f = open(file);
+    const used = new Set();
+    // In the order they were asked, whichever is answered first.
+    const slots = [];
+    // `models`: those a recording would ask, or has. `llm`: what the loader is told of
+    // models, which it reads only to ask one.
+    const own = { test, file: f, llm: live ? models : "test", models: new Set(), missing: false, failed: null, over: false, asked: 0, slots, waiting: [], kit: null };
+    const fail = (message) => {
+      own.failed ??= message;
+      throw new RecStop(message);
+    };
+
+    const real = async (kit, text, asked, slot, settle) => {
+      const { model } = asked;
+      const unready = kit.unready(models, model);
+      if (unready !== null) fail(unready.replace(/^error: /, ""));
+      spent ??= kit.limits(models);
+      const mine = kit.limits(models);
+      let answer;
+      let error;
+      out++;
+      try {
+        // Without the program's signal: a question that was sent is paid for, so its answer
+        // is kept even if the program stopped waiting, and a replay finds it.
+        answer = await kit.real([spent, mine])(text);
+      } catch (e) {
+        error = { kind: e.name, ...JSON.parse(e.message) };
+      } finally {
+        out--;
+      }
+      const tokens = mine.spent(model).tokens;
+      settle(tokens);
+      if (error !== undefined && !REC_KEPT.includes(error.kind)) {
+        const said = error.kind === "Spent" ? `this recording has come to a limit: ${error.budget}\nhelp: give \`${model}\` more \`calls\` or \`tokens\`, or name one test file at a time` : `\`${model}\` gave no answer to record: ${error.kind}${error.status > 0 ? ` (${error.status})` : ""}${[error.why, error.message].filter(Boolean).map((w) => `, ${w}`).join("")}\nhelp: to test what the program does with that, write the line by hand: \`"error": {"kind": "${error.kind}", ...}\``;
+        fail(said);
+      }
+      const line = { test, model, from: `${models[model].provider}/${models[model].model}`, system: asked.system, prompt: asked.prompt, schema: asked.schema, maxTokens: asked.maxTokens, tokens };
+      if (error === undefined) line.answer = recAnswer(answer, asked.schema);
+      else line.error = error;
+      const raw = JSON.stringify(line);
+      if (kit.holds(raw)) fail("the question or its answer holds one of this run's keys, and a recording is a file to share: nothing of it was written");
+      slot.line = { ...recLine(raw), fresh: true, used: true };
+      used.add(slot.line);
+      f.lines.push(slot.line);
+      if (error !== undefined) throw kit.failure(slot.line.error.kind, slot.line.error.carries);
+      return slot.line.answer;
+    };
+
+    own.asks = (kit) => {
+      own.kit = kit;
+      // As a run of the program would count them: each test is a run of its own.
+      const all = named.length > 0 ? kit.limits(models) : null;
+      const each = new Map();
+      const limitsOf = (name) => {
+        if (all !== null) return all;
+        if (!each.has(name)) each.set(name, kit.limits(new Map([[name, defaults]])));
+        return each.get(name);
+      };
+      const answer = async (text) => {
+        own.asked++;
+        const q = kit.asked(text);
+        if (q === null) throw kit.failure("Rejected", { status: 0, message: "that isn't a request for a model" });
+        const { model } = q;
+        const asked = { model, system: q.system, prompt: q.prompt, schema: recSchema(q.schema), maxTokens: q.maxTokens };
+        if (f.broken !== null) fail(f.broken);
+        if (named.length > 0 && !named.includes(model)) throw kit.failure("Rejected", { status: 0, message: `this run has no model \`${model}\`: its host names each one` });
+        const most = kit.most(q);
+        const limits = limitsOf(model);
+        const over = limits.short(model, most);
+        if (over !== null) throw kit.failure("Spent", { budget: over });
+        const settle = limits.take(model, most);
+        const slot = { line: null };
+        slots.push(slot);
+        // Asked for again, a line counts only if a person wrote it or this run just did.
+        const stands = (l) => !live || record !== "all" || l.fresh || l.from === undefined;
+        const line = f.lines.find((l) => !used.has(l) && stands(l) && recFits(l, asked));
+        if (line === undefined || line.from !== undefined) own.models.add(model);
+        if (line === undefined) {
+          own.missing = true;
+          if (!live) fail(`${why(f, test, asked, used)}\n${HELP}`);
+          return real(kit, text, asked, slot, settle);
+        }
+        used.add(line);
+        line.used = true;
+        slot.line = line;
+        settle(line.tokens);
+        if (line.error !== undefined) throw kit.failure(line.error.kind, line.error.carries);
+        return line.answer;
+      };
+      return (text) => {
+        const answered = answer(text);
+        own.waiting.push(answered.then(() => {}, () => {}));
+        return answered.catch((e) => {
+          if (!(e instanceof RecStop)) throw e;
+          return own.over ? new Promise(() => {}) : kit.stop(e.message);
+        });
+      };
+    };
+    own.asks.busy = () => out > 0;
+    return own;
+  };
+
+  /**
+   * What a test's result is once its questions are looked at: `row` as it was, or a failure.
+   * A test that got all its answers has them written, and one that didn't changes nothing.
+   */
+  const finish = async (own, row) => {
+    // A question the program stopped waiting for: it was sent, so its answer is kept.
+    own.over = true;
+    await Promise.all(own.waiting);
+    const failed = (message) => ["fail", message, "", "", "", ""];
+    if (own.failed !== null) return failed(own.failed);
+    if (own.asked === 0 && row[0] === "ok") return failed(`this test names ${own.file.shown} and asked no model: take its \`[Replay]\` off, or have it ask`);
+    const lines = own.slots.map((s) => s.line).filter((l) => l !== null);
+    // This test's own, and one a test before it was given and couldn't keep.
+    const fresh = lines.filter((l) => l.fresh && (l.test === own.test || !l.written));
+    const f = own.file;
+    if (fresh.some((l) => !l.written)) {
+      const gone = record === "all" ? f.lines.filter((l) => l.from !== undefined && !l.fresh && fresh.some((n) => recSame(n, l))) : [];
+      const group = lines.filter((l) => l.from !== undefined && (l.test === own.test || fresh.includes(l)) && !gone.includes(l));
+      try {
+        write(f, own.test, group, gone);
+      } catch (e) {
+        return failed(`can't write ${f.shown}: ${e.message}`);
+      }
+      for (const l of fresh) {
+        if (!l.written) kept++;
+        l.written = true;
+      }
+      f.wrote = true;
+    }
+    return row;
+  };
+
+  /**
+   * After the last test: what is left in each recording that no test asked. A recording
+   * takes out those a model answered, where every test that names the file ran and passed.
+   * `tests` is each test with a recording: its name, its file and whether it passed.
+   */
+  const unused = (tests) => {
+    const rows = [];
+    for (const f of files.values()) {
+      const mine = tests.filter((t) => t.file === f.file);
+      if (f.broken !== null || partial.includes(f.file) || !mine.every((t) => t.ok)) continue;
+      const left = () => f.lines.filter((l) => !l.used);
+      const stale = record === null ? [] : left().filter((l) => l.from !== undefined && mine.some((t) => t.test === l.test));
+      if (stale.length > 0) {
+        try {
+          write(f, null, [], stale);
+        } catch {
+          // They are said below, as lines nobody used.
+        }
+      }
+      if (left().length > 0) rows.push(["unused", f.shown, left().map((l) => l.n).join(",")]);
+    }
+    return rows;
+  };
+
+  // Straight to the command's own standard error, which is where the runner's output goes
+  // when it records.
+  const tell = (text) => {
+    recFs.writeSync(1, `${text}\n`);
+  };
+
+  /**
+   * `cairn test --record`: each test answered from what there is, to find which lack
+   * something, then those asked for real. Gives the results of the tests it ran, by their
+   * place. `tests` is each with a recording, and `run(i, asking)` runs one.
+   */
+  const recordAll = async (tests, run) => {
+    const rows = new Map();
+    const chosen = [];
+    let failed = false;
+    for (const { i, test, file } of tests) {
+      const own = start(test, file, false);
+      const row = await run(i, own);
+      failed ||= own.failed !== null && !own.missing;
+      if (own.missing || (record === "all" && own.models.size > 0)) chosen.push({ i, own });
+      else rows.set(i, row);
+    }
+    if (chosen.length === 0) {
+      if (failed) tell("Nothing was asked.");
+      else tell(record === "all" ? "Nothing to record: no test asks a question that a model answered." : "Nothing to record: each question already has its answer. `--record=all` asks them again.");
+      return rows;
+    }
+    const names = [...new Set(chosen.flatMap(({ own }) => [...own.models]))].sort();
+    // Said once, before anything is paid for.
+    const refuse = (message) => {
+      for (const { i, own } of chosen) rows.set(i, ["fail", message, "", "", "", "", "0", ""]);
+      tell("Nothing was asked.");
+      return rows;
+    };
+    for (const name of names) {
+      const no = chosen[0].own.kit.unready(models, name);
+      if (no !== null) return refuse(no.replace(/^error: /, ""));
+    }
+    for (const { own } of chosen) {
+      try {
+        recFs.accessSync(own.file.folder, recFs.constants.W_OK);
+      } catch {
+        return refuse(`can't write ${own.file.shown}: its folder can't be written to`);
+      }
+    }
+    if (record === "all") for (const f of files.values()) for (const l of f.lines) l.used = false;
+    const asks = names.map((n) => `\`${n}\` (${models[n].provider}/${models[n].model}, at most ${recCount(models[n].calls, "call")} and ${recCount(models[n].tokens, "token")})`);
+    tell(`Recording ${recCount(chosen.length, "test")}, which ${chosen.length === 1 ? "asks" : "ask"} ${recList(asks)}.`);
+    for (const { i, own } of chosen) rows.set(i, await run(i, start(own.test, own.file.file, true)));
+    const cost = spent === null ? [] : named.filter((n) => spent.spent(n).calls > 0).map((n) => `${recCount(spent.spent(n).calls, "call")} and ${recCount(spent.spent(n).tokens, "token")} of \`${n}\``);
+    const where = [...files.values()].filter((f) => f.wrote).map((f) => f.shown);
+    tell(`Recorded ${recCount(kept, "answer")}${where.length > 0 ? ` in ${recList(where)}` : ""}: ${cost.length > 0 ? recList(cost) : "no calls"} used.`);
+    return rows;
+  };
+
+  return { records: record !== null, start, finish, unused, recordAll };
+};

@@ -1,0 +1,16 @@
+{"cairn":"recording","version":1}
+{"test":"a type, with a number longer than JavaScript's","model":"fast","from":"anthropic/demo","system":"3 means money was lost.","prompt":"Route this message.\n\nYou charged me twice!","schema":"sha256:e7c7c3a88554aec1","maxTokens":1000,"tokens":60,"answer":{"topic":{"kind":"Billing"},"urgency":3,"order":9007199254740993,"name":null}}
+{"test":"a list, and an enum with data","model":"fast","from":"anthropic/demo","system":"","prompt":"a parcel, and a poem","schema":"sha256:789c70e8cc422e55","maxTokens":16000,"tokens":60,"answer":{"value":[{"kind":"Shipping"},{"kind":"Other","why":"a poem"}]}}
+{"test":"one question twice, in order","model":"fast","from":"anthropic/demo","system":"","prompt":"pick a number","schema":null,"maxTokens":16000,"tokens":60,"answer":"four"}
+{"test":"one question twice, in order","model":"fast","from":"anthropic/demo","system":"","prompt":"pick a number","schema":null,"maxTokens":16000,"tokens":60,"answer":"seven"}
+{"test":"what the model declined","model":"fast","from":"anthropic/demo","system":"","prompt":"something it won't say","schema":null,"maxTokens":16000,"tokens":60,"error":{"kind":"Refused","why":"I can't help with that."}}
+{"test":"what the model declined","model":"fast","from":"anthropic/demo","system":"","prompt":"something long","schema":null,"maxTokens":16000,"tokens":60,"error":{"kind":"CutOff","maxTokens":16000}}
+{"prompt":"busy","error":{"kind":"Busy","retryAfterMs":2000}}
+{"prompt":"busy, and doesn't say how long","error":{"kind":"Busy","retryAfterMs":null}}
+{"prompt":"mismatch","error":{"kind":"Mismatch","path":"$.stars","wanted":"an int","found":"text"}}
+{"prompt":"too long","error":{"kind":"TooLong","why":"1000001 tokens"}}
+
+{"prompt":"spent","error":{"kind":"Spent","budget":"no more today"}}
+{"prompt":"rejected","error":{"kind":"Rejected","status":401,"message":"no such key"}}
+{"prompt":"unreachable","error":{"kind":"Unreachable","why":"no answer came in 300000 ms"},"note":"a key nobody knows"}
+{"prompt":"a long story","tokens":59999,"answer":"Once."}

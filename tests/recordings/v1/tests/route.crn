@@ -1,0 +1,45 @@
+using Std.Ai;
+using Std.Time;
+
+[Replay("recordings/v1.jsonl")]
+test "a type, with a number longer than JavaScript's" {
+    let routed = (await Route("You charged me twice!")).Unwrap();
+    Assert.Equal(routed, Routed(Topic.Billing, 3, 9007199254740993L, None));
+}
+
+[Replay("recordings/v1.jsonl")]
+test "a list, and an enum with data" {
+    Assert.Equal((await Topics("a parcel, and a poem")).Unwrap(), [Topic.Shipping, Topic.Other("a poem")]);
+}
+
+[Replay("recordings/v1.jsonl")]
+test "one question twice, in order" {
+    Assert.Equal((await Say("pick a number")).Unwrap(), "four");
+    Assert.Equal((await Say("pick a number")).Unwrap(), "seven");
+}
+
+[Replay("recordings/v1.jsonl")]
+test "what the model declined" {
+    Assert.Equal(await Say("something it won't say"), Err(ModelError.Refused("I can't help with that.")));
+    Assert.Equal(await Say("something long"), Err(ModelError.CutOff(16000)));
+}
+
+[Replay("recordings/v1.jsonl")]
+test "lines written by hand" {
+    Assert.Equal(await Say("busy"), Err(ModelError.Busy(Some(Duration.Seconds(2L)))));
+    Assert.Equal(await Say("busy, and doesn't say how long"), Err(ModelError.Busy(None)));
+    Assert.Equal(await Say("mismatch"), Err(ModelError.Mismatch("$.stars", "an int", "text")));
+    Assert.Equal(await Say("too long"), Err(ModelError.TooLong("1000001 tokens")));
+    Assert.Equal(await Say("spent"), Err(ModelError.Spent("no more today")));
+    Assert.Equal(await Say("rejected"), Err(ModelError.Rejected(401, "no such key")));
+    Assert.Equal(await Say("unreachable"), Err(ModelError.Unreachable("no answer came in 300000 ms")));
+}
+
+[Replay("recordings/v1.jsonl")]
+test "what was spent is spent" {
+    Assert.Equal((await Say("a long story")).Unwrap(), "Once.");
+    match await Say("another") {
+        Err(ModelError.Spent(_)) => { },
+        other => Assert.Fail($"{other}"),
+    }
+}

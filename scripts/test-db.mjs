@@ -1,0 +1,348 @@
+// Tries the host's half of `Std.Db` (decision 0113) by itself: `codegen/db.mjs` and
+// `codegen/db-sqlite.mjs`, with no compiler and no program. Every attack in section 5 of
+// docs/research/2026-12-23-database-plan.md is here, from a module that was tampered with.
+//
+//   node scripts/test-db.mjs              run on this host (`deno run -A`, or `bun`, as well)
+//   node scripts/test-db.mjs --defences   take each defence out in turn, and see a test fail
+//   node scripts/test-db.mjs --measure    how long a slow statement holds the thread, and more
+//
+// Node 24.15 or later; `--from <folder>` tries the two files in another folder.
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { args, option, SOURCE, self, said, sleep, read, write, roots, folder, open, ready, raw, live, program, opened, tests, test, same, ADD, NAMES, COUNT, n, migrate } from "./test-db-kit.mjs";
+import "./test-db-statements.mjs";
+import "./test-db-transactions.mjs";
+
+const only = option("--only");
+
+const CHILD = {
+  // Adds rows, each in a transaction that reads how many there are first: two that both read
+  // before either wrote would write the same number.
+  write: async (root, w, each) => {
+    const [db, h] = await opened([ADD, COUNT], { root, wait: 20_000 });
+    for (let i = 0; i < +each; i++) {
+      const t = await db.begin(h);
+      const age = await n(db, t, 1);
+      await db.execute(t, 0, `["${w}-${i}",null,${age}]`);
+      await db.commit(t);
+    }
+    console.log("done");
+  },
+  migrate: async (root) => {
+    const migrations = JSON.parse(fs.readFileSync(join(root, "slow.json"), "utf8"));
+    console.log((await migrate({ file: "app.db", root, migrations, open })).applied.length);
+  },
+};
+
+// Each defence, and the code without it: `without` changes text that is in one place. A run
+// with any of these must fail.
+const without = (name, ...changes) => ({ name, changes });
+const cut = (name, from, to = "") => without(name, [from, to]);
+// By the test that must fail.
+const DEFENCES = {
+  "one connection for a run, and the same `Db` each time it is asked for": [cut("one connection", "(opening ??= connect())", "(opening = connect())")],
+  "the loader is handed the seven, and closes them when the run ends": [cut("the loader's end closes it", "hooks.atEnd(close);")],
+  "a section that isn't one is refused": [cut("the section's version", "if (given.v !== 1 || given.dialect !== \"sqlite\") throw", "if (false) throw"), cut("a type that isn't one", "if (!DB_TYPES.has(v)) throw", "if (false) throw")],
+  "a number that names no statement, or the wrong sort, is refused": [cut("a statement's number", "if (!isInteger(i) || i < 0 || i >= statements.length) throw", "if (false) throw"), cut("`execute` is for a statement that writes", "if (!s.writes) throw dbRefused", "if (false) throw dbRefused")],
+  "a file outside the project is refused, whatever its path says": [
+    cut("a path outside the project", "const within = (p) => {", "const within = (p) => {\n    return p;"),
+    without("a link out of the project", ["within(real(asked))", "within(asked)"]),
+    cut("a link to nothing", "if (fs.lstatSync(asked, { throwIfNoEntry: false }) !== undefined) throw", "if (false) throw"),
+  ],
+  "a `file:` address, a special name and what isn't a file are refused": [
+    cut("a `file:` address", "if (/^file:|^:|\\0/i.test(file)) throw", "if (false) throw"),
+    cut("what isn't a file", "if (!fs.statSync(found).isFile()) throw", "if (false) throw"),
+  ],
+  "without a grant the program ends": [
+    cut("a program with no grant", 'if (!hooks.granted("Db.Read")) hooks.panic', "if (false) hooks.panic"),
+  ],
+  "under `Db.Read` nothing that writes is prepared, whatever the module says of it": [
+    cut("the authorizer refuses a write under `Db.Read`", "if (!writes || base", "if (base"),
+  ],
+  "under `Db.Read` the file is open for reading only, and so is one in memory": [
+    without("a file is open for reading only", ['readOnly: reads && place !== ":memory:"', "readOnly: false"], ['query_only = ${reads ? "on" : "off"}', "query_only = off"]),
+    cut("`query_only` in memory", 'query_only = ${reads ? "on" : "off"}', "query_only = off"),
+  ],
+  "a statement that lies about what it does is refused": [
+    cut("a statement's kind", "if ((table !== undefined) !== s.writes) throw", "if (false) throw"),
+    cut("a statement's columns", "if (columns !== s.columns.length) throw", "if (false) throw"),
+    cut("a statement's parameters, one too many", "tooFar(made, count + 1) !== 25", "false"),
+    cut("a statement's parameters, one too few", "(count > 0 && tooFar(made, count) !== 18)", "false"),
+  ],
+  "more than one statement, or none, is refused": [
+    cut("one statement", "if (whole !== s.sql) throw", "if (false) throw"),
+    cut("a zero character in a statement", 'if (s.sql.includes("\\0")) throw', "if (false) throw"),
+  ],
+  "`vacuum into` copies nothing out": [
+    cut("a statement that asks nothing", "if (!seen.rows) throw", "if (false) throw"),
+  ],
+  "nothing but reading and writing rows is allowed": [
+    cut("the authorizer refuses everything else", "    return false;\n  };\n\n  // Prepares", "    return does !== 19;\n  };\n\n  // Prepares"),
+  ],
+  "SQLite's own tables, the tool's, and tables that run code can't be read or written": [
+    cut("the authorizer refuses other tables' writing", 'base !== "main" || !tables.has(a)', 'base !== "main"'),
+    cut("the authorizer refuses other tables' reading", '(tables.has(a) || a === "json_each") && ', ""),
+  ],
+  "a function that isn't on the list is refused, and so is `with recursive`": [
+    cut("the authorizer refuses functions", "return DB_FUNCTIONS.has(b);", "return true;"),
+    without("the authorizer is there", ["ours || guard(does, a, b, base) ? DB_ALLOW : DB_DENY", "ours || guard(does, a, b, base) ? DB_ALLOW : DB_ALLOW"], ["if (!asked) throw", "if (false) throw"]),
+  ],
+  "extensions are off, attaching is limited to none, and the engine is on its guard": [
+    cut("attaching is limited to none", "  attach: 0,\n", ""),
+    cut("the engine's defensive mode", "apply(enableDefensive, made, [true])", "apply(enableDefensive, made, [false])"),
+    cut("extensions are off", "allowExtension: false", "allowExtension: true"),
+    cut("the schema isn't trusted", "trusted_schema = off", "trusted_schema = on"),
+  ],
+  "a host that can't hold a program to its grant is refused": [
+    cut("a host's authorizer is tried", 'if (!asked) throw dbError', "if (false) throw dbError"),
+    cut("a host's authorizer and limits are looked for", "if (!held) throw", "if (false) throw"),
+    cut("a host's failures are looked for", "if (!told) throw", "if (false) throw"),
+    cut("a host's limits are looked at", "made.limits[name] !== limits[name]", "false"),
+  ],
+  "a statement too long, or too deep, is refused": [
+    cut("the longest statement", "sqlLength: 100_000", "sqlLength: 900_000"),
+    cut("the deepest expression", "exprDepth: 250", "exprDepth: 1000"),
+    cut("the most parameters", "variableNumber: 999", "variableNumber: 32766"),
+  ],
+  "a database short of a migration, or ahead of the program, is WrongSchema": [
+    cut("the applied migrations are compared", "if (m.sha256 !== a.sha256) throw", "if (false) throw"),
+    cut("a migration the program doesn't know", "if (m === undefined) throw wrong", "if (m === undefined) continue; if (false) throw wrong"),
+    cut("a migration that wasn't applied", "if (pending.length > 0) throw", "if (false) throw"),
+    cut("two of one number", "if (i > 0 && out[i].number === out[i - 1].number) throw", "if (false) throw"),
+  ],
+  "tables changed by hand are WrongSchema, under any name": [
+    cut("tables changed by hand", '!== (await dbHash(state.schema))) throw', '!== (await dbHash(state.schema)) && false) throw'),
+    cut("a trigger under the tool's name", "/^sqlite_/i.test(name) || ", "/^(sqlite_|_cairn)/i.test(name) || "),
+  ],
+  "tables changed while the program runs are WrongSchema, and a grant still holds": [
+    cut("a change while the program runs", 'if (c.ask("pragma schema_version")[0][0] !== version)', "if (false)"),
+  ],
+  "values go in and come out exactly": [
+    cut("whole numbers are exact on the way in", "? BigInt(digits) : null", "? BigInt(Number(digits)) : null"),
+    cut("whole numbers are exact on the way out", 'case "long":\n      if (typeof v !== "bigint") throw wrong("isn\'t a whole number");\n      return `${v}`', 'case "long":\n      if (typeof v !== "bigint") throw wrong("isn\'t a whole number");\n      return `${Number(v)}`'),
+  ],
+  "a value that isn't of its type is refused, never converted": [
+    cut("64 bits on the way in", "if (n === null || !dbLong(n)) throw wrong(\"a whole number of 64", "if (n === null) throw wrong(\"a whole number of 64"),
+    cut("32 bits on the way in", "if (n === null || !dbInt(n)) throw", "if (n === null) throw"),
+    cut("finite on the way in", "if (n - n !== 0) throw", "if (false) throw"),
+    cut("half a character", " || !v.isWellFormed()", ""),
+    cut("too many values", 'throw dbRefused("a statement was given too many values")', "return out"),
+    cut("what follows the values", "if (DB_SPACE.lastIndex !== text.length) throw", "if (false) throw"),
+  ],
+  "a moment is stored as whole milliseconds, any part of one dropped towards the past": [
+    cut("a moment's range on the way out", 'typeof v !== "bigint" || !dbLong(dbInstantOut(v))', 'typeof v !== "bigint"'),
+    cut("a moment before 1970", ": ns / 1_000_000n - 1n", ": ns / 1_000_000n"),
+  ],
+  "a list is one value, and an empty one is none": [
+    cut("a `null` in a list", 'if (v === null) throw dbRefused(`${which} is a list', 'if (false) throw dbRefused(`${which} is a list'),
+  ],
+  "a column that isn't what the program's type says is Failed, and names no value": [
+    cut("32 bits on the way out", 'typeof v !== "bigint" || !dbInt(v)', 'typeof v !== "bigint"'),
+    cut("finite on the way out", 'typeof v !== "number" || v - v !== 0', 'typeof v !== "number"'),
+    cut("a bool is 0 or 1", "if (v !== 0n && v !== 1n) throw", "if (false) throw"),
+    cut("null where there may be none", "if (!optional) throw", "if (false) throw"),
+  ],
+  "too many rows, or too many bytes, is TooLarge, and reading stops there": [
+    cut("the most rows", "if (out.length === DB_ROWS) throw", "if (false) throw"),
+    cut("the most bytes", "if (bytes > DB_BYTES) throw", "if (false) throw"),
+    cut("bytes, not letters", "bytes += dbBytes(piece)", "bytes += piece.length"),
+  ],
+  "a value too long is TooLarge": [
+    cut("the longest value", "length: 16_000_000", "length: 900_000_000"),
+  ],
+  "a statement that writes and then answers too much, or wrongly, writes nothing": [
+    cut("what is written is undone with its answer", "if (!s.writes) return rows", "if (true) return rows"),
+  ],
+  "each failure is its own case, and says nothing of the values": [
+    without("foreign keys are on", ["enableForeignKeyConstraints: keys", "enableForeignKeyConstraints: false"], ["(keys ? 1n : 0n)", "0n"]),
+    cut("the longest pattern", "likePatternLength: 1_000", "likePatternLength: 50_000"),
+    cut("a check's SQL isn't repeated", "/^\\w+$/.test(name) ? ", "true ? "),
+  ],
+  "a statement beside a transaction waits for it, and never joins it": [
+    cut("a statement beside a transaction waits", "if (n.child === null) {", "if (true) {"),
+  ],
+  "a wait that is over is Busy, and the thread was free meanwhile": [
+    cut("a wait ends", "if (left <= 0) throw", "if (false) throw"),
+  ],
+  "a `Db` that is closed, wrong, or another program's is refused": [
+    cut("a `Db` is one of this run's", 'if (over || n === undefined || n.ending) throw', "if (n === undefined) return [...nodes.values()][0]; if (over || n.ending) throw"),
+    cut("a `Db`'s number can't be guessed", "do getRandom(pick);", "do pick[0] = (nodes.size + 1) * 2;"),
+  ],
+  "a transaction ended out of order is refused, and stays as it was": [
+    cut("a transaction inside is ended first", "if (n.child !== null) throw", "if (false) throw"),
+    cut("the connection isn't a transaction", "if (n.parent === null) throw", "if (false) throw"),
+  ],
+  "a transaction the database ended itself saves nothing after": [
+    cut("a transaction the database ended", "if (n.lost || (n.depth > 0 && !c.made.isTransaction)) throw lose(n);", ""),
+  ],
+  "a commit that is refused undoes the transaction and ends it": [
+    cut("a commit that fails is undone", "if (!over) undo(n);", ""),
+  ],
+  "a task cancelled while it waits runs nothing, and leaves no transaction behind": [
+    cut("a cancelled task's transaction", "if (!n.used && nodes.has(n.id)) rollback", "if (false) rollback"),
+    cut("a cancelled task stops waiting", 'if (signal?.aborted) throw dbError("Busy");', ""),
+  ],
+  "when the run ends everything is undone and closed, and nothing waits on": [
+    cut("the run's end closes it", "    c?.close();\n", ""),
+    cut("the run's end wakes what waits", "for (const wake of [...sleeping]) wake();", ""),
+  ],
+  "a lock someone else holds is waited for, with the thread free, and then Busy": [
+    cut("a lock is waited for", 'why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        await sleep(Math.min', "true) throw why;\n        }\n        await sleep(Math.min"),
+    cut("SQLite doesn't wait itself", "timeout: 0,", "timeout: 200,"),
+    cut("a commit is tried again", 'if (why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        await sleep(DB_AGAIN', "throw why;\n        }\n        await sleep(DB_AGAIN"),
+    cut("a statement while it commits", "n === undefined || n.ending", "n === undefined"),
+  ],
+  "a statement waiting for a lock doesn't join a transaction that began meanwhile": [
+    cut("the turn is looked at after a lock", "const n = find(id);\n      if (signal", "const n = tries > 0 ? { ...find(id), child: null } : find(id);\n      if (signal"),
+  ],
+  "two processes writing at once lose nothing": [
+    cut("the lock is taken at once", '"begin immediate" : "begin");\n      return', '"begin" : "begin");\n      return'),
+  ],
+  "`migrate` applies what is pending, in order, with a copy made first": [
+    cut("`migrate` copies first", "? null : await dbCopy", "? null : false && await dbCopy"),
+    cut("a copy is as private as the file", ", fs.statSync(path).mode & 0o777", ""),
+  ],
+  "no copy, no migration": [
+    cut("a copy takes no one's name", 'fs.openSync(to, "wx"', 'fs.openSync(to, "w"'),
+    cut("a copy that failed isn't left", "if (made) fs.rmSync", "if (false) fs.rmSync"),
+  ],
+  "the first failure undoes them all": [
+    cut("references are checked after migrating", "if (broken !== undefined) throw", "if (false) throw"),
+  ],
+  "a migration may change tables, indexes and rows, and nothing else": [
+    cut("a migration is held to tables and rows", "if (!DB_MIGRATES.has(does)) return false;", ""),
+    cut("a migration can't reach the tool's tables", 'return !/^_cairn/i.test(a ?? "") && ', "return "),
+    cut("a migration can't change them through an index", '!(second && /^_cairn/i.test(b ?? ""))', "true"),
+    cut("a migration can't take the tool's names", "if (state.taken) throw", "if (false) throw"),
+    cut("a zero character in a migration", 'if (text.includes("\\0")) throw', "if (false) throw"),
+    cut("a migration can't load an extension", 'return b !== "load_extension"', "return true"),
+  ],
+  "the usual ways to change a table work, and keep what refers to it": [
+    without("references aren't followed while migrating", ["guard: dbMigrationGuard, keys: false }));", "guard: dbMigrationGuard, keys: true }));"]),
+  ],
+  "a migration changed, missing, or slipped in before one that was applied is refused": [
+    cut("a migration out of order", "if (m.number < last && ", "if (false && "),
+  ],
+  "two runs of `migrate` at once apply each migration once": [
+    cut("`migrate` locks before it looks", 'c.exec("begin immediate"));\n    const state', 'c.exec("begin"));\n    const state'),
+  ],
+  "each test has a fresh database, with the migrations applied once": [
+    cut("a test's database is a copy", "dbImages.set(migrations, image);", ""),
+  ],
+};
+
+const defences = async () => {
+  const files = ["db.mjs", "db-sqlite.mjs"];
+  const from = Object.fromEntries(files.map((f) => [f, fs.readFileSync(join(SOURCE, f), "utf8")]));
+  const all = Object.entries(DEFENCES).flatMap(([by, list]) => list.map((d) => ({ ...d, by })));
+  let kept = 0;
+  // Every text is looked for first, so that a change to the code is known at once.
+  for (const { name, changes } of all) {
+    for (const [a] of changes) {
+      const places = files.reduce((k, f) => k + from[f].split(a).length - 1, 0);
+      if (places !== 1) throw new Error(`"${name}": its code is in ${places} places:\n${a}`);
+    }
+  }
+  for (const { name, by, changes } of all.filter((d) => only === undefined || d.name.includes(only))) {
+    const now = { ...from };
+    for (const [a, b] of changes) {
+      for (const f of files) now[f] = now[f].replace(a, () => b);
+    }
+    const dir = folder();
+    for (const f of files) fs.writeFileSync(join(dir, f), now[f]);
+    const child = spawn(process.execPath, [self, "--from", dir, "--first", "--only", by], { stdio: ["ignore", "pipe", "ignore"] });
+    const slow = setTimeout(() => child.kill("SIGKILL"), 8_000);
+    const { code, out } = await said(child);
+    clearTimeout(slow);
+    const why = /^not ok: (.*)$/m.exec(out)?.[1];
+    if (code === 0) kept++;
+    console.log(code === 0 ? `STILL PASSES without: ${name}` : `ok: without "${name}", "${by}" ${why === undefined ? "hangs" : "fails"}`);
+  }
+  console.log(kept === 0 ? `\nok: each of ${all.length} defences is needed by its test` : `\n${kept} can be taken out unseen.`);
+  return kept === 0 ? 0 : 1;
+};
+
+const measure = async () => {
+  const ms = (t) => `${(performance.now() - t).toFixed(1)} ms`;
+  const root = await ready();
+  raw(root, "with recursive c (x) as (select 1 union all select x + 1 from c where x < 10000) insert into pairs select x, x, null from c; insert into people (name) select 'n' || a from pairs");
+  const slow = (k) => read(`select count(*) from pairs a, pairs b where a.a <= ${k} and b.a + 0 <= ${k} and a.b + 0 < b.b + 0`, "", "n:long");
+  const [db, h] = await opened([slow(1000), slow(3000), slow(10000), read("select id, name from people where id = ?1", "long", "id:long name:string"), read("select id, name from people", "", "id:long name:string"), write("update people set age = 1 where id = ?1", "long")], { root });
+  for (const [i, k] of [[0, "1,000"], [1, "3,000"], [2, "10,000"]]) {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 1);
+    await sleep(10);
+    const before = ticks;
+    const t = performance.now();
+    const running = db.query(h, i, "[]");
+    console.log(`joining ${k} rows to ${k} with no index: ${ms(t)}, and a timer due every millisecond ran ${ticks - before} times`);
+    clearInterval(timer);
+    await running;
+  }
+  let t = performance.now();
+  for (let i = 0; i < 20_000; i++) await db.first(h, 3, `[${(i % 9999) + 1}]`);
+  console.log(`20,000 rows by their key, one at a time: ${ms(t)}`);
+  t = performance.now();
+  await db.query(h, 4, "[]");
+  console.log(`10,000 rows in one answer: ${ms(t)}`);
+  t = performance.now();
+  for (let i = 0; i < 300; i++) await db.execute(h, 5, `[${i + 1}]`);
+  console.log(`300 writes, each saved by itself: ${ms(t)}`);
+  const w = await db.begin(h);
+  t = performance.now();
+  for (let i = 0; i < 20_000; i++) await db.execute(w, 5, `[${(i % 9999) + 1}]`);
+  await db.commit(w);
+  console.log(`20,000 writes in one transaction: ${ms(t)}`);
+  await opened([NAMES]);
+  t = performance.now();
+  for (let i = 0; i < 1000; i++) (await opened([ADD, NAMES]))[0].close();
+  console.log(`1,000 databases for tests: ${ms(t)}`);
+};
+
+// A host whose SQLite doesn't do what the rest is built on is refused, which is all there is to
+// try on it.
+const served = async () => {
+  try {
+    await opened([]);
+    return true;
+  } catch (e) {
+    if (typeof Deno === "undefined" && typeof Bun === "undefined") return true;
+    console.log(e.message);
+    if (e.name !== "Unavailable") throw e;
+    return false;
+  }
+};
+
+let failures = 0;
+let count = 0;
+let code = 0;
+try {
+  if (args.includes("--child")) {
+    const at = args.indexOf("--child");
+    await CHILD[args[at + 1]](...args.slice(at + 2));
+  } else if (args.includes("--defences")) code = await defences();
+  else if (args.includes("--measure")) await measure();
+  else if (!(await served())) console.log("ok: refused on this host, as it must be");
+  else {
+    for (const [name, f] of tests.filter(([name]) => only === undefined || name.includes(only))) {
+      count++;
+      try {
+        await f();
+      } catch (e) {
+        failures++;
+        console.log(`not ok: ${name}\n     ${e.stack?.split("\n").filter((l) => !/db(-sqlite)?\.mjs:\d+:\d+\)?$/.test(l) || l.includes("async file")).slice(0, 4).map((l) => l.slice(0, 200)).join("\n     ")}`);
+        if (args.includes("--first")) break;
+      }
+      for (const db of live) db.close();
+      live.clear();
+    }
+    console.log(failures === 0 ? `ok: ${count} tests` : `${failures} of ${count} tests failed`);
+    code = failures === 0 ? 0 : 1;
+  }
+} finally {
+  for (const db of live) db.close();
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+}
+process.exitCode = code;
+if (args.includes("--first")) process.exit(code);

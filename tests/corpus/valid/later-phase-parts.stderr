@@ -1,7 +1,7 @@
 error[C0301]: code that uses the standard library can't be compiled to WebAssembly yet
   --> valid/later-phase-parts.crn:4:16
    |
- 4 |     let pair = (1, Llm.Ask("why"));
-   |                ^^^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+ 4 |     let pair = (1, Chat.Ask("why"));
+   |                ^^^^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
    = note: a later phase of the roadmap adds this
 

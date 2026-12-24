@@ -1795,6 +1795,11 @@ function makeLogs(module, options, context = () => null) {
 }
 // @end logs
 
+// @region workerd: left out of a module that sends no request and serves none (`loader_js_for`).
+// Cloudflare's worker runtime, which says it is Node where it stands in for Node.
+const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
+// @end workerd
+
 // @region http: left out of a module that binds none of `cairn:http` (`loader_js_for`).
 // What `Std.Http` is written over (decision 0078): one request, sent with the host's
 // `fetch`. Every request has a time limit and a size limit; redirects are followed here,
@@ -1802,8 +1807,6 @@ function makeLogs(module, options, context = () => null) {
 // program may reach, never from `https` to `http`, and without a caller's credentials once
 // the origin changes. A failure is an `Error` whose `name` is the `HttpError` case.
 // A page's script can't see a redirect, so in a browser the browser follows them.
-// Cloudflare's worker runtime, which says it is Node where it stands in for Node.
-const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
 const HTTP_TEXT = /^(text\/|application\/([a-z0-9.-]+\+)?(json|xml)\b|application\/(javascript|x-www-form-urlencoded)\b)/i;
 const HTTP_METHOD = /^(?!(?:connect|trace|track)$)[A-Za-z]+$/i;
 // The headers that say where a request goes and where it ends, which are the host's to
@@ -4651,7 +4654,7 @@ const OWN_DOM = {
 // each is handed over only to a program granted the capability it needs, if it needs one.
 const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM, "cairn:env": OWN_ENV };
 
-// @join llm: `llm.mjs`, which is a file of its own (`loader_source`).
+// @join llm: `llm.mjs`, which is a file of its own (`whole_loader`).
 
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript

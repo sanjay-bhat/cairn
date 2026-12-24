@@ -1,0 +1,15 @@
+error[C0201]: unknown type `ModelError`
+  --> errors/C0201-type-unopened.crn:3:22
+   |
+ 3 | async Result<string, ModelError> Say(string text) uses Llm => Ok(text);
+   |                      ^^^^^^^^^^ `ModelError` is in `Std.Ai`
+help: add `using Std.Ai;` at the top of the file
+
+warning[C0266]: `Say` declares Llm, and nothing in it uses it
+  --> errors/C0201-type-unopened.crn:3:56
+   |
+ 3 | async Result<string, ModelError> Say(string text) uses Llm => Ok(text);
+   |                                                        ^^^ not used
+   = note: a function declares only what it uses, so that its callers aren't asked for more
+help: remove Llm
+

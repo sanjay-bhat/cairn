@@ -275,3 +275,43 @@ fn address(url: &str) -> bool {
             _ => false,
         }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a command says of a model is held to what `[llm.<name>]` is, comes back as the
+    /// flag the loader reads, and says nothing back that could be a key.
+    #[test]
+    fn a_model_on_one_line_is_read_as_its_table_is() {
+        let fast = model_flag("fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY").unwrap();
+        assert_eq!((fast.calls, fast.tokens), (CALLS, TOKENS));
+        let home = "home=openai/llama3.2:3b url http://localhost:11434/v1 calls 5 tokens 1000";
+        assert_eq!(model_flag(home).unwrap().flag(), home);
+        assert_eq!(model_flag(&fast.flag()).unwrap(), fast);
+        assert_eq!(
+            model_flag("a=openai/x key K tokens 1_000").unwrap().tokens,
+            1000
+        );
+        for bad in [
+            "",
+            "fast",
+            "=openai/x key K",
+            "Fast=openai/x key K",
+            "fast=",
+            "fast=openai/x",
+            "fast=mistral/x key K",
+            "fast=openai/x key",
+            "fast=openai/x key K key L",
+            "fast=openai/x key K model anthropic/y",
+            "fast=openai/x key K calls -1",
+            "fast=openai/x key K url http://api.example.com",
+            "fast=openai/x key K url http://models.localhost",
+            "fast=openai/x sk_demo_secret",
+            "fast=openai/x key K sk_demo_secret",
+        ] {
+            let why = model_flag(bad).unwrap_err();
+            assert!(!why.contains("sk_demo"), "{bad}: {why}");
+        }
+    }
+}

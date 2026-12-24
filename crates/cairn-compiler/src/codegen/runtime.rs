@@ -723,7 +723,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // do, so that part comes along.
     let llm = own.iter().any(|m| m == "cairn:llm");
     // The loader's own request function, for a module `Std.Http` is joined to.
-    let http = llm || serve || own.iter().any(|m| m == "cairn:http");
+    let http = llm || own.iter().any(|m| m == "cairn:http");
     // `Std.Crypto`'s hashes and checks (decision 0085).
     let crypto = own.iter().any(|m| m == "cairn:crypto");
     // `Std.Dom`'s page kit (decision 0085).
@@ -769,6 +769,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             }
             if !http {
                 src = without_region(&src, "http", "const OWN_HTTP = null;");
+            }
+            if !http && !serve {
+                src = without_region(&src, "workerd", "");
             }
             if !dom {
                 src = without_region(&src, "dom", "const OWN_DOM = null;");
@@ -982,6 +985,11 @@ mod loader_tests {
         let serving = with(&bare, &[next]);
         assert!(has(&serving, "function makeServer") && has(&serving, "log_record"));
         assert!(!has(&serving, "async function httpSend"));
+        // What both read is with either: a name nobody declared stopped the first program
+        // that asked a model, which sends requests and serves none.
+        for part in [&requesting, &serving] {
+            assert!(has(part, "const IN_WORKERD ="));
+        }
         // `Std.Crypto`'s module goes with a binding of `cairn:crypto` and nothing else.
         let digest = "{\"name\":\"Digest\",\"module\":\"cairn:crypto\",\"js\":\"digest\",\"params\":[],\"ret\":\"void\"}";
         assert!(!has(&requesting, "cryptoDigest"));
@@ -1023,6 +1031,7 @@ mod loader_tests {
             "bindings",
             "json",
             "http",
+            "workerd",
             "serve",
             "crypto",
             "dom",

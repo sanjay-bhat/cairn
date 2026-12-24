@@ -1,0 +1,5 @@
+// A type of the library's in a file that hasn't opened its namespace: the message says which
+// one has it, and doesn't guess at a name spelled nearly alike.
+async Result<string, ModelError> Say(string text) uses Llm => Ok(text);
+
+Console.Print("made");

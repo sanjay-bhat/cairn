@@ -1,0 +1,23 @@
+error[C0308]: this project has no model `fats`
+  --> src/main.crn:5:50
+   |
+ 5 | Console.Print($"{await Llm.Text("Hello.", model: "fats")}");
+   |                                                  ^^^^^^ not in `cairn.toml`
+   = note: it has `fast`, `smart`, each a table `[llm.<name>]`
+help: change it to `fast`
+
+error[C0308]: this project has no model `default`
+  --> src/main.crn:7:24
+   |
+ 7 | Console.Print($"{await Llm.Text("Hello.")}");
+   |                        ^^^^^^^^^^^^^^^^^^ asked when no `model:` is given
+   = note: `cairn.toml` has `fast`, `smart`: say which, as in `Llm.Text(..., model: "fast")`, or call one of them `default`
+
+error[C0308]: this project has no model `gpt`
+  --> src/main.crn:8:57
+   |
+ 8 | Console.Print($"{await Llm.Ask<int>("How many?", model: "gpt")}");
+   |                                                         ^^^^^ not in `cairn.toml`
+   = note: it has `fast`, `smart`, each a table `[llm.<name>]`
+
+Checked 1 file: 3 errors.

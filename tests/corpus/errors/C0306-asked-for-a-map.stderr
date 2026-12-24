@@ -1,0 +1,21 @@
+error[C0306]: a model can't be asked for a `Order`: `Order.Counts` is a `Map<string, int>`, and not every provider takes an object of any keys
+  --> errors/C0306-asked-for-a-map.crn:9:24
+   |
+ 9 | Console.Print($"{await Llm.Ask<Order>("Read the order.")}");
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no schema for this
+   = note: use a list of records, each with a key and a value
+
+error[C0306]: a model can't be asked for a `Node`: `Node.Children[]` is a `Node` inside a `Node`: not every provider takes a type that holds itself
+  --> errors/C0306-asked-for-a-map.crn:10:24
+   |
+10 | Console.Print($"{await Llm.Ask<Node>("Draw the tree.")}");
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no schema for this
+   = note: use a list of records that each name their parent, by an id
+
+error[C0306]: this doesn't say what the model is asked for
+  --> errors/C0306-asked-for-a-map.crn:11:24
+   |
+11 | Console.Print($"{await Llm.Ask("Say hello.")}");
+   |                        ^^^^^^^^^^^^^^^^^^^^^ no type here
+   = note: write the type of the answer, as in `Llm.Ask<Review>(...)`
+

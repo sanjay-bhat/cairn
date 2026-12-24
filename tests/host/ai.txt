@@ -34,7 +34,6 @@ a host, by a grant of `Llm`: Refused(Why: "this run may not reach `HOST`: its ho
 only Net and Env(Llm): this program uses `Llm`, which its host doesn't grant
 only Llm and Env(PORT): this program uses `Net`, which its host doesn't grant
 a list of models that isn't one: CairnHostError: the model `fast` has a `kye`, which none has: only `provider`, `model`, `url`, `key`, `calls`, `tokens`
-a list of models that isn't one: started
 a list of models that isn't one: CairnHostError: `llm` takes the models by name: `{ fast: { provider, model, key } }`
 
 Limits
@@ -43,9 +42,9 @@ question 2: Ok("you said hi")
 question 3: Err(Spent(Budget: "`fast` may be asked 2 times, and has been"))
 sent: 2
 more tokens than there are: Err(Spent(Budget: "`fast` has 40 of its 40 tokens left, and this could take 1078")), 0 sent
-nobody there, 1: Err(Spent(Budget: "`fast` has 80 of its 80 tokens left, and this could take 85"))
-nobody there, 2: Err(Spent(Budget: "`fast` has 80 of its 80 tokens left, and this could take 85"))
-nobody there, 3: Err(Spent(Budget: "`fast` has 80 of its 80 tokens left, and this could take 85"))
+nobody there, 1: Err(Unreachable(Why: "no connection could be made"))
+nobody there, 2: Err(Unreachable(Why: "no connection could be made"))
+nobody there, 3: Err(Spent(Budget: "`fast` may be asked 5 times, and has been"))
 
 Cancelled
 the quicker of two: Ok("you said quick")

@@ -1,9 +1,9 @@
 // A value from a later phase's module, held inside a tuple, a list or an Option: its type
 // isn't known yet, and that is not an open type to complain about.
 void Main() uses Llm {
-    let pair = (1, Llm.Ask("why"));
+    let pair = (1, Chat.Ask("why"));
     let waits = [Schema.Of(5)];
-    let maybe = Some(Llm.Ask("why"));
-    let reply = ModelError(status: 429, body: "slow down");
+    let maybe = Some(Chat.Ask("why"));
+    let reply = AgentError(status: 429, body: "slow down");
     Console.Print("made");
 }

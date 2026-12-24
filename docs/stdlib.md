@@ -225,13 +225,13 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Crypto` | Below | built (no key); after v0.1 (keys) |
 | `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
 | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments written as one JSON object, and its answer read as the type it promised ([decision 0093](decisions/0093-code-modes-runner.md)). A program has no need to open it; `ToolError`, which it may name, needs no `using` | built |
-| `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
+| `Std.Ai` | A question to a language model, answered as text or as a type (`Llm`) ([decision 0114](decisions/0114-asking-a-model.md), [below](#stdais-names)). Tools, chats, agents and evals ([chapter 5](../spec/05-ai.md)), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)), later | built |
 | `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | after v0.1 |
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | after v0.1 |
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
 
-`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto` and `Std.Dom` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom` and `Std.Ai` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 
 ### Std.Http's names
 
@@ -251,6 +251,16 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 | `ServerEvent(data, event, id)`, `ServerEvent.Of(value, event:)`, `event.Json<T>()` | A server-sent event | — | built |
 | `Http.Stream(request, timeout:, idle:)`; `stream.Status`, `Ok`, `Header(name)`, `Bytes()`, `Lines()`, `Events()`, `Collect()` | A streamed answer read as it arrives: each reading is a stream of `Result`s whose failure is its last item; reading needs nothing | `Net` for `Http.Stream` | built |
 | `response.Received()` | What a client would receive of a handler's `Response`, as an `HttpStream`, with no network: for tests | — | built |
+
+### Std.Ai's names
+
+From [decision 0114](decisions/0114-asking-a-model.md). A program may not `extend` these types, which may gain members in a `0.1.x` (C0307).
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Llm.Ask<T>(prompt)`, with `system:`, `model:`, `maxTokens:` and `timeout:` | `Result<T, ModelError>`: the prompt is sent with `T`'s JSON Schema, and what comes back is read as a `T`. `model:` is a name the host gives one (`"default"` unless said), `maxTokens:` 16,000 and `timeout:` five minutes | `Llm` | built |
+| `Llm.Text(prompt)`, with the same | `Result<string, ModelError>` | `Llm` | built |
+| `ModelError` | `Refused`, `CutOff`, `Mismatch(Path, Wanted, Found)`, `TooLong`, `Busy(RetryAfter)`, `Spent`, `Rejected(Status, Message)`, `Unreachable` | — | built |
 
 ### Std.Time's names
 

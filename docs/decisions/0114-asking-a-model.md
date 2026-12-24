@@ -29,6 +29,10 @@ tokens = 500000
 
 The host's module is `cairn:llm` with one function, `ask(request)`, where `request` is JSON: `{"model":"fast","prompt":"...","system":"...","schema":{...} or null,"maxTokens":16000,"timeoutMs":300000}`. The answer is the text the model gave. A failure is an error whose `name` is `ModelError`'s case and whose message is what the case carries, as JSON.
 
+**Each try counts as a call, and a question that may have been received isn't sent twice.** The host asks again, at most twice, only when no connection was made, so nothing was sent, or when the provider itself answered with a status that says to: 429 with a wait, 500, 502, 503 or 529. A connection that drops after the question went out may have been answered, and paid for: it is `Unreachable`, and its tokens stay spent. One that was never made gives its tokens back, and is still a call.
+
+**A key goes unencrypted only to `localhost`, `127.0.0.1` and `[::1]`.** And a run that grants `Env(NAME)` where `NAME` holds a model's key doesn't start: the program would read what `Llm` keeps from it.
+
 ## Why
 
 - **A key never reaches the program,** and neither does the wider `Net`: `uses Llm` says what a function does, and a grant names the models.

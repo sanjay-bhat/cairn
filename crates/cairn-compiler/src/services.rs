@@ -119,6 +119,8 @@ impl Said {
                 let Some((provider, model)) = text(value)
                     .and_then(|v| v.split_once('/'))
                     .filter(|(p, m)| !p.is_empty() && !m.is_empty() && m.len() <= 200)
+                    // One word, as every provider's is: a command says it with others after it.
+                    .filter(|(_, m)| !m.contains(char::is_whitespace))
                 else {
                     return Err(format!(
                         "{at} is who is asked and which model, like `\"anthropic/claude-haiku-5-5\"`, not `{value}`"
@@ -201,6 +203,53 @@ impl Said {
     }
 }
 
+impl Model {
+    /// The model as `--model` says one, which is how a command hands it to the loader.
+    pub fn flag(&self) -> String {
+        let mut out = format!("{}={}/{}", self.name, self.provider, self.model);
+        if let Some(key) = &self.key {
+            out.push_str(&format!(" key {key}"));
+        }
+        if let Some(url) = &self.url {
+            out.push_str(&format!(" url {url}"));
+        }
+        out + &format!(" calls {} tokens {}", self.calls, self.tokens)
+    }
+}
+
+/// `--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"`: what `[llm.fast]` says
+/// on lines of its own, on one, held to the same rules (decision 0114).
+pub fn model_flag(text: &str) -> Result<Model, String> {
+    let shape = "a model is given as `\"fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY\"`: its name, who is asked and which, then `key`, `url`, `calls` or `tokens`, each with what it is";
+    let (name, rest) = text.split_once('=').ok_or(shape)?;
+    if !model_name(name) {
+        return Err(format!(
+            "`{}` isn't a model's name: small letters, digits and `-`, starting with a letter, like `fast`",
+            name.chars().take(60).collect::<String>()
+        ));
+    }
+    let mut words = rest.split_whitespace();
+    let mut said = Said::default();
+    let mut seen = Vec::new();
+    // As `cairn.toml` would have it, so what is wrong is said in the same words.
+    let quoted = |v: &str| format!("\"{v}\"");
+    said.line(name, "model", &quoted(words.next().unwrap_or_default()))?;
+    while let Some(key) = words.next() {
+        // The likeliest mistake is the key's own text, so a word that isn't known isn't
+        // repeated.
+        if key == "model" || !MODEL_KEYS.contains(&key) || seen.contains(&key) {
+            return Err(shape.into());
+        }
+        seen.push(key);
+        let value = words.next().ok_or(shape)?;
+        match key {
+            "calls" | "tokens" => said.line(name, key, value)?,
+            _ => said.line(name, key, &quoted(value))?,
+        }
+    }
+    said.done(name)
+}
+
 /// The host an address names, without its port.
 fn host_of(url: &str) -> Option<(&str, &str)> {
     let (scheme, rest) = url.split_once("://")?;
@@ -225,4 +274,44 @@ fn address(url: &str) -> bool {
             Some(("http", _)) => on_this_machine(url),
             _ => false,
         }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a command says of a model is held to what `[llm.<name>]` is, comes back as the
+    /// flag the loader reads, and says nothing back that could be a key.
+    #[test]
+    fn a_model_on_one_line_is_read_as_its_table_is() {
+        let fast = model_flag("fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY").unwrap();
+        assert_eq!((fast.calls, fast.tokens), (CALLS, TOKENS));
+        let home = "home=openai/llama3.2:3b url http://localhost:11434/v1 calls 5 tokens 1000";
+        assert_eq!(model_flag(home).unwrap().flag(), home);
+        assert_eq!(model_flag(&fast.flag()).unwrap(), fast);
+        assert_eq!(
+            model_flag("a=openai/x key K tokens 1_000").unwrap().tokens,
+            1000
+        );
+        for bad in [
+            "",
+            "fast",
+            "=openai/x key K",
+            "Fast=openai/x key K",
+            "fast=",
+            "fast=openai/x",
+            "fast=mistral/x key K",
+            "fast=openai/x key",
+            "fast=openai/x key K key L",
+            "fast=openai/x key K model anthropic/y",
+            "fast=openai/x key K calls -1",
+            "fast=openai/x key K url http://api.example.com",
+            "fast=openai/x key K url http://models.localhost",
+            "fast=openai/x sk_demo_secret",
+            "fast=openai/x key K sk_demo_secret",
+        ] {
+            let why = model_flag(bad).unwrap_err();
+            assert!(!why.contains("sk_demo"), "{bad}: {why}");
+        }
+    }
 }

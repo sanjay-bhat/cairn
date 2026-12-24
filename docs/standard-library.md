@@ -170,6 +170,45 @@ A key, a token or a password: shown as `Secret(***)` wherever it becomes text, n
 - `string ToString()`: `Secret(***)`, whatever it holds.
 - `T Reveal() uses Reveal`: What it holds. It needs `Reveal`, which nothing else covers, so a host that doesn't grant it runs no program that reads a key.
 
+## Std.Ai
+
+Questions to a language model. Needs `Llm`.
+
+### ModelError
+
+Why a model gave no answer, or one that can't be used. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+
+```text
+enum ModelError {
+    /// The model or its provider declined.
+    Refused(string Why),
+    /// The answer reached `maxTokens` before it was finished.
+    CutOff(int MaxTokens),
+    /// The answer isn't the type asked for: where in it (`$` is the whole), what was wanted
+    /// there, and what was found.
+    Mismatch(string Path, string Wanted, string Found),
+    /// The prompt doesn't fit the model.
+    TooLong(string Why),
+    /// The provider has too much to do, or this key has asked too often: how long it said to
+    /// wait, if it did.
+    Busy(Duration? RetryAfter),
+    /// The host's limit on calls or tokens is reached: nothing was sent.
+    Spent(string Budget),
+    /// The provider turned the request down, with its status; or, with status 0, the host
+    /// did, and nothing was sent.
+    Rejected(int Status, string Message),
+    /// No answer came in time, or none that could be read.
+    Unreachable(string Why),
+}
+```
+
+### Llm
+
+Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`, `await Llm.Text(prompt)`.
+
+- `static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for a `T`, whose shape and `///` comments go with the question as a JSON Schema. An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be false.
+- `static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for text, and gives it as the model wrote it.
+
 ## Std.Json
 
 Values as JSON and back.

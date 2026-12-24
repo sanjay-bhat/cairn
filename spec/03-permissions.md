@@ -197,7 +197,8 @@ Until the standard library's own files declare what they use, the compiler holds
 
   This machine, private networks and the addresses where a cloud answers a machine about itself are refused, however they are spelled, unless a grant names that very host. The address a name leads to is checked as the connection is made, so a public name for a private address is refused too; the exception is a cloud's own, which only a grant of the address reaches. Every redirect is held to the same rules. The program gets `HttpError.Refused`, whose text says what to grant. In a shell the parentheses need quotes: `--grant "Net(api.example.com)"`.
 - **`Env` is granted by name only,** `Env(PORT)`; plain `Env` isn't a grant. A secret is named with where it may go, `cairn run --secret STRIPE_KEY=api.stripe.com` or `[run.secrets]` in the manifest, and naming it is the grant ([chapter 7](07-runtime.md#settings-and-secrets)).
-- Hosts configure what other capabilities reach: which model providers `Llm` routes to, and which directory `Fs` sees.
+- **`Llm` can be granted for one model,** by the name the run gives it: `Llm(fast)`. `Llm` alone is every model the run names, with `--model` or `[llm.<name>]` in the manifest ([chapter 5](05-ai.md#models-and-providers)). Neither gives the program `Net`, or the key.
+- Hosts configure what other capabilities reach, such as which directory `Fs` sees.
 
 ## Budgets
 

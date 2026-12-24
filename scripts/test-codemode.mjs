@@ -243,6 +243,16 @@ await test("inline: the same run in the host's thread, which says what it can't 
   assert.deepEqual(s.budget, { limit: "steps", max: 50, line: 1 });
 });
 
+// Decision 0114: a model's program that could ask a model would spend its host's money.
+await test("a program that asks a model is refused, and no grant or option lets it", async () => {
+  const asks = `using Std.Ai;\nuses Llm;\n\nConsole.Print($"{await Llm.Text("hello")}");\n`;
+  const r = await runner.run(asks, { grant: ["Tool"], llm: { default: { provider: "anthropic", model: "demo", key: "KEY" } } });
+  assert.equal(r.outcome, "refused");
+  assert.deepEqual(r.refused.map((x) => [x.reason, x.capability]), [["not granted", "Llm"]]);
+  assert.equal(r.output, "");
+  for (const grant of ["Llm", "Llm(default)"]) await assert.rejects(runner.run(asks, { grant: [grant] }), /a code-mode program is granted tools and nothing else/);
+});
+
 await test("a grant is tools only, and a budget is whole numbers", async () => {
   await assert.rejects(runner.run(LABEL, { grant: ["Net"] }), /a code-mode program is granted tools and nothing else/);
   await assert.rejects(runner.run(LABEL, { grant: ["Tracker.Nope"] }), /isn't a tool's capability/);

@@ -217,7 +217,7 @@ fn a_run_is_told_its_settings_and_secrets_by_name() {
             ["--grant", "Net(*.com)"],
             "`*.` goes before a name with a dot in it",
         ),
-        (["--grant", "Clock(now)"], "only `Net` and `Env`"),
+        (["--grant", "Clock(now)"], "only `Net`, `Env` and `Llm`"),
         (
             ["--secret", "API_KEY=sk_live_do_not_show"],
             "never its value",

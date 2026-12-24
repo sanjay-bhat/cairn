@@ -351,6 +351,11 @@ pub fn request(input: &str) -> Reply {
             return refuse(format!("error: `--secret`: {why}\n"));
         }
     }
+    for given in strings(req.get("asked")) {
+        if let Err(why) = cairn_compiler::services::model_flag(&given) {
+            return refuse(format!("error: `--model`: {why}\n"));
+        }
+    }
     // The files the report covers, in order, and the name the module is built under.
     let (paths, name) = if req.has("project") {
         let p = req.get("project");
@@ -404,7 +409,7 @@ pub fn request(input: &str) -> Reply {
             })
             .collect();
         granted = format!(
-            ",\"run\":[{}],\"secrets\":[{}],\"test\":[{}],\"modules\":[{}]",
+            ",\"run\":[{}],\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}]",
             list(&manifest.run_grant),
             list(
                 &manifest
@@ -413,6 +418,7 @@ pub fn request(input: &str) -> Reply {
                     .map(|(name, to)| format!("{name}={to}"))
                     .collect::<Vec<_>>()
             ),
+            list(&manifest.models.iter().map(|m| m.flag()).collect::<Vec<_>>()),
             list(&manifest.test_grant),
             modules.join(",")
         );

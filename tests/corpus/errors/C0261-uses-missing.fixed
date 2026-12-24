@@ -2,6 +2,7 @@ uses Net;
 // What a call needs, its caller declares (chapter 3, decision 0048): a function with no
 // clause, one whose clause lacks it, a lambda lent to `Select`, a method, and the file's
 // own statements. The fix writes it where the clause goes; one fix for each body.
+using Std.Ai;
 using Std.Http;
 
 interface Store {
@@ -16,7 +17,7 @@ async string Title(string url) uses Net => await Fetch(url);
 // A clause without it, and two things missing: one fix adds the first.
 async string Report(Store store, string url) uses Net, Db.Read {
     let pages = store.Count("pages");
-    let summary = (await Llm.Ask($"Summarise {await Fetch(url)}")).Unwrap();
+    let summary = (await Llm.Text($"Summarise {await Fetch(url)}")).Unwrap();
     return $"{pages}: {summary}";
 }
 

@@ -321,6 +321,61 @@ try {
   for (const grant of ["Db.Write", "Db.Read", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
   if (ours(["run", "--grant", "Db.Write", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db.Write doesn't cover Db.Read");
 
+  // A question to a model (decision 0114): what each says where the run names none, or a key
+  // isn't there, and the answer from a stand-in on this machine, whose key is made up.
+  {
+    const dir = join(work, "asks");
+    mkdirSync(join(dir, "project/src"), { recursive: true });
+    const asks = 'using Std.Ai;\nuses Llm;\n\nConsole.Print($"{await Llm.Text("hello", model: "fast")}");\n';
+    writeFileSync(join(dir, "asks.crn"), asks);
+    writeFileSync(join(dir, "project/src/main.crn"), asks);
+    const provider = createServer(async (q, r) => {
+      const parts = [];
+      for await (const part of q) parts.push(part);
+      const { model, messages } = JSON.parse(Buffer.concat(parts));
+      r.end(JSON.stringify({ content: [{ type: "text", text: `${model} was asked ${messages[0].content} with ${q.headers.authorization}` }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }));
+    });
+    await new Promise((ok) => provider.listen(0, "127.0.0.1", ok));
+    const url = `http://127.0.0.1:${provider.address().port}`;
+    const fast = `fast=anthropic/demo key DEMO_MODEL_KEY url ${url}`;
+    const manifest = (more = "") => writeFileSync(join(dir, "project/cairn.toml"), `[package]\nname = "asks"\nversion = "0.1.0"\n\n[run]\ngrant = ["Llm(fast)"]\n\n[llm.fast]\nmodel = "anthropic/demo"\nkey = "DEMO_MODEL_KEY"\nurl = "${url}"\n${more}`);
+    manifest();
+    // The answer comes from this process, so the commands can't hold it up while they run.
+    const go = (command, args, cwd, key) =>
+      new Promise((done) => {
+        const env = { ...process.env, ...(key === undefined ? {} : { DEMO_MODEL_KEY: key }) };
+        execFile(command, args, { cwd, env, encoding: "utf8" }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr }));
+      });
+    const key = "sk_demo_not_a_real_key_0123456789";
+    const both = async (what, args, given, part, cwd = dir) => {
+      const [a, b] = [await go(cairn, args, cwd, given), await go(process.execPath, [npm, ...args], cwd, given)];
+      same(what, a, b);
+      const said = b.stdout + b.stderr;
+      if (!said.includes(part) || said.includes(key)) bad.push(`${what}: npm said ${said.trim()}`);
+    };
+    const answered = "demo was asked hello with Bearer ***";
+    try {
+      for (const grant of ["Llm", "Llm(fast)"]) await both(`run, a model granted by ${grant}`, ["run", "--grant", grant, "--model", fast, "asks.crn"], key, answered);
+      await both("run, no grant for a model", ["run", "--model", fast, "asks.crn"], key, "which this run doesn't grant");
+      await both("run, no model", ["run", "--grant", "Llm", "asks.crn"], key, "this run names none");
+      await both("run, no key", ["run", "--grant", "Llm", "--model", fast, "asks.crn"], undefined, "`DEMO_MODEL_KEY` isn't set");
+      await both("run, a key granted as a setting", ["run", "--grant", "Llm,Env(DEMO_MODEL_KEY)", "--model", fast, "asks.crn"], key, "leave out the grant");
+      await both("run, a model that isn't one", ["run", "--grant", "Llm", "--model", "fast=demo", "asks.crn"], key, "`--model`");
+      await both("run, --model with nothing", ["run", "--model"], key, "a model is given as");
+      const project = join(dir, "project");
+      await both("run, a project's model", ["run"], key, answered, project);
+      await both("run, the command's model over the project's", ["run", "--model", fast.replace("demo", "other")], key, "other was asked", project);
+      manifest('\n[test]\ngrant = ["Env(DEMO_MODEL_KEY)"]\n');
+      await both("run, a manifest that grants a model's key", ["run"], key, "which a program never reads", project);
+      manifest();
+      writeFileSync(join(project, "src/main.crn"), asks.replace('"fast"', '"fats"'));
+      for (const command of ["check", "build", "run"]) await both(`${command}, a model the project hasn't`, [command], key, "C0308", project);
+    } finally {
+      provider.close();
+      provider.closeAllConnections();
+    }
+  }
+
   // `fmt --check` on a formatted file and on one that isn't.
   if (ours(["fmt", "--check", "tests/corpus/run/hello.crn"], root).status !== 0) bad.push("fmt --check: a formatted file said otherwise");
   const messy = join(work, "messy.crn");

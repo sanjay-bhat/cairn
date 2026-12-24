@@ -65,7 +65,7 @@ function read(command, args, { flags = [], valued = [], inlines = false } = {}) 
     const a = args[i];
     const [name, inline] = inlines && a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
     if (valued.includes(name)) {
-      const value = inline ?? args[++i] ?? (name === "--secret" ? "" : undefined);
+      const value = inline ?? args[++i] ?? (name === "--secret" || name === "--model" ? "" : undefined);
       if (value === undefined) throw new Usage(`error: \`${name}\` needs a value\n`);
       given.push([name, value]);
     } else if (flags.includes(a)) given.push([a, true]);
@@ -223,7 +223,7 @@ Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch a
 
 cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
-cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
+cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
 cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
@@ -238,16 +238,25 @@ cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant 
 // scripts/test-npm.mjs holds this to).
 const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, \`Net\` (any public host),
                            \`Net(api.example.com)\` or \`Net(127.0.0.1:8080)\` (that one only),
-                           \`Env(PORT)\` (that setting). Several with commas, or given again
+                           \`Env(PORT)\` (that setting), \`Llm\` (every model this run names),
+                           \`Llm(fast)\` (that one). Several with commas, or given again
   --secret <NAME>=<host>   Give it the environment variable NAME as a secret: the program can
                            send it to that host, such as \`api.example.com\` or \`127.0.0.1:8080\`,
                            and can't read it. It goes in \`Authorization\`, or in a header you
                            name: \`--secret "NAME=api.example.com in x-api-key"\`
+  --model "<name>=<who>/<model> key <NAME>"
+                           A model the program may ask, by the name it asks it by, and the
+                           environment variable that holds its key, which the program never
+                           sees: \`--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"\`.
+                           After those, \`calls 100\` and \`tokens 500000\` are the most the run may
+                           spend on it (50 and 200000 unless you say), and \`url\` is another
+                           address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`
   --module <name>=<file>   The JavaScript module the program binds by that name
   --listen <address:port>  Where a program that serves listens
   --steps <n>              Stop it after that many steps
 
-In a project, \`[run]\` and \`[run.secrets]\` in \`cairn.toml\` say the same for every run.
+In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for
+every run.
 `;
 
 const commands = {
@@ -329,7 +338,7 @@ const commands = {
 
   async run(args) {
     if (args.at(-1) === "--steps") stepsOf("");
-    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--module", "--listen", "--steps"], inlines: true });
+    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps"], inlines: true });
     if (paths.length > 1) {
       err(`error: \`cairn run\` takes one \`.crn\` file (programs can't read arguments yet), not \`${paths[1]}\` too\n`);
       return 2;
@@ -344,7 +353,7 @@ const commands = {
     if (!target) return usage();
     mustBeCairn(target);
     const valuesOf = (flag) => given.filter(([f]) => f === flag).map(([, v]) => v);
-    const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret") });
+    const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret"), asked: valuesOf("--model") });
     if (!reply.ok) {
       err(reply.stderr);
       return reply.usage ? 2 : 1;
@@ -367,7 +376,7 @@ const commands = {
     if (root) granted.push(...reply.run);
     // The project's secrets first, so one the command names is the one that counts. A
     // secret the host names is one the program may ask for (decision 0100).
-    if (root) flags.unshift(...reply.secrets.flatMap((s) => ["--secret", s]));
+    if (root) flags.unshift(...reply.secrets.flatMap((s) => ["--secret", s]), ...reply.models.flatMap((m) => ["--model", m]));
     if (flags.includes("--secret")) granted.push("Env");
     const listed = (names) => {
       const q = names.map((n) => `\`${n}\``);
@@ -406,6 +415,7 @@ const commands = {
         said += `help: or for every run, in the project's \`cairn.toml\`:\n      [run]\n      grant = [${all}]\n`;
       }
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
+      if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
       if (missing.includes("Reveal")) said += "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
       err(said);
       return 2;

@@ -130,7 +130,10 @@ jobs:
           - { os: ubuntu-latest, node: 24, hosts: "node,deno,bun,workerd,chromium,firefox" }
           - { os: ubuntu-latest, node: 22, hosts: "node" }
           - { os: ubuntu-latest, node: 26, hosts: "node" }
-          - { os: macos-latest, node: 24, hosts: "safari" }
+          # An Intel Mac, with the same Safari: `macos-latest` is Apple silicon, which GitHub
+          # is often short of. It cancels a job that waits 15 minutes for one, and that
+          # stopped two releases running (23 and 24 December 2026).
+          - { os: macos-26-intel, node: 24, hosts: "safari" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

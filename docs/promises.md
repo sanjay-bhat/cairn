@@ -6,10 +6,10 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 
 ## What holds in every 0.1.x
 
-- **A program that builds keeps building, and does the same.** A `0.1.x` release fixes things, and may add some: a library, a type, a function, a command, an option. Your own names win over new ones, so what is added can't get in your way. Anything that could waits for `0.2`: a new method on a type that exists, a new case in a library's enum, a new reserved word. The library's errors are the exception (`HttpError` and the others whose names end in `Error`): one may gain a case, and Cairn makes sure you're ready by asking every `match` on one for a catch-all.
+- **A program that builds keeps building, and does the same.** A `0.1.x` release fixes things, and may add some: a library, a type, a function, a command, an option. Your own names win over new ones, so what is added can't get in your way. Anything that could waits for `0.2`: a new method on a type that exists, a new case in a library's enum, a new reserved word. The library's errors are the exception (`HttpError` and the others whose names end in `Error`): one may gain a case, and Cairn makes sure you're ready by asking every `match` on one for a catch-all. The types of `Std.Ai` may gain a method too, and so your program can't `extend` them (C0307).
 - **The command line:** the commands `cairn --help` lists, the options `cairn <command> --help` does, and [what an exit code means](commands.md).
 - **What tools read:** the fields of `cairn check --format json` and `cairn test --format json`. A field may be added; none goes away or changes its meaning.
-- **`cairn.toml`:** `name`, `namespace`, `version` and `cairn` under `[package]`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
+- **`cairn.toml`:** `name`, `namespace`, `version` and `cairn` under `[package]`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `model`, `key`, `url`, `calls` and `tokens` under each `[llm.<name>]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
 - **"No errors" means it builds.** What `cairn check` passes, `cairn build` builds.
 - **The npm package's typed parts:** `cairn-lang/codemode`, `cairn-lang/vite` and the typed part of `cairn-lang/compiler`. What isn't in their type files isn't promised.
 

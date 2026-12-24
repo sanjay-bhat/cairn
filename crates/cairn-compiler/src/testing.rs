@@ -44,7 +44,8 @@ pub const ENV_HELP: &str = "help: NAME is a setting the program reads. A secret 
 pub const REVEAL_HELP: &str = "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
 
 /// What granting `Llm` gives, and how to give less (decision 0114).
-pub const LLM_HELP: &str = "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
+pub const LLM_HELP: &str =
+    "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
 
 /// Capabilities as a command to type grants them: `Env` is granted by name only (decision
 /// 0100), so it is shown as `Env(NAME)`, in quotes for the shell.

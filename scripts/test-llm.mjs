@@ -188,6 +188,16 @@ async function cases(made, first = false) {
   }
   same("anthropic refuses, with a category", await refused({ type: "refusal", category: "cyber", explanation: null }).fails(), ["Refused", { why: "cyber" }]);
   same("anthropic refuses, and says nothing", await refused(null).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
+  // Anything JSON can be may stand where the words should.
+  const deep = JSON.parse("[".repeat(5000) + "]".repeat(5000));
+  const deeper = `{"content":[],"stop_reason":"refusal","stop_details":{"category":7,"explanation":${"[".repeat(200_000) + "]".repeat(200_000)}},"usage":{"input_tokens":3,"output_tokens":0}}`;
+  same("anthropic refuses, with no words but an array", await run("anthropic", says(deeper)).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
+  same("anthropic refuses, with a category beside it", await refused({ category: "cyber", explanation: { a: 1 } }).fails(), ["Refused", { why: "cyber" }]);
+  for (const over of [{ stop_reason: deep }, { usage: { input_tokens: deep, output_tokens: 1 }, stop_reason: null }]) same("anthropic, an array for a word", (await run("anthropic", says(claude(over))).fails())[0], "Unreachable");
+  same("an array for an error's words", (await run("anthropic", says({ error: { message: deep, type: deep, details: { error_code: deep } } }, 400)).fails())[0], "Rejected");
+  same("openai refuses, with an array", await run("openai", says(chat({ content: "hello", refusal: deep }))).fails(), ["ANSWER", "hello"]);
+  same("openai refuses in a part", await run("openai", says(chat({ content: [{ type: "refusal", refusal: "Not that." }] }))).fails(), ["Refused", { why: "Not that." }]);
+  same("openai refuses in a part, without words", await run("openai", says(chat({ content: [{ type: "refusal", refusal: deep }] }))).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
   same("openai refuses", await run("openai", says(chat({ content: null, refusal: "I can't help with that." }))).fails(), ["Refused", { why: "I can't help with that." }]);
   same("openai's filter", await run("openai", says(chat({}, {}, { finish_reason: "content_filter" }))).fails(), ["Refused", { why: "the provider's filter stopped the answer" }]);
   same("openai cut off", await run("openai", says(chat({}, {}, { finish_reason: "length" }))).fails(), ["CutOff", { maxTokens: 100 }]);
@@ -228,7 +238,6 @@ async function cases(made, first = false) {
     ["429 with a wait", "anthropic", [wrong("rate_limit_error", "Slow", 429, { "retry-after": "2" }), says(claude())], [2000]],
     ["429 with a date gone by", "openai", [wrongAi("slow_down", "rate_limit_error", "Slow", 429, { "retry-after": "Thu, 01 Jan 2026 00:00:00 GMT" }), says(chat())], [0]],
     ["500, 502 and then an answer", "anthropic", [wrong("api_error", "x", 500), says("bad gateway", 502), says(claude())], [500, 1000]],
-    ["a dropped connection", "anthropic", [drops, says(claude())], [500]],
   ]) {
     waits.length = 0;
     const r = run(provider, plays, { hooks: noting });
@@ -240,8 +249,18 @@ async function cases(made, first = false) {
     ok("a spread, never sooner than it was told", waits[0] > 2000 && waits[0] < 2300, waits);
     const r = run("anthropic", wrong("overloaded_error", "Overloaded", 529));
     same("three tries and no more", [await r.fails(), r.tries(), r.spent()], [["Busy", { retryAfterMs: null }], 3, { calls: 3, tokens: 0 }]);
+    // It had the question, so it may have answered, and been paid (decision 0114).
     const d = run("anthropic", drops);
-    same("dropped every time", [await d.fails(), d.tries(), d.spent().tokens > 300], [["Unreachable", { why: "the connection failed" }], 3, true]);
+    same("dropped after it had the question", [await d.fails(), d.tries(), d.spent().calls, d.spent().tokens > 100], [["Unreachable", { why: "the connection ended before the answer did" }], 1, 1, true]);
+    // Nobody at the address, at a name that leads nowhere, and at a port no client asks.
+    const gone = createServer();
+    await new Promise((ok) => gone.listen(0, "127.0.0.1", ok));
+    const port = gone.address().port;
+    await new Promise((ok) => gone.close(ok));
+    for (const url of [`http://127.0.0.1:${port}`, `http://localhost:${port}`, "https://nowhere.invalid", "http://127.0.0.1:1"]) {
+      const none = run("anthropic", says(claude()), { cfg: { url } });
+      same(`no connection to ${url.replace(port, "PORT")}`, [await none.fails({ timeoutMs: 20_000 }), none.tries(), none.spent()], [["Unreachable", { why: "no connection could be made" }], 0, { calls: 3, tokens: 0 }]);
+    }
     const e = run("anthropic", says("", 504));
     same("a 504 may have run, so it isn't tried again", [(await e.fails())[1].status, e.tries(), e.spent().tokens > 100], [504, 1, true]);
     const two = run("anthropic", wrong("overloaded_error", "Overloaded", 529), { cfg: { calls: 2 } });
@@ -258,7 +277,7 @@ async function cases(made, first = false) {
       res.write('{"content":[');
       setTimeout(() => req.socket.destroy(), 30);
     });
-    same("an answer that breaks off", [await r.fails(), r.tries(), r.spent().tokens > 100], [["Unreachable", { why: "the answer ended early" }], 1, true]);
+    same("an answer that breaks off", [await r.fails(), r.tries(), r.spent().tokens > 100], [["Unreachable", { why: "the connection ended before the answer did" }], 1, true]);
     const slow = run("anthropic", () => {});
     const began = performance.now();
     same("a slow one", [await slow.fails({ timeoutMs: 200 }), slow.tries()], [["Unreachable", { why: "no answer came in 200 ms" }], 1]);
@@ -357,7 +376,7 @@ async function cases(made, first = false) {
     const half = await run(provider, says(good()), { hooks: { send: async () => ({ status: 400, headers: [], text: cut }) } }).fails();
     ok(`${provider}, a key at the cut`, !half[1].message.includes("sk_"), half);
     const thrown = await run(provider, says(good()), { hooks: { send: async () => { throw new Error(`Headers.append: "Bearer ${KEY}" is an invalid header value`); } } }).fails();
-    same(`${provider}, an engine that quotes the key`, thrown, ["Unreachable", { why: "the connection failed" }]);
+    same(`${provider}, an engine that quotes the key`, thrown, ["Unreachable", { why: "the connection ended before the answer did" }]);
   }
   {
     // Every key the run holds is taken out, in the loader's other spellings too.
@@ -414,9 +433,26 @@ async function cases(made, first = false) {
       return e.message;
     }
   };
-  for (const url of ["http://api.example.com", "http://10.0.0.1", "http://localhost.example.com", "http://127.0.0.1.example.com", "ftp://localhost", "https://me:pw@example.com", "https://example.com/?key=x", "https://example.com/#x", "nonsense"]) ok(`refused address ${url}`, mistaken({ url }).startsWith("the model `fast` has a `url`"), mistaken({ url }));
+  for (const url of ["http://api.example.com", "http://10.0.0.1", "http://localhost.example.com", "http://127.0.0.1.example.com", "http://models.localhost", "http://localhost.:80", "http://127.0.0.2", "ftp://localhost", "https://me:pw@example.com", "https://example.com/?key=x", "https://example.com/#x", "nonsense"]) ok(`refused address ${url}`, mistaken({ url }).startsWith("the model `fast` has a `url`"), mistaken({ url }));
   for (const url of ["https://api.example.com", "http://localhost:11434/v1/", "http://127.0.0.1:8000", "http://[::1]:8000", "http://2130706433:8000"]) same(`address ${url}`, mistaken({ url }), "taken");
   for (const over of [{ provider: "other" }, { provider: "toString" }, { provider: "__proto__" }, { model: "" }, { key: undefined }, { key: 7 }, { calls: -1 }, { calls: "9" }, { tokens: NaN }, { tokens: Infinity }]) ok(`refused ${JSON.stringify(over)}`, mistaken(over) !== "taken");
+
+  // Node's `fetch` gives up after five minutes without a word, however long was asked for: the
+  // agent that connects is made without its limits, which is where they are set.
+  {
+    const at = Symbol.for("undici.globalDispatcher.1");
+    const shared = globalThis[at];
+    const made = [];
+    globalThis[at] = new (class Agent extends shared.constructor {
+      constructor(options) {
+        super(options);
+        if (options !== undefined) made.push([options.headersTimeout, options.bodyTimeout]);
+      }
+    })();
+    const got = await run("anthropic", says(claude())).fails();
+    globalThis[at] = shared;
+    same("no limit but the one asked for", [got, made], [["ANSWER", "hello"], [[0, 0]]]);
+  }
 
   // Cancelling.
   {
@@ -474,13 +510,16 @@ const DEFENCES = [
   ["two retries at most", "tries >= LLM_RETRIES", "tries >= 9"],
   ["only some statuses tried again", "LLM_AGAIN.has(status)", "true"],
   ["the wait it was told", "outcome.waitMs ?? 500", "500"],
-  ["an answer that broke off not asked again", "again: !began", "again: true"],
+  ["a question it may have had not asked again", "again: unsent", "again: true"],
+  ["what was never sent given back", "if (e instanceof Error && e.unsent === true) taken.settle(0);", ""],
+  ["words that are words", 'typeof value === "string" ? value : undefined', "value ?? undefined"],
+  ["a refusal in a part of the content", 'text === "" && parts.length > 0', "false"],
   ["the key cleared from an answer", "return clear(read.text);", "return read.text;"],
   ["the key cleared from an error", "const plain = clear(text.replace(", "const plain = ((t) => t)(text.replace("],
   ["the key cleared before the cut", "const plain = clear(text.replace(", "const plain = clear(text.slice(0, 295).replace("],
   ["control characters taken out", '? " " : ""', "? c : c"],
   ["an error's length", "plain.length <= 300", "true"],
-  ["an engine's words kept here", 'began ? "the answer ended early" : "the connection failed"', "e.message"],
+  ["an engine's words kept here", 'unsent ? "no connection could be made" : "the connection ended before the answer did"', "e.message"],
   ["the loader's clearing", "    secrets,\n    settings: given.settings,", "    secrets: new Map(),\n    settings: given.settings,", "keysFor(policy, new URL(url)).includes(name) ? secretText(policy, name)", "keysFor({ secrets }, new URL(url)).includes(name) ? secretText({ secrets, settings: given.settings }, name)"],
   ["a key kept to its hosts", "keysFor(policy, new URL(url)).includes(name) ?", "true ?"],
   ["a key no header can hold", "/[^\\x21-\\x7e]/.test(key)", "false"],
@@ -490,7 +529,8 @@ const DEFENCES = [
   ["no key in a page's worker", 'typeof document !== "undefined" ||\n  (', 'typeof document !== "undefined" ||\n  (false && '],
   ["only what an answer has itself", '|| !llmOwn(from, key)', ""],
   ["https", 'if (at.protocol !== "https:" && !(at.protocol === "http:" && local))', "if (false)"],
-  ["http for this machine only", "|127\\.\\d+\\.\\d+\\.\\d+|\\[::1\\])$/i", "|127\\.\\d+\\.\\d+\\.\\d+|\\[::1\\])/i"],
+  ["http for this machine only", "|\\[::1\\])$/", "|\\[::1\\])/"],
+  ["http for a name that is always this machine", "/^(?:localhost", "/^(?:(?:.+\\.)?localhost"],
   ["no key in an address", 'if (at.username !== "" || at.password !== "" || at.search !== "" || at.hash !== "")', "if (false)"],
   ["thinking left out", 'llmGet(block, "type") === "text"', "true"],
   ["an unknown reason to stop", 'if (stop === "end_turn") return', 'if (stop !== "refusal" && stop !== "max_tokens") return'],

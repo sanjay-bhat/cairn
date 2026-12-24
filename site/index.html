@@ -1395,7 +1395,7 @@ $("#whytabs").innerHTML = [...data.examples.map((x) => ({ id: x.id, title: x.tit
   `<button class="whytab" role="tab" aria-selected="${i === 0}" data-id="${esc(x.id)}"><b>${esc(x.title)}</b><span>${esc(x.file)}</span></button>`).join("");
 function showWhy(id) {
   const x = data.examples.find((e) => e.id === id);
-  const badge = x ? `<span class="badge soon">runs from Phase ${Number(x.phase)}</span>` : `<span class="badge ok">runs today</span>`;
+  const badge = x && x.phase !== null ? `<span class="badge soon">runs from Phase ${Number(x.phase)}</span>` : `<span class="badge ok">runs today</span>`;
   // The text is this page's own, chosen by a known name: an unknown one gives nothing.
   const say = Object.hasOwn(WHY, id) ? WHY[id] : "";
   $("#whysay").innerHTML = `<p>${say}</p><div class="badges"><span class="badge ok">${x ? "types: all right" : "cairn check: no errors"}</span>${badge}</div>`;

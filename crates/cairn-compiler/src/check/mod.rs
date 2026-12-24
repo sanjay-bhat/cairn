@@ -9793,11 +9793,7 @@ impl Checker<'_> {
         }
         let shown: String = name.chars().take(60).collect();
         let list = models.join("`, `");
-        let mut d = Diagnostic::error(
-            "C0308",
-            format!("this project has no model `{shown}`"),
-            at,
-        );
+        let mut d = Diagnostic::error("C0308", format!("this project has no model `{shown}`"), at);
         d = match (given, models.is_empty()) {
             (_, true) => d.with_label("`cairn.toml` names none").with_note(format!(
                 "a program asks a model by the name its host gives it: add `[llm.{}]` to `cairn.toml`, with `model = \"anthropic/claude-haiku-5-5\"` and `key = \"ANTHROPIC_API_KEY\"`",

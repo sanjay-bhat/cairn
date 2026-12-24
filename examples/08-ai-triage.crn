@@ -1,6 +1,9 @@
 // AI 1 of 3: typed structured output.
 // The JSON schema sent to the model is generated from `Review`, including the doc comments.
 // The reply is parsed into a Review, or the call returns a typed ModelError.
+//
+// The host names the model and holds its key, so this file has neither:
+//   cairn run --grant "Llm(fast)" --model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY" examples/08-ai-triage.crn
 
 uses Llm;
 
@@ -18,10 +21,10 @@ enum Sentiment {
 
 record Review(
     /// Star rating the review implies, 1 to 5.
-    [Range(1, 5)] int Stars,
+    int Stars,
     Sentiment Sentiment,
     /// One sentence, under 30 words.
-    [MaxLength(200)] string Summary,
+    string Summary,
     /// Product problems mentioned, if any.
     List<string> Problems);
 
@@ -29,31 +32,30 @@ async Result<Review, ModelError> Triage(string text) uses Llm =>
     await Llm.Ask<Review>(
         $"Classify this product review.\n\n{text}",
         model: "fast",
-        temperature: 0.0);
+        maxTokens: 1_000);
+
+// An answer that fits the type can still be wrong: a type can't say "1 to 5" yet.
+string Report(Review review) {
+    if (review.Stars < 1 || review.Stars > 5) return $"no review has {review.Stars} stars";
+    var lines = [$"{review.Stars} stars, {review.Sentiment}", review.Summary];
+    foreach (problem in review.Problems) lines.Add($"  - {problem}");
+    return lines.Join("\n");
+}
 
 let input = "The kettle looks great and boils fast, but the lid broke after a week.";
 
 match await Triage(input) {
-    Ok(review) => {
-        Console.Print($"{review.Stars} stars, {review.Sentiment}");
-        Console.Print(review.Summary);
-        foreach (problem in review.Problems) Console.Print($"  - {problem}");
-    },
-    Err(ModelError.InvalidOutput(raw, problem)) => Console.Print($"model reply didn't fit the schema: {problem}"),
-    Err(e) => Console.Print($"model call failed: {e}"),
+    Ok(review) => Console.Print(Report(review)),
+    Err(ModelError.Mismatch(path, wanted, _)) => Console.Print($"the answer didn't fit: {path} should be {wanted}"),
+    Err(e) => Console.Print($"no answer: {e}"),
 }
 
-// Tests answer from a recording, so they run offline and cost nothing.
-// `cairn test --record` makes the real call once and writes the file.
-[Replay("cassettes/08-mixed-review.jsonl")]
-test "a mixed review is Mixed and lists the problem" {
-    let review = (await Triage(input)).Unwrap();
-    Assert.True(review.Sentiment is Sentiment.Mixed(_));
-    Assert.True(review.Problems.Any(p => p.Contains("lid")));
+// A test never asks a model: it hands the program an answer.
+test "a mixed review is reported with its problems" {
+    let review = Review(3, Sentiment.Mixed("fast, but broken"), "Good until the lid broke.", ["the lid broke"]);
+    Assert.Equal(Report(review), "3 stars, Mixed(Reason: \"fast, but broken\")\nGood until the lid broke.\n  - the lid broke");
 }
 
-test "the schema matches the type" {
-    let schema = Schema.Of<Review>();
-    Assert.Equal(schema.Required, ["Stars", "Sentiment", "Summary", "Problems"]);
-    Assert.Equal(schema.Property("Stars").Maximum, Some(5.0));
+test "stars out of range are caught" {
+    Assert.Equal(Report(Review(9, Sentiment.Positive, "Great.", [])), "no review has 9 stars");
 }

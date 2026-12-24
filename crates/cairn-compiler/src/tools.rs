@@ -357,6 +357,8 @@ fn reserved(owner: &str) -> BTreeSet<String> {
             "JsValue",
             "Json",
             "JsonError",
+            "Llm",
+            "ModelError",
             "Result",
             "Option",
             "Some",

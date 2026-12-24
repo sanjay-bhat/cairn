@@ -2030,7 +2030,7 @@ const refusedWithin = (e) => {
 // that broke, which may have taken the request with it, is never one.
 const neverMade = (e) => {
   for (let at = e, n = 0; at instanceof Error && n < 6; at = at.cause, n++) {
-    if (at.syscall === "connect" || at.syscall === "getaddrinfo" || at.code === "UND_ERR_CONNECT_TIMEOUT") return true;
+    if (at.syscall === "connect" || at.syscall === "getaddrinfo" || at.code === "UND_ERR_CONNECT_TIMEOUT" || at.message === "bad port") return true;
     if (Array.isArray(at.errors) && at.errors.length > 0) return at.errors.every((x) => x?.syscall === "connect");
   }
   return false;
@@ -4111,7 +4111,6 @@ const OWN_ENV = {
       __proto__: null,
       get: (name) => {
         if (hooks.secrets.has(name)) throw refused(`\`${name}\` is a secret here: ask for it with \`Env.Secret\``);
-        if (hooks.hides?.has(name)) throw refused(`\`${name}\` is a model's key here, which its host keeps`);
         if (!hooks.grants.includes(`Env(${name})`)) throw refused(`this run isn't granted \`Env(${name})\``);
         return settingOf(hooks.settings, name);
       },
@@ -5548,7 +5547,9 @@ export async function instantiate(given = {}) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   try {
-    options.spent ??= llmLimits(options.llm);
+    // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.
+    options.spent ??= llmLimits(options.llm === "test" ? undefined : options.llm);
+    llmKept(options.llm, options.grant);
   } catch (e) {
     throw new CairnHostError(e.message);
   }
@@ -5650,7 +5651,7 @@ export async function instantiate(given = {}) {
     // @region llm-hooks: left out with the llm region (`loader_js_for`).
     llm: options.llm,
     limits: [options.spent],
-    hides: llmHides(options.llm, secrets),
+    hides: options.llm === "test" ? secrets : llmHides(options.llm, secrets),
     // @end llm-hooks
     settings: options.env,
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),

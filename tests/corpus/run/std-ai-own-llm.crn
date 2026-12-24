@@ -1,0 +1,22 @@
+// `Llm` is the library's only where a file opens `Std.Ai`: a program's own type of that name
+// is its own, to extend as it likes, and asking a model is no part of a program that only
+// handles its errors.
+using Std.Ai;
+
+record Db(string Name);
+
+extend Db {
+    string Shout() => Name.ToUpper();
+}
+
+string Say(ModelError e) => match e {
+    ModelError.Busy(Some(wait)) => $"again in {wait}",
+    ModelError.Busy(None) => "again later",
+    ModelError.Spent(budget) => budget,
+    _ => $"{e}",
+};
+
+Console.Print(Db("orders").Shout());
+Console.Print(Say(ModelError.Busy(None)));
+Console.Print(Say(ModelError.Spent("no calls left")));
+Console.Print(Say(ModelError.CutOff(100)));

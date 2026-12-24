@@ -1,0 +1,11 @@
+[package]
+name = "asks"
+version = "0.1.0"
+
+[llm.fast]
+model = "anthropic/claude-haiku-5-5"
+key = "ANTHROPIC_API_KEY"
+
+[llm.smart]
+model = "anthropic/claude-sonnet-5-5"
+key = "ANTHROPIC_API_KEY"

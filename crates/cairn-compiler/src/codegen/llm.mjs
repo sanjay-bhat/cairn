@@ -16,8 +16,8 @@
 //   send     ({ url, headers: [[name, value]], body, timeoutMs, maxBytes, signal, ctx }) =>
 //            a promise of { status, headers: [[name, value]], text }: one POST, with no
 //            redirect followed. What it throws has the name `TimedOut`, `TooLarge`,
-//            `TooManyRedirects`, `Refused` or `Unreachable`, `began: true` once an answer
-//            had started, and `unsent: true` where nothing left this machine
+//            `TooManyRedirects`, `Refused` or `Unreachable`, and `unsent: true` where
+//            nothing left this machine: only then is a failure asked again
 //   limits   what counts, a list of `llmLimits(llm)`: the run's, and a request's where a
 //            server makes one for each. Left out, one is made for this instance
 //   context, now, sleep, random: whose call it is, a clock in milliseconds, a wait that a
@@ -56,6 +56,9 @@ const llmFail = (name, carries) => {
 };
 const llmTurnedDown = (message) => llmFail("Rejected", { status: 0, message });
 
+// The text among what a provider sent, or undefined: what stands in its place can be anything
+// JSON can, and an array 200,000 deep is one no error could carry.
+const llmString = (value) => (typeof value === "string" ? value : undefined);
 // A property a provider's answer has itself, never one it inherits.
 const llmGet = (from, ...path) => {
   for (const key of path) {
@@ -74,7 +77,9 @@ const llmParse = (text) => {
 
 // --- What the host configured -------------------------------------------------------
 
-const LLM_LOCAL = /^(?:(?:.+\.)?localhost\.?|127\.\d+\.\d+\.\d+|\[::1\])$/i;
+// The only hosts a key goes to unencrypted. A name under `.localhost` is this machine's by
+// custom alone: a resolver may send it anywhere.
+const LLM_LOCAL = /^(?:localhost|127\.0\.0\.1|\[::1\])$/;
 
 // Where each provider is, unless the host says, and what follows a base address: the base
 // is written as the provider's own SDK takes it, with `/v1` for OpenAI's and without it for
@@ -85,18 +90,24 @@ const LLM_AT = {
   openai: { base: "https://api.openai.com/v1", path: (base) => `${base}/chat/completions` },
 };
 
+const LLM_SAID = ["provider", "model", "url", "key", "calls", "tokens"];
+
 /**
  * The host's models, checked once: a mistake stops the program before it starts. Only what
  * the host wrote itself counts, so a polluted `Object.prototype.url` sends no key anywhere.
  */
 export const llmModels = (given) => {
   const models = new Map();
-  if (given === null || typeof given !== "object") return models;
+  if (given === undefined || given === null) return models;
+  if (typeof given !== "object" || Array.isArray(given)) throw new Error("`llm` takes the models by name: `{ fast: { provider, model, key } }`");
   for (const name of Object.keys(given)) {
     const own = (key) => llmGet(given, name, key);
     const wrong = (why) => new Error(`the model \`${name}\` ${why}`);
     const provider = own("provider");
     if (typeof provider !== "string" || !(provider in LLM_AT)) throw wrong('needs a `provider`: "anthropic" or "openai"');
+    // A limit under another name would be no limit.
+    const other = Object.keys(given[name]).find((key) => !LLM_SAID.includes(key));
+    if (other !== undefined) throw wrong(`has a \`${other}\`, which none has: only \`${LLM_SAID.join("`, `")}\``);
     const model = own("model");
     if (typeof model !== "string" || model === "") throw wrong("needs a `model`, by the provider's name for it");
     const url = own("url");
@@ -248,7 +259,7 @@ const LLM_SPEAKS = {
       if (stop === "end_turn") return { text, usage };
       const error =
         stop === "refusal"
-          ? llmFail("Refused", { why: llmGet(answer, "stop_details", "explanation") ?? llmGet(answer, "stop_details", "category") })
+          ? llmFail("Refused", { why: llmString(llmGet(answer, "stop_details", "explanation")) ?? llmString(llmGet(answer, "stop_details", "category")) ?? null })
           : stop === "max_tokens"
             ? llmFail("CutOff", { maxTokens })
             : stop === "model_context_window_exceeded"
@@ -288,9 +299,11 @@ const LLM_SPEAKS = {
       const content = llmGet(message, "content");
       const text = typeof content === "string" ? content : Array.isArray(content) ? llmText(content) : "";
       const usage = llmUsage([llmGet(answer, "usage", "prompt_tokens"), llmGet(answer, "usage", "completion_tokens")], text);
-      const refusal = llmGet(message, "refusal");
+      // Said beside the content, or as a part of it.
+      const parts = Array.isArray(content) ? content.filter((p) => llmGet(p, "type") === "refusal").map((p) => llmString(llmGet(p, "refusal")) ?? "") : [];
+      const refusal = llmString(llmGet(message, "refusal")) || (text === "" && parts.length > 0 ? parts.join("") : undefined);
       const stop = llmGet(choice, "finish_reason");
-      if (typeof refusal === "string" && refusal !== "") return { error: llmFail("Refused", { why: refusal }), usage };
+      if (refusal !== undefined) return { error: llmFail("Refused", { why: refusal }), usage };
       if (stop === "stop") return { text, usage };
       const error =
         stop === "content_filter"
@@ -459,13 +472,15 @@ export const makeLlm = (hooks) => {
         if (e instanceof Error && e.unsent === true) taken.settle(0);
         if (signal?.aborted) throw cancelled();
         const what = e instanceof Error ? e.name : "";
-        const began = e instanceof Error && e.began === true;
         if (what === "TimedOut") throw fail(late());
         if (what === "TooLarge") throw fail(llmUnread("the answer was larger than this host reads"));
         if (what === "TooManyRedirects") throw fail(llmUnread(LLM_ELSEWHERE));
         if (what === "Refused") throw fail(llmUnread("the host's rules for the network don't allow the address"));
         // An engine's own words can quote what it was given, the key among it: they stay here.
-        outcome = { error: llmUnread(began ? "the answer ended early" : "the connection failed"), again: !began, waitMs: null };
+        // A question that may have been received may have been answered, and paid for, so it
+        // isn't sent twice (decision 0114).
+        const unsent = e instanceof Error && e.unsent === true;
+        outcome = { error: llmUnread(unsent ? "no connection could be made" : "the connection ended before the answer did"), again: unsent, waitMs: null };
       }
       if (got?.status === 200) {
         const read = speaks.read(llmParse(got.text), asked);
@@ -541,8 +556,7 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText }, given) => {
       try {
         got = await httpGet(policy, "POST", url, headers.map(([n]) => n), headers.map(([, v]) => v), [], body, undefined, "", timeoutMs, maxBytes, 0, signal ?? new AbortController().signal, ctx);
       } catch (e) {
-        // The loader has one name for a connection that failed and an answer that broke off.
-        if (e instanceof Error && e.name === "Unreachable" && e.message === "the response ended early") e.began = true;
+        // The loader says so itself where no connection was made.
         if (e instanceof Error && e.name === "Refused") e.unsent = true;
         throw e;
       }
@@ -592,6 +606,16 @@ const llmFlags = (given) => {
     llm[text.slice(0, Math.max(0, at))] = model;
   }
   return llm;
+};
+
+/** A setting the program may read can't also be a model's key, which it never sees. */
+const llmKept = (llm, grants) => {
+  if (llm === "test" || !Array.isArray(grants)) return;
+  for (const { name, key } of llmModels(llm).values()) {
+    if (key !== undefined && grants.includes(`Env(${key})`)) {
+      throw new Error(`this run grants \`Env(${key})\`, and \`${key}\` is the key the model \`${name}\` is asked with, which a program never reads: leave out the grant`);
+    }
+  }
 };
 
 /**

@@ -998,10 +998,19 @@ mod loader_tests {
         // module that asks nothing has no line of it, nor of what it needs elsewhere.
         let ask = "{\"name\":\"Ask\",\"module\":\"cairn:llm\",\"js\":\"ask\",\"params\":[],\"ret\":\"void\"}";
         let asking = with(&bare, &[ask]);
-        assert!(has(&asking, "OWN_MODULES[\"cairn:llm\"]") && has(&asking, "async function httpGet"));
+        assert!(
+            has(&asking, "OWN_MODULES[\"cairn:llm\"]") && has(&asking, "async function httpGet")
+        );
         assert!(has(&asking, "--model") && has(&asking, "llmUnready("));
         let silent = with(&all, &[send, next, digest, find, get]);
-        for part in ["llmLimits", "llmHides", "llmFlags", "llmUnready", "--model", "anthropic"] {
+        for part in [
+            "llmLimits",
+            "llmHides",
+            "llmFlags",
+            "llmUnready",
+            "--model",
+            "anthropic",
+        ] {
             assert!(has(&asking, part) && !has(&silent, part), "{part}");
         }
         assert_eq!(with(&all, &[send, next, digest, find, get, ask]), full);

@@ -668,9 +668,9 @@ def main():
                 "fixedCheck": (after.stdout + after.stderr).strip(),
             })
 
-    # The AI examples. Their types are right, and nothing they use is built until a later
-    # phase, which `cairn check` says of them (C0301, decision 0106). Any other error is a
-    # mistake in the example.
+    # The AI examples. The first builds. The others' types are right, and what they use is
+    # built in a later phase, which `cairn check` says of them (C0301, decision 0106). Any
+    # other error is a mistake in the example.
     data["examples"] = []
     for slug, title, phase in EXAMPLES:
         path = os.path.join(ROOT, "examples", slug + ".crn")
@@ -682,7 +682,7 @@ def main():
         data["examples"].append({
             "id": slug,
             "title": title,
-            "phase": phase,
+            "phase": phase if report["diagnostics"] else None,
             "source": read(f"examples/{slug}.crn"),
             "check": (r.stdout + r.stderr).strip().replace(ROOT + "/", ""),
         })

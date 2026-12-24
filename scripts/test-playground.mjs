@@ -168,7 +168,7 @@ await test("a fix that touches another's text waits for the next round", async (
 });
 
 await test("what checks but can't be built yet says so", async () => {
-  const r = await compiler.build(readFileSync(fileURLToPath(new URL("../examples/08-ai-triage.crn", import.meta.url)), "utf8"));
+  const r = await compiler.build(readFileSync(fileURLToPath(new URL("../examples/09-ai-agent-tools.crn", import.meta.url)), "utf8"));
   if (r.built) return; // The day it builds, this test has nothing left to say.
   assert.equal(r.built, false);
   assert.match(r.text, /C0301/);

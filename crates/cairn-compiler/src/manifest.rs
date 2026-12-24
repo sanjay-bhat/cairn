@@ -878,6 +878,16 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
     for (name, model) in models {
         m.models.push(model.done(&name)?);
     }
+    // A key a model is asked with is the host's alone, so no program is let read it.
+    for model in &m.models {
+        let grant = format!("Env({})", model.key.as_deref().unwrap_or_default());
+        if m.run_grant.contains(&grant) || m.test_grant.contains(&grant) {
+            return Err(format!(
+                "`{grant}` is granted, and that is the key `[llm.{}]` is asked with, which a program never reads: leave out the grant",
+                model.name
+            ));
+        }
+    }
     m.name = name.ok_or("it has no `name` under `[package]`")?;
     // The name is what a build's files are called (`name.wasm`), so it is a file's name and
     // no path: `../x` would write outside the project.
@@ -1848,6 +1858,18 @@ mod tests {
                 "starts with",
             ),
             ("[llm.fast]\nmodel = \"openai/x\"\n", "has no `key`"),
+            (
+                "[run]\ngrant = [\"Env(K)\"]\n[llm.fast]\nmodel = \"openai/x\"\nkey = \"K\"\n",
+                "`Env(K)` is granted, and that is the key `[llm.fast]` is asked with",
+            ),
+            (
+                "[llm.fast]\nmodel = \"openai/x\"\nkey = \"K\"\n[test]\ngrant = [\"Env(K)\"]\n",
+                "which a program never reads",
+            ),
+            (
+                "[llm.fast]\nurl = \"http://models.localhost\"\n",
+                "on this machine",
+            ),
             (
                 "[llm.fast]\nmodel = \"openai/x\"\nurl = \"https://localhost.example.com\"\n",
                 "has no `key`",

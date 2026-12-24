@@ -33,6 +33,6 @@ eval "routing" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv")) {
 // A model can grade what plain comparison can't. The judge's own calls are recorded too.
 [Pass(min: 0.8)]
 eval "explanations are polite" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv").Take(20)) {
-    let reply = (await Llm.Ask($"Explain to the customer which team will help: {row.Message}")).Unwrap();
+    let reply = (await Llm.Text($"Explain to the customer which team will help: {row.Message}")).Unwrap();
     Score.Judge("polite and specific", reply, rubric: "Polite, names the team, no promises about timing.", model: "fast");
 }

@@ -122,32 +122,25 @@ test "finds the pair" {
 That `?` after `(int, int)` means "there might be no answer", and the compiler won't let you forget it.
 
 <details>
-<summary><b>Where it's going: a typed model call, tested offline (Phase 6)</b></summary>
+<summary><b>A typed model call</b></summary>
 
 <br>
 
-Not yet: the compiler refuses this today, and says so. Phase 6 brings it:
-
-<!-- unchecked: the AI library comes in Phase 6 -->
 ```cairn
+using Std.Ai;
+
 /// How the customer feels about the product.
 enum Sentiment { Positive, Negative, Mixed(string Reason) }
 
-record Review([Range(1, 5)] int Stars, Sentiment Sentiment, string Summary);
+record Review(int Stars, Sentiment Sentiment, string Summary);
 
 // The JSON schema sent to the model comes from `Review`, doc comments included.
 // The reply is parsed into a Review, or the call returns a typed ModelError.
 async Result<Review, ModelError> Triage(string text) uses Llm =>
-    await Llm.Ask<Review>($"Classify this product review.\n\n{text}");
-
-[Replay("cassettes/broken-lid.jsonl")]   // tests answer from a recording: offline, free, exact
-test "a broken lid is a problem" {
-    let review = (await Triage("Looks great, but the lid broke in a week.")).Unwrap();
-    Assert.True(review.Sentiment is Sentiment.Mixed(_));
-}
+    await Llm.Ask<Review>($"Classify this product review.\n\n{text}", model: "fast");
 ```
 
-No schema written by hand, no JSON parsed by hand, and a test that never calls the model.
+No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Still to come: tests that answer from a recording, tools, agents and evals.
 
 </details>
 

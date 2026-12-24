@@ -20,6 +20,7 @@ NAMESPACES = [
     ("Std.Http", "http.crn", "Requests out, and serving. Sending needs `Net`, serving `Serve`."),
     ("Std.Env", "env.crn", "The settings and secrets the host names. Needs `Env`."),
     (None, "secret.crn", "`Secret<T>`, which every program sees without a `using`."),
+    ("Std.Ai", "ai.crn", "Questions to a language model. Needs `Llm`."),
     ("Std.Json", "json.crn", "Values as JSON and back."),
     ("Std.Time", "time.crn", "The time, waiting and timeouts. Most of it needs `Clock`."),
     ("Std.Random", "random.crn", "Numbers and choices from the host's generator. Needs `Random`."),

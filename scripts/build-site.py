@@ -77,10 +77,10 @@ COMPILER_BUDGET = (3 * 1024 * 1024, 10 * 1024 * 1024)
 # And a hello world: its .wasm plus the JavaScript beside it.
 HELLO_BUDGET = (20 * 1024, 50 * 1024)
 # And a program that asks a model. The decision's ceiling is 150 KB and this program is at
-# 171: most of it is the loader, whose indentation alone is 18. The number here is what it
-# reaches, so that it grows no further unseen; it is not a new budget, and comes down with
-# the program.
-AI_BUDGET = (60 * 1024, 172 * 1024)
+# 173 (half a kilobyte of it since a host's proxy is kept, 24 December 2026): most of it is
+# the loader, whose indentation alone is 18. The number here is what it reaches, so that it
+# grows no further unseen; it is not a new budget, and comes down with the program.
+AI_BUDGET = (60 * 1024, 173 * 1024)
 
 
 def packed_size(paths):

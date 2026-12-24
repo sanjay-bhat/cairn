@@ -94,8 +94,8 @@ DOCUMENTS += [
 # run is said here and beside each program that waits for one.
 NOT_ALL_BUILT = """> **This is the design, and some of it isn't built yet.** A program marked **Not built yet**
 > doesn't run today, and neither does what the text calls planned, or puts in a later phase or after
-> v0.1: the AI library of [chapter 5](05-ai.md) and the databases of [chapter 8](08-databases.md)
-> are the large ones. `cairn check` never lets you find out late: it says C0301 of anything that
+> v0.1: the chats, agents and evals of [chapter 5](05-ai.md) are the large ones, and
+> [chapter 8](08-databases.md) says what its database can't do yet. `cairn check` never lets you find out late: it says C0301 of anything that
 > can't run yet. To write a program, start with [the language in one page](../docs/language.md).
 """
 
@@ -123,7 +123,8 @@ def for_page(source):
 
     def said(m):
         kind, why = m.group(1), re.sub(r"\s+", " ", m.group(2)).strip()
-        if kind == "unchecked" and " comes " in why:
+        if kind == "unchecked" and re.search(r" comes | built yet", why):
+            why = re.sub(r" (?:is|are)n't built yet$", "", why)
             return f"\n**Not built yet:** {why}.\n\n"
         if kind == "expect":
             return f"\n*The compiler refuses this one, with {why}:*\n\n"

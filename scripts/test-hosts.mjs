@@ -399,12 +399,13 @@ async function safari(body) {
         const r = await fetch(`${wd}/session`, {
           method: "POST",
           body: JSON.stringify({ capabilities: { alwaysMatch: { browserName: "safari" } } }),
+          signal: AbortSignal.timeout(90_000),
         });
         const j = await r.json();
         id = j.value?.sessionId;
         if (!id) throw new Error(JSON.stringify(j.value));
       } catch (e) {
-        if (i === 49) {
+        if (i === 49 || e.name === "TimeoutError") {
           driver.kill();
           server.close();
           safariRefused = { out: "", err: `safaridriver: ${e.message} (run \`sudo safaridriver --enable\` once)`, code: 1, off: true };
@@ -419,8 +420,16 @@ async function safari(body) {
   const { wd, id } = safariSession;
   const script = `const done = arguments[arguments.length - 1];
     (async () => { ${body} })().then((out) => done({ out }), (e) => done({ err: String(e && e.message || e) }));`;
-  const r = await fetch(`${wd}/session/${id}/execute/async`, { method: "POST", body: JSON.stringify({ script, args: [] }) });
-  const v = (await r.json()).value ?? {};
+  // A driver that stops answering fails here, with what it was asked: without a limit, a
+  // machine where Safari never answered held CI for eleven minutes and said nothing.
+  let v;
+  try {
+    const r = await fetch(`${wd}/session/${id}/execute/async`, { method: "POST", body: JSON.stringify({ script, args: [] }), signal: AbortSignal.timeout(90_000) });
+    v = (await r.json()).value ?? {};
+  } catch (e) {
+    safariRefused = { out: "", err: `safaridriver: ${e.message}`, code: 1 };
+    return safariRefused;
+  }
   return v.err ? { out: "", err: v.err, code: 1 } : { out: v.out ?? "", err: "", code: 0 };
 }
 

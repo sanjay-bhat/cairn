@@ -1165,6 +1165,12 @@ Record: [0112](../decisions/0112-small-things-before-v0-1.md).
 
 Record: [0116](../decisions/0116-what-cant-be-followed-may-keep-state.md).
 
+### 0117: one error for another language's habit
+
+**Decided** on 24 December 2026, after a newcomer's twelve habits from TypeScript met one helpful message. Each is recognised whole and gets one error, C0130, naming what Cairn has, **over** letting the parser stumble on through and report each stumble. It is recognised only where the words can't be Cairn, so no name was taken away. **Cost:** 5,900 lines that only ever see wrong programs.
+
+Record: [0117](../decisions/0117-one-error-for-anothers-habit.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

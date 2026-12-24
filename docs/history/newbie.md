@@ -868,6 +868,8 @@ Decision 112 is about the drawer by the door with the dead batteries in it: seve
 
 Decision 116 is about the notebook. A server isn't allowed to remember one visitor and mention them to the next, and the compiler checks. It checked every pocket. It did not check the pockets of the friend standing next to it, and that's where the notebook was. The rule now is that if we can't see into the pocket, you can't bring the friend. A few innocent friends will be turned away. That's the right way round: we can always wave more people in later, and we can't un-read somebody's notebook.
 
+Decision 117 is about accents. People arrive speaking other languages, and out come `throw` and `switch` and `const`, because that's what mouths do. We used to answer each one with a small riot: eleven complaints for one `switch`, not one of which mentioned the word they needed. Now the compiler hears the accent, says the Cairn word once, and carries on with the conversation. It's a lot of code for good manners. But good manners are most of what a compiler has to offer a stranger.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

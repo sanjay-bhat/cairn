@@ -4782,6 +4782,30 @@
      "sources": [
       "decision:0116"
      ]
+    },
+    {
+     "id": "d0117-accent",
+     "title": "The accent",
+     "scene": "fork",
+     "caption": "A traveller says `switch`. The compiler has eleven things to say about it, and none of them is `match`.",
+     "options": [
+      {
+       "label": "Say the right word, once",
+       "chosen": true
+      },
+      {
+       "label": "Complain about every syllable"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "One error, which says what Cairn has instead."
+      }
+     ],
+     "sources": [
+      "decision:0117"
+     ]
     }
    ]
   },

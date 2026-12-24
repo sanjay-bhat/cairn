@@ -361,7 +361,7 @@ try {
       await both("run, no key", ["run", "--grant", "Llm", "--model", fast, "asks.crn"], undefined, "`DEMO_MODEL_KEY` isn't set");
       await both("run, a key granted as a setting", ["run", "--grant", "Llm,Env(DEMO_MODEL_KEY)", "--model", fast, "asks.crn"], key, "leave out the grant");
       await both("run, a model that isn't one", ["run", "--grant", "Llm", "--model", "fast=demo", "asks.crn"], key, "`--model`");
-      await both("run, --model with nothing", ["run", "--model"], key, "a model is given as");
+      await both("run, --model with nothing", ["run", "asks.crn", "--model"], key, "a model is given as");
       const project = join(dir, "project");
       await both("run, a project's model", ["run"], key, answered, project);
       await both("run, the command's model over the project's", ["run", "--model", fast.replace("demo", "other")], key, "other was asked", project);
@@ -369,7 +369,12 @@ try {
       await both("run, a manifest that grants a model's key", ["run"], key, "which a program never reads", project);
       manifest();
       writeFileSync(join(project, "src/main.crn"), asks.replace('"fast"', '"fats"'));
-      for (const command of ["check", "build", "run"]) await both(`${command}, a model the project hasn't`, [command], key, "C0308", project);
+      await both("check, a model the project hasn't", ["check"], key, "C0308", project);
+      // Where nothing is built the two end with another name for it, the file's or the project's.
+      for (const command of ["build", "run"]) {
+        const r = await go(process.execPath, [npm, command], project, key);
+        if (r.status !== 1 || !r.stderr.includes("C0308")) bad.push(`${command}, a model the project hasn't: exit ${r.status}: ${r.stderr.trim()}`);
+      }
     } finally {
       provider.close();
       provider.closeAllConnections();

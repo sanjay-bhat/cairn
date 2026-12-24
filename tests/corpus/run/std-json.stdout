@@ -34,3 +34,5 @@ Err(JsonError(Path: "$", Wanted: "JSON", Found: "something that isn't a value at
 Err(JsonError(Path: "$", Wanted: "JSON", Found: "a control character in a string at 2:1"))
 Err(JsonError(Path: "$", Wanted: "JSON", Found: "more text after the value at 1:2"))
 Err(JsonError(Path: "$", Wanted: "JSON", Found: "a value nested more than 32 deep at 1:34"))
+Ok(3.4e+38)
+Err(JsonError(Path: "$[1]", Wanted: "float", Found: "a number too large for a `float`"))

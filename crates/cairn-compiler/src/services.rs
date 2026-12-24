@@ -1,0 +1,228 @@
+//! What `cairn.toml` says of the project's database and of the models it asks (decisions
+//! 0113 and 0114): `[database]`, and one `[llm.<name>]` for each model. A program names
+//! neither a file nor a key: it opens "the database", and asks "fast".
+
+/// `[database]`: the project's one database.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Database {
+    /// Its file, from the project's folder: `data/shop.db`.
+    pub file: String,
+}
+
+/// `[llm.<name>]`: one model, by the name programs ask it by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub name: String,
+    /// `anthropic` or `openai`: which way of asking its address speaks.
+    pub provider: String,
+    pub model: String,
+    /// The environment variable that holds the key. None only for a model on this machine.
+    pub key: Option<String>,
+    /// Where it is asked, if not at its provider.
+    pub url: Option<String>,
+    /// The most calls and tokens a run may spend on it.
+    pub calls: u32,
+    pub tokens: u64,
+}
+
+/// What a model may spend when `cairn.toml` says nothing: enough to try it, and not enough
+/// for a loop to cost real money.
+pub const CALLS: u32 = 50;
+pub const TOKENS: u64 = 200_000;
+
+pub const DATABASE_KEYS: &[&str] = &["dialect", "file"];
+pub const MODEL_KEYS: &[&str] = &["model", "key", "url", "calls", "tokens"];
+
+/// The name in `llm.fast`, if `table` is a model's.
+pub fn model_of(table: &str) -> Option<&str> {
+    table.strip_prefix("llm.")
+}
+
+/// Whether `name` can be a model's: what a grant (`Llm(fast)`) and a table can both hold.
+pub fn model_name(name: &str) -> bool {
+    (1..=40).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn text(value: &str) -> Option<&str> {
+    value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .filter(|v| !v.contains(['"', '\\']) && !v.chars().any(char::is_control))
+}
+
+/// A whole number as TOML writes one, `500_000` among them.
+fn number(value: &str) -> Option<u64> {
+    let plain = !value.starts_with('_') && !value.ends_with('_') && !value.contains("__");
+    let digits: String = value.chars().filter(|c| *c != '_').collect();
+    (plain && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+/// Whether `file` is a place in the project and nowhere else. What it is a link to, the
+/// host looks at when it opens it.
+fn in_project(file: &str) -> bool {
+    !file.is_empty()
+        && file.len() <= 200
+        && !file.starts_with('/')
+        && !file.ends_with('/')
+        && !file.contains(['\\', ':', '?', '#', '*'])
+        && file
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+/// One line of `[database]`.
+pub fn database_line(d: &mut Database, key: &str, value: &str) -> Result<(), String> {
+    match key {
+        "dialect" => match text(value) {
+            Some("sqlite") => Ok(()),
+            Some("postgres" | "postgresql") => {
+                Err("`dialect` in `[database]` is `\"sqlite\"`: Postgres isn't built yet".into())
+            }
+            _ => Err(format!(
+                "`dialect` in `[database]` is `\"sqlite\"`, not `{value}`"
+            )),
+        },
+        _ => match text(value).filter(|f| in_project(f)) {
+            Some(file) => {
+                d.file = file.to_string();
+                Ok(())
+            }
+            None => Err(format!(
+                "`file` in `[database]` is a file in the project, from its folder, like `\"data/shop.db\"`, not `{value}`"
+            )),
+        },
+    }
+}
+
+/// A model's table as it is read, a line at a time.
+#[derive(Default)]
+pub struct Said {
+    model: Option<(String, String)>,
+    key: Option<String>,
+    url: Option<String>,
+    calls: Option<u32>,
+    tokens: Option<u64>,
+}
+
+impl Said {
+    /// One line of `[llm.<name>]`.
+    pub fn line(&mut self, name: &str, key: &str, value: &str) -> Result<(), String> {
+        let at = format!("`{key}` in `[llm.{name}]`");
+        match key {
+            "model" => {
+                let Some((provider, model)) = text(value)
+                    .and_then(|v| v.split_once('/'))
+                    .filter(|(p, m)| !p.is_empty() && !m.is_empty() && m.len() <= 200)
+                else {
+                    return Err(format!(
+                        "{at} is who is asked and which model, like `\"anthropic/claude-haiku-5-5\"`, not `{value}`"
+                    ));
+                };
+                if !["anthropic", "openai"].contains(&provider) {
+                    return Err(format!(
+                        "{at} starts with `anthropic/` or `openai/`, not `{provider}/`: a server that speaks OpenAI's Chat Completions is `openai/` with its own `url`"
+                    ));
+                }
+                self.model = Some((provider.to_string(), model.to_string()));
+            }
+            "key" => {
+                // The likeliest mistake is the key itself, so it isn't repeated.
+                let named = text(value).filter(|v| {
+                    v.len() <= 100
+                        && v.starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
+                        && v.chars()
+                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                });
+                match named {
+                    Some(v) => self.key = Some(v.to_string()),
+                    None => {
+                        return Err(format!(
+                            "{at} is the name of the environment variable that holds the key, like `\"ANTHROPIC_API_KEY\"`, and never the key"
+                        ))
+                    }
+                }
+            }
+            "url" => {
+                let url = text(value).unwrap_or_default();
+                if !address(url) {
+                    return Err(format!(
+                        "{at} is an `https://` address, or an `http://` one on this machine, with no name, password, `?` or `#` in it, not `{value}`"
+                    ));
+                }
+                self.url = Some(url.trim_end_matches('/').to_string());
+            }
+            "calls" => match number(value) {
+                Some(n) if (1..=1_000_000).contains(&n) => self.calls = Some(n as u32),
+                _ => {
+                    return Err(format!(
+                        "{at} is the most calls one run may make, from 1 to 1000000, not `{value}`"
+                    ))
+                }
+            },
+            _ => match number(value) {
+                Some(n) if (1..=10_000_000_000).contains(&n) => self.tokens = Some(n),
+                _ => {
+                    return Err(format!(
+                        "{at} is the most tokens one run may spend, a whole number from 1, not `{value}`"
+                    ))
+                }
+            },
+        }
+        Ok(())
+    }
+
+    /// The model, once its table is over.
+    pub fn done(self, name: &str) -> Result<Model, String> {
+        let Some((provider, model)) = self.model else {
+            return Err(format!(
+                "`[llm.{name}]` has no `model`, like `model = \"anthropic/claude-haiku-5-5\"`"
+            ));
+        };
+        if self.key.is_none() && !self.url.as_deref().is_some_and(on_this_machine) {
+            return Err(format!(
+                "`[llm.{name}]` has no `key`: the name of the environment variable that holds it. Only a model on this machine needs none"
+            ));
+        }
+        Ok(Model {
+            name: name.to_string(),
+            provider,
+            model,
+            key: self.key,
+            url: self.url,
+            calls: self.calls.unwrap_or(CALLS),
+            tokens: self.tokens.unwrap_or(TOKENS),
+        })
+    }
+}
+
+/// The host an address names, without its port.
+fn host_of(url: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next()?,
+        None => authority.split(':').next()?,
+    };
+    (!host.is_empty()).then_some((scheme, host))
+}
+
+fn on_this_machine(url: &str) -> bool {
+    host_of(url).is_some_and(|(_, h)| matches!(h, "localhost" | "127.0.0.1" | "::1"))
+}
+
+fn address(url: &str) -> bool {
+    let plain =
+        url.len() <= 300 && url.is_ascii() && !url.contains(['@', '?', '#', '\\', ' ', '{', '}']);
+    plain
+        && match host_of(url) {
+            Some(("https", _)) => true,
+            Some(("http", _)) => on_this_machine(url),
+            _ => false,
+        }
+}

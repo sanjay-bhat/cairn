@@ -5792,3 +5792,6 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **The project's file names the database and the models.** `[database]` and `[llm.fast]` are read, and twenty-five wrong ways of writing them are refused. A key pasted where its variable's name belongs is refused without being shown again.
 - **The adapters came back with four warnings for whoever joins them**, the best of which: Node's own `fetch` gives up after five minutes. A slow answer would have failed there, been asked for again, and been paid for twice.
 - **Asking for a schema found a hole in the reader.** `1e39` read as a `float` was infinity. It is an error now, in v0.1.
+- **SQLite's half of the database is built, and every defence in it was taken out once.** 101 of them, one at a time, and each time the test that names it failed or hung. A guard nobody can show failing is a decoration.
+- **Deno is turned away from the database for now.** Its reader gives "no rows" when a query has failed, which is the worst answer a database can give. The host asks for that on every connection, so a fixed Deno will be let in by itself.
+- **How bad a slow query is, measured.** Joining two tables of 10,000 rows with no index holds the whole program for 5 seconds, and nothing can interrupt it. That goes in the guide with the number.

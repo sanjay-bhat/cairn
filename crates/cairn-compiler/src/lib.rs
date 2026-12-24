@@ -21,6 +21,7 @@ pub mod project;
 pub mod reach;
 pub mod schema;
 pub mod services;
+pub mod sql;
 pub mod starter;
 pub mod syntax;
 pub mod testing;

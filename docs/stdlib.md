@@ -259,13 +259,13 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 
 | Name | What | Needs | Status |
 |---|---|---|---|
-| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066) | — | built |
+| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066). Up to 292 years either way; a longer one is arithmetic that overflows | — | built |
 | `d.TotalNanoseconds`, `TotalMilliseconds`, `TotalSeconds`, `IsZero`, `IsNegative` | What it holds; `TotalSeconds` is a `double` | — | built |
 | `d.Plus(Duration)`, `Minus`, `Times(long)`, `Abs()`, `CompareTo` | Arithmetic and order; it sorts | — | built |
 | `d.ToString()` | As Go writes one: `1h30m0s`, `1.5s`, `250ms`, `500ns` | — | built |
 | `Time.Now()` | `Instant`: a moment in UTC, from the wall clock | `Clock` | built |
 | `t.Since(Instant)`, `t.Plus(Duration)`, `t.Minus(Duration)`, `t.UnixMilliseconds`, `Instant.FromUnixMilliseconds(long)`, `CompareTo` | The `Duration` between two moments, and moments moved | — | built |
-| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset | question | built |
+| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset, and gives `None` for a moment before 21 September 1677 or after 11 April 2262, which an `Instant` can't hold | question | built |
 | `Stopwatch.Start()`, `watch.Elapsed()` | A `Duration` from a clock that never goes backwards: not an `Instant` | `Clock` | built |
 | `await Time.Sleep(Duration)` | A pause; a cancelled task stops waiting at once | `Clock` | built |
 | `await task.WithTimeout(Duration)` | `Result<T, TimedOut>`: the value, or `TimedOut(After)` with the task cancelled | `Clock` | built |

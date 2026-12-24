@@ -197,7 +197,7 @@ The time, waiting and timeouts. Most of it needs `Clock`.
 
 ### Duration
 
-A length of time, to the nanosecond: `Duration.Seconds(5)`, `Duration.Milliseconds(250)`.
+A length of time, to the nanosecond: `Duration.Seconds(5)`, `Duration.Milliseconds(250)`. It holds up to 292 years either way (`Duration.Days(106751)`). Making one longer panics, as whole numbers that overflow do.
 
 ```text
 opaque record Duration(long Ns) : Comparable<Duration>
@@ -225,7 +225,7 @@ opaque record Duration(long Ns) : Comparable<Duration>
 
 ### Instant
 
-A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`.
+A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`. It holds 21 September 1677 to 11 April 2262. Moving one past those, or making one from milliseconds that are, panics, as whole numbers that overflow do; `Parse` gives `None`.
 
 ```text
 opaque record Instant(long UnixNs) : Comparable<Instant>
@@ -238,7 +238,7 @@ opaque record Instant(long UnixNs) : Comparable<Instant>
 - `Instant Minus(Duration d)`
 - `int CompareTo(Instant other)`
 - `string ToString()`: RFC 3339 in UTC, to the millisecond: `2026-12-12T09:30:00.000Z`.
-- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`.
+- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`, and so is a moment before 1677-09-21T00:12:43.146Z or after 2262-04-11T23:47:16.854Z, which an `Instant` can't hold: `9999-12-31T23:59:59Z` is `None`.
 
 ### Stopwatch
 

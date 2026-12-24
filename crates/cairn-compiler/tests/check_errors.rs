@@ -1228,7 +1228,6 @@ fn ampersand_recovery_only_between_operands() {
     for src in [
         "bool F(bool a, bool b) => a &&& b;",
         "bool F(bool a, bool b) => a ||| b;",
-        "var x = 1;\nx &= 2;",
     ] {
         let (_, parse) = parse_file(src);
         assert_eq!(
@@ -1237,6 +1236,9 @@ fn ampersand_recovery_only_between_operands() {
             "{src}"
         );
     }
+    // Between numbers there is nothing to offer: `&=` is another language's (C0130).
+    let (_, parse) = parse_file("var x = 1;\nx &= 2;");
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0130"]);
 }
 
 /// The hole (C0231) in `src`, which must have exactly one.

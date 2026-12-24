@@ -109,6 +109,169 @@ fn a_function_of_too_many_variables_is_refused_by_the_build() {
     );
 }
 
+/// What the build says of `source`, checked and built within the limit.
+fn built(what: &str, source: &str) -> Result<(), Vec<(&'static str, String)>> {
+    let start = Instant::now();
+    let (file, diags) = parse_file(source);
+    assert!(diags.is_empty(), "{what}: {:?}", diags[0].message);
+    let analysis = analyze(&file, source);
+    let wrong = analysis.diags.iter().find(|d| d.is_error());
+    assert!(wrong.is_none(), "{what}: {:?}", wrong.unwrap().message);
+    let made = codegen::compile(&file, &analysis);
+    let took = start.elapsed();
+    assert!(took < LIMIT, "{what}: {took:?} for {} bytes", source.len());
+    made.map(|_| ())
+        .map_err(|e| e.into_iter().map(|d| (d.code, d.message)).collect())
+}
+
+/// Each was compared with every one before it: an enum of 80,000 cases took 18 s in a
+/// release build (the security review of 23 December 2026), and many minutes in this one.
+#[test]
+fn a_type_of_very_many_members() {
+    let n = 40_000;
+    for (what, source) in [
+        (
+            "cases",
+            format!("enum E {{ {} }}", list(n, |i| format!("A{i}"))),
+        ),
+        (
+            "cases with data",
+            format!("enum E {{ {} }}", list(n, |i| format!("A{i}(int X)"))),
+        ),
+        (
+            "fields",
+            format!("record R({});", list(n, |i| format!("int F{i}"))),
+        ),
+        (
+            "parameters",
+            format!("int F({}) => 1;", list(n, |i| format!("int a{i}"))),
+        ),
+        (
+            "methods",
+            format!(
+                "class C {{\n{}}}",
+                lines(n / 2, |i| format!("public int M{i}() => 1;"))
+            ),
+        ),
+        (
+            "extended",
+            format!(
+                "record R(int X);\n{}",
+                lines(n / 4, |i| format!("extend R {{ public int M{i}() => 1; }}"))
+            ),
+        ),
+        (
+            "types extended",
+            lines(n / 4, |i| {
+                format!("record R{i}(int X);\nextend List<R{i}> {{ public int M() => 1; }}")
+            }),
+        ),
+    ] {
+        assert_eq!(checked(what, &source), [""; 0], "{what}");
+    }
+    for (what, source) in [
+        (
+            "cases",
+            format!("enum E {{ {} }}", list(n, |i| format!("A{}", i / 2))),
+        ),
+        (
+            "parameters",
+            format!("int F({}) => 1;", list(n, |i| format!("int a{}", i / 2))),
+        ),
+        (
+            "members",
+            format!(
+                "class C {{\n{}}}",
+                lines(n, |i| format!("public int M{} = 1;", i / 2))
+            ),
+        ),
+    ] {
+        let codes = checked(what, &source);
+        assert!(
+            codes.len() >= 200 && codes.iter().all(|c| *c == "C0211"),
+            "{what} twice: {codes:?}"
+        );
+    }
+}
+
+/// An engine takes 1,000 parameters and 10,000 fields, and a record's constructor takes each
+/// of its fields as a parameter. More gave an internal error (C0399),
+/// which tells whoever wrote it to report a bug.
+#[test]
+fn more_parameters_or_fields_than_an_engine_takes_are_refused_by_the_build() {
+    let ints = |n: usize, name: &str| list(n, |i| format!("int {name}{i}"));
+    let ones = |n: usize| list(n, |_| "1".into());
+    let call = |n: usize| {
+        format!(
+            "int F({}) => a0;\nConsole.Print(F({}));\n",
+            ints(n, "a"),
+            ones(n)
+        )
+    };
+    let method = |n: usize| {
+        format!(
+            "class C {{ public int M({}) => a0; }}\nConsole.Print(C().M({}));\n",
+            ints(n, "a"),
+            ones(n)
+        )
+    };
+    let made = |n: usize| {
+        format!(
+            "class C {{ C({}) {{ }} }}\nlet c = C({});\n",
+            ints(n, "a"),
+            ones(n)
+        )
+    };
+    let lambda = |n: usize| format!("let f = ({}) => a0;\nConsole.Print(1);\n", ints(n, "a"));
+    let record = |n: usize| format!("record R({});\nConsole.Print(1);\n", ints(n, "F"));
+    let case = |n: usize| format!("enum E {{ A({}), B }}\nlet e = E.B;\n", ints(n, "F"));
+    let class = |n: usize| {
+        format!(
+            "class C {{ {} }}\nlet c = C();\n",
+            lines(n, |i| format!("int F{i} = 0;"))
+        )
+    };
+    let tuple = |n: usize| format!("let t = ({});\n", ones(n));
+    for (what, most, of, says) in [
+        (
+            "a function",
+            1_000,
+            &call as &dyn Fn(usize) -> String,
+            "this many parameters",
+        ),
+        ("a method", 999, &method, "this many parameters"),
+        ("a constructor", 1_000, &made, "this many parameters"),
+        ("a record", 1_000, &record, "this many fields"),
+        ("a case", 9_999, &case, "this many fields"),
+        ("a class", 10_000, &class, "this many fields"),
+    ] {
+        assert_eq!(built(what, &of(most)), Ok(()), "{what} of {most}");
+        for more in [most + 1, 3 * most] {
+            let errors = built(what, &of(more)).expect_err(what);
+            assert_eq!(errors.len(), 1, "{what} of {more}: {errors:?}");
+            assert_eq!(errors[0].0, "C0301", "{what} of {more}: {errors:?}");
+            assert!(errors[0].1.contains(says), "{what} of {more}: {errors:?}");
+        }
+    }
+    // A lambda or a tuple this wide has too large a type to check in the first place.
+    for source in [lambda(1_100), tuple(10_100)] {
+        assert_eq!(checked("a wide expression", &source), ["C0118"]);
+    }
+    assert_eq!(built("a lambda", &lambda(900)), Ok(()));
+    // What a lambda holds is fields too, which nothing in the program declares.
+    let holds = |n: usize| {
+        format!(
+            "int F() {{\n{}let f = () => {{\nvar sum = 0;\n{}return sum;\n}};\nreturn f();\n}}\nConsole.Print(F());\n",
+            lines(n, |i| format!("let v{i} = {i};")),
+            lines(n, |i| format!("sum += v{i};"))
+        )
+    };
+    assert_eq!(built("a lambda that holds many", &holds(900)), Ok(()));
+    let errors = built("a lambda that holds too many", &holds(10_100)).expect_err("too many");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0, "C0301", "{errors:?}");
+}
+
 #[test]
 fn a_thousand_copies_of_a_long_function_are_refused_by_the_build() {
     let mut source = String::new();

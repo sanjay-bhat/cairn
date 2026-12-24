@@ -1,0 +1,132 @@
+//! A model's answers in a test (decision 0115): a test with `[Replay("recordings/x.jsonl")]`
+//! is answered from that file, and `cairn test --record` asks for what the file lacks. The
+//! work is `recordings.mjs`'s, which the runner of such tests has in it; this is what it is
+//! told, and what it says back.
+
+use crate::codegen::TestInfo;
+use crate::diag::json_str;
+use crate::services::{Model, CALLS, TOKENS};
+
+/// What `cairn test --record` asks for: what the recordings lack, or every question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Record {
+    Missing,
+    All,
+}
+
+/// `--record`'s value: none, or `all`.
+pub fn record_flag(value: Option<&str>) -> Result<Record, String> {
+    match value {
+        None => Ok(Record::Missing),
+        Some("all") => Ok(Record::All),
+        Some(other) => Err(format!(
+            "error: `--record` asks for what the recordings lack, and `--record=all` for every answer again, not `{other}`"
+        )),
+    }
+}
+
+/// What the command says of models and recordings: nothing, unless a person typed it.
+#[derive(Clone, Debug, Default)]
+pub struct Asking {
+    pub record: Option<Record>,
+    /// `--model`, each as it was given. One named here wins over the project's.
+    pub models: Vec<Model>,
+}
+
+/// What the runner of one module of tests is told of recordings.
+#[derive(Clone, Debug, Default)]
+pub struct Asks {
+    /// The folder a recording's name starts from, from where the command runs: the project's,
+    /// or that of a file that is no project's. Empty is this one.
+    pub root: String,
+    pub models: Vec<Model>,
+    pub record: Option<Record>,
+    /// The recordings that tests left out of this run name too: what no test of this run
+    /// asked in them, one of those may.
+    pub partial: Vec<String>,
+}
+
+impl Asks {
+    pub fn new(root: &str, asking: &Asking, models: &[Model]) -> Asks {
+        // The command's own come after the project's.
+        let mut all: Vec<Model> = models.to_vec();
+        for given in &asking.models {
+            all.retain(|m| m.name != given.name);
+            all.push(given.clone());
+        }
+        Asks {
+            root: root.to_string(),
+            models: all,
+            record: asking.record,
+            partial: Vec::new(),
+        }
+    }
+
+    /// `null`, or what `recordings.mjs` is given.
+    fn js(&self) -> String {
+        let models: Vec<String> = self
+            .models
+            .iter()
+            .map(|m| {
+                let mut out = format!(
+                    "{}: {{ provider: {}, model: {}",
+                    json_str(&m.name),
+                    json_str(&m.provider),
+                    json_str(&m.model)
+                );
+                for (what, value) in [("key", &m.key), ("url", &m.url)] {
+                    if let Some(value) = value {
+                        out.push_str(&format!(", {what}: {}", json_str(value)));
+                    }
+                }
+                out + &format!(", calls: {}, tokens: {} }}", m.calls, m.tokens)
+            })
+            .collect();
+        let shown = match self.root.trim_end_matches('/') {
+            "" | "." if !self.root.starts_with('/') => String::new(),
+            root => format!("{}/", root.replace('\\', "/")),
+        };
+        let partial: Vec<String> = self.partial.iter().map(|p| json_str(p)).collect();
+        format!(
+            "{{ root: {}, shown: {}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], record: {} }}",
+            json_str(&self.root),
+            json_str(&shown),
+            models.join(", "),
+            partial.join(", "),
+            match self.record {
+                None => "null",
+                Some(Record::Missing) => "\"missing\"",
+                Some(Record::All) => "\"all\"",
+            }
+        )
+    }
+}
+
+/// `recordings.mjs` as the runner has it, and what it is told; nothing of it for tests that
+/// name no recording.
+pub fn in_runner(tests: &[TestInfo], asks: &Asks) -> (String, String) {
+    if tests.iter().all(|t| t.replay.is_none()) {
+        return (String::new(), "null".into());
+    }
+    (
+        include_str!("recordings.mjs").to_string(),
+        format!("recordings({})", asks.js()),
+    )
+}
+
+/// Whether the run writes to the command's standard error, for `recordings.mjs`'s `tell`.
+pub fn tells(tests: &[TestInfo], asks: &Asks) -> bool {
+    asks.record.is_some() && tests.iter().any(|t| t.replay.is_some())
+}
+
+/// The recordings with lines no test asked for, from the runner's rows after the tests' own:
+/// each file as it is shown, and its lines.
+pub fn unused(rows: &[Vec<String>]) -> Vec<(String, Vec<usize>)> {
+    rows.iter()
+        .filter(|r| r.first().is_some_and(|f| f == "unused"))
+        .filter_map(|r| {
+            let lines = r.get(2)?.split(',').filter_map(|n| n.parse().ok());
+            Some((r.get(1)?.clone(), lines.collect()))
+        })
+        .collect()
+}

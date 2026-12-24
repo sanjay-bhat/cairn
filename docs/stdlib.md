@@ -260,6 +260,7 @@ From [decision 0114](decisions/0114-asking-a-model.md). A program may not `exten
 |---|---|---|---|
 | `Llm.Ask<T>(prompt)`, with `system:`, `model:`, `maxTokens:` and `timeout:` | `Result<T, ModelError>`: the prompt is sent with `T`'s JSON Schema, and what comes back is read as a `T`. `model:` is a name the host gives one (`"default"` unless said), `maxTokens:` 16,000 and `timeout:` five minutes | `Llm` | built |
 | `Llm.Text(prompt)`, with the same | `Result<string, ModelError>` | `Llm` | built |
+| `[Replay("recordings/x.jsonl")]` on a `test`, and `cairn test --record` | The test's questions are answered from that file, and the command asks what it lacks ([decision 0115](decisions/0115-recorded-answers.md)) | — | built |
 | `ModelError` | `Refused`, `CutOff`, `Mismatch(Path, Wanted, Found)`, `TooLong`, `Busy(RetryAfter)`, `Spent`, `Rejected(Status, Message)`, `Unreachable` | — | built |
 
 ### Std.Db's names

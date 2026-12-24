@@ -142,7 +142,8 @@ jobs:
           # An Intel Mac, with the same Safari: `macos-latest` is Apple silicon, which GitHub
           # is often short of. It cancels a job that waits 15 minutes for one, and that
           # stopped two releases running (23 and 24 December 2026).
-          - { os: macos-26-intel, node: 24, hosts: "safari" }
+          # Not `macos-26-intel`: there Safari takes the session and then never answers.
+          - { os: macos-15-intel, node: 24, hosts: "safari" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -230,14 +231,16 @@ jobs:
         run: node scripts/test-bench-models.mjs --cairn target/debug/cairn --require-attacks
       # "Node 22 or later" is promised (docs/promises.md), so the newest long-term release
       # runs what a new Node is likeliest to break (decision 0108): the runner's process and
-      # its permission flags, a server and its stop, requests, and the npm command.
-      - name: The runner, a server and the npm command on the newest Node
+      # its permission flags, a server and its stop, requests, the database (Node's own SQLite,
+      # which is still changing), and the npm command.
+      - name: The runner, a server, the database and the npm command on the newest Node
         if: matrix.node == 26
         run: |
           rustup target add wasm32-unknown-unknown
           node scripts/build-npm.mjs
           node scripts/test-codemode.mjs
-          cargo test --locked -p cairn --test http_serve --test http_client --test steps --test run_memory --test grants
+          cargo test --locked -p cairn --test http_serve --test http_client --test steps --test run_memory --test grants --test db
+          node scripts/test-db.mjs
           node scripts/test-quick-start.mjs
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'

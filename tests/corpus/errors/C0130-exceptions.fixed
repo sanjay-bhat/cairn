@@ -1,0 +1,11 @@
+// Nothing throws. The code inside the `try` is checked; the handlers name types that
+// Cairn doesn't have, and are passed over.
+void Save(string name) {
+    if (name.IsEmpty) panic("no name");
+    Console.Print(name);
+}
+try {
+    Save("a");
+} catch (Exception e) {
+    Console.Print(e.Message);
+}

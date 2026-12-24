@@ -23,7 +23,7 @@
 //
 // `db-sqlite.mjs` is the other half, before this one. Joined to the loader, both lose their
 // `import` and `export` lines and the `db-alone` region, whose names the loader has.
-import { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbImage } from "./db-sqlite.mjs";
+import { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbInMemory } from "./db-sqlite.mjs";
 
 // @region db-alone: what the loader has already, under the same name.
 const getRandom = globalThis.crypto?.getRandomValues?.bind(globalThis.crypto);
@@ -191,6 +191,8 @@ const makeDb = (hooks) => {
       whole = made.sourceSQL;
       columns = made.columns().length;
     } catch (e) {
+      // Node 24.24 won't prepare a text with nothing in it, and gives no number for that.
+      if (e.errcode === undefined && e.code === "ERR_INVALID_ARG_VALUE") throw refused("isn't a `select`, `insert`, `update` or `delete`");
       if (e.errcode === 23) throw refused("does something this run isn't granted, or no program may");
       const why = dbFailure(e);
       throw why.name === "Failed" ? refused(`can't be prepared: ${dbSays(e)}`) : why.name === "TooLarge" ? refused("is too long") : why;
@@ -232,11 +234,10 @@ const makeDb = (hooks) => {
     writes = hooks.granted("Db.Write");
     const options = { reads: !writes, limits: DB_LIMITS, guard, keys: true };
     let made;
-    if (given.memory) {
-      const image = await dbImage(Database, given.memory);
-      made = dbConnect(Database, ":memory:", options);
-      made.mine(() => made.made.deserialize(image));
-    } else {
+    // @region db-memory: left out with the db-test region.
+    if (given.memory) made = await dbInMemory(Database, given.memory, options);
+    // @end db-memory
+    if (made === undefined) {
       const place = await dbPlace(given.file, given.root, false);
       made = await dbPatient(wait(), () => dbConnect(Database, place.path, options), ended);
     }

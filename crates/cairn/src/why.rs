@@ -23,7 +23,8 @@ impl Loaded {
         let mut files = Vec::new();
         let mut tests = Vec::new();
         for m in &found.layout.members {
-            let text = std::fs::read_to_string(&m.path)
+            let text = found
+                .read(&m.path)
                 .map_err(|e| format!("can't read {}: {e}", m.path))?;
             db.set_file(&m.path, text);
             files.push(m.path.clone());
@@ -326,10 +327,7 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
     let interface = found
         .as_ref()
         .and_then(|found| {
-            crate::project::interface_text(found, &[], false, true, &|p| {
-                std::fs::read_to_string(p).ok()
-            })
-            .ok()
+            crate::project::interface_text(found, &[], false, true, &|p| found.read(p).ok()).ok()
         })
         .unwrap_or_default();
     // The JavaScript modules the project lists: each can do whatever the host can (decision
@@ -354,7 +352,7 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
     let pinned: Vec<Value> = found
         .as_ref()
         .and_then(|f| {
-            let lock = std::fs::read_to_string(f.root.join("package-lock.json")).ok()?;
+            let lock = crate::inside::read(&f.root, &f.root.join("package-lock.json")).ok()?;
             Some(cairn_compiler::manifest::pinned_tree(&f.modules, &lock))
         })
         .unwrap_or_default()

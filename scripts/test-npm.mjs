@@ -36,11 +36,14 @@ const same = (what, a, given) => {
   }
 };
 
-// `cairn run --help` explains the same options in the same words, and every command has its own.
+// `cairn run --help` and `cairn test --help` explain the same options in the same words, and
+// every command has its own.
 {
-  const options = (text) => text.slice(text.indexOf("  --grant "));
-  const [a, b] = [native(["run", "--help"], root), ours(["run", "--help"], root)];
-  if (a.status !== 0 || b.status !== 0 || !a.stdout.includes("  --secret ") || options(a.stdout) !== options(b.stdout)) bad.push(`run --help: the two say different things\n${b.stdout}${b.stderr}`);
+  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "]]) {
+    const options = (text) => text.slice(text.indexOf(first));
+    const [a, b] = [native([command, "--help"], root), ours([command, "--help"], root)];
+    if (a.status !== 0 || b.status !== 0 || !a.stdout.includes(part) || options(a.stdout) !== options(b.stdout)) bad.push(`${command} --help: the two say different things\n${b.stdout}${b.stderr}`);
+  }
   for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test"]) {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
@@ -362,7 +365,7 @@ try {
       await both("run, no key", ["run", "--grant", "Llm", "--model", fast, "asks.crn"], undefined, "`DEMO_MODEL_KEY` isn't set");
       await both("run, a key granted as a setting", ["run", "--grant", "Llm,Env(DEMO_MODEL_KEY)", "--model", fast, "asks.crn"], key, "leave out the grant");
       await both("run, a model that isn't one", ["run", "--grant", "Llm", "--model", "fast=demo", "asks.crn"], key, "`--model`");
-      await both("run, --model with nothing", ["run", "--model"], key, "a model is given as");
+      await both("run, --model with nothing", ["run", "asks.crn", "--model"], key, "a model is given as");
       const project = join(dir, "project");
       await both("run, a project's model", ["run"], key, answered, project);
       await both("run, the command's model over the project's", ["run", "--model", fast.replace("demo", "other")], key, "other was asked", project);
@@ -370,7 +373,56 @@ try {
       await both("run, a manifest that grants a model's key", ["run"], key, "which a program never reads", project);
       manifest();
       writeFileSync(join(project, "src/main.crn"), asks.replace('"fast"', '"fats"'));
-      for (const command of ["check", "build", "run"]) await both(`${command}, a model the project hasn't`, [command], key, "C0308", project);
+      await both("check, a model the project hasn't", ["check"], key, "C0308", project);
+      // Where nothing is built the two end with another name for it, the file's or the project's.
+      for (const command of ["build", "run"]) {
+        const r = await go(process.execPath, [npm, command], project, key);
+        if (r.status !== 1 || !r.stderr.includes("C0308")) bad.push(`${command}, a model the project hasn't: exit ${r.status}: ${r.stderr.trim()}`);
+      }
+      // A test's answers (decision 0115): each command writes the same recording, says the same
+      // of it, and is answered from it with no key.
+      writeFileSync(join(project, "src/main.crn"), asks);
+      const replay = '[Replay("recordings/a.jsonl")]';
+      const says = (prompt) => `${replay}\ntest "${prompt}" {\n    Assert.Equal((await Llm.Text("${prompt}", model: "fast")).Unwrap(), "demo was asked ${prompt} with Bearer ***");\n}\n`;
+      mkdirSync(join(project, "tests"));
+      writeFileSync(join(project, "tests/a.crn"), `using Std.Ai;\n\n${says("one")}\n${says("two")}`);
+      const at = join(project, "recordings/a.jsonl");
+      const mine = '{"prompt":"mine","answer":"mine"}\n';
+      const tests = async (what, args, given, part, cwd = project, file = at) => {
+        const before = existsSync(file) ? readFileSync(file) : null;
+        const ran = [];
+        for (const [command, first] of [[cairn, []], [process.execPath, [npm]]]) {
+          rmSync(file, { force: true });
+          if (before !== null) writeFileSync(file, before);
+          const r = await go(command, [...first, "test", ...args], cwd, given);
+          const quiet = (t) => t.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)").replace(/"ms":[\d.e+-]+/g, '"ms":0');
+          ran.push({ ...r, stdout: quiet(r.stdout), kept: existsSync(file) ? readFileSync(file, "utf8") : "" });
+        }
+        same(`test ${what}`, ...ran);
+        const said = ran[1].stdout + ran[1].stderr;
+        if (!said.includes(part) || (said + ran[1].kept).includes(key)) bad.push(`test ${what}: npm said ${said.trim()}`);
+      };
+      await tests("with no recording", [], key, "recordings/a.jsonl isn't there yet");
+      await tests("--record, no key", ["--record"], undefined, "`DEMO_MODEL_KEY` isn't set");
+      await tests("--record", ["--record"], key, "Recorded 2 answers in recordings/a.jsonl: 2 calls and 4 tokens of `fast` used.");
+      await tests("with a recording", [], undefined, "2 tests: all passed.");
+      await tests("--record, with nothing to ask", ["--record"], key, "Nothing to record");
+      writeFileSync(at, readFileSync(at, "utf8") + mine);
+      await tests("--record=all", ["--record=all"], key, "Recorded 2 answers");
+      if (!readFileSync(at, "utf8").endsWith(mine)) bad.push("test --record=all: a line written by hand went");
+      await tests("with a line left over", [], undefined, "note: no test asks for line 4 of recordings/a.jsonl");
+      await tests("--format json, with a line left over", ["--format", "json"], undefined, '"unused_recordings":[{"file":"recordings/a.jsonl","lines":[4]}]');
+      await tests("by its folder", ["project"], undefined, "no test asks for line 4 of project/recordings/a.jsonl", dir);
+      await tests("--record=some", ["--record=some"], key, "not `some`");
+      await tests("--model that isn't one", ["--model", "fast=demo"], key, "`--model`");
+      await tests("--model with nothing", ["--model"], key, "a model is given as");
+      writeFileSync(at, "{}\n");
+      await tests("with a broken line", ["--record"], key, "recordings/a.jsonl:1: ");
+      writeFileSync(join(dir, "alone.crn"), `using Std.Ai;\n\n${says("alone")}`);
+      const beside = join(dir, "recordings/a.jsonl");
+      await tests("a file alone, --record", ["--record", "alone.crn"], key, "this run names none", dir, beside);
+      await tests("a file alone, --record and --model", ["--record", "--model", fast, "alone.crn"], key, "Recorded 1 answer ", dir, beside);
+      await tests("a file alone, from another folder", ["../alone.crn"], undefined, "1 test: all passed.", project, beside);
     } finally {
       provider.close();
       provider.closeAllConnections();
@@ -552,6 +604,26 @@ try {
     writeFileSync(join(linked, "proj/src/main.crn"), 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(1));\n');
     const r = ours(["run", "src/main.crn"], join(linked, "proj"));
     if (r.status === 0 || r.stdout.includes("35") || !r.stderr.includes("outside the project")) bad.push(`run, a module that links out: exit ${r.status} ${r.stdout}${r.stderr}`);
+    // So is a manifest or a lock that is one, and none of its text is shown.
+    const manifest = join(linked, "manifest");
+    mkdirSync(join(manifest, "src"), { recursive: true });
+    writeFileSync(join(linked, "outside/credentials"), "token = made-up-secret\n");
+    writeFileSync(join(manifest, "src/main.crn"), "Console.Print(1);\n");
+    symlinkSync("../outside/credentials", join(manifest, "cairn.toml"));
+    for (const args of [["check"], ["build"], ["run", "src/main.crn"], ["test"], ["audit"]]) {
+      const [a, b] = [args[0] === "audit" ? null : native(args, manifest), ours(args, manifest)];
+      for (const [who, r] of [["native", a], ["npm", b]]) {
+        if (r && (r.status === 0 || `${r.stdout}${r.stderr}`.includes("token") || !`${r.stdout}${r.stderr}`.includes("leads out of the folder"))) bad.push(`${args[0]}, a manifest that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+      }
+    }
+    const lock = join(linked, "lock");
+    mkdirSync(join(lock, "src"), { recursive: true });
+    writeFileSync(join(lock, "cairn.toml"), `[package]\nname = "lock"\n\n[modules]\n"x" = { npm = "x", version = "1.0.0", integrity = "sha512-${"A".repeat(86)}==" }\n`);
+    writeFileSync(join(lock, "src/main.crn"), "Console.Print(1);\n");
+    symlinkSync("../outside/credentials", join(lock, "package-lock.json"));
+    for (const [who, r] of [["native", native(["check"], lock)], ["npm", ours(["check"], lock)]]) {
+      if (r.status === 0 || r.stderr.includes("token") || !r.stderr.includes("leads out of the folder")) bad.push(`check, a lock that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+    }
   }
 
   // A service stuck in a loop can be stopped (decision 0107), as the native command's is:

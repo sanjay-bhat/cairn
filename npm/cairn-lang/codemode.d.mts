@@ -176,7 +176,7 @@ export interface Runner {
 
 export declare const TRACE_VERSION: 3;
 
-/** What a result comes to, as text to send back to the model: what it printed, or its errors with their fixes, or why it was refused or stopped, and which calls it had already made. */
+/** What a result comes to, as text to send back to the model: what it printed, or its errors with their fixes, or why it was refused or stopped, and which calls it had already made. Control characters and those that turn text around are written as escapes; `result.output` is exact. */
 export declare function explain(result: RunResult): string;
 
 /** What to tell a model that has never seen Cairn, before `runner.signatures`. */

@@ -76,13 +76,13 @@ const built = [...PROGRAMS, ...WAITING, ...Object.keys(GRANTED)].map((name) => {
   return { name, expected, waits: WAITING.includes(name) || !!GRANTED[name]?.waits, grant: GRANTED[name]?.grant };
 });
 
-const run = (cmd, argv, opts = {}) =>
+const run = (cmd, argv, opts = {}, ms = 60_000) =>
   new Promise((done) => {
     const p = spawn(cmd, argv, { cwd: dir, ...opts });
     let out = "", err = "";
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (err += d));
-    const timer = setTimeout(() => p.kill(), 60_000);
+    const timer = setTimeout(() => p.kill(), ms);
     p.on("close", (code) => {
       clearTimeout(timer);
       done({ out, err, code });
@@ -181,20 +181,34 @@ const listens = (cmd, argv = []) => async () => {
   const streamed = parts(s.out, STREAMED);
   return streamed ? `streamed answers: ${streamed}` : null;
 };
-// Settings, secrets and the hosts a run may reach (decision 0100): what
+// Settings, secrets and the hosts a run may reach (decision 0100), and a service that shows a
+// key back in every disguise it was ever got through in (decision 0111): what
 // `crates/cairn/tests/secrets.rs` records from Node, on a host whose connections the loader
-// checks another way.
-const ATTACKED = readFileSync(resolve("tests/host/secrets.txt"), "utf8");
+// checks another way. Then the search for a key by itself, since it is made of patterns and
+// each engine has its own reading of those.
+const ATTACKS = ["secrets", "echoes"];
 let attackBuilt = false;
 const attacked = (cmd, argv = []) => async () => {
   if (!attackBuilt) {
-    execFileSync(cairn, ["build", resolve("tests/host/secrets.crn"), "-o", join(dir, "attack.wasm")], { stdio: "pipe" });
-    copyFileSync(join(dir, "attack.mjs"), join(dir, "secrets.mjs.loader.mjs"));
-    copyFileSync(resolve("tests/host/secrets.mjs"), join(dir, "secrets.mjs"));
+    for (const name of ATTACKS) {
+      execFileSync(cairn, ["build", resolve(`tests/host/${name}.crn`), "-o", join(dir, `attack-${name}.wasm`)], { stdio: "pipe" });
+      copyFileSync(join(dir, `attack-${name}.mjs`), join(dir, `${name}.mjs.loader.mjs`));
+      copyFileSync(resolve(`tests/host/${name}.mjs`), join(dir, `${name}.mjs`));
+    }
     attackBuilt = true;
   }
-  const r = await run(cmd, [...argv, "secrets.mjs"]);
-  return parts(r.out + r.err, ATTACKED);
+  for (const name of ATTACKS) {
+    const r = await run(cmd, [...argv, `${name}.mjs`]);
+    const want = readFileSync(resolve(`tests/host/${name}.txt`), "utf8");
+    const wrong = parts(r.out + r.err, want);
+    if (wrong) return `${name}: ${wrong}`;
+    if (name !== "secrets") continue;
+    const after = await run(cmd, [...argv, `${name}.mjs`, "fetched"]);
+    const other = parts(after.out + after.err, want);
+    if (other) return `${name}, on a host that has used \`fetch\` itself: ${other}`;
+  }
+  const search = await run(cmd, [...argv, resolve("scripts/test-hiding.mjs")], {}, 240_000);
+  return search.code === 0 ? "" : `test-hiding: ${(search.err || search.out).trim().split("\n").slice(-3).join(" ")}`;
 };
 // A worker's way: nothing listens, and each `fetch` is handed to `serve.handle`.
 const handed = async () => {
@@ -268,7 +282,7 @@ async function serve() {
 const flags = (grant = []) => (grant.length ? ["--grant", grant.join(",")] : []);
 
 const HOSTS = {
-  node: { have: () => true, serve: listens(process.execPath), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
+  node: { have: () => true, serve: listens(process.execPath), attack: () => attacked(process.execPath)(), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
   deno: { have: () => existsSync(bin("deno")), serve: () => listens(denoBin(), ["run", "--allow-read", "--allow-net"])(), attack: () => attacked(denoBin(), ["run", "--allow-read", "--allow-net"])(), run: (p, grant) => run(denoBin(), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
   bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), attack: () => attacked(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
   workerd: {
@@ -390,12 +404,13 @@ async function safari(body) {
         const r = await fetch(`${wd}/session`, {
           method: "POST",
           body: JSON.stringify({ capabilities: { alwaysMatch: { browserName: "safari" } } }),
+          signal: AbortSignal.timeout(90_000),
         });
         const j = await r.json();
         id = j.value?.sessionId;
         if (!id) throw new Error(JSON.stringify(j.value));
       } catch (e) {
-        if (i === 49) {
+        if (i === 49 || e.name === "TimeoutError") {
           driver.kill();
           server.close();
           safariRefused = { out: "", err: `safaridriver: ${e.message} (run \`sudo safaridriver --enable\` once)`, code: 1, off: true };
@@ -410,8 +425,16 @@ async function safari(body) {
   const { wd, id } = safariSession;
   const script = `const done = arguments[arguments.length - 1];
     (async () => { ${body} })().then((out) => done({ out }), (e) => done({ err: String(e && e.message || e) }));`;
-  const r = await fetch(`${wd}/session/${id}/execute/async`, { method: "POST", body: JSON.stringify({ script, args: [] }) });
-  const v = (await r.json()).value ?? {};
+  // A driver that stops answering fails here, with what it was asked: without a limit, a
+  // machine where Safari never answered held CI for eleven minutes and said nothing.
+  let v;
+  try {
+    const r = await fetch(`${wd}/session/${id}/execute/async`, { method: "POST", body: JSON.stringify({ script, args: [] }), signal: AbortSignal.timeout(90_000) });
+    v = (await r.json()).value ?? {};
+  } catch (e) {
+    safariRefused = { out: "", err: `safaridriver: ${e.message}`, code: 1 };
+    return safariRefused;
+  }
   return v.err ? { out: "", err: v.err, code: 1 } : { out: v.out ?? "", err: "", code: 0 };
 }
 

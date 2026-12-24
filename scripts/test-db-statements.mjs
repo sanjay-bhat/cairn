@@ -181,7 +181,7 @@ test("extensions are off, attaching is limited to none, and the engine is on its
       made = this;
     }
   };
-  await opened([NAMES], { open: () => Kept });
+  await opened([NAMES], { open: () => Kept, root: await ready() });
   const attempt = (f) => {
     try {
       f();
@@ -218,6 +218,10 @@ test("a host that can't hold a program to its grant is refused", async () => {
   await fails(program([NAMES], { ...has, open: without((d) => ({ exec: (sql) => { try { return d.exec(sql); } catch { throw new Error("no"); } } })) }).open(), "Unavailable", /every failure/);
   await fails(program([NAMES], { ...has, open: without({ limits: undefined }) }).open(), "Unavailable", /to its grant/);
   await fails(program([NAMES], { ...has, open: without({ limits: { attach: 10 } }) }).open(), "Unavailable", /limits/);
+  // For a test, whose limits are set again once its migrations are in.
+  await opened([NAMES], { open: without({}) });
+  const fixed = (d) => ({ limits: new Proxy(d.limits, { get: (l, k) => l[k], set: () => true }) });
+  await fails(program([NAMES], { open: without(fixed) }).open(), "Unavailable", /limits/);
 });
 test("a section that isn't one is refused", async () => {
   const good = { v: 1, dialect: "sqlite", migrations: hashed(FILES), statements: [NAMES] };
@@ -463,19 +467,11 @@ test("a number that names no statement, or the wrong sort, is refused", async ()
 
 // ---- A database for each test ----
 
-test("each test has a fresh database, with the migrations applied once", async () => {
-  let applied = 0;
-  const Counted = class extends Raw {
-    exec(sql) {
-      if (sql.startsWith("create table people")) applied++;
-      return super.exec(sql);
-    }
-  };
-  const o = { files: [...FILES], open: () => Counted };
+test("each test has a fresh database, with the migrations applied", async () => {
+  const o = { files: [...FILES] };
   const all = await Promise.all(Array.from({ length: 20 }, () => opened([ADD, COUNT], o)));
   await Promise.all(all.slice(0, 10).map(([db, h]) => db.execute(h, 0, '["x",null,null]')));
   same(await Promise.all(all.map(([db, h]) => n(db, h, 1))), all.map((_, i) => (i < 10 ? 1 : 0)));
-  same(applied, 1);
   // It grows as a file does, and a grant holds on it as on a file.
   const [db, h] = await opened([ADD, COUNT, NAMES], o);
   for (let i = 0; i < 40; i++) await db.execute(h, 0, `["${"x".repeat(100_000)}",null,null]`);
@@ -484,6 +480,37 @@ test("each test has a fresh database, with the migrations applied once", async (
   await opened([NAMES], { ...o, grant: "Db.Read" });
   await fails(program([NAMES], { files: [{ number: 1, name: "bad", text: "nonsense" }] }).open(), "Failed", /migration 1 can't be applied/);
   await fails(program([NAMES], { section: { v: 1, dialect: "sqlite", migrations: [...hashed(FILES.slice(0, 2)), { number: 3, name: "x", sha256: "0" }], statements: [] } }).open(), "WrongSchema", /was changed/);
+});
+test("a test's database is the program's once its migrations are in", async () => {
+  // One connection has both been a migration's and the program's: nothing of the first is left.
+  for (const grant of ["Db.Read", "Db.Write"]) {
+    let made;
+    const Kept = class extends Raw {
+      constructor(...a) {
+        super(...a);
+        made = this;
+      }
+    };
+    const [db] = await opened([NAMES, COUNT], { grant, open: () => Kept });
+    const code = (sql) => {
+      try {
+        made.exec(sql);
+      } catch (e) {
+        return e.errcode;
+      }
+      return "let by";
+    };
+    // A migration may do each of these, and no program may. Asked of the connection, not of
+    // the program, whose statements are looked at in other ways as well.
+    for (const sql of ["create table more (a)", "drop table orders", "alter table people add column z text", "drop index orders_person", "create index i on people (name)"]) same(code(sql), 23, `${grant}: ${sql}`);
+    same(code("insert into people (name) values ('x')"), grant === "Db.Read" ? 23 : "let by", "a row");
+    same(Object.fromEntries(["sqlLength", "variableNumber", "length", "attach"].map((l) => [l, made.limits[l]])), { sqlLength: 150_000, variableNumber: 1_000, length: 16_000_000, attach: 0 }, "the limits");
+    // What the engine holds to by itself.
+    made.setAuthorizer(null);
+    same(code("insert into people (name) values ('y')"), grant === "Db.Read" ? 8 : "let by", "a write past the authorizer");
+    same(Number(made.prepare("pragma foreign_keys").get()[0]), 1, "references");
+    db.close();
+  }
 });
 test("a slow statement holds the thread until it is done", async () => {
   // Not a defence: what decision 0113 says can't be helped, kept here so that the day a host

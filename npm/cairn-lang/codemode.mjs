@@ -106,12 +106,25 @@ export const PRIMER = readFileSync(join(here, "primer.md"), "utf8");
 // which a model would be sent, and pay for, to learn nothing.
 const ends = (text) => (text.length <= 2000 ? text : `${text.slice(0, 1000)}\n[... ${text.length - 2000} characters left out ...]\n${text.slice(-1000)}`).toWellFormed();
 
+// Characters that change how the text around them is shown and can't be seen themselves, each
+// written as its escape: controls but a line's end and a tab (a terminal obeys them), the marks
+// that turn text right to left, line separators, and tag characters, which spell words only a
+// model reads. A joiner in an emoji or in Persian is left as it is.
+const UNSEEN = /(?![\n\t])[\p{Cc}\p{Bidi_Control}\u2028\u2029\u{e0000}-\u{e007f}]/gu;
+const seen = (text) => text.replace(UNSEEN, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+
 /**
  * What a result comes to, as text to send back to the model that wrote the program: what it
  * printed; or its errors, each with its line and fixes; or why it was refused or stopped. A
- * tool's own error text is in it, as the program got it.
+ * tool's own error text is in it, as the program got it. Control characters and those that turn
+ * text around are written as escapes (`\u{1b}`), since a host may print this: `result.output` has
+ * what the program printed, exactly.
  */
 export function explain(result) {
+  return seen(explained(result));
+}
+
+function explained(result) {
   const printed = result.output ? `\n\nIt had printed:\n${ends(result.output)}` : "";
   // Changes a tool made stay made, and a model that doesn't know it makes them again.
   const calls = Object.entries(result.calls ?? {}).map(([k, n]) => `${k} (${n})`);

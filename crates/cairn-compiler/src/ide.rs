@@ -155,10 +155,7 @@ fn interface_with(analysis: &Analysis, owner: &str, name: &str) -> Option<String
     types.get(owner)?.implements.iter().find_map(|i| match i {
         Ty::Named(interface, _) => types
             .get(interface)
-            .filter(|d| {
-                d.methods.iter().any(|m| m.name == name)
-                    || d.properties.iter().any(|(p, _)| p == name)
-            })
+            .filter(|d| d.method(name).is_some() || d.property(name).is_some())
             .map(|_| interface.clone()),
         _ => None,
     })
@@ -209,7 +206,7 @@ impl<'a> Ide<'a> {
     /// adds to a type the program didn't declare (decision 0062).
     fn ext_owner(&self, target: Span) -> Option<String> {
         let syms = &self.analysis.syms;
-        let (_, i) = syms.std_ext_at.iter().find(|(s, _)| *s == target)?;
+        let i = syms.std_ext_at.get(&target)?;
         Some(syms.std_ext[*i].1.name.clone())
     }
 
@@ -1548,10 +1545,9 @@ impl Found<'_> {
                 .ext_named(&id.name)
                 .map(|(_, d)| d)
                 .filter(|d| d.methods.iter().any(|m| m.name == name.name && m.is_static)),
-            _ => syms.ext(&ty).filter(|d| {
-                d.methods.iter().any(|m| m.name == name.name)
-                    || d.properties.iter().any(|(p, _)| *p == name.name)
-            }),
+            _ => syms
+                .ext(&ty)
+                .filter(|d| d.method(&name.name).is_some() || d.property(&name.name).is_some()),
         };
         if let Some(def) = added {
             self.uses.push((
@@ -1567,7 +1563,7 @@ impl Found<'_> {
                     if def.case(&name.name).is_some() {
                         self.uses
                             .push((name.span, Target::Case(owner.clone(), name.name.clone())));
-                    } else if def.methods.iter().any(|m| m.name == name.name) {
+                    } else if def.method(&name.name).is_some() {
                         self.uses
                             .push((name.span, Target::Member(owner.clone(), name.name.clone())));
                     }
@@ -1576,9 +1572,9 @@ impl Found<'_> {
             Ty::Named(owner, _) => {
                 if let Some(def) = types.get(owner) {
                     // Its own, or one an interface it implements gives it.
-                    let has = def.fields.iter().any(|f| f.name == name.name)
-                        || def.properties.iter().any(|(p, _)| *p == name.name)
-                        || def.methods.iter().any(|m| m.name == name.name)
+                    let has = def.field(&name.name).is_some()
+                        || def.property(&name.name).is_some()
+                        || def.method(&name.name).is_some()
                         || interface_with(self.analysis, owner, &name.name).is_some();
                     if has {
                         self.uses

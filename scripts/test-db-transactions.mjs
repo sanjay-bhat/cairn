@@ -522,7 +522,7 @@ test("the usual ways to change a table work, and keep what refers to it", async 
   raw(root, "insert into people (id, name) values (1, 'a'); insert into orders (person, cents) values (1, 5)");
   const change = [
     { number: 4, name: "0004-again", text: "create table fresh (id integer primary key, name text not null, email text unique, city text not null default 'x') strict; insert into fresh (id, name, email) select id, name, email from people; drop table people; alter table fresh rename to people;" },
-    { number: 5, name: "0005-columns", text: "alter table orders add column note text; alter table orders rename column cents to pence; alter table people drop column city; create unique index note on orders (note); drop index orders_person; create table seq (id integer primary key autoincrement, at text default current_timestamp) strict; insert into seq (at) values ('x'); drop table pairs;" },
+    { number: 5, name: "0005-columns", text: "alter table orders add column note text; alter table orders rename column cents to pence; alter table people drop column city; create unique index note on orders (note); drop index orders_person; create table seq (id integer primary key autoincrement, at text default (lower('X'))) strict; insert into seq (at) values ('x'); drop table pairs;" },
   ];
   await migrate({ file: "app.db", root, migrations: [...FILES, ...change], open });
   same(raw(root, "select person, pence from orders"), [{ person: 1, pence: 5 }]);

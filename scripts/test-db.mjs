@@ -42,7 +42,7 @@ const cut = (name, from, to = "") => without(name, [from, to]);
 // By the test that must fail.
 const DEFENCES = {
   "one connection for a run, and the same `Db` each time it is asked for": [cut("one connection", "(opening ??= connect())", "(opening = connect())")],
-  "the loader is handed the seven, and closes them when the run ends": [cut("the loader's end closes it", "hooks.atEnd(close);")],
+  "the loader is handed its functions, and closes them when the run ends": [cut("the loader's end closes it", "hooks.atEnd(close);")],
   "a `begin` cancelled at any moment leaves nothing open": [cut("a `begin` cancelled as it is made", "    if (signal?.aborted) {\n", "    if (false) {\n")],
   "those that wait have their turns one after another, and none is forgotten": [
     cut("one is woken at a time", "for (const wake of n.waiting) return wake();", "for (const wake of [...n.waiting]) wake();"),
@@ -68,8 +68,7 @@ const DEFENCES = {
     cut("the authorizer refuses a write under `Db.Read`", "if (!writes || base", "if (base"),
   ],
   "under `Db.Read` the file is open for reading only, and so is one in memory": [
-    without("a file is open for reading only", ['readOnly: reads && place !== ":memory:"', "readOnly: false"], ['query_only = ${reads ? "on" : "off"}', "query_only = off"]),
-    cut("`query_only` in memory", 'query_only = ${reads ? "on" : "off"}', "query_only = off"),
+    without("a file is open for reading only", ["readOnly: reads", "readOnly: false"], ['trusted_schema = off; pragma query_only = ${reads ? "on" : "off"}', "trusted_schema = off"]),
   ],
   "a statement that lies about what it does is refused": [
     cut("a statement's kind", "if ((table !== undefined) !== s.writes) throw", "if (false) throw"),
@@ -93,7 +92,7 @@ const DEFENCES = {
   ],
   "a function that isn't on the list is refused, and so is `with recursive`": [
     cut("the authorizer refuses functions", "return DB_FUNCTIONS.has(b);", "return true;"),
-    without("the authorizer is there", ["ours || guard(does, a, b, base) ? DB_ALLOW : DB_DENY", "ours || guard(does, a, b, base) ? DB_ALLOW : DB_ALLOW"], ["if (!asked) throw", "if (false) throw"]),
+    without("the authorizer is there", ["ours || asks(does, a, b, base) ? DB_ALLOW : DB_DENY", "ours || asks(does, a, b, base) ? DB_ALLOW : DB_ALLOW"], ["if (!asked) throw", "if (false) throw"]),
   ],
   "extensions are off, attaching is limited to none, and the engine is on its guard": [
     cut("attaching is limited to none", "  attach: 0,\n", ""),
@@ -105,12 +104,13 @@ const DEFENCES = {
     cut("a host's authorizer is tried", 'if (!asked) throw dbError', "if (false) throw dbError"),
     cut("a host's authorizer and limits are looked for", "if (!held) throw", "if (false) throw"),
     cut("a host's failures are looked for", "if (!told) throw", "if (false) throw"),
-    cut("a host's limits are looked at", "made.limits[name] !== limits[name]", "false"),
+    cut("a host's limits are looked at", "c.made.limits[name] !== limits[name]", "false"),
+    cut("a test's limits are looked at", "dbHeld(c, limits, keys);\n    c.guard", "c.guard"),
   ],
   "a statement too long, or too deep, is refused": [
-    cut("the longest statement", "sqlLength: 100_000", "sqlLength: 900_000"),
+    cut("the longest statement", "sqlLength: 150_000", "sqlLength: 900_000"),
     cut("the deepest expression", "exprDepth: 250", "exprDepth: 1000"),
-    cut("the most parameters", "variableNumber: 999", "variableNumber: 32766"),
+    cut("the most parameters", "variableNumber: 1_000", "variableNumber: 32766"),
   ],
   "a database short of a migration, or ahead of the program, is WrongSchema": [
     cut("the applied migrations are compared", "if (m.sha256 !== a.sha256) throw", "if (false) throw"),
@@ -166,6 +166,12 @@ const DEFENCES = {
     cut("the longest pattern", "likePatternLength: 1_000", "likePatternLength: 50_000"),
     cut("a check's SQL isn't repeated", "/^\\w+$/.test(name) ? ", "true ? "),
   ],
+  "what was begun on a ticket is undone when its holder ends, whatever is open": [
+    cut("a transaction ends with its holder", "        abandon(n);\n", ""),
+    cut("what is inside it is undone first", "if (n.child !== null) abandon(n.child);", ""),
+    cut("a holder that ended while it waited", "    if (held.get(which) !== null) {\n", "    if (false) {\n"),
+    cut("a ticket is for one transaction", 'if (held.get(which) !== null) throw dbRefused("a transaction needs', 'if (false) throw dbRefused("a transaction needs'),
+  ],
   "a statement beside a transaction waits for it, and never joins it": [
     cut("a statement beside a transaction waits", "if (n.child === null) {", "if (true) {"),
   ],
@@ -198,7 +204,7 @@ const DEFENCES = {
     cut("a lock is waited for", 'why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        pass(n);\n        await sleep(Math.min', "true) throw why;\n        }\n        await sleep(Math.min"),
     cut("SQLite doesn't wait itself", "timeout: 0,", "timeout: 200,"),
     cut("a commit is tried again", 'if (why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        await sleep(DB_AGAIN', "throw why;\n        }\n        await sleep(DB_AGAIN"),
-    cut("a statement while it commits", "n === undefined || n.ending", "n === undefined"),
+    cut("a statement while it commits", "n === undefined || n.ending) throw", "n === undefined) throw"),
   ],
   "a statement waiting for a lock doesn't join a transaction that began meanwhile": [
     cut("the turn is looked at after a lock", "const n = find(id);\n      if (signal", "const n = tries > 0 ? { ...find(id), child: null } : find(id);\n      if (signal"),
@@ -235,8 +241,11 @@ const DEFENCES = {
   "two runs of `migrate` at once apply each migration once": [
     cut("`migrate` locks before it looks", 'c.exec("begin immediate"));\n    const state', 'c.exec("begin"));\n    const state'),
   ],
-  "each test has a fresh database, with the migrations applied once": [
-    cut("a test's database is a copy", "dbImages.set(migrations, image);", ""),
+  "a test's database is the program's once its migrations are in": [
+    cut("a test's program has its own limits", "for (const name of Object.keys(limits)) c.made.limits[name] = limits[name];\n    c.exec", "limits = {};\n    c.exec"),
+    cut("a test's program under `Db.Read` only reads", 'c.exec(`pragma query_only = ${reads ? "on" : "off"}`);', ""),
+    without("a test's references are checked", ['c.exec(`pragma foreign_keys = ${keys ? "on" : "off"}`);\n    dbHeld(c, limits, keys);', ""]),
+    cut("a test's program has no migration's rights", "c.guard(guard);", "c.guard((...a) => guard(...a) || dbMigrationGuard(...a));"),
   ],
 };
 

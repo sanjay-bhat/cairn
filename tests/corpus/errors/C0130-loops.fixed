@@ -1,0 +1,10 @@
+// Loops as JavaScript, Python and C# write them.
+let xs = [1, 2, 3];
+foreach (x in xs) { Console.Print(x); }
+foreach (x in xs) { Console.Print(x); }
+for (var i: int = 0; i < 3; i++) { Console.Print(i); }
+var n = 3;
+while (true) {
+    n -= 1;
+    if (!(n > 0)) { break; }
+}

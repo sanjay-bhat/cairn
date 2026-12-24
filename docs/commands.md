@@ -20,6 +20,12 @@ Until the program starts, the table holds. From then on, the code is the program
 - **What `Main` returns**, when it returns an `int`. A `Main` that returns 2 looks like a grant refused, so pick another number for a mistake a script should tell apart.
 - **130 or 143** when Ctrl-C or a request to stop ends it before it could finish cleanly. A service that computes without pausing can't hear either, so `cairn run` ends it ten seconds after the first, or a second after the second, and says so.
 
+## `cairn test --record`
+
+It asks a real model, which costs money, so nothing but this option does it. Every test that names a recording gets the answers its file lacks, and `--record=all` asks for all of them again ([chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls)). The codes are `cairn test`'s: a test whose question got no answer has failed.
+
+`--model "fast=anthropic/<model> key <NAME>"` names a model the project doesn't, or another for this run, as it does for `cairn run`.
+
 ## What the npm command leaves out
 
 `cairn lsp`, `mcp`, `why`, `fix` and `init` are the native command's, and so are `check --emit` and `--watch`, `build --release`, `--no-opt` and `-o`, and `run --release` and `--no-opt`. Asked for one, the npm command says where to get it and ends with 2. `cairn audit` is npm's alone, and the native command ends with 2 there too.

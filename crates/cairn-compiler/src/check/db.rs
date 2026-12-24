@@ -18,6 +18,7 @@ use crate::diag::{Diagnostic, Edit, Span};
 use crate::sql::{self, At, Kind, Part, SqlType};
 use crate::syntax::ast::{Expr, ExprKind, Lit, StrSegment};
 use crate::syntax::lexer::string_places;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Which of `Db`'s methods takes the SQL.
@@ -431,6 +432,21 @@ impl Checker<'_> {
         };
         let filled = self.type_subst(name, args);
         let shown = crate::project::short(name).to_string();
+        // No row could fill it, and each query would read all of them.
+        if def.fields.len() > sql::MAX_COLUMNS {
+            let d = not(
+                format!(
+                    "a row can't be read as `{shown}`, which has {} fields",
+                    def.fields.len()
+                ),
+                format!(
+                    "a row has at most {} columns: select what is needed into a smaller record",
+                    sql::MAX_COLUMNS
+                ),
+            );
+            self.err(d);
+            return None;
+        }
         // Each field: its name, its name in JSON, and its type.
         let fields: Vec<(String, String, Ty)> = def
             .fields
@@ -440,15 +456,19 @@ impl Checker<'_> {
                 (f.name.clone(), wire, f.ty.subst(&filled))
             })
             .collect();
-        let field_of = |column: &str| -> Option<usize> {
-            let exact = fields.iter().position(|(_, wire, _)| wire == column);
-            let near = || {
-                let same = |(_, wire, _): &&(String, String, Ty)| loose(wire) == loose(column);
-                // Two that differ only in case or underscores: neither is meant for sure.
-                let one = fields.iter().filter(same).count() == 1;
-                one.then(|| fields.iter().position(|f| same(&f))).flatten()
-            };
-            exact.or_else(near)
+        // Found by name, not looked through for each column. Of two that differ only in case
+        // or underscores, neither is meant for sure.
+        let mut exact: HashMap<&str, usize> = HashMap::new();
+        let mut near: HashMap<String, Option<usize>> = HashMap::new();
+        for (i, (_, wire, _)) in fields.iter().enumerate() {
+            exact.entry(wire).or_insert(i);
+            near.entry(loose(wire))
+                .and_modify(|i| *i = None)
+                .or_insert(Some(i));
+        }
+        let field_of = |column: &str| {
+            let found = exact.get(column).copied();
+            found.or_else(|| near.get(&loose(column)).copied().flatten())
         };
         let mut out: Vec<Filled> = Vec::new();
         let mut taken: Vec<Option<String>> = vec![None; fields.len()];
@@ -530,7 +550,8 @@ impl Checker<'_> {
             let free = empty.iter().map(|i| fields[*i].1.as_str());
             let near = match single {
                 true => Some(fields[empty[0]].1.clone()),
-                false => suggest(column, free),
+                false if errors.len() < 20 => suggest(column, free),
+                false => None,
             };
             let mut d = Diagnostic::error(
                 "C0312",

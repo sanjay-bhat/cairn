@@ -4806,6 +4806,78 @@
      "sources": [
       "decision:0114"
      ]
+    },
+    {
+     "id": "d0115-tape",
+     "title": "The answering machine",
+     "scene": "fork",
+     "caption": "A test plays back a model's taped answer. Then somebody adds a question in the middle of the tape.",
+     "options": [
+      {
+       "label": "Label each answer with its question",
+       "chosen": true
+      },
+      {
+       "label": "Count: it was the third one"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A changed question makes its answer stale, and the test says so."
+      }
+     ],
+     "sources": [
+      "decision:0115"
+     ]
+    },
+    {
+     "id": "d0116-notebook",
+     "title": "The friend's pocket",
+     "scene": "fork",
+     "caption": "A server mustn't remember one visitor and tell the next. It was searched. Its friend, holding a notebook, was not.",
+     "options": [
+      {
+       "label": "No friends whose pockets we can't see into",
+       "chosen": true
+      },
+      {
+       "label": "Let them in and hope"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Where the checker can't see, it says so."
+      }
+     ],
+     "sources": [
+      "decision:0116"
+     ]
+    },
+    {
+     "id": "d0117-accent",
+     "title": "The accent",
+     "scene": "fork",
+     "caption": "A traveller says `switch`. The compiler has eleven things to say about it, and none of them is `match`.",
+     "options": [
+      {
+       "label": "Say the right word, once",
+       "chosen": true
+      },
+      {
+       "label": "Complain about every syllable"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "One error, which says what Cairn has instead."
+      }
+     ],
+     "sources": [
+      "decision:0117"
+     ]
     }
    ]
   },

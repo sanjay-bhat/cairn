@@ -91,7 +91,8 @@ public opaque record Llm() {
         return match e.Name {
             "Refused" => ModelError.Refused(why),
             "CutOff" => ModelError.CutOff(given.MaxTokens ?? 0),
-            "Mismatch" => ModelError.Mismatch("$", given.Wanted ?? "", given.Found ?? ""),
+            // A provider says only that it doesn't fit; a recording written by hand says where.
+            "Mismatch" => ModelError.Mismatch(if ((given.Path ?? "") == "") "$" else given.Path ?? "$", given.Wanted ?? "", given.Found ?? ""),
             "TooLong" => ModelError.TooLong(why),
             "Busy" => ModelError.Busy(given.RetryAfterMs.Map(ms => Duration.Milliseconds(ms))),
             "Spent" => ModelError.Spent(given.Budget ?? ""),

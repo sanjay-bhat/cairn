@@ -143,7 +143,7 @@ public Money Total(Order order) => Subtotal(order);
 - **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
 - A module's interface (chapter 6) shows the attribute whole, message and `use:` included.
 
-**An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]`, `[Pass]` and `[Replay]` (tests and evals), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Name]` (JSON, chapter 2), `[Deprecated]` and `[MustUse]`. **Eight of them wait for what will act on them, and the build refuses them until then, as it does an `eval` block** (C0301, [decision 0109](../docs/decisions/0109-a-limit-that-isnt-held-is-refused.md)): `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]`, `[Replay]` and `[Durable]`.
+**An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]`, `[Pass]` and `[Replay]` (tests and evals), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Name]` (JSON, chapter 2), `[Deprecated]` and `[MustUse]`. **Seven of them wait for what will act on them, and the build refuses them until then, as it does an `eval` block** (C0301, [decision 0109](../docs/decisions/0109-a-limit-that-isnt-held-is-refused.md)): `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]`, `[Pass]` and `[Durable]`.
 
 ## Statements
 
@@ -294,6 +294,14 @@ listItem    = pattern | ".." ;   (* ".." at most once, binding nothing *)
 | Exceptions, `try`/`catch` | `Result<T, E>` and `?` | One error model |
 | `c ? a : b` | `if (c) a else b` | Postfix `?` propagates errors, so `?:` would be ambiguous |
 | `switch` | `match`, exhaustive | Enums with data |
+| `const int X = 3;`, `int x = 3;` | `let X = 3;`, `var x = 3;`, or with the type, `var x: int = 3;` | One way to declare a local |
+| `int[]`, `string[]` | `List<int>`, `List<string>` | One list type; a fixed block of numbers is a `Buffer<T>` |
+| `struct P { public int X; }` | `record P(int X);` | Data is a record |
+| `public int X { get; set; }` | `public int X = 0;` | A class's field is read and set as it is |
+| `do { ... } while (c);` | `while (true) { ...; if (!c) { break; } }` | One loop with a condition |
+| `async Task<User> Load()` | `async User Load()` | `async` already says that it is a task (chapter 4) |
+| `Console.WriteLine(x)` | `Console.Print(x)` | |
+| `&`, `\|`, `^`, `~`, `<<`, `>>` | none yet | |
 | `var` (mutable) | `let` immutable, `var` mutable | Immutable by default |
 | Class inheritance | Interfaces and composition | Simpler model, Wasm GC-friendly |
 | `foreach (var x in xs)` | `foreach (x in xs)` | The binding is always immutable |
@@ -301,3 +309,5 @@ listItem    = pattern | ".." ;   (* ".." at most once, binding nothing *)
 | `if (x is not Some(v)) return ...;`, then `v` | `let Some(v) = x else { return ...; };` | Rust's form: the names a guard binds are declared where they start, and the `else` must leave (decision 0056) |
 | `[first, .. var rest]` | `[first, ..]`, then `xs[1..]` | `..` binds nothing: the copy a slice makes is written where it happens (decision 0056) |
 | `Assert.Equal` from a test library | Built in: `test` blocks and `Assert` | Tests ship with the language; `cairn test` gives each one a fresh copy of the program ([decision 0024](../docs/decisions/0024-tests.md)) |
+
+**Written as another language writes it.** These, and what JavaScript, Python and Rust write differently (`function f(a) { }`, `for (x of xs)`, `x === y`, `a and b`, `import x from "y"`, text in backticks, `println!(x)`), are error C0130, or an older code where one means the same (C0112 `new`, C0113 `null`, C0114, C0117 a cast). Each is one error, which says what Cairn has instead and offers it as a fix where the rewrite is mechanical, and is read as what it means, so the rest of the file is still checked. None of these words is taken from a program: `function`, `import`, `switch`, `and` and `type` are ordinary names, and a habit is known only by what can't be Cairn.

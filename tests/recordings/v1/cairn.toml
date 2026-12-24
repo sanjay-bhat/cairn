@@ -1,0 +1,10 @@
+[package]
+name = "kept"
+version = "0.1.0"
+
+[llm.fast]
+model = "anthropic/demo"
+key = "DEMO_MODEL_KEY"
+url = "http://127.0.0.1:9"
+calls = 20
+tokens = 60000

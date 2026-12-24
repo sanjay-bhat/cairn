@@ -1,0 +1,8 @@
+// A class's field is read and set as it is.
+class Account {
+    public string Name = "none";
+    public int Balance = 0;
+}
+let a = Account();
+a.Balance = 3;
+Console.Print(a.Name);

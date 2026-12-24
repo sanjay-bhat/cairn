@@ -14,6 +14,7 @@ use std::process::{Command, ExitCode};
 
 mod fmt_cmd;
 mod init;
+mod inside;
 // Shared with the compiler built for npm, which reads requests and writes declarations too.
 pub use cairn_compiler::{dts, json};
 mod lsp;
@@ -127,7 +128,7 @@ fn usage() -> String {
     out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] [file.crn or project folder]\n");
     out.push_str("cairn new <starter> <folder>\n");
     out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--model \"<name>=<who>/<model> key <NAME>\"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]\n");
-    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...\n");
+    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
@@ -148,6 +149,9 @@ fn usage_of(command: &str) -> Option<String> {
     }
     if command == "run" {
         out.push_str(&format!("\n{}", include_str!("run_help.txt")));
+    }
+    if command == "test" {
+        out.push_str(&format!("\n{}", include_str!("test_help.txt")));
     }
     Some(out)
 }
@@ -504,9 +508,7 @@ fn emit_interface(paths: &[String], public: bool) -> Outcome {
     };
     let under: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
     let text = project::load(&root).and_then(|found| {
-        project::interface_text(&found, &under, public, true, &|p| {
-            std::fs::read_to_string(p).ok()
-        })
+        project::interface_text(&found, &under, public, true, &|p| found.read(p).ok())
     });
     match text {
         Ok(stdout) => Outcome {
@@ -978,7 +980,8 @@ fn compile_project_counting(
 ) -> Result<Vec<u8>, String> {
     let mut db = Database::new();
     for m in &found.layout.members {
-        let text = std::fs::read_to_string(&m.path)
+        let text = found
+            .read(&m.path)
             .map_err(|e| format!("error: can't read {}: {e}\n", m.path))?;
         db.set_file(&m.path, text);
     }

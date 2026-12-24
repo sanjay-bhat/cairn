@@ -1,0 +1,11 @@
+// A `switch` statement, and C#'s `switch` expression.
+string Name(int n) {
+    switch (n) {
+        case 1:
+            return "one";
+        default:
+            return "many";
+    }
+}
+let s = 2 switch { 2 => "two", _ => Name(1) };
+Console.Print(s);

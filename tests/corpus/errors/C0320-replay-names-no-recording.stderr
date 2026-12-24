@@ -1,0 +1,63 @@
+error[C0320]: `[Replay]` takes one file, in quotes
+  --> errors/C0320-replay-names-no-recording.crn:5:2
+   |
+ 5 | [Replay]
+   |  ^^^^^^ which file?
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: `[Replay]` takes one file, in quotes
+  --> errors/C0320-replay-names-no-recording.crn:8:2
+   |
+ 8 | [Replay("recordings/a.jsonl", "recordings/b.jsonl")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ which file?
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: `[Replay]` takes one file, in quotes
+  --> errors/C0320-replay-names-no-recording.crn:13:9
+   |
+13 | [Replay($"recordings/{name}.jsonl")]
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ not a file's name
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: a recording's name ends in `.jsonl`
+  --> errors/C0320-replay-names-no-recording.crn:16:9
+   |
+16 | [Replay("recordings/a.json")]
+   |         ^^^^^^^^^^^^^^^^^^^ not a recording's name
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: a recording is inside the project, by its path from the project's folder
+  --> errors/C0320-replay-names-no-recording.crn:19:9
+   |
+19 | [Replay("../a.jsonl")]
+   |         ^^^^^^^^^^^^ not a recording's name
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: a recording is inside the project, by its path from the project's folder
+  --> errors/C0320-replay-names-no-recording.crn:22:9
+   |
+22 | [Replay("/tmp/a.jsonl")]
+   |         ^^^^^^^^^^^^^^ not a recording's name
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: a recording's name has none of `\ : * ? " < > |`, and `/` between folders
+  --> errors/C0320-replay-names-no-recording.crn:25:9
+   |
+25 | [Replay("recordings\\a.jsonl")]
+   |         ^^^^^^^^^^^^^^^^^^^^^ not a recording's name
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: a test has one recording
+  --> errors/C0320-replay-names-no-recording.crn:29:2
+   |
+29 | [Replay("recordings/b.jsonl")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a second one
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+
+error[C0320]: `[Replay]` goes on a `test`
+  --> errors/C0320-replay-names-no-recording.crn:32:2
+   |
+32 | [Replay("recordings/a.jsonl")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ asks no model by itself
+   = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
+

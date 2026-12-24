@@ -435,15 +435,24 @@ const dbPatient = async (wait, f, over) => {
   }
 };
 
+// That a connection keeps its limits, and checks references or doesn't, as it was asked to.
+const dbHeld = (c, limits, keys) => {
+  for (const name of Object.keys(limits)) {
+    if (c.made.limits[name] !== limits[name]) throw dbError("Unavailable", "this host's SQLite doesn't keep its limits: Node 24.15 or later does");
+  }
+  if (c.ask("pragma foreign_keys")[0][0] !== (keys ? 1n : 0n)) throw dbError("Unavailable", "this host's SQLite doesn't check references");
+};
+
 // Opens SQLite with everything shut, and `guard` asked before each thing a statement would
 // do. `mine` runs the host's own SQL, for which `guard` isn't asked. The authorizer stays on
 // for as long as the connection does: SQLite prepares a statement again when a table changes.
 const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
+  let asks = guard;
   let made;
   try {
     made = new Database(place, {
       open: true,
-      readOnly: reads && place !== ":memory:",
+      readOnly: reads,
       enableForeignKeyConstraints: keys,
       enableDoubleQuotedStringLiterals: false,
       allowExtension: false,
@@ -474,6 +483,8 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
     theirs: (sql) => apply(exec, made, [sql]),
     // Rows of the host's own query, each a list of its columns.
     ask: (sql, ...values) => c.mine(() => c.prepare(sql).all(...values)),
+    // Another asked before each thing, from now on.
+    guard: (next) => (asks = next),
     close: () => {
       if (made.isOpen) apply(close, made, []);
     },
@@ -482,16 +493,13 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
     // Older hosts take the options and ignore what they don't know, so each is looked for.
     const held = typeof setAuthorizer === "function" && typeof enableDefensive === "function" && made.limits !== undefined;
     if (!held) throw dbError("Unavailable", "this host's SQLite can't hold a program to its grant: Node 24.15 or later can");
-    for (const name of Object.keys(limits)) {
-      if (made.limits[name] !== limits[name]) throw dbError("Unavailable", "this host's SQLite doesn't keep its limits: Node 24.15 or later does");
-    }
     apply(enableDefensive, made, [true]);
     // Off already, by `allowExtension`. Deno has no such function.
     if (typeof enableLoadExtension === "function") apply(enableLoadExtension, made, [false]);
     // A view or an index of the file's own may call no function that isn't harmless.
     apply(exec, made, [`pragma trusted_schema = off; pragma query_only = ${reads ? "on" : "off"}`]);
-    if (c.ask("pragma foreign_keys")[0][0] !== (keys ? 1n : 0n)) throw dbError("Unavailable", "this host's SQLite doesn't check references");
-    apply(setAuthorizer, made, [(does, a, b, base) => (ours || guard(does, a, b, base) ? DB_ALLOW : DB_DENY)]);
+    dbHeld(c, limits, keys);
+    apply(setAuthorizer, made, [(does, a, b, base) => (ours || asks(does, a, b, base) ? DB_ALLOW : DB_DENY)]);
     // One that is there and does nothing would let everything by.
     let asked = true;
     try {
@@ -519,7 +527,6 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
 
 // ---- What was applied ----
 
-const dbMigrated = "create table if not exists _cairn_migrations (number integer primary key, name text not null, sha256 text not null, applied integer not null) strict; create table if not exists _cairn_schema (id integer primary key check (id = 1), sha256 text not null) strict";
 // SQLite's own, and those two. Nothing else is left out of the hash, whatever its name: a
 // trigger called `_cairn_x` could write rows as well as any other.
 const dbHidden = ([type, name, on]) => /^sqlite_/i.test(name) || (type === "table" && (name === "_cairn_migrations" || name === "_cairn_schema") && on === name);
@@ -578,6 +585,25 @@ const dbPending = async (state, wanted) => {
   return pending;
 };
 
+// The class that opens a database, from what the host gave: the class, or the module it is in.
+const dbClass = (given) => {
+  const made = typeof given === "function" ? given : (given?.Database ?? given?.DatabaseSync);
+  if (typeof made !== "function") throw dbError("Unavailable", "this host has no SQLite yet: Node 24.15 or later has");
+  return made;
+};
+const dbDriver = async (open) => {
+  try {
+    return await open();
+  } catch {
+    return undefined;
+  }
+};
+// @end db-sqlite
+
+// @region db-test: how migrations are applied, by `cairn db migrate`, and for a test in a
+// database of its own. No program's loader has it.
+const dbMigrated = "create table if not exists _cairn_migrations (number integer primary key, name text not null, sha256 text not null, applied integer not null) strict; create table if not exists _cairn_schema (id integer primary key check (id = 1), sha256 text not null) strict";
+
 // Applies migrations inside a transaction the caller opened, each with its row, and keeps
 // the hash of what they made. The caller rolls back if it throws.
 const dbApply = async (c, pending, now) => {
@@ -619,6 +645,8 @@ const dbMigrationGuard = (does, a, b) => {
   const second = does === DB_DOES.createIndex || does === DB_DOES.dropIndex || does === DB_DOES.alterTable;
   return !/^_cairn/i.test(a ?? "") && !(second && /^_cairn/i.test(b ?? ""));
 };
+
+// Each migration with the hash it is known by.
 const dbFiles = async (migrations) => {
   if (!Array.isArray(migrations)) throw dbError("Unavailable", "the host gave no migrations");
   const out = [];
@@ -630,46 +658,34 @@ const dbFiles = async (migrations) => {
   }
   return dbInOrder(out);
 };
-// The class that opens a database, from what the host gave: the class, or the module it is in.
-const dbClass = (given) => {
-  const made = typeof given === "function" ? given : (given?.Database ?? given?.DatabaseSync);
-  if (typeof made !== "function") throw dbError("Unavailable", "this host has no SQLite yet: Node 24.15 or later has");
-  return made;
-};
-const dbDriver = async (open) => {
+
+// The files of each list, read and hashed once: every test is given the same list.
+const dbTests = new WeakMap();
+// A database in memory with a project's migrations applied, as the program under test has it.
+// One connection does both, since a database in memory is gone with its connection, and only
+// Node 24.16 and later can copy one. So what let the migrations in is taken away again: the
+// program gets its own limits, reads only if it may only read, has its references checked,
+// and has its own guard. A program with a file never has a migration's rights at all.
+// For twelve tables, each with an index, this takes 1.5 ms a test.
+const dbInMemory = async (Database, migrations, { reads, limits, guard, keys }) => {
+  if (!dbTests.has(migrations)) dbTests.set(migrations, dbFiles(migrations));
+  const files = await dbTests.get(migrations);
+  const c = dbConnect(Database, ":memory:", { reads: false, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false });
   try {
-    return await open();
-  } catch {
-    return undefined;
+    c.exec("begin");
+    await dbApply(c, files, () => 0n);
+    c.exec("commit");
+    for (const name of Object.keys(limits)) c.made.limits[name] = limits[name];
+    c.exec(`pragma query_only = ${reads ? "on" : "off"}`);
+    c.exec(`pragma foreign_keys = ${keys ? "on" : "off"}`);
+    dbHeld(c, limits, keys);
+    c.guard(guard);
+    return c;
+  } catch (e) {
+    c.close();
+    throw dbFailure(e);
   }
 };
+// @end db-test
 
-// A database in memory with a project's migrations applied, as the bytes of its file. Made
-// once for each list and copied for each test: applying a dozen tables takes 0.8 ms, and
-// copying them 0.05 ms.
-const dbImages = new WeakMap();
-const dbImage = (Database, migrations) => {
-  let image = dbImages.get(migrations);
-  if (image === undefined) {
-    image = (async () => {
-      const files = await dbFiles(migrations);
-      const c = dbConnect(Database, ":memory:", { reads: false, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false });
-      try {
-        c.exec("begin");
-        await dbApply(c, files, () => 0n);
-        c.exec("commit");
-        // Both this and reading it back run SQL of SQLite's own.
-        return c.mine(() => c.made.serialize());
-      } catch (e) {
-        throw dbFailure(e);
-      } finally {
-        c.close();
-      }
-    })();
-    dbImages.set(migrations, image);
-  }
-  return image;
-};
-// @end db-sqlite
-
-export { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbImage };
+export { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbInMemory };

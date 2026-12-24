@@ -197,7 +197,61 @@ pub(super) enum Member {
 pub(super) struct TypeAst<'a> {
     pub(super) record_params: Option<&'a [Param]>,
     pub(super) cases: &'a [EnumCase],
-    pub(super) members: Vec<&'a Item>,
+    pub(super) members: Members<'a>,
+}
+
+/// The members written for a type, its `extend` blocks' among them, and where each method
+/// and property is: one of thousands is asked for by its name for each of the others.
+#[derive(Clone, Default)]
+pub(super) struct Members<'a> {
+    pub(super) items: Vec<&'a Item>,
+    functions: HashMap<&'a str, usize>,
+    properties: HashMap<&'a str, usize>,
+    /// What a class's constructor takes, if it has one.
+    ctor: Option<&'a [Param]>,
+}
+
+impl<'a> Members<'a> {
+    pub(super) fn of(items: &'a [Item]) -> Members<'a> {
+        let mut out = Members::default();
+        out.extend(items);
+        out
+    }
+
+    fn extend(&mut self, items: &'a [Item]) {
+        for it in items {
+            let at = self.items.len();
+            match &it.kind {
+                ItemKind::Function(f) | ItemKind::Extern(f) => {
+                    self.functions.entry(&f.name.name).or_insert(at);
+                }
+                ItemKind::Property(p) => {
+                    self.properties.entry(&p.name.name).or_insert(at);
+                }
+                ItemKind::Constructor(c) => {
+                    self.ctor.get_or_insert(&c.params);
+                }
+                _ => {}
+            }
+            self.items.push(it);
+        }
+    }
+
+    fn function(&self, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
+        let it: &'a Item = self.items[*self.functions.get(name)?];
+        match &it.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) => Some((it, f)),
+            _ => None,
+        }
+    }
+
+    fn property(&self, name: &str) -> Option<(&'a Item, &'a PropertyDecl)> {
+        let it: &'a Item = self.items[*self.properties.get(name)?];
+        match &it.kind {
+            ItemKind::Property(p) => Some((it, p)),
+            _ => None,
+        }
+    }
 }
 
 const TAG: FieldType = FieldType {
@@ -298,7 +352,7 @@ impl<'a> Gen<'a> {
                 TypeAst {
                     record_params: Some(&r.params),
                     cases: &[],
-                    members: r.members.iter().collect(),
+                    members: Members::of(&r.members),
                 },
             ),
             ItemKind::Class(c) => (
@@ -306,7 +360,7 @@ impl<'a> Gen<'a> {
                 TypeAst {
                     record_params: None,
                     cases: &[],
-                    members: c.members.iter().collect(),
+                    members: Members::of(&c.members),
                 },
             ),
             ItemKind::Enum(e) => (
@@ -314,7 +368,7 @@ impl<'a> Gen<'a> {
                 TypeAst {
                     record_params: None,
                     cases: &e.cases,
-                    members: e.members.iter().collect(),
+                    members: Members::of(&e.members),
                 },
             ),
             // For the default bodies of its methods.
@@ -323,7 +377,7 @@ impl<'a> Gen<'a> {
                 TypeAst {
                     record_params: None,
                     cases: &[],
-                    members: i.members.iter().collect(),
+                    members: Members::of(&i.members),
                 },
             ),
             _ => return,
@@ -342,19 +396,22 @@ impl<'a> Gen<'a> {
         if let TypeKind::Named { path, .. } = &x.target.kind {
             let target = self.full(&path.to_string(), path.span);
             if let Some(ast) = self.type_asts.get_mut(&target) {
-                ast.members.extend(x.members.iter());
+                ast.members.extend(&x.members);
                 return;
             }
         }
         // A type the program didn't declare: the checker says which.
         let syms: &'a Symbols = self.syms;
-        let Some((_, i)) = syms.std_ext_at.iter().find(|(s, _)| *s == x.target.span) else {
+        let Some(i) = syms.std_ext_at.get(&x.target.span) else {
             return;
         };
         let ty = &syms.std_ext[*i].0;
-        match self.ext_asts.iter_mut().find(|(t, _)| t == ty) {
-            Some((_, members)) => members.extend(x.members.iter()),
-            None => self.ext_asts.push((ty.clone(), x.members.iter().collect())),
+        match self.ext_ids.get(ty) {
+            Some(&i) => self.ext_asts[i].1.extend(&x.members),
+            None => {
+                self.ext_ids.insert(ty.clone(), self.ext_asts.len());
+                self.ext_asts.push((ty.clone(), Members::of(&x.members)));
+            }
         }
     }
 
@@ -380,7 +437,7 @@ impl<'a> Gen<'a> {
                 let key = self.member_key(Member::Ctor(ty.clone()));
                 self.func(key);
             }
-            for m in self.type_asts[&name].members.clone() {
+            for m in self.type_asts[&name].members.items.clone() {
                 let member = match &m.kind {
                     ItemKind::Function(f) if f.generics.is_empty() && f.body.is_some() => {
                         Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
@@ -394,7 +451,7 @@ impl<'a> Gen<'a> {
         }
         // And what `extend` blocks add to types the program didn't declare.
         for (ty, members) in self.ext_asts.clone() {
-            for m in members {
+            for m in members.items {
                 let member = match &m.kind {
                     ItemKind::Function(f) if f.generics.is_empty() && f.body.is_some() => {
                         Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
@@ -411,11 +468,8 @@ impl<'a> Gen<'a> {
     }
 
     /// The members `extend` blocks add to `t`, a type the program didn't declare.
-    fn ext_members(&self, t: &Ty) -> &[&'a Item] {
-        match self.ext_asts.iter().find(|(x, _)| x == t) {
-            Some((_, members)) => members,
-            None => &[],
-        }
+    fn ext_members(&self, t: &Ty) -> Option<&Members<'a>> {
+        self.ext_ids.get(t).map(|&i| &self.ext_asts[i].1)
     }
 
     /// The names a top-level `let` binds, in the order its pattern binds them, with their
@@ -460,9 +514,7 @@ impl<'a> Gen<'a> {
                 let case = &path.segments.last().expect("a path has a segment").name;
                 let tys = match self.def_of(t) {
                     Some(d) if d.kind == DefKind::Enum => d
-                        .cases
-                        .iter()
-                        .find(|c| c.name == *case)
+                        .case(case)
                         .and_then(|c| c.fields.as_ref())
                         .map(|fs| fs.iter().map(|f| f.ty.clone()).collect())
                         .unwrap_or_default(),
@@ -527,16 +579,14 @@ impl<'a> Gen<'a> {
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) if !is_concrete(t) => Err(t.clone()),
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => match self.def_of(t) {
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Class) => {
+                    // Asked for at every use of the type: its fields are copied once.
+                    let key = GcKey::Struct(t.clone());
+                    if let Some(made) = self.gc_ids.get(&key) {
+                        return made.clone();
+                    }
                     let fields = def.fields.iter().map(|f| f.ty.clone()).collect();
                     let mutable = def.kind == DefKind::Class;
-                    self.gc_define(
-                        GcKey::Struct(t.clone()),
-                        None,
-                        true,
-                        Vec::new(),
-                        fields,
-                        mutable,
-                    )
+                    self.gc_define(key, None, true, Vec::new(), fields, mutable)
                 }
                 Some(def) if def.kind == DefKind::Enum => self.gc_define(
                     GcKey::Base(t.clone()),
@@ -569,6 +619,10 @@ impl<'a> Gen<'a> {
     /// The struct type of an enum case with data.
     pub(super) fn case_type(&mut self, t: &Ty, k: usize) -> Result<u32, Ty> {
         let base = self.gc_type(t)?;
+        let key = GcKey::Case(t.clone(), k);
+        if let Some(made) = self.gc_ids.get(&key) {
+            return made.clone();
+        }
         let Some(def) = self.def_of(t) else {
             return Err(t.clone());
         };
@@ -577,14 +631,7 @@ impl<'a> Gen<'a> {
             .as_ref()
             .map(|fs| fs.iter().map(|f| f.ty.clone()).collect())
             .unwrap_or_default();
-        self.gc_define(
-            GcKey::Case(t.clone(), k),
-            Some(base),
-            true,
-            vec![TAG],
-            fields,
-            false,
-        )
+        self.gc_define(key, Some(base), true, vec![TAG], fields, false)
     }
 
     /// Makes a struct type, or finds the one already made. Its index is taken before its
@@ -650,6 +697,7 @@ impl<'a> Gen<'a> {
                     Some(ps) => ps.get(i)?.ty.as_ref(),
                     None => ast
                         .members
+                        .items
                         .iter()
                         .filter_map(|m| match &m.kind {
                             ItemKind::Field(fd) => Some(&fd.ty),
@@ -721,6 +769,7 @@ impl<'a> Gen<'a> {
             span: Span::new(0, 0),
             private_members: Default::default(),
             opaque: false,
+            places: Default::default(),
         };
         let made = match t {
             Ty::Option(v) => Some(builtin("Option", vec![("Some", Some(v)), ("None", None)])),
@@ -815,45 +864,33 @@ impl<'a> Gen<'a> {
         if !matches!(def.kind, DefKind::Record | DefKind::Class) {
             return None;
         }
-        let i = def.fields.iter().position(|f| f.name == name)?;
+        let i = def.field_at(name)?;
         Some((i as u32, def.fields[i].ty.clone()))
     }
 
     pub(super) fn property_of(&self, t: &Ty, name: &str) -> Option<Ty> {
         if let Some(added) = self.syms.ext(t) {
-            let (_, t) = added.properties.iter().find(|(p, _)| p == name)?;
+            let (_, t) = added.property(name)?;
             return Some(t.clone());
         }
         let def = self.def_of(t)?;
-        let own = def.properties.iter().find(|(p, _)| p == name);
+        let own = def.property(name);
         if let Some((_, t)) = own {
             return Some(t.clone());
         }
         // A default from an interface the type implements.
         def.implements.iter().find_map(|i| {
             let idef = self.def_of(i)?;
-            let (_, t) = idef.properties.iter().find(|(p, _)| p == name)?;
+            let (_, t) = idef.property(name)?;
             Some(t.clone())
         })
     }
 
     fn property_in(&self, home: &Ty, name: &str) -> Option<(&'a Item, &'a PropertyDecl)> {
-        let Ty::Named(n, _) = home else {
-            return self.ext_members(home).iter().find_map(|it| {
-                let it: &'a Item = it;
-                match &it.kind {
-                    ItemKind::Property(p) if p.name.name == name => Some((it, p)),
-                    _ => None,
-                }
-            });
-        };
-        self.type_asts.get(n)?.members.iter().find_map(|it| {
-            let it: &'a Item = it;
-            match &it.kind {
-                ItemKind::Property(p) if p.name.name == name => Some((it, p)),
-                _ => None,
-            }
-        })
+        match home {
+            Ty::Named(n, _) => self.type_asts.get(n)?.members.property(name),
+            _ => self.ext_members(home)?.property(name),
+        }
     }
 
     /// Whether `t` takes the property `name` from the default in `iface`: it has none of
@@ -881,15 +918,14 @@ impl<'a> Gen<'a> {
     /// declare it itself.
     fn default_from(&self, t: &Ty, name: &str) -> Option<Ty> {
         let def = self.def_of(t)?;
-        if def.kind == DefKind::Interface || def.methods.iter().any(|m| m.name == name) {
+        if def.kind == DefKind::Interface || def.method(name).is_some() {
             return None;
         }
         def.implements
             .iter()
             .find(|i| {
                 self.def_of(i).is_some_and(|d| {
-                    d.kind == DefKind::Interface
-                        && d.methods.iter().any(|m| m.name == name && m.has_body)
+                    d.kind == DefKind::Interface && d.method(name).is_some_and(|m| m.has_body)
                 })
             })
             .cloned()
@@ -899,14 +935,14 @@ impl<'a> Gen<'a> {
     /// from an interface it implements. Parameter and result types are the type's own.
     pub(super) fn method_sig(&self, t: &Ty, name: &str) -> Option<FnSig> {
         if let Some(added) = self.syms.ext(t) {
-            return added.methods.iter().find(|m| m.name == name).cloned();
+            return added.method(name).cloned();
         }
         let def = self.def_of(t)?;
-        if let Some(m) = def.methods.iter().find(|m| m.name == name) {
+        if let Some(m) = def.method(name) {
             return Some(m.clone());
         }
         let iface = self.def_of(&self.default_from(t, name)?)?;
-        iface.methods.iter().find(|m| m.name == name).cloned()
+        iface.method(name).cloned()
     }
 
     /// The `From` by which `?` turns a `failed` into a `wanted`, as the checker found it
@@ -932,22 +968,10 @@ impl<'a> Gen<'a> {
 
     /// The method as written in the type's (or interface's) own declaration.
     fn own_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
-        let Ty::Named(n, _) = t else {
-            return self.ext_members(t).iter().find_map(|it| {
-                let it: &'a Item = it;
-                match &it.kind {
-                    ItemKind::Function(f) if f.name.name == name => Some((it, f)),
-                    _ => None,
-                }
-            });
-        };
-        self.type_asts.get(n)?.members.iter().find_map(|it| {
-            let it: &'a Item = it;
-            match &it.kind {
-                ItemKind::Function(f) | ItemKind::Extern(f) if f.name.name == name => Some((it, f)),
-                _ => None,
-            }
-        })
+        match t {
+            Ty::Named(n, _) => self.type_asts.get(n)?.members.function(name),
+            _ => self.ext_members(t)?.function(name),
+        }
     }
 
     fn method_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
@@ -973,16 +997,7 @@ impl<'a> Gen<'a> {
         if let Some(ps) = ast.record_params {
             return ps;
         }
-        ast.members
-            .iter()
-            .find_map(|it| {
-                let it: &'a Item = it;
-                match &it.kind {
-                    ItemKind::Constructor(c) => Some(&c.params[..]),
-                    _ => None,
-                }
-            })
-            .unwrap_or(&[])
+        ast.members.ctor.unwrap_or(&[])
     }
 
     fn case_params(&self, t: &Ty, case: &str) -> &'a [Param] {
@@ -991,9 +1006,9 @@ impl<'a> Gen<'a> {
             return &[];
         };
         let cases: &'a [EnumCase] = ast.cases;
-        cases
-            .iter()
-            .find(|c| c.name.name == case)
+        // The checker's list of them is this one: a case declared twice is never built.
+        self.def_of(t)
+            .and_then(|d| cases.get(d.case_at(case)?))
             .and_then(|c| c.params.as_deref())
             .unwrap_or(&[])
     }
@@ -1115,13 +1130,8 @@ impl<'a> Gen<'a> {
         let home = from.as_ref().unwrap_or(t);
         let (item, decl) = self.own_decl(home, name)?;
         let sig = match self.syms.ext(home) {
-            Some(added) => added.methods.iter().find(|m| m.name == name)?.clone(),
-            None => self
-                .def_of(home)?
-                .methods
-                .iter()
-                .find(|m| m.name == name)?
-                .clone(),
+            Some(added) => added.method(name)?.clone(),
+            None => self.def_of(home)?.method(name)?.clone(),
         };
         // What every generic parameter in the body stands for: the method's own, the
         // type's, and for a default body the interface's.
@@ -1210,7 +1220,7 @@ impl<'a> Gen<'a> {
 
     /// The struct and function types of an interface used as a value (decision 0004): the
     /// value is the object, as `eqref`, and a vtable with a function reference per method.
-    pub(super) fn iface_type(&mut self, t: &Ty) -> Result<Iface, Ty> {
+    pub(super) fn iface_type(&mut self, t: &Ty) -> Result<Rc<Iface>, Ty> {
         if let Some(i) = self.ifaces.get(t) {
             return Ok(i.clone());
         }
@@ -1241,7 +1251,7 @@ impl<'a> Gen<'a> {
             methods: Vec::new(),
         };
         // Known before the methods are worked out, so one can take or return the interface.
-        self.ifaces.insert(t.clone(), info.clone());
+        self.ifaces.insert(t.clone(), Rc::new(info.clone()));
         info.str_sig = reserve(
             self,
             GcKey::Sig(t.clone(), STR_ENTRY.into()),
@@ -1302,6 +1312,7 @@ impl<'a> Gen<'a> {
             fields.push(field(ref_to(sig)));
         }
         self.gc[vtable as usize].fields = fields;
+        let info = Rc::new(info);
         self.ifaces.insert(t.clone(), info.clone());
         Ok(info)
     }
@@ -1428,10 +1439,9 @@ impl<'a> Gen<'a> {
         let from = from.or_else(|| self.property_default_from(t, name));
         let home = from.as_ref().unwrap_or(t);
         let (item, decl) = self.property_in(home, name)?;
-        let own = |ps: &[(String, Ty)]| ps.iter().find(|(p, _)| p == name).map(|(_, t)| t.clone());
-        let ty = match self.syms.ext(home) {
-            Some(added) => own(&added.properties)?,
-            None => own(&self.def_of(home)?.properties)?,
+        let (_, ty) = match self.syms.ext(home) {
+            Some(added) => added.property(name)?.clone(),
+            None => self.def_of(home)?.property(name)?.clone(),
         };
         // A default body is written in the interface's terms: `T` is what this type gave it.
         let mut subst = self.subst_of(t);
@@ -1482,7 +1492,7 @@ impl<'a> Gen<'a> {
         let params: Vec<Ty> = def.ctor.iter().flatten().map(|p| p.ty.clone()).collect();
         let written = self.ctor_params(t);
         let members = match t {
-            Ty::Named(n, _) => self.type_asts.get(n)?.members.clone(),
+            Ty::Named(n, _) => self.type_asts.get(n)?.members.items.clone(),
             _ => return None,
         };
         let subst = self.subst_of(t);
@@ -1877,8 +1887,8 @@ impl FnGen<'_, '_> {
             let Some(def) = self.m.syms.types.get(tn) else {
                 return Ok(None);
             };
-            let Some(k) = def.cases.iter().position(|c| c.name == name.name) else {
-                if def.methods.iter().any(|m| m.name == name.name) {
+            let Some(k) = def.case_at(&name.name) else {
+                if def.method(&name.name).is_some() {
                     return self.unsupported("a method used as a value", 2, span);
                 }
                 return Ok(None);
@@ -1939,7 +1949,7 @@ impl FnGen<'_, '_> {
                 .m
                 .syms
                 .ext_named(&b.name)
-                .is_some_and(|(_, d)| d.methods.iter().any(|m| m.name == name.name)),
+                .is_some_and(|(_, d)| d.method(&name.name).is_some()),
             _ => false,
         };
         if added || self.m.method_sig(&bt, &name.name).is_some() {
@@ -3081,7 +3091,7 @@ impl FnGen<'_, '_> {
                 let args = args.as_deref().unwrap_or_default();
                 match def.kind {
                     DefKind::Enum => {
-                        let Some(k) = def.cases.iter().position(|c| c.name == *case) else {
+                        let Some(k) = def.case_at(case) else {
                             return Err(());
                         };
                         let mut tests = self.tag_test(v, t, k, fail, p.span)?;
@@ -3191,9 +3201,7 @@ impl FnGen<'_, '_> {
     /// The position of `name` if it's a case without data of the enum `t`.
     pub(super) fn unit_case(&self, t: &Ty, name: &str) -> Option<usize> {
         let def = self.m.def_of(t).filter(|d| d.kind == DefKind::Enum)?;
-        def.cases
-            .iter()
-            .position(|c| c.name == name && c.fields.is_none())
+        def.case_at(name).filter(|&k| def.cases[k].fields.is_none())
     }
 
     /// Branches to `fail` unless the enum value in local `v` is case `k`. An enum with one

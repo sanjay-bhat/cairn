@@ -14,7 +14,7 @@ use super::Resolved;
 use crate::diag::{Diagnostic, Span};
 use crate::syntax::ast::*;
 use crate::syntax::outline::type_str;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 type Resolutions = HashMap<(u32, u32), Resolved>;
 
@@ -73,13 +73,7 @@ pub fn check_class(
             }
         }
     }
-    let written = |name: &str| {
-        decls
-            .iter()
-            .find(|f| f.name.name == name)
-            .map(|f| format!("{} {name} = ...;", type_str(&f.ty)))
-            .unwrap_or_default()
-    };
+    let written = |f: &FieldDecl| format!("{} {} = ...;", type_str(&f.ty), f.name.name);
     let ctors: Vec<&CtorDecl> = c
         .members
         .iter()
@@ -99,33 +93,37 @@ pub fn check_class(
             .with_note("a class has one constructor; give parameters default values instead"),
         );
     }
+    // Each field by its place, so that a class of thousands doesn't have a list of names
+    // copied or read through for each of them. Of two with one name, the first.
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    for (i, f) in decls.iter().enumerate() {
+        places.entry(&f.name.name).or_insert(i);
+    }
     let class = Class {
-        fields: decls.iter().map(|f| f.name.name.as_str()).collect(),
-        def,
+        names: decls.iter().map(|f| f.name.name.as_str()).collect(),
+        static_methods: def
+            .methods
+            .iter()
+            .filter(|m| m.is_static)
+            .map(|m| m.name.as_str())
+            .collect(),
+        places,
         resolved,
     };
 
     // Initialisers: each sees only the fields above it that have initialisers.
+    let mut w = Walk::new(&class, class.places.values().copied().collect(), true);
     for (pos, f) in decls.iter().enumerate() {
         let Some(init) = &f.init else { continue };
-        let unset: Vec<String> = decls
-            .iter()
-            .enumerate()
-            .filter(|(j, g)| *j >= pos || g.init.is_none())
-            .map(|(_, g)| g.name.name.clone())
-            .collect();
-        let mut w = Walk::new(&class, unset, true);
+        w.nested.clear();
         w.expr(init);
-        if let Some((span, problem)) = w.found {
+        if let Some((span, problem)) = w.found.take() {
             diags.push(problem.initialiser_error(&f.name.name, span));
         }
+        w.unset.remove(&pos);
     }
 
-    let required: Vec<&Ident> = decls
-        .iter()
-        .filter(|f| f.init.is_none())
-        .map(|f| &f.name)
-        .collect();
+    let required: Vec<&&FieldDecl> = decls.iter().filter(|f| f.init.is_none()).collect();
     let Some(ctor) = ctors.first() else {
         for f in required {
             diags.push(
@@ -133,14 +131,14 @@ pub fn check_class(
                     "C0232",
                     format!(
                         "`{}` has no initialiser, and `{}` has no constructor to set it",
-                        f.name, c.name.name
+                        f.name.name, c.name.name
                     ),
-                    f.span,
+                    f.name.span,
                 )
                 .with_label("never set")
                 .with_note(format!(
                     "give it an initialiser, as in `{}`, or add a constructor that sets it",
-                    written(&f.name)
+                    written(f)
                 )),
             );
         }
@@ -149,7 +147,10 @@ pub fn check_class(
 
     let mut w = Walk::new(
         &class,
-        required.iter().map(|f| f.name.clone()).collect(),
+        required
+            .iter()
+            .filter_map(|f| class.places.get(f.name.name.as_str()).copied())
+            .collect(),
         false,
     );
     for s in &ctor.body.stmts {
@@ -170,17 +171,20 @@ pub fn check_class(
         diags.push(problem.constructor_error(span));
         return;
     }
-    for name in &w.unset {
-        let Some(f) = required.iter().find(|f| f.name == *name) else {
-            continue;
-        };
+    let mut nested: HashMap<usize, (Span, Inside)> = HashMap::new();
+    for (at, span, inside) in &w.nested {
+        nested.entry(*at).or_insert((*span, *inside));
+    }
+    for at in &w.unset {
+        let decl = decls[*at];
+        let f = &decl.name;
         let message = format!(
             "the constructor of `{}` never sets `{}`",
             c.name.name, f.name
         );
-        let d = match w.nested.iter().find(|(n, ..)| n == name) {
+        let d = match nested.get(at) {
             // Point at the assignment that doesn't count, and say what to do instead.
-            Some((_, span, inside)) => {
+            Some((span, inside)) => {
                 let advice = match inside {
                     Inside::If => format!(
                         "choose the value in one statement: `{} = if (...) a else b;`",
@@ -203,7 +207,7 @@ pub fn check_class(
                 .with_note(format!(
                     "add `this.{} = ...;` at the start of the constructor, or give it an initialiser, as in `{}`",
                     f.name,
-                    written(&f.name)
+                    written(decl)
                 )),
         };
         diags.push(d);
@@ -211,14 +215,16 @@ pub fn check_class(
 }
 
 struct Class<'a> {
-    fields: Vec<&'a str>,
-    def: &'a TypeDef,
+    /// The fields' names, in the order they are written, and each one's place.
+    names: Vec<&'a str>,
+    places: HashMap<&'a str, usize>,
+    static_methods: HashSet<&'a str>,
     resolved: &'a Resolutions,
 }
 
 impl Class<'_> {
-    fn is_field(&self, name: &str) -> bool {
-        self.fields.contains(&name)
+    fn field(&self, name: &str) -> Option<usize> {
+        self.places.get(name).copied()
     }
 
     fn resolved(&self, id: &Ident) -> Option<Resolved> {
@@ -228,11 +234,7 @@ impl Class<'_> {
     /// `this.name` that isn't a field: a property or method, both of which use `this`
     /// (a static method can't be reached through `this`, but the checker reports that).
     fn member_uses_this(&self, name: &str) -> bool {
-        !self
-            .def
-            .methods
-            .iter()
-            .any(|m| m.name == name && m.is_static)
+        !self.static_methods.contains(name)
     }
 }
 
@@ -333,19 +335,19 @@ impl Problem {
 /// first use of a field that isn't set.
 struct Walk<'a> {
     class: &'a Class<'a>,
-    /// Fields not set yet.
-    unset: Vec<String>,
+    /// Fields not set yet, by their places.
+    unset: BTreeSet<usize>,
     /// In an initialiser: `this`, properties and methods are never allowed.
     initialiser: bool,
     /// The nested code being walked, innermost last.
     inside: Vec<Inside>,
     /// Unset fields assigned in nested code, which doesn't count; for the error.
-    nested: Vec<(String, Span, Inside)>,
+    nested: Vec<(usize, Span, Inside)>,
     found: Option<(Span, Problem)>,
 }
 
 impl<'a> Walk<'a> {
-    fn new(class: &'a Class<'a>, unset: Vec<String>, initialiser: bool) -> Walk<'a> {
+    fn new(class: &'a Class<'a>, unset: BTreeSet<usize>, initialiser: bool) -> Walk<'a> {
         Walk {
             class,
             unset,
@@ -369,15 +371,13 @@ impl<'a> Walk<'a> {
     }
 
     /// The field an assignment target names: `f` resolved to the field, or `this.f`.
-    fn target_field(&self, target: &Expr) -> Option<String> {
+    fn target_field(&self, target: &Expr) -> Option<usize> {
         match &target.kind {
             ExprKind::Name(id) if self.class.resolved(id) == Some(Resolved::Field) => {
-                Some(id.name.clone())
+                self.class.field(&id.name)
             }
-            ExprKind::Field { base, name }
-                if matches!(base.kind, ExprKind::This) && self.class.is_field(&name.name) =>
-            {
-                Some(name.name.clone())
+            ExprKind::Field { base, name } if matches!(base.kind, ExprKind::This) => {
+                self.class.field(&name.name)
             }
             _ => None,
         }
@@ -393,7 +393,7 @@ impl<'a> Walk<'a> {
         {
             if let Some(f) = self.target_field(target) {
                 self.expr(value);
-                self.unset.retain(|u| *u != f);
+                self.unset.remove(&f);
                 return;
             }
         }
@@ -402,14 +402,27 @@ impl<'a> Walk<'a> {
 
     /// Something that needs `this`, while some field isn't set.
     fn this_use(&mut self, thing: String, span: Span) {
-        if self.initialiser || !self.unset.is_empty() {
-            let unset = self.unset.clone();
+        if self.found.is_none() && (self.initialiser || !self.unset.is_empty()) {
+            // An initialiser's error doesn't name them, and there can be one for each.
+            let unset = match self.initialiser {
+                true => Vec::new(),
+                false => self.still_unset(),
+            };
             self.report(span, Problem::UseThis { thing, unset });
         }
     }
 
+    fn still_unset(&self) -> Vec<String> {
+        let name = |&at: &usize| self.class.names[at].to_string();
+        self.unset.iter().map(name).collect()
+    }
+
     fn read(&mut self, field: &str, how: String, span: Span) {
-        if self.unset.iter().any(|u| u == field) {
+        if self
+            .class
+            .field(field)
+            .is_some_and(|at| self.unset.contains(&at))
+        {
             self.report(
                 span,
                 Problem::Read {
@@ -471,7 +484,7 @@ impl<'a> Walk<'a> {
             ExprKind::This => self.this_use("`this`".into(), e.span),
             ExprKind::Field { base, name } | ExprKind::OptField { base, name, .. } => {
                 if matches!(base.kind, ExprKind::This) {
-                    if self.class.is_field(&name.name) {
+                    if self.class.field(&name.name).is_some() {
                         self.read(&name.name, format!("`this.{}` is read", name.name), e.span);
                     } else if self.class.member_uses_this(&name.name) {
                         self.this_use(format!("`this.{}`", name.name), e.span);
@@ -509,7 +522,8 @@ impl<'a> Walk<'a> {
                     }
                 }
                 (_, Some(f)) => {
-                    self.read(&f, format!("`{}` reads `{f}`", op_text(*op)), e.span);
+                    let f = self.class.names[f];
+                    self.read(f, format!("`{}` reads `{f}`", op_text(*op)), e.span);
                     self.expr(value);
                 }
                 _ => {
@@ -520,7 +534,8 @@ impl<'a> Walk<'a> {
             ExprKind::IncDec { target, inc } => match self.target_field(target) {
                 Some(f) => {
                     let op = if *inc { "++" } else { "--" };
-                    self.read(&f, format!("`{op}` reads `{f}`"), e.span);
+                    let f = self.class.names[f];
+                    self.read(f, format!("`{op}` reads `{f}`"), e.span);
                 }
                 None => self.expr(target),
             },
@@ -588,8 +603,11 @@ impl<'a> Walk<'a> {
                     self.expr(v);
                 }
                 // A `return` in a lambda leaves the lambda, not the constructor.
-                if !self.unset.is_empty() && !self.inside.contains(&Inside::Lambda) {
-                    let unset = self.unset.clone();
+                if self.found.is_none()
+                    && !self.unset.is_empty()
+                    && !self.inside.contains(&Inside::Lambda)
+                {
+                    let unset = self.still_unset();
                     self.report(e.span, Problem::Return(unset));
                 }
             }

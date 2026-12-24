@@ -1,0 +1,4 @@
+// What stands beside `get;` has no braces to pass over: it is said, and nothing breaks.
+class Account {
+    public string Name { get; a; } = "none";
+}

@@ -1,0 +1,8 @@
+  --timeout <seconds>      Stop a file's tests after that long
+  --no-doc-tests           Leave out the examples in doc comments
+  --grant <capability>     Let the tests use it, as `cairn run --grant` does
+  --record                 Ask the real model what the recordings of `[Replay]` tests lack, and
+                           keep its answers. It costs money, and only this asks a model
+  --record=all             Ask everything again. Lines written by hand stay as they are
+  --model "<name>=<who>/<model> key <NAME>"
+                           A model to record, as `cairn run --model` names one

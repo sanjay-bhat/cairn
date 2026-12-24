@@ -118,5 +118,8 @@ Each record states one design decision, the options that were considered and why
 | [0112](0112-small-things-before-v0-1.md) | A tool is never sent `null` for a number that is `NaN` or infinite; `namespace` gets an error of its own; `chore:` alone makes no stable release; and four things the documentation owed | Accepted (v0) |
 | [0113](0113-sqlite-first-and-smaller.md) | `Std.Db`'s first release: SQLite on Node 24.15 or later, one `Db` inside transactions too, times and truth values stored as whole numbers; seven corrections to 0043 | Accepted (v0) |
 | [0114](0114-asking-a-model.md) | `Std.Ai`'s first release: `Llm.Ask<T>` and `Llm.Text`, a model by the host's name for it, limits in calls and tokens, two adapters | Accepted (v0) |
+| [0115](0115-recorded-answers.md) | A test's model answers from a file: `[Replay]`, `cairn test --record`, a question found by what it says, lines written by hand | Accepted (v0) |
+| [0116](0116-what-cant-be-followed-may-keep-state.md) | What the checker can't follow may keep state (C0295); a server bounds the bodies it holds; a `POST` from another site is known by what the browser says | Accepted (v0) |
+| [0117](0117-one-error-for-anothers-habit.md) | A habit from another language (`throw`, `switch`, `? :`) gets one error, C0130, that says what Cairn has | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

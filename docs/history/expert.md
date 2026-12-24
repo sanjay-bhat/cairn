@@ -1171,6 +1171,24 @@ Record: [0113](../decisions/0113-sqlite-first-and-smaller.md).
 
 Record: [0114](../decisions/0114-asking-a-model.md).
 
+### 0115: how a recorded answer is found
+
+**Decided** on 24 December 2026. A test's `[Replay]` file answers a question by what it says: the model's name in the program, the system text, the prompt, the shape asked for and the longest answer, **over** by its place in the file, where one new question moves every answer after it. A line may leave parts out, so a person can write one, and no recording changes a line a person wrote. **Cost:** a changed prompt makes its line stale, and the test fails until it is recorded again. That is the point of it, and it costs a real question each time.
+
+Record: [0115](../decisions/0115-recorded-answers.md).
+
+### 0116: what can't be followed may keep state
+
+**Decided** on 24 December 2026, after an independent review passed one caller's text to the next through a list that a lambda held. A handler or a tool that reaches a value the checker can't follow, a made function or an interface's value, is refused, **over** letting it pass in silence, which had been the rule's behaviour without anyone deciding it. The same review bounded what a server holds for half-sent requests, and replaced a list of headers by what the browser says of a request. **Cost:** `Http.Serve(Make())` is refused even where `Make` is innocent. Loosening that later breaks no one.
+
+Record: [0116](../decisions/0116-what-cant-be-followed-may-keep-state.md).
+
+### 0117: one error for another language's habit
+
+**Decided** on 24 December 2026, after a newcomer's twelve habits from TypeScript met one helpful message. Each is recognised whole and gets one error, C0130, naming what Cairn has, **over** letting the parser stumble on through and report each stumble. It is recognised only where the words can't be Cairn, so no name was taken away. **Cost:** 5,900 lines that only ever see wrong programs.
+
+Record: [0117](../decisions/0117-one-error-for-anothers-habit.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

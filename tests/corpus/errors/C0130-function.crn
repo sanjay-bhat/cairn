@@ -1,0 +1,5 @@
+// The type of what a function gives comes first, and each parameter's before its name.
+function add(a: number, b: number): number { return a + b; }
+fn twice(x: i32) -> i32 { x * 2 }
+Console.Print(add(1.0, 2.0));
+Console.Print(twice(2));

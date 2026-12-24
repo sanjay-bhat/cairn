@@ -1,0 +1,3 @@
+// Data is a record, whose fields are in its brackets.
+record Point(int X, int Y);
+Console.Print(Point(1, 2).X);

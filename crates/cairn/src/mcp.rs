@@ -99,6 +99,40 @@ const LINE_MOST: usize = 200;
 const MESSAGE_MOST: usize = 500;
 /// Past this size a fix isn't tried by checking the whole file again: `manager` stays quick.
 const TRY_BYTES_MOST: usize = 256 * 1024;
+/// How long all of the fixes `manager` tries may take between them. A small file can be slow
+/// to check, and up to fifteen checks of it held the server for twenty seconds.
+const TRY_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+/// The same for `fill`'s candidates, which the agent chose: up to ten checks.
+const FILL_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The time left for trying fixes. A check can't be stopped halfway, so the next is begun
+/// only when one as long as the longest so far would still fit.
+struct Trying {
+    left: std::time::Duration,
+    longest: std::time::Duration,
+}
+
+impl Trying {
+    fn new(left: std::time::Duration) -> Trying {
+        Trying {
+            left,
+            longest: std::time::Duration::ZERO,
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.left.is_zero() || self.longest > self.left
+    }
+
+    fn run<T>(&mut self, check: impl FnOnce() -> T) -> T {
+        let began = std::time::Instant::now();
+        let out = check();
+        let took = began.elapsed();
+        self.left = self.left.saturating_sub(took);
+        self.longest = self.longest.max(took);
+        out
+    }
+}
 
 /// What an agent is told when it connects.
 const INSTRUCTIONS: &str = "Tools for working on Cairn programs (files ending in .crn). \
@@ -1272,7 +1306,11 @@ impl Server {
                         "`{path}` is outside the folder this server was started in, and it only reads files inside it (send the file's `text` to ask about one that isn't)"
                     ));
                 }
-                std::fs::read_to_string(&real).map_err(|e| format!("can't read {path}: {e}"))?
+                match &self.root {
+                    Some(root) => crate::inside::read(root, std::path::Path::new(path)),
+                    None => std::fs::read_to_string(&real),
+                }
+                .map_err(|e| format!("can't read {path}: {e}"))?
             }
             _ => return Err("`text` must be a string".into()),
         };
@@ -1282,7 +1320,7 @@ impl Server {
             let found = self.project.as_ref().expect("just joined");
             for m in &found.layout.members {
                 if m.path != key {
-                    let on_disk = std::fs::read_to_string(&m.path).unwrap_or_default();
+                    let on_disk = found.read(&m.path).unwrap_or_default();
                     self.db.set_file(&m.path, on_disk);
                 }
             }
@@ -1336,7 +1374,7 @@ impl Server {
             for m in &found.layout.members {
                 self.db.remove_file(&m.path);
                 self.held.retain(|p| p != &m.path);
-                let on_disk = std::fs::read_to_string(&m.path).unwrap_or_default();
+                let on_disk = found.read(&m.path).unwrap_or_default();
                 self.db.set_file(&m.path, on_disk);
             }
             self.db.set_project(found.layout.clone());
@@ -1382,9 +1420,8 @@ impl Server {
             true => Vec::new(),
             false => vec![real],
         };
-        let text = crate::project::interface_text(&found, &under, public, true, &|p| {
-            std::fs::read_to_string(p).ok()
-        })?;
+        let text =
+            crate::project::interface_text(&found, &under, public, true, &|p| found.read(p).ok())?;
         let (text, left) = cut_interface(&text, budget);
         let mut fields = vec![
             ("path", Value::from(path)),
@@ -2036,6 +2073,7 @@ impl Server {
             .collect();
         let hole_line = line_of(hole);
         let mut results = Vec::new();
+        let mut trying = Trying::new(FILL_FOR);
         for candidate in &candidates {
             // One expression and nothing else: a candidate that closed the bracket could
             // add statements, a function or a test of its own, and be said to check.
@@ -2056,6 +2094,17 @@ impl Server {
                     continue;
                 }
             };
+            if trying.done() {
+                results.push(obj([
+                    ("candidate", candidate.as_str().into()),
+                    ("checks", Value::Null),
+                    (
+                        "notTried",
+                        "checking this file takes long, and the time for trying candidates is over: ask about this one alone".into(),
+                    ),
+                ]));
+                continue;
+            }
             // In brackets, so that it is one operand wherever the hole stood; the closing
             // one on a line of its own only after a comment, which would take it, since a
             // line break can't stand inside an interpolation (the second review).
@@ -2084,7 +2133,7 @@ impl Server {
                 }
             };
             self.db.set_file(&path, text.clone());
-            let after = self.db.diagnostics(&path);
+            let after = trying.run(|| self.db.diagnostics(&path));
             let mut errors: Vec<Value> = after
                 .iter()
                 .filter(|d| d.is_error())
@@ -2101,7 +2150,7 @@ impl Server {
             // What it breaks in another file of the project: an error that wasn't there.
             if checks {
                 for (other, before) in &elsewhere_before {
-                    for (code, message) in errors_of(&self.db, other) {
+                    for (code, message) in trying.run(|| errors_of(&self.db, other)) {
                         if !before.contains(&(code.clone(), message.clone())) && errors.len() < 3 {
                             checks = false;
                             errors.push(obj([
@@ -2134,7 +2183,10 @@ impl Server {
                 ));
             }
             if let (true, Some(names), Some(real)) = (checks, &tests, &real) {
-                fields.push(("tests", fill_tests(&tested, real, &text, names, seconds)));
+                fields.push((
+                    "tests",
+                    fill_tests(&tested, real, &text, names, seconds, self.root.as_deref()),
+                ));
             }
             results.push(Value::Obj(
                 fields
@@ -2232,9 +2284,10 @@ impl Server {
         }
         let not_shown = picked.len().saturating_sub(MANAGER_MOST);
         picked.truncate(MANAGER_MOST);
+        let mut trying = Trying::new(TRY_FOR);
         let errors: Vec<Value> = picked
             .iter()
-            .map(|&i| error_in_full(&asked, &diags, i, survived[i]))
+            .map(|&i| error_in_full(&asked, &diags, i, survived[i], &mut trying))
             .collect();
         let mut codes: Vec<&Code> = Vec::new();
         for &i in &picked {
@@ -2269,7 +2322,13 @@ impl Server {
 
 /// One error as `manager` gives it: where it is, what the compiler says, how many edits it
 /// has survived, and each of the compiler's fixes tried on the file.
-fn error_in_full(asked: &Asked, diags: &[Diagnostic], i: usize, survived: u32) -> Value {
+fn error_in_full(
+    asked: &Asked,
+    diags: &[Diagnostic],
+    i: usize,
+    survived: u32,
+    trying: &mut Trying,
+) -> Value {
     let d = &diags[i];
     let mut fields = vec![
         ("code", Value::from(d.code)),
@@ -2313,7 +2372,7 @@ fn error_in_full(asked: &Asked, diags: &[Diagnostic], i: usize, survived: u32) -
             d.fixes
                 .iter()
                 .take(FIXES_MOST)
-                .map(|f| tried_fix(asked, diags, d, f))
+                .map(|f| tried_fix(asked, diags, d, f, trying))
                 .collect::<Vec<_>>()
                 .into(),
         ));
@@ -2326,7 +2385,13 @@ fn error_in_full(asked: &Asked, diags: &[Diagnostic], i: usize, survived: u32) -
 
 /// A fix tried on a copy of the file: the lines it changes, before and after, whether the
 /// error is gone afterwards, and how many errors are left. The file itself isn't touched.
-fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> Value {
+fn tried_fix(
+    asked: &Asked,
+    diags: &[Diagnostic],
+    d: &Diagnostic,
+    fix: &Fix,
+    trying: &mut Trying,
+) -> Value {
     let text = &asked.source.text;
     let mut spans: Vec<Span> = fix.edits.iter().map(|e| e.span).collect();
     spans.sort_by_key(|s| s.start);
@@ -2346,7 +2411,8 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     }
     let fixed = apply_fix(text, fix);
     let (first, before, after) = changed_lines(text, &fixed);
-    if text.len() > TRY_BYTES_MOST {
+    let too_large = text.len() > TRY_BYTES_MOST;
+    if too_large || trying.done() {
         return obj([
             ("message", clip_message(&fix.message).into()),
             ("certain", fix.certain.into()),
@@ -2357,14 +2423,18 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
             ("clears", Value::Null),
             (
                 "notTried",
-                "the file is too large to check a second time here: apply the fix and `check`"
-                    .into(),
+                if too_large {
+                    "the file is too large to check a second time here: apply the fix and `check`"
+                } else {
+                    "checking this file takes long, and the time for trying fixes is over: apply the fix and `check`"
+                }
+                .into(),
             ),
         ]);
     }
     let mut db = Database::new();
     db.set_file(&asked.path, fixed);
-    let left = db.diagnostics(&asked.path);
+    let left = trying.run(|| db.diagnostics(&asked.path));
     let same = |x: &&Diagnostic| x.code == d.code && x.message == d.message;
     let clears = left.iter().filter(same).count() < diags.iter().filter(same).count();
     obj([
@@ -2517,6 +2587,7 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
         &[],
         None,
         false,
+        root.as_deref(),
     );
     // Failing tests are an answer; not being able to run them at all is not.
     match json::parse(outcome.stdout.trim()) {
@@ -2704,6 +2775,7 @@ fn fill_tests(
     text: &str,
     names: &[String],
     seconds: f64,
+    root: Option<&std::path::Path>,
 ) -> Value {
     let outcome = test_cmd::test_paths(
         vec![tested.to_string()],
@@ -2713,6 +2785,7 @@ fn fill_tests(
         &[],
         Some(test_cmd::Instead { file: real, text }),
         false,
+        root,
     );
     let Ok(report) = json::parse(outcome.stdout.trim()) else {
         return obj([("error", clip_message(outcome.stderr.trim()).into())]);
@@ -3183,6 +3256,51 @@ mod tests {
             ),
         );
         assert!(def.is_err(), "{def:?}");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// A `cairn.toml` that is a link out of the folder: its text was quoted in the answer
+    /// (the security review of 23 December 2026). It isn't read, whichever tool asks, and
+    /// neither is one of a project further down that the `test` tool comes to.
+    #[cfg(unix)]
+    #[test]
+    fn a_manifest_that_is_a_link_out_of_the_folder_isnt_read() {
+        let root = project_in("linked-manifest");
+        let outside = root.with_extension("outside");
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("credentials"), "token = made-up-secret\n").unwrap();
+        for dir in ["linked", "holds/linked"] {
+            std::fs::create_dir_all(root.join(dir).join("src")).unwrap();
+            std::fs::write(root.join(dir).join("src/a.crn"), "public int A() => 1;\n").unwrap();
+            std::os::unix::fs::symlink(
+                outside.join("credentials"),
+                root.join(dir).join("cairn.toml"),
+            )
+            .unwrap();
+        }
+        let mut s = Server::within(&root);
+        let mut asked = 0;
+        for (tool, key, at) in [
+            ("interface", "path", "linked"),
+            ("interface", "path", "linked/src/a.crn"),
+            ("test", "path", "linked"),
+            ("test", "path", "linked/src/a.crn"),
+            ("test", "path", "holds"),
+            ("check", "file", "linked/src/a.crn"),
+            ("context", "file", "linked/src/a.crn"),
+        ] {
+            let args = format!(r#"{{"{key}":"{}","name":"A"}}"#, root.join(at).display());
+            let said = match call(&mut s, tool, &args) {
+                Ok(v) => v.to_json(),
+                Err(why) => why,
+            };
+            assert!(!said.contains("made-up"), "{tool} {at}: {said}");
+            assert!(!said.contains("token"), "{tool} {at}: {said}");
+            asked += usize::from(said.contains("leads out of the folder"));
+        }
+        assert!(asked >= 3, "{asked} answers said why");
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
     }
@@ -5002,6 +5120,32 @@ mod tests {
         assert_eq!(broke.get("code").as_str(), Some("C0244"));
         assert!(broke.get("file").as_str().unwrap().ends_with("big.crn"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Fixes and candidates are tried for so long and no longer: one that can't be is said
+    /// not to be, and isn't said to clear anything (the security review of 23 December 2026).
+    #[test]
+    fn fixes_are_tried_for_a_time_and_no_longer() {
+        use std::time::Duration;
+        let mut trying = Trying::new(Duration::from_millis(500));
+        assert!(!trying.done());
+        trying.run(|| std::thread::sleep(Duration::from_millis(300)));
+        // Another as long wouldn't fit.
+        assert!(trying.done());
+        assert!(!Trying::new(TRY_FOR).done());
+
+        let mut s = Server::new();
+        let args = json::parse(&on(&null_file(0, 0), "")).unwrap();
+        let asked = s.open(&args).unwrap();
+        let diags = checked(&s.db, &asked.path);
+        let i = diags.iter().position(|d| !d.fixes.is_empty()).unwrap();
+        let e = error_in_full(&asked, &diags, i, 0, &mut Trying::new(Duration::ZERO));
+        let fix = &e.get("fixes").as_array()[0];
+        assert!(fix.get("notTried").as_str().unwrap().contains("takes long"));
+        assert!(matches!(fix.get("clears"), Value::Null));
+        assert!(matches!(fix.get("errorsLeft"), Value::Null));
+        // What it would change is still given.
+        assert!(!fix.get("after").as_str().unwrap().is_empty());
     }
 
     #[test]

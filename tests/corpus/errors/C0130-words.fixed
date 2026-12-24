@@ -1,0 +1,3 @@
+// Python's operators and its `elif`, and JavaScript's `===`.
+let x = 3;
+if (x > 1 && x < 9 && !(x == 5)) { Console.Print("a"); } else if (x == 0) { Console.Print("b"); }

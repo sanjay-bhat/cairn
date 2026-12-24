@@ -195,6 +195,10 @@ console.log(result.outcome, "\n" + result.output);
 await client.close();
 ```
 
+A tool that declares an `outputSchema` has to answer with `structuredContent`, as the protocol asks:
+that is what the program reads as the type the schema promised. One that sends only text there gives
+the program an `Err`, whatever the text says. A tool with no `outputSchema` answers in text.
+
 The key in `tools`, here `inbox`, is the name the declarations were made under, spelled the same.
 If the server gives its tools in pages, join them into one list first. For anything past a first
 try, write the declarations to a file with `cairn tools`, as in step 2, and pass that file's text,

@@ -12,7 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, reallyWithin, within } from "./project.mjs";
+import { installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -685,7 +685,7 @@ const commands = {
       return 1;
     }
     const c = await compile();
-    const manifest = readFileSync(join(root, "cairn.toml"), "utf8");
+    const manifest = readManifest(root, shown);
     const reply = await c.request({
       command: "pins",
       audit: true,

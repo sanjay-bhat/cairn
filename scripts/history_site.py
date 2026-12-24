@@ -143,14 +143,17 @@ def for_reader(text, source):
 
     def whole(m):
         link = m.group(2)
+        if link is None:
+            return m.group(0)
         path, _, anchor = link.partition("#")
         full = os.path.normpath(os.path.join(os.path.dirname(source), path)) if path else source
         if not re.match(r"^[a-z]+:", link) and any(d[0] == full for d in DOCUMENTS):
             return f"{m.group(1)}({SITE}{markdown_of(full)}{'#' + anchor if anchor else ''})"
         return f"{m.group(1)}({resolve(link, source, SITE)})"
 
-    parts = re.split(r"(^```.*?^```|`[^`\n]+`(?!\]))", text, flags=re.S | re.M)
-    return "".join(p if i % 2 else re.sub(r"(\[[^\]]+\])\(([^)\s]+)\)", whole, p) for i, p in enumerate(parts))
+    # From left to right, so that a link's own words may be code and code is never a link.
+    link = r"(\[(?:`[^`\n]*`|[^\]`])+\])\(([^)\s]+)\)"
+    return re.sub(r"^```.*?^```|" + link + r"|`[^`\n]+`", whole, text, flags=re.S | re.M)
 
 
 def markdown_of(source):

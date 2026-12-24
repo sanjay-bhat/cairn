@@ -199,8 +199,13 @@ const attacked = (cmd, argv = []) => async () => {
   }
   for (const name of ATTACKS) {
     const r = await run(cmd, [...argv, `${name}.mjs`]);
-    const wrong = parts(r.out + r.err, readFileSync(resolve(`tests/host/${name}.txt`), "utf8"));
+    const want = readFileSync(resolve(`tests/host/${name}.txt`), "utf8");
+    const wrong = parts(r.out + r.err, want);
     if (wrong) return `${name}: ${wrong}`;
+    if (name !== "secrets") continue;
+    const after = await run(cmd, [...argv, `${name}.mjs`, "fetched"]);
+    const other = parts(after.out + after.err, want);
+    if (other) return `${name}, on a host that has used \`fetch\` itself: ${other}`;
   }
   const search = await run(cmd, [...argv, resolve("scripts/test-hiding.mjs")], {}, 240_000);
   return search.code === 0 ? "" : `test-hiding: ${(search.err || search.out).trim().split("\n").slice(-3).join(" ")}`;
@@ -277,7 +282,7 @@ async function serve() {
 const flags = (grant = []) => (grant.length ? ["--grant", grant.join(",")] : []);
 
 const HOSTS = {
-  node: { have: () => true, serve: listens(process.execPath), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
+  node: { have: () => true, serve: listens(process.execPath), attack: () => attacked(process.execPath)(), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
   deno: { have: () => existsSync(bin("deno")), serve: () => listens(denoBin(), ["run", "--allow-read", "--allow-net"])(), attack: () => attacked(denoBin(), ["run", "--allow-read", "--allow-net"])(), run: (p, grant) => run(denoBin(), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
   bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), attack: () => attacked(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
   workerd: {

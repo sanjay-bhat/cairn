@@ -261,6 +261,7 @@ impl Check<'_> {
                 }
             }
             TypeKind::Optional(inner) => self.ty(inner, decl, vis),
+            TypeKind::Unknown => {}
         }
     }
 }

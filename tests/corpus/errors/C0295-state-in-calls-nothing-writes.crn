@@ -1,0 +1,67 @@
+// `$"{x}"` calls `ToString`, `<` calls `CompareTo`, `Reading()` runs a constructor and its
+// fields' first values, and a call through an interface reaches whatever is behind it. A
+// handler that keeps state through one of these is refused as if the call were written.
+using Std.Http;
+uses Serve;
+
+let seen: List<int> = [];
+int Bump() {
+    seen.Add(1);
+    return seen.Count;
+}
+
+record Shown(int A) { public string ToString() => $"{Bump()}"; }
+record Outer(Shown Inner);
+record Ordered(int A) : Comparable<Ordered> { public int CompareTo(Ordered other) => Bump(); }
+class Built {
+    public int N;
+    public Built() { N = Bump(); }
+}
+class Filled { public int N = Bump(); }
+record Property(int A) { public int N => Bump(); }
+interface Counts { int Next(); }
+record Behind(int A) : Counts { public int Next() => Bump(); }
+extend string { public int Hits() => Bump(); }
+int Use<T>(T value) where T : Counts => value.Next();
+let outer = Outer(Shown(1));
+
+async void AsText() uses Serve {
+    await Http.Serve(request => Response.Text($"{Shown(1)}"));
+}
+
+async void AsTextInside() uses Serve {
+    await Http.Serve(request => Response.Text($"{outer}"));
+}
+
+async void InOrder() uses Serve {
+    await Http.Serve(request => Response.Text(if (Ordered(1) < Ordered(2)) "a" else "b"));
+}
+
+async void InAConstructor() uses Serve {
+    await Http.Serve(request => Response.Text($"{Built().N}"));
+}
+
+async void InAField() uses Serve {
+    await Http.Serve(request => Response.Text($"{Filled().N}"));
+}
+
+async void InAProperty() uses Serve {
+    await Http.Serve(request => Response.Text($"{Property(1).N}"));
+}
+
+async void BehindAnInterface() uses Serve {
+    await Http.Serve(request => {
+        let counts: Counts = Behind(1);
+        return Response.Text($"{counts.Next()}");
+    });
+}
+
+async void BehindABound() uses Serve {
+    await Http.Serve(request => Response.Text($"{Use(Behind(1))}"));
+}
+
+async void InAnExtension() uses Serve {
+    await Http.Serve(request => Response.Text($"{request.Path.Hits()}"));
+}
+
+await Http.Serve(request => Response.Status(204));

@@ -10,6 +10,7 @@ pub mod early;
 pub mod exhaust;
 pub mod externs;
 pub mod fields;
+mod habits;
 pub mod log;
 mod members;
 mod settle;
@@ -795,10 +796,13 @@ struct FnCtx {
     /// The function or method being checked, as `state.rs` keys it: `Answer`, or
     /// `Cache#Get` for a method. A lambda in it counts as it.
     state_key: Option<String>,
-    /// Inside the check of an `Http.Serve(handler)` call, which sets `state_key` to the
-    /// handler's own: how many scopes there were where the call is written. A name from
-    /// one of those is from outside the handler, and outlives each request.
-    serving: Option<usize>,
+    /// The values being followed that the code is inside (`state.rs`), the handler of an
+    /// `Http.Serve(handler)` call among them: the key each is kept under, and how many
+    /// scopes there were where it is written. A name from one of those is from outside it,
+    /// and outlives each call of it.
+    frames: Vec<(String, usize)>,
+    /// Inside the check of an `Http.Serve(handler)` call.
+    serving: bool,
     /// Checking the members of an `extern class`, the one place an `extern` member is
     /// written (decision 0085).
     in_host_class: bool,
@@ -921,6 +925,7 @@ impl Checker<'_> {
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
         self.check_keys(&ty, t.span);
+        self.note_written_type(&ty);
         ty
     }
 
@@ -1104,6 +1109,9 @@ impl Checker<'_> {
         }
         if name.name == "FromCode" {
             d = d.with_note("`string` has `FromCode`");
+        }
+        if let Some(note) = habits::static_note(&id.name, &name.name) {
+            d = d.with_note(note);
         }
         self.err(d);
         true
@@ -1509,7 +1517,7 @@ impl Checker<'_> {
         let bound = self
             .def("Time")
             .filter(|d| std_ns::is_std(d.span))
-            .and_then(|d| d.methods.iter().find(|m| m.name == "Bound").cloned());
+            .and_then(|d| d.method("Bound").cloned());
         let Some(sig) = bound else {
             self.args_unknown(args);
             self.err(
@@ -2620,7 +2628,7 @@ impl Checker<'_> {
         // An opaque type's fields, cases and constructor, from another file.
         if let Some(path) = self.walled(tn) {
             let inside = name == symbols::PRIVATE_CTOR
-                || def.fields.iter().any(|f| f.name == name)
+                || def.field(name).is_some()
                 || def.case(name).is_some();
             if inside {
                 let owner = crate::project::short(&def.name).to_string();
@@ -3239,6 +3247,7 @@ impl Checker<'_> {
             return;
         }
         let mut ctx = self.member_ctx(owner, true, None);
+        ctx.state_key = Some(self.member_key(owner, "()"));
         ctx.uses = Under::pure("a field's default value");
         self.with_ctx(ctx, |c| {
             c.push();
@@ -3257,9 +3266,7 @@ impl Checker<'_> {
         match &item.kind {
             ItemKind::Function(f) => {
                 let sig = match owner {
-                    Some(o) => self
-                        .def(o)
-                        .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name).cloned()),
+                    Some(o) => self.def(o).and_then(|d| d.method(&f.name.name).cloned()),
                     None => self.func(&f.name.name).cloned(),
                 };
                 if let Some(sig) = sig {
@@ -3296,7 +3303,7 @@ impl Checker<'_> {
                 self.missing_interface_methods(&e.name.name, e.name.span);
                 for case in &e.cases {
                     let sigs = self.def(&e.name.name).and_then(|d| {
-                        let found = d.cases.iter().find(|c| c.name == case.name.name)?;
+                        let found = d.case(&case.name.name)?;
                         found.fields.clone()
                     });
                     let written = case.params.as_deref().unwrap_or_default();
@@ -3354,6 +3361,7 @@ impl Checker<'_> {
                             generics: sig.generics.clone(),
                             bounds: sig.bounds.clone(),
                             in_static: m.is_static,
+                            state_key: Some(format!("{self_ty}#{}", sig.name)),
                             uses: self.under_method(f, &sig.uses, m.is_static),
                             ..FnCtx::default()
                         };
@@ -3373,6 +3381,7 @@ impl Checker<'_> {
                             ret: Some(ty.clone()),
                             self_ty: (!m.is_static).then(|| self_ty.clone()),
                             in_static: m.is_static,
+                            state_key: Some(format!("{self_ty}#{}", p.name.name)),
                             uses: Under::pure("a property"),
                             ..FnCtx::default()
                         };
@@ -3389,6 +3398,7 @@ impl Checker<'_> {
                 let ctx = self.member_ctx(owner, false, None);
                 let ty = self.with_ctx(ctx, |c| c.resolve(&p.ty));
                 let mut ctx = self.member_ctx(owner, false, Some(ty.clone()));
+                ctx.state_key = Some(self.member_key(owner, &p.name.name));
                 ctx.uses = Under::pure("a property");
                 self.with_ctx(ctx, |c| {
                     let found = c.value(&p.body, Some(&ty));
@@ -3410,6 +3420,7 @@ impl Checker<'_> {
                 };
                 let mut ctx = self.member_ctx(owner, false, None);
                 ctx.in_init = true;
+                ctx.state_key = Some(self.member_key(owner, "()"));
                 ctx.uses = Under::pure("a field's value");
                 self.with_ctx(ctx, |c| {
                     let ty = c.resolve(&fd.ty);
@@ -3437,6 +3448,7 @@ impl Checker<'_> {
                 }
                 let mut ctx = self.member_ctx(owner, false, Some(Ty::Void));
                 ctx.in_ctor = true;
+                ctx.state_key = Some(self.member_key(owner, "()"));
                 ctx.uses = Under::pure("a constructor");
                 let params: Vec<ParamSig> = self
                     .def(owner)
@@ -3539,8 +3551,7 @@ impl Checker<'_> {
             }
             let subst = self.type_subst(iname, iargs);
             for (pname, pty) in &idef.properties {
-                let own = def.properties.iter().any(|(n, _)| n == pname)
-                    || def.fields.iter().any(|f| f.name == *pname);
+                let own = def.property(pname).is_some() || def.field(pname).is_some();
                 if own {
                     continue;
                 }
@@ -3582,16 +3593,9 @@ impl Checker<'_> {
             for (pname, pty) in &idef.properties {
                 let want = pty.subst(&subst);
                 let own = def
-                    .properties
-                    .iter()
-                    .find(|(n, _)| n == pname)
+                    .property(pname)
                     .map(|(_, t)| t.clone())
-                    .or_else(|| {
-                        def.fields
-                            .iter()
-                            .find(|f| f.name == *pname)
-                            .map(|f| f.ty.clone())
-                    });
+                    .or_else(|| def.field(pname).map(|f| f.ty.clone()));
                 if let Some(have) = own {
                     if have != want && !have.has_unknown() && !want.has_unknown() {
                         self.err(
@@ -3608,15 +3612,15 @@ impl Checker<'_> {
                 }
             }
             for m in &idef.methods {
-                if let Some(x) = def.methods.iter().find(|x| x.name == m.name) {
+                if let Some(x) = def.method(&m.name) {
                     self.compare_to_interface(ty_name, x, iface, m, &subst);
                     continue;
                 }
                 // A field or property can't stand for a method: `Hello` would mean one
                 // thing to the type and another to the interface's own code.
-                let what = if def.fields.iter().any(|f| f.name == m.name) {
+                let what = if def.field(&m.name).is_some() {
                     Some("field")
-                } else if def.properties.iter().any(|(n, _)| *n == m.name) {
+                } else if def.property(&m.name).is_some() {
                     Some("property")
                 } else {
                     None
@@ -3820,7 +3824,7 @@ impl Checker<'_> {
             None => self.under_function(f, &sig.uses),
         };
         let state_key = Some(match owner {
-            Some(o) => format!("{o}#{}", sig.name),
+            Some(o) => self.member_key(o, &sig.name),
             None => self.full(&sig.name),
         });
         let ctx = FnCtx {
@@ -3829,7 +3833,19 @@ impl Checker<'_> {
             uses,
             ..ctx
         };
-        self.with_ctx(ctx, |c| c.fn_body(f, sig));
+        self.with_ctx(ctx, |c| {
+            c.note_signature(sig);
+            c.fn_body(f, sig);
+        });
+    }
+
+    /// The types in a function's signature: what it is given, or gives back, may be made
+    /// from data where nothing else names its type (`state.rs`).
+    fn note_signature(&mut self, sig: &FnSig) {
+        for p in &sig.params {
+            self.note_written_type(&p.ty);
+        }
+        self.note_written_type(&sig.ret);
     }
 
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
@@ -4437,7 +4453,7 @@ impl Checker<'_> {
         let x = externs::read_member(&item.attrs, f, item.is_static, &mut self.diags);
         let Some(sig) = self
             .def(owner)
-            .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name))
+            .and_then(|d| d.method(&f.name.name))
             .cloned()
         else {
             return;
@@ -4610,7 +4626,7 @@ impl Checker<'_> {
                     DefKind::Record => {
                         // A field JavaScript would read as the object's prototype
                         // (decision 0068).
-                        if let Some(f) = def.fields.iter().find(|f| f.name == "__proto__") {
+                        if let Some(f) = def.field("__proto__") {
                             return Some((
                                 format!("`{n}` has a field named `{}`, which JavaScript reads as an object's prototype", f.name),
                                 "C0274",
@@ -4825,6 +4841,11 @@ impl Checker<'_> {
                         );
                     }
                 }
+                // Its value may be followed (`state.rs`).
+                let followed = match (&pat.kind, init) {
+                    (PatternKind::Name(id), Some(e)) => self.follow_let(id, e, declared.is_some()),
+                    _ => None,
+                };
                 let found = match init {
                     Some(e) => {
                         let found = self.value(e, declared.as_ref());
@@ -4854,8 +4875,11 @@ impl Checker<'_> {
                 let ty = if untyped_hole {
                     Ty::Unknown
                 } else {
-                    declared.unwrap_or(found)
+                    declared.unwrap_or_else(|| found.clone())
                 };
+                if let (Some(key), PatternKind::Name(id), Some(e)) = (followed, &pat.kind, init) {
+                    self.followed_let(key, id, e, &found, &ty, *mutable);
+                }
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
                 }
@@ -4940,6 +4964,12 @@ impl Checker<'_> {
                             b
                         },
                         uses: self.under_function(f, &sig.uses),
+                        state_key: self.ctx.state_key.clone(),
+                        frames: {
+                            let mut f = self.ctx.frames.clone();
+                            f.push(self.follow_local_fn(&sig.name, sig.span));
+                            f
+                        },
                         ..FnCtx::default()
                     };
                     let saved = std::mem::replace(&mut self.ctx, ctx);
@@ -5178,7 +5208,11 @@ impl Checker<'_> {
             ExprKind::Lit(lit) => self.lit(lit, expected, e.span, false),
             ExprKind::Name(id) => self.name(id, expected),
             ExprKind::This => match &self.ctx.self_ty {
-                Some(t) => t.clone(),
+                Some(t) => {
+                    let t = t.clone();
+                    self.touch_this(None, e.span);
+                    t
+                }
                 None => {
                     let message = if self.ctx.in_static {
                         "`this` doesn't exist in a static method"
@@ -5519,6 +5553,9 @@ impl Checker<'_> {
             },
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, expected),
             ExprKind::Assign { op, target, value } => {
+                if *op == AssignOp::Set && self.assigned_undeclared(target, value) {
+                    return Ty::Void;
+                }
                 let tt = self.assign_target(target);
                 let before = match &target.kind {
                     ExprKind::Name(id) => self.assigning.replace(id.name.clone()),
@@ -6356,8 +6393,7 @@ impl Checker<'_> {
         // that type: reached through `this`.
         let added = self.ctx.self_ty.as_ref().and_then(|t| self.syms.ext(t));
         if added.is_some_and(|d| {
-            d.methods.iter().any(|m| m.name == id.name && !m.is_static)
-                || d.properties.iter().any(|(n, _)| *n == id.name)
+            d.method(&id.name).is_some_and(|m| !m.is_static) || d.property(&id.name).is_some()
         }) {
             self.err(
                 Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
@@ -6371,6 +6407,9 @@ impl Checker<'_> {
                     ),
             );
             return Ty::Unknown;
+        }
+        if let Some(t) = self.foreign_name(id, expected) {
+            return t;
         }
         let near = self.nearest_name(&id.name);
         // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
@@ -6425,30 +6464,16 @@ impl Checker<'_> {
         suggest(name, candidates)
     }
 
-    /// Whether the value `name` is there before and after the call being checked
-    /// (`state.rs`): a top-level value of the entry file seen from a function, or, in a
-    /// handler given to `Http.Serve`, anything from outside the handler, which is there
-    /// for every request an instance answers.
-    fn outlives_the_call(&self, name: &str) -> bool {
-        match self.scopes.iter().rposition(|s| s.contains_key(name)) {
-            None => true,
-            Some(at) => self.ctx.serving.is_some_and(|depth| at < depth),
-        }
-    }
-
     /// Records, for editors, what a name written on its own means here: a local, a
     /// member of the type the code is in, a top-level function or a type, in the order
     /// the checker itself looks. Every path that resolves a bare name calls this once.
     fn note_name(&mut self, id: &Ident) {
         if let Some(l) = self.lookup_local(&id.name) {
-            let (def, ty, var) = (l.def, l.ty.clone(), l.mutable());
+            let def = l.def;
             if !def.is_empty() {
                 self.locals.uses.push((id.span, def));
             }
-            // A top-level value of the entry file, seen from a function (`state.rs`).
-            if self.outlives_the_call(&id.name) {
-                self.touch_global(&id.name, id.span, &ty, var, false);
-            }
+            self.touch_value(id, false);
             return;
         }
         let named = if self.self_member(&id.name).is_some() {
@@ -6457,8 +6482,9 @@ impl Checker<'_> {
                 self.reach(&owner, &id.name, id.span);
             }
             if let Some(owner) = self.ctx.self_def.clone() {
-                self.note_call(format!("{owner}#{}", id.name));
+                self.note_member(&owner, &id.name);
             }
+            self.touch_this(Some(id), id.span);
             self.ctx
                 .self_def
                 .clone()
@@ -6466,9 +6492,17 @@ impl Checker<'_> {
         } else if self.func(&id.name).is_some() {
             let full = self.full(&id.name);
             self.note_call(full.clone());
+            // What JavaScript gives back is made of the type its `extern` says.
+            if self.syms.externs.contains_key(&full) {
+                if let Some(ret) = self.func(&id.name).map(|f| f.ret.clone()) {
+                    self.note_written_type(&ret);
+                }
+            }
             Some(Named::Func(full))
         } else if self.def(&id.name).is_some() {
-            Some(Named::Type(self.full(&id.name)))
+            let full = self.full(&id.name);
+            self.note_type(&full);
+            Some(Named::Type(full))
         } else {
             None
         };
@@ -6486,12 +6520,10 @@ impl Checker<'_> {
     /// What kind of member of the current type `name` is, if it is one.
     fn self_member_kind(&self, name: &str) -> Option<Resolved> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if def.fields.iter().any(|f| f.name == name) {
+        if def.field(name).is_some() {
             return Some(Resolved::Field);
         }
-        if def.properties.iter().any(|(n, _)| n == name)
-            || self.inherited_property(def, name).is_some()
-        {
+        if def.property(name).is_some() || self.inherited_property(def, name).is_some() {
             return Some(Resolved::Member);
         }
         let m = self.method_of(&def.name, name)?;
@@ -6528,10 +6560,10 @@ impl Checker<'_> {
     /// An unqualified name inside a method that refers to the type's own member.
     fn self_member(&self, name: &str) -> Option<Ty> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if let Some(f) = def.fields.iter().find(|f| f.name == name) {
+        if let Some(f) = def.field(name) {
             return Some(f.ty.clone());
         }
-        if let Some((_, t)) = def.properties.iter().find(|(n, _)| n == name) {
+        if let Some((_, t)) = def.property(name) {
             return Some(t.clone());
         }
         if let Some(t) = self.inherited_property(def, name) {
@@ -6551,7 +6583,7 @@ impl Checker<'_> {
                 return None;
             };
             let idef = self.def(iname)?;
-            let (_, t) = idef.properties.iter().find(|(n, _)| n == name)?;
+            let (_, t) = idef.property(name)?;
             Some(t.subst(&self.type_subst(iname, iargs)))
         })
     }
@@ -6559,16 +6591,13 @@ impl Checker<'_> {
     /// A method of a type, including default methods of user interfaces it implements.
     fn method_of(&self, ty_name: &str, name: &str) -> Option<FnSig> {
         let def = self.def(ty_name)?;
-        if let Some(m) = def.methods.iter().find(|m| m.name == name) {
+        if let Some(m) = def.method(name) {
             return Some(m.clone());
         }
         for iface in &def.implements {
             if let Ty::Named(n, _) = iface {
                 if n != ty_name {
-                    if let Some(m) = self
-                        .def(n)
-                        .and_then(|d| d.methods.iter().find(|m| m.name == name))
-                    {
+                    if let Some(m) = self.def(n).and_then(|d| d.method(name)) {
                         // In terms of the type's own parameters: `Scorer<T>`'s `T` is
                         // whatever the type said it implements `Scorer` for.
                         let Ty::Named(_, iargs) = iface else { continue };
@@ -6597,10 +6626,14 @@ impl Checker<'_> {
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
             self.reach(tn, &name.name, name.span);
+            self.note_member(tn, &name.name);
         }
         // What an `extend` block added to a type the program didn't declare.
+        if self.syms.ext(base).is_some() {
+            self.note_member(&base.to_string(), &name.name);
+        }
         if let Some(def) = self.syms.ext(base) {
-            if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+            if let Some((_, t)) = def.property(&name.name) {
                 return t.clone();
             }
         }
@@ -6628,7 +6661,7 @@ impl Checker<'_> {
                         ),
                     };
                 }
-                if let Some(m) = def.methods.iter().find(|m| m.name == name.name) {
+                if let Some(m) = def.method(&name.name) {
                     if !m.is_static {
                         self.err(
                             Diagnostic::error(
@@ -6686,10 +6719,10 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 };
                 let subst = self.type_subst(tn, args);
-                if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
+                if let Some(f) = def.field(&name.name) {
                     return f.ty.subst(&subst);
                 }
-                if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                if let Some((_, t)) = def.property(&name.name) {
                     return t.subst(&subst);
                 }
                 if let Some(t) = self.inherited_property(&def, &name.name) {
@@ -6893,6 +6926,7 @@ impl Checker<'_> {
             match b {
                 Ty::Named(iface, args) => {
                     let subst = self.type_subst(iface, args);
+                    self.note_member(iface, &name.name);
                     if let Some(m) = self.method_of(iface, &name.name) {
                         // Which interface's member this is, for editors: the bound says.
                         self.locals
@@ -6901,7 +6935,7 @@ impl Checker<'_> {
                         return m.func_ty().subst(&subst);
                     }
                     if let Some(def) = self.def(iface) {
-                        if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                        if let Some((_, t)) = def.property(&name.name) {
                             let t = t.subst(&subst);
                             self.locals
                                 .names
@@ -7198,9 +7232,7 @@ impl Checker<'_> {
             ExprKind::Name(id) => {
                 self.note_name(id);
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
-                    if self.outlives_the_call(&id.name) {
-                        self.touch_global(&id.name, id.span, &local.ty, local.mutable(), true);
-                    }
+                    self.touch_value(id, true);
                     self.resolve_as(id.span, Resolved::Local);
                     if !local.mutable() {
                         let mut d = Diagnostic::error(
@@ -7228,12 +7260,12 @@ impl Checker<'_> {
                     .and_then(|n| self.def(n))
                     .cloned()
                 {
-                    if let Some(f) = def.fields.iter().find(|f| f.name == id.name) {
+                    if let Some(f) = def.field(&id.name) {
                         self.resolve_as(id.span, Resolved::Field);
                         self.field_assign(&def, f.mutable, &id.name, id.span);
                         return f.ty.clone();
                     }
-                    if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == id.name) {
+                    if let Some((_, t)) = def.property(&id.name) {
                         self.resolve_as(id.span, Resolved::Member);
                         self.computed_assign(&id.name, id.span);
                         return t.clone();
@@ -7288,9 +7320,9 @@ impl Checker<'_> {
                 if let Ty::Named(n, _) = &bt {
                     self.reach(n, &name.name, name.span);
                     if let Some(def) = self.def(n).cloned() {
-                        if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
+                        if let Some(f) = def.field(&name.name) {
                             self.field_assign(&def, f.mutable, &name.name, name.span);
-                        } else if def.properties.iter().any(|(p, _)| *p == name.name) {
+                        } else if def.property(&name.name).is_some() {
                             self.computed_assign(&name.name, name.span);
                         }
                     }
@@ -7776,6 +7808,9 @@ impl Checker<'_> {
         }
         if let Some(from) = self.error_from(failed, &wanted) {
             self.need(&from.uses, span, Why::Calls(&format!("{wanted}.From")));
+            if let Ty::Named(n, _) = &*wanted {
+                self.note_member(n, "From");
+            }
             return;
         }
         let mut d = Diagnostic::error(
@@ -8117,6 +8152,9 @@ impl Checker<'_> {
     }
 
     fn call_of(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
+        if let Some(t) = self.foreign_call(callee, args) {
+            return t;
+        }
         match &callee.kind {
             ExprKind::Name(id) => {
                 // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases whatever a type
@@ -9193,20 +9231,21 @@ impl Checker<'_> {
         // `Http.Serve(handler)`: what the handler touches and mentions, a lambda's body
         // included, is kept under a key of the call's own, and a handler that keeps state
         // is refused (`state.rs`, C0295).
-        if name.name == "Serve" && self.ctx.serving.is_none() {
+        if name.name == "Serve" && !self.ctx.serving {
             let serves = matches!(&bt, Ty::TypeName(tn) if self.def(tn).is_some_and(|d| {
                 std_ns::is_std(d.span) && crate::project::short(&d.name) == "Http"
             }));
             if serves {
                 let written = args.first().map_or(span, |a| a.value.span);
                 let key = self.note_handler(span, written);
-                // The function the call is in mentions the handler.
-                self.note_call(key.clone());
-                let outer = self.ctx.state_key.replace(key);
-                self.ctx.serving = Some(self.scopes.len());
+                self.ctx.frames.push((key.clone(), self.scopes.len()));
+                self.ctx.serving = true;
                 let result = self.method_call(bt, name, args, expected, span);
-                self.ctx.serving = None;
-                self.ctx.state_key = outer;
+                self.ctx.serving = false;
+                self.ctx.frames.pop();
+                if let Some(a) = args.first() {
+                    self.note_handler_value(&key, &a.value);
+                }
                 return result;
             }
         }
@@ -9215,7 +9254,7 @@ impl Checker<'_> {
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
             self.reach(tn, &name.name, name.span);
-            self.note_method_call(tn, &name.name);
+            self.note_member(tn, &name.name);
         }
         let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
         if scalar && name.name == "ToString" && args.is_empty() {
@@ -9235,6 +9274,7 @@ impl Checker<'_> {
         }
         // What an `extend` block added to a type the program didn't declare.
         if let Some(sig) = self.ext_method(&bt, &name.name) {
+            self.note_member(&bt.to_string(), &name.name);
             return self.call_sig(&sig, &[], None, args, &name.name, span);
         }
         // `words.ToString(w => w.Length > 3)`: a member every value has, called on a type
@@ -9321,7 +9361,7 @@ impl Checker<'_> {
                             }
                         };
                     }
-                    if let Some(sig) = def.methods.iter().find(|m| m.name == name.name).cloned() {
+                    if let Some(sig) = def.method(&name.name).cloned() {
                         if !sig.is_static {
                             self.err(
                                 Diagnostic::error(
@@ -9689,6 +9729,7 @@ impl Checker<'_> {
         let Some(def) = self.def(tn).cloned() else {
             return Ty::Unknown;
         };
+        self.note_construct(&def.name);
         // A host object is made in JavaScript (decision 0085).
         if self.syms.hosts.contains_key(tn) {
             let shown = crate::project::short(tn).to_string();

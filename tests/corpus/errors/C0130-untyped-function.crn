@@ -1,0 +1,3 @@
+// With no types there is nothing to write them from: the fix is a person's.
+function greet(name) { return $"Hello {name}"; }
+Console.Print(greet("Ada"));

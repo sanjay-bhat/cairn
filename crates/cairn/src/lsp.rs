@@ -402,7 +402,10 @@ impl Server {
                 let key = self.key(uri);
                 if self.db.in_project(&key) {
                     // Still a file of the project: what is on disk is its text again.
-                    if let Ok(text) = std::fs::read_to_string(&key) {
+                    let root = self.project.as_ref().map(|p| p.root.clone());
+                    let on_disk =
+                        root.and_then(|r| crate::inside::read(&r, std::path::Path::new(&key)).ok());
+                    if let Some(text) = on_disk {
                         self.db.set_file(&key, text);
                     }
                 } else {
@@ -505,7 +508,7 @@ impl Server {
             let its_uri = known.get(&at).cloned().unwrap_or_else(|| path_uri(&at));
             let text = match self.open.get(&its_uri) {
                 Some(open) => open.clone(),
-                None => std::fs::read_to_string(&m.path).unwrap_or_default(),
+                None => found.read(&m.path).unwrap_or_default(),
             };
             // The file was the editor's own until now.
             self.db.remove_file(&its_uri);
@@ -525,7 +528,7 @@ impl Server {
             if self.open.contains_key(uri) {
                 continue;
             }
-            if let Ok(text) = std::fs::read_to_string(key) {
+            if let Ok(text) = crate::inside::read(&project.root, std::path::Path::new(key)) {
                 self.db.set_file(key, text);
             }
         }

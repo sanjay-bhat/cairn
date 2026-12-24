@@ -46,7 +46,7 @@ fn plain(name: &str) -> String {
 const RANGE: &str = "part of a list is a range: `xs[1..4]`, or `xs[1..]` for the rest";
 const PART: &str = "part of a string is a range: `s[1..4]`, or `s[2..]` for the rest";
 const PLACE: &str = "it gives an option, `None` when the place isn't there; `x[i]` is for one you know is there, and counting starts at 0";
-const IS_A_LIST: &str = "this is a list already: `Where` and `Select` give one";
+const IS_A_LIST: &str = "this is a list already";
 const PAIRS: &str = "a map is gone over in pairs: `foreach ((key, value) in m) { ... }`";
 const IN_PLACE: &str =
     "it puts the list itself in order and gives nothing back; `xs[..]` is a copy to keep the old order in";
@@ -597,6 +597,7 @@ impl Checker<'_> {
             .find(|(n, _)| *n != name.name && plain(n) == word)
             .map(|(n, _)| Same(n));
         match theirs.or(own) {
+            Some(Write(IS_A_LIST)) => self.already_a_list(name, d),
             Some(word) => self.use_word(word, base, name, &members, d),
             None => match nearest(&name.name, members.iter().map(|(n, _)| *n)) {
                 Some(s) => d.with_fix(format!("change it to `{s}`"), vec![change(name, s)]),
@@ -615,8 +616,7 @@ impl Checker<'_> {
             Ty::Named(tn, _) => {
                 self.method_of(tn, &name.name).is_some()
                     || self.def(tn).is_some_and(|d| {
-                        d.fields.iter().any(|f| f.name == name.name)
-                            || d.properties.iter().any(|(n, _)| *n == name.name)
+                        d.field(&name.name).is_some() || d.property(&name.name).is_some()
                     })
             }
             t => stdlib::member(t, &name.name).is_some(),
@@ -727,11 +727,11 @@ impl Checker<'_> {
                             change(name, to.into()),
                             Edit {
                                 span: f.span,
-                                replacement: self.text_at(start.span).into(),
+                                replacement: self.text_of(start.span).into(),
                             },
                             Edit {
                                 span: start.span,
-                                replacement: self.text_at(f.span).into(),
+                                replacement: self.text_of(f.span).into(),
                             },
                         ];
                         return d.with_fix(format!("{message}, its start first"), edits);
@@ -773,14 +773,14 @@ impl Checker<'_> {
         if key.named || value.named {
             return d;
         }
-        let of = self.text_at(Span::new(c.call.start as usize, c.name.start as usize));
+        let of = self.text_of(Span::new(c.call.start as usize, c.name.start as usize));
         let Some(of) = of.trim_end().strip_suffix('.') else {
             return d;
         };
         let new = format!(
             "{of}[{}] = {}",
-            self.text_at(key.span),
-            self.text_at(value.span)
+            self.text_of(key.span),
+            self.text_of(value.span)
         );
         let alone = self.stmt_expr == Some(c.call);
         let message = match new.contains('\n') {
@@ -795,12 +795,6 @@ impl Checker<'_> {
             true => d.with_certain_fix(message, edits),
             false => d.with_fix(message, edits),
         }
-    }
-
-    /// The program's own text at `span`.
-    fn text_at(&self, span: Span) -> &str {
-        let at = |n: u32| (n.saturating_sub(self.base)) as usize;
-        self.src.get(at(span.start)..at(span.end)).unwrap_or("")
     }
 }
 

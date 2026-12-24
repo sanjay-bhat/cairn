@@ -1,0 +1,7 @@
+error[C0130]: Cairn has no `? :`
+  --> errors/C0130-conditional.crn:2:50
+   |
+ 2 | string Size(int n) => n > 100 ? "large" : n > 10 ? "medium" : "small";
+   |                                                  ^ `if` gives a value: `if (c) a else b`
+help: write it as an `if`
+

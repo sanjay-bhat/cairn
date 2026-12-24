@@ -290,6 +290,7 @@ pub fn type_str(t: &Type) -> String {
             ts.iter().map(type_str).collect::<Vec<_>>().join(", ")
         ),
         TypeKind::Optional(inner) => format!("{}?", type_str(inner)),
+        TypeKind::Unknown => "_".to_string(),
     }
 }
 

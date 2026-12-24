@@ -191,6 +191,8 @@ const makeDb = (hooks) => {
       whole = made.sourceSQL;
       columns = made.columns().length;
     } catch (e) {
+      // Node 24.24 won't prepare a text with nothing in it, and gives no number for that.
+      if (e.errcode === undefined && e.code === "ERR_INVALID_ARG_VALUE") throw refused("isn't a `select`, `insert`, `update` or `delete`");
       if (e.errcode === 23) throw refused("does something this run isn't granted, or no program may");
       const why = dbFailure(e);
       throw why.name === "Failed" ? refused(`can't be prepared: ${dbSays(e)}`) : why.name === "TooLarge" ? refused("is too long") : why;

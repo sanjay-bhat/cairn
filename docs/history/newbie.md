@@ -870,6 +870,8 @@ Decision 116 is about the notebook. A server isn't allowed to remember one visit
 
 Decision 117 is about accents. People arrive speaking other languages, and out come `throw` and `switch` and `const`, because that's what mouths do. We used to answer each one with a small riot: eleven complaints for one `switch`, not one of which mentioned the word they needed. Now the compiler hears the accent, says the Cairn word once, and carries on with the conversation. It's a lot of code for good manners. But good manners are most of what a compiler has to offer a stranger.
 
+Decision 118 is about directions. We had built a decent town, and a visitor walked in and asked where the language was. Nobody had written it down anywhere a visitor would look. There was a sign to a shop we'd closed, a map that stopped being true whenever a street moved, and a guide who, asked for a street that has never existed, said it wasn't open *yet*. So: one page that says what the language is, a map that redraws itself, and a guide who knows the difference between "not yet" and "no".
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

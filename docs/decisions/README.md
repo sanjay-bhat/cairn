@@ -118,5 +118,6 @@ Each record states one design decision, the options that were considered and why
 | [0112](0112-small-things-before-v0-1.md) | A tool is never sent `null` for a number that is `NaN` or infinite; `namespace` gets an error of its own; `chore:` alone makes no stable release; and four things the documentation owed | Accepted (v0) |
 | [0116](0116-what-cant-be-followed-may-keep-state.md) | What the checker can't follow may keep state (C0295); a server bounds the bodies it holds; a `POST` from another site is known by what the browser says | Accepted (v0) |
 | [0117](0117-one-error-for-anothers-habit.md) | A habit from another language (`throw`, `switch`, `? :`) gets one error, C0130, that says what Cairn has | Accepted (v0) |
+| [0118](0118-what-the-package-tells-a-newcomer.md) | What a newcomer is told is true and stays true: the language in one page, types that Vite keeps up to date, an unknown `using` is an error | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

@@ -4806,6 +4806,30 @@
      "sources": [
       "decision:0117"
      ]
+    },
+    {
+     "id": "d0118-map",
+     "title": "The map that redraws itself",
+     "scene": "fork",
+     "caption": "The streets moved. The map in the visitor's hand did not, and TypeScript walked them into a wall.",
+     "options": [
+      {
+       "label": "The build redraws the map",
+       "chosen": true
+      },
+      {
+       "label": "Trust somebody to remember"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A file Cairn didn't write is never overwritten."
+      }
+     ],
+     "sources": [
+      "decision:0118"
+     ]
     }
    ]
   },

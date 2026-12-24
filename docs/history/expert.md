@@ -1171,6 +1171,12 @@ Record: [0116](../decisions/0116-what-cant-be-followed-may-keep-state.md).
 
 Record: [0117](../decisions/0117-one-error-for-anothers-habit.md).
 
+### 0118: what a newcomer is told stays true
+
+**Decided** on 24 December 2026, from the same newcomer's other stumbles. The Vite plugin writes a program's types again whenever it builds it, **over** leaving that to a command someone has to remember, because types that are behind let TypeScript pass a wrong call. The language got a page of its own for people who know TypeScript or C#, compiled on every change like the specification. **Cost:** a build writes a file into the source folder, and a program with `using Std.Collections;`, which never was a namespace, stops checking.
+
+Record: [0118](../decisions/0118-what-the-package-tells-a-newcomer.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

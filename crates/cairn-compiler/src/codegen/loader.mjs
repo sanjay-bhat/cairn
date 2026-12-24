@@ -173,6 +173,7 @@ const first = (a, b) =>
     apply(coreThen, b, [resolve, reject]);
   });
 const hasOwn = Object.hasOwn;
+const fround = Math.fround;
 const isInteger = Number.isInteger;
 // Writes `v` as the own property `k` of `o`, an object or an array just made that nothing
 // else holds, so that no setter on a prototype sees the value or swallows it (decision
@@ -5130,6 +5131,8 @@ function jsonIn(d, v, cx, path, depth, strict) {
     if (d === "double" || d === "float") {
       // `1e400` is no `double`: read as infinity, it would be written back as `null`.
       const x = typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : jsonWrong(d, v, cx, path);
+      // And `1e39` is no `float`, which holds up to about 3.4e38.
+      if (d === "float" && x - x === 0 && fround(x) - fround(x) !== 0) throw new WrongShape(path, "a number too large for a `float`", "float");
       return x - x === 0 ? x : jsonWrong(d, v, cx, path);
     }
     if (d === "void") return undefined;

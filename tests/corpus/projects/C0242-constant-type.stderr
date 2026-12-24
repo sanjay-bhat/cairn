@@ -4,6 +4,7 @@ error[C0242]: the constant `Total` needs its type written
  6 | let Total = Each * Count;
    |     ^^^^^ its value isn't a single literal
    = note: a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`
+   = note: a top-level `let` outside `src/main.crn` is a constant for the whole project, whose files read its type before any value is worked out; a `let` in a function, or in a program of one file, needs no type
 
 error[C0242]: the constant `Currency` needs its type written
   --> src/prices.crn:7:12
@@ -13,4 +14,39 @@ error[C0242]: the constant `Currency` needs its type written
    = note: every public declaration has its types written, so what a file offers is read from that file alone
 help: write `: string`
 
-Checked 2 files: 2 errors.
+error[C0242]: the constant `Hours` needs its type written
+  --> src/prices.crn:9:5
+   |
+ 9 | let Hours = 14 * 24;
+   |     ^^^^^ its value isn't a single literal
+   = note: a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`
+   = note: a top-level `let` outside `src/main.crn` is a constant for the whole project, whose files read its type before any value is worked out; a `let` in a function, or in a program of one file, needs no type
+help: write `: int`
+
+error[C0242]: the constant `Label` needs its type written
+  --> src/prices.crn:10:5
+   |
+10 | let Label = $"at most {Hours} hours";
+   |     ^^^^^ its value isn't a single literal
+   = note: a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`
+   = note: a top-level `let` outside `src/main.crn` is a constant for the whole project, whose files read its type before any value is worked out; a `let` in a function, or in a program of one file, needs no type
+help: write `: string`
+
+error[C0242]: the constant `Circle` needs its type written
+  --> src/prices.crn:11:5
+   |
+11 | let Circle = Math.PI * 2.0;
+   |     ^^^^^^ its value isn't a single literal
+   = note: a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`
+   = note: a top-level `let` outside `src/main.crn` is a constant for the whole project, whose files read its type before any value is worked out; a `let` in a function, or in a program of one file, needs no type
+help: write `: double`
+
+error[C0242]: the constant `Unsure` needs its type written
+  --> src/prices.crn:12:5
+   |
+12 | let Unsure = Later * 2;
+   |     ^^^^^^ its value isn't a single literal
+   = note: a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`
+   = note: a top-level `let` outside `src/main.crn` is a constant for the whole project, whose files read its type before any value is worked out; a `let` in a function, or in a program of one file, needs no type
+
+Checked 2 files: 6 errors.

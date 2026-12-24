@@ -1,0 +1,63 @@
+error[C0203]: `List<int>` has no member `map`
+  --> errors/C0203-foreign-members.crn:8:17
+   |
+ 8 | let mapped = xs.map(x => x * 2);
+   |                 ^^^ not in the standard library
+help: change it to `Select`
+
+error[C0203]: `List<int>` has no member `filter`
+  --> errors/C0203-foreign-members.crn:9:15
+   |
+ 9 | let kept = xs.filter(x => x > 1);
+   |               ^^^^^^ not in the standard library
+help: change it to `Where`
+
+error[C0203]: `List<int>` has no member `push`
+  --> errors/C0203-foreign-members.crn:10:4
+   |
+10 | xs.push(4);
+   |    ^^^^ not in the standard library
+help: change it to `Add`
+
+error[C0203]: `List<int>` has no member `length`
+  --> errors/C0203-foreign-members.crn:11:18
+   |
+11 | Console.Print(xs.length);
+   |                  ^^^^^^ not in the standard library
+help: change it to `Count`
+
+error[C0203]: `string` has no member `toUpperCase`
+  --> errors/C0203-foreign-members.crn:12:20
+   |
+12 | Console.Print(text.toUpperCase());
+   |                    ^^^^^^^^^^^ not in the standard library
+help: change it to `ToUpper`
+
+error[C0203]: `string` has no member `substring`
+  --> errors/C0203-foreign-members.crn:13:20
+   |
+13 | Console.Print(text.substring(1, 3));
+   |                    ^^^^^^^^^ not in the standard library
+   = note: part of a string is a range: `s[1..4]`, or `s[2..]` for the rest
+
+error[C0203]: `List<int>` has no member `reduce`
+  --> errors/C0203-foreign-members.crn:14:18
+   |
+14 | Console.Print(xs.reduce((a, x) => a + x, 0));
+   |                  ^^^^^^ not in the standard library
+   = note: the value to start from comes first: `xs.Fold(0, (sum, x) => sum + x)`
+help: change it to `Fold`, its start first
+
+error[C0203]: `int` has no member `toString`
+  --> errors/C0203-foreign-members.crn:15:17
+   |
+15 | Console.Print(n.toString());
+   |                 ^^^^^^^^ a number has only `ToString` and `CompareTo`
+help: change it to `ToString`
+
+error[C0203]: `List<int>` has no member `Banana`
+  --> errors/C0203-foreign-members.crn:16:18
+   |
+16 | Console.Print(xs.Banana);
+   |                  ^^^^^^ not in the standard library
+

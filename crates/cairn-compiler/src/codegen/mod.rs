@@ -612,7 +612,7 @@ const CURRENT_PHASE: u8 = 5;
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";
 const NO_PHASE: &str = "no phase of the roadmap has taken this on yet";
-const AFTER_V0_1_NOTE: &str = "this is planned for after v0.1";
+pub(crate) const AFTER_V0_1_NOTE: &str = "this is planned for after v0.1";
 
 /// The phase to give `unsupported` for a gap that decision 0104 moved to after v0.1: work
 /// that is wanted and has no phase yet.

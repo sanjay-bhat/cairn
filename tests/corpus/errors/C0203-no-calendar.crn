@@ -1,0 +1,14 @@
+// A moment has no calendar yet, and neither it nor any type with an order of its own takes
+// a name it doesn't have for something a later phase will bring.
+using Std.Time;
+
+record Size(int N) : Comparable<Size> {
+    public int CompareTo(Size other) => N.CompareTo(other.N);
+}
+
+let start = Instant.FromUnixMilliseconds(0L);
+Console.Print(start.Year);
+Console.Print(start.Banana);
+Console.Print(start.AddDays(2));
+Console.Print(Duration.Days(2).Hours);
+Console.Print(Size(3).Banana);

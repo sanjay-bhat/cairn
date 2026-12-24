@@ -133,7 +133,8 @@ fn each_provider_is_spoken_to_and_read_as_it_should_be() {
     let out = Command::new(node).arg(script).output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     let last: Vec<&str> = said.lines().rev().take(20).collect();
-    assert!(out.status.success(), "{last:#?}");
+    let wrong = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{last:#?}\n{wrong}");
 }
 
 const ASKS: &str = r#"using Std.Ai;

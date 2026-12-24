@@ -25,9 +25,12 @@ const OTHER = "sk_demo_the_other_one";
 
 const claude = (over = {}) => ({ id: "msg_1", type: "message", role: "assistant", content: [{ type: "text", text: "hello" }], stop_reason: "end_turn", stop_details: null, usage: { input_tokens: 10, output_tokens: 5 }, ...over });
 const chat = (message = {}, over = {}, choice = {}) => ({ id: "c1", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: "hello", refusal: null, ...message }, finish_reason: "stop", ...choice }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }, ...over });
+// An array this deep is written by hand: `JSON.stringify` runs out of stack on it, on Linux
+// sooner than on a Mac.
+const DEEP = "an array 5,000 deep";
 const says = (body, status = 200, headers = {}) => (req, res) => {
   res.writeHead(status, { "content-type": "application/json", ...headers });
-  res.end(typeof body === "string" ? body : JSON.stringify(body));
+  res.end(typeof body === "string" ? body : JSON.stringify(body).replaceAll(JSON.stringify(DEEP), "[".repeat(5000) + "]".repeat(5000)));
 };
 const wrong = (type, message, status, headers, code) => says({ type: "error", error: { type, message, ...(code ? { details: { error_code: code } } : {}) }, request_id: "req_1" }, status, headers);
 const wrongAi = (code, type, message, status, headers) => says({ error: { message, type, param: null, code } }, status, headers);
@@ -189,7 +192,7 @@ async function cases(made, first = false) {
   same("anthropic refuses, with a category", await refused({ type: "refusal", category: "cyber", explanation: null }).fails(), ["Refused", { why: "cyber" }]);
   same("anthropic refuses, and says nothing", await refused(null).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
   // Anything JSON can be may stand where the words should.
-  const deep = JSON.parse("[".repeat(5000) + "]".repeat(5000));
+  const deep = DEEP;
   const deeper = `{"content":[],"stop_reason":"refusal","stop_details":{"category":7,"explanation":${"[".repeat(200_000) + "]".repeat(200_000)}},"usage":{"input_tokens":3,"output_tokens":0}}`;
   same("anthropic refuses, with no words but an array", await run("anthropic", says(deeper)).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
   same("anthropic refuses, with a category beside it", await refused({ category: "cyber", explanation: { a: 1 } }).fails(), ["Refused", { why: "cyber" }]);

@@ -133,7 +133,8 @@ jobs:
           # An Intel Mac, with the same Safari: `macos-latest` is Apple silicon, which GitHub
           # is often short of. It cancels a job that waits 15 minutes for one, and that
           # stopped two releases running (23 and 24 December 2026).
-          - { os: macos-26-intel, node: 24, hosts: "safari" }
+          # Not `macos-26-intel`: there Safari takes the session and then never answers.
+          - { os: macos-15-intel, node: 24, hosts: "safari" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

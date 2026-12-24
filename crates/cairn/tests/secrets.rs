@@ -119,7 +119,8 @@ fn a_key_is_found_however_it_is_written_and_cut() {
     let out = Command::new(node).arg(script).output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     let last: Vec<&str> = said.lines().rev().take(20).collect();
-    assert!(out.status.success(), "{last:#?}");
+    let wrong = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{last:#?}\n{wrong}");
 }
 
 /// Which lists of pictures a page kit without `Net` sets, read as a browser reads them: it

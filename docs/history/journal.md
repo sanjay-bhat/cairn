@@ -5785,6 +5785,9 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **A refund of nothing in particular** (decision 0112). A tool given `0.0 / 0.0` was sent `null`, because that is what JavaScript writes for a number JSON hasn't got. The same writer is right for a report and wrong for a till, so a tool's arguments have their own rule.
 - **An example in the documentation was wrong for ten minutes**, because it was typed and not run: `ReadText(...)?.Split` is C#'s `?.`, and wants `(...)?`. The compiler said so. Every example in a new section gets run before it is kept.
 - **The Safari test runs on an Intel Mac now.** `macos-latest` means Apple silicon, the machines GitHub is short of. Its Intel ones have the same Safari and nobody queues for them. Three releases had been worked around before anybody asked whether there was another kind of Mac.
+- **The first Intel Mac we picked had a Safari that says hello and never speaks again.** It sat for eleven minutes without a word in the log. A throwaway branch ran the same step on both Intel machines, timed: `macos-15-intel` finished in 54 seconds, and `macos-26-intel` was still sitting there. The test has a time limit now, so the next silence has a sentence attached.
+- **v0.0.68 came out on its fourth try,** once GitHub had a Mac of the scarce kind. Nothing in it had been wrong: it had only been waiting.
+- **The pinned Action was used by a real workflow, not only by its test.** Pinned to v0.0.68's commit it ran v0.0.68 on Linux and on a Mac, stopped on a program with an error, and refused a commit that no release was made from.
 
 ## 2026-12-24: the database and the AI library begin
 
@@ -5802,3 +5805,4 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **SQL's own clock is refused,** `current_timestamp` and its friends, even as a column's default. A test can't set it, and it would be a way to tell the time that never asked for `Clock`.
 - **A Cairn program can ask a model a question and get a typed answer back.** `await Llm.Ask<Review>(...)` runs, against a stand-in for each provider: no key exists yet and nothing was paid. A test that asks still fails, on purpose, until answers can be recorded.
 - **It is too big before compression.** Example 8 is 45 KB to download, inside its 60, and 182 KB unpacked, over the 150 that decision 0007 allows. Asking a question brings the whole of HTTP with it, streams included. The next builder looks for the cut.
+- **A test's own pretend provider fell over on Linux and not on a Mac.** It wrote an answer nested 5,000 deep with `JSON.stringify`, which has less stack to stand on there. The library was fine. The test had also thrown away the error that said so, and shows it now.

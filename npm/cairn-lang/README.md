@@ -13,8 +13,8 @@ read. New to the language? [One page](https://cairnlang.ing/language/) covers it
 TypeScript or C#.
 
 This package is the whole compiler as WebAssembly: check, build, run, format and type Cairn
-programs with Node 22 or later. It is early (v0.0): names may still change, and
-[what v0.1 promises](https://cairnlang.ing/promises/) says what will hold from v0.1.0.
+programs with Node 22 or later. It is young, and
+[what v0.1 promises](https://cairnlang.ing/promises/) says what holds in every `0.1.x`.
 
 ```sh
 npx --no-install cairn check src/main.crn

@@ -43,6 +43,7 @@ A project is a folder with a `cairn.toml`. This one also says what the program m
 [package]
 name = "books"
 version = "0.1.0"
+cairn = "0.1"
 
 [run]
 grant = ["Net(127.0.0.1:8431)"]
@@ -51,7 +52,7 @@ grant = ["Net(127.0.0.1:8431)"]
 BOOKS_KEY = "127.0.0.1:8431"
 ```
 
-`BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`. A secret listed here needs no grant of its own, though the program still says `uses Env`.
+`cairn` is the oldest Cairn the project works with ([what v0.1 promises](promises.md)). `BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`. A secret listed here needs no grant of its own, though the program still says `uses Env`.
 
 What the program works out goes in a file of its own, with its test beside it. Save it as `src/books.crn`:
 

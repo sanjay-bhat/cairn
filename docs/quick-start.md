@@ -257,7 +257,9 @@ before you throw it. [The threat model](threat-model.md) says exactly what
 a run guarantees, what that rests on, and what it doesn't claim. Read it before you point this at
 anything you'd miss. Cairn is a pre-release with one maintainer.
 
-Next: [a program of your own, with a key it can't read](your-own-program.md).
+Next: [a program of your own, with a key it can't read](your-own-program.md), and
+[the language in one page](language.md), for people who know TypeScript or C#. Everything else is
+under [the documentation](README.md).
 
 Something in this page didn't work, or took too long to understand?
 [Tell us](https://github.com/sanjay-bhat/cairn/issues): that is what we most want to hear.

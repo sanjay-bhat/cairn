@@ -1,8 +1,10 @@
 # The standard library
 
-Every public type and member of the standard library's namespaces, written by `scripts/std_reference.py` from the library's own source; don't edit it. What a program sees without them (`string`, `List`, `Map`, `Option`, `Result`, `Console`, `Log`, `Assert`) is in the spec: [types](../spec/02-types.md), [the runtime](../spec/07-runtime.md) and [testing](../spec/05-ai.md).
+Every public type and member of the standard library's namespaces, written by `scripts/std_reference.py` from the library's own source; don't edit it. What a program sees without them (`string`, `List`, `Map`, `Option`, `Result`, `Console`, `Log`, `Assert`) is in [the built-in types](stdlib.md), member by member; [the language in one page](language.md) shows them at work.
 
 `using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown. [Your own program](your-own-program.md) uses some of it, start to end.
+
+There is nothing here for files, command-line arguments, standard input or a database, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.
 
 ## Std.Http
 
@@ -187,7 +189,7 @@ record JsonError(string Path, string Wanted, string Found)
 JSON text, written and read.
 
 - `static string Write<T>(T value)`: `value` as JSON text. A number JSON can't hold (not finite) is written `null`.
-- `static Result<T, JsonError> Read<T>(string text, bool strict = true)`: `text` read as a `T`. Exactly, unless `strict: false`: a property the type doesn't have is an `Err` that names it, as is one given twice. With `strict: false`, as a client reads an API it doesn't own: a property fills the field of its name whatever its case, `_` or `-`, and one the type doesn't have is passed over.
+- `static Result<T, JsonError> Read<T>(string text, bool strict = true)`: `text` read as a `T`. Exactly, unless `strict: false`: a property the type doesn't have is an `Err` that names it, as is one given twice. With `strict: false`, as a client reads an API it doesn't own: a property fills the field of its name whatever its case, `_` or `-`, and one the type doesn't have is passed over. Either way, a field whose property isn't there is an `Err`, even one with a default value: a default is for whoever makes a `T` in a program. For one that may be left out, write a type with `?` (`bool? Member`), which is then `None`, and say what that means where you use it: `r.Member ?? false`.
 
 ## Std.Time
 

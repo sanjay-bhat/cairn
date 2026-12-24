@@ -38,7 +38,20 @@ SITE_PAGES = {
     "docs/threat-model.md": "threat-model/",
     "docs/promises.md": "promises/",
     "docs/standard-library.md": "standard-library/",
+    "docs/language.md": "language/",
+    "docs/README.md": "docs/",
+    "docs/stdlib.md": "docs/built-in-types/",
+    "docs/agents.md": "docs/agents/",
+    "docs/commands.md": "docs/commands/",
+    "docs/deploying.md": "docs/deploying/",
+    "docs/editors.md": "docs/editors/",
+    "docs/errors.md": "docs/errors/",
+    "spec/README.md": "spec/",
 }
+
+# The spec's chapters, in order: `spec/02-types.md` is the page /spec/types/.
+CHAPTERS = sorted(f for f in os.listdir(os.path.join(ROOT, "spec")) if re.match(r"^\d\d-.*\.md$", f))
+SITE_PAGES.update({f"spec/{f}": f"spec/{f[3:-3]}/" for f in CHAPTERS})
 
 # Documents that are pages of the site as they are: (file, title, description).
 DOCUMENTS = [
@@ -52,7 +65,39 @@ DOCUMENTS = [
      "Which parts of Cairn stay as they are in every 0.1.x release, which may change, and how a project says which Cairn it is for."),
     ("docs/standard-library.md", "Cairn's standard library: every type and member",
      "Requests, settings and secrets, JSON, time, hashes and the page: each public type and member, written from the library's own source."),
+    ("docs/language.md", "Cairn for people who know TypeScript or C#",
+     "What you would write and what Cairn writes, side by side: enums with data, match, Option and Result, constants, dates, sorting and maps."),
+    ("docs/README.md", "Cairn's documentation",
+     "Every guide, the language reference, the standard library and the error codes, in the order they are worth reading."),
+    ("docs/agents.md", "Cairn for coding agents",
+     "What a coding agent can ask the Cairn compiler for, how to connect one, and what to give a model that writes Cairn."),
+    ("docs/stdlib.md", "Cairn's built-in types: every member",
+     "Every member of string, List, Map, Set, Option, Result, the numbers and Console, with its signature and whether it can fail."),
+    ("docs/commands.md", "What a `cairn` command's exit code means",
+     "What each command of `cairn` ends with, for scripts, CI and agents, and which of them the npm package leaves out."),
+    ("docs/deploying.md", "Deploying a Cairn service",
+     "What you ship, how to start it, its memory, its logs, how it stops, and what isn't built yet."),
+    ("docs/editors.md", "Cairn in your editor",
+     "The language server and the editor packages."),
+    ("docs/errors.md", "Every Cairn error code",
+     "What each error means and what the compiler offers to do about it."),
+    ("spec/README.md", "The Cairn language reference",
+     "The specification of the Cairn language, chapter by chapter: syntax, types, permissions, async, AI, modules, the runtime and databases."),
 ]
+DOCUMENTS += [
+    (f"spec/{f}", f"Cairn reference: {f[3:-3].replace('-', ' ')}",
+     f"Chapter {int(f[:2])} of the Cairn language's specification, with what isn't built yet marked where it is written.")
+    for f in CHAPTERS
+]
+
+# What every page of the spec says first. The chapters are the whole design; which parts
+# run is said here and beside each program that waits for one.
+NOT_ALL_BUILT = """> **This is the design, and some of it isn't built yet.** A program marked **Not built yet**
+> doesn't run today, and neither does what the text calls planned, or puts in a later phase or after
+> v0.1: the AI library of [chapter 5](05-ai.md) and the databases of [chapter 8](08-databases.md)
+> are the large ones. `cairn check` never lets you find out late: it says C0301 of anything that
+> can't run yet. To write a program, start with [the language in one page](../docs/language.md).
+"""
 
 # What the search index is cut to, so a file that grows can't make the page slow. The
 # page's own limits (LIMITS in search.mjs) are a little above these.
@@ -68,6 +113,49 @@ def read(path):
     if path.endswith(".md"):
         text = re.sub(r"^<!-- .*? -->\n", "", text, flags=re.M | re.S)
     return text
+
+
+def for_page(source):
+    """A document as its page shows it. The spec's markers become words a reader sees: which
+    programs wait for something that isn't built, and which are there to show an error."""
+    with open(os.path.join(ROOT, source), encoding="utf-8") as f:
+        text = f.read()
+
+    def said(m):
+        kind, why = m.group(1), re.sub(r"\s+", " ", m.group(2)).strip()
+        if kind == "unchecked" and " comes " in why:
+            return f"\n**Not built yet:** {why}.\n\n"
+        if kind == "expect":
+            return f"\n*The compiler refuses this one, with {why}:*\n\n"
+        return ""
+
+    text = re.sub(r"^<!-- (unchecked|expect): (.*?) -->\n", said, text, flags=re.M | re.S)
+    text = re.sub(r"^<!-- .*? -->\n", "", text, flags=re.M | re.S)
+    if source.startswith("spec/"):
+        title, rest = text.split("\n", 1)
+        text = f"{title}\n\n{NOT_ALL_BUILT}{rest}"
+    return text
+
+
+def for_reader(text, source):
+    """The same document as Markdown to fetch (`/spec/types.md`): its links are whole
+    addresses, to the Markdown of the site's own pages where they have one."""
+
+    def whole(m):
+        link = m.group(2)
+        path, _, anchor = link.partition("#")
+        full = os.path.normpath(os.path.join(os.path.dirname(source), path)) if path else source
+        if not re.match(r"^[a-z]+:", link) and any(d[0] == full for d in DOCUMENTS):
+            return f"{m.group(1)}({SITE}{markdown_of(full)}{'#' + anchor if anchor else ''})"
+        return f"{m.group(1)}({resolve(link, source, SITE)})"
+
+    parts = re.split(r"(^```.*?^```|`[^`\n]+`(?!\]))", text, flags=re.S | re.M)
+    return "".join(p if i % 2 else re.sub(r"(\[[^\]]+\])\(([^)\s]+)\)", whole, p) for i, p in enumerate(parts))
+
+
+def markdown_of(source):
+    """Where a document's Markdown is on the site: `spec/types.md` for the page /spec/types/."""
+    return SITE_PAGES[source].rstrip("/") + ".md"
 
 
 def exists(path):
@@ -333,6 +421,12 @@ def build_index(story, home_of_history="./"):
     """Every entry of the search index, and how many of each kind there are."""
     entries = []
 
+    # Where a section of a document is: on its page of the site, if it has one.
+    def on_site(path):
+        if path not in SITE_PAGES:
+            return None
+        return lambda a: f"{home_of_history}../{SITE_PAGES[path]}" + (f"#{a}" if a else "")
+
     # Decision records: the record's summary line, then each of its sections.
     summaries = dict(re.findall(r"^\| \[(\d{4})\]\([^)]*\) \| (.*?) \| .*? \|$", read("docs/decisions/README.md"), flags=re.M))
     for name in sorted(os.listdir(os.path.join(ROOT, "docs/decisions"))):
@@ -360,7 +454,7 @@ def build_index(story, home_of_history="./"):
         if name.endswith(".md"):
             text = read(f"spec/{name}")
             chapter = clean_title(re.match(r"^# (.*)$", text, flags=re.M).group(1))
-            entries += document_entries("spec", f"spec/{name}", f"Spec: {chapter}", levels=(2, 3))
+            entries += document_entries("spec", f"spec/{name}", f"Spec: {chapter}", url_for=on_site(f"spec/{name}"), levels=(2, 3))
 
     # An error only a project of several files can have: its example is a folder under
     # tests/corpus/projects, shown as its files one after another.
@@ -399,7 +493,7 @@ def build_index(story, home_of_history="./"):
                 example = project_example(code)
             short = clean_title(meaning).split(". ")[0]
             text = meaning + (f" The compiler offers a fix: {fix}." if fix.strip() else "") + f" ({clean_title(heading)}.)"
-            entries.append(entry("error", f"{code}: {short}", text, blob("docs/errors.md", anchor), section=heading, example=example))
+            entries.append(entry("error", f"{code}: {short}", text, on_site("docs/errors.md")(anchor), section=heading, example=example))
 
     # The sample programs, with what the spec says each shows.
     shows = dict(re.findall(r"^\| \[([\w.-]+(?:\.crn|/))\]\([^)]*\) \| (.*?) \|$", read("spec/README.md"), flags=re.M))
@@ -459,12 +553,15 @@ def build_index(story, home_of_history="./"):
                                  home_of_history + f"story/#{panel['id']}", section=chapter["title"]))
 
     # The guides.
-    for path, name in (("docs/guide.md", "Guide for new contributors"), ("docs/agents.md", "Guide: connecting a coding agent"),
+    for path, name in (("docs/language.md", "Cairn for people who know TypeScript or C#"), ("docs/quick-start.md", "Quick start"),
+                       ("docs/your-own-program.md", "Your own program"), ("docs/standard-library.md", "Standard library"),
+                       ("docs/deploying.md", "Guide: deploying"), ("docs/commands.md", "Guide: exit codes"), ("docs/stdlib.md", "Built-in types"),
+                       ("docs/guide.md", "Guide for new contributors"), ("docs/agents.md", "Guide: connecting a coding agent"),
                        ("docs/editors.md", "Guide: editors"), ("README.md", "README"), ("CONTRIBUTING.md", "Contributing"),
                        ("AGENTS.md", "Notes for coding agents"), ("tests/corpus/README.md", "The test corpus"),
                        ("editors/README.md", "Editor packages")):
         if exists(path):
-            entries += document_entries("guide", path, name, levels=(2, 3), split_bullets=True)
+            entries += document_entries("guide", path, name, url_for=on_site(path), levels=(2, 3), split_bullets=True)
 
     counts = {}
     for e in entries:
@@ -1175,24 +1272,59 @@ def write_history(data, out):
             f.write(text)
         made.append("history/journal/")
 
-    # The quick start and the threat model. The address the quick start installs from names the
-    # newest release, as the home page's does; in the repository it says 0.0.X.
+    # The guides and the spec, each a page and the same as Markdown. The address the quick
+    # start installs from names the newest release, as the home page's does; in the
+    # repository it says 0.0.X.
     for source, title, description in DOCUMENTS:
         check_links(source)
-        text = read(source)
+        text = for_page(source)
         if data.get("release"):
             # The page names the release itself, so it doesn't ask for the number.
             text = re.sub(r"In the repository this page says `0\.0\.X`.*?\n\n", "", text, flags=re.S)
             text = text.replace("0.0.X", data["release"].lstrip("v"))
         path = SITE_PAGES[source]
-        body, headings = markdown(text, source, "../")
-        bar = f'<p class="formats">Also in <a href="{REPO}/blob/main/{source}">the repository</a>, as plain Markdown.</p>'
+        home = "../" * path.count("/")
+        body, headings = markdown(text, source, home)
+        plain_copy = markdown_of(source)
+        ways = [f'<a href="{home}{plain_copy}">Plain Markdown</a> (for coding agents)',
+                f'<a href="{REPO}/blob/main/{source}">in the repository</a>', f'<a href="{home}history/">search</a>']
+        # A chapter leads to the ones around it.
+        around = ""
+        if source.startswith("spec/") and source != "spec/README.md":
+            at = CHAPTERS.index(source[5:])
+            sides = [(CHAPTERS[at - 1], "Before")] if at else []
+            sides += [(CHAPTERS[at + 1], "Next")] if at + 1 < len(CHAPTERS) else []
+            links = [f'<a href="{home}spec/">All chapters</a>'] + [
+                f'{word}: <a href="{home}{SITE_PAGES["spec/" + f]}">{esc(clean_title(read("spec/" + f).split(chr(10), 1)[0].lstrip("# ")))}</a>'
+                for f, word in sides]
+            around = f'<p class="formats">{" · ".join(links)}</p>'
+        bar = f'<p class="formats">{" · ".join(ways)}</p>'
         page(path, title, description,
-             f'<div class="doc">{toc_html(headings)}<article class="prose">{bar}{body}</article></div>', "written")
+             f'<div class="doc">{toc_html(headings)}<article class="prose">{bar}{around}{body}{around}</article></div>', "written")
+        with open(os.path.join(out, plain_copy), "w", encoding="utf-8") as f:
+            f.write(for_reader(text, source))
         made.append(path)
+
+    write_llms(out)
 
     data["history"] = {"entries": len(entries), "panels": count, "chapters": len(story["chapters"])}
     return made
+
+
+def write_llms(out):
+    """/llms.txt: what a model should read about Cairn, and where. An address in it that the
+    site doesn't have stops the build."""
+    text = read("site/llms.txt")
+    for link in re.findall(r"\]\(([^)\s]+)\)", text):
+        if not link.startswith(SITE):
+            sys.exit(f"site/llms.txt: {link} isn't an address of the site")
+        if not os.path.isfile(os.path.join(out, link[len(SITE):])):
+            sys.exit(f"site/llms.txt: the site has no {link}")
+    missing = [f for f in CHAPTERS if SITE + markdown_of("spec/" + f) not in text]
+    if missing:
+        sys.exit(f"site/llms.txt doesn't name {', '.join(missing)}")
+    with open(os.path.join(out, "llms.txt"), "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 if __name__ == "__main__":

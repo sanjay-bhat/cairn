@@ -468,6 +468,7 @@ try {{ var t = localStorage.getItem("cairn-theme"); if (t) document.documentElem
     <b>cairn</b>
   </a>
   <a href="{home}">Home</a>
+  <a href="{home}docs/">Docs</a>
   <a href="{home}play/">Playground</a>
   <a href="{home}bench/">Benchmarks</a>
   <a href="{home}history/">History</a>

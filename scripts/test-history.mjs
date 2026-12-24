@@ -405,6 +405,40 @@ await test("nothing in the History folder is a kind of file the pages don't use"
   assert.equal(KINDS.length, new Set(KINDS.map(([k]) => k)).size);
 });
 
+// -------------------------------------------------------------------- the guides and the spec
+
+await test("every chapter of the spec is a page and Markdown, its links lead somewhere, and what isn't built says so", () => {
+  const chapters = readdirSync("spec").filter((n) => /^\d\d-.+\.md$/.test(n)).map((n) => `spec/${n.slice(3, -3)}`);
+  assert.ok(chapters.length >= 8);
+  const others = ["spec", "docs", "language", "docs/built-in-types", "docs/errors", "docs/agents", "standard-library", "your-own-program", "quick-start"];
+  const llms = readFileSync(resolve(site, "llms.txt"), "utf8");
+  for (const name of [...chapters, ...others]) {
+    const file = resolve(site, name, "index.html");
+    const page = readFileSync(file, "utf8");
+    for (const [, href] of page.matchAll(/<a [^>]*href="([^"]+)"/g)) {
+      if (/^[a-z]+:/.test(href)) continue;
+      const [path, anchor] = href.split("#");
+      const target = path === "" ? file : resolve(file, "..", path, path.endsWith("/") ? "index.html" : "");
+      assert.ok(statSync(target, { throwIfNoEntry: false })?.isFile(), `/${name}/ links to ${href}, and the site has no such page`);
+      if (anchor && target.endsWith(".html")) assert.ok(readFileSync(target, "utf8").includes(`id="${anchor}"`), `/${name}/ links to ${href}, and that page has no such heading`);
+    }
+    // The Markdown beside it: whole addresses, since it is read away from the site.
+    const text = readFileSync(resolve(site, `${name}.md`), "utf8").replace(/^```.*?^```/gms, "").replace(/`[^`\n]+`/g, "");
+    for (const [, link] of text.matchAll(/\]\(([^)\s]+)\)/g)) assert.match(link, /^https?:\/\//, `/${name}.md links to ${link}`);
+    if (name !== "docs") assert.ok(llms.includes(`https://cairnlang.ing/${name}.md`), `llms.txt doesn't name /${name}.md`);
+  }
+  // A program that waits for something not built says so above itself, on the page and in the text.
+  for (const [name, marker] of [["spec/databases", "08-databases.md"], ["spec/ai", "05-ai.md"]]) {
+    const waiting = (readFileSync(join("spec", marker), "utf8").match(/^<!-- unchecked: .* comes .*-->$/gm) ?? []).length;
+    assert.ok(waiting > 0, marker);
+    assert.equal((readFileSync(resolve(site, name, "index.html"), "utf8").match(/<strong>Not built yet:<\/strong>/g) ?? []).length, waiting, name);
+    assert.equal((readFileSync(resolve(site, `${name}.md`), "utf8").match(/^\*\*Not built yet:\*\*/gm) ?? []).length, waiting, name);
+  }
+  // The search leads to the site's own pages.
+  const found = search(index.entries, "opaque", { kind: "spec" });
+  assert.ok(found.total > 0 && found.results.every((r) => r.entry.url.startsWith("./../spec/")), "a search of the spec leaves the site");
+});
+
 // --------------------------------------------------------------------------- the whole site
 
 await test("the site's headers contain a mistake, and no page asks another host for anything", async () => {

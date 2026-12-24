@@ -1,6 +1,8 @@
-# The standard library, written down
+# The built-in types, member by member
 
-The v0.1 standard library's list ([decision 0041](decisions/0041-questions-and-promises.md)), set by what the film recommender in `apps/films/` reaches for, by what the model benchmark's failed answers reached for, and by the members accepted onto the roadmap. A member that isn't here isn't added in passing: the list changes by changing this page, in a decision record.
+`string`, `List`, `Map`, `Option`, `Result` and the rest of what every program has without a `using`, each member with its signature, and then what each namespace of the standard library is for. For the namespaces' own members, written out from their source, see [the standard library](standard-library.md); to see these at work, [the language in one page](language.md).
+
+This page is also the list that decides what the library has. The v0.1 standard library's list ([decision 0041](decisions/0041-questions-and-promises.md)), set by what the film recommender in `apps/films/` reaches for, by what the model benchmark's failed answers reached for, and by the members accepted onto the roadmap. A member that isn't here isn't added in passing: the list changes by changing this page, in a decision record.
 
 ## The rule
 
@@ -227,9 +229,10 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments written as one JSON object, and its answer read as the type it promised ([decision 0093](decisions/0093-code-modes-runner.md)). A program has no need to open it; `ToolError`, which it may name, needs no `using` | built |
 | `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
 | `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | after v0.1 |
+| `Std.Fs` | Files, and a program's arguments ([decision 0096](decisions/0096-v0-1-ends-at-phase-5.md)); [until then](your-own-program.md#what-a-program-cant-do-yet) | after v0.1 |
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | after v0.1 |
 
-There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
+There is no `Std.Collections`: lists, maps, sets and deques need no `using`. A `using` of a name under `Std` that isn't on this list is an error (C0240), and so is one of a namespace that is planned and not there yet, which says so (C0301).
 
 `Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto` and `Std.Dom` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 

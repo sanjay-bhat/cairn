@@ -770,10 +770,13 @@ struct FnCtx {
     /// The function or method being checked, as `state.rs` keys it: `Answer`, or
     /// `Cache#Get` for a method. A lambda in it counts as it.
     state_key: Option<String>,
-    /// Inside the check of an `Http.Serve(handler)` call, which sets `state_key` to the
-    /// handler's own: how many scopes there were where the call is written. A name from
-    /// one of those is from outside the handler, and outlives each request.
-    serving: Option<usize>,
+    /// The values being followed that the code is inside (`state.rs`), the handler of an
+    /// `Http.Serve(handler)` call among them: the key each is kept under, and how many
+    /// scopes there were where it is written. A name from one of those is from outside it,
+    /// and outlives each call of it.
+    frames: Vec<(String, usize)>,
+    /// Inside the check of an `Http.Serve(handler)` call.
+    serving: bool,
     /// Checking the members of an `extern class`, the one place an `extern` member is
     /// written (decision 0085).
     in_host_class: bool,
@@ -894,6 +897,7 @@ impl Checker<'_> {
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
         self.check_keys(&ty, t.span);
+        self.note_written_type(&ty);
         ty
     }
 
@@ -3210,6 +3214,7 @@ impl Checker<'_> {
             return;
         }
         let mut ctx = self.member_ctx(owner, true, None);
+        ctx.state_key = Some(self.member_key(owner, "()"));
         ctx.uses = Under::pure("a field's default value");
         self.with_ctx(ctx, |c| {
             c.push();
@@ -3325,6 +3330,7 @@ impl Checker<'_> {
                             generics: sig.generics.clone(),
                             bounds: sig.bounds.clone(),
                             in_static: m.is_static,
+                            state_key: Some(format!("{self_ty}#{}", sig.name)),
                             uses: self.under_method(f, &sig.uses, m.is_static),
                             ..FnCtx::default()
                         };
@@ -3344,6 +3350,7 @@ impl Checker<'_> {
                             ret: Some(ty.clone()),
                             self_ty: (!m.is_static).then(|| self_ty.clone()),
                             in_static: m.is_static,
+                            state_key: Some(format!("{self_ty}#{}", p.name.name)),
                             uses: Under::pure("a property"),
                             ..FnCtx::default()
                         };
@@ -3360,6 +3367,7 @@ impl Checker<'_> {
                 let ctx = self.member_ctx(owner, false, None);
                 let ty = self.with_ctx(ctx, |c| c.resolve(&p.ty));
                 let mut ctx = self.member_ctx(owner, false, Some(ty.clone()));
+                ctx.state_key = Some(self.member_key(owner, &p.name.name));
                 ctx.uses = Under::pure("a property");
                 self.with_ctx(ctx, |c| {
                     let found = c.value(&p.body, Some(&ty));
@@ -3381,6 +3389,7 @@ impl Checker<'_> {
                 };
                 let mut ctx = self.member_ctx(owner, false, None);
                 ctx.in_init = true;
+                ctx.state_key = Some(self.member_key(owner, "()"));
                 ctx.uses = Under::pure("a field's value");
                 self.with_ctx(ctx, |c| {
                     let ty = c.resolve(&fd.ty);
@@ -3408,6 +3417,7 @@ impl Checker<'_> {
                 }
                 let mut ctx = self.member_ctx(owner, false, Some(Ty::Void));
                 ctx.in_ctor = true;
+                ctx.state_key = Some(self.member_key(owner, "()"));
                 ctx.uses = Under::pure("a constructor");
                 let params: Vec<ParamSig> = self
                     .def(owner)
@@ -3791,7 +3801,7 @@ impl Checker<'_> {
             None => self.under_function(f, &sig.uses),
         };
         let state_key = Some(match owner {
-            Some(o) => format!("{o}#{}", sig.name),
+            Some(o) => self.member_key(o, &sig.name),
             None => self.full(&sig.name),
         });
         let ctx = FnCtx {
@@ -3800,7 +3810,19 @@ impl Checker<'_> {
             uses,
             ..ctx
         };
-        self.with_ctx(ctx, |c| c.fn_body(f, sig));
+        self.with_ctx(ctx, |c| {
+            c.note_signature(sig);
+            c.fn_body(f, sig);
+        });
+    }
+
+    /// The types in a function's signature: what it is given, or gives back, may be made
+    /// from data where nothing else names its type (`state.rs`).
+    fn note_signature(&mut self, sig: &FnSig) {
+        for p in &sig.params {
+            self.note_written_type(&p.ty);
+        }
+        self.note_written_type(&sig.ret);
     }
 
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
@@ -4796,6 +4818,11 @@ impl Checker<'_> {
                         );
                     }
                 }
+                // Its value may be followed (`state.rs`).
+                let followed = match (&pat.kind, init) {
+                    (PatternKind::Name(id), Some(e)) => self.follow_let(id, e, declared.is_some()),
+                    _ => None,
+                };
                 let found = match init {
                     Some(e) => {
                         let found = self.value(e, declared.as_ref());
@@ -4825,8 +4852,11 @@ impl Checker<'_> {
                 let ty = if untyped_hole {
                     Ty::Unknown
                 } else {
-                    declared.unwrap_or(found)
+                    declared.unwrap_or_else(|| found.clone())
                 };
+                if let (Some(key), PatternKind::Name(id), Some(e)) = (followed, &pat.kind, init) {
+                    self.followed_let(key, id, e, &found, &ty, *mutable);
+                }
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
                 }
@@ -4911,6 +4941,12 @@ impl Checker<'_> {
                             b
                         },
                         uses: self.under_function(f, &sig.uses),
+                        state_key: self.ctx.state_key.clone(),
+                        frames: {
+                            let mut f = self.ctx.frames.clone();
+                            f.push(self.follow_local_fn(&sig.name, sig.span));
+                            f
+                        },
                         ..FnCtx::default()
                     };
                     let saved = std::mem::replace(&mut self.ctx, ctx);
@@ -5149,7 +5185,11 @@ impl Checker<'_> {
             ExprKind::Lit(lit) => self.lit(lit, expected, e.span, false),
             ExprKind::Name(id) => self.name(id, expected),
             ExprKind::This => match &self.ctx.self_ty {
-                Some(t) => t.clone(),
+                Some(t) => {
+                    let t = t.clone();
+                    self.touch_this(None, e.span);
+                    t
+                }
                 None => {
                     let message = if self.ctx.in_static {
                         "`this` doesn't exist in a static method"
@@ -6396,30 +6436,16 @@ impl Checker<'_> {
         suggest(name, candidates)
     }
 
-    /// Whether the value `name` is there before and after the call being checked
-    /// (`state.rs`): a top-level value of the entry file seen from a function, or, in a
-    /// handler given to `Http.Serve`, anything from outside the handler, which is there
-    /// for every request an instance answers.
-    fn outlives_the_call(&self, name: &str) -> bool {
-        match self.scopes.iter().rposition(|s| s.contains_key(name)) {
-            None => true,
-            Some(at) => self.ctx.serving.is_some_and(|depth| at < depth),
-        }
-    }
-
     /// Records, for editors, what a name written on its own means here: a local, a
     /// member of the type the code is in, a top-level function or a type, in the order
     /// the checker itself looks. Every path that resolves a bare name calls this once.
     fn note_name(&mut self, id: &Ident) {
         if let Some(l) = self.lookup_local(&id.name) {
-            let (def, ty, var) = (l.def, l.ty.clone(), l.mutable());
+            let def = l.def;
             if !def.is_empty() {
                 self.locals.uses.push((id.span, def));
             }
-            // A top-level value of the entry file, seen from a function (`state.rs`).
-            if self.outlives_the_call(&id.name) {
-                self.touch_global(&id.name, id.span, &ty, var, false);
-            }
+            self.touch_value(id, false);
             return;
         }
         let named = if self.self_member(&id.name).is_some() {
@@ -6428,8 +6454,9 @@ impl Checker<'_> {
                 self.reach(&owner, &id.name, id.span);
             }
             if let Some(owner) = self.ctx.self_def.clone() {
-                self.note_call(format!("{owner}#{}", id.name));
+                self.note_member(&owner, &id.name);
             }
+            self.touch_this(Some(id), id.span);
             self.ctx
                 .self_def
                 .clone()
@@ -6437,9 +6464,17 @@ impl Checker<'_> {
         } else if self.func(&id.name).is_some() {
             let full = self.full(&id.name);
             self.note_call(full.clone());
+            // What JavaScript gives back is made of the type its `extern` says.
+            if self.syms.externs.contains_key(&full) {
+                if let Some(ret) = self.func(&id.name).map(|f| f.ret.clone()) {
+                    self.note_written_type(&ret);
+                }
+            }
             Some(Named::Func(full))
         } else if self.def(&id.name).is_some() {
-            Some(Named::Type(self.full(&id.name)))
+            let full = self.full(&id.name);
+            self.note_type(&full);
+            Some(Named::Type(full))
         } else {
             None
         };
@@ -6568,8 +6603,12 @@ impl Checker<'_> {
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
             self.reach(tn, &name.name, name.span);
+            self.note_member(tn, &name.name);
         }
         // What an `extend` block added to a type the program didn't declare.
+        if self.syms.ext(base).is_some() {
+            self.note_member(&base.to_string(), &name.name);
+        }
         if let Some(def) = self.syms.ext(base) {
             if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
                 return t.clone();
@@ -6863,6 +6902,7 @@ impl Checker<'_> {
             match b {
                 Ty::Named(iface, args) => {
                     let subst = self.type_subst(iface, args);
+                    self.note_member(iface, &name.name);
                     if let Some(m) = self.method_of(iface, &name.name) {
                         // Which interface's member this is, for editors: the bound says.
                         self.locals
@@ -7167,9 +7207,7 @@ impl Checker<'_> {
             ExprKind::Name(id) => {
                 self.note_name(id);
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
-                    if self.outlives_the_call(&id.name) {
-                        self.touch_global(&id.name, id.span, &local.ty, local.mutable(), true);
-                    }
+                    self.touch_value(id, true);
                     self.resolve_as(id.span, Resolved::Local);
                     if !local.mutable() {
                         let mut d = Diagnostic::error(
@@ -7745,6 +7783,9 @@ impl Checker<'_> {
         }
         if let Some(from) = self.error_from(failed, &wanted) {
             self.need(&from.uses, span, Why::Calls(&format!("{wanted}.From")));
+            if let Ty::Named(n, _) = &*wanted {
+                self.note_member(n, "From");
+            }
             return;
         }
         let mut d = Diagnostic::error(
@@ -9162,20 +9203,21 @@ impl Checker<'_> {
         // `Http.Serve(handler)`: what the handler touches and mentions, a lambda's body
         // included, is kept under a key of the call's own, and a handler that keeps state
         // is refused (`state.rs`, C0295).
-        if name.name == "Serve" && self.ctx.serving.is_none() {
+        if name.name == "Serve" && !self.ctx.serving {
             let serves = matches!(&bt, Ty::TypeName(tn) if self.def(tn).is_some_and(|d| {
                 std_ns::is_std(d.span) && crate::project::short(&d.name) == "Http"
             }));
             if serves {
                 let written = args.first().map_or(span, |a| a.value.span);
                 let key = self.note_handler(span, written);
-                // The function the call is in mentions the handler.
-                self.note_call(key.clone());
-                let outer = self.ctx.state_key.replace(key);
-                self.ctx.serving = Some(self.scopes.len());
+                self.ctx.frames.push((key.clone(), self.scopes.len()));
+                self.ctx.serving = true;
                 let result = self.method_call(bt, name, args, expected, span);
-                self.ctx.serving = None;
-                self.ctx.state_key = outer;
+                self.ctx.serving = false;
+                self.ctx.frames.pop();
+                if let Some(a) = args.first() {
+                    self.note_handler_value(&key, &a.value);
+                }
                 return result;
             }
         }
@@ -9184,7 +9226,7 @@ impl Checker<'_> {
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
             self.reach(tn, &name.name, name.span);
-            self.note_method_call(tn, &name.name);
+            self.note_member(tn, &name.name);
         }
         let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
         if scalar && name.name == "ToString" && args.is_empty() {
@@ -9204,6 +9246,7 @@ impl Checker<'_> {
         }
         // What an `extend` block added to a type the program didn't declare.
         if let Some(sig) = self.ext_method(&bt, &name.name) {
+            self.note_member(&bt.to_string(), &name.name);
             return self.call_sig(&sig, &[], None, args, &name.name, span);
         }
         // `words.ToString(w => w.Length > 3)`: a member every value has, called on a type
@@ -9658,6 +9701,7 @@ impl Checker<'_> {
         let Some(def) = self.def(tn).cloned() else {
             return Ty::Unknown;
         };
+        self.note_construct(&def.name);
         // A host object is made in JavaScript (decision 0085).
         if self.syms.hosts.contains_key(tn) {
             let shown = crate::project::short(tn).to_string();

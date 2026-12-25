@@ -18,13 +18,17 @@ const cairn = (...args) => {
 };
 const running = [];
 const serve = async () => {
-  const child = spawn(command, [...first, "run", "--listen", "127.0.0.1:0"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
+  const child = spawn(command, [...first, "run", "--listen", "127.0.0.1:0"], { stdio: ["ignore", "ignore", "pipe"] });
   const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(code ?? signal)));
   const server = {
     err: "",
-    // Asked again, or of one that ended by itself, it only says how it ended.
+    // To the command alone, as `kill` and `docker stop` send it, and it hands it on. Sent to
+    // both, as a terminal's Ctrl-C is, the second can reach the program as it is ending, when
+    // Node has let go of its handlers, and the code is then 130 and not 0. That is
+    // `cairn run`'s to settle, for any server, and has nothing to do with a database.
+    // Asked again, or of one that ended by itself, this only says how it ended.
     stop() {
-      if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, "SIGINT");
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGINT");
       return ended;
     },
   };

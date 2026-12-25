@@ -317,6 +317,18 @@ fn block(found: &Found) -> Result<String, String> {
         }
     ));
     say("");
+    if let Some(kept) = &found.database {
+        say("### The database");
+        say("");
+        say(&format!(
+            "- `{}`, whose tables are what the files in `db/` make, in the order of their numbers. The `schema` tool gives them from those files; it never opens the database.",
+            kept.file
+        ));
+        say("- To change a table, add a file with the next number. Never edit or remove one that may have been applied: the database keeps a hash of each.");
+        say("- `cairn db migrate` says what it would do and changes nothing. `cairn db migrate --apply` does it: let a person run that, and any migration with a `-- destroys:` line is theirs to agree to first.");
+        say("- `cairn test` gives each test a database of its own, in memory, with the migrations applied and no rows but theirs.");
+        say("");
+    }
     say("### What the code may do");
     say("");
     say("Only what a `uses` clause declares, and a run is granted only what `cairn.toml` lists. Don't add a capability or a grant to make an error go away: say what needs it, and let a person decide.");

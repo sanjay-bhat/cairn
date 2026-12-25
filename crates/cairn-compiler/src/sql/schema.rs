@@ -96,6 +96,13 @@ pub fn kept(name: &str) -> bool {
     same(name, "json_each") || same(name, "excluded")
 }
 
+impl Index {
+    /// Whether it is on columns alone, and all rows.
+    pub fn whole(&self) -> bool {
+        self.whole
+    }
+}
+
 impl Table {
     pub fn column(&self, name: &str) -> Option<usize> {
         self.columns.iter().position(|c| same(&c.name, name))

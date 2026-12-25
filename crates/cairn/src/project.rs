@@ -212,6 +212,22 @@ fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, St
     Ok(out)
 }
 
+/// The database that the migrations of the project whose `cairn.toml` is in `root` make. Only
+/// that file and the migrations are read, and never the database.
+pub fn database_of(root: &Path) -> Result<cairn_compiler::migrations::Database, String> {
+    let cwd = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_else(|_| root.to_path_buf());
+    let toml = root.join("cairn.toml");
+    let shown = relative(&cwd, &toml);
+    let text = inside::read(root, &toml).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let m = manifest(&text).map_err(|why| format!("{shown}: {why}"))?;
+    if m.database.is_none() {
+        return Err(format!("{shown} has no `[database]`"));
+    }
+    cairn_compiler::migrations::database(migrations(root, &cwd, &shown)?)
+}
+
 /// What Node is given to do `cairn db migrate` for the project whose `cairn.toml` is in `root`.
 /// Of its files, only that and its migrations are read: its programs may be half written.
 pub fn database_script(

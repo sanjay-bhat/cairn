@@ -39,6 +39,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [12-shop/](../examples/12-shop/) | **A project:** several files, a namespace for each folder, `using`, `private`, constants, and tests under `tests/` (decision 0039) |
 | [15-shared-rules/](../examples/15-shared-rules/) | **Cairn in a JavaScript app:** an order's rules written once, asked by a form in the browser through the Vite plugin and again by the server through the built module (decisions 0049 and 0086) |
 | [16-code-mode/](../examples/16-code-mode/) | **A model's program, read before it runs:** an MCP server's tools as permissions, a program that obeys a planted instruction refused before anything runs, a runaway loop stopped at the same step twice, a person asked before a call, and a run replayed with the server off (decisions 0093 and 0097) |
+| [17-orders/](../examples/17-orders/) | **A service with a database:** migrations, SQL checked against them, a transaction that takes stock and writes the order or does neither, an order sent twice that is one order, and tests with a database each (decision 0113) |
 
 ## Open questions for v0
 

@@ -1,0 +1,44 @@
+// Each test has a database of its own, in memory, with the migrations applied and only the
+// rows they put there. What one test writes, no other sees.
+using Std.Db;
+using Std.Time;
+
+let now = Instant.FromUnixMilliseconds(1_760_000_000_000L);
+
+async Db Opened() uses Db.Read => (await Db.Open()).Unwrap();
+
+async long Stock(Db db, string name) uses Db.Read {
+    let items = (await Items(db)).Unwrap();
+    return items.Where(i => i.Name == name).First()?.Stock ?? -1L;
+}
+
+test "an order takes its items from the stock" {
+    let db = await Opened();
+    let order = (await Place(db, Wanted("a-1", 1L, 2, Some("a gift")), now)).Unwrap();
+    Assert.Equal(order, Order(order.Id, "a-1", 1L, 2, Some("a gift"), now.UnixMilliseconds));
+    Assert.Equal(await Stock(db, "Teapot"), 1L);
+    Assert.Equal((await Latest(db, 1L)).Unwrap(), [order]);
+}
+
+test "an order for more than there are is not written down" {
+    let db = await Opened();
+    Assert.Equal(await Place(db, Wanted("a-1", 1L, 4, None), now), Err(OrderError.NotEnough));
+    Assert.Equal(await Stock(db, "Teapot"), 3L);
+    Assert.Equal((await Latest(db, 1L)).Unwrap().Count, 0);
+}
+
+test "an order sent twice is one order" {
+    let db = await Opened();
+    let first = await Place(db, Wanted("a-1", 1L, 2, None), now);
+    let second = await Place(db, Wanted("a-1", 1L, 2, None), now.Plus(Duration.Seconds(5L)));
+    Assert.Equal(second, first);
+    Assert.Equal(await Stock(db, "Teapot"), 1L);
+    Assert.Equal(await Place(db, Wanted("a-1", 2L, 1, None), now), Err(OrderError.ReferenceTaken));
+}
+
+test "an item that isn't there, and a count that is no count" {
+    let db = await Opened();
+    Assert.Equal(await Place(db, Wanted("a-1", 9L, 1, None), now), Err(OrderError.NoSuchItem));
+    let none = await Place(db, Wanted("a-1", 1L, 0, None), now);
+    Assert.True(none is Err(OrderError.Db(DbError.CheckFailed(_))));
+}

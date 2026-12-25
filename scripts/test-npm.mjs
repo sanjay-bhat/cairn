@@ -515,9 +515,40 @@ try {
       else put(`db/${name}.sql`, was);
     }
     for (const [what, args, code, part] of [["nothing said", [], 2, "Usage: "], ["another word", ["status"], 2, "no `status`"], ["an option there isn't", ["migrate", "--now"], 2, "--now"], ["a format there isn't", ["migrate", "--format", "xml"], 2, "not `xml`"], ["two folders", ["migrate", "a", "b"], 2, "not `b` too"], ["a folder that isn't there", ["migrate", "nowhere"], 1, "can't read nowhere"]]) compared(`db, ${what}`, ["db", ...args], code, part);
-    same("db migrate, no project", native(["db", "migrate"], work), ours(["db", "migrate"], work));
+    // What it ends with where it can't begin, as `docs/commands.md` has it: 1 for each.
+    for (const more of [[], ["--apply"]]) {
+      const none = ours(["db", "migrate", ...more], work);
+      same(`db migrate ${more}, no project`, native(["db", "migrate", ...more], work), none);
+      if (none.status !== 1 || !none.stderr.includes("there is no `cairn.toml` in or above .")) bad.push(`db migrate ${more}, no project: npm said, with ${none.status}: ${none.stderr}`);
+    }
+    {
+      const old = join(work, "old-node.mjs");
+      writeFileSync(old, 'Object.defineProperty(process.versions, "node", { value: "24.14.9" });\n');
+      const env = { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(old)}` };
+      const [a, b] = [spawnSync(cairn, ["db", "migrate"], { cwd: dirs[0], encoding: "utf8", env }), spawnSync(process.execPath, [npm, "db", "migrate"], { cwd: dirs[1], encoding: "utf8", env })];
+      same("db migrate, a Node too old", a, b);
+      if (b.status !== 1 || !b.stderr.includes("found Node.js v24.14.9. `cairn db migrate` needs Node.js 24.15 or later")) bad.push(`db migrate, a Node too old: npm said, with ${b.status}: ${b.stderr}`);
+    }
+    // The folder is said again in the hint, which someone may paste: it comes out quoted.
+    {
+      const odd = "it's a shop; exit 9 & x";
+      const said = process.platform === "win32" ? `"${odd}"` : "'it'\\''s a shop; exit 9 & x'";
+      for (const dir of dirs) {
+        mkdirSync(join(dir, odd, "db"), { recursive: true });
+        writeFileSync(join(dir, odd, "cairn.toml"), toml);
+        writeFileSync(join(dir, odd, "db/0001-users.sql"), tables);
+      }
+      compared("db migrate, a folder a shell would read otherwise", ["db", "migrate", odd], 0, `db migrate --apply ${said}\` makes it, in \`${odd}/data/keeps.db\``);
+      typed("db migrate, a folder a shell would read otherwise", ["db", "migrate", odd], `help: \`npx --no-install cairn db migrate --apply ${said}\` makes it`);
+      drop(odd);
+    }
     put("cairn.toml", '[package]\nname = "keeps"\n');
     compared("db migrate, a project with no database", ["db", "migrate"], 1, 'file = "data/keeps.db"');
+    // A name that could say something else in a message, or in `AGENTS.md`, is refused.
+    for (const file of ["data/a`b.db", "data/a\u202ebd.b"]) {
+      put("cairn.toml", toml.replace("data/keeps.db", file));
+      for (const args of [["db", "migrate"], ["check"], ["run"]]) compared(`${args.join(" ")}, a database's file with an odd name`, args, 1, "`file` in `[database]` has a character it can't have");
+    }
     put("cairn.toml", toml);
 
     put("src/main.crn", program('"select id, nmae from users"'));

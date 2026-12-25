@@ -20,6 +20,14 @@ Until the program starts, the table holds. From then on, the code is the program
 - **What `Main` returns**, when it returns an `int`. A `Main` that returns 2 looks like a grant refused, so pick another number for a mistake a script should tell apart.
 - **130 or 143** when Ctrl-C or a request to stop ends it before it could finish cleanly. A service that computes without pausing can't hear either, so `cairn run` ends it ten seconds after the first, or a second after the second, and says so.
 
+## `cairn db migrate`
+
+- **0** when it said what is applied and what is waiting, even if something is waiting; and with `--apply`, when all of it is applied, or already was.
+- **1** when something stops it: a mistake in a migration, one changed after it was applied, tables changed by hand, a database something else is holding, one that can't be opened; and no `cairn.toml`, no `[database]` in it, or no Node 24.15 or later, as `cairn run` and `cairn test` have it. The database is as it was.
+- **2** when it was asked wrongly: an option there isn't, two folders, not saying `migrate`.
+
+A script that wants to know whether anything is waiting asks for `--format json` and reads `pending`. `cairn run` ends with 2 on a database that is behind.
+
 ## `cairn test --record`
 
 It asks a real model, which costs money, so nothing but this option does it. Every test that names a recording gets the answers its file lacks, and `--record=all` asks for all of them again ([chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls)). The codes are `cairn test`'s: a test whose question got no answer has failed.

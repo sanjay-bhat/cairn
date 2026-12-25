@@ -8,11 +8,21 @@
 //   shown, folder   the file and the folder of migrations, as this command shows them
 //   migrations      `[{ number, name, text, destroys, deletes, updates }]`, checked, in order
 //   apply, json     the options
-//   again           what follows `cairn db migrate --apply` to say the same project
+//   named           the project's folder as it was typed, or null if none was
 //   needs           what to say of a Node too old
-const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, again, needs }) => {
+const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, named, needs }) => {
   // A comment names what a migration destroys, and could hold anything.
   const plain = (text) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "?");
+  // What follows a command to say the same project again. It is as it was typed, and someone
+  // may paste it into a shell, so any but the plainest folder is quoted as shells there read
+  // it. Windows has two, which agree on few signs; one they don't agree on isn't repeated.
+  const again = () => {
+    if (named === null) return "";
+    const windows = process.platform === "win32";
+    if (/^[\w./+=:-]+$/.test(named) || (windows && /^[\w./\\+=:-]+$/.test(named))) return ` ${named}`;
+    if (/[\p{C}\u2028\u2029]/u.test(named) || (windows && !/^[\p{L}\p{M}\p{N} ./\\+=:_,;&@#()\[\]{}'-]+$/u.test(named))) return ' "the project\'s folder"';
+    return windows ? ` "${named.replace(/[/\\]+$/, "")}"` : ` '${named.replaceAll("'", "'\\''")}'`;
+  };
   const version = process.versions.node.split(".").map(Number);
   if (version[0] < 24 || (version[0] === 24 && version[1] < 15)) {
     console.error(`error: found Node.js v${process.versions.node}. ${needs}`);
@@ -46,7 +56,7 @@ const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, a
     } else if (migrations.length === 0) console.log(none());
     else {
       const lines = [...done.map((m) => row("applied", m)), ...todo.flatMap((m) => [row("pending", m), ...loss(m)]), ""];
-      const how = `\`cairn db migrate --apply${again}\``;
+      const how = `\`cairn db migrate --apply${again()}\``;
       if (todo.length === 0) lines.push(`\`${shown}\` has every migration.`);
       else if (made) lines.push("Nothing was changed.", `help: ${how} copies \`${shown}\`, then applies what is pending: all of it, or nothing`);
       else lines.push("There is no database yet, and nothing was changed.", `help: ${how} makes it, in \`${shown}\``);
@@ -58,7 +68,7 @@ const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, a
     const lines = [`error: ${why.name === "Busy" ? "another program held the database for 5 seconds, and this gave up" : plain(why.message)}`];
     const help = helps(why);
     if (help !== undefined) lines.push(`help: ${help}`);
-    if (why.backup !== undefined) lines.push(`help: \`cairn db migrate${again}\` says what was applied; the copy made first is \`${shown.slice(0, shown.lastIndexOf("/") + 1)}${why.backup}\``);
+    if (why.backup !== undefined) lines.push(`help: \`cairn db migrate${again()}\` says what was applied; the copy made first is \`${shown.slice(0, shown.lastIndexOf("/") + 1)}${why.backup}\``);
     else if (apply) lines.push("Nothing was applied: the database is as it was.");
     console.error(lines.join("\n"));
     return 1;
@@ -71,10 +81,10 @@ const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, a
   function helps({ name, message }) {
     if (name === "Busy") return "stop that program, then run this again";
     for (const [of, what] of [
-      [/was changed after it was applied/, `where the project is in git, \`git log -p ${folder}\` shows what it was`],
+      [/was changed after it was applied/, "where the project is in git, its log of that file shows what it was"],
       [/isn't among the project's/, `put its file back in \`${folder}\`, or run the version of the project that the database is for`],
       [/changed by hand/, "undo that change, or put back a copy from before it, then make the change in a migration"],
-      [/last write to the database didn't finish/, `\`cairn db migrate --apply${again}\` puts it right too`],
+      [/last write to the database didn't finish/, `\`cairn db migrate --apply${again()}\` puts it right too`],
     ]) {
       if (of.test(message)) return what;
     }

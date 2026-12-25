@@ -109,12 +109,8 @@ pub fn script(
             list(&updates)
         )
     });
-    let again = asked
-        .folder
-        .as_ref()
-        .map_or(String::new(), |f| format!(" {f}"));
     let given = format!(
-        "{{\"file\":{},\"root\":{},\"shown\":{},\"folder\":{},\"migrations\":[{}],\"apply\":{},\"json\":{},\"again\":{},\"needs\":{}}}",
+        "{{\"file\":{},\"root\":{},\"shown\":{},\"folder\":{},\"migrations\":[{}],\"apply\":{},\"json\":{},\"named\":{},\"needs\":{}}}",
         json_str(&database.file),
         json_str(root),
         json_str(&format!("{at}{}", database.file)),
@@ -122,7 +118,7 @@ pub fn script(
         migrations.collect::<Vec<_>>().join(","),
         asked.apply,
         asked.json,
-        json_str(&again),
+        asked.folder.as_deref().map_or("null".into(), json_str),
         json_str(NEEDS),
     );
     Ok(crate::codegen::db_command(&given))

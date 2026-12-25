@@ -55,11 +55,11 @@ const DEFENCES = {
   "a file outside the project is refused, whatever its path says": [
     cut("a path outside the project", "const within = (p) => {", "const within = (p) => {\n    return p;"),
     without("a link out of the project", ["within(real(asked))", "within(asked)"]),
-    cut("a link to nothing", "if (fs.lstatSync(asked, { throwIfNoEntry: false }) !== undefined) throw", "if (false) throw"),
+    cut("a link to nothing", 'if (there !== undefined) throw refused("is a link to nothing")', 'if (false) throw refused("is a link to nothing")'),
   ],
   "a `file:` address, a special name and what isn't a file are refused": [
     cut("a `file:` address", "if (/^file:|^:|\\0/i.test(file)) throw", "if (false) throw"),
-    cut("what isn't a file", "if (!fs.statSync(found).isFile()) throw", "if (false) throw"),
+    cut("what isn't a file", "if (folder || !fs.statSync(found).isFile()) throw", "if (false) throw"),
   ],
   "without a grant the program ends": [
     cut("a program with no grant", 'if (!hooks.granted("Db.Read")) hooks.panic', "if (false) hooks.panic"),
@@ -240,7 +240,11 @@ const DEFENCES = {
     cut("the folders made for it go too", "        fs.rmdirSync(at);\n", ""),
   ],
   "a folder that would be made outside the project isn't": [
-    cut("a folder outside the project", "folder = (await dbPlace(path.dirname(asked), root, true)).path;", "return { path: asked, made: false };"),
+    cut("a folder outside the project", "above = (await dbPlace(path.dirname(asked), root, true, true)).path;", "return { path: asked, made: false };"),
+  ],
+  "what another command makes while this one looks for it is found": [
+    cut("a file made meanwhile is looked for again", "if (there?.isSymbolicLink() === false && again < 100) return", "if (false) return"),
+    cut("a folder made meanwhile will do", "if (folder && fs.statSync(found).isDirectory()) return", "if (false) return"),
   ],
   "no copy, no migration": [
     cut("a copy takes no one's name", 'if (fs.existsSync(to)) throw', 'if (false) throw'),

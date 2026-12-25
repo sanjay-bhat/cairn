@@ -503,6 +503,37 @@ test("a folder that would be made outside the project isn't", async () => {
   same([fs.readdirSync(far), fs.readdirSync(root)], [[], ["far", "gone"]]);
   yes(!fs.existsSync(join(root, "../a")), "a folder was made beside the project");
 });
+test("what another command makes while this one looks for it is found", async () => {
+  // Each time a path isn't there, up to the `at`th, another command makes it at once.
+  const { native } = fs.realpathSync;
+  const meanwhile = async (at, make, job) => {
+    let missing = 0;
+    fs.realpathSync.native = (p) => {
+      try {
+        return native(p);
+      } catch (e) {
+        if (++missing === at) make();
+        throw e;
+      }
+    };
+    try {
+      const done = await job();
+      yes(missing >= at, "nothing was made meanwhile");
+      return done;
+    } finally {
+      fs.realpathSync.native = native;
+    }
+  };
+  const before = folder();
+  await migrate({ file: "app.db", root: before, migrations: FILES, open });
+  const root = folder();
+  same(await meanwhile(1, () => fs.copyFileSync(join(before, "app.db"), join(root, "app.db")), () => migrate({ file: "app.db", root, migrations: FILES, open })), { applied: [], backup: null });
+  for (const at of [2, 3]) {
+    const root = folder();
+    const make = () => fs.mkdirSync(join(root, "data"));
+    same((await meanwhile(at, make, () => migrate({ file: "data/app.db", root, migrations: FILES, open }))).applied.length, 3);
+  }
+});
 test("`migrate` applies what is pending, in order, with a copy made first", async () => {
   const root = folder();
   const o = { file: "app.db", root, open, now: () => 1767225600123 };

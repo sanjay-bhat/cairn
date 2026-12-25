@@ -548,18 +548,20 @@ fn two_that_record_at_once_keep_both_their_answers() {
         }
         p.write(&format!("tests/{name}.crn"), &text);
     }
-    let mut running: Vec<Child> = names
+    let running: Vec<Child> = names
         .iter()
         .map(|name| {
             p.command(&["--record", &format!("tests/{name}.crn")], true)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
                 .spawn()
                 .unwrap()
         })
         .collect();
-    for child in &mut running {
-        assert!(child.wait().unwrap().success());
+    for child in running {
+        let out = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}");
     }
     assert_eq!(p.recording().lines().count(), 31, "{}", p.recording());
     p.tidy();
@@ -570,6 +572,47 @@ fn two_that_record_at_once_keep_both_their_answers() {
     p.tests(&[SAY_A]);
     p.passes(&["--record", "tests/a.crn"]);
     p.tidy();
+}
+
+/// The first of two that record finds no file, the second makes it, and only then does the
+/// first ask whether what is there is a link: a file that has just been made isn't one.
+#[test]
+fn a_recording_made_while_it_is_looked_for_is_no_link() {
+    let Some(p) = Project::new("meanwhile") else {
+        return;
+    };
+    p.tests(&[SAY_A]);
+    p.write(
+        "meanwhile.cjs",
+        r#"const fs = require("node:fs");
+const real = fs.realpathSync;
+fs.realpathSync = Object.assign((path, ...more) => {
+  try {
+    return real(path, ...more);
+  } catch (e) {
+    if (/a\.jsonl$/.test(path) && !fs.existsSync(path)) {
+      fs.mkdirSync(require("node:path").dirname(path), { recursive: true });
+      fs.writeFileSync(path, '{"cairn":"recording","version":1}\n');
+      fs.writeFileSync("made", "");
+    }
+    throw e;
+  }
+}, real);
+require("node:module").syncBuiltinESMExports();
+"#,
+    );
+    let out = p
+        .command(&["--record"], true)
+        .env("NODE_OPTIONS", "--require ./meanwhile.cjs")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        p.dir.join("made").exists(),
+        "nothing was made meanwhile: {said}"
+    );
+    assert_eq!(p.recording().lines().count(), 2, "{}", p.recording());
 }
 
 #[test]

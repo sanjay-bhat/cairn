@@ -2,7 +2,8 @@
 // one thing, and interrupts it twice, a few milliseconds apart: a terminal's Ctrl-C reaches the
 // program itself, and `cairn run` hands it on too. When the second comes while Node is
 // leaving, its handlers are off already and it ends Node: about one try in three, with 2 to 6
-// ms between the two. The program was over by then, and the command has to say so. Prints how
+// ms between the two. The program was over by then, and the command has to say so. Later
+// still it is npm's `cairn` that is leaving, and it has to end as it was about to. Prints how
 // many tries ended which way.
 import { spawn } from "node:child_process";
 
@@ -32,7 +33,7 @@ async function twice(gap) {
 }
 
 const seen = new Map();
-const tries = Array.from({ length: 24 }, (_, i) => 1 + (i % 8));
+const tries = Array.from({ length: 24 }, (_, i) => 1 + i);
 await Promise.all(
   Array.from({ length: 3 }, async () => {
     for (let gap; (gap = tries.pop()) !== undefined; ) {

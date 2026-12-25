@@ -379,8 +379,8 @@ const DB_NONE = "there is no database yet: `cairn db migrate --apply` makes it";
 // The database's file as it really is, with every link in its path followed, if that is in
 // the project's folder. SQLite opens what a link points at, and reads `file:` addresses and
 // `:memory:`, so none of those may reach it. With `making`, neither the file nor its folder
-// need be there yet.
-const dbPlace = async (file, root, making) => {
+// need be there yet. `folder` asks for a folder on the way to it.
+const dbPlace = async (file, root, making, folder = false, again = 0) => {
   const refused = (why) => dbRefused(`the database's file ${why}`);
   if (typeof file !== "string" || typeof root !== "string" || file === "") throw dbError("Unavailable", "the host names no file for the database");
   if (/^file:|^:|\0/i.test(file)) throw refused("must be named by its path");
@@ -401,24 +401,28 @@ const dbPlace = async (file, root, making) => {
   const asked = path.resolve(base, file);
   try {
     const found = within(real(asked));
-    if (!fs.statSync(found).isFile()) throw refused("isn't a file");
+    if (folder && fs.statSync(found).isDirectory()) return { path: found, made: true };
+    if (folder || !fs.statSync(found).isFile()) throw refused("isn't a file");
     dbJournal(fs, `${found}-journal`);
     return { path: found, made: true };
   } catch (e) {
     if (dbOurs.has(e)) throw e;
     if (e?.code !== "ENOENT") throw dbError("Unavailable", "the database's file can't be reached");
   }
-  // Not there. A link that points at nothing is: SQLite would make what it points at.
-  if (fs.lstatSync(asked, { throwIfNoEntry: false }) !== undefined) throw refused("is a link to nothing");
-  let folder;
+  // Not there a moment ago, and there now: another command has just made it.
+  const there = fs.lstatSync(asked, { throwIfNoEntry: false });
+  if (there?.isSymbolicLink() === false && again < 100) return dbPlace(file, root, making, folder, again + 1);
+  // A link that points at nothing is there: SQLite would make what it points at.
+  if (there !== undefined) throw refused("is a link to nothing");
+  let above;
   try {
-    folder = real(path.dirname(asked));
+    above = real(path.dirname(asked));
   } catch {
     if (!making) throw dbError("Unavailable", DB_NONE);
     // Where the folder would be made is held to the project in the same way.
-    folder = (await dbPlace(path.dirname(asked), root, true)).path;
+    above = (await dbPlace(path.dirname(asked), root, true, true)).path;
   }
-  const place = within(path.join(folder, path.basename(asked)));
+  const place = within(path.join(above, path.basename(asked)));
   if (!making) throw dbError("Unavailable", DB_NONE);
   return { path: place, made: false };
 };

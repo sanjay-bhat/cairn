@@ -516,6 +516,7 @@ const commands = {
       };
       let told, heard, again, last, killed, timer;
       const hand = (signal) => {
+        if (leaving) return;
         child.kill(signal);
         const now = performance.now();
         last = signal;
@@ -550,8 +551,10 @@ const commands = {
         child.on("exit", (status, signal) => done({ status, signal }));
       });
       clearInterval(timer);
-      process.off("SIGINT", hand);
-      process.off("SIGTERM", hand);
+      // The handlers stay, and this command leaves by `process.exit` (at the end of this
+      // file): one that takes them off, or ends as Node does by itself, is killed by a second
+      // interrupt that comes in its last milliseconds, and the program's exit code is lost.
+      leaving = true;
       if (ended.failed) {
         err(`error: couldn't start Node: ${ended.failed.message}\n`);
         return 1;
@@ -994,6 +997,8 @@ if (major < 22 || !gc) {
 
 const [command, ...rest] = process.argv.slice(2);
 let code;
+// Whether `cairn run` has run its program to the end.
+let leaving = false;
 if (command === undefined || command === "help" || command === "--help" || command === "-h") {
   out(USAGE);
   code = 0;
@@ -1018,5 +1023,9 @@ if (command === undefined || command === "help" || command === "--help" || comma
 } else {
   err(`error: unknown command \`${command}\`. Run \`cairn --help\` to see the commands.\n`);
   code = 2;
+}
+if (leaving) {
+  for (const stream of [process.stdout, process.stderr]) await new Promise((written) => stream.write("", written));
+  process.exit(code);
 }
 process.exitCode = code;

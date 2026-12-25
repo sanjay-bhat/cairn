@@ -149,14 +149,18 @@ const recPlace = (root, file, shown) => {
     return r !== ".." && !r.startsWith(`..${recPath.sep}`) && !recPath.isAbsolute(r);
   };
   const missing = [];
+  let again = 0;
   let at = recPath.join(top, ...file.split("/"));
   for (;;) {
     let real;
     try {
       real = recFs.realpathSync(at);
     } catch (e) {
+      const there = recFs.lstatSync(at, { throwIfNoEntry: false });
+      // Not there a moment ago, and there now: another command that records has just made it.
+      if (e.code === "ENOENT" && there?.isSymbolicLink() === false && again++ < 100) continue;
       // A link to nothing isn't a file that isn't there: writing it would follow the link.
-      if (recFs.lstatSync(at, { throwIfNoEntry: false }) !== undefined) throw e.code === "ENOENT" ? outside : e;
+      if (there !== undefined) throw e.code === "ENOENT" ? outside : e;
       missing.unshift(recPath.basename(at));
       at = recPath.dirname(at);
       continue;

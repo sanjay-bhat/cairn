@@ -138,7 +138,7 @@ A test is never given a key, and reaches the network only if it says `[Allow(Net
 
 ## What a program can't do yet
 
-**No files, no command-line arguments, no standard input.** Cairn has nothing of its own for them, and v0.1 won't get it. v0.1 has no database either. What does for now:
+**No files, no command-line arguments, no standard input.** Cairn has nothing of its own for them, and v0.1 won't get it. (A database it does have: [a program that remembers](database.md).) What does for now:
 
 - **Read it in TypeScript, and pass the values in.** The Cairn part then needs no permission at all, and is tested with no file in sight. It suits anything that already has a TypeScript or JavaScript side. Say `lines.crn` is:
 
@@ -147,7 +147,7 @@ A test is never given a key, and reaches the network only if it says `[Allow(Net
   public int Full(List<string> lines) => lines.CountWhere(l => !l.Trim().IsEmpty);
   ```
 
-  Then Node reads the file, or your database's own client reads its rows, and Cairn is handed the result. (Node takes the file below as it is once `package.json` says `"type": "module"`: `npm pkg set type=module`.)
+  Then Node reads the file, or the client of a database that isn't SQLite reads its rows, and Cairn is handed the result. (Node takes the file below as it is once `package.json` says `"type": "module"`: `npm pkg set type=module`.)
 
   ```ts
   import { readFileSync } from "node:fs";

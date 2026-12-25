@@ -410,7 +410,7 @@ await test("nothing in the History folder is a kind of file the pages don't use"
 await test("every chapter of the spec is a page and Markdown, its links lead somewhere, and what isn't built says so", () => {
   const chapters = readdirSync("spec").filter((n) => /^\d\d-.+\.md$/.test(n)).map((n) => `spec/${n.slice(3, -3)}`);
   assert.ok(chapters.length >= 8);
-  const others = ["spec", "docs", "language", "docs/built-in-types", "docs/errors", "docs/agents", "standard-library", "your-own-program", "quick-start"];
+  const others = ["spec", "docs", "language", "docs/built-in-types", "docs/errors", "docs/agents", "standard-library", "your-own-program", "database", "quick-start"];
   const llms = readFileSync(resolve(site, "llms.txt"), "utf8");
   for (const name of [...chapters, ...others]) {
     const file = resolve(site, name, "index.html");

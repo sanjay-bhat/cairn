@@ -62,6 +62,10 @@ node --max-semi-space-size=8 service.mjs --grant Serve,Net,Clock --listen 127.0.
   That stops a web page whose name was pointed at your machine from talking to the server
   as if it were its own (DNS rebinding). If your proxy rewrites `Host` to the address it
   forwards to, you need nothing here.
+- **`--database`** is the file of a program that uses [a database](database.md), such as
+  `--database data/shop.db`, inside the folder it is started in (or `--project`'s). The
+  loader refuses to start on one that is behind the program's migrations: stop the old
+  version, run `cairn db migrate --apply`, and start the new one.
 - **`--max-semi-space-size=8`** is the one below.
 
 ## 4. The flag that is easy to leave out

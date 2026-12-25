@@ -150,7 +150,8 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Next: a database, then model calls, tools and agents (Phase 6) |
+| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Next: tools, chats and agents (Phase 6) |
+| **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
 | Tests, in the file with the code or beside it | Later: evals, and replay of every call (Phase 7) |
@@ -173,6 +174,7 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 | `cairn run` | Builds and runs with Node.js 22 or later, granting only what `--grant` names |
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |
+| `cairn db migrate` | What would change in the project's database, changing nothing. `--apply` copies it first and does all of it or none |
 | `cairn fmt` | One style, no options, no arguments about tabs |
 | `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
 | `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it. `cairn why todo` does the same for unfinished code |
@@ -217,13 +219,13 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **How do you say it?** Like the pile of stones hikers stack to mark a trail: *kairn*. The logo is one, wearing a haircut.
 
-**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer. A database comes next, then an AI library; until then, a program can call a model over the web with a key it can't read. Don't hang the company on it.
+**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer. An AI library is on its way; until then, a program can call a model over the web with a key it can't read. Don't hang the company on it.
 
 **Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and [the package](https://www.npmjs.com/package/cairn-lang) is on npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 
 **Is this StarkWare's Cairo?** No. Cairo, one letter away, is a language for zero-knowledge proofs and blockchains. Cairn is a language for AI software, compiled to WebAssembly, and it proves nothing: it can check a signature, and later a proof someone else made, and that's it.
 
-**Can my coding agent use it?** That's the point. `cairn mcp` lets an agent check code, ask the type at a position, find definitions and references across a project, run a snippet with nothing granted, and call a "manager" when it's stuck on an error. The repository also ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`.
+**Can my coding agent use it?** That's the point. `cairn mcp` lets an agent check code, ask the type at a position, find definitions and references across a project, see the database's tables without its data, run a snippet with nothing granted, and call a "manager" when it's stuck on an error. The repository also ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`.
 
 ## Read more
 

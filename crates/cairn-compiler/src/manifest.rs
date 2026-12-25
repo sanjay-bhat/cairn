@@ -1858,6 +1858,9 @@ mod tests {
         let of = |rest: &str| manifest(&format!("[package]\nname = \"shop\"\n{rest}"));
         let m = of("[database]\ndialect = \"sqlite\"\nfile = \"data/shop.db\"\n[llm.fast]\nmodel = \"anthropic/claude-haiku-5-5\"\nkey = \"ANTHROPIC_API_KEY\"\ntokens = 500_000\n[llm.home]\nmodel = \"openai/llama\"\nurl = \"http://localhost:11434/v1/\"\ncalls = 7\n").unwrap();
         assert_eq!(m.database.unwrap().file, "data/shop.db");
+        let far =
+            of("[database]\ndialect = \"sqlite\"\nfile = \"mes données/日本 (1).db\"\n").unwrap();
+        assert_eq!(far.database.unwrap().file, "mes données/日本 (1).db");
         let [fast, home] = &m.models[..] else {
             panic!("two models")
         };
@@ -1894,6 +1897,27 @@ mod tests {
             ),
             (
                 "[database]\ndialect = \"sqlite\"\nfile = \"a//b.db\"\n",
+                "in the project",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a`; b`.db\"\n",
+                "a character it can't have",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\rb.db\"\n",
+                "a character it can't have",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\u{202e}bd.b\"\n",
+                "a character it can't have",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\u{2028}b.db\"\n",
+                "a character it can't have",
+            ),
+            // A line break ends the line, so the name has no end.
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\nb.db\"\n",
                 "in the project",
             ),
             ("[database]\nfiles = \"a.db\"\n", "did you mean `file`"),

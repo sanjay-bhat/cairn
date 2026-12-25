@@ -374,9 +374,12 @@ const dbSection = (given) => {
 
 // ---- The file ----
 
+const DB_NONE = "there is no database yet: `cairn db migrate --apply` makes it";
+
 // The database's file as it really is, with every link in its path followed, if that is in
 // the project's folder. SQLite opens what a link points at, and reads `file:` addresses and
-// `:memory:`, so none of those may reach it. With `making`, the file may not be there yet.
+// `:memory:`, so none of those may reach it. With `making`, neither the file nor its folder
+// need be there yet.
 const dbPlace = async (file, root, making) => {
   const refused = (why) => dbRefused(`the database's file ${why}`);
   if (typeof file !== "string" || typeof root !== "string" || file === "") throw dbError("Unavailable", "the host names no file for the database");
@@ -410,10 +413,12 @@ const dbPlace = async (file, root, making) => {
   try {
     folder = real(path.dirname(asked));
   } catch {
-    throw dbError("Unavailable", "the folder for the database's file isn't there");
+    if (!making) throw dbError("Unavailable", DB_NONE);
+    // Where the folder would be made is held to the project in the same way.
+    folder = (await dbPlace(path.dirname(asked), root, true)).path;
   }
   const place = within(path.join(folder, path.basename(asked)));
-  if (!making) throw dbError("Unavailable", "there is no database yet: `cairn db migrate --apply` makes it");
+  if (!making) throw dbError("Unavailable", DB_NONE);
   return { path: place, made: false };
 };
 
@@ -690,4 +695,4 @@ const dbInMemory = async (Database, migrations, { reads, limits, guard, keys }) 
 };
 // @end db-test
 
-export { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbInMemory };
+export { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, DB_NONE, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbInMemory };

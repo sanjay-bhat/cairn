@@ -131,6 +131,13 @@ export function project(root, show) {
   return { manifest, shown: show(join(root, "cairn.toml")), files, migrations: migrations(root, manifest, show) };
 }
 
+// A project as `cairn db migrate` needs it: its programs may be half written, so of its files
+// only the manifest and the migrations are read.
+export function databaseOf(root, show) {
+  const manifest = readManifest(root, show);
+  return { manifest, shown: show(join(root, "cairn.toml")), root: realPath(root), migrations: migrations(root, manifest, show) };
+}
+
 // The files of the project's `db` folder (decision 0113), for a project whose manifest names
 // a database: the compiler reads the manifest, so this only looks for the word. One that is a
 // link is an error, as the native command holds: without it the tables would be others.

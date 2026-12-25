@@ -88,6 +88,14 @@ pub fn database_line(d: &mut Database, key: &str, value: &str) -> Result<(), Str
                 "`dialect` in `[database]` is `\"sqlite\"`, not `{value}`"
             )),
         },
+        // Messages and `AGENTS.md` have the name between backticks, and one that ended them
+        // early, or read unlike what it is, could say something else there. The rest are what
+        // Windows has in no name.
+        _ if value.contains(['`', '<', '>', '|'])
+            || value.contains(|c| char::is_control(c) || crate::syntax::lexer::invisible(c)) =>
+        {
+            Err("`file` in `[database]` has a character it can't have: a backtick, `<`, `>`, `|`, or one that nobody can see".into())
+        }
         _ => match text(value).filter(|f| in_project(f)) {
             Some(file) => {
                 d.file = file.to_string();

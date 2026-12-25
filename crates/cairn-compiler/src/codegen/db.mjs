@@ -23,7 +23,7 @@
 //
 // `db-sqlite.mjs` is the other half, before this one. Joined to the loader, both lose their
 // `import` and `export` lines and the `db-alone` region, whose names the loader has.
-import { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbInMemory } from "./db-sqlite.mjs";
+import { apply, isInteger, CorePromise, dbTimer, dbUntimer, dbNow, DB_ROWS, DB_BYTES, DB_WAIT, DB_LIMITS, DB_AGAIN, DB_FUNCTIONS, DB_DOES, dbError, dbRefused, dbSays, dbFailure, dbValues, dbWrite, dbBytes, dbSection, DB_NONE, dbPlace, dbPatient, dbConnect, dbState, dbPending, dbApply, dbMigrationGuard, dbFiles, dbClass, dbDriver, dbInMemory } from "./db-sqlite.mjs";
 
 // @region db-alone: what the loader has already, under the same name.
 const getRandom = globalThis.crypto?.getRandomValues?.bind(globalThis.crypto);
@@ -462,6 +462,33 @@ const makeDb = (hooks) => {
   return { __proto__: null, open, query, first, execute, begin, commit, rollback, ticket, hold, beginHeld, close };
 };
 
+/**
+ * Why a program can't start with the database it is given, or null: there is none, or it isn't
+ * the one the program was checked against. `{ why, behind }`: `behind` if migrating is all it
+ * needs. Said before anything runs, to whoever can put it right. Any other trouble is the
+ * program's to hear of, from `Db.Open`.
+ */
+const dbUnready = async ({ file, root, section, open, wait = DB_WAIT }) => {
+  try {
+    const { migrations } = dbSection(section);
+    const Database = dbClass(await dbDriver(open));
+    const { path } = await dbPlace(file, root, false);
+    const c = await dbPatient(wait, () => dbConnect(Database, path, { reads: true, limits: DB_LIMITS, guard: () => false, keys: true }));
+    try {
+      const pending = await dbPending(await dbPatient(wait, () => dbState(c)), migrations);
+      if (pending.length === 0) return null;
+      const names = pending.map((m) => `\`${m.name}\``);
+      return { why: `the database is without ${names.length === 1 ? `migration ${names[0]}` : `${names.length} migrations, from ${names[0]} on`}`, behind: true };
+    } finally {
+      c.close();
+    }
+  } catch (e) {
+    const why = dbFailure(e);
+    if (why.name === "WrongSchema") return { why: why.message, behind: false };
+    return why.message === DB_NONE ? { why: "there is no database yet", behind: true } : null;
+  }
+};
+
 // Granted by `Db.Read`, the least that opens one: `Db` and `Db.Write` cover it, and a run
 // granted only `Db.Read` isn't granted `Db`.
 const OWN_DB = {
@@ -488,31 +515,125 @@ const plan = async ({ file, root, migrations, open, wait = DB_WAIT }) => {
   const place = await dbPlace(file, root, true);
   const listed = (pending) => pending.map(({ number, name }) => ({ number, name }));
   if (!place.made) return { made: false, applied: 0, pending: listed(files) };
-  const c = await dbPatient(wait, () => dbConnect(Database, place.path, { reads: true, limits: { attach: 0 }, guard: () => false, keys: true }));
-  try {
-    const state = await dbPatient(wait, () => dbState(c));
-    return { made: true, applied: state.applied.length, pending: listed(await dbPending(state, files)) };
-  } finally {
-    c.close();
+  const state = await dbLook(Database, place.path, wait);
+  return { made: true, applied: state.applied.length, pending: listed(await dbPending(state, files)) };
+};
+
+// What a database holds, read with nothing written beside it. To read one in WAL mode SQLite
+// makes a `-wal` and a `-shm` where there are none, and leaves them. But where there is no
+// `-wal`, all there is is in the file itself, and one opened as `immutable` is read alone.
+const dbLook = async (Database, path, wait) => {
+  const fs = await import("node:fs");
+  const { pathToFileURL } = await import("node:url");
+  const read = async (place) => {
+    const c = await dbPatient(wait, () => dbConnect(Database, place, { reads: true, limits: { attach: 0 }, guard: () => false, keys: true }));
+    try {
+      return await dbPatient(wait, () => dbState(c));
+    } finally {
+      c.close();
+    }
+  };
+  // The file's own word for how it is written: 2 is WAL.
+  const alone = () => {
+    const head = new Uint8Array(20);
+    const f = fs.openSync(path, "r");
+    try {
+      fs.readSync(f, head);
+    } finally {
+      fs.closeSync(f);
+    }
+    return head[18] === 2 && !fs.existsSync(`${path}-wal`);
+  };
+  if (alone()) {
+    const itself = pathToFileURL(path);
+    itself.search = "immutable=1";
+    const [state] = await Promise.allSettled([read(itself)]);
+    // Someone who opened it meanwhile may have changed it under this.
+    if (alone()) {
+      if (state.status === "rejected") throw state.reason;
+      return state.value;
+    }
   }
+  return read(path);
 };
 
 /**
  * Applies the migrations a database hasn't had, all or none, and gives
  * `{ applied: [{ number, name }], backup }`: the backup is the name of a copy made beside the
  * file first, or null where there was nothing to copy. `now` gives the time to write down, in
- * milliseconds.
- *
- * They run in one transaction that takes the lock before it looks at what was applied. So two
- * of these at once can't both apply one, the copy is of the database as they found it, and a
- * failure in the last undoes the first.
+ * milliseconds. What it throws has a `backup` too, if the copy was kept.
  */
 const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Date.now }) => {
+  const fs = await import("node:fs");
+  const { dirname } = await import("node:path");
   const files = await dbFiles(migrations);
   const sqlite = await dbDriver(open);
-  const Database = dbClass(sqlite);
-  const place = await dbPlace(file, root, true);
-  const connect = (reads) => dbPatient(wait, () => dbConnect(Database, place.path, { reads, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false }));
+  const given = { Database: dbClass(sqlite), copy: sqlite?.backup, files, wait, now };
+  let folder;
+  let within;
+  try {
+    for (;;) {
+      const { path, made } = await dbPlace(file, root, true);
+      if (made) return await dbChange(path, given);
+      if (files.length === 0) return { applied: [], backup: null };
+      if (!fs.existsSync(dirname(path))) {
+        folder = dirname(path);
+        try {
+          within = fs.mkdirSync(folder, { recursive: true });
+        } catch {
+          throw dbError("Unavailable", "the folder for the database's file can't be made");
+        }
+        continue;
+      }
+      const done = await dbMake(path, given);
+      if (done !== null) return done;
+    }
+  } catch (e) {
+    // The folders made for it go too, up to the outermost, if nothing is in them.
+    try {
+      for (let at = folder; within !== undefined; at = dirname(at)) {
+        fs.rmdirSync(at);
+        if (at === within) break;
+      }
+    } catch {}
+    throw dbFailure(e);
+  }
+};
+
+// A database made where there is none. It is made beside its place, under another name, and
+// gets its own when it is whole: so one that failed, or was stopped, half way was never there.
+// The name is given by a link, which takes no file's place, as a rename would. If someone made
+// the file meanwhile, theirs stays, and `null` says to look again at what it lacks.
+const dbMake = async (path, given) => {
+  const fs = await import("node:fs");
+  const { randomUUID } = await import("node:crypto");
+  const part = `${path}.${randomUUID()}.partial`;
+  try {
+    fs.closeSync(fs.openSync(part, "wx"));
+  } catch {
+    throw dbError("Unavailable", "the database's file can't be made: its folder can't be written to");
+  }
+  try {
+    const done = await dbChange(part, given);
+    try {
+      fs.linkSync(part, path);
+    } catch (e) {
+      if (e?.code === "EEXIST") return null;
+      // A disk with no links (FAT, some on a network): made in its place, which is as safe but
+      // for the empty file that one stopped half way leaves.
+      return await dbChange(path, given);
+    }
+    return done;
+  } finally {
+    for (const left of [part, `${part}-journal`]) fs.rmSync(left, { force: true });
+  }
+};
+
+// Applies them to the file at `path`. They run in one transaction that takes the lock before
+// it looks at what was applied. So two of these at once can't both apply one, the copy is of
+// the database as they found it, and a failure in the last undoes the first.
+const dbChange = async (path, { Database, copy, files, wait, now }) => {
+  const connect = (reads) => dbPatient(wait, () => dbConnect(Database, path, { reads, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false }));
   const c = await connect(false);
   let backup = null;
   let saving = false;
@@ -521,16 +642,18 @@ const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Dat
     const state = dbState(c);
     const pending = await dbPending(state, files);
     if (pending.length === 0) return { applied: [], backup: null };
-    backup = state.schema === "[]" && state.applied.length === 0 ? null : await dbCopy(sqlite?.backup, connect, place.path, now());
+    backup = state.schema === "[]" && state.applied.length === 0 ? null : await dbCopy(copy, connect, path, now());
     await dbApply(c, pending, () => BigInt(now()));
     saving = true;
     await dbPatient(wait, () => c.exec("commit"));
     return { applied: pending.map(({ number, name }) => ({ number, name })), backup };
   } catch (e) {
+    const why = dbFailure(e);
     // Nothing was changed, so the copy is of nothing that is gone, and each try would leave
     // another. Kept if it was the saving that failed.
-    if (backup !== null && !saving) (await import("node:fs")).rmSync(`${place.path}${backup.slice(backup.lastIndexOf(".backup-"))}`, { force: true });
-    throw dbFailure(e);
+    if (backup !== null && !saving) (await import("node:fs")).rmSync(`${path}${backup.slice(backup.lastIndexOf(".backup-"))}`, { force: true });
+    else if (backup !== null) why.backup = backup;
+    throw why;
   } finally {
     // Undoes whatever wasn't committed.
     c.close();
@@ -568,4 +691,4 @@ const dbCopy = async (backup, connect, path, at) => {
 };
 // @end db-migrate
 
-export { OWN_DB, makeDb, migrate, plan };
+export { OWN_DB, makeDb, dbUnready, migrate, plan };

@@ -11,6 +11,7 @@ pub mod check;
 pub mod codegen;
 pub mod codemode;
 pub mod db;
+pub mod db_command;
 pub mod deprecated;
 pub mod diag;
 pub mod dts;

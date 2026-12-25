@@ -3,6 +3,9 @@
 //! what SQL is accepted is `scripts/test-sql.mjs`. Needs Node.js 24 or later; without it these
 //! tests say so and pass.
 
+mod example;
+mod migrate;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -88,26 +91,50 @@ impl Shop {
         std::fs::write(self.dir.join(path), text).unwrap();
     }
 
-    /// Applies the project's migrations, as `cairn db migrate` will (decision 0113, D4).
+    /// Applies the project's migrations.
     fn migrate(&self) {
-        let host = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../cairn-compiler/src/codegen/db.mjs")
-            .canonicalize()
-            .unwrap();
-        let script = r#"
-const { readdirSync, readFileSync } = await import("node:fs");
-const { pathToFileURL } = await import("node:url");
-const { migrate } = await import(pathToFileURL(process.argv[1]).href);
-const migrations = readdirSync("db").sort().map((n) => ({
-  number: Number(n.split("-")[0]),
-  name: n.slice(n.indexOf("-") + 1, -4),
-  text: readFileSync(`db/${n}`, "utf8"),
-}));
-await migrate({ file: "data/shop.db", root: process.cwd(), migrations, open: () => import("node:sqlite") });
-"#;
+        let (code, said) = self.cairn(&["db", "migrate", "--apply"]);
+        assert_eq!(code, Some(0), "{said}");
+    }
+
+    /// Every file and folder of the project but its programs, each file with what is in it.
+    fn everything(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(at: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            let mut there: Vec<PathBuf> = std::fs::read_dir(at)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            there.sort();
+            for path in there {
+                if path.is_dir() {
+                    out.push((path.clone(), Vec::new()));
+                    walk(&path, out);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    out.push((path, bytes));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.dir, &mut out);
+        out
+    }
+
+    /// The names of what is beside the database.
+    fn beside(&self) -> Vec<String> {
+        let there = std::fs::read_dir(self.dir.join("data")).unwrap();
+        let mut names: Vec<String> = there
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Runs SQL on the database as its owner might by hand.
+    fn by_hand(&self, sql: &str) {
+        let script = "const { DatabaseSync } = await import('node:sqlite'); const db = new DatabaseSync('data/shop.db'); db.exec(process.argv[1]); db.close();";
         let out = Command::new(&self.node)
-            .args(["--input-type=module", "-e", script])
-            .arg(host)
+            .args(["--input-type=module", "-e", script, sql])
             .current_dir(&self.dir)
             .output()
             .unwrap();
@@ -145,6 +172,9 @@ await migrate({ file: "data/shop.db", root: process.cwd(), migrations, open: () 
 }
 
 const HOW_MANY: &str = "using Std.Db;\nuses Db.Read;\nlet db = (await Db.Open())?;\nConsole.Print($\"{await Users(db)}\");\n";
+
+const OPENS: &str =
+    "using Std.Db;\nuses Db.Read;\nConsole.Print($\"{(await Db.Open()).Map(_ => 0)}\");\n";
 
 #[test]
 fn rows_come_back_as_the_records_they_were_put_in_as() {
@@ -231,24 +261,21 @@ Console.Print($"{await db.Query<Count>("select a.id as n from users a cross join
         assert!(line.starts_with(want), "{line}\nnot {want}");
     }
 
-    // The file isn't there, or isn't what the program was checked against.
-    shop.write(
-        "src/main.crn",
-        "using Std.Db;\nuses Db.Read;\nConsole.Print($\"{(await Db.Open()).Map(_ => 0)}\");\n",
-    );
-    shop.write(
-        "db/0002-more.sql",
-        "alter table users add column age integer;\n",
-    );
-    assert!(shop.run().starts_with("Err(WrongSchema(Why: "));
-    std::fs::remove_file(shop.dir.join("db/0002-more.sql")).unwrap();
+    // Trouble with the file itself is the program's to hear of. (One that is behind, or isn't
+    // there, stops the run before it starts: `a_run_never_starts_on_a_database_that_is_behind`.)
+    shop.write("src/main.crn", OPENS);
     // The endings of its lines aren't what a migration says.
     shop.write("db/0001-tables.sql", &TABLES.replace('\n', "\r\n"));
     assert_eq!(shop.run(), "Ok(0)\n");
-    shop.write("db/0001-tables.sql", &TABLES.replace("nick", "nack"));
-    assert!(shop.run().starts_with("Err(WrongSchema(Why: "));
-    std::fs::remove_file(shop.dir.join("data/shop.db")).unwrap();
-    assert!(shop.run().starts_with("Err(Unavailable(Why: "));
+    shop.write(
+        "data/shop.db",
+        "not a database, and long enough to be looked at as one",
+    );
+    let said = shop.run();
+    assert!(
+        said.starts_with("Err(Unavailable(Why: ") && said.contains("isn't a SQLite database"),
+        "{said}"
+    );
 }
 
 /// Every way out of a transaction that isn't `Ok` leaves the file as it was.

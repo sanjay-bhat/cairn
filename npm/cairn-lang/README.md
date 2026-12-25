@@ -166,6 +166,9 @@ typed and may change from one version to the next.
 Node 22 or later, with WebAssembly GC, on Linux, macOS and Windows; it says so and stops on
 an older Node. Deno and Bun run it too (`deno run -A`, `bun`), but aren't promised yet.
 
+A project with a database (SQLite, in a file of its own) needs Node 24.15 or later:
+[a program that remembers](https://cairnlang.ing/database/) builds one, tables, tests and backups.
+
 - **pnpm, Yarn, Bun or an npm workspace:** a pinned npm module is held to npm's
   `package-lock.json` beside `cairn.toml`, and only that one, for now.
 - **Install scripts:** none is needed, by this package or by a pinned module; a starter made

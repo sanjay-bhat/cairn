@@ -3,7 +3,7 @@
 //! real one to ask.
 
 use cairn_compiler::sql::{
-    check_query, At, Checked, Kind, Migration, Part, Schema, SqlError, SqlType, MAX_QUERY,
+    check_query, losses, At, Checked, Kind, Migration, Part, Schema, SqlError, SqlType, MAX_QUERY,
 };
 use std::time::{Duration, Instant};
 
@@ -349,6 +349,27 @@ fn only_functions_on_the_list() {
     assert!(error("select current_timestamp as x")
         .message
         .contains("clock"));
+}
+
+/// What `cairn db migrate` says of one before it is applied: rows go by `delete` and `update`
+/// too, which need no comment.
+#[test]
+fn what_a_migration_takes_from_the_rows_there_are_is_listed() {
+    let l = losses(
+        "-- destroys: Users.age, orders
+        alter table users drop column age; drop table orders;
+        delete from users where id = 1; delete from Users where id = 2;
+        update users set name = 'x' where true;
+        create table fresh (id integer primary key) strict;
+        insert into fresh (id) select id from users;
+        update fresh set id = id + 1 where true; delete from fresh where id = 1;",
+    );
+    assert_eq!(l.destroys, ["users.age", "orders"]);
+    assert_eq!(
+        (l.deletes, l.updates),
+        (vec!["users".into()], vec!["users".into()])
+    );
+    assert_eq!(losses(SHOP), Default::default());
 }
 
 #[test]

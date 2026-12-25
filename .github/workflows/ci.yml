@@ -139,6 +139,8 @@ jobs:
           - { os: ubuntu-latest, node: 24, hosts: "node,deno,bun,workerd,chromium,firefox" }
           - { os: ubuntu-latest, node: 22, hosts: "node" }
           - { os: ubuntu-latest, node: 26, hosts: "node" }
+          # Exactly the oldest Node the database is promised on (decision 0113).
+          - { os: ubuntu-latest, node: "24.15.0", hosts: "node" }
           # An Intel Mac, with the same Safari: `macos-latest` is Apple silicon, which GitHub
           # is often short of. It cancels a job that waits 15 minutes for one, and that
           # stopped two releases running (23 and 24 December 2026).
@@ -201,6 +203,7 @@ jobs:
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: |
           node scripts/test-quick-start.mjs
+          node scripts/test-database-guide.mjs
           node scripts/measure-primer.mjs --validate
       # Decision 0090's spike: the runner on workerd, through a worker loader.
       - name: A code-mode program built in a worker runs in a loaded one
@@ -242,6 +245,15 @@ jobs:
           cargo test --locked -p cairn --test http_serve --test http_client --test steps --test run_memory --test grants --test db
           node scripts/test-db.mjs
           node scripts/test-quick-start.mjs
+          node scripts/test-database-guide.mjs
+      # `node:sqlite` changes from release to release, and what the loader leans on in it has
+      # to be there in the first one we name, not only in this month's 24.
+      - name: The database on the oldest Node it is promised on
+        if: matrix.node == '24.15.0'
+        run: |
+          node -e 'if (process.version !== "v24.15.0") throw new Error(`this is ${process.version}`)'
+          cargo test --locked -p cairn --test db
+          node scripts/test-db.mjs
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable

@@ -1,0 +1,8 @@
+# The database, what SQLite keeps beside it, and the copies `cairn db migrate` makes. They
+# hold people's data: keep them out of git.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.backup-*
+*.partial*

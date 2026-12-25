@@ -144,6 +144,25 @@ pub fn made(kind: &str, folder: &str) -> String {
 mod tests {
     use super::*;
 
+    /// A database holds people's data, and so does each copy of it: whoever starts from one of
+    /// these keeps all of them out of git.
+    #[test]
+    fn every_gitignore_we_give_leaves_out_a_database_and_its_copies() {
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |p: &str| std::fs::read_to_string(top.join(p)).unwrap();
+        let page = read("docs/database.md");
+        let shown = page.split("```text file=.gitignore\n").nth(1).unwrap();
+        for (of, text) in [
+            ("templates/edge", read("templates/edge/.gitignore").as_str()),
+            ("17-orders", &read("examples/17-orders/.gitignore")),
+            ("docs/database.md", shown.split("```").next().unwrap()),
+        ] {
+            for line in "*.db *.db-wal *.db-shm *.db-journal *.backup-* *.partial*".split(' ') {
+                assert!(text.lines().any(|l| l == line), "{of} has no `{line}`");
+            }
+        }
+    }
+
     #[test]
     fn the_edge_starter_is_named_for_its_project() {
         let files = starter("edge", "shop", "0.0.90").unwrap();

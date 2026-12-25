@@ -89,7 +89,7 @@ def page():
         "",
         "`using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown. [Your own program](your-own-program.md) uses some of it, start to end.",
         "",
-        "There is nothing here for files, command-line arguments, standard input or a database, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.",
+        "There is nothing here for files, command-line arguments or standard input, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.",
         "",
     ]
     for path, name, what in NAMESPACES:

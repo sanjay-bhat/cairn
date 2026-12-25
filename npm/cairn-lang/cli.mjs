@@ -12,7 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
+import { databaseOf, installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -24,7 +24,7 @@ const err = (s) => process.stderr.write(typed(s));
 // someone what to run: a sentence about `cairn build` keeps its name for it.
 const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn /;
 const typed = (s) =>
-  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|--help)/g, "$1npx --no-install cairn ") : line));
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|db|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
 const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 
@@ -225,6 +225,7 @@ Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch a
 cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
 cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
+cairn db migrate [--apply] [--format text|json] [project folder]
 cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
@@ -498,7 +499,7 @@ const commands = {
       // An interrupt or a request to stop sent to this command is the program's (decision
       // 0084): it is handed on, and this command waits for the program to finish. A
       // program that serves stops when this command is gone (`CAIRN_RUN_PARENT`).
-      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive } });
+      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive, CAIRN_RUN_AS: "npx --no-install cairn" } });
       // Not on Windows, where the console gives Ctrl-C to the program itself and `kill`
       // would end it at once, with no clean stop (as the native command hands signals on
       // only where there are any).
@@ -568,6 +569,34 @@ const commands = {
         } catch {}
       }
     }
+  },
+
+  // `cairn db migrate` (decision 0113): the compiler checks the migrations and gives back the
+  // module that does what was asked, and Node reads that on its standard input, as the native
+  // command has it do. Nothing is written to run it.
+  async db(args) {
+    const c = await compile();
+    const asked = await c.request({ command: "db", args });
+    if (!asked.ok) {
+      err(asked.stderr);
+      return 2;
+    }
+    if (!existsSync(asked.folder)) throw new Error(`can't read ${asked.folder}: no such file or folder`);
+    const root = projectAbove(asked.folder);
+    if (root === null) {
+      err(asked.none);
+      return 1;
+    }
+    const reply = await c.request({ command: "db", args, project: databaseOf(root, shown) });
+    if (!reply.ok) {
+      err(reply.stderr);
+      return 1;
+    }
+    const done = spawnSync(process.execPath, ["--input-type=module", "-"], { input: reply.script, encoding: "utf8", maxBuffer: Infinity });
+    if (done.error && done.status === null) throw new Error(`couldn't start Node: ${done.error.message}`);
+    out(typed(done.stdout));
+    err(done.stderr);
+    return done.status ?? 1;
   },
 
   async fmt(args) {

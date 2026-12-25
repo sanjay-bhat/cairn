@@ -1,0 +1,82 @@
+// What the shop does with its database (decision 0113). Every string of SQL here is held to
+// the tables the files in `db/` make: a column that isn't there is an error when this is
+// checked, and so is a number where text belongs.
+using Std.Db;
+using Std.Time;
+
+/// Something for sale.
+public record Item(long Id, string Name, long Cents, long Stock);
+
+/// What a customer sends. `Reference` is their own name for the order: sent again, because
+/// the first answer never reached them, it is the same order and not another.
+public record Wanted(string Reference, long Item, int Count, string? Note);
+
+/// An order as it is kept, and as it is sent. `MadeAt` is in milliseconds since 1970: an
+/// `Instant` can be read from a column but isn't carried by JSON, so it stays a number.
+public record Order(long Id, string Reference, long Item, int Count, string? Note, long MadeAt);
+
+public enum OrderError {
+    NoSuchItem,
+    NotEnough,
+    /// The reference is an earlier order's, of something else.
+    ReferenceTaken,
+    Db(DbError Why),
+}
+
+// `?` turns a DbError into an OrderError through this conversion.
+extend OrderError : From<DbError> {
+    public static OrderError From(DbError e) => match e {
+        DbError.BrokenReference => OrderError.NoSuchItem,
+        _ => OrderError.Db(e),
+    };
+}
+
+public async Result<List<Item>, DbError> Items(Db db) uses Db.Read
+    => await db.Query<Item>("select id, name, cents, stock from items order by name");
+
+/// An item's latest orders, the newest first.
+public async Result<List<Order>, DbError> Latest(Db db, long item) uses Db.Read
+    => await db.Query<Order>($"""
+        select id, reference, item_id as item, count, note, made_at from orders
+        where item_id = {item}
+        order by made_at desc, id desc limit 20
+        """);
+
+/// Writes the order down and takes its items from the stock: both, or neither.
+public async Result<Order, OrderError> Place(Db db, Wanted wanted, Instant now) uses Db {
+    let made = await db.Transaction(tx => Buy(tx, wanted, now));
+    if (made is Ok(Err(OrderError.Db(DbError.Duplicate("orders.reference"))))) {
+        return await Again(db, wanted);
+    }
+    return made?;
+}
+
+// Whatever this gives but `Ok`, `Transaction` undoes all of it: an order there is no stock for
+// is never written down.
+async Result<Order, OrderError> Buy(Db tx, Wanted wanted, Instant now) uses Db {
+    let order = (await tx.First<Order>($"""
+        insert into orders (reference, item_id, count, note, made_at)
+        values ({wanted.Reference}, {wanted.Item}, {wanted.Count}, {wanted.Note}, {now})
+        returning id, reference, item_id as item, count, note, made_at
+        """))?;
+    let taken = (await tx.Execute($"""
+        update items set stock = stock - {wanted.Count}
+        where id = {wanted.Item} and stock >= {wanted.Count}
+        """))?;
+    return match order {
+        Some(o) when taken == 1L => Ok(o),
+        _ => Err(OrderError.NotEnough),
+    };
+}
+
+// The order this reference made before.
+async Result<Order, OrderError> Again(Db db, Wanted wanted) uses Db.Read {
+    let kept = (await db.First<Order>($"""
+        select id, reference, item_id as item, count, note, made_at from orders
+        where reference = {wanted.Reference}
+        """))?;
+    return match kept {
+        Some(o) when o.Item == wanted.Item && o.Count == wanted.Count => Ok(o),
+        _ => Err(OrderError.ReferenceTaken),
+    };
+}

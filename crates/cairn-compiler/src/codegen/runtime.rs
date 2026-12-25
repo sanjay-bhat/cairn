@@ -696,6 +696,24 @@ const LOADER: &str = include_str!("loader.mjs");
 const LLM: &str = include_str!("llm.mjs");
 const DB_SQLITE: &str = include_str!("db-sqlite.mjs");
 const DB: &str = include_str!("db.mjs");
+const DB_COMMAND: &str = include_str!("db-command.mjs");
+
+/// The module that is `cairn db migrate`, for Node to read on its standard input: what was
+/// `given`, as JSON, and of the database's two files what no program carries.
+pub fn db_command(given: &str) -> String {
+    let own = DB
+        .split_once("// @region db-migrate")
+        .and_then(|(_, rest)| rest.split_once('\n'))
+        .and_then(|(_, rest)| rest.split_once("// @end db-migrate"))
+        .map(|(own, _)| own)
+        .expect("`db.mjs` has it");
+    let host: String = DB_SQLITE
+        .lines()
+        .filter(|l| !l.starts_with("export {"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    format!("const GIVEN = {given};\n{host}{own}{DB_COMMAND}")
+}
 
 /// One of the database's two files as it is in the loader.
 fn joined(src: &str) -> String {

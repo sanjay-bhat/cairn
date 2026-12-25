@@ -227,6 +227,21 @@ pub struct Diagnostic {
     pub hole: Option<Box<Hole>>,
 }
 
+/// What a build that failed says of one file, `cairn`'s and npm's alike: each message, and how
+/// many of them are errors.
+pub fn unbuilt(path: &str, text: &str, diags: &[Diagnostic]) -> String {
+    let source = SourceFile::new(path.to_string(), text.to_string());
+    let mut out = String::new();
+    for d in diags {
+        out.push_str(&d.render(&source));
+        out.push('\n');
+    }
+    let errors = diags.iter().filter(|d| d.is_error()).count();
+    let word = if errors == 1 { "error" } else { "errors" };
+    out.push_str(&format!("Couldn't build {path}: {errors} {word}.\n"));
+    out
+}
+
 impl Diagnostic {
     pub fn error(code: &'static str, message: impl Into<String>, span: Span) -> Diagnostic {
         Diagnostic {

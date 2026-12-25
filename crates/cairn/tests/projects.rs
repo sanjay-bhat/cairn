@@ -254,8 +254,10 @@ fn the_example_projects_check_run_and_pass_their_tests() {
         if !node_ok() {
             continue;
         }
-        // A library (`examples/15-shared-rules`) has no entry to run.
-        if dir.join("src/main.crn").is_file() {
+        // A library (`examples/15-shared-rules`) has no entry to run, and a service with a
+        // database (`examples/17-orders`) is run by `db/example.rs`, in a copy of its own.
+        let manifest = std::fs::read_to_string(dir.join("cairn.toml")).unwrap();
+        if dir.join("src/main.crn").is_file() && !manifest.contains("[database]") {
             let run = cairn("run");
             assert!(
                 run.status.success(),

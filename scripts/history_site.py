@@ -35,6 +35,7 @@ SITE_PAGES = {
     "docs/roadmap.html": "roadmap/",
     "docs/quick-start.md": "quick-start/",
     "docs/your-own-program.md": "your-own-program/",
+    "docs/database.md": "database/",
     "docs/threat-model.md": "threat-model/",
     "docs/promises.md": "promises/",
     "docs/standard-library.md": "standard-library/",
@@ -59,6 +60,8 @@ DOCUMENTS = [
      "Install Cairn with npm, give a program some tools, and watch one that reaches too far be refused before any of it runs."),
     ("docs/your-own-program.md", "Your own Cairn program, with a key it can't read",
      "Write a small program that calls a web service with a key, run it so that it can use the key and never see it, and test it."),
+    ("docs/database.md", "A Cairn service with a database, from an empty folder",
+     "Build a small web service that keeps things in SQLite: its tables, SQL the compiler checks, a transaction, tests, changing a table, and backups."),
     ("docs/threat-model.md", "Cairn's threat model: what a run of a model's program guarantees",
      "What a host can rely on when it runs a model's program in Cairn, what that rests on, what it doesn't claim, and how it was tested."),
     ("docs/promises.md", "What Cairn v0.1 promises, and what may change",
@@ -558,7 +561,7 @@ def build_index(story, home_of_history="./"):
 
     # The guides.
     for path, name in (("docs/language.md", "Cairn for people who know TypeScript or C#"), ("docs/quick-start.md", "Quick start"),
-                       ("docs/your-own-program.md", "Your own program"), ("docs/standard-library.md", "Standard library"),
+                       ("docs/your-own-program.md", "Your own program"), ("docs/database.md", "Guide: a database"), ("docs/standard-library.md", "Standard library"),
                        ("docs/deploying.md", "Guide: deploying"), ("docs/commands.md", "Guide: exit codes"), ("docs/stdlib.md", "Built-in types"),
                        ("docs/guide.md", "Guide for new contributors"), ("docs/agents.md", "Guide: connecting a coding agent"),
                        ("docs/editors.md", "Guide: editors"), ("README.md", "README"), ("CONTRIBUTING.md", "Contributing"),

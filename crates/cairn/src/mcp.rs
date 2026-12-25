@@ -2563,14 +2563,15 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
     // be inside the folder this server was started in, as `fill` holds (the security audit
     // of Phase 4, 4-3: a root inside a project read the files above it).
     if let Some(project) = crate::project::root_above(&real) {
-        let all_inside = std::fs::canonicalize(&project).is_ok_and(|p| inside(root, &p))
-            && crate::project::load(&project).is_ok_and(|found| {
-                found
-                    .layout
-                    .members
-                    .iter()
-                    .all(|m| std::fs::canonicalize(&m.path).is_ok_and(|r| inside(root, &r)))
-            });
+        let mut all_inside = std::fs::canonicalize(&project).is_ok_and(|p| inside(root, &p));
+        if all_inside {
+            // A mistake in the project's own `cairn.toml` is said as the mistake it is.
+            all_inside = crate::project::load(&project)?
+                .layout
+                .members
+                .iter()
+                .all(|m| std::fs::canonicalize(&m.path).is_ok_and(|r| inside(root, &r)));
+        }
         if !all_inside {
             return Err(format!(
                 "`{path}` belongs to a project that reaches outside the folder this server was started in, and it only runs tests inside it"
@@ -4531,6 +4532,26 @@ mod tests {
     /// The security audit of Phase 4, 4-3 and 4-9: a server started inside a project ran
     /// the whole project's tests, reading files above its folder, under the project's
     /// `[test] grant`. It refuses now, and grants nothing where it does run tests.
+    /// A project with a mistake in its `cairn.toml` was said to reach outside the folder.
+    #[test]
+    fn a_mistake_in_the_manifest_is_said_as_one() {
+        let dir = std::env::temp_dir().join(format!("cairn-mcp-typo-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("p/tests")).unwrap();
+        let toml = "[package]\nname = \"p\"\nversoin = \"1\"\n";
+        std::fs::write(dir.join("p/cairn.toml"), toml).unwrap();
+        std::fs::write(
+            dir.join("p/tests/a.crn"),
+            "test \"a\" { Assert.Equal(1, 1); }\n",
+        )
+        .unwrap();
+        let path = Value::from(dir.join("p").to_str().unwrap()).to_json();
+        let mut server = Server::within(&dir);
+        let why = call(&mut server, "test", &format!(r#"{{"path":{path}}}"#)).unwrap_err();
+        assert!(why.contains("did you mean `version`"), "{why}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn test_stays_inside_the_servers_folder_and_grants_nothing() {
         if std::process::Command::new("node")

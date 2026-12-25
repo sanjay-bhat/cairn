@@ -1,0 +1,28 @@
+# Phase 6 plan: a database, then the AI library
+
+v0.1.0 is out. It runs a model's program under a grant and a budget, and it can't remember anything or ask a model a question without writing HTTP by hand. Phase 6 opens with those two, and grows into the roadmap's goal: **a tool-using agent with typed output in 50 lines.**
+
+Everything here goes out in `0.1.x` releases ([decision 0108](decisions/0108-additions-belong-in-0-1-x.md)), so nothing [promised](promises.md) breaks.
+
+| Milestone | Delivers | Done when |
+|---|---|---|
+| **M1. The database** | `Std.Db` with SQLite: queries checked against the project's migrations when compiling, `Db.Read` held by SQLite itself, transactions, `cairn db migrate`, a fresh database for each test ([decision 0113](decisions/0113-sqlite-first-and-smaller.md), [chapter 8](../spec/08-databases.md)) | Someone follows [the guide](database.md) from an empty folder to a service that keeps its rows, changes its tables and is backed up. A script does, on every change |
+| **M2. Asking a model** | `Llm.Ask<T>`: a typed answer or a typed error, two adapters, limits in calls and tokens, and tests that answer from a recording ([decisions 0114](decisions/0114-asking-a-model.md) and [0115](decisions/0115-recorded-answers.md)) | A program asks a real model, under a limit, and its test runs offline from what was recorded |
+| **M3. Tools, chats and agents** | `[Tool]` under its function's permissions, the small tool server that left Phase 5, conversations and the agent's loop ([chapter 5](../spec/05-ai.md#tools)) | A tool-using agent with typed output in 50 lines |
+
+The phase ends with a security audit and a readiness score, as every phase from 4 on does ([docs/audits/README.md](audits/README.md)). Phase 5's score was 56 of 100.
+
+## Status
+
+| Milestone | Status |
+|---|---|
+| M1. The database | Built (25 December 2026), on Node 24.15 or later. An independent review is under way |
+| M2. Asking a model | Built and reviewed (25 December 2026), against stand-ins for both providers. Not yet tried on a real one with a paid key |
+| M3. Tools, chats and agents | Not planned in detail yet |
+
+## Known gaps
+
+- **A slow query holds up the whole program,** and nothing can stop one that is running ([the guide](database.md#11-one-slow-question-holds-up-everyone)). A process for each database would fix it.
+- **Deno, Bun, edge workers and browsers have no database.** Postgres isn't built.
+- **A program that asks a model has 5 KB left** of what it may be unpacked ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)).
+- **What a call cost in money isn't known,** only its tokens. A limit is in tokens for the same reason.

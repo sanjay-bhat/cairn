@@ -47,6 +47,6 @@ In the order they are worth reading. Every page is on the website under <https:/
 | [guide.md](guide.md) | Setting up, how the work is done, every phase step by step |
 | [decisions/](decisions/README.md) | Why each thing is the way it is: the design decision records |
 | [history/](history/README.md) | How Cairn got here, told three ways, with a search over everything at <https://cairnlang.ing/history/> |
-| [phase-5.md](phase-5.md) | The current phase: milestones, status and known gaps |
+| [phase-6.md](phase-6.md) | The current phase: milestones, status and known gaps. How the ones before it went is in `phase-1.md` to `phase-5.md` |
 | [../site/](../site/index.html) | The website's home page; built by `scripts/build-site.py` |
 | [../brand/](../brand/BRAND.md) | Logo, colours and usage rules. Logo sheet at <https://cairnlang.ing/brand/> |

@@ -151,6 +151,7 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
 | **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Next: tools, chats and agents (Phase 6) |
+| **Asking a model:** a typed answer from Claude or anything that speaks OpenAI's format, a cap on what a run may spend, and tests that answer from a recording ([how](spec/05-ai.md)) | Not tried on a paid key yet: it is tested against stand-ins |
 | **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
@@ -201,7 +202,7 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
 | 9–13 | Later | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, and [docs/phase-6.md](docs/phase-6.md) where the work stands.
 
 ## Built by an AI, on a short leash
 
@@ -219,7 +220,7 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **How do you say it?** Like the pile of stones hikers stack to mark a trail: *kairn*. The logo is one, wearing a haircut.
 
-**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer. An AI library is on its way; until then, a program can call a model over the web with a key it can't read. Don't hang the company on it.
+**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer, and its newest parts, the database and the model calls, have had the fewest eyes on them. Don't hang the company on it.
 
 **Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and [the package](https://www.npmjs.com/package/cairn-lang) is on npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 

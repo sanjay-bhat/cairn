@@ -272,6 +272,7 @@ await test("a program that uses a database is refused, and no grant or option le
     const r = await runner.run(asks, { grant: ["Tool"], database: { file: "a.db", root: "." } });
     assert.equal(r.outcome, "errors", JSON.stringify(r));
     assert.equal(r.errors[0].code, "C0314");
+    assert.doesNotMatch(JSON.stringify(r.errors[0]), /cairn\.toml/);
     assert.equal(r.output ?? "", "");
     await assert.rejects(runner.run(asks, { grant: [uses] }), /a code-mode program is granted tools and nothing else/);
   }

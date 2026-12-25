@@ -215,6 +215,17 @@ impl Lexer<'_> {
         );
     }
 
+    /// Does the file read a private name of JavaScript's, `this.#n`? Python writes `#n` for a
+    /// line of code it leaves out, and never that.
+    fn private_names(&mut self) -> bool {
+        *self.private_names.get_or_insert_with(|| {
+            self.src.match_indices(".#").any(|(i, _)| {
+                self.src[i + 2..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && self.src[..i].ends_with(|c: char| c.is_alphanumeric() || c == ')')
+            })
+        })
+    }
+
     /// A `#`: a Python or shell comment, `#include`, C#'s `#region`, Rust's `#[derive(..)]`.
     /// The rest of its line (or the brackets) is skipped, so it is one error. Comments are
     /// said once a file, with one fix for them all: a file that has one has many.
@@ -248,6 +259,22 @@ impl Lexer<'_> {
             .find(|c: char| !c.is_ascii_alphabetic())
             .unwrap_or(self.rest().len());
         let word = &self.rest()[..word_end];
+        // `#count = 0;` and `this.#count`: JavaScript's private names, in a file that reads one.
+        let named = self
+            .rest()
+            .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+        if named && self.private_names() {
+            let span = self.span(start, self.pos);
+            if !self.private_said {
+                self.private_said = true;
+                self.diags.push(
+                    Diagnostic::error("C0130", "a name has no `#`", span)
+                        .with_label("JavaScript's private names")
+                        .with_note("a field nobody else can use is `private`: `private int count = 0;`, and it is read as `this.count`"),
+                );
+            }
+            return;
+        }
         let what = match word {
             "include" => Some("a standard namespace is opened with `using Std.Http;`"),
             "define" | "undef" => Some("a constant is `let Limit = 3;`"),

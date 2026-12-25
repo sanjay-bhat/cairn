@@ -1,21 +1,28 @@
-error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `holder`, which is there before the request and after it, and what `holder` keeps can't be seen
-  --> errors/C0295-state-behind-a-function-value.crn:19:22
-   |
-19 |     await Http.Serve(request => Response.Text(holder.Add(request.Query("secret") ?? "")));
-   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
-   = note: `holder`, at line 19, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
-
-error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `pair`, which is there before the request and after it, and what `pair` keeps can't be seen
-  --> errors/C0295-state-behind-a-function-value.crn:23:22
-   |
-23 |     await Http.Serve(request => {
-   |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
-   = note: `pair`, at line 24, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
-
-error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `maybe`, which is there before the request and after it, and what `maybe` keeps can't be seen
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `holder`, which changes or reads `box`, which is there before the request and after it
   --> errors/C0295-state-behind-a-function-value.crn:30:22
    |
-30 |     await Http.Serve(request => {
+30 |     await Http.Serve(request => Response.Text(holder.Add(request.Query("secret") ?? "")));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `box` is touched at line 14; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `kept`, which changes or reads `box`, which is there before the request and after it
+  --> errors/C0295-state-behind-a-function-value.crn:41:22
+   |
+41 |     await Http.Serve(request => {
    |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
-   = note: `maybe`, at line 31, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)
+   = note: `box` is touched at line 16; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `made`, which is there before the request and after it, and what `made` keeps can't be seen
+  --> errors/C0295-state-behind-a-function-value.crn:48:22
+   |
+48 |     await Http.Serve(request => {
+   |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `made`, at line 49, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`)
+
+error[C0295]: the handler given to `Http.Serve` may keep state between requests: it uses `maybe`, which is there before the request and after it, and what `maybe` keeps can't be seen
+  --> errors/C0295-state-behind-a-function-value.crn:55:22
+   |
+55 |     await Http.Serve(request => {
+   |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `maybe`, at line 56, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`)
 

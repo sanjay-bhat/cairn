@@ -88,6 +88,10 @@ impl Parser<'_> {
         let next = self.span().start;
         self.habit(match public {
             true => d.with_certain_fix("use `public`", vec![self.edit(at.start, at.end, "public")]),
+            // Without it, more of the program can use what it was on.
+            false if word == "protected" => {
+                d.with_fix("remove it", vec![self.edit(at.start, next, "")])
+            }
             false => d.with_certain_fix("remove it", vec![self.edit(at.start, next, "")]),
         });
         public
@@ -225,10 +229,12 @@ impl Parser<'_> {
         self.bump();
         let name = self.ident()?;
         self.skip_brackets();
+        self.doubtful = false;
         let ty = match self.eat(P::Colon) {
             true => Some(self.foreign_ty()?),
             false => None,
         };
+        let doubt = std::mem::take(&mut self.doubtful);
         let shown = ty.as_ref().map(crate::syntax::outline::type_str);
         let d = Diagnostic::error("C0130", format!("Cairn has no `{word}`"), start)
             .with_label("a property is written `int Double => count * 2;`")
@@ -237,10 +243,11 @@ impl Parser<'_> {
         self.habit(match (&shown, &value) {
             (Some(ty), Some((e, end))) if word == "get" => {
                 let fixed = format!("{ty} {} => {};", name.name, self.text(e.span));
-                d.with_certain_fix(
-                    "write a property",
-                    vec![self.edit(start.start, *end, fixed)],
-                )
+                let edits = vec![self.edit(start.start, *end, fixed)];
+                match doubt {
+                    true => d.with_fix("write a property", edits),
+                    false => d.with_certain_fix("write a property", edits),
+                }
             }
             _ => d,
         });
@@ -384,19 +391,20 @@ impl Parser<'_> {
             start: word.start,
             end: self.prev_end(),
         };
-        let mut written = Vec::new();
-        for p in &fields.params {
-            if let Some(ty) = &p.ty {
-                let mut one = format!("{} {}", crate::syntax::outline::type_str(ty), p.name.name);
-                if let Some(e) = &p.default {
-                    one.push_str(" = ");
-                    one.push_str(self.text(e.span));
-                }
-                written.push(one);
-            }
-        }
-        let record = format!("record {}({});", self.text(head), written.join(", "));
-        self.habit(match fields.plain && bare && record.len() < 1000 {
+        let record = format!(
+            "record {}({});",
+            self.text(head),
+            self.written_fields(&fields.params)
+        );
+        // `kind: "circle"`: a type of one value.
+        let known = fields
+            .params
+            .iter()
+            .all(|p| p.ty.as_ref().is_none_or(|t| !holds_unknown(t)));
+        self.habit(match fields.plain && bare && known && record.len() < 1000 {
+            _ if !known => d.with_note(
+                "a field has one type: `string kind`, or an `enum` where it is one of a few: `enum Kind { Circle, Square }`",
+            ),
             true => d.with_fix(
                 format!("write `{record}`"),
                 vec![self.edit(whole.start, whole.end, record)],
@@ -404,6 +412,25 @@ impl Parser<'_> {
             false => d.with_note("what isn't a field stays in braces after the brackets: `record Point(int X) { public int Twice() => X * 2; }`"),
         });
         Ok(fields)
+    }
+
+    /// Fields as a record's or a case's brackets hold them.
+    pub(super) fn written_fields(&self, params: &[Param]) -> String {
+        let mut written = Vec::new();
+        for p in params {
+            let Some(ty) = &p.ty else { continue };
+            let mut one = format!("{} {}", crate::syntax::outline::type_str(ty), p.name.name);
+            if let Some(e) = &p.default {
+                one.push_str(" = ");
+                // The one that stands where the name does is `nick?`'s.
+                one.push_str(match e.span == p.name.span {
+                    true => "None",
+                    false => self.text(e.span),
+                });
+            }
+            written.push(one);
+        }
+        written.join(", ")
     }
 
     /// The fields and the members of a `{ ... }`, written C#'s way (`int X;`, `int X { get; }`)
@@ -453,7 +480,23 @@ impl Parser<'_> {
         Ok(out)
     }
 
-    fn one_field(&mut self) -> PResult<Param> {
+    /// `name: T` or TypeScript's `name?: T`, at the name.
+    pub(in super::super) fn at_name_first(&self) -> bool {
+        self.punct(1, P::Colon) || (self.punct(1, P::Question) && self.punct(2, P::Colon))
+    }
+
+    /// The `None` of what may be left out (`nick?: string`), which nothing in the file says.
+    pub(super) fn left_out(&self, at: Span) -> Expr {
+        Expr {
+            kind: ExprKind::Name(Ident {
+                name: "None".into(),
+                span: at,
+            }),
+            span: at,
+        }
+    }
+
+    pub(super) fn one_field(&mut self) -> PResult<Param> {
         let said = self.diags.len();
         let start = self.span();
         let doc = self.tok().doc.clone();
@@ -462,11 +505,14 @@ impl Parser<'_> {
         {
             self.bump();
         }
-        let named =
-            self.punct(1, P::Colon) || (self.punct(1, P::Question) && self.punct(2, P::Colon));
+        let named = self.at_name_first();
+        let mut absent = None;
         let (ty, name) = if named {
             let name = self.ident()?;
             let maybe = self.eat(P::Question);
+            if maybe {
+                absent = Some(self.left_out(name.span));
+            }
             self.bump();
             let ty = self.foreign_ty()?;
             let ty = match maybe {
@@ -489,7 +535,7 @@ impl Parser<'_> {
         let default = if self.eat(P::Eq) {
             Some(self.expr()?)
         } else {
-            None
+            absent
         };
         let ended = self.eat(P::Semi)
             || self.eat(P::Comma)
@@ -582,6 +628,7 @@ impl Parser<'_> {
             return Ok(ItemKind::Property(PropertyDecl { ty, name, body }));
         };
         let mut init = None;
+        let mut started = true;
         let edit = if self.eat(P::Eq) {
             init = Some(self.expr()?);
             self.semi();
@@ -595,14 +642,18 @@ impl Parser<'_> {
                 "string" => " = \"\";",
                 t if t.ends_with('?') => " = None;",
                 t if t.starts_with("List<") => " = [];",
-                _ => ";",
+                // C# starts it as `null`, and nothing here is one.
+                _ => {
+                    started = false;
+                    ";"
+                }
             };
             self.edit(name.span.end, at.end, zero)
         };
         let said = d(at)
             .with_label("a class's field can be read and set as it is")
             .with_note("only a method can keep a `private` field from being set from outside");
-        self.habit(match set {
+        self.habit(match set && started {
             true => said.with_certain_fix("write a field", vec![edit]),
             false => said.with_fix("write a field", vec![edit]),
         });
@@ -623,6 +674,7 @@ impl Parser<'_> {
         let name = self.ident()?;
         let maybe = self.eat(P::Question);
         self.expect(P::Colon)?;
+        self.doubtful = false;
         let ty = self.foreign_ty()?;
         let ty = match maybe {
             true => Type {
@@ -632,16 +684,22 @@ impl Parser<'_> {
             false => ty,
         };
         let written = crate::syntax::outline::type_str(&ty);
-        let edit = self.edit(start.start, ty.span.end, format!("{written} {}", name.name));
-        self.habit(
-            Diagnostic::error("C0130", "a field's type comes before its name", start)
-                .with_label(format!("`{written} {};`", name.name))
-                .with_certain_fix("put the type first", vec![edit]),
+        // `nick?: string` starts with nothing in it.
+        let absent = maybe && !self.at(P::Eq);
+        let zero = if absent { " = None" } else { "" };
+        let edit = self.edit(
+            start.start,
+            ty.span.end,
+            format!("{written} {}{zero}", name.name),
         );
+        let d = Diagnostic::error("C0130", "a field's type comes before its name", start)
+            .with_label(format!("`{written} {}{zero};`", name.name));
+        let d = self.typed_fix(d, "put the type first", vec![edit]);
+        self.habit(d);
         let init = if self.eat(P::Eq) {
             Some(self.expr()?)
         } else {
-            None
+            absent.then(|| self.left_out(name.span))
         };
         self.semi();
         Ok(ItemKind::Field(FieldDecl { ty, name, init }))

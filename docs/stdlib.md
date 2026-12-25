@@ -191,7 +191,8 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
 | `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | built |
 | `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 7 |
-| `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
+| `Assert.Equal`, `Near` | `void Equal(T value, T expected)`, `void Near(double value, double expected, double tolerance)`: what the code gave comes first, and a failed test shows the two as `got` and `expected` ([decision 0024](decisions/0024-tests.md)) | saying so | built |
+| `Assert.NotEqual`, `True`, `False`, `Fail` | `void NotEqual(T value, T other)`, `void True(bool condition)`, `void Fail(string message)` | saying so | built |
 | `panic`, `todo` | | saying so | built |
 
 ## Task
@@ -284,13 +285,13 @@ From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](..
 
 | Name | What | Needs | Status |
 |---|---|---|---|
-| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066) | — | built |
+| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066). Up to 292 years either way; a longer one is arithmetic that overflows | — | built |
 | `d.TotalNanoseconds`, `TotalMilliseconds`, `TotalSeconds`, `IsZero`, `IsNegative` | What it holds; `TotalSeconds` is a `double` | — | built |
 | `d.Plus(Duration)`, `Minus`, `Times(long)`, `Abs()`, `CompareTo` | Arithmetic and order; it sorts | — | built |
 | `d.ToString()` | As Go writes one: `1h30m0s`, `1.5s`, `250ms`, `500ns` | — | built |
 | `Time.Now()` | `Instant`: a moment in UTC, from the wall clock | `Clock` | built |
 | `t.Since(Instant)`, `t.Plus(Duration)`, `t.Minus(Duration)`, `t.UnixMilliseconds`, `Instant.FromUnixMilliseconds(long)`, `CompareTo` | The `Duration` between two moments, and moments moved | — | built |
-| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset | question | built |
+| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset, and gives `None` for a moment before 21 September 1677 or after 11 April 2262, which an `Instant` can't hold | question | built |
 | `Stopwatch.Start()`, `watch.Elapsed()` | A `Duration` from a clock that never goes backwards: not an `Instant` | `Clock` | built |
 | `await Time.Sleep(Duration)` | A pause; a cancelled task stops waiting at once | `Clock` | built |
 | `await task.WithTimeout(Duration)` | `Result<T, TimedOut>`: the value, or `TimedOut(After)` with the task cancelled | `Clock` | built |

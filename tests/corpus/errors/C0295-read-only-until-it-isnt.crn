@@ -1,0 +1,16 @@
+// A list that is only read is a constant (`tests/state/` in the compiler), until one use of it
+// does something else: this one is lent to a function, which may keep it or add to it.
+using Std.Http;
+uses Serve;
+
+let names = ["ann", "bo"];
+void Add(List<string> to, string name) {
+    to.Add(name);
+}
+
+async void Reads() uses Serve {
+    await Http.Serve(r => Response.Text(names[0]));
+}
+
+Add(names, "cy");
+await Http.Serve(r => Response.Status(204));

@@ -1,0 +1,100 @@
+// An object whose fields only its constructor sets never changes, so a handler may use one
+// made at the top level. What a constructor does to another object, or leaves behind to be
+// done later, is a change like any.
+using Std.Http;
+uses Serve;
+
+class Box {
+    public int N = 0;
+    public Box(Box? other) {
+        if (other is Some(o)) {
+            o.N += 1;
+        }
+    }
+}
+let box = Box(None);
+
+class Tally { public int N = 0; }
+class Setter {
+    public int M = 0;
+    public Setter(Tally on) {
+        on.N += 1;
+    }
+}
+let set = Tally();
+
+class Read { public int N = 0; }
+let read = Read();
+class Reader {
+    public int M = 0;
+    public Reader() {
+        read.N += 1;
+    }
+}
+
+class Later {
+    public int N = 0;
+    public Later(List<Func<int>> to) {
+        to.Add(() => {
+            this.N += 1;
+            return this.N;
+        });
+    }
+}
+let steps: List<Func<int>> = [];
+let later = Later(steps);
+
+class Escapes {
+    public int N = 0;
+    public Escapes(List<Escapes> to) {
+        to.Add(this);
+        N = 1;
+    }
+    public void Up() {
+        N += 1;
+    }
+}
+let all: List<Escapes> = [];
+let escaped = Escapes(all);
+
+// Its constructor sets its own, by both spellings, and nothing else does: no state.
+class Fixed {
+    public string Name;
+    public int N;
+    public Fixed(string name) {
+        Name = name;
+        this.N = name.Length;
+    }
+}
+let fixed = Fixed("a");
+
+async void AnotherOfItsOwnClass() uses Serve {
+    await Http.Serve(r => {
+        let made = Box(Some(box));
+        return Response.Text($"{box.N}");
+    });
+}
+
+async void AnotherClassesConstructor() uses Serve {
+    await Http.Serve(r => {
+        let made = Setter(set);
+        return Response.Text($"{set.N}");
+    });
+}
+
+async void OneItNames() uses Serve {
+    await Http.Serve(r => {
+        let made = Reader();
+        return Response.Text($"{read.N}");
+    });
+}
+
+async void WhatItLeftBehind() uses Serve {
+    await Http.Serve(r => Response.Text($"{later.N}"));
+}
+
+async void ItselfLeftBehind() uses Serve {
+    await Http.Serve(r => Response.Text($"{escaped.N}"));
+}
+
+await Http.Serve(r => Response.Text($"{fixed.Name} {fixed.N}"));

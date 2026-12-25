@@ -10,9 +10,10 @@
 //! value whose type can change (a class, a list, a map, a set, a deque, a buffer, a stream,
 //! or a record, tuple or option holding one), or mentions a function or method that keeps
 //! state. Only the entry file has top-level values that live between calls: anywhere else
-//! a top-level `let` is a constant, written in where it is used (decision 0039), and no
-//! other file can name the entry file's declarations. So the whole graph is in one file's
-//! check.
+//! a top-level `let` is a constant, written in where it is used (decision 0039). But code
+//! anywhere can come to them: no other file can name the entry file's declarations, and any
+//! can call a method that an `extend` block there gave to a type it knows. So each file's
+//! check keeps what its own code mentions, and a project's are joined (`state_report.rs`).
 //!
 //! **Some types don't say.** A function value may be a lambda that changes what it captured,
 //! and an interface or a type parameter may stand for a record that holds a list. So a
@@ -27,33 +28,33 @@
 //! come from somewhere the function reaches, so mentioning a type counts as a call of the
 //! methods it has that can be called without being named (`made_edges`).
 //!
+//! **A way the rule doesn't know of must not pass in silence.** Every call of a declaration
+//! goes through `call_sig`, and every use of one as a value through `as_value`: both keep the
+//! place it is declared at (`note_decl`), whatever it was found by. A place whose body
+//! wasn't followed counts as state, and stops a debug build. And the tests hold what is kept
+//! against the calls the compiled program makes (`unfollowed.rs`).
+//!
 //! A `[Tool]` refuses a function that keeps state, and so does a handler given to
 //! `Http.Serve` (C0295): each request in flight has an instance of the program to itself
 //! (decision 0078), so what a handler kept would be there for some requests and not for
 //! others. A `[Durable]` function and compile-time evaluation do the same when each is
 //! built.
 
-use super::symbols::DefKind;
+use super::state_report::{self, decl_key, made_key, Kept, Touch, Unless};
+use super::symbols::{DefKind, FnSig};
 use super::ty::Ty;
 use super::{std_ns, Checker};
-use crate::diag::{Diagnostic, Span};
-use crate::syntax::ast::{Expr, ExprKind, Ident};
+use crate::diag::Span;
+use crate::syntax::ast::{Expr, ExprKind, File, Ident};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-/// What the entry file's functions touch and call, as their bodies are checked.
+/// What a file's functions touch and call, as their bodies are checked, and what is worked
+/// out on the way.
 #[derive(Default)]
 pub(super) struct StateGraph {
-    /// A function's or method's first touch of a value that outlives it.
-    touches: HashMap<String, Touch>,
-    /// What each function or method mentions: `Answer`, `Cache#Get`.
-    calls: HashMap<String, Mentions>,
-    /// The `[Tool]` functions, by key, with where their names are written.
-    tools: Vec<(String, Span)>,
-    /// The handlers given to `Http.Serve`, each under a key of its own, with where the
-    /// handler is written.
-    handlers: Vec<(String, Span)>,
+    pub(super) kept: Kept,
     /// The `let`s whose value is followed, by where the name is written: the key what they
     /// were given is kept under.
     values: HashMap<u32, String>,
@@ -62,6 +63,20 @@ pub(super) struct StateGraph {
     known: HashMap<u32, Rc<Known>>,
     /// What each type asked about says (`changes`).
     asked: RefCell<HashMap<Ty, Change>>,
+    /// The `let`s that can't change whatever their type says, by where the name is written.
+    pub(super) settled: HashSet<u32>,
+    /// The `let`s that hold a list, a map, a set or a deque written there, whose parts can't
+    /// change (`unchanged.rs`).
+    pub(super) tables: HashSet<u32>,
+    /// The classes of this file with a field assigned other than by a constructor on the
+    /// object it makes.
+    pub(super) assigned: HashSet<String>,
+    /// Where a member's name is written and is one of the language's own that only read.
+    pub(super) reading: HashSet<u32>,
+    /// Where a value's name is written only to read what the value holds.
+    pub(super) read: HashSet<u32>,
+    /// Where a value's name is written to assign to a part of it.
+    pub(super) changed: HashSet<u32>,
 }
 
 /// What a value's type says of it: whether it can change, and the types in it, each once, as
@@ -69,30 +84,6 @@ pub(super) struct StateGraph {
 struct Known {
     change: Change,
     made: Vec<String>,
-}
-
-struct Touch {
-    span: Span,
-    name: String,
-    /// It may hold something that changes, and nothing says whether it does.
-    unseen: bool,
-    /// It is the handler itself, written as something that isn't followed.
-    given: bool,
-}
-
-/// What a function mentions, each once, in the order first met.
-#[derive(Default)]
-struct Mentions {
-    order: Vec<String>,
-    seen: HashSet<String>,
-}
-
-impl Mentions {
-    fn add(&mut self, callee: String) {
-        if self.seen.insert(callee.clone()) {
-            self.order.push(callee);
-        }
-    }
 }
 
 /// The keys under which the making of each type in `ty` is counted, each once.
@@ -113,7 +104,7 @@ fn made_keys(ty: &Ty) -> Vec<String> {
 
 /// Whether a value of a type can change in place.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Change {
+pub(super) enum Change {
     No,
     /// The type doesn't say: a function, an interface, a type parameter, or something
     /// holding one.
@@ -124,7 +115,7 @@ enum Change {
 
 /// Whether a value of `t` can be changed in place. A type's answer is kept: each mention of
 /// a value asks, and a record may have thousands of fields.
-fn changes(c: &Checker, t: &Ty) -> Change {
+pub(super) fn changes(c: &Checker, t: &Ty) -> Change {
     if let Some(known) = c.state.asked.borrow().get(t) {
         return *known;
     }
@@ -192,14 +183,6 @@ fn most<'t>(types: impl Iterator<Item = &'t Ty>, mut ask: impl FnMut(&'t Ty) -> 
     found
 }
 
-/// The methods the language calls without their being named.
-const UNNAMED: &[&str] = &["ToString", "CompareTo"];
-
-/// The key that stands for having a value of a type: `Cache#<made>`.
-fn made_key(owner: &str) -> String {
-    format!("{owner}#<made>")
-}
-
 impl Checker<'_> {
     /// Who a mention of a name counts against, the name being declared in the scope `at`:
     /// each value being followed that the name is outside of, and, for a top-level name
@@ -211,14 +194,23 @@ impl Checker<'_> {
         frames.map(|(k, _)| k).chain(own).cloned().collect()
     }
 
-    fn touch(&mut self, holders: Vec<String>, name: &str, span: Span, unseen: bool) {
+    fn touch(
+        &mut self,
+        holders: Vec<String>,
+        name: &str,
+        span: Span,
+        unseen: bool,
+        unless: Option<Unless>,
+    ) {
         for key in holders {
-            self.state.touches.entry(key).or_insert_with(|| Touch {
+            let touch = Touch {
                 span,
                 name: name.to_string(),
                 unseen,
                 given: false,
-            });
+                unless: unless.clone(),
+            };
+            self.state.kept.touch(key, touch);
         }
     }
 
@@ -254,11 +246,20 @@ impl Checker<'_> {
         }
         let change = known.change;
         if write && var {
-            self.touch(holders, &id.name, id.span, false);
-        } else if change != Change::No {
-            match self.state.values.get(&def).cloned() {
-                Some(value) => self.count_call(holders, value),
-                None => self.touch(holders, &id.name, id.span, change == Change::Unseen),
+            self.touch(holders, &id.name, id.span, false, None);
+        } else if change != Change::No && !self.state.settled.contains(&def) {
+            let value = self.state.values.get(&def).cloned();
+            let followed = value.is_some();
+            if let Some(value) = value {
+                self.count_call(holders.clone(), value);
+            }
+            let unless = match self.state.tables.contains(&def) {
+                true => Some(Unless::Read(def)),
+                false if var => None,
+                false => self.kept_class(def),
+            };
+            if !followed || unless.is_some() {
+                self.touch(holders, &id.name, id.span, change == Change::Unseen, unless);
             }
         }
     }
@@ -285,14 +286,24 @@ impl Checker<'_> {
         if change != Change::No {
             let name = field.and(member).map_or("this", |m| m.name.as_str());
             let holders = self.ctx.frames.iter().map(|(k, _)| k.clone()).collect();
-            self.touch(holders, name, span, change == Change::Unseen);
+            let unless = self
+                .ctx
+                .self_ty
+                .clone()
+                .and_then(|t| self.class_of_values(&t));
+            self.touch(holders, name, span, change == Change::Unseen, unless);
         }
     }
 
     fn count_call(&mut self, holders: Vec<String>, callee: String) {
         for key in holders {
             if key != callee {
-                self.state.calls.entry(key).or_default().add(callee.clone());
+                self.state
+                    .kept
+                    .calls
+                    .entry(key)
+                    .or_default()
+                    .add(callee.clone());
             }
         }
     }
@@ -301,6 +312,55 @@ impl Checker<'_> {
     pub(super) fn note_call(&mut self, callee: String) {
         let holders = self.holders(None);
         self.count_call(holders, callee);
+    }
+
+    /// The function or method that `sig` is of is called, or used as a value: kept by where it
+    /// is declared, however it was found, so that no way of finding one can be forgotten.
+    pub(super) fn note_decl(&mut self, sig: &FnSig) {
+        if self.ctx.state_key.is_none() && self.ctx.frames.is_empty() {
+            return;
+        }
+        let key = decl_key(sig.span, &sig.name, Span::at(self.base).file());
+        let called = &mut self.state.kept.called;
+        if !called.contains_key(&key) {
+            called.insert(key.clone(), (sig.span, sig.name.clone()));
+        }
+        self.note_call(key);
+    }
+
+    /// The function or method `sig` as a value: its type.
+    pub(super) fn as_value(&mut self, sig: &FnSig) -> Ty {
+        self.note_decl(sig);
+        sig.func_ty()
+    }
+
+    /// The body of what `sig` is of is checked under `key`. `written` is where
+    /// the code is, and `open` says its types are its callers' (a generic, an interface's).
+    pub(super) fn note_body(&mut self, sig: &FnSig, key: &str, written: Span, open: bool) {
+        // By the key this file's mentions have, and by the one another file's have.
+        let file = sig.span.file();
+        for from in [file, usize::MAX] {
+            let by = decl_key(sig.span, &sig.name, from);
+            let bodies = self.state.kept.bodies.entry(by).or_default();
+            bodies.push(key.to_string());
+        }
+        self.note_place(key, written, open);
+    }
+
+    /// What `sig` is of is written in JavaScript: there is nothing here to follow.
+    pub(super) fn note_bodyless(&mut self, sig: &FnSig) {
+        let key = decl_key(sig.span, &sig.name, sig.span.file());
+        self.note_body(sig, &key, Span::at(sig.span.start), true);
+    }
+
+    /// Code checked under `key` that nothing calls by its name: a field's first value.
+    pub(super) fn note_place(&mut self, key: &str, written: Span, open: bool) {
+        if cfg!(debug_assertions) {
+            self.state
+                .kept
+                .places
+                .push((written, key.to_string(), open));
+        }
     }
 
     /// A use of the member `name` of the type `owner`. Not inlined: `method_call` is on
@@ -354,21 +414,22 @@ impl Checker<'_> {
     }
 
     pub(super) fn note_tool(&mut self, key: String, span: Span) {
-        self.state.tools.push((key, span));
+        self.state.kept.tools.push((key, span));
     }
 
     /// `Http.Serve(handler)`, called at `call` with the handler written at `span`: the key
     /// under which what the handler touches and mentions is kept while the call is checked.
     pub(super) fn note_handler(&mut self, call: Span, span: Span) -> String {
         let key = format!("<handler {}>", call.start);
-        self.state.handlers.push((key.clone(), span));
+        self.state.kept.handlers.push((key.clone(), span));
+        self.note_place(&key, span, false);
         key
     }
 
     /// The handler of that call is written `e`. One that isn't followed (`Make()`, a field)
     /// may have captured something that changes.
     pub(super) fn note_handler_value(&mut self, key: &str, e: &Expr) {
-        if !self.followed(e) && !self.is_hole(e) {
+        if !self.followed(e, true) && !self.is_hole(e) {
             let from = e.span.start.saturating_sub(self.base) as usize;
             let to = e.span.end.saturating_sub(self.base) as usize;
             let written = self.src.get(from..to).unwrap_or_default();
@@ -377,12 +438,14 @@ impl Checker<'_> {
             if name.len() < written.len() {
                 name.push_str("...");
             }
-            self.state.touches.entry(key.to_string()).or_insert(Touch {
+            let touch = Touch {
                 span: e.span,
                 name,
                 unseen: true,
                 given: true,
-            });
+                unless: None,
+            };
+            self.state.kept.touch(key.to_string(), touch);
         }
     }
 
@@ -394,7 +457,12 @@ impl Checker<'_> {
         init: &Expr,
         declared: bool,
     ) -> Option<String> {
-        if !declared && !self.followed(init) {
+        // A collection written out and what a method gives may never change (`unchanged.rs`),
+        // which `followed_let` can say once their types are known.
+        let may_stay = matches!(init.kind, ExprKind::List(_) | ExprKind::Map(_))
+            || matches!(&init.kind, ExprKind::Call { callee, .. }
+                if matches!(callee.kind, ExprKind::Field { .. }));
+        if !declared && !may_stay && !self.followed(init, false) {
             return None;
         }
         let key = format!("<value {}>{}", name.span.start, name.name);
@@ -417,14 +485,22 @@ impl Checker<'_> {
         // A call says exactly what it gives (`Mem(2)`, for a `Store`); an `if` or a `match`
         // may say the type of one of its branches.
         let exact = matches!(init.kind, ExprKind::Call { .. } | ExprKind::Name(_));
-        let seen = !mutable
+        let known = !found.has_unknown() && changes(self, found) == Change::No;
+        let at = name.span.start;
+        let mut seen = !mutable
             && changes(self, ty) == Change::Unseen
-            && (self.followed(init) || (exact && changes(self, found) == Change::No));
+            && (self.followed(init, true) || (exact && known));
+        if !mutable && self.is_table(init, ty) {
+            self.state.tables.insert(at);
+            seen = true;
+        }
+        if !mutable && found == ty && self.same_answer(init) {
+            self.state.settled.insert(at);
+        }
         if seen {
-            self.state.values.insert(name.span.start, key);
+            self.state.values.insert(at, key);
         } else {
-            self.state.touches.remove(&key);
-            self.state.calls.remove(&key);
+            self.state.kept.forget(&key);
         }
     }
 
@@ -436,16 +512,32 @@ impl Checker<'_> {
     }
 
     /// Whether everything the value of `e` can do later is in what checking `e` mentions: a
-    /// lambda, a function or a value by its name, a method, or a choice of these. (What a
-    /// name stands for is asked where it is mentioned.)
-    fn followed(&self, e: &Expr) -> bool {
+    /// lambda, a function or a value by its name, a method, a choice of these, or a record or
+    /// a tuple of them. (What a name stands for is asked where it is mentioned.) `checked`
+    /// says `e` has been, so that the types of its parts are known: until then, whatever may
+    /// turn out to be followed is.
+    pub(super) fn followed(&self, e: &Expr, checked: bool) -> bool {
         match &e.kind {
             ExprKind::Lambda { .. } | ExprKind::Name(_) => true,
             ExprKind::If {
                 then,
                 otherwise: Some(other),
                 ..
-            } => self.followed(then) && self.followed(other),
+            } => self.followed(then, checked) && self.followed(other, checked),
+            // A record's constructor keeps what it is given and does nothing more, and its
+            // fields' first values are its own (`()`).
+            ExprKind::Call { callee, args } => {
+                let ExprKind::Name(id) = &callee.kind else {
+                    return false;
+                };
+                self.lookup_local(&id.name).is_none()
+                    && self.self_member(&id.name).is_none()
+                    && self
+                        .def(&id.name)
+                        .is_some_and(|d| d.kind == DefKind::Record)
+                    && args.iter().all(|a| self.part_followed(&a.value, checked))
+            }
+            ExprKind::Tuple(parts) => parts.iter().all(|p| self.part_followed(p, checked)),
             ExprKind::Field { base, name } => {
                 let owner = match &base.kind {
                     ExprKind::This => self.ctx.self_def.clone(),
@@ -462,216 +554,37 @@ impl Checker<'_> {
         }
     }
 
-    /// What having a value of each type of this file lets happen without its being written:
-    /// its `ToString` and `CompareTo`, whatever it has that an interface of its asks for,
-    /// and the same for what its fields hold. And a member it has from an interface's
-    /// default body is the interface's.
-    fn made_edges(&mut self) {
-        let here = Span::at(self.base).file();
-        let mut edges: Vec<(String, String)> = Vec::new();
-        for d in self.syms.types.values() {
-            if d.span.file() != here {
-                continue;
-            }
-            let made = made_key(&d.name);
-            for m in d
-                .methods
-                .iter()
-                .filter(|m| UNNAMED.contains(&m.name.as_str()))
-            {
-                edges.push((made.clone(), format!("{}#{}", d.name, m.name)));
-            }
-            for i in &d.implements {
-                let Ty::Named(i, _) = i else { continue };
-                let Some(def) = self.syms.types.get(i) else {
-                    continue;
-                };
-                let methods = def.methods.iter().map(|m| &m.name);
-                for m in methods.chain(def.properties.iter().map(|(n, _)| n)) {
-                    let own = format!("{}#{m}", d.name);
-                    let default = format!("{i}#{m}");
-                    edges.push((made.clone(), own.clone()));
-                    edges.push((made.clone(), default.clone()));
-                    let has = d.method(m).is_some() || d.property(m).is_some();
-                    if !has {
-                        edges.push((own, default));
-                    }
-                }
-            }
-            let cases = d.cases.iter().flat_map(|k| k.fields.iter().flatten());
-            let fields = d.fields.iter().map(|f| &f.ty);
-            let mut stack: Vec<&Ty> = fields.chain(cases.map(|f| &f.ty)).collect();
-            while let Some(t) = stack.pop() {
-                if let Ty::Named(n, _) = t {
-                    edges.push((made.clone(), made_key(n)));
-                }
-                stack.extend(t.parts());
-            }
-        }
-        // By name, so that of two ways to the same value the same one is always told.
-        edges.sort_unstable();
-        for (from, to) in edges {
-            if from != to {
-                self.state.calls.entry(from).or_default().add(to);
-            }
-        }
-    }
-
-    /// How many calls each function that keeps state is from a value that changes. Worked
-    /// out once, from the values back, for all who ask.
-    fn steps_to_state(&self) -> HashMap<&str, usize> {
-        let mut callers: HashMap<&str, Vec<&str>> = HashMap::new();
-        for (from, to) in &self.state.calls {
-            for t in &to.order {
-                callers.entry(t).or_default().push(from);
-            }
-        }
-        let mut steps: HashMap<&str, usize> = HashMap::new();
-        let mut queue: VecDeque<&str> = VecDeque::new();
-        for key in self.state.touches.keys() {
-            steps.insert(key, 0);
-            queue.push_back(key);
-        }
-        while let Some(key) = queue.pop_front() {
-            let n = steps[key] + 1;
-            for from in callers.get(key).into_iter().flatten() {
-                if !steps.contains_key(from) {
-                    steps.insert(from, n);
-                    queue.push_back(from);
-                }
-            }
-        }
-        steps
-    }
-
-    /// The chain by which `key` keeps state, `[Answer]` and then the value, or `None` if it
-    /// doesn't: the shortest, so the message names the nearest cause, and of two as short
-    /// the one met first.
-    fn keeps_state<'s>(
-        &'s self,
-        steps: &HashMap<&'s str, usize>,
-        key: &'s str,
-    ) -> Option<(Vec<&'s str>, &'s Touch)> {
-        let mut left = *steps.get(key)?;
-        let mut path = vec![key];
-        let mut at = key;
-        while left > 0 {
-            left -= 1;
-            let next = self.state.calls.get(at)?.order.iter();
-            at = next
-                .map(String::as_str)
-                .find(|n| steps.get(n) == Some(&left))?;
-            path.push(at);
-        }
-        Some((path, self.state.touches.get(at)?))
+    /// The same of a part of a larger value, which may also be of a type that can't change.
+    pub(super) fn part_followed(&self, e: &Expr, checked: bool) -> bool {
+        let t = self.types.at(e.span);
+        !checked || self.followed(e, true) || (!t.has_unknown() && changes(self, &t) == Change::No)
     }
 
     /// After the file's items are checked: each `[Tool]` that keeps state is an error, and
-    /// so is each handler given to `Http.Serve`.
-    pub(super) fn report_state(&mut self) {
-        let tools = std::mem::take(&mut self.state.tools);
-        let handlers = std::mem::take(&mut self.state.handlers);
-        if tools.is_empty() && handlers.is_empty() {
-            return;
-        }
-        self.made_edges();
-        let tools = tools.iter().map(|t| (t, true));
-        let mut found = Vec::new();
-        {
-            let steps = self.steps_to_state();
-            for ((key, span), tool) in tools.chain(handlers.iter().map(|h| (h, false))) {
-                if let Some((path, touch)) = self.keeps_state(&steps, key) {
-                    found.push(self.state_error(key, *span, tool, &path, touch));
-                }
-                if found.len() > super::MAX_ERRORS {
-                    break;
-                }
-            }
-        }
+    /// so is each handler given to `Http.Serve`. In a project the other files' code may show
+    /// more (`Database`).
+    pub(super) fn report_state(&mut self, file: &File) {
+        self.excuse_unchanged(file);
+        let (src, base) = (self.src, self.base);
+        self.state.kept.file = Span::at(base).file();
+        // A file that doesn't check may have a call of something with no body.
+        let clean = !self.diags.iter().any(|d| d.is_error());
+        let found = {
+            let line = |at: Span| {
+                let local = at.start.saturating_sub(base) as usize;
+                let line = src[..local.min(src.len())].matches('\n').count() + 1;
+                format!("line {line}")
+            };
+            state_report::report(
+                &[&self.state.kept],
+                &self.state.kept,
+                &self.syms,
+                &line,
+                clean,
+            )
+        };
         for d in found {
             self.err(d);
         }
-    }
-
-    fn state_error(
-        &self,
-        key: &str,
-        span: Span,
-        tool: bool,
-        path: &[&str],
-        touch: &Touch,
-    ) -> Diagnostic {
-        let value = &touch.name;
-        let outlives = match tool {
-            true => "a top-level value that outlives the call",
-            false => "which is there before the request and after it",
-        };
-        let does = match touch.unseen {
-            false => format!("changes or reads `{value}`, {outlives}"),
-            true => format!("uses `{value}`, {outlives}, and what `{value}` keeps can't be seen"),
-        };
-        // The calls as they are written; the ones nothing writes only join them.
-        let calls: Vec<String> = path[1..]
-            .iter()
-            .filter(|k| !k.ends_with("#<made>"))
-            .map(|k| format!("`{}`", shown(k)))
-            .collect();
-        let how = match calls.len() {
-            _ if touch.given => format!("it is what `{value}` gives back, made before the first request, and what that keeps can't be seen"),
-            0 => format!("it {does}"),
-            1..=6 => format!("it calls {}, which {does}", calls.join(", which calls ")),
-            n => format!(
-                "it calls {}, and {} calls on, {}, which {does}",
-                calls[..3].join(", which calls "),
-                n - 4,
-                calls[n - 1]
-            ),
-        };
-        let may = if touch.unseen { "may keep" } else { "keeps" };
-        let (message, label, instead) = if tool {
-            (
-                format!("the tool `{}` {may} state between calls: {how}", shown(key)),
-                "a tool gives the same result for the same arguments",
-                "pass what it needs as an argument",
-            )
-        } else {
-            (
-                format!("the handler given to `Http.Serve` {may} state between requests: {how}"),
-                "each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others",
-                "make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)",
-            )
-        };
-        let line = self.line_of(touch.span);
-        let note = if touch.given {
-            format!("a function another one made may have captured a list or a `var` that one request changes and the next reads; write the handler as a lambda or a function of its own, which is followed, and make what it needs inside it: `request => {value}(request)` makes it for each request")
-        } else if touch.unseen {
-            format!("`{value}`, at line {line}, is or holds a function or a value whose own type isn't known here, so it may have captured a list or a `var` that one call changes and the next reads; say what it is where it is declared (a lambda, a function's name, or a value by its own type, `let store = Fixed(2);` and not `let store: Store = ...`), or {instead}")
-        } else {
-            format!("`{value}` is touched at line {line}; {instead}, or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for")
-        };
-        Diagnostic::error("C0295", message, span)
-            .with_label(label)
-            .with_note(note)
-    }
-
-    /// The line, counted from 1, of a place in this file.
-    fn line_of(&self, at: Span) -> usize {
-        let local = at.start.saturating_sub(self.base) as usize;
-        self.src[..local.min(self.src.len())].matches('\n').count() + 1
-    }
-}
-
-/// A function's or method's key as a message names it: `Answer`, `Cache.Get`. A method's
-/// key is `Type#Method`, a constructor's `Type#()`, and a followed value's
-/// `<value 12>name`.
-fn shown(key: &str) -> String {
-    let short = |n: &str| n.rsplit('.').next().unwrap_or(n).to_string();
-    if let Some((_, name)) = key.strip_prefix("<value ").and_then(|k| k.split_once('>')) {
-        return name.to_string();
-    }
-    match key.split_once('#') {
-        Some((owner, "()")) => short(owner),
-        Some((owner, m)) => format!("{}.{m}", short(owner)),
-        None => short(key),
     }
 }

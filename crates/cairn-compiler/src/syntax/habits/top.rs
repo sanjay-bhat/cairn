@@ -3,6 +3,24 @@
 
 use super::*;
 
+/// Node's own modules as they are written without `node:`.
+const NODES: &[&str] = &[
+    "fs",
+    "fs/promises",
+    "path",
+    "os",
+    "crypto",
+    "process",
+    "readline",
+    "child_process",
+    "http",
+    "https",
+    "util",
+    "events",
+    "stream",
+    "url",
+];
+
 impl Parser<'_> {
     // ---------------------------------------------------------------- the top of a file
 
@@ -224,12 +242,14 @@ impl Parser<'_> {
                 }
             }
         }
+        let mut d = d
+            .with_label("a namespace is opened with `using`")
+            .with_note("the standard library's: `using Std.Http;`; a project's: `using Shop;` for the files in `src/shop/`");
+        for note in self.javascript(from, &names) {
+            d = d.with_note(note);
+        }
         names.retain(|n| type_name(&n.name).is_none());
-        self.habit(
-            d.with_label("a namespace is opened with `using`")
-                .with_note("the standard library's: `using Std.Http;`; a project's: `using Shop;` for the files in `src/shop/`")
-                .with_note("a JavaScript function is declared with its type: `[Js(\"readFileSync\", module: \"node:fs\")] extern string ReadFile(string path) uses Fs;`"),
-        );
+        self.habit(d);
         if names.is_empty() {
             return None;
         }
@@ -243,6 +263,183 @@ impl Parser<'_> {
         Some(TopDecl::Stmt(self.unknown_names(start, pats)))
     }
 
+    /// How what an `import` that starts at token `from` brings is had, `names` as it names it.
+    fn javascript(&self, from: usize, names: &[Ident]) -> Vec<String> {
+        let toks = &self.toks[from..self.pos];
+        let module = toks
+            .iter()
+            .rfind(|t| matches!(t.kind, TokenKind::Str { .. }))
+            .map(|t| self.text(t.span).trim_matches(['"', '\'', '`']));
+        let module = match module {
+            Some(m) if m.starts_with("node:") || NODES.contains(&m) => {
+                return vec![NODE.to_string(), NODE_HERE.to_string()]
+            }
+            Some(m) if !m.is_empty() && !m.contains(['"', '\\', '`']) => m,
+            _ => {
+                return vec!["a JavaScript function is declared with its type, `[Js(\"area\", module: \"shapes\")] extern double Area(double r) uses Ffi;`, and run with `--module shapes=./shapes.mjs --grant Ffi`".to_string()]
+            }
+        };
+        // `./js/util.js` is the module `util`.
+        let file = module.starts_with('.');
+        let last = module.rsplit('/').next().unwrap_or(module);
+        let short = match file {
+            true => last.split('.').next().unwrap_or(last),
+            false => module,
+        };
+        let braces = toks.iter().any(|t| t.kind == TokenKind::Punct(P::LBrace));
+        let theirs = match names {
+            [one, ..] if braces => one.name.as_str(),
+            _ => "area",
+        };
+        let mut letters = theirs.chars();
+        let ours: String = letters
+            .next()
+            .map(|c| c.to_ascii_uppercase())
+            .into_iter()
+            .chain(letters)
+            .collect();
+        vec![
+            format!("a JavaScript function is declared with the types it has: `[Js(\"{theirs}\", module: \"{short}\")] extern double {ours}(double r) uses Ffi;`"),
+            match file {
+                true => format!("and the run is given its file: `cairn run --module {short}={module} --grant Ffi main.crn`"),
+                false => format!("a package is pinned in a project's `cairn.toml`, under `[modules]`: `\"{module}\" = {{ npm = \"{module}\", version = \"...\", integrity = \"sha512-...\" }}`, as `package-lock.json` has them"),
+            },
+        ]
+    }
+
+    /// `"red" | "green"` and `{ kind: "circle", r: number } | { kind: "empty" }`, after the
+    /// `=`: a case for each, named by its text or by the field that tells them apart. Anything
+    /// else among them is an error.
+    fn union_cases(&mut self) -> PResult<Vec<EnumCase>> {
+        self.eat(P::Pipe);
+        let mut cases: Vec<EnumCase> = Vec::new();
+        loop {
+            let start = self.span();
+            let mut name = None;
+            let mut params = Vec::new();
+            if matches!(self.peek(), TokenKind::Str { .. }) {
+                name = Some(self.case_name()?);
+            } else {
+                self.expect(P::LBrace)?;
+                while !self.eat(P::RBrace) {
+                    if self.eat(P::Comma) || self.eat(P::Semi) {
+                        continue;
+                    }
+                    let tag = self.is_name(0)
+                        && self.punct(1, P::Colon)
+                        && matches!(self.peek_n(2), TokenKind::Str { .. })
+                        && !self.punct(3, P::Pipe);
+                    if tag && name.is_none() {
+                        self.take(2);
+                        name = Some(self.case_name()?);
+                        continue;
+                    }
+                    let field = self.one_field()?;
+                    if field.ty.as_ref().is_none_or(holds_unknown) {
+                        return Err(());
+                    }
+                    params.push(field);
+                }
+            }
+            let name = name.ok_or(())?;
+            if cases.iter().any(|c| c.name.name == name.name) {
+                return Err(());
+            }
+            cases.push(EnumCase {
+                attrs: Vec::new(),
+                doc: None,
+                name,
+                params: (!params.is_empty()).then_some(params),
+                span: self.since(start),
+            });
+            if !self.eat(P::Pipe) {
+                break;
+            }
+        }
+        let done = self.at(P::Semi)
+            || *self.peek() == TokenKind::Eof
+            || self
+                .text(Span {
+                    start: self.prev_end(),
+                    end: self.span().start,
+                })
+                .contains('\n');
+        match done {
+            true => Ok(cases),
+            false => Err(()),
+        }
+    }
+
+    /// `"not-found"` as a case's name, `NotFound`, at the string.
+    fn case_name(&mut self) -> PResult<Ident> {
+        let span = self.bump().span;
+        let mut name = String::new();
+        for word in self
+            .text(span)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+        {
+            let mut letters = word.chars();
+            name.extend(letters.next().map(|c| c.to_ascii_uppercase()));
+            name.push_str(letters.as_str());
+        }
+        match name.starts_with(|c: char| c.is_alphabetic()) {
+            true => Ok(Ident { name, span }),
+            false => Err(()),
+        }
+    }
+
+    /// The `enum` a union is, with `d` said of it.
+    fn union_enum(
+        &mut self,
+        start: Span,
+        word: Span,
+        name: Ident,
+        cases: Vec<EnumCase>,
+        d: Diagnostic,
+    ) -> TopDecl {
+        self.eat(P::Semi);
+        let written: Vec<String> = cases
+            .iter()
+            .map(|c| match &c.params {
+                Some(params) => format!("{}({})", c.name.name, self.written_fields(params)),
+                None => c.name.name.clone(),
+            })
+            .collect();
+        let whole = format!("enum {} {{ {} }}", name.name, written.join(", "));
+        let mut d = d.with_label("one of several is an `enum`");
+        // How one is made, and how it is told from the others.
+        if let Some(c) = cases.iter().find(|c| c.params.is_some()) {
+            d = d.with_note(format!(
+                "the case takes the place of the field that named it: one is made with `{0}.{1}(...)`, and `match (x) {{ {1}(...) => ..., ... }}` tells them apart",
+                name.name, c.name.name
+            ));
+        }
+        self.habit(d.with_fix(
+            match whole.len() < 200 {
+                true => format!("write `{whole}`"),
+                false => "write an `enum`".to_string(),
+            },
+            vec![self.edit(word.start, self.prev_end(), whole)],
+        ));
+        TopDecl::Item(Item {
+            attrs: Vec::new(),
+            doc: None,
+            public: false,
+            private: false,
+            opaque: false,
+            is_static: false,
+            kind: ItemKind::Enum(EnumDecl {
+                name,
+                generics: Vec::new(),
+                implements: Vec::new(),
+                cases,
+                members: Vec::new(),
+            }),
+            span: self.since(start),
+        })
+    }
+
     /// `type P = { x: number };`, a record; `type Id = string;`, a name for a type, which
     /// Cairn has none of.
     fn type_alias(&mut self, start: Span) -> Option<TopDecl> {
@@ -250,7 +447,11 @@ impl Parser<'_> {
         let name = self.ident().ok()?;
         self.bump();
         let d = Diagnostic::error("C0130", "Cairn has no `type`", word);
-        if self.at(P::LBrace) {
+        let one = self.at(P::LBrace)
+            && self
+                .close_of(0)
+                .is_none_or(|end| !self.punct(end + 1, P::Pipe));
+        if one {
             let d = d.with_label("data with names is a `record`: `record Point(int X, int Y);`");
             let head = name.span;
             let fields = self.record_from(d, word, name.clone(), head, true).ok()?;
@@ -271,7 +472,10 @@ impl Parser<'_> {
                 span: self.since(start),
             }));
         }
-        let cases = self.punct(1, P::Pipe) || self.at(P::Pipe);
+        let cases = !one && self.at(P::LBrace) || self.punct(1, P::Pipe) || self.at(P::Pipe);
+        if let Some(cases) = self.attempt(|p| p.union_cases()) {
+            return Some(self.union_enum(start, word, name, cases, d));
+        }
         self.skip_statement();
         self.unknown_types.insert(name.name.clone());
         self.habit(match cases {

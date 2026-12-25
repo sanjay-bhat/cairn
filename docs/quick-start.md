@@ -262,7 +262,7 @@ It can still use a tool you granted badly. And **whatever your tool throws, the 
 for word, and may repeat to whoever it writes to: clean an error that could hold a key or a name
 before you throw it. [The threat model](threat-model.md) says exactly what
 a run guarantees, what that rests on, and what it doesn't claim. Read it before you point this at
-anything you'd miss. Cairn is a pre-release with one maintainer.
+anything you'd miss. Cairn is young and has one maintainer; [this is what v0.1 promises](promises.md).
 
 Next: [a program of your own, with a key it can't read](your-own-program.md), and
 [the language in one page](language.md), for people who know TypeScript or C#. Everything else is

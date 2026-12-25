@@ -195,12 +195,46 @@ fn module_line(line: &str) -> Result<Option<(String, Source)>, String> {
     }
     // A file is written from the project's folder; anything else names an npm package,
     // which is pinned.
+    if value.starts_with("node:") {
+        let (at, first) = module_file(&value);
+        return Err(format!("{first}`\"{key}\" = \"{at}\"` under `[modules]`"));
+    }
     if !value.starts_with("./") {
         return Err(format!(
             "`{key}` in `[modules]` names the npm package `{value}` without pinning it: write `\"{key}\" = {{ npm = \"{value}\", version = \"...\", integrity = \"sha512-...\" }}` with the version and integrity package-lock.json records, or a file in the project as \"./js/{key}.mjs\""
         ));
     }
     Ok(Some((key, Source::File(value))))
+}
+
+/// The file that gives a program the JavaScript module `name`, and what to know of it first:
+/// Node's own (`node:fs`) are handed on by a file, since only a file can be.
+pub fn module_file(name: &str) -> (String, String) {
+    match name.strip_prefix("node:") {
+        Some(own) => {
+            let file = format!("{}.mjs", own.replace('/', "-"));
+            let first = format!(
+                "`{name}` is Node's own, and a file of yours hands it on: put `export * from \"{name}\";` in `{file}`, then "
+            );
+            (format!("./{file}"), first)
+        }
+        None => (format!("./path/to/{name}.mjs"), String::new()),
+    }
+}
+
+/// What to do about a module a run wasn't given, in a project or for a program of one `file`.
+/// (The npm package's `cli.mjs` says the same.)
+pub fn hand_over(name: &str, project: bool, file: &str) -> String {
+    let (at, first) = module_file(name);
+    match project {
+        true => {
+            format!("{first}list it under `[modules]` in `cairn.toml`: `\"{name}\" = \"{at}\"`")
+        }
+        false if first.is_empty() => {
+            format!("hand it over: `cairn run --module {name}={at} {file}`")
+        }
+        false => format!("{first}`cairn run --module {name}={at} {file}`"),
+    }
 }
 
 /// Holds what npm installed to each npm package `[modules]` pins (decision 0068, item 10):

@@ -413,9 +413,13 @@ const commands = {
         return 2;
       }
       if (!given) {
+        // As the native command's (`manifest::hand_over`): Node's own are handed on by a file.
+        const own = name.startsWith("node:") && `${name.slice("node:".length).replaceAll("/", "-")}.mjs`;
+        const at = own ? `./${own}` : `./path/to/${name}.mjs`;
+        const first = own ? `\`${name}\` is Node's own, and a file of yours hands it on: put \`export * from "${name}";\` in \`${own}\`, then ` : "";
         const how = root
-          ? `list it under \`[modules]\` in \`cairn.toml\`: \`"${name}" = "./path/to/${name}.mjs"\``
-          : `hand it over: \`cairn run --module ${name}=./path/to/${name}.mjs ${target}\``;
+          ? `${first}list it under \`[modules]\` in \`cairn.toml\`: \`"${name}" = "${at}"\``
+          : `${first || "hand it over: "}\`cairn run --module ${name}=${at} ${target}\``;
         err(`error: this program binds the JavaScript module \`${name}\`, which this run wasn't given\nhelp: ${how}\n`);
         return 2;
       }

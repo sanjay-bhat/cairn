@@ -170,3 +170,28 @@ Another fresh agent, the same day, on commit 9c50e9c. The process per run and th
 | Low | 5-2 | A host's function that threw something with no words left the wrong ones in `failures`. | Fixed in ec88a43 |
 | Low | 5-5 | A long key's answer in many small pieces was slow to read. | Fixed in ec88a43 |
 | Low | 5-3 | Read, not run: a process that can't be started for want of file handles made `run` throw. | Fixed in ec88a43 |
+
+### The two before v0.1.0
+
+Both on 24 December 2026, each by a fresh agent told only to break it. The first was given the public 0.0.68. Every attack was run again on the fixed build.
+
+| Severity | What | Status |
+|---|---|---|
+| Medium | A server's handler could keep one caller's text and give it to the next, behind a lambda, an interface or a call nothing writes. The rule against it (C0295) passed it in silence. | Fixed in ad8db1f ([decision 0116](../decisions/0116-what-cant-be-followed-may-keep-state.md)) |
+| Medium | `cairn mcp` read a `cairn.toml` that was a link out of its folder, and quoted that file to the agent. | Fixed in 234ca44 |
+| Low | One header in an answer could end a Node server; requests sent halfway were held without a limit; a header a proxy adds switched off the check on forms from other sites. | Fixed in cc4a419 |
+| Low | A file of very many cases, members or parameters kept the compiler busy for up to 38 seconds. | Fixed in 62a9d88 |
+| Low | `explain(result)` wrote what a terminal obeys. | Fixed in 717b232 |
+
+The second was given what v0.1.0 was going to be.
+
+| Severity | What | Status |
+|---|---|---|
+| High | C0295 again: a static method an `extend` adds, and a type of another file that the entry file extends, still carried one caller's text to the next. | Fixed in 3467a5c. Its first version could be tricked in ways of its own, found and fixed before it was merged, in bfba161 |
+| High, new in a fix | On Node 24, with npm's `undici` 8 loaded, a request went past the host's own proxy. | Fixed in 7695211 |
+| Medium | `Instant.Parse` ended the program on a date an `Instant` can't hold, `9999-12-31` among them, and a date may come from anyone. | Fixed in 8b3bb01 |
+| Medium | A connector or an interceptor the host had given `fetch` was gone round as well. | Fixed in 7695211 |
+| Low | A form from a page of no origin reached a handler; the Vite plugin wrote its types through a link; `createRunner` took a `Map` for "no tools"; `explain` left characters nobody can see. | Fixed in 7695211 |
+| Low | `cairn fix` applied fixes that could change or break the program. | Fixed in e01babc |
+
+Between the two, our own tests found that on Node 26 a name leading to a private address wasn't refused at all, in every version until then. It would have been a High. It is fixed in 1b8f960, and the attacks on names run on every Node that CI has.

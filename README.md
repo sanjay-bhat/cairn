@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
   <a href="https://github.com/sanjay-bhat/cairn/actions/workflows/release.yml"><img alt="main builds" src="https://img.shields.io/github/actions/workflow/status/sanjay-bhat/cairn/release.yml?branch=main&style=for-the-badge&label=main"></a>
-  <img alt="status: Phase 5, on the way to v0.1" src="https://img.shields.io/badge/status-on%20the%20way%20to%20v0.1-d8b46a?style=for-the-badge">
+  <a href="docs/promises.md"><img alt="status: v0.1, with written promises" src="https://img.shields.io/badge/status-v0.1-8fb573?style=for-the-badge"></a>
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
 </p>
 
@@ -150,11 +150,11 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | **v0.1** (Phase 5) |
-| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | After v0.1: a database, then model calls, tools and agents (Phase 6) |
+| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Next: a database, then model calls, tools and agents (Phase 6) |
+| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
-| Tests, in the file with the code or beside it | After v0.1: evals, and replay of every call (Phase 7) |
-| `async` and `await`, tasks that can't outlive their owner, streams | After v0.1: packages (Phase 8) |
+| Tests, in the file with the code or beside it | Later: evals, and replay of every call (Phase 7) |
+| `async` and `await`, tasks that can't outlive their owner, streams | Later: packages (Phase 8) |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |
 | Calling JavaScript through checked `extern` bindings, TypeScript types, [`cairn-lang` on npm](https://www.npmjs.com/package/cairn-lang) and a Vite plugin | |
@@ -193,13 +193,13 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 2 | Heap data on Wasm GC ✅ | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks ✅ | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
-| **5** | **Permissions, code mode and v0.1** ← now | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
-| 6 | AI standard library, after v0.1 | A tool-using agent with typed output in 50 lines |
-| 7 | Evals and replay, after v0.1 | CI runs evals offline from recordings |
-| 8 | Packages, after v0.1 | A Cairn library installs from npm into a TypeScript project |
-| 9–13 | After v0.1 | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
+| 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
+| **6** | **The database, then the AI standard library** ← now | A tool-using agent with typed output in 50 lines |
+| 7 | Evals and replay | CI runs evals offline from recordings |
+| 8 | Packages | A Cairn library installs from npm into a TypeScript project |
+| 9–13 | Later | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tracks this one.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made.
 
 ## Built by an AI, on a short leash
 
@@ -217,7 +217,7 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **How do you say it?** Like the pile of stones hikers stack to mark a trail: *kairn*. The logo is one, wearing a haircut.
 
-**Is it ready for production?** No. v0.1 is the end of Phase 5. Until then it's ready for curiosity, the playground, and telling us what's wrong.
+**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer. A database comes next, then an AI library; until then, a program can call a model over the web with a key it can't read. Don't hang the company on it.
 
 **Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and [the package](https://www.npmjs.com/package/cairn-lang) is on npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 

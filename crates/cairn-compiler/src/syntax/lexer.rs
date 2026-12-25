@@ -351,6 +351,8 @@ pub fn lex_range(src: &str, start: usize, end: usize, base: u32) -> (Vec<Token>,
         doc: Vec::new(),
         places: None,
         hash_said: None,
+        private_said: false,
+        private_names: None,
     };
     lx.run();
     (lx.tokens, lx.diags)
@@ -371,6 +373,8 @@ pub fn string_places(src: &str, start: usize, base: u32) -> Vec<Vec<(u32, u32)>>
         doc: Vec::new(),
         places: Some(Vec::new()),
         hash_said: None,
+        private_said: false,
+        private_names: None,
     };
     let interpolated = lx.rest().starts_with('$');
     lx.pos += usize::from(interpolated);
@@ -394,6 +398,10 @@ struct Lexer<'a> {
     places: Option<Vec<Vec<(u32, u32)>>>,
     /// The error about the file's first `#` comment, which the others join.
     hash_said: Option<usize>,
+    /// Whether the file reads a private name of JavaScript's (`this.#n`), once asked for, and
+    /// whether that was said.
+    private_names: Option<bool>,
+    private_said: bool,
 }
 
 impl<'a> Lexer<'a> {

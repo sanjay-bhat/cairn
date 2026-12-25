@@ -21,8 +21,8 @@
           in test "a panic in another file" (tests/orders/failing.crn:10:19)
   FAIL  wrong
         Assert.Equal failed at ./tests/orders/failing.crn:14:5
-          left:  1
-          right: 2
+          got:      1
+          expected: 2
           in test "wrong" (tests/orders/failing.crn:14:5)
 ./tests/orders/total.crn
   ok    total

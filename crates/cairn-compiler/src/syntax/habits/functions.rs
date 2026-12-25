@@ -117,6 +117,7 @@ impl Parser<'_> {
             None => self.bounded_generics(),
         };
         let bounds = generics.is_empty() && !self.at(P::LParen);
+        self.doubtful = false;
         let list = self.foreign_params();
         let close = self.prev_end();
         let mut edits = list.edits;
@@ -149,6 +150,7 @@ impl Parser<'_> {
                 ret = Some(ty);
             }
         }
+        let doubt = std::mem::take(&mut self.doubtful);
         let shown = |p: &Param| match &p.ty {
             Some(t) if !matches!(t.kind, TypeKind::Unknown) => {
                 format!("{} {}", crate::syntax::outline::type_str(t), p.name.name)
@@ -242,7 +244,10 @@ impl Parser<'_> {
         self.habit(match fixable {
             true => {
                 edits.push(self.edit(start.start, name.span.start, format!("{result} ")));
-                d.with_certain_fix("write the types first", edits)
+                match doubt {
+                    true => d.with_fix("write the types first", edits),
+                    false => d.with_certain_fix("write the types first", edits),
+                }
             }
             false => d,
         });
@@ -537,10 +542,15 @@ impl Parser<'_> {
             list.typed &= !matches!(ty.kind, TypeKind::Unknown);
             let written = crate::syntax::outline::type_str(&ty);
             let q = if maybe { "?" } else { "" };
+            // `b?: int` may be left out of a call.
+            let zero = match maybe && !self.at(P::Eq) {
+                true => " = None",
+                false => "",
+            };
             list.edits.push(self.edit(
                 start.start,
                 ty.span.end,
-                format!("{written}{q} {}", name.name),
+                format!("{written}{q} {}{zero}", name.name),
             ));
             match maybe {
                 true => Type {
@@ -559,7 +569,7 @@ impl Parser<'_> {
         let default = if self.eat(P::Eq) {
             Some(self.expr()?)
         } else {
-            None
+            maybe.then(|| self.left_out(name.span))
         };
         list.params.push(Param {
             attrs: Vec::new(),
@@ -580,6 +590,7 @@ impl Parser<'_> {
                 self.peek_n(1),
                 TokenKind::Punct(P::Colon | P::Comma | P::RParen | P::Eq)
             )
+            || (self.is_name(0) && self.at_name_first())
     }
 
     pub(in super::super) fn misplaced_param(&mut self) -> PResult<Param> {
@@ -590,11 +601,14 @@ impl Parser<'_> {
             whole: true,
         };
         let at = self.span();
+        self.doubtful = false;
         self.foreign_param(&mut list)?;
         let d = match list.typed {
-            true => Diagnostic::error("C0130", TYPE_FIRST, at)
-                .with_label("written `int x`, not `x: int`")
-                .with_certain_fix("put the type first", list.edits),
+            true => {
+                let d = Diagnostic::error("C0130", TYPE_FIRST, at)
+                    .with_label("written `int x`, not `x: int`");
+                self.typed_fix(d, "put the type first", list.edits)
+            }
             false => Diagnostic::error("C0130", "a parameter has no type", at)
                 .with_label("written before its name, as in `int x`"),
         };

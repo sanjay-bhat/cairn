@@ -3,6 +3,6 @@ error[C0276]: `Confetti` binds the JavaScript module `canvas-confetti`, which `c
    |
  5 | [Js("confetti", module: "canvas-confetti")]
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not in `[modules]`
-   = note: a project's JavaScript comes only from what its manifest lists: add `"canvas-confetti" = "canvas-confetti"` for an installed package, or `"canvas-confetti" = "./path/to/canvas-confetti.mjs"` for a file in the project, under `[modules]` in `cairn.toml`
+   = note: a project's JavaScript comes only from what its manifest lists, under `[modules]` in `cairn.toml`: `"canvas-confetti" = "./path/to/canvas-confetti.mjs"` for a file in the project, or `"canvas-confetti" = { npm = "canvas-confetti", version = "...", integrity = "sha512-..." }` for a package, as `package-lock.json` has them
 
 Checked 1 file: 1 error.

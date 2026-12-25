@@ -1,8 +1,9 @@
 // A function value inside a top-level record, tuple or option can be a lambda that changes
 // what it captured, so a handler that reaches one keeps state (the security audit of
 // Phase 4, 4-4: each request was answered with what the requests before it had added).
-// A top-level function value on its own is followed through its calls, and a pure one is
-// no state.
+// A top-level function value is followed through its calls, on its own or written out in a
+// record or a tuple, and a pure one is no state (`ThroughATuple`). One that a function made
+// can't be, and is refused.
 using Std.Http;
 uses Serve;
 
@@ -12,6 +13,16 @@ record Holder(Func<string, string> Add);
 let box = Box();
 let holder = Holder((string s) => { box.Items.Add(s); return $"{box.Items}"; });
 let pair = (1, (string s) => s.Length);
+let kept = (1, (string s) => { box.Items.Add(s); return $"{box.Items}"; });
+Func<string, string> Make() {
+    var last = "";
+    return s => {
+        let was = last;
+        last = s;
+        return was;
+    };
+}
+let made = (1, Make());
 let maybe: Func<string, int>? = Some((string s) => s.Length);
 let double = (int n) => n * 2;
 
@@ -23,6 +34,20 @@ async void ThroughATuple() uses Serve {
     await Http.Serve(request => {
         let (_, measure) = pair;
         return Response.Text($"{measure(request.Path)}");
+    });
+}
+
+async void ThroughATupleThatKeeps() uses Serve {
+    await Http.Serve(request => {
+        let (_, add) = kept;
+        return Response.Text(add(request.Query("secret") ?? ""));
+    });
+}
+
+async void ThroughATupleOfWhatAFunctionMade() uses Serve {
+    await Http.Serve(request => {
+        let (_, swap) = made;
+        return Response.Text(swap(request.Path));
     });
 }
 

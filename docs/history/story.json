@@ -4926,6 +4926,33 @@
      "sources": [
       "decision:0119"
      ]
+    },
+    {
+     "id": "d0120-suitcase",
+     "title": "The suitcase full of spaces",
+     "scene": "fork",
+     "caption": "The first program that asks a model was over its size once unpacked. A tenth of it was the margin at the start of each line.",
+     "options": [
+      {
+       "label": "Leave the margins out, and raise the limit a little",
+       "chosen": true
+      },
+      {
+       "label": "Raise the limit to wherever we got to"
+      },
+      {
+       "label": "Squash it all onto one line"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "What a visitor waits for is the download, and that was always inside its budget."
+      }
+     ],
+     "sources": [
+      "decision:0120"
+     ]
     }
    ]
   },

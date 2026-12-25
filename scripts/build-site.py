@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Programs from the test corpus, so CI already checks they build and print the right thing.
 # The current phase's plan: its Status table is the milestone list on the home page.
-PLAN = "docs/phase-5.md"
+PLAN = "docs/phase-6.md"
 
 DEMOS = [
     ("two-sum", "Two Sum", "LeetCode #1: a `Map`, an Option instead of null, and `is` to look inside it."),
@@ -76,11 +76,8 @@ COMPILER_BUDGET = (3 * 1024 * 1024, 10 * 1024 * 1024)
 
 # And a hello world: its .wasm plus the JavaScript beside it.
 HELLO_BUDGET = (20 * 1024, 50 * 1024)
-# And a program that asks a model. The decision's ceiling is 150 KB and this program is at
-# 173 (half a kilobyte of it since a host's proxy is kept, 24 December 2026): most of it is
-# the loader, whose indentation alone is 18. The number here is what it reaches, so that it
-# grows no further unseen; it is not a new budget, and comes down with the program.
-AI_BUDGET = (60 * 1024, 173 * 1024)
+# And a program that asks a model, whose ceiling decision 0120 raised.
+AI_BUDGET = (60 * 1024, 160 * 1024)
 
 
 def packed_size(paths):
@@ -110,6 +107,7 @@ def check_program_budget(cairn, example, what, budget):
         size = sum(os.path.getsize(f) for f in files)
         packed, how = packed_size(files)
     limit, ceiling = budget
+    print(f"{what}: {size} bytes, {packed} with {how}; the budget is {ceiling} and {limit}")
     if packed > limit or size > ceiling:
         sys.exit(f"{what} is over its size budget (decision 0007): {size} bytes, "
                  f"{packed} with {how}; the budget is {ceiling} and {limit}")

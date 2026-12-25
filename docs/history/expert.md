@@ -1209,6 +1209,18 @@ Record: [0118](../decisions/0118-what-the-package-tells-a-newcomer.md).
 
 Record: [0119](../decisions/0119-a-value-is-never-read-before-it-is-set.md).
 
+### 0120: the loader ships without its indentation
+
+**Problem.** Decision 0007 lets a typical program that asks a model be 60 KB compressed and 150 KB unpacked. The first real one was 43 KB and 173 KB: fine to download, over once it was there. Nearly all of it is the loader beside the module.
+
+**Options.** Raise the ceiling to what the program had reached; minify the loader; or leave out what each line starts with and raise the ceiling by the rest.
+
+**Chosen.** The third. 18 KB went from that program and 5 KB from hello world, every line of code is still a line with its own names, and the unpacked ceiling is 160 KB. The compressed budgets stay where they were.
+
+**Cost.** The loader is harder to read where it lands. A minifier would have saved more, and made every stack trace into it say line 1.
+
+Record: [0120](../decisions/0120-the-loader-ships-without-indentation.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

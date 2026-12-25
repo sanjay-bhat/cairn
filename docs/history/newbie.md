@@ -888,6 +888,10 @@ A newcomer found it, in the version we were about to call 0.1.0, on Christmas Ev
 
 The lesson is older than computers: "I don't know yet" and "zero" are different answers.
 
+Decision 120 is about packing. Cairn has a rule for how big a program may be, written down back when nothing was big, so that nobody could let it grow and look surprised later. The first program that talks to an AI was inside the rule folded up for posting, and well over it unpacked. We looked in the suitcase. A good tenth of it was *spaces*: the neat margin at the start of every line, there for people to read by and of no interest whatever to a computer. Out they went.
+
+It still didn't quite fit, so the suitcase got a little bigger, in writing, with a reason and a date. That is the difference between changing a rule and breaking one.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

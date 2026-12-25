@@ -731,7 +731,7 @@ pub fn loader_js(wasm_file_name: &str) -> String {
     static SHIPPED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let quoted = crate::diag::json_str(wasm_file_name);
     SHIPPED
-        .get_or_init(|| without_comments(whole_loader()))
+        .get_or_init(|| as_shipped(whole_loader()))
         .replace("\"__CAIRN_WASM__\"", &quoted)
 }
 
@@ -853,7 +853,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                     "const bindExterns = () => ({ __proto__: null });",
                 );
             }
-            Box::leak(without_comments(&src).into_boxed_str())
+            Box::leak(as_shipped(&src).into_boxed_str())
         });
     let quoted = crate::diag::json_str(wasm_file_name);
     shipped.replace("\"__CAIRN_WASM__\"", &quoted)
@@ -952,11 +952,12 @@ fn without_region(src: &str, name: &str, stub: &str) -> String {
 }
 
 /// The loader as it ships: its first line (what wrote it), and none of its other comment
-/// lines or blank lines, which are a fifth of it and count against hello world's size budget
-/// (decision 0007). Whole lines only: a comment after code stays. That is safe because no
-/// string or template literal in the loader spans lines, which
+/// lines, its blank lines or its indentation, which are more than a quarter of it and count
+/// against the size budgets (decisions 0007 and 0120). Whole lines only: a comment after code
+/// stays, and so does each line, so a place in an error is still one to look at. That is safe
+/// because no string or template literal in the loader spans lines, which
 /// `the_loader_has_no_string_that_spans_lines` holds it to.
-fn without_comments(src: &str) -> String {
+fn as_shipped(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut in_block = false;
     for (i, line) in src.lines().enumerate() {
@@ -972,7 +973,7 @@ fn without_comments(src: &str) -> String {
             in_block = !t.ends_with("*/");
             continue;
         }
-        out.push_str(line);
+        out.push_str(t);
         out.push('\n');
     }
     out
@@ -1259,7 +1260,7 @@ mod loader_tests {
 
     #[test]
     fn the_shipped_loader_keeps_every_line_of_code() {
-        let shipped = without_comments(whole_loader());
+        let shipped = as_shipped(whole_loader());
         assert!(shipped.starts_with("// Loader written by `cairn build`"));
         let code = |s: &str| {
             s.lines()
@@ -1274,8 +1275,12 @@ mod loader_tests {
         };
         assert_eq!(code(&shipped), code(whole_loader()));
         assert!(
-            shipped.len() * 10 < whole_loader().len() * 9,
-            "comments are more than a tenth of it"
+            shipped.lines().all(|l| l == l.trim() && !l.is_empty()),
+            "no line has space around it"
+        );
+        assert!(
+            shipped.len() * 4 < whole_loader().len() * 3,
+            "comments and indentation are more than a quarter of it"
         );
     }
 }

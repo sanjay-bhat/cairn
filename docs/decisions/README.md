@@ -123,5 +123,6 @@ Each record states one design decision, the options that were considered and why
 | [0117](0117-one-error-for-anothers-habit.md) | A habit from another language (`throw`, `switch`, `? :`) gets one error, C0130, that says what Cairn has | Accepted (v0) |
 | [0118](0118-what-the-package-tells-a-newcomer.md) | What a newcomer is told is true and stays true: the language in one page, types that Vite keeps up to date, an unknown `using` is an error | Accepted (v0) |
 | [0119](0119-a-value-is-never-read-before-it-is-set.md) | A function JavaScript calls before the program has set a value it needs refuses, in place of reading 0; an import runs the program's statements first | Accepted (v0) |
+| [0120](0120-the-loader-ships-without-indentation.md) | The loader ships without its indentation, and a program that asks a model may be 160 KB unpacked (60 KB compressed, as before) | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

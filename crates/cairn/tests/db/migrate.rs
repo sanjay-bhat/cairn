@@ -403,6 +403,7 @@ fn a_hint_can_be_pasted_whatever_the_folder_is_called() {
         "$(touch oops)`touch oops`",
         "a&b|c>oops",
         "~",
+        "=ls",
         "日本",
         "tail\\",
     ] {

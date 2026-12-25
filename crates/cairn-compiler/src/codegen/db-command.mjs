@@ -19,7 +19,7 @@ const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, n
   const again = () => {
     if (named === null) return "";
     const windows = process.platform === "win32";
-    if (/^[\w./+=:-]+$/.test(named) || (windows && /^[\w./\\+=:-]+$/.test(named))) return ` ${named}`;
+    if (/^[\w./+:-]+$/.test(named) || (windows && /^[\w./\\+:-]+$/.test(named))) return ` ${named}`;
     if (/[\p{C}\u2028\u2029]/u.test(named) || (windows && !/^[\p{L}\p{M}\p{N} ./\\+=:_,;&@#()\[\]{}'-]+$/u.test(named))) return ' "the project\'s folder"';
     return windows ? ` "${named.replace(/[/\\]+$/, "")}"` : ` '${named.replaceAll("'", "'\\''")}'`;
   };

@@ -1,0 +1,16 @@
+// Names other languages have for what a list, a string and a number do here. Each is
+// answered with Cairn's name, or with how the thing is written.
+
+var xs = [3, 1, 2];
+let text = "hello";
+let n = 7;
+
+let mapped = xs.Select(x => x * 2);
+let kept = xs.Where(x => x > 1);
+xs.Add(4);
+Console.Print(xs.Count);
+Console.Print(text.ToUpper());
+Console.Print(text.substring(1, 3));
+Console.Print(xs.Fold(0, (a, x) => a + x));
+Console.Print(n.ToString());
+Console.Print(xs.Banana);

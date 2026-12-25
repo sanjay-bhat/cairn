@@ -1,0 +1,13 @@
+error[C0130]: Cairn has no `get` and `set`
+  --> errors/C0130-accessor-without-a-body.crn:3:24
+   |
+ 3 |     public string Name { get; a; } = "none";
+   |                        ^ a property only reads: `int Double => count * 2;`
+   = note: what sets a value and does more than that is a method
+
+error[C0110]: expected a name, found `=`
+  --> errors/C0130-accessor-without-a-body.crn:3:36
+   |
+ 3 |     public string Name { get; a; } = "none";
+   |                                    ^ expected a name
+

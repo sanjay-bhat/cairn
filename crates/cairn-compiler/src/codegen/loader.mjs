@@ -173,6 +173,7 @@ const first = (a, b) =>
     apply(coreThen, b, [resolve, reject]);
   });
 const hasOwn = Object.hasOwn;
+const fround = Math.fround;
 const isInteger = Number.isInteger;
 // Writes `v` as the own property `k` of `o`, an object or an array just made that nothing
 // else holds, so that no setter on a prototype sees the value or swallows it (decision
@@ -792,6 +793,11 @@ function offeredFunctions(lines, cx, run) {
     const f = function () {
       if (arguments.length > params.length) {
         throw new TypeError(`\`${shown}\` takes ${params.length} argument${params.length === 1 ? "" : "s"}, and was given ${arguments.length}`);
+      }
+      // The values it needs are given by the program's own statements, and a number not set
+      // yet would be read as 0 (decision 0119).
+      if (x.reads !== undefined && !run.set(x.reads[1])) {
+        throw new CairnHostError(`\`${shown}\` reads \`${x.reads[0]}\`, which has no value yet: the program's own statements give it one, and they haven't. Run them first, once: \`await call("main")\`, where \`instantiate()\` gave you \`call\``);
       }
       const args = blank(params.length);
       for (let i = 0; i < params.length; i++) {
@@ -1991,10 +1997,12 @@ const lookups = { __proto__: null };
 const lookupFor = async (kind) =>
   (lookups[kind] ??= await (async () => {
     const { default: dns } = await import("node:dns");
-    return (hostname, options, done) => {
+    return (hostname, options, done, ask = dns.lookup) => {
       if (typeof options === "function") [done, options] = [options, {}];
-      dns.lookup(hostname, { ...options, all: true }, (error, found) => {
+      ask(hostname, { ...options, all: true }, (error, found, family) => {
         if (error) return done(error);
+        // A host's own may give one address, whatever it was asked for.
+        if (!Array.isArray(found)) found = [{ address: found, family }];
         const may = found.filter(({ address }) => {
           const is = addressKind(address);
           return is === null || (kind === "named" && is === "private");
@@ -2018,21 +2026,59 @@ const refusedWithin = (e) => {
   return null;
 };
 
+// Where undici keeps the agent every `fetch` connects with: from its version 8 (Node 26's) in
+// the second place, with a wrapper of it in the first for older callers.
+const agentAt = (n) => globalThis[Symbol.for(`undici.globalDispatcher.${n}`)];
+
+// How to make an agent like `set`, the one `fetch` connects with, that looks names up through
+// us: Node's own, one npm's `undici` made when something imported it, or the host's with its
+// certificates and limits. Null for one that connects in a way of the host's own (a proxy, a
+// connector, an interceptor), which nothing of ours may go round: it resolves the names.
+const agentLike = (set) => {
+  const Made = set?.constructor;
+  if (Made?.name === "Dispatcher1Wrapper") {
+    // npm's `undici` 8 on an older Node. What it wraps is in the other place.
+    const inner = set === agentAt(1) ? agentLike(agentAt(2)) : null;
+    return inner && ((lookup) => new Made(inner(lookup)));
+  }
+  if (Made?.name !== "Agent" || set.dispatch !== Made.prototype.dispatch) return null;
+  const held = (what) => set[Object.getOwnPropertySymbols(set).find((s) => s.description === what)];
+  const factory = held("factory");
+  if (factory !== undefined && factory.name !== "defaultFactory") return null;
+  const given = held("options");
+  const connect = given?.connect;
+  if (typeof connect === "function") return null;
+  // A lookup of the host's (one that keeps answers, say) is asked, and its answers checked.
+  const theirs = connect?.lookup;
+  return (lookup) => new Made({ ...given, connect: { ...connect, lookup: theirs === undefined ? lookup : (name, options, done) => lookup(name, options, done, theirs) } });
+};
+
 // One request, with its connection held to `kind`. Node's `fetch` takes the agent that
 // connects; Bun's and Deno's take none, so there the request is Node's own `request`. A
 // page's and an edge worker's connections are their platform's to hold.
 async function httpConnect(at, init, kind, agents) {
   if (HOST === "bun" || HOST === "deno") return httpRequest(at, init, kind, agents);
   if (HOST !== "node" || IN_WORKERD) return fetch(at, init);
-  const shared = globalThis[Symbol.for("undici.globalDispatcher.1")];
-  // A host that set a dispatcher of its own, a proxy's, resolves names there.
-  if (shared !== undefined && shared.constructor?.name !== "Agent") return fetch(at, init);
-  if (agents[kind] === undefined) {
-    const lookup = await lookupFor(kind);
-    if (shared === undefined) return httpRequest(at, init, kind, agents);
-    agents[kind] ??= new shared.constructor({ connect: { lookup } });
+  const place = parseInt(process.versions.undici, 10) >= 8 ? 2 : 1;
+  let set = agentAt(place);
+  if (set === undefined) {
+    // Nothing has used `fetch`, and no host has set an agent: nothing of theirs to keep.
+    if (agentAt(3 - place) === undefined) {
+      await lookupFor(kind);
+      return httpRequest(at, init, kind, agents);
+    }
+    // One was set in the place this Node doesn't use. Reading a class of `fetch`'s loads it,
+    // and then there is the one it will connect with, whatever it made of that.
+    new Headers();
+    set = agentAt(place);
   }
-  return fetch(at, { ...init, dispatcher: agents[kind] });
+  // A host may set another between two requests.
+  if (agents[kind]?.set !== set) {
+    const like = agentLike(set);
+    agents[kind] = { set, own: like && like(await lookupFor(kind)) };
+  }
+  const { own } = agents[kind];
+  return own === null ? fetch(at, init) : fetch(at, { ...init, dispatcher: own });
 }
 // What undoes a coding an answer was sent in, as Node's own `fetch` does: one that ends
 // early, or holds nothing, gives what there was. `deflate` is sent with a header or without.
@@ -2926,7 +2972,11 @@ const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === 
 // A streamed answer (decision 0083): a reader that takes nothing for `stall` milliseconds is
 // given up on, and events get a comment line after `quiet` milliseconds of nothing sent.
 // A stop lets the requests in flight finish for `drain` milliseconds (decision 0084).
-const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100, stall: 30000, quiet: 15000, drain: 10000 };
+// The bodies still arriving hold at most `bodies` bytes between them, 64 of the largest, and
+// each has `arrive` milliseconds to arrive in: 1 MiB does at 9 KB a second. Without the
+// first, callers who send all of a body but its end hold a megabyte each for as long as they
+// like (the security review of 23 December 2026).
+const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100, stall: 30000, quiet: 15000, drain: 10000, bodies: 67108864, arrive: 120000 };
 
 // Where a streamed answer's items go, on Node's own server: an item is taken when Node has
 // it below its buffer's mark, or when the buffer has drained; `false` once the reader has
@@ -3012,6 +3062,60 @@ function webSink() {
   return sink;
 }
 
+// A request's body as it arrives, in one buffer that doubles, so that a body sent a byte at a
+// time takes no more memory than one that comes at once. What it takes counts against `room`,
+// which every body still arriving at a server shares. `add` says no when there is no room.
+class Arriving {
+  constructor(room) {
+    this.room = room;
+    this.size = 0;
+    this.taken = 0;
+    this.held = null;
+  }
+  take(bytes) {
+    if (this.room.held + bytes > this.room.most) return false;
+    this.room.held += bytes;
+    this.taken += bytes;
+    return true;
+  }
+  add(chunk) {
+    const size = this.size + chunk.length;
+    if (this.held === null) {
+      // Nearly every body is one piece, which is kept as it came.
+      if (!this.take(size)) return false;
+      this.held = chunk;
+    } else {
+      if (size > this.held.length) {
+        const more = Math.max(size, 2 * this.held.length);
+        if (!this.take(more)) return false;
+        const grown = new Uint8Array(more);
+        grown.set(this.held);
+        this.room.held -= this.held.length;
+        this.taken -= this.held.length;
+        this.held = grown;
+      }
+      this.held.set(chunk, this.size);
+    }
+    this.size = size;
+    return true;
+  }
+  // The body, or what has come of it, and no longer counted.
+  done() {
+    const bytes = this.held === null ? new Uint8Array(0) : this.held.subarray(0, this.size);
+    this.drop();
+    return bytes;
+  }
+  drop() {
+    this.room.held -= this.taken;
+    this.taken = 0;
+    this.held = null;
+  }
+}
+// What reading a body gives besides the body: `null` for one too large, `undefined` for one
+// that didn't arrive whole or isn't the text it says, and these.
+const NO_ROOM = Symbol("no room");
+const TOO_SLOW = Symbol("too slow");
+
 // A sink for a streamed answer that has no body (`HEAD`, `204`): nothing is sent.
 const NO_BODY = { __proto__: null, write: () => Promise.resolve(false), ping() {}, end() {}, abort() {}, left: null };
 // A request body sent as text, which must be UTF-8 or it is refused before the handler:
@@ -3033,7 +3137,9 @@ const NOT_ON_PURPOSE = new Set([
 ]);
 const NOT_ON_PURPOSE_STARTS = ["sec-", "proxy-", "x-forwarded-", "x-real-", "x-request-", "x-amz", "x-envoy-", "x-cloud-", "x-vercel-", "cf-", "cdn-", "fly-"];
 // What the host writes on a response itself, whatever the handler set.
-const HOSTS_OWN = new Set(["cache-control", "connection", "content-length", "keep-alive", "transfer-encoding", "vary"]);
+// The headers that say how a connection or a message is framed are among them: Node ends a
+// `HEAD` that names a `Trailer` with an error (the security review of 23 December 2026).
+const HOSTS_OWN = new Set(["cache-control", "vary", "connection", "content-length", "expect", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
 // A header's name is a token (RFC 9110): letters, digits and `!#$%&'*+-.^_|~` with the
 // backtick, written here by their numbers so that no line of this file opens a string.
 const HEADER_NAME = /^[!#$%&\x27*+\-.^_\x60|~0-9A-Za-z]+$/;
@@ -3057,6 +3163,48 @@ function onPurpose(method, headers) {
     } else if (!NOT_ON_PURPOSE.has(name) && !NOT_ON_PURPOSE_STARTS.some((start) => name.startsWith(start))) return true;
   }
   return type !== "" && !SIMPLE_TYPES.has(type);
+}
+
+// Whether a request comes from a page on another site, by what a browser says and a page
+// can't: `Sec-Fetch-Site`, and where there is none, an `Origin` that isn't the request's own
+// `host`. A tool or a webhook sends neither. `Origin: null` is a page the browser won't name:
+// one in a sandboxed frame, which any site can make. `own` says the origin has been held to
+// the server's names already (`misdirected`), which a proxy in front makes other than the
+// `Host`.
+function fromElsewhere(headers, host, own) {
+  let site = "";
+  let origin = "";
+  const names = new Set([host]);
+  for (const [name, value] of headers) {
+    if (name === "sec-fetch-site") site = value.trim().toLowerCase();
+    else if (name === "origin") origin = value.trim().toLowerCase();
+    // What a proxy in front was asked for, where it asks us by another name. A page can't
+    // send this without the browser asking first.
+    else if (name === "host" || name === "x-forwarded-host") names.add(value.split(",")[0].trim().toLowerCase());
+  }
+  if (own && origin !== "" && origin !== "null") return false;
+  if (site === "cross-site") return true;
+  if (site === "same-origin" || site === "same-site" || site === "none" || origin === "") return false;
+  let from;
+  try {
+    from = new URL(origin);
+  } catch {
+    return true;
+  }
+  const port = from.port === "" ? (from.protocol === "https:" ? ":443" : ":80") : "";
+  return !names.has(from.host) && !names.has(from.host + port);
+}
+
+// Whether a `POST` has the type of a form, or none: what a page on another site can send
+// without the browser asking first. Any other type is asked about, whatever headers it has.
+function likeAForm(method, headers) {
+  if (method !== "POST") return false;
+  for (const [name, value] of headers) {
+    if (name !== "content-type") continue;
+    const type = value.split(";")[0].trim().toLowerCase();
+    return type === "" || SIMPLE_TYPES.has(type);
+  }
+  return true;
 }
 
 function loopback(hostname) {
@@ -3125,8 +3273,10 @@ function misdirected(guard, method, headers) {
 // Listens on this host: `answer` takes a request's method, path, headers (lower-case
 // names, each once), how many header lines there were and a way to read the body up to a
 // size, and gives `{ status, headers, body }`.
-async function serveListen(hostname, port, answer, web) {
+async function serveListen(hostname, port, answer, web, failed, room, arriveMs) {
   if (HOST === "deno") {
+    // Neither Deno nor Bun lets a host say how long a request's headers may take. How long
+    // its body may is held where it is read (`web`).
     const server = Deno.serve({ hostname, port, onListen() {} }, web);
     // Deno's shutdown takes no new connection and lets those answering finish.
     return { port: server.addr.port, close: () => server.shutdown(), closeAll() {} };
@@ -3143,13 +3293,19 @@ async function serveListen(hostname, port, answer, web) {
   // its own decoding take two thirds of what the decoder does, and a body nearly always
   // comes as one piece, which needs no joining.
   const { isUtf8 } = await import("node:buffer");
-  const text = (chunks) => {
-    const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+  const text = (bytes) => {
     if (typeof isUtf8 !== "function") return strict.decode(bytes);
     if (!isUtf8(bytes)) throw new TypeError("not UTF-8");
-    return bytes.toString("utf8");
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString("utf8");
   };
-  const server = http.createServer((req, res) => {
+  // Node ends a request that hasn't all arrived in time with a `408`, looking every
+  // `connectionsCheckingInterval`: 5 minutes and 30 seconds unless it is told.
+  const limits = {
+    requestTimeout: arriveMs,
+    headersTimeout: Math.min(20000, arriveMs),
+    connectionsCheckingInterval: Math.min(5000, arriveMs),
+  };
+  const server = http.createServer(limits, (req, res) => {
     const headers = [];
     for (const name in req.headers) {
       const value = req.headers[name];
@@ -3160,28 +3316,35 @@ async function serveListen(hostname, port, answer, web) {
     // coming loses its connection.
     const read = (max, asBytes) =>
       new Promise((resolve) => {
-        const chunks = [];
+        const body = new Arriving(room);
         let size = 0;
-        if (Number(req.headers["content-length"]) > max) resolve(null);
+        let refused = false;
+        const refuse = (why) => {
+          refused = true;
+          body.drop();
+          resolve(why);
+        };
+        if (Number(req.headers["content-length"]) > max) refuse(null);
         req.on("data", (chunk) => {
           size += chunk.length;
-          if (size > max) {
-            chunks.length = 0;
-            resolve(null);
-            if (size > 8 * max) req.socket.destroy();
-          } else chunks.push(chunk);
+          if (!refused && size > max) refuse(null);
+          else if (!refused && !body.add(chunk)) refuse(NO_ROOM);
+          if (size > 8 * max) req.socket.destroy();
         });
         req.on("end", () => {
-          if (asBytes) return resolve(chunks.length === 1 ? chunks[0] : Buffer.concat(chunks));
+          if (refused) return;
+          const bytes = body.done();
+          if (asBytes) return resolve(bytes);
           try {
-            resolve(text(chunks));
+            resolve(text(bytes));
           } catch {
             resolve(undefined);
           }
         });
-        req.on("error", () => resolve(undefined));
+        req.on("error", () => refuse(undefined));
+        req.on("close", () => refuse(undefined));
       });
-    answer(req.method, req.url, headers, req.rawHeaders.length >> 1, read, true).then((a) => {
+    const send = (a) => {
       const flat = [];
       for (const [name, value] of a.headers) flat.push(name, value);
       res.writeHead(a.status, flat);
@@ -3204,7 +3367,29 @@ async function serveListen(hostname, port, answer, web) {
         return;
       }
       res.end(req.method === "HEAD" ? undefined : a.body);
-    });
+    };
+    // Whatever goes wrong in sending an answer is this request's own: an error that nothing
+    // caught here would end the process, and every other request with it.
+    const lost = (error, a) => {
+      // A caller who left before the answer is no failure: there is nobody to send it to.
+      const left = res.destroyed || !res.socket || res.socket.destroyed;
+      const instead = failed(error, a, left ? null : `${req.method} ${req.url.split("?")[0]}`);
+      try {
+        if (!res.headersSent && !res.destroyed) return send(instead);
+      } catch {}
+      res.destroy();
+    };
+    res.on("error", (error) => lost(error));
+    answer(req.method, req.url, headers, req.rawHeaders.length >> 1, read, true).then(
+      (a) => {
+        try {
+          send(a);
+        } catch (error) {
+          lost(error, a);
+        }
+      },
+      (error) => lost(error),
+    );
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -3254,6 +3439,8 @@ function makeServer(options, spawn, emit, panicLog) {
   const stallMs = sized("stall");
   const quietMs = sized("quiet");
   const drainMs = sized("drain");
+  const arriveMs = sized("arrive");
+  const room = { __proto__: null, held: 0, most: sized("bodies") };
   const encoder = new TextEncoder();
   // A worker (Cloudflare's, a browser's) ends what one request started when that request
   // is over, and won't let another request wake it: an instance left waiting there for
@@ -3301,6 +3488,19 @@ function makeServer(options, spawn, emit, panicLog) {
     headers: [["content-type", "application/json"], ["cache-control", "no-store"], ["x-request-id", id]],
     body: JSON.stringify({ error: "internal", requestId: id }),
   });
+  // An answer `a` that couldn't be sent, and what is sent instead where nothing has been. A
+  // streamed one's producer is told, or it would wait for a reader for ever. `what` is
+  // `null` where there is nothing to log.
+  const failed = (error, a, what) => {
+    const id = a?.id ?? `${stamp}-${++count}`;
+    a?.stream?.attach({ ...NO_BODY });
+    a?.stream?.abort("failed");
+    if (what === null) return internal(id);
+    try {
+      emit("ERROR", "Std.Http", "http.response.failed", `the answer to ${what} couldn't be sent: ${error?.message ?? error}`, [["http.request.id", id], ["error.kind", "Host"]]);
+    } catch {}
+    return internal(id);
+  };
 
   // A handler's answer as it goes out (chapter 7): `no-store` unless it was declared
   // public and the handler asked for nothing that says who is calling, and `Vary` from
@@ -3398,7 +3598,7 @@ function makeServer(options, spawn, emit, panicLog) {
     if (unwritten.length === 1) setImmediate(written);
   };
 
-  const answer = async (method, url, headers, lines, read, listened = false) => {
+  const answer = async (method, url, headers, lines, read, listened = false, host = "") => {
     const began = performance.now();
     const id = `${stamp}-${++count}`;
     method = String(method).toUpperCase();
@@ -3421,6 +3621,7 @@ function makeServer(options, spawn, emit, panicLog) {
       if (root.parent !== null) addPair(attrs, "parent_span_id", root.parent);
       if (crumbs.length > 0) addPair(attrs, "cairn.crumbs", crumbs);
       for (let i = 0; i < more.length; i++) addPair(attrs, more[i][0], more[i][1]);
+      a.id = id;
       record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, attrs, root);
       return a;
     };
@@ -3430,6 +3631,12 @@ function makeServer(options, spawn, emit, panicLog) {
       if (why !== null) return done(plain(421, "refused", why));
     }
     if (lines > maxHeaders) return done(plain(431, "refused", `more than ${maxHeaders} headers`));
+    // A page on another site first, by what the browser says of it: a header a proxy added
+    // on the way isn't the page's own, and no list of those is whole (the security review of
+    // 23 December 2026). Then whatever a page could have sent.
+    if (likeAForm(method, headers) && fromElsewhere(headers, host, guard !== null)) {
+      return done(plain(403, "refused", "a `POST` sent as a form is, from a page on another site: send it as `application/json`"));
+    }
     if (!onPurpose(method, headers)) {
       return done(plain(403, "refused", "a `POST` a page on another site could send unasked: send it as `application/json`"));
     }
@@ -3441,6 +3648,8 @@ function makeServer(options, spawn, emit, panicLog) {
       // Bytes, unless it was sent as text (decision 0082).
       const asBytes = !sentAsText(sent);
       const got = await read(maxBody, asBytes);
+      if (got === NO_ROOM) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
+      if (got === TOO_SLOW) return done(plain(408, "refused", "a body that took too long to arrive"));
       if (got === null) return done(plain(413, "refused", `a body of more than ${maxBody} bytes`));
       if (got === undefined) return done(plain(400, "refused", asBytes ? "a body that didn't arrive whole" : "a body sent as text that isn't UTF-8"));
       if (asBytes) raw = got;
@@ -3486,7 +3695,7 @@ function makeServer(options, spawn, emit, panicLog) {
         return done(head);
       }
       a.stream.finish = (how, sent) => done(head, [["http.response.body.size", sent], ["cairn.stream.end", how]]);
-      return { ...head, stream: a.stream, bodiless: a.bodiless };
+      return { ...head, id, stream: a.stream, bodiless: a.bodiless };
     }
     return done(made(a, id));
   };
@@ -3620,57 +3829,80 @@ function makeServer(options, spawn, emit, panicLog) {
     const read = async (max, asBytes) => {
       if (!request.body) return Number(request.headers.get("content-length")) > max ? null : asBytes ? new Uint8Array(0) : "";
       const reader = request.body.getReader();
-      // Too large: the rest is read and dropped, within reason, so that a client still
+      // Too slow in all, and it is given up on wherever it is. (Under Node the listener's
+      // own `requestTimeout` does this.)
+      let timer;
+      const late = new Promise((resolve) => (timer = setTimeout(() => resolve(TOO_SLOW), arriveMs)));
+      const next = async () => {
+        const got = await Promise.race([reader.read(), late]);
+        if (got !== TOO_SLOW) return got;
+        reader.cancel().catch(() => {});
+        throw TOO_SLOW;
+      };
+      // Refused: the rest is read and dropped, within reason, so that a client still
       // sending it can read the answer. Past that the host ends it.
-      const drop = async (size) => {
+      const drop = async (size, why) => {
         try {
           while (size <= max * 8) {
-            const { done, value } = await reader.read();
-            if (done) return null;
+            const { done, value } = await next();
+            if (done) return why;
             size += value.length;
           }
           await reader.cancel();
         } catch {
           // The client went away.
         }
-        return null;
+        return why;
       };
-      if (Number(request.headers.get("content-length")) > max) return drop(0);
-      const chunks = [];
-      let size = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.length;
-        if (size > max) return drop(size);
-        chunks.push(value);
-      }
-      const all = new Uint8Array(size);
-      let at = 0;
-      for (const chunk of chunks) {
-        all.set(chunk, at);
-        at += chunk.length;
-      }
-      if (asBytes) return all;
+      const body = new Arriving(room);
       try {
-        return strict.decode(all);
-      } catch {
-        return undefined;
+        if (Number(request.headers.get("content-length")) > max) return await drop(0, null);
+        for (;;) {
+          const { done, value } = await next();
+          if (done) break;
+          const size = body.size + value.length;
+          const why = size > max ? null : body.add(value) ? undefined : NO_ROOM;
+          if (why === undefined) continue;
+          body.drop();
+          return await drop(size, why);
+        }
+        const all = body.done();
+        if (asBytes) return all;
+        try {
+          return strict.decode(all);
+        } catch {
+          return undefined;
+        }
+      } catch (e) {
+        if (e === TOO_SLOW) return TOO_SLOW;
+        throw e;
+      } finally {
+        clearTimeout(timer);
+        body.drop();
       }
     };
-    const a = await answer(request.method, from < 0 ? "/" : full.slice(from), headers, headers.length, read);
-    if (a.stream) {
-      if (a.bodiless) {
-        a.stream.attach({ ...NO_BODY });
-        return new Response(null, { status: a.status, headers: a.headers });
+    const host = full.slice(full.indexOf("://") + 3, from < 0 ? undefined : from).toLowerCase();
+    const a = await answer(request.method, from < 0 ? "/" : full.slice(from), headers, headers.length, read, false, host);
+    const given = { status: a.status, headers: a.headers };
+    try {
+      if (a.stream) {
+        if (a.bodiless) {
+          const response = new Response(null, given);
+          a.stream.attach({ ...NO_BODY });
+          return response;
+        }
+        const sink = webSink();
+        const response = new Response(sink.body, given);
+        a.stream.attach(sink);
+        return response;
       }
-      const sink = webSink();
-      a.stream.attach(sink);
-      return new Response(sink.body, { status: a.status, headers: a.headers });
+      const bodiless = request.method === "HEAD" || a.status === 204 || a.status === 205 || a.status === 304;
+      // No body at all for an empty one, or the host says what type the nothing is.
+      return new Response(bodiless || a.body === "" ? null : a.body, given);
+    } catch (error) {
+      const instead = failed(error, a, `${request.method} ${new URL(full).pathname}`);
+      return new Response(instead.body, { status: instead.status, headers: instead.headers });
     }
-    const bodiless = request.method === "HEAD" || a.status === 204 || a.status === 205 || a.status === 304;
-    // No body at all for an empty one, or the host says what type the nothing is.
-    return new Response(bodiless || a.body === "" ? null : a.body, { status: a.status, headers: a.headers });
   };
 
   // Where the host's configuration says, on this machine unless it names another address
@@ -3695,7 +3927,7 @@ function makeServer(options, spawn, emit, panicLog) {
       const names = Array.isArray(config.hosts) ? config.hosts : String(hostEnv("CAIRN_HOSTS") ?? "").split(",");
       for (const n of names) if (typeof n === "string" && n.trim() !== "") listed.add(n.trim().toLowerCase());
       guard = { hostname: hostname.toLowerCase(), port: port === 0 ? null : port, listed };
-      listener = await serveListen(hostname, port, answer, web);
+      listener = await serveListen(hostname, port, answer, web, failed, room, arriveMs);
       guard.port = listener.port;
       if (stopped) return listener.close();
       emit("INFO", "Std.Http", "http.listening", `listening on http://${hostname}:${listener.port}`, [
@@ -5130,6 +5362,8 @@ function jsonIn(d, v, cx, path, depth, strict) {
     if (d === "double" || d === "float") {
       // `1e400` is no `double`: read as infinity, it would be written back as `null`.
       const x = typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : jsonWrong(d, v, cx, path);
+      // And `1e39` is no `float`, which holds up to about 3.4e38.
+      if (d === "float" && x - x === 0 && fround(x) - fround(x) !== 0) throw new WrongShape(path, "a number too large for a `float`", "float");
       return x - x === 0 ? x : jsonWrong(d, v, cx, path);
     }
     if (d === "void") return undefined;
@@ -5249,8 +5483,9 @@ function jsonOut(d, v, cx) {
     if (d === "bool") return v ? "true" : "false";
     if (d === "long") return `${v}`;
     if (d === "void") return "null";
-    // JSON has no number for these, and JavaScript writes them so.
-    return Number.isFinite(v) ? `${v}` : "null";
+    // JSON has no number for these, and JavaScript writes them so. In a tool's arguments
+    // they are written as they are, which no reader of JSON takes (`json_write`).
+    return Number.isFinite(v) || cx.exact ? `${v}` : "null";
   }
   if (hasOwn(d, "opt")) return v === undefined ? undefined : jsonOut(d.opt, v, cx);
   if (hasOwn(d, "patch")) return v[0] === 0 ? undefined : v[0] === 1 ? "null" : jsonOut(d.patch, v[1], cx);
@@ -5300,14 +5535,21 @@ function makeJson(module) {
   const load = () => {
     if (table === null) {
       const lines = sectionLines(module, "cairn.json").map((l) => JSON.parse(l));
-      table = { descs: lines.slice(0, -1), cx: { __proto__: null, types: lines.at(-1)?.types ?? {} } };
+      const types = lines.at(-1)?.types ?? {};
+      table = {
+        descs: lines.slice(0, -1),
+        cx: { __proto__: null, types, exact: false },
+        // For a tool's arguments: `null` in place of a number nobody could work out would
+        // be a call the program didn't ask for (decision 0112).
+        exact: { __proto__: null, types, exact: true },
+      };
     }
     return table;
   };
   return {
     json_write: (plain, k) => {
       const t = load();
-      return jsonOut(t.descs[k], plain, t.cx) ?? "null";
+      return k < 0 ? jsonOut(t.descs[~k], plain, t.exact) ?? "null" : jsonOut(t.descs[k], plain, t.cx) ?? "null";
     },
     // `Result<T, JsonError>` in the plain form: the value, or where and why it isn't one.
     json_read: (text, k, strict) => {
@@ -6327,7 +6569,7 @@ export async function instantiate(given = {}) {
     }
   };
   // The program's `public` functions, checked: what TypeScript imports.
-  const functions = bound[OFFERED]?.({ enter, call: (name, args) => apply(call, undefined, [name, ...fresh(args)]) }) ?? { __proto__: null };
+  const functions = bound[OFFERED]?.({ enter, set: (nth) => wasm["cairn.set"]?.value >= nth, call: (name, args) => apply(call, undefined, [name, ...fresh(args)]) }) ?? { __proto__: null };
   // `serve`, for a program that serves: `handle(request)` answers one, which is all an
   // edge worker's `fetch` is; `stop()` ends it; `listening` says where, once it listens.
   return { exports: instance.exports, functions, output, module, call, waits: waiting, serve: server?.front, stepsTaken };

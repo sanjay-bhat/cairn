@@ -1,0 +1,37 @@
+// The first and last moments and lengths of time that Std.Time holds, and what is past them:
+// `Instant.Parse` is a question, so a moment an `Instant` can't hold is `None` and never a
+// panic. A booking "until 9999-12-31T23:59:59Z" once ended the request it came in.
+using Std.Time;
+
+foreach (text in [
+    "2262-04-11T23:47:16.854Z",
+    "2262-04-11T23:47:16.855Z",
+    "2262-04-11T23:47:17Z",
+    "2263-01-01T00:00:00Z",
+    "9999-12-31T23:59:59Z",
+    "9999-12-31T23:59:59.999-23:59",
+    "1677-09-21T00:12:43.146Z",
+    "1677-09-21T00:12:43.145Z",
+    "1678-01-01T00:00:00Z",
+    "1677-01-01T00:00:00Z",
+    "0001-01-01T00:00:00Z",
+    "0000-01-01T00:00:00+23:59",
+    "2262-04-12T01:47:16.854+02:00",
+    "2262-04-11T23:47:16.854-00:01",
+]) {
+    Console.Print($"{text}: {Instant.Parse(text)}");
+}
+
+// A moment made at each end is printed, read back and compared like any other.
+foreach (ms in [-9223372036854L, -9223372036853L, -1L, 0L, 9223372036854L]) {
+    let at = Instant.FromUnixMilliseconds(ms);
+    Console.Print($"{at} {at.UnixMilliseconds == ms} {Instant.Parse($"{at}") == Some(at)}");
+}
+let last = Instant.FromUnixMilliseconds(9223372036854L);
+Console.Print(last.Plus(Duration.Nanoseconds(775807L)).Since(last));
+
+let longest = Duration.Nanoseconds(9223372036854775807L);
+Console.Print(longest);
+Console.Print(Duration.Zero().Minus(longest));
+Console.Print(Duration.Zero().Minus(longest).Minus(Duration.Nanoseconds(1L)));
+Console.Print(Duration.Days(106751L));

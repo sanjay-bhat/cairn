@@ -1,8 +1,10 @@
 # The standard library
 
-Every public type and member of the standard library's namespaces, written by `scripts/std_reference.py` from the library's own source; don't edit it. What a program sees without them (`string`, `List`, `Map`, `Option`, `Result`, `Console`, `Log`, `Assert`) is in the spec: [types](../spec/02-types.md), [the runtime](../spec/07-runtime.md) and [testing](../spec/05-ai.md).
+Every public type and member of the standard library's namespaces, written by `scripts/std_reference.py` from the library's own source; don't edit it. What a program sees without them (`string`, `List`, `Map`, `Option`, `Result`, `Console`, `Log`, `Assert`) is in [the built-in types](stdlib.md), member by member; [the language in one page](language.md) shows them at work.
 
 `using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown. [Your own program](your-own-program.md) uses some of it, start to end.
+
+There is nothing here for files, command-line arguments, standard input or a database, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.
 
 ## Std.Http
 
@@ -187,7 +189,7 @@ record JsonError(string Path, string Wanted, string Found)
 JSON text, written and read.
 
 - `static string Write<T>(T value)`: `value` as JSON text. A number JSON can't hold (not finite) is written `null`.
-- `static Result<T, JsonError> Read<T>(string text, bool strict = true)`: `text` read as a `T`. Exactly, unless `strict: false`: a property the type doesn't have is an `Err` that names it, as is one given twice. With `strict: false`, as a client reads an API it doesn't own: a property fills the field of its name whatever its case, `_` or `-`, and one the type doesn't have is passed over.
+- `static Result<T, JsonError> Read<T>(string text, bool strict = true)`: `text` read as a `T`. Exactly, unless `strict: false`: a property the type doesn't have is an `Err` that names it, as is one given twice. With `strict: false`, as a client reads an API it doesn't own: a property fills the field of its name whatever its case, `_` or `-`, and one the type doesn't have is passed over. Either way, a field whose property isn't there is an `Err`, even one with a default value: a default is for whoever makes a `T` in a program. For one that may be left out, write a type with `?` (`bool? Member`), which is then `None`, and say what that means where you use it: `r.Member ?? false`.
 
 ## Std.Time
 
@@ -195,7 +197,7 @@ The time, waiting and timeouts. Most of it needs `Clock`.
 
 ### Duration
 
-A length of time, to the nanosecond: `Duration.Seconds(5)`, `Duration.Milliseconds(250)`.
+A length of time, to the nanosecond: `Duration.Seconds(5)`, `Duration.Milliseconds(250)`. It holds up to 292 years either way (`Duration.Days(106751)`). Making one longer panics, as whole numbers that overflow do.
 
 ```text
 opaque record Duration(long Ns) : Comparable<Duration>
@@ -223,7 +225,7 @@ opaque record Duration(long Ns) : Comparable<Duration>
 
 ### Instant
 
-A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`.
+A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`. It holds 21 September 1677 to 11 April 2262. Moving one past those, or making one from milliseconds that are, panics, as whole numbers that overflow do; `Parse` gives `None`.
 
 ```text
 opaque record Instant(long UnixNs) : Comparable<Instant>
@@ -236,7 +238,7 @@ opaque record Instant(long UnixNs) : Comparable<Instant>
 - `Instant Minus(Duration d)`
 - `int CompareTo(Instant other)`
 - `string ToString()`: RFC 3339 in UTC, to the millisecond: `2026-12-12T09:30:00.000Z`.
-- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`.
+- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`, and so is a moment before 1677-09-21T00:12:43.146Z or after 2262-04-11T23:47:16.854Z, which an `Instant` can't hold: `9999-12-31T23:59:59Z` is `None`.
 
 ### Stopwatch
 
@@ -390,7 +392,7 @@ What the files `cairn tools` writes are built on; few programs need it by name.
 
 The halves of a generated tool's body: its arguments written as one JSON object, a property at a time, and its answer read.
 
-- `static void Add<T>(List<string> arguments, string name, T value)`: `"name":value`, added to a tool's arguments.
+- `static void Add<T>(List<string> arguments, string name, T value)`: `"name":value`, added to a tool's arguments. A `double` that isn't a number, or is infinite, has no JSON: it is written as something no host reads as JSON, so the call is refused (decision 0112).
 - `static void AddSome<T>(List<string> arguments, string name, T? value)`: The same for an argument that may be left out, as `None` is.
 - `static void AddJson(List<string> arguments, string name, string json)`: An argument the program wrote as JSON text itself, where its schema has no Cairn type yet. It has to be one JSON value: `{},"to":"x"` would otherwise add an argument the tool's signature doesn't have, or write over one it does (review of 22 December 2026). What isn't one is written as something no host reads as JSON, so the call is refused. The type it is read as doesn't matter, only whether it could be read at all.
 - `static void AddSomeJson(List<string> arguments, string name, string? json)`

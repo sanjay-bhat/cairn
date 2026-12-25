@@ -1,0 +1,2 @@
+// C#'s and Java's shape for a program. The statements at the top of the file are one.
+Console.Print("Hello");

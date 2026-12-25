@@ -1,0 +1,4 @@
+// Cairn has no operators on bits yet, so between numbers there is nothing to offer.
+let flags = 6;
+Console.Print(flags & 1);
+Console.Print(1 << flags);

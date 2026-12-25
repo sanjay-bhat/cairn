@@ -1,0 +1,63 @@
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Shown.ToString`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:29:22
+   |
+29 |     await Http.Serve(request => Response.Text($"{Shown(1)}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Shown.ToString`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:33:22
+   |
+33 |     await Http.Serve(request => Response.Text($"{outer}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Ordered.CompareTo`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:37:22
+   |
+37 |     await Http.Serve(request => Response.Text(if (Ordered(1) < Ordered(2)) "a" else "b"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Built`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:41:22
+   |
+41 |     await Http.Serve(request => Response.Text($"{Built().N}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Filled`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:45:22
+   |
+45 |     await Http.Serve(request => Response.Text($"{Filled().N}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Property.N`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:49:22
+   |
+49 |     await Http.Serve(request => Response.Text($"{Property(1).N}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Behind.Next`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:53:22
+   |
+53 |     await Http.Serve(request => {
+   |                      ^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Behind.Next`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:60:22
+   |
+60 |     await Http.Serve(request => Response.Text($"{Use(Behind(1))}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `string.Hits`, which calls `Bump`, which changes or reads `seen`, which is there before the request and after it
+  --> errors/C0295-state-in-calls-nothing-writes.crn:64:22
+   |
+64 |     await Http.Serve(request => Response.Text($"{request.Path.Hits()}"));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `seen` is touched at line 9; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+

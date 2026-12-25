@@ -1,0 +1,14 @@
+error[C0205]: `Sort` takes 0 arguments, found 1
+  --> errors/C0205-foreign-arguments.crn:5:1
+   |
+ 5 | xs.Sort((a, b) => b - a);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ 
+   = note: `Sort()` puts numbers and strings in order, and `SortBy` takes what to order by: `xs.SortBy(x => x.Price)`, or `xs.SortBy(x => -x.Price)` for the largest first
+
+error[C0205]: `PadLeft` takes 1 argument, found 2
+  --> errors/C0205-foreign-arguments.crn:6:15
+   |
+ 6 | Console.Print("7".PadLeft(2, "0"));
+   |               ^^^^^^^^^^^^^^^^^^^ 
+   = note: it pads with spaces; a number with zeros in front is a format: `$"{n:D2}"`
+

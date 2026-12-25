@@ -9,6 +9,7 @@ error[C0205]: `ToString` takes 0 arguments, found 1
    |
  7 | string Shown(int n) => n.ToString(1);
    |                        ^^^^^^^^^^^^^ 
+   = note: a number is written with a format: `$"{x:F2}"` for two decimals, `$"{n:D3}"` for zeros in front
 
 error[C0205]: `Equals` takes 1 argument, found 2
   --> errors/C0205-universal-member-arguments.crn:9:28

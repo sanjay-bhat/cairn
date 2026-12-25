@@ -45,6 +45,17 @@ try v0.0.67 "0.1.0" "$release"
 try v0.0.67 "0.1.0" "fix: b" "$release" "docs: c"
 try v0.0.67 "0.1.0" "$release" "$release"
 try v0.1.0 skip
+# A dependency's update alone is no stable release, and goes out with the next one (decision 0112).
+try v0.0.67 "0.0.68 pre" "🐸 Kermitted chore: Bump the cargo group with 2 updates"
+try v0.1.0 skip "🐸 Kermitted chore: Bump the cargo group with 2 updates"
+try v0.1.0 skip "chore(deps): a" "🐸 Kermitted chore: b"
+try v1.2.3 skip "chore: a"
+try v0.1.0 "0.1.1" "chore: a" "fix: b"
+try v0.1.0 "0.1.1" "chore: a" "docs: b"
+try v0.1.0 "0.2.0" "chore!: a"
+try v0.1.0 "0.2.0" $'chore: a\n\nBREAKING CHANGE: b'
+try v0.0.67 "0.1.0" $'chore: a\n\nRelease-As: 0.1.0'
+try v0.1.0 "0.1.5" $'chore: a\n\nRelease-As: 0.1.5'
 try v0.1.0 "0.1.1" "🐸 Kermitted fix: a"
 try v0.1.0 "0.1.1" "docs: a"
 try v0.1.9 "0.1.10" "fix: a" "🐸 Kermitted feat: b"

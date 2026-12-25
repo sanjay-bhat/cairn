@@ -1,0 +1,8 @@
+error[C0295]: the handler given to `Http.Serve` keeps state between requests: it calls `Money.Swap`, which changes or reads `last`, which is there before the request and after it
+  --> src/money.crn:8:22
+   |
+ 8 |     await Http.Serve(r => Response.Text(Money(1).Swap(r.Url)));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others
+   = note: `last` is touched at line 7 of src/main.crn; make it inside the handler, or a constant the handler only reads (a number, a string, a record of them, or a list or map of them written there that the file only indexes, loops over or asks, as in `users.Get(0)`), or keep it in the host's store (`Kv`, after v0.1), keyed by whom it is for
+
+Checked 2 files: 1 error.

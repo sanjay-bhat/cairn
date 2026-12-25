@@ -106,12 +106,26 @@ export const PRIMER = readFileSync(join(here, "primer.md"), "utf8");
 // which a model would be sent, and pay for, to learn nothing.
 const ends = (text) => (text.length <= 2000 ? text : `${text.slice(0, 1000)}\n[... ${text.length - 2000} characters left out ...]\n${text.slice(-1000)}`).toWellFormed();
 
+// Characters that change how the text around them is shown and can't be seen themselves, each
+// written as its escape: controls but a line's end and a tab (a terminal obeys them), the marks
+// that turn text right to left, line separators, spaces of no width, and the characters that
+// spell words only a model reads (tags, variation selectors). A joiner or a selector in an
+// emoji or in Persian is left as it is; one right after another, which no writing has, isn't.
+const UNSEEN = /(?![\n\t])[\p{Cc}\p{Bidi_Control}\u2028\u2029\u200b\u2060-\u2064\ufeff\u180e\ufe00-\ufe0d\u{e0000}-\u{e0fff}]|(?<=[\u200c\u200d\ufe0e])[\u200c\u200d\ufe0e\ufe0f]|(?<=\ufe0f)[\u200c\ufe0e\ufe0f]/gu;
+const seen = (text) => text.replace(UNSEEN, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+
 /**
  * What a result comes to, as text to send back to the model that wrote the program: what it
  * printed; or its errors, each with its line and fixes; or why it was refused or stopped. A
- * tool's own error text is in it, as the program got it.
+ * tool's own error text is in it, as the program got it. Control characters and those that turn
+ * text around are written as escapes (`\u{1b}`), since a host may print this: `result.output` has
+ * what the program printed, exactly.
  */
 export function explain(result) {
+  return seen(explained(result));
+}
+
+function explained(result) {
   const printed = result.output ? `\n\nIt had printed:\n${ends(result.output)}` : "";
   // Changes a tool made stay made, and a model that doesn't know it makes them again.
   const calls = Object.entries(result.calls ?? {}).map(([k, n]) => `${k} (${n})`);
@@ -173,12 +187,15 @@ const pascal = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].t
  * JSON text (`fromMcp`, `fromFunctions`), and optionally `live`, the server's tool list now,
  * which a reached tool's pin is held to before a run. A program is checked in a thread of its
  * own, for at most `checkMs`: a model wrote it, and one written to be slow to check would
- * otherwise stop the host (Phase 5's security audit, 5-1).
+ * otherwise stop the host (Phase 5's security audit, 5-1). With `tools: {}` a program can
+ * work things out and print, and reach nothing.
  */
 export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
   if (!Number.isSafeInteger(checkMs) || checkMs < 1 || checkMs > MAX_MS) throw new TypeError(`\`checkMs\` is a whole number of milliseconds, from 1 to ${MAX_MS}`);
-  if (tools === null || typeof tools !== "object" || Object.keys(tools).length === 0) {
-    throw new TypeError("createRunner needs `tools`: each server's `declarations` and `call`");
+  // A `Map`, or a promise nobody waited for, has no keys either, and would be read as "no
+  // tools". One from another realm (a test runner's) is a plain object of that realm.
+  if (tools === null || typeof tools !== "object" || Object.prototype.toString.call(tools) !== "[object Object]" || typeof tools.then === "function") {
+    throw new TypeError("createRunner needs `tools`: each server's `declarations` and `call`, or `{}` for programs that have no tools");
   }
   const servers = [];
   for (const server of Object.keys(tools)) {

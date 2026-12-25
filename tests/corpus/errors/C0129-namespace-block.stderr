@@ -1,0 +1,8 @@
+error[C0129]: Cairn has no `namespace` line
+  --> errors/C0129-namespace-block.crn:1:1
+   |
+ 1 | namespace Shop {
+   | ^^^^^^^^^ a file's folder is its namespace
+   = note: in a project, `src/shop/cart.crn` is in the namespace `Shop`, and another file writes `using Shop;` to use what it has
+   = note: take out `namespace ... {` and the `}` that closes it
+

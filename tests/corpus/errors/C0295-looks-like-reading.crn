@@ -1,0 +1,108 @@
+// A list or a map that is only read may stay at the top level, and what counts as reading is
+// what a name turns out to mean, not how it is spelled. Everything here looks like reading:
+// a method an `extend` adds under the name another collection reads by, one that takes the
+// place of the library's own, and an assignment written among others.
+using Std.Http;
+using Std.Json;
+
+interface Peeks { int PeekBack(); }
+extend List<string> : Peeks {
+    int PeekFront() {
+        this.Add("x");
+        return this.Count;
+    }
+    public int PeekBack() {
+        this.Add("x");
+        return this.Count;
+    }
+}
+extend Map<string, int> {
+    int First() {
+        this["x"] = this.Count;
+        return this.Count;
+    }
+}
+extend Response {
+    public static string Write(List<string> to, string s) {
+        to.Add(s);
+        return to[0];
+    }
+}
+extend Json {
+    public static string Json(List<string> to, string s) {
+        to.Add(s);
+        return to[0];
+    }
+}
+
+let front = ["a"];
+let back = ["a"];
+let named = ["a"];
+let map = ["a": 1];
+let written = ["a"];
+let told = ["a"];
+let among = ["a"];
+let counted = [1];
+let inside = [[1]];
+let sliced = ["a"];
+
+async void AMethodAdded() uses Serve {
+    await Http.Serve(r => Response.Text($"{front.PeekFront()}"));
+}
+
+async void AMethodOfAnInterface() uses Serve {
+    await Http.Serve(r => Response.Text($"{back.PeekBack()}"));
+}
+
+async void AMethodAsAValue() uses Serve {
+    await Http.Serve(r => {
+        let grow = named.PeekFront;
+        return Response.Text($"{grow()}");
+    });
+}
+
+async void AMethodAddedToAMap() uses Serve {
+    await Http.Serve(r => Response.Text($"{map.First()}"));
+}
+
+async void NotTheAnswersOwnMethod() uses Serve {
+    await Http.Serve(r => Response.Text(Response.Write(written, r.Url)));
+}
+
+async void NotJsonsOwnMethod() uses Serve {
+    await Http.Serve(r => Response.Text(Json.Json(told, r.Url)));
+}
+
+async void OneOfTwoAssigned() uses Serve {
+    await Http.Serve(r => {
+        let was = among[0];
+        var n = 0;
+        (among[0], n) = (r.Url, 1);
+        return Response.Text(was);
+    });
+}
+
+async void CountedUp() uses Serve {
+    await Http.Serve(r => {
+        counted[0]++;
+        return Response.Text($"{counted[0]}");
+    });
+}
+
+async void InTheLoop() uses Serve {
+    await Http.Serve(r => {
+        foreach (part in inside) {
+            part.Add(2);
+        }
+        return Response.Text($"{inside[0].Count}");
+    });
+}
+
+// A slice is a copy, so this one keeps nothing.
+async void ASlice() uses Serve {
+    await Http.Serve(r => {
+        let some = sliced[..];
+        some.Add(r.Url);
+        return Response.Text($"{sliced.Count}");
+    });
+}

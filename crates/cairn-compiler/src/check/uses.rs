@@ -471,8 +471,9 @@ impl Checker<'_> {
         .with_label("not used")
         .with_note(
             "a function declares only what it uses, so that its callers aren't asked for more",
-        )
-        .with_certain_fix(format!("remove {}", names.join(", ")), vec![edit]);
+        );
+        let d = with_nothing_yet(&dropped, d)
+            .with_certain_fix(format!("remove {}", names.join(", ")), vec![edit]);
         self.err(d);
     }
 
@@ -540,8 +541,9 @@ impl Checker<'_> {
             dropped[0].span,
         )
         .with_label("not used")
-        .with_note("the `uses` line is for the file's own statements; a function declares what it uses in its own clause")
-        .with_certain_fix(format!("remove {}", names.join(", ")), vec![edit]);
+        .with_note("the `uses` line is for the file's own statements; a function declares what it uses in its own clause");
+        let d = with_nothing_yet(&dropped, d)
+            .with_certain_fix(format!("remove {}", names.join(", ")), vec![edit]);
         self.err(d);
     }
 
@@ -706,4 +708,25 @@ pub(super) fn spelled(t: &Ty, param: bool) -> String {
         }
         other => other.to_string(),
     }
+}
+
+/// Says of an unused capability that nothing in the standard library needs yet why nothing
+/// uses it: someone who wrote `uses Fs` was looking for a way to read a file.
+fn with_nothing_yet(dropped: &[&Ident], d: Diagnostic) -> Diagnostic {
+    dropped
+        .iter()
+        .filter_map(|u| {
+            Some(match u.name.split('.').next()? {
+                "Fs" => ("Fs", "files"),
+                "Db" => ("Db", "a database"),
+                "Llm" => ("Llm", "a model"),
+                "Spawn" => ("Spawn", "other programs"),
+                _ => return None,
+            })
+        })
+        .fold(d, |d, (name, what)| {
+            d.with_note(format!(
+                "nothing in the standard library uses `{name}` yet: today a program reaches {what} only through JavaScript, with an `extern` that says `uses {name}`"
+            ))
+        })
 }

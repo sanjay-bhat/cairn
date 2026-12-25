@@ -1,0 +1,14 @@
+// JavaScript's `${name}` in a string that already has Cairn's `$`.
+record User(string Name);
+
+string Greet(string name) => $"hi ${name}";
+Console.Print(Greet("Al"));
+Console.Print($"bye ${User("Al").Name}");
+Console.Print(["Bo"].Select(n => $"hi ${n}"));
+
+// Money, and a `$` that is meant.
+let price = 2.5;
+let shown = $"{price:F2}";
+Console.Print($"${price:F2} and ${price}, ${shown}, US${shown}");
+let key = "HOME";
+Console.Print($"{"$"}{key}, $${key}");

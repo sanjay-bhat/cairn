@@ -1,0 +1,13 @@
+// A `switch` statement, and C#'s `switch` expression.
+string Name(int n) {
+    match n {
+        1 => {
+            return "one";
+        }
+        _ => {
+            return "many";
+        }
+    }
+}
+let s = match 2 { 2 => "two", _ => Name(1) };
+Console.Print(s);

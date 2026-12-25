@@ -166,6 +166,9 @@ person one question at a time (the example's
 can be used, and so asked about, by its name: `budget: { calls: { "Inbox.DeleteMessage": 5 } }`.
 Set one: a program that loops can make thousands of calls before its steps run out.
 
+A runner with no tools at all, `createRunner({ tools: {} })`, runs programs that work things out and
+print, and can reach nothing.
+
 ## 5. Your own MCP server
 
 `fromMcp` takes any MCP client with a `callTool` method. With the official one
@@ -194,6 +197,10 @@ Console.Print(found.Messages.Count);
 console.log(result.outcome, "\n" + result.output);
 await client.close();
 ```
+
+A tool that declares an `outputSchema` has to answer with `structuredContent`, as the protocol asks:
+that is what the program reads as the type the schema promised. One that sends only text there gives
+the program an `Err`, whatever the text says. A tool with no `outputSchema` answers in text.
 
 The key in `tools`, here `inbox`, is the name the declarations were made under, spelled the same.
 If the server gives its tools in pages, join them into one list first. For anything past a first
@@ -255,9 +262,11 @@ It can still use a tool you granted badly. And **whatever your tool throws, the 
 for word, and may repeat to whoever it writes to: clean an error that could hold a key or a name
 before you throw it. [The threat model](threat-model.md) says exactly what
 a run guarantees, what that rests on, and what it doesn't claim. Read it before you point this at
-anything you'd miss. Cairn is a pre-release with one maintainer.
+anything you'd miss. Cairn is young and has one maintainer; [this is what v0.1 promises](promises.md).
 
-Next: [a program of your own, with a key it can't read](your-own-program.md).
+Next: [a program of your own, with a key it can't read](your-own-program.md), and
+[the language in one page](language.md), for people who know TypeScript or C#. Everything else is
+under [the documentation](README.md).
 
 Something in this page didn't work, or took too long to understand?
 [Tell us](https://github.com/sanjay-bhat/cairn/issues): that is what we most want to hear.

@@ -1,0 +1,9 @@
+// A handler here calls what the entry file adds to a type, though it can't name anything
+// the entry file declares. Checked alone, this file has nothing wrong in it.
+using Std.Http;
+
+public record Money(int Cents);
+
+public async void Start() uses Serve {
+    await Http.Serve(r => Response.Text(Money(1).Swap(r.Url)));
+}

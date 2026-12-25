@@ -14,6 +14,7 @@ use std::process::{Command, ExitCode};
 
 mod fmt_cmd;
 mod init;
+mod inside;
 // Shared with the compiler built for npm, which reads requests and writes declarations too.
 pub use cairn_compiler::{dts, json};
 mod lsp;
@@ -59,6 +60,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
         "Turn a server's tool list into Cairn declarations (`cairn tools tracker tools.json`)",
         5,
     ),
+    (
+        "types",
+        "Write the types TypeScript reads for a file's functions",
+        4,
+    ),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -73,8 +79,8 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "tools", "lsp",
-    "mcp",
+    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "tools", "types",
+    "lsp", "mcp",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -292,8 +298,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     }
     if o.files.is_empty() {
         return Outcome::usage(
-            "error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)"
-                .into(),
+            "error: there are no `.crn` files to check here: name one, or a folder".into(),
         );
     }
     // A project's pinned npm modules are held to what npm installed (decision 0068).
@@ -504,9 +509,7 @@ fn emit_interface(paths: &[String], public: bool) -> Outcome {
     };
     let under: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
     let text = project::load(&root).and_then(|found| {
-        project::interface_text(&found, &under, public, true, &|p| {
-            std::fs::read_to_string(p).ok()
-        })
+        project::interface_text(&found, &under, public, true, &|p| found.read(p).ok())
     });
     match text {
         Ok(stdout) => Outcome {
@@ -545,13 +548,22 @@ impl CheckOptions {
             o.layout = Some(found.layout);
             Ok::<(), String>(())
         };
-        if given.is_empty() {
-            if project::root_above(Path::new(".")).is_some() {
-                whole(self, Path::new("."), &mut roots)?;
-            }
-            return Ok(());
+        if given.is_empty() && project::root_above(Path::new(".")).is_some() {
+            return whole(self, Path::new("."), &mut roots);
         }
-        for path in given {
+        // A folder that is no project's, or no path in one: the files in it, each a program
+        // of its own, as `cairn test` takes them.
+        let mut paths = Vec::new();
+        let here = given.is_empty().then(|| ".".to_string());
+        for path in given.into_iter().chain(here) {
+            let dir = Path::new(&path);
+            if dir.is_dir() && project::root_above(dir).is_none() {
+                paths.extend(test_cmd::collect(&[path])?);
+            } else {
+                paths.push(path);
+            }
+        }
+        for path in paths {
             if Path::new(&path).is_dir() {
                 whole(self, Path::new(&path), &mut roots)?;
                 continue;
@@ -967,7 +979,8 @@ fn compile_project_counting(
 ) -> Result<Vec<u8>, String> {
     let mut db = Database::new();
     for m in &found.layout.members {
-        let text = std::fs::read_to_string(&m.path)
+        let text = found
+            .read(&m.path)
             .map_err(|e| format!("error: can't read {}: {e}\n", m.path))?;
         db.set_file(&m.path, text);
     }
@@ -1061,12 +1074,33 @@ fn compile_counting(
     }
 }
 
+/// The `///` comments of the program `path` belongs to, for its TypeScript declarations.
+fn docs_of(path: &str, text: &str) -> dts::Docs {
+    let mut db = Database::new();
+    match project::of_file(Path::new(path)) {
+        Ok(Some((found, _))) => {
+            for m in &found.layout.members {
+                db.set_file(
+                    &m.path,
+                    std::fs::read_to_string(&m.path).unwrap_or_default(),
+                );
+            }
+            db.set_project(found.layout);
+        }
+        _ => {
+            db.set_file(path, text);
+        }
+    }
+    dts::Docs::of(&db)
+}
+
 /// Writes `<name>.wasm` and its loader `<name>.mjs`, optimising with `wasm-opt` if it's
 /// installed. Returns the path of the loader.
 fn write_program(
     wasm: &[u8],
     wasm_path: &Path,
     o: &BuildOptions,
+    docs: &dts::Docs,
     notes: &mut String,
 ) -> Result<PathBuf, String> {
     let fail = |e: std::io::Error, p: &Path| format!("error: can't write {}: {e}", p.display());
@@ -1097,8 +1131,11 @@ fn write_program(
     let source = Path::new(&o.file)
         .file_name()
         .map_or(o.file.clone(), |f| f.to_string_lossy().into_owned());
-    std::fs::write(&types, dts::declarations(wasm, &source, dts::Shape::Loader))
-        .map_err(|e| fail(e, &types))?;
+    std::fs::write(
+        &types,
+        dts::declarations(wasm, &source, dts::Shape::Loader, docs),
+    )
+    .map_err(|e| fail(e, &types))?;
     Ok(loader)
 }
 
@@ -1333,7 +1370,7 @@ fn types_command(args: &[String]) -> Outcome {
     let source = Path::new(file.as_str())
         .file_name()
         .map_or((*file).clone(), |f| f.to_string_lossy().into_owned());
-    let written = dts::declarations(&wasm, &source, dts::Shape::Import);
+    let written = dts::declarations(&wasm, &source, dts::Shape::Import, &docs_of(file, &text));
     let path = format!("{file}.d.ts");
     if check {
         return match std::fs::read_to_string(&path) {
@@ -1389,11 +1426,16 @@ fn build_command(args: &[String]) -> Outcome {
         }
         (None, _) => Path::new(&o.file).with_extension("wasm"),
     };
-    match write_program(&wasm, &wasm_path, &o, &mut notes) {
+    let docs = docs_of(&o.file, &text);
+    match write_program(&wasm, &wasm_path, &o, &docs, &mut notes) {
         Ok(loader) => {
             let size = std::fs::metadata(&wasm_path).map_or(0, |m| m.len());
             let next = if codegen::has_entry(&wasm) {
-                format!("Run it with `node {}`.", loader.display())
+                format!(
+                    "Run it with `node {}{}`.",
+                    loader.display(),
+                    cairn_compiler::testing::run_arguments(&wasm)
+                )
             } else {
                 codegen::for_import(&wasm)
             };
@@ -1476,12 +1518,23 @@ pub(crate) fn fresh_folder(parent: PathBuf, prefix: &str) -> Result<PathBuf, Str
     ))
 }
 
+/// A file as Node imports it. On Windows `canonicalize` gives `\\?\C:\...`, and for a file on
+/// another computer `\\?\UNC\server\share\...`, whose URL names that computer.
 fn file_url(path: &Path) -> String {
     let mut out = String::from("file://");
-    let text = path.to_string_lossy().replace('\\', "/");
-    if !text.starts_with('/') {
-        out.push('/');
-    }
+    let text = path.to_string_lossy();
+    let text = match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => rest.replace('\\', "/"),
+        None => {
+            let text = plain_path(path.to_path_buf())
+                .to_string_lossy()
+                .replace('\\', "/");
+            if !text.starts_with('/') {
+                out.push('/');
+            }
+            text
+        }
+    };
     for b in text.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
@@ -1583,14 +1636,7 @@ fn run_command(args: &[String]) -> Outcome {
                     ..Outcome::default()
                 };
             }
-            let how = if modules_from.is_some() {
-                format!("list it under `[modules]` in `cairn.toml`: `\"{name}\" = \"./path/to/{name}.mjs\"`")
-            } else {
-                format!(
-                    "hand it over: `cairn run --module {name}=./path/to/{name}.mjs {}`",
-                    o.file
-                )
-            };
+            let how = cairn_compiler::manifest::hand_over(name, modules_from.is_some(), &o.file);
             return Outcome {
                 stderr: format!("{notes}error: this program binds the JavaScript module `{name}`, which this run wasn't given\nhelp: {how}\n"),
                 success: false,
@@ -1672,49 +1718,55 @@ fn run_command(args: &[String]) -> Outcome {
     let stem = Path::new(&o.file)
         .file_stem()
         .map_or("program".into(), |s| s.to_string_lossy().into_owned());
-    let result = write_program(&wasm, &dir.join(format!("{stem}.wasm")), &o, &mut notes).and_then(
-        |loader| {
-            eprint!("{notes}");
-            notes.clear();
-            let mut command = Command::new(&node);
-            if let Some(cap) = young_generation_cap(std::env::var("NODE_OPTIONS").ok().as_deref()) {
-                command.arg(cap);
-            }
-            command.arg(&loader);
-            if !granted.is_empty() {
-                command.arg("--grant").arg(granted.join(","));
-            }
-            for (name, to) in &secrets {
-                command.arg("--secret").arg(format!("{name}={to}"));
-            }
-            for (name, url) in &handed {
-                command.arg("--module").arg(format!("{name}={url}"));
-            }
-            if let Some(n) = o.steps {
-                command.arg("--steps").arg(n.to_string());
-            }
-            if let Some(address) = &o.listen {
-                command.arg("--listen").arg(address);
-            }
-            // A program that serves stops when this command is gone (the loader's `run`).
-            command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
-            let alive = dir.join("alive");
-            command.env("CAIRN_RUN_ALIVE", &alive);
-            let mut child = command
-                .spawn()
-                .map_err(|e| format!("error: couldn't start {node}: {e}"))?;
-            // An interrupt or a request to stop sent to this command is the program's:
-            // it is handed on, and this command waits for the program to finish.
-            #[cfg(unix)]
-            signals::hand_on_to(child.id(), alive);
-            let ended = child
-                .wait()
-                .map_err(|e| format!("error: couldn't wait for {node}: {e}"));
-            #[cfg(unix)]
-            signals::ended();
-            ended
-        },
-    );
+    let docs = dts::Docs::default();
+    let result = write_program(
+        &wasm,
+        &dir.join(format!("{stem}.wasm")),
+        &o,
+        &docs,
+        &mut notes,
+    )
+    .and_then(|loader| {
+        eprint!("{notes}");
+        notes.clear();
+        let mut command = Command::new(&node);
+        if let Some(cap) = young_generation_cap(std::env::var("NODE_OPTIONS").ok().as_deref()) {
+            command.arg(cap);
+        }
+        command.arg(&loader);
+        if !granted.is_empty() {
+            command.arg("--grant").arg(granted.join(","));
+        }
+        for (name, to) in &secrets {
+            command.arg("--secret").arg(format!("{name}={to}"));
+        }
+        for (name, url) in &handed {
+            command.arg("--module").arg(format!("{name}={url}"));
+        }
+        if let Some(n) = o.steps {
+            command.arg("--steps").arg(n.to_string());
+        }
+        if let Some(address) = &o.listen {
+            command.arg("--listen").arg(address);
+        }
+        // A program that serves stops when this command is gone (the loader's `run`).
+        command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
+        let alive = dir.join("alive");
+        command.env("CAIRN_RUN_ALIVE", &alive);
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("error: couldn't start {node}: {e}"))?;
+        // An interrupt or a request to stop sent to this command is the program's:
+        // it is handed on, and this command waits for the program to finish.
+        #[cfg(unix)]
+        signals::hand_on_to(child.id(), alive);
+        let ended = child
+            .wait()
+            .map_err(|e| format!("error: couldn't wait for {node}: {e}"));
+        #[cfg(unix)]
+        signals::ended();
+        ended
+    });
     let _ = std::fs::remove_dir_all(&dir);
     match result {
         Ok(status) => match status.code() {
@@ -2041,6 +2093,29 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
+    fn a_files_url_is_one_node_can_import() {
+        for (path, url) in [
+            (
+                "/home/ana/my app/side.mjs",
+                "file:///home/ana/my%20app/side.mjs",
+            ),
+            (
+                r"\\?\C:\Users\ana\side.mjs",
+                "file:///C:/Users/ana/side.mjs",
+            ),
+            (r"C:\Users\ana\side.mjs", "file:///C:/Users/ana/side.mjs"),
+            (
+                r"\\?\UNC\server\share\side.mjs",
+                "file://server/share/side.mjs",
+            ),
+        ] {
+            // A backslash is a letter like any other in a name elsewhere, but no `.mjs` this
+            // is given has one there.
+            assert_eq!(file_url(Path::new(path)), url, "{path}");
+        }
+    }
+
+    #[test]
     fn the_young_generation_is_capped_unless_its_owner_sized_it() {
         let cap = Some("--max-semi-space-size=8".to_string());
         assert_eq!(young_generation_cap(None), cap);
@@ -2333,8 +2408,8 @@ mod tests {
             "  ok    doc example (line 4)",
             "  FAIL  wrong",
             "t.crn:13:5",
-            "left:  4",
-            "right: 5",
+            "got:      4",
+            "expected: 5",
             "4 tests: 3 passed, 1 failed.",
         ] {
             assert!(
@@ -3053,7 +3128,15 @@ mod tests {
 
     #[test]
     fn check_needs_a_file() {
-        assert!(!check(&args(&[]), &fake_fs).success);
+        let bare = temp_program("notes.txt", "");
+        let bare = bare.parent().unwrap().to_str().unwrap();
+        let none = check(&args(&[bare]), &fake_fs);
+        assert_eq!(
+            (none.success, none.code),
+            (false, Some(2)),
+            "{}",
+            none.stderr
+        );
         assert!(check(&args(&["missing.crn"]), &fake_fs)
             .stderr
             .contains("can't read"));

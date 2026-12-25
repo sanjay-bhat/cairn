@@ -324,11 +324,19 @@ impl Clash {
                 } else {
                     "this project's root namespace"
                 };
-                Diagnostic::error("C0248", format!("`{name}` is the name of {whose}"), self.at)
+                let d = Diagnostic::error("C0248", format!("`{name}` is the name of {whose}"), self.at)
                     .with_label("a declaration can't take it")
                     .with_note(format!(
-                        "a dotted name's first part is looked for as a bare name first, so this would hide every full name under `{root}`, as in `{root}.Name`; give it another name"
-                    ))
+                        "a dotted name's first part is looked for as a bare name first, so this would hide every full name under `{root}`, as in `{root}.Name`"
+                    ));
+                if root == "Std" {
+                    return d.with_note("give it another name");
+                }
+                // The project got its namespace from its own name, most of the time: that
+                // is the one nobody chose, and so the one to change.
+                d.with_note(format!(
+                    "to keep `{name}`, give the namespace another name: `namespace = \"{root}App\"` under `[package]` in cairn.toml. It comes from the project's name when that line isn't there. Or give the declaration another name"
+                ))
             }
             Hidden::Folder { namespace, folder } => Diagnostic::error(
                 "C0249",
@@ -590,11 +598,10 @@ impl Names {
                             }
                         }
                         Some(_) => {}
-                        // `Std` and other packages aren't this project's to check.
-                        None if wanted == root || wanted.starts_with(&format!("{root}.")) => {
-                            names.unknown.push((*span, wanted));
-                        }
-                        None => {}
+                        // `Std`'s are the checker's to look at (`std_ns::wrong_using`).
+                        // There are no packages of others yet, so any other isn't there.
+                        None if crate::check::std_ns::is_std_path(&wanted) => {}
+                        None => names.unknown.push((*span, wanted)),
                     }
                 }
                 for (name, mut all) in opened {
@@ -723,6 +730,14 @@ impl Names {
             .flat_map(|f| f.one.keys().map(String::as_str))
     }
 
+    /// The namespaces a `using` in this project can open, in order.
+    pub fn namespaces(&self) -> Vec<&str> {
+        let mut all: Vec<&str> = self.offers.values().flatten().map(String::as_str).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
     /// The `using`s of file number `file` that name a namespace the project doesn't have.
     pub fn unknown_usings(&self, file: usize) -> &[(Span, String)] {
         self.files.get(file).map_or(&[], |f| f.unknown.as_slice())
@@ -823,7 +838,7 @@ mod tests {
             ],
         };
         let texts = [
-            "using Acme.Orders;\nusing Acme.Billing;\nusing Acme.Nope;\nusing Std.Json;\nint Helper() => 1;\n",
+            "using Acme.Orders;\nusing Acme.Billing;\nusing Acme.Nope;\nusing Banana;\nusing Std.Json;\nint Helper() => 1;\n",
             "record Money(int Cents);\n",
             "record Order(string Id);\nOrder? Find(string id) => None;\n",
             "int Find(int n) => n;\nint Total() => 0;\n",
@@ -861,13 +876,13 @@ mod tests {
             names.several("Find", at(0)).unwrap(),
             ["Acme.Billing.Find", "Acme.Orders.Find"]
         );
-        // One of the project's own namespaces that doesn't exist; `Std` isn't checked.
+        // Namespaces the project doesn't have; `Std` is the checker's to look at.
         let unknown: Vec<&str> = names
             .unknown_usings(0)
             .iter()
             .map(|(_, n)| n.as_str())
             .collect();
-        assert_eq!(unknown, ["Acme.Nope"]);
+        assert_eq!(unknown, ["Acme.Nope", "Banana"]);
         // A source file sees its namespace, and not its parent's, nor a guest's.
         assert_eq!(names.full("Find", at(2)), "Acme.Orders.Find");
         assert_eq!(names.full("Money", at(2)), "Money");

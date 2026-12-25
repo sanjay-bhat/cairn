@@ -1,0 +1,6 @@
+// Calls written as C# or JavaScript writes them: the count is wrong here, and the message
+// says what to write.
+
+var xs = [3, 1, 2];
+xs.Sort((a, b) => b - a);
+Console.Print("7".PadLeft(2, "0"));

@@ -1,0 +1,31 @@
+error[C0203]: `Map<string, int>` has no member `set`
+  --> errors/C0203-map-set.crn:4:8
+   |
+ 4 | prices.set("city", 400);
+   |        ^^^ not in the standard library
+   = note: a value is set by its key: `m[key] = value;`
+help: write `prices["city"] = 400`
+
+error[C0203]: `Map<string, int>` has no member `Set`
+  --> errors/C0203-map-set.crn:5:8
+   |
+ 5 | prices.Set("city", 400);
+   |        ^^^ not in the standard library
+   = note: a value is set by its key: `m[key] = value;`
+help: write `prices["city"] = 400`
+
+error[C0203]: `Map<string, int>` has no member `TryAdd`
+  --> errors/C0203-map-set.crn:6:8
+   |
+ 6 | prices.TryAdd("city", 400);
+   |        ^^^^^^ not in the standard library
+   = note: a value is set by its key: `m[key] = value;`
+help: write `prices["city"] = 400`
+
+error[C0203]: `Map<string, int>` has no member `has`
+  --> errors/C0203-map-set.crn:7:22
+   |
+ 7 | Console.Print(prices.has("city"));
+   |                      ^^^ not in the standard library
+help: change it to `ContainsKey`
+

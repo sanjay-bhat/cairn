@@ -10,14 +10,18 @@ pub mod early;
 pub mod exhaust;
 pub mod externs;
 pub mod fields;
+pub mod habits;
 pub mod log;
+mod members;
 mod settle;
 mod state;
+pub(crate) mod state_report;
 pub mod std_ns;
 pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
+mod unchanged;
 pub mod uses;
 pub mod view;
 pub mod visibility;
@@ -93,6 +97,11 @@ pub struct Analysis {
     pub types: Types,
     /// The locals of the file and every use of them, for editors (`ide.rs`).
     pub locals: Locals,
+    /// Where a fix the parser was certain of turned out to be a guess (`habits::settle`).
+    pub doubts: Vec<habits::Doubt>,
+    /// What its functions touch and call, for the rule on state (C0295): a project's files'
+    /// are joined.
+    pub(crate) state: state_report::Kept,
 }
 
 /// A local name: a `let` or `var`, a parameter, a name bound by a pattern, or a function
@@ -351,17 +360,40 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             .map(|ns| ns.file)
             .chain(std_ns::of_span(crate::diag::Span::at(base)).map(|ns| ns.file))
             .collect();
+        for d in &file.decls {
+            let TopDecl::Using(path, at) = d else {
+                continue;
+            };
+            let path = path.to_string();
+            if std_ns::is_std_path(&path) {
+                diags.extend(std_ns::wrong_using(&path, *at));
+            } else if names.is_none() {
+                diags.push(
+                    Diagnostic::error("C0240", format!("there is no namespace `{path}` here"), *at)
+                        .with_label("this file is on its own")
+                        .with_note("a file under a project's `src/` can open the project's other namespaces, and any file the standard library's, as in `using Std.Http;`"),
+                );
+            }
+        }
         if let Some(names) = names {
             for (span, name) in names.unknown_usings(here) {
-                diags.push(
-                    Diagnostic::error(
-                        "C0240",
-                        format!("this project has no namespace `{name}`"),
-                        *span,
-                    )
-                    .with_label("no folder under `src/` gives this name")
-                    .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace"),
-                );
+                let d = Diagnostic::error(
+                    "C0240",
+                    format!("this project has no namespace `{name}`"),
+                    *span,
+                )
+                .with_label("no folder under `src/` gives this name")
+                .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace");
+                diags.push(match suggest(name, names.namespaces()) {
+                    Some(n) => d.with_fix(
+                        format!("change it to `{n}`"),
+                        vec![Edit {
+                            span: *span,
+                            replacement: format!("using {n};"),
+                        }],
+                    ),
+                    None => d,
+                });
             }
             if let Some(w) = within {
                 diags.extend(visibility::check(file, names, &w.collected.levels));
@@ -430,6 +462,9 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             block_ends: Vec::new(),
             own_depth: 0,
             stmt_expr: None,
+            called: None,
+            receiver: members::Receiver::Other,
+            doubts: Vec::new(),
             untyped_holes: Default::default(),
             let_names: HashMap::new(),
             wants: HashMap::new(),
@@ -484,6 +519,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             syms: c.syms,
             types: c.types,
             locals: c.locals,
+            doubts: c.doubts,
+            state: c.state.kept,
         }
     })
 }
@@ -770,10 +807,13 @@ struct FnCtx {
     /// The function or method being checked, as `state.rs` keys it: `Answer`, or
     /// `Cache#Get` for a method. A lambda in it counts as it.
     state_key: Option<String>,
-    /// Inside the check of an `Http.Serve(handler)` call, which sets `state_key` to the
-    /// handler's own: how many scopes there were where the call is written. A name from
-    /// one of those is from outside the handler, and outlives each request.
-    serving: Option<usize>,
+    /// The values being followed that the code is inside (`state.rs`), the handler of an
+    /// `Http.Serve(handler)` call among them: the key each is kept under, and how many
+    /// scopes there were where it is written. A name from one of those is from outside it,
+    /// and outlives each call of it.
+    frames: Vec<(String, usize)>,
+    /// Inside the check of an `Http.Serve(handler)` call.
+    serving: bool,
     /// Checking the members of an `extern class`, the one place an `extern` member is
     /// written (decision 0085).
     in_host_class: bool,
@@ -819,6 +859,12 @@ struct Checker<'a> {
     /// statement being checked: a `Log.With` is one of the body's own statements (C0300).
     own_depth: usize,
     stmt_expr: Option<Span>,
+    /// The method call whose member is being looked up (`members.rs`).
+    called: Option<members::Called>,
+    /// What the method about to be called is called on (`members.rs`).
+    receiver: members::Receiver,
+    /// Fixes of the parser's that a type makes a guess (`habits.rs`).
+    doubts: Vec<habits::Doubt>,
     /// Signatures of local functions, so calls to generic ones infer their parameters.
     local_fns: Vec<FnSig>,
     /// Is the expression being checked used as a value (rather than as a statement)?
@@ -894,6 +940,7 @@ impl Checker<'_> {
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
         self.check_keys(&ty, t.span);
+        self.note_written_type(&ty);
         ty
     }
 
@@ -1057,6 +1104,9 @@ impl Checker<'_> {
             "Comparable",
             "Equatable",
             "Hashable",
+            "Display",
+            "From",
+            "Iterable",
         ];
         let built =
             PRIMITIVE_NAMES.contains(&id.name.as_str()) || BUILT.contains(&id.name.as_str());
@@ -1074,6 +1124,9 @@ impl Checker<'_> {
         }
         if name.name == "FromCode" {
             d = d.with_note("`string` has `FromCode`");
+        }
+        if let Some(note) = habits::static_note(&id.name, &name.name) {
+            d = d.with_note(note);
         }
         self.err(d);
         true
@@ -1479,7 +1532,7 @@ impl Checker<'_> {
         let bound = self
             .def("Time")
             .filter(|d| std_ns::is_std(d.span))
-            .and_then(|d| d.methods.iter().find(|m| m.name == "Bound").cloned());
+            .and_then(|d| d.method("Bound").cloned());
         let Some(sig) = bound else {
             self.args_unknown(args);
             self.err(
@@ -1566,8 +1619,9 @@ impl Checker<'_> {
             },
             span: name.span,
         };
+        // The host's own, which has no body to follow.
         let label = sig.name.clone();
-        self.call_sig(&sig, &[], explicit, args, &label, span)
+        self.call_followed(&sig, &[], explicit, args, &label, span)
     }
 
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
@@ -1578,7 +1632,7 @@ impl Checker<'_> {
             self.whole_value(&a.value, &t);
         }
         if !CONSOLE.contains(&name.name.as_str()) {
-            return self.console_unknown(name);
+            return self.console_unknown(name, args.len() < 2);
         }
         if args.len() > 1 {
             self.err(
@@ -1601,7 +1655,7 @@ impl Checker<'_> {
     /// `Console.Print` with no call: not a value.
     fn console_member(&mut self, name: &Ident, span: Span) -> Ty {
         if !CONSOLE.contains(&name.name.as_str()) {
-            return self.console_unknown(name);
+            return self.console_unknown(name, true);
         }
         self.err(
             Diagnostic::error(
@@ -1614,22 +1668,15 @@ impl Checker<'_> {
         Ty::Unknown
     }
 
-    fn console_unknown(&mut self, name: &Ident) -> Ty {
-        let mut d = Diagnostic::error(
+    /// `one` is whether it is given one thing to show, or none: `Print` takes no more.
+    fn console_unknown(&mut self, name: &Ident, one: bool) -> Ty {
+        let d = Diagnostic::error(
             "C0203",
             format!("`Console` has no member `{}`", name.name),
             name.span,
         )
         .with_label("it has `Print` and `Write`");
-        if let Some(s) = suggest(&name.name, CONSOLE.iter().copied()) {
-            d = d.with_fix(
-                format!("change it to `{s}`"),
-                vec![Edit {
-                    span: name.span,
-                    replacement: s,
-                }],
-            );
-        }
+        let d = self.instead_of_console(name, one, d);
         self.err(d);
         Ty::Unknown
     }
@@ -1645,16 +1692,22 @@ impl Checker<'_> {
             Ty::Stream(_) => {
                 "a stream has `Where`, `Select` and `Take`, and is read with `await foreach`"
             }
-            _ => "a number has no members",
+            Ty::Opaque(..) => {
+                "a range is what a `foreach` goes over or a slice takes, and has no members"
+            }
+            _ => "a number has only `ToString` and `CompareTo`",
         };
-        self.err(
-            Diagnostic::error(
-                "C0203",
-                format!("`{base}` has no member `{}`", name.name),
-                name.span,
-            )
-            .with_label(what),
-        );
+        let d = Diagnostic::error(
+            "C0203",
+            format!("`{base}` has no member `{}`", name.name),
+            name.span,
+        )
+        .with_label(what);
+        let d = match base.is_numeric() {
+            true => self.instead(base, name, d),
+            false => d,
+        };
+        self.err(d);
     }
 
     /// Whether `base` is a type with no members of its own: a number, a `bool`, a
@@ -1667,8 +1720,9 @@ impl Checker<'_> {
         if matches!(base, Ty::Task(_)) {
             return true;
         }
-        let bare =
-            base.is_numeric() || matches!(base, Ty::Bool | Ty::Func(..) | Ty::Tuple(_) | Ty::Void);
+        let bare = base.is_numeric()
+            || matches!(base, Ty::Bool | Ty::Func(..) | Ty::Tuple(_) | Ty::Void)
+            || matches!(base, Ty::Opaque(n, _) if n == "Range");
         bare && !["ToString", "Equals", "GetHashCode"].contains(&name)
     }
 
@@ -2591,7 +2645,7 @@ impl Checker<'_> {
         // An opaque type's fields, cases and constructor, from another file.
         if let Some(path) = self.walled(tn) {
             let inside = name == symbols::PRIVATE_CTOR
-                || def.fields.iter().any(|f| f.name == name)
+                || def.field(name).is_some()
                 || def.case(name).is_some();
             if inside {
                 let owner = crate::project::short(&def.name).to_string();
@@ -2967,6 +3021,15 @@ impl Checker<'_> {
                     }],
                 );
             }
+            (_, Ty::Result(ok, error)) if self.wrapped(expr, found, ok, error).is_some() => {
+                let cases = self.wrapped(expr, found, ok, error).unwrap_or_default();
+                for case in cases {
+                    d = d.with_fix(
+                        format!("wrap it in `{case}(...)`"),
+                        around(span, &format!("{case}("), ")"),
+                    );
+                }
+            }
             (_, Ty::Option(inner)) if self.assignable(found, inner) => {
                 d = d.with_certain_fix(
                     "wrap it in `Some(...)`",
@@ -3032,6 +3095,33 @@ impl Checker<'_> {
             _ => {}
         }
         self.err(d);
+    }
+
+    /// The cases of a `Result` that hold a value of type `found`: `Ok` for what it gives,
+    /// `Err` for its error, and both where they are one type.
+    fn wrapped(
+        &self,
+        expr: Option<&Expr>,
+        found: &Ty,
+        ok: &Ty,
+        error: &Ty,
+    ) -> Option<Vec<&'static str>> {
+        if found.is_vague() || matches!(found, Ty::Void | Ty::Result(..)) {
+            return None;
+        }
+        // A literal takes the type wanted of it once it is in the brackets.
+        let literal = *found == Ty::Int
+            && expr.is_some_and(|e| matches!(e.kind, ExprKind::Lit(Lit::Int { .. })));
+        let holds = |t: &Ty| {
+            !t.is_vague()
+                && (self.assignable(found, t) || (literal && matches!(t, Ty::Long | Ty::Double)))
+        };
+        let cases: Vec<&str> = [("Ok", ok), ("Err", error)]
+            .into_iter()
+            .filter(|(_, t)| holds(t))
+            .map(|(case, _)| case)
+            .collect();
+        (!cases.is_empty()).then_some(cases)
     }
 
     /// Whether `found` is a function of no arguments whose result is what was `expected`,
@@ -3158,7 +3248,7 @@ impl Checker<'_> {
                 self.item(item, None);
             }
         }
-        self.report_state();
+        self.report_state(file);
         if self.role == Role::Entry {
             self.unused_line(file);
         }
@@ -3210,6 +3300,11 @@ impl Checker<'_> {
             return;
         }
         let mut ctx = self.member_ctx(owner, true, None);
+        let key = self.member_key(owner, "()");
+        for d in written.iter().filter_map(|p| p.default.as_ref()) {
+            self.note_place(&key, d.span, self.of_any_type(owner));
+        }
+        ctx.state_key = Some(key);
         ctx.uses = Under::pure("a field's default value");
         self.with_ctx(ctx, |c| {
             c.push();
@@ -3228,9 +3323,7 @@ impl Checker<'_> {
         match &item.kind {
             ItemKind::Function(f) => {
                 let sig = match owner {
-                    Some(o) => self
-                        .def(o)
-                        .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name).cloned()),
+                    Some(o) => self.def(o).and_then(|d| d.method(&f.name.name).cloned()),
                     None => self.func(&f.name.name).cloned(),
                 };
                 if let Some(sig) = sig {
@@ -3267,7 +3360,7 @@ impl Checker<'_> {
                 self.missing_interface_methods(&e.name.name, e.name.span);
                 for case in &e.cases {
                     let sigs = self.def(&e.name.name).and_then(|d| {
-                        let found = d.cases.iter().find(|c| c.name == case.name.name)?;
+                        let found = d.case(&case.name.name)?;
                         found.fields.clone()
                     });
                     let written = case.params.as_deref().unwrap_or_default();
@@ -3319,12 +3412,15 @@ impl Checker<'_> {
                             };
                             symbols::fn_sig(&r, f, m.is_static, &[], &mut d)
                         };
+                        let key = format!("{self_ty}#{}", sig.name);
+                        self.note_body(&sig, &key, m.span, !sig.generics.is_empty());
                         let ctx = FnCtx {
                             ret: Some(sig.ret.clone()),
                             self_ty: (!m.is_static).then(|| self_ty.clone()),
                             generics: sig.generics.clone(),
                             bounds: sig.bounds.clone(),
                             in_static: m.is_static,
+                            state_key: Some(key),
                             uses: self.under_method(f, &sig.uses, m.is_static),
                             ..FnCtx::default()
                         };
@@ -3340,10 +3436,13 @@ impl Checker<'_> {
                             };
                             r.resolve(&p.ty, &[], &mut Vec::new())
                         };
+                        let key = format!("{self_ty}#{}", p.name.name);
+                        self.note_place(&key, m.span, false);
                         let ctx = FnCtx {
                             ret: Some(ty.clone()),
                             self_ty: (!m.is_static).then(|| self_ty.clone()),
                             in_static: m.is_static,
+                            state_key: Some(key),
                             uses: Under::pure("a property"),
                             ..FnCtx::default()
                         };
@@ -3360,6 +3459,9 @@ impl Checker<'_> {
                 let ctx = self.member_ctx(owner, false, None);
                 let ty = self.with_ctx(ctx, |c| c.resolve(&p.ty));
                 let mut ctx = self.member_ctx(owner, false, Some(ty.clone()));
+                let key = self.member_key(owner, &p.name.name);
+                self.note_place(&key, item.span, self.of_any_type(owner));
+                ctx.state_key = Some(key);
                 ctx.uses = Under::pure("a property");
                 self.with_ctx(ctx, |c| {
                     let found = c.value(&p.body, Some(&ty));
@@ -3381,6 +3483,9 @@ impl Checker<'_> {
                 };
                 let mut ctx = self.member_ctx(owner, false, None);
                 ctx.in_init = true;
+                let key = self.member_key(owner, "()");
+                self.note_place(&key, init.span, self.of_any_type(owner));
+                ctx.state_key = Some(key);
                 ctx.uses = Under::pure("a field's value");
                 self.with_ctx(ctx, |c| {
                     let ty = c.resolve(&fd.ty);
@@ -3408,6 +3513,9 @@ impl Checker<'_> {
                 }
                 let mut ctx = self.member_ctx(owner, false, Some(Ty::Void));
                 ctx.in_ctor = true;
+                let key = self.member_key(owner, "()");
+                self.note_place(&key, item.span, self.of_any_type(owner));
+                ctx.state_key = Some(key);
                 ctx.uses = Under::pure("a constructor");
                 let params: Vec<ParamSig> = self
                     .def(owner)
@@ -3510,8 +3618,7 @@ impl Checker<'_> {
             }
             let subst = self.type_subst(iname, iargs);
             for (pname, pty) in &idef.properties {
-                let own = def.properties.iter().any(|(n, _)| n == pname)
-                    || def.fields.iter().any(|f| f.name == *pname);
+                let own = def.property(pname).is_some() || def.field(pname).is_some();
                 if own {
                     continue;
                 }
@@ -3553,16 +3660,9 @@ impl Checker<'_> {
             for (pname, pty) in &idef.properties {
                 let want = pty.subst(&subst);
                 let own = def
-                    .properties
-                    .iter()
-                    .find(|(n, _)| n == pname)
+                    .property(pname)
                     .map(|(_, t)| t.clone())
-                    .or_else(|| {
-                        def.fields
-                            .iter()
-                            .find(|f| f.name == *pname)
-                            .map(|f| f.ty.clone())
-                    });
+                    .or_else(|| def.field(pname).map(|f| f.ty.clone()));
                 if let Some(have) = own {
                     if have != want && !have.has_unknown() && !want.has_unknown() {
                         self.err(
@@ -3579,15 +3679,15 @@ impl Checker<'_> {
                 }
             }
             for m in &idef.methods {
-                if let Some(x) = def.methods.iter().find(|x| x.name == m.name) {
+                if let Some(x) = def.method(&m.name) {
                     self.compare_to_interface(ty_name, x, iface, m, &subst);
                     continue;
                 }
                 // A field or property can't stand for a method: `Hello` would mean one
                 // thing to the type and another to the interface's own code.
-                let what = if def.fields.iter().any(|f| f.name == m.name) {
+                let what = if def.field(&m.name).is_some() {
                     Some("field")
-                } else if def.properties.iter().any(|(n, _)| *n == m.name) {
+                } else if def.property(&m.name).is_some() {
                     Some("property")
                 } else {
                     None
@@ -3775,6 +3875,13 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether the types that the code of `owner` works on are its users' to say: it is
+    /// generic, or an interface.
+    fn of_any_type(&self, owner: &str) -> bool {
+        self.def(owner)
+            .is_none_or(|d| d.kind == DefKind::Interface || !d.generics.is_empty())
+    }
+
     fn function(&mut self, f: &FnDecl, sig: &FnSig, owner: Option<&str>, is_static: bool) {
         let mut ctx = match owner {
             Some(o) => self.member_ctx(o, is_static, Some(sig.ret.clone())),
@@ -3790,17 +3897,36 @@ impl Checker<'_> {
             Some(_) => self.under_method(f, &sig.uses, is_static),
             None => self.under_function(f, &sig.uses),
         };
-        let state_key = Some(match owner {
-            Some(o) => format!("{o}#{}", sig.name),
+        let key = match owner {
+            Some(o) => self.member_key(o, &sig.name),
             None => self.full(&sig.name),
-        });
+        };
+        let written = match &f.body {
+            Some(FnBody::Expr(e)) => e.span,
+            Some(FnBody::Block(b)) => b.span,
+            None => f.name.span,
+        };
+        let open = !sig.generics.is_empty() || owner.is_some_and(|o| self.of_any_type(o));
+        self.note_body(sig, &key, written, open);
         let ctx = FnCtx {
             fn_name: Some(sig.name.clone()),
-            state_key,
+            state_key: Some(key),
             uses,
             ..ctx
         };
-        self.with_ctx(ctx, |c| c.fn_body(f, sig));
+        self.with_ctx(ctx, |c| {
+            c.note_signature(sig);
+            c.fn_body(f, sig);
+        });
+    }
+
+    /// The types in a function's signature: what it is given, or gives back, may be made
+    /// from data where nothing else names its type (`state.rs`).
+    fn note_signature(&mut self, sig: &FnSig) {
+        for p in &sig.params {
+            self.note_written_type(&p.ty);
+        }
+        self.note_written_type(&sig.ret);
     }
 
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
@@ -4301,6 +4427,7 @@ impl Checker<'_> {
         let Some(sig) = self.func(&f.name.name).cloned() else {
             return;
         };
+        self.note_bodyless(&sig);
         self.check_signature(f, &sig);
         // Each name in its `uses` clause was checked when the declarations were collected
         // (`symbols::declared`), as every function's is: checking them here too said each
@@ -4408,11 +4535,12 @@ impl Checker<'_> {
         let x = externs::read_member(&item.attrs, f, item.is_static, &mut self.diags);
         let Some(sig) = self
             .def(owner)
-            .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name))
+            .and_then(|d| d.method(&f.name.name))
             .cloned()
         else {
             return;
         };
+        self.note_bodyless(&sig);
         self.check_signature(f, &sig);
         let name = &f.name;
         let host = self.syms.hosts.get(owner).cloned().unwrap_or_default();
@@ -4581,7 +4709,7 @@ impl Checker<'_> {
                     DefKind::Record => {
                         // A field JavaScript would read as the object's prototype
                         // (decision 0068).
-                        if let Some(f) = def.fields.iter().find(|f| f.name == "__proto__") {
+                        if let Some(f) = def.field("__proto__") {
                             return Some((
                                 format!("`{n}` has a field named `{}`, which JavaScript reads as an object's prototype", f.name),
                                 "C0274",
@@ -4796,6 +4924,11 @@ impl Checker<'_> {
                         );
                     }
                 }
+                // Its value may be followed (`state.rs`).
+                let followed = match (&pat.kind, init) {
+                    (PatternKind::Name(id), Some(e)) => self.follow_let(id, e, declared.is_some()),
+                    _ => None,
+                };
                 let found = match init {
                     Some(e) => {
                         let found = self.value(e, declared.as_ref());
@@ -4825,8 +4958,11 @@ impl Checker<'_> {
                 let ty = if untyped_hole {
                     Ty::Unknown
                 } else {
-                    declared.unwrap_or(found)
+                    declared.unwrap_or_else(|| found.clone())
                 };
+                if let (Some(key), PatternKind::Name(id), Some(e)) = (followed, &pat.kind, init) {
+                    self.followed_let(key, id, e, &found, &ty, *mutable);
+                }
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
                 }
@@ -4911,6 +5047,12 @@ impl Checker<'_> {
                             b
                         },
                         uses: self.under_function(f, &sig.uses),
+                        state_key: self.ctx.state_key.clone(),
+                        frames: {
+                            let mut f = self.ctx.frames.clone();
+                            f.push(self.follow_local_fn(&sig.name, sig.span));
+                            f
+                        },
                         ..FnCtx::default()
                     };
                     let saved = std::mem::replace(&mut self.ctx, ctx);
@@ -5149,7 +5291,11 @@ impl Checker<'_> {
             ExprKind::Lit(lit) => self.lit(lit, expected, e.span, false),
             ExprKind::Name(id) => self.name(id, expected),
             ExprKind::This => match &self.ctx.self_ty {
-                Some(t) => t.clone(),
+                Some(t) => {
+                    let t = t.clone();
+                    self.touch_this(None, e.span);
+                    t
+                }
                 None => {
                     let message = if self.ctx.in_static {
                         "`this` doesn't exist in a static method"
@@ -5235,9 +5381,12 @@ impl Checker<'_> {
                         false => Named::Type(full.clone()),
                     };
                     self.locals.names.push((name.span, named));
-                    return match self.syms.funcs.get(&full) {
-                        Some(f) => f.func_ty(),
-                        None => Ty::TypeName(full),
+                    return match self.syms.funcs.get(&full).cloned() {
+                        Some(f) => self.as_value(&f),
+                        None => {
+                            self.note_type(&full);
+                            Ty::TypeName(full)
+                        }
                     };
                 }
                 if self.kept_in_full(e) {
@@ -5289,7 +5438,7 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 if let Some(sig) = self.ext_static(base, &name.name) {
-                    return sig.func_ty();
+                    return self.as_value(&sig);
                 }
                 if self.built_type_member(base, name) {
                     return Ty::Unknown;
@@ -5490,6 +5639,9 @@ impl Checker<'_> {
             },
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, expected),
             ExprKind::Assign { op, target, value } => {
+                if *op == AssignOp::Set && self.assigned_undeclared(target, value) {
+                    return Ty::Void;
+                }
                 let tt = self.assign_target(target);
                 let before = match &target.kind {
                     ExprKind::Name(id) => self.assigning.replace(id.name.clone()),
@@ -5680,6 +5832,7 @@ impl Checker<'_> {
                     self.may_await(Span::new(e.span.start as usize, e.span.start as usize + 5));
                 }
                 let it = self.header(|c| c.value(iter, None));
+                self.doubt_loop(e.span, pat.span, iter.span, &it);
                 self.whole_value(iter, &it);
                 // `await foreach` pulls a stream's items; a plain `foreach` can't (0060).
                 let elem = match (*is_await, &it) {
@@ -5992,6 +6145,17 @@ impl Checker<'_> {
                             if matches!(t, Ty::TypeName(_)) {
                                 self.whole_value(it, &t);
                             }
+                            // `((), 1)`, `(Log("x"), 1)`: as in a list, there is nothing to keep.
+                            if t == Ty::Void {
+                                self.err(
+                                    Diagnostic::error(
+                                        "C0204",
+                                        "a tuple can't hold `void`",
+                                        it.span,
+                                    )
+                                    .with_label("this gives no value"),
+                                );
+                            }
                             t
                         })
                         .collect(),
@@ -6167,9 +6331,14 @@ impl Checker<'_> {
             Lit::Bool(_) => Ty::Bool,
             Lit::Unit => Ty::Void,
             Lit::Str(segments) => {
-                for s in segments {
+                for (i, s) in segments.iter().enumerate() {
                     if let StrSegment::Expr { expr, format } = s {
                         let t = self.value(expr, None);
+                        if let (Some(StrSegment::Text(before)), None) =
+                            (i.checked_sub(1).map(|i| &segments[i]), format)
+                        {
+                            self.dollar_before(before, expr, &t);
+                        }
                         self.printable(expr, &t, "print");
                         self.whole_value(expr, &t);
                         if let (Some(spec), false) = (format, t.is_vague()) {
@@ -6244,8 +6413,8 @@ impl Checker<'_> {
             }
             return t;
         }
-        if let Some(f) = self.func(&id.name) {
-            return f.func_ty();
+        if let Some(f) = self.func(&id.name).cloned() {
+            return self.as_value(&f);
         }
         if self.def(&id.name).is_some() {
             return Ty::TypeName(self.full(&id.name));
@@ -6327,8 +6496,7 @@ impl Checker<'_> {
         // that type: reached through `this`.
         let added = self.ctx.self_ty.as_ref().and_then(|t| self.syms.ext(t));
         if added.is_some_and(|d| {
-            d.methods.iter().any(|m| m.name == id.name && !m.is_static)
-                || d.properties.iter().any(|(n, _)| *n == id.name)
+            d.method(&id.name).is_some_and(|m| !m.is_static) || d.property(&id.name).is_some()
         }) {
             self.err(
                 Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
@@ -6342,6 +6510,9 @@ impl Checker<'_> {
                     ),
             );
             return Ty::Unknown;
+        }
+        if let Some(t) = self.foreign_name(id, expected) {
+            return t;
         }
         let near = self.nearest_name(&id.name);
         // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
@@ -6396,30 +6567,16 @@ impl Checker<'_> {
         suggest(name, candidates)
     }
 
-    /// Whether the value `name` is there before and after the call being checked
-    /// (`state.rs`): a top-level value of the entry file seen from a function, or, in a
-    /// handler given to `Http.Serve`, anything from outside the handler, which is there
-    /// for every request an instance answers.
-    fn outlives_the_call(&self, name: &str) -> bool {
-        match self.scopes.iter().rposition(|s| s.contains_key(name)) {
-            None => true,
-            Some(at) => self.ctx.serving.is_some_and(|depth| at < depth),
-        }
-    }
-
     /// Records, for editors, what a name written on its own means here: a local, a
     /// member of the type the code is in, a top-level function or a type, in the order
     /// the checker itself looks. Every path that resolves a bare name calls this once.
     fn note_name(&mut self, id: &Ident) {
         if let Some(l) = self.lookup_local(&id.name) {
-            let (def, ty, var) = (l.def, l.ty.clone(), l.mutable());
+            let def = l.def;
             if !def.is_empty() {
                 self.locals.uses.push((id.span, def));
             }
-            // A top-level value of the entry file, seen from a function (`state.rs`).
-            if self.outlives_the_call(&id.name) {
-                self.touch_global(&id.name, id.span, &ty, var, false);
-            }
+            self.touch_value(id, false);
             return;
         }
         let named = if self.self_member(&id.name).is_some() {
@@ -6428,8 +6585,9 @@ impl Checker<'_> {
                 self.reach(&owner, &id.name, id.span);
             }
             if let Some(owner) = self.ctx.self_def.clone() {
-                self.note_call(format!("{owner}#{}", id.name));
+                self.note_member(&owner, &id.name);
             }
+            self.touch_this(Some(id), id.span);
             self.ctx
                 .self_def
                 .clone()
@@ -6437,9 +6595,17 @@ impl Checker<'_> {
         } else if self.func(&id.name).is_some() {
             let full = self.full(&id.name);
             self.note_call(full.clone());
+            // What JavaScript gives back is made of the type its `extern` says.
+            if self.syms.externs.contains_key(&full) {
+                if let Some(ret) = self.func(&id.name).map(|f| f.ret.clone()) {
+                    self.note_written_type(&ret);
+                }
+            }
             Some(Named::Func(full))
         } else if self.def(&id.name).is_some() {
-            Some(Named::Type(self.full(&id.name)))
+            let full = self.full(&id.name);
+            self.note_type(&full);
+            Some(Named::Type(full))
         } else {
             None
         };
@@ -6457,12 +6623,10 @@ impl Checker<'_> {
     /// What kind of member of the current type `name` is, if it is one.
     fn self_member_kind(&self, name: &str) -> Option<Resolved> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if def.fields.iter().any(|f| f.name == name) {
+        if def.field(name).is_some() {
             return Some(Resolved::Field);
         }
-        if def.properties.iter().any(|(n, _)| n == name)
-            || self.inherited_property(def, name).is_some()
-        {
+        if def.property(name).is_some() || self.inherited_property(def, name).is_some() {
             return Some(Resolved::Member);
         }
         let m = self.method_of(&def.name, name)?;
@@ -6499,10 +6663,10 @@ impl Checker<'_> {
     /// An unqualified name inside a method that refers to the type's own member.
     fn self_member(&self, name: &str) -> Option<Ty> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
-        if let Some(f) = def.fields.iter().find(|f| f.name == name) {
+        if let Some(f) = def.field(name) {
             return Some(f.ty.clone());
         }
-        if let Some((_, t)) = def.properties.iter().find(|(n, _)| n == name) {
+        if let Some((_, t)) = def.property(name) {
             return Some(t.clone());
         }
         if let Some(t) = self.inherited_property(def, name) {
@@ -6522,7 +6686,7 @@ impl Checker<'_> {
                 return None;
             };
             let idef = self.def(iname)?;
-            let (_, t) = idef.properties.iter().find(|(n, _)| n == name)?;
+            let (_, t) = idef.property(name)?;
             Some(t.subst(&self.type_subst(iname, iargs)))
         })
     }
@@ -6530,16 +6694,13 @@ impl Checker<'_> {
     /// A method of a type, including default methods of user interfaces it implements.
     fn method_of(&self, ty_name: &str, name: &str) -> Option<FnSig> {
         let def = self.def(ty_name)?;
-        if let Some(m) = def.methods.iter().find(|m| m.name == name) {
+        if let Some(m) = def.method(name) {
             return Some(m.clone());
         }
         for iface in &def.implements {
             if let Ty::Named(n, _) = iface {
                 if n != ty_name {
-                    if let Some(m) = self
-                        .def(n)
-                        .and_then(|d| d.methods.iter().find(|m| m.name == name))
-                    {
+                    if let Some(m) = self.def(n).and_then(|d| d.method(name)) {
                         // In terms of the type's own parameters: `Scorer<T>`'s `T` is
                         // whatever the type said it implements `Scorer` for.
                         let Ty::Named(_, iargs) = iface else { continue };
@@ -6568,15 +6729,19 @@ impl Checker<'_> {
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
             self.reach(tn, &name.name, name.span);
+            self.note_member(tn, &name.name);
         }
         // What an `extend` block added to a type the program didn't declare.
+        if self.syms.ext(base).is_some() {
+            self.note_member(&base.to_string(), &name.name);
+        }
         if let Some(def) = self.syms.ext(base) {
-            if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+            if let Some((_, t)) = def.property(&name.name) {
                 return t.clone();
             }
         }
         if let Some(sig) = self.ext_method(base, &name.name) {
-            return sig.func_ty();
+            return self.as_value(&sig);
         }
         match base {
             // `panic("x").Weight`: never reached.
@@ -6599,7 +6764,7 @@ impl Checker<'_> {
                         ),
                     };
                 }
-                if let Some(m) = def.methods.iter().find(|m| m.name == name.name) {
+                if let Some(m) = def.method(&name.name) {
                     if !m.is_static {
                         self.err(
                             Diagnostic::error(
@@ -6613,7 +6778,7 @@ impl Checker<'_> {
                             .with_label("needs an instance"),
                         );
                     }
-                    return m.func_ty();
+                    return self.as_value(m);
                 }
                 let mut candidates: Vec<&str> = def.cases.iter().map(|c| c.name.as_str()).collect();
                 candidates.extend(
@@ -6632,7 +6797,15 @@ impl Checker<'_> {
                     format!("`{}` has no {what} `{}`", def.name, name.name),
                     name.span,
                 );
-                if let Some(s) = suggest(&name.name, candidates) {
+                let theirs = self.instead_in_std(tn, name);
+                if let Some(how) = theirs.as_ref().and_then(|(_, how)| *how) {
+                    d = d.with_note(how);
+                }
+                let to = match theirs {
+                    Some((to, _)) => Some(to).filter(|to| !to.is_empty()),
+                    None => members::nearest(&name.name, candidates),
+                };
+                if let Some(s) = to {
                     d = d.with_fix(
                         format!("change it to `{s}`"),
                         vec![Edit {
@@ -6649,36 +6822,61 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 };
                 let subst = self.type_subst(tn, args);
-                if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
+                if let Some(f) = def.field(&name.name) {
                     return f.ty.subst(&subst);
                 }
-                if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                if let Some((_, t)) = def.property(&name.name) {
                     return t.subst(&subst);
                 }
                 if let Some(t) = self.inherited_property(&def, &name.name) {
                     return t.subst(&subst);
                 }
                 if let Some(m) = self.method_of(tn, &name.name) {
-                    return m.func_ty().subst(&subst);
+                    return self.as_value(&m).subst(&subst);
                 }
                 // Members every value has, and members that may come from standard interfaces.
                 if let Some(t) = universal_member(base, &name.name) {
                     return t;
                 }
-                if def.implements.iter().any(|t| matches!(t, Ty::Opaque(..))) {
+                let from_interface =
+                    |t: &Ty| matches!(t, Ty::Opaque(i, _) if may_have(i, &name.name));
+                if def.implements.iter().any(from_interface) {
                     return Ty::Unknown;
                 }
-                let mut candidates: Vec<&str> =
-                    def.fields.iter().map(|f| f.name.as_str()).collect();
-                candidates.extend(def.properties.iter().map(|(n, _)| n.as_str()));
-                candidates.extend(def.methods.iter().map(|m| m.name.as_str()));
+                // What this file can use: an opaque type's fields and another file's private
+                // members are no names to offer.
+                let walled = self.walled(tn).is_some();
+                let elsewhere = |n: &str| {
+                    def.private_members
+                        .get(n)
+                        .is_some_and(|at| at.file() != Span::at(self.base).file())
+                };
+                let fields = def
+                    .fields
+                    .iter()
+                    .filter(|_| !walled)
+                    .map(|f| f.name.as_str());
+                let methods = def.methods.iter().filter(|m| !m.is_static);
+                let candidates: Vec<&str> = fields
+                    .chain(def.properties.iter().map(|(n, _)| n.as_str()))
+                    .chain(methods.map(|m| m.name.as_str()))
+                    .filter(|n| !elsewhere(n))
+                    .collect();
                 let mut d = Diagnostic::error(
                     "C0203",
                     format!("`{tn}` has no member `{}`", name.name),
                     name.span,
                 )
                 .with_label("not declared on this type");
-                if let Some(s) = suggest(&name.name, candidates) {
+                let theirs = self.instead_in_std(tn, name);
+                if let Some(how) = theirs.as_ref().and_then(|(_, how)| *how) {
+                    d = d.with_note(how);
+                }
+                let to = match theirs {
+                    Some((to, _)) => Some(to).filter(|to| !to.is_empty()),
+                    None => members::nearest(&name.name, candidates),
+                };
+                if let Some(s) = to {
                     d = d.with_fix(
                         format!("change it to `{s}`"),
                         vec![Edit {
@@ -6700,6 +6898,10 @@ impl Checker<'_> {
                 // Whatever is inside, the Option or Result itself has no other member: an
                 // accumulator that `Fold(None, ...)` hasn't learnt the type of yet included.
                 if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str()) {
+                    return Ty::Unknown;
+                }
+                if let Some(d) = self.instead_of_inside(base, name) {
+                    self.err(d);
                     return Ty::Unknown;
                 }
                 let is_option = matches!(base, Ty::Option(_));
@@ -6773,6 +6975,7 @@ impl Checker<'_> {
             | Ty::Buffer(_)
             | Ty::Stream(_) => {
                 if let Some(t) = stdlib::member(base, &name.name) {
+                    self.note_own_member(name);
                     return t;
                 }
                 // Members every value has. A stream is work and no value (chapter 4): it
@@ -6787,55 +6990,15 @@ impl Checker<'_> {
                 if every || base.has_unknown() {
                     return Ty::Unknown;
                 }
-                let members = stdlib::members(base).unwrap_or_default();
-                let what = match base {
-                    Ty::Str => "`string`".to_string(),
-                    t => format!("`{t}`"),
-                };
-                let mut d = Diagnostic::error(
-                    "C0203",
-                    format!("{what} has no member `{}`", name.name),
-                    name.span,
-                )
-                .with_label("not in the standard library");
-                // The other collection's word for the same thing is the likeliest slip.
-                let alias = match (base, name.name.as_str()) {
-                    (Ty::List(_), "Length" | "Size") => Some("Count".to_string()),
-                    (Ty::Str, "Count" | "Size") => Some("Length".to_string()),
-                    (Ty::List(_), "Push" | "Append") => Some("Add".to_string()),
-                    (Ty::List(_), "Pop") => Some("RemoveLast".to_string()),
-                    (Ty::List(_), "Len" | "Lenght") => Some("Count".to_string()),
-                    // A name ending in `At` is a promise of position (decision 0041).
-                    (Ty::List(_), "Insert") => Some("InsertAt".to_string()),
-                    (Ty::Map(..), "TryGetValue") => Some("Get".to_string()),
-                    (Ty::List(_) | Ty::Str | Ty::Buffer(_), "ElementAt") => Some("Get".to_string()),
-                    (Ty::Str, "ToUpperCase") => Some("ToUpper".to_string()),
-                    (Ty::Str, "ToLowerCase") => Some("ToLower".to_string()),
-                    (Ty::Str, "Substring") => Some("Slice".to_string()),
-                    (Ty::List(_), other) => stdlib::alias(other).map(str::to_string),
-                    _ => None,
-                };
-                // `Remove(x)` takes a value in C#; `RemoveAt` takes an index, so it's no fix.
-                let near = (name.name != "Remove")
-                    .then(|| suggest(&name.name, members.iter().map(|(n, _)| *n)))
-                    .flatten();
-                // Another language's name for the member is certain; the nearest spelling is
-                // a guess.
-                let certain = alias.is_some();
-                if let Some(s) = alias.or(near) {
-                    let edits = vec![Edit {
-                        span: name.span,
-                        replacement: s.clone(),
-                    }];
-                    let message = format!("change it to `{s}`");
-                    d = if certain {
-                        d.with_certain_fix(message, edits)
-                    } else {
-                        d.with_fix(message, edits)
-                    };
-                }
+                let d = self.no_such_member(base, name);
+                let meant = members::meant(base, name, &d);
                 self.err(d);
-                Ty::Unknown
+                // `xs.length` is an `int` whatever it is called, so what is done with it is
+                // checked too.
+                match meant {
+                    Some((_, Ty::Func(..))) | None => Ty::Unknown,
+                    Some((_, t)) => t,
+                }
             }
             _ => {
                 if self.memberless(base, &name.name) {
@@ -6863,15 +7026,16 @@ impl Checker<'_> {
             match b {
                 Ty::Named(iface, args) => {
                     let subst = self.type_subst(iface, args);
+                    self.note_member(iface, &name.name);
                     if let Some(m) = self.method_of(iface, &name.name) {
                         // Which interface's member this is, for editors: the bound says.
                         self.locals
                             .names
                             .push((name.span, Named::Member(iface.clone(), name.name.clone())));
-                        return m.func_ty().subst(&subst);
+                        return self.as_value(&m).subst(&subst);
                     }
                     if let Some(def) = self.def(iface) {
-                        if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                        if let Some((_, t)) = def.property(&name.name) {
                             let t = t.subst(&subst);
                             self.locals
                                 .names
@@ -6890,6 +7054,7 @@ impl Checker<'_> {
                 Ty::Opaque(iface, _) if iface == "Comparable" => {
                     candidates.push("CompareTo".to_string());
                 }
+                Ty::Opaque(iface, _) if !may_have(iface, &name.name) => {}
                 // A standard-library interface, whose members aren't listed yet.
                 _ => return Ty::Unknown,
             }
@@ -7004,6 +7169,7 @@ impl Checker<'_> {
             BinOp::Eq | BinOp::Ne => {
                 let (l, r) = self.operands(lhs, rhs, None);
                 let types = matches!(l, Ty::TypeName(_)) || matches!(r, Ty::TypeName(_));
+                self.doubt_equality(lhs.span, rhs.span, &l, &r);
                 if types {
                     // `R == R`: a type's name on either side.
                     for (side, t) in [(lhs, &l), (rhs, &r)] {
@@ -7167,9 +7333,7 @@ impl Checker<'_> {
             ExprKind::Name(id) => {
                 self.note_name(id);
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
-                    if self.outlives_the_call(&id.name) {
-                        self.touch_global(&id.name, id.span, &local.ty, local.mutable(), true);
-                    }
+                    self.touch_value(id, true);
                     self.resolve_as(id.span, Resolved::Local);
                     if !local.mutable() {
                         let mut d = Diagnostic::error(
@@ -7197,12 +7361,12 @@ impl Checker<'_> {
                     .and_then(|n| self.def(n))
                     .cloned()
                 {
-                    if let Some(f) = def.fields.iter().find(|f| f.name == id.name) {
+                    if let Some(f) = def.field(&id.name) {
                         self.resolve_as(id.span, Resolved::Field);
-                        self.field_assign(&def, f.mutable, &id.name, id.span);
+                        self.field_assign(&def, f.mutable, &id.name, id.span, true);
                         return f.ty.clone();
                     }
-                    if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == id.name) {
+                    if let Some((_, t)) = def.property(&id.name) {
                         self.resolve_as(id.span, Resolved::Member);
                         self.computed_assign(&id.name, id.span);
                         return t.clone();
@@ -7257,9 +7421,10 @@ impl Checker<'_> {
                 if let Ty::Named(n, _) = &bt {
                     self.reach(n, &name.name, name.span);
                     if let Some(def) = self.def(n).cloned() {
-                        if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
-                            self.field_assign(&def, f.mutable, &name.name, name.span);
-                        } else if def.properties.iter().any(|(p, _)| *p == name.name) {
+                        if let Some(f) = def.field(&name.name) {
+                            let own = matches!(base.kind, ExprKind::This);
+                            self.field_assign(&def, f.mutable, &name.name, name.span, own);
+                        } else if def.property(&name.name).is_some() {
                             self.computed_assign(&name.name, name.span);
                         }
                     }
@@ -7271,6 +7436,7 @@ impl Checker<'_> {
             }
             ExprKind::Index { base, .. } => {
                 let t = self.value(target, None);
+                self.note_part_assigned(base);
                 // What can be changed in place: a list, a map, a deque or a buffer.
                 let held = self.types.at(base.span);
                 let fixed = match &held {
@@ -7673,7 +7839,10 @@ impl Checker<'_> {
         );
     }
 
-    fn field_assign(&mut self, def: &TypeDef, mutable: bool, field: &str, span: Span) {
+    /// `own`: the field is the object's that the code is in, `N` or `this.N`, and not
+    /// another's of its type.
+    fn field_assign(&mut self, def: &TypeDef, mutable: bool, field: &str, span: Span, own: bool) {
+        self.note_field_assigned(&def.name, own);
         if def.kind == DefKind::Record {
             self.err(
                 Diagnostic::error(
@@ -7745,6 +7914,7 @@ impl Checker<'_> {
         }
         if let Some(from) = self.error_from(failed, &wanted) {
             self.need(&from.uses, span, Why::Calls(&format!("{wanted}.From")));
+            self.note_decl(&from);
             return;
         }
         let mut d = Diagnostic::error(
@@ -8086,6 +8256,9 @@ impl Checker<'_> {
     }
 
     fn call_of(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
+        if let Some(t) = self.foreign_call(callee, args) {
+            return t;
+        }
         match &callee.kind {
             ExprKind::Name(id) => {
                 // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases whatever a type
@@ -8107,7 +8280,9 @@ impl Checker<'_> {
                 if let Some(LocalKind::Fn(i)) = self.lookup_local(&id.name).map(|l| l.kind) {
                     self.resolve_as(id.span, Resolved::Local);
                     let sig = self.local_fns[i].clone();
-                    return self.call_sig(&sig, &[], None, args, &id.name, span);
+                    // `note_name` followed it, as it does a value: what it touches may be
+                    // the caller's own.
+                    return self.call_followed(&sig, &[], None, args, &id.name, span);
                 }
                 if self.lookup_local(&id.name).is_none() {
                     if let Some(t) = self.builtin_ctor(&id.name, args, expected) {
@@ -8578,14 +8753,15 @@ impl Checker<'_> {
                 if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
                     return self.with_timeout(base, name, args, span);
                 }
-                self.method_call(bt, name, args, expected, span)
+                self.receiver = members::receiver(base);
+                self.call_member(bt, name, args, expected, span)
             }
             // `x?.Method(...)`: call it on the value inside, and wrap the result.
             ExprKind::OptField { base, name, op } => {
                 self.optional_on_a_name(base);
                 let bt = self.receiver(base);
                 match bt {
-                    Ty::Option(inner) => match self.method_call(*inner, name, args, None, span) {
+                    Ty::Option(inner) => match self.call_member(*inner, name, args, None, span) {
                         t @ (Ty::Option(_) | Ty::Void | Ty::Never) => t,
                         t if t.is_vague() => Ty::Unknown,
                         t => Ty::Option(Box::new(t)),
@@ -8596,7 +8772,7 @@ impl Checker<'_> {
                     }
                     t => {
                         let t = self.not_optional(t, *op, base.span);
-                        self.method_call(t, name, args, expected, span)
+                        self.call_member(t, name, args, expected, span)
                     }
                 }
             }
@@ -9162,20 +9338,21 @@ impl Checker<'_> {
         // `Http.Serve(handler)`: what the handler touches and mentions, a lambda's body
         // included, is kept under a key of the call's own, and a handler that keeps state
         // is refused (`state.rs`, C0295).
-        if name.name == "Serve" && self.ctx.serving.is_none() {
+        if name.name == "Serve" && !self.ctx.serving {
             let serves = matches!(&bt, Ty::TypeName(tn) if self.def(tn).is_some_and(|d| {
                 std_ns::is_std(d.span) && crate::project::short(&d.name) == "Http"
             }));
             if serves {
                 let written = args.first().map_or(span, |a| a.value.span);
                 let key = self.note_handler(span, written);
-                // The function the call is in mentions the handler.
-                self.note_call(key.clone());
-                let outer = self.ctx.state_key.replace(key);
-                self.ctx.serving = Some(self.scopes.len());
+                self.ctx.frames.push((key.clone(), self.scopes.len()));
+                self.ctx.serving = true;
                 let result = self.method_call(bt, name, args, expected, span);
-                self.ctx.serving = None;
-                self.ctx.state_key = outer;
+                self.ctx.serving = false;
+                self.ctx.frames.pop();
+                if let Some(a) = args.first() {
+                    self.note_handler_value(&key, &a.value);
+                }
                 return result;
             }
         }
@@ -9184,7 +9361,7 @@ impl Checker<'_> {
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
             self.reach(tn, &name.name, name.span);
-            self.note_method_call(tn, &name.name);
+            self.note_member(tn, &name.name);
         }
         let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
         if scalar && name.name == "ToString" && args.is_empty() {
@@ -9204,6 +9381,7 @@ impl Checker<'_> {
         }
         // What an `extend` block added to a type the program didn't declare.
         if let Some(sig) = self.ext_method(&bt, &name.name) {
+            self.note_member(&bt.to_string(), &name.name);
             return self.call_sig(&sig, &[], None, args, &name.name, span);
         }
         // `words.ToString(w => w.Length > 3)`: a member every value has, called on a type
@@ -9266,31 +9444,31 @@ impl Checker<'_> {
                                 )
                             }
                             None => {
-                                self.err(
-                                    Diagnostic::error(
-                                        "C0207",
-                                        format!(
-                                            "`{tn}.{}` has no data, so it can't be called",
-                                            case.name
-                                        ),
-                                        span,
-                                    )
-                                    .with_certain_fix(
+                                let passed: Vec<Span> = args.iter().map(|a| a.value.span).collect();
+                                let end = self.close_of_call(name.span, &passed);
+                                let d = Diagnostic::error(
+                                    "C0207",
+                                    format!(
+                                        "`{tn}.{}` has no data, so it can't be called",
+                                        case.name
+                                    ),
+                                    span,
+                                );
+                                self.err(match end {
+                                    Some(end) => d.with_certain_fix(
                                         "remove the parentheses",
                                         vec![Edit {
-                                            span: Span::new(
-                                                name.span.end as usize,
-                                                span.end as usize,
-                                            ),
+                                            span: Span::new(name.span.end as usize, end as usize),
                                             replacement: String::new(),
                                         }],
                                     ),
-                                );
+                                    None => d,
+                                });
                                 Ty::Named(tn, Vec::new())
                             }
                         };
                     }
-                    if let Some(sig) = def.methods.iter().find(|m| m.name == name.name).cloned() {
+                    if let Some(sig) = def.method(&name.name).cloned() {
                         if !sig.is_static {
                             self.err(
                                 Diagnostic::error(
@@ -9416,6 +9594,9 @@ impl Checker<'_> {
                 }
                 let method = stdlib::member(&bt, &name.name)
                     .or_else(|| stdlib::option_method(&bt, &name.name));
+                if method.is_some() {
+                    self.note_own_member(name);
+                }
                 if let (
                     Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Stream(_),
                     Some(Ty::Func(ps, ret, _)),
@@ -9658,6 +9839,7 @@ impl Checker<'_> {
         let Some(def) = self.def(tn).cloned() else {
             return Ty::Unknown;
         };
+        self.note_construct(&def.name);
         // A host object is made in JavaScript (decision 0085).
         if self.syms.hosts.contains_key(tn) {
             let shown = crate::project::short(tn).to_string();
@@ -9759,7 +9941,23 @@ impl Checker<'_> {
         )
     }
 
+    /// A call of what `sig` is of. Every call of a declaration comes through here, so what
+    /// it can do is followed however it was found (`state.rs`).
     fn call_sig(
+        &mut self,
+        sig: &FnSig,
+        outer: &[(String, Ty)],
+        explicit: Option<&[Ty]>,
+        args: &[Arg],
+        label: &str,
+        span: Span,
+    ) -> Ty {
+        self.note_decl(sig);
+        self.note_written(sig, args);
+        self.call_followed(sig, outer, explicit, args, label, span)
+    }
+
+    fn call_followed(
         &mut self,
         sig: &FnSig,
         outer: &[(String, Ty)],
@@ -10177,6 +10375,9 @@ impl Checker<'_> {
             let mut d = Diagnostic::error("C0205", message, span);
             if !missing.is_empty() {
                 d = d.with_label(format!("missing {}", missing.join(", ")));
+            }
+            if let Some(note) = self.may_be_left_out(label, &missing, params) {
+                d = d.with_note(note);
             }
             self.err(d);
         }
@@ -11151,6 +11352,19 @@ fn universal_member(base: &Ty, name: &str) -> Option<Ty> {
         "Equals" => Ty::Func(vec![base.clone()], Box::new(Ty::Bool), Caps::default()),
         _ => return None,
     })
+}
+
+/// Whether the standard interface `iface` may have a member `name`. Those the language has
+/// today have one each; one that comes later, such as a model's error, isn't known.
+fn may_have(iface: &str, name: &str) -> bool {
+    match iface {
+        "Comparable" => name == "CompareTo",
+        "Equatable" => name == "Equals",
+        "Hashable" => name == "GetHashCode",
+        "Display" => name == "ToDisplay",
+        "From" => name == "From",
+        _ => true,
+    }
 }
 
 /// What `Console` has.

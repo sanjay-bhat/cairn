@@ -1,0 +1,7 @@
+error[C0130]: Cairn has no `function`
+  --> errors/C0130-untyped-function.crn:2:1
+   |
+ 2 | function greet(name) { return $"Hello {name}"; }
+   | ^^^^^^^^ a function starts with the type of what it returns
+   = note: each type is written: `int Add(int a, int b) { ... }`
+

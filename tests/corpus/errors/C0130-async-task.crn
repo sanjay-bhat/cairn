@@ -1,0 +1,4 @@
+// C# writes the task; `async` already says it.
+async Task<int> One() { return 1; }
+async Task Say() { Console.Print(await One()); }
+await Say();

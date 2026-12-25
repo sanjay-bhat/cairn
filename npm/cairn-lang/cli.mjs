@@ -12,7 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, reallyWithin, within } from "./project.mjs";
+import { installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -138,7 +138,7 @@ function collect(paths) {
       if (info?.isDirectory()) {
         // A link to a folder isn't followed; a link to a file is taken only if the file is
         // under the folder that was named.
-        if (!linked && name !== "target") walkAll(path, top);
+        if (!linked && name !== "target" && name !== "node_modules") walkAll(path, top);
       } else if (name.endsWith(".crn")) {
         let stays = !linked;
         if (linked) {
@@ -253,14 +253,17 @@ In a project, \`[run]\` and \`[run.secrets]\` in \`cairn.toml\` say the same for
 const commands = {
   async check(args) {
     const { paths: named, given } = read("check", args, { valued: ["--format"] });
-    const paths = [...new Set(named)];
+    // A folder that is no project's, or no path in one: the files in it, each a program of
+    // its own, as `cairn test` takes them.
+    const inFolder = (p) => (existsSync(p) && statSync(p).isDirectory() && !projectAbove(p) ? collect([p]) : [p]);
+    const paths = [...new Set(named.length === 0 && projectHere() ? [] : (named.length === 0 ? ["."] : named).flatMap(inFolder))];
     const json = format(given.map(([, value]) => value).at(-1) ?? "text");
     const checked = (reply) => {
       if (json && reply.report !== undefined) out(reply.report);
       else err(reply.stderr);
       return reply.ok ? 0 : 1;
     };
-    if (paths.length === 0 && !projectHere()) throw new Usage("error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)\n");
+    if (paths.length === 0 && !(named.length === 0 && projectHere())) throw new Usage("error: there are no `.crn` files to check here: name one, or a folder\n");
     if (paths.length <= 1) {
       const { reply } = await ask("check", paths[0] ?? ".", true);
       return checked(reply);
@@ -321,7 +324,7 @@ const commands = {
     writeFileSync(`${base}.mjs`, reply.loader);
     writeFileSync(`${base}.d.mts`, reply.types);
     const next = reply.runs
-      ? `Run it with \`node ${shown(`${base}.mjs`)}\`.`
+      ? `Run it with \`node ${shown(`${base}.mjs`)}${reply.arguments}\`.`
       : reply.forImport;
     err(`Built ${shown(`${base}.wasm`)} (${reply.wasm.length} bytes) and its loader ${shown(`${base}.mjs`)}. ${next}\n`);
     return 0;
@@ -387,11 +390,31 @@ const commands = {
         return 2;
       }
       if (!given) {
+        // As the native command's (`manifest::hand_over`): Node's own are handed on by a file.
+        const own = name.startsWith("node:") && `${name.slice("node:".length).replaceAll("/", "-")}.mjs`;
+        const at = own ? `./${own}` : `./path/to/${name}.mjs`;
+        const first = own ? `\`${name}\` is Node's own, and a file of yours hands it on: put \`export * from "${name}";\` in \`${own}\`, then ` : "";
         const how = root
-          ? `list it under \`[modules]\` in \`cairn.toml\`: \`"${name}" = "./path/to/${name}.mjs"\``
-          : `hand it over: \`cairn run --module ${name}=./path/to/${name}.mjs ${target}\``;
+          ? `${first}list it under \`[modules]\` in \`cairn.toml\`: \`"${name}" = "${at}"\``
+          : `${first || "hand it over: "}\`cairn run --module ${name}=${at} ${target}\``;
         err(`error: this program binds the JavaScript module \`${name}\`, which this run wasn't given\nhelp: ${how}\n`);
         return 2;
+      }
+    }
+    // The program runs from a folder of its own, so a module's path is made whole here: from
+    // where the command was run, as the native command takes it. One the program doesn't
+    // bind isn't handed over, nor any in a project, whose manifest lists its own.
+    for (let i = flags.length - 2; i >= 0; i -= 2) {
+      if (flags[i] !== "--module") continue;
+      const [name, from] = flags[i + 1].split(/=(.*)/s);
+      if (root || !reply.binds.includes(name)) flags.splice(i, 2);
+      else if (!/^(file|node):/.test(from)) {
+        const path = resolve(from);
+        if (!existsSync(path)) {
+          err(`error: can't read the module \`${name}\` at ${path}\n`);
+          return 1;
+        }
+        flags[i + 1] = `${name}=${pathToFileURL(path).href}`;
       }
     }
     const missing = reply.uses.filter((c) => !granted.some((g) => covers(g, c)));
@@ -685,7 +708,7 @@ const commands = {
       return 1;
     }
     const c = await compile();
-    const manifest = readFileSync(join(root, "cairn.toml"), "utf8");
+    const manifest = readManifest(root, shown);
     const reply = await c.request({
       command: "pins",
       audit: true,
@@ -848,7 +871,7 @@ const commands = {
     const check = given.length > 0;
     if (paths.length !== 1) throw new Usage("usage: cairn types [--check] <file.crn>\n");
     const [target] = paths;
-    const { reply } = await ask("types", target);
+    const { reply } = await ask("types", target, false, { source: basename(target) });
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -894,7 +917,7 @@ const NATIVE = {
   mcp: "`cairn mcp` reads files and runs tests for a coding agent",
   why: "`cairn why` reads the whole project to find every chain of calls",
   fix: "`cairn fix` rewrites the project's files",
-  init: "`cairn init --agent` reads the whole project to write its notes for coding agents",
+  init: "`cairn init --agent` writes notes that send a coding agent to `cairn mcp`, `why` and `fix`, which only that command has. With this package, point your agent at `node_modules/cairn-lang/language.md`, the language in one page",
 };
 
 // What the package needs, said plainly before anything fails in its own words: Node 22 or

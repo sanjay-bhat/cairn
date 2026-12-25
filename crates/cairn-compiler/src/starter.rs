@@ -87,14 +87,14 @@ pub fn starter(kind: &str, name: &str, version: &str) -> Result<Vec<(String, Str
     let manifest = EDGE[0].1.replace(PLACEHOLDER, name);
     crate::manifest::manifest(&manifest)
         .map_err(|why| format!("`{name}` can't name the project: {why}"))?;
-    // The package this compiler's release carries, from the release itself: npm installs a
-    // file at an address, held to its checksum in the lock. Not npm's registry: a
-    // version is there only once a person has approved it, and this one may not be. A build
-    // of no release asks for any.
+    // The package of this very version, from npm: exact, so everyone on the project gets the
+    // compiler it was made with. A version is on npm only once a person has approved it, so
+    // the starter's README says what to do when this one isn't there yet. A build of no
+    // release asks for any.
     let asked = if version.is_empty() || version == "0.0.0" {
-        "*".to_string()
+        "*"
     } else {
-        format!("{RELEASES}/download/v{version}/cairn-lang-{version}.tgz")
+        version
     };
     Ok(files
         .iter()
@@ -136,7 +136,7 @@ pub fn made(kind: &str, folder: &str) -> String {
         .find(|(k, _)| *k == kind)
         .map_or("a project", |(_, w)| w);
     format!(
-        "Made {folder}, {what}. Next:\n\n  cd {folder}\n  npm install --ignore-scripts\n  npm test          # its tests, with no network\n  npm run dev       # it, on your machine\n"
+        "Made {folder}, {what}. Next:\n\n  cd {folder}\n  npm install --ignore-scripts\n  npm test          # its tests, with no network\n  npm run dev       # it, on your machine\n\nIf npm doesn't have this version of `cairn-lang` yet, README.md says what to do.\n"
     )
 }
 
@@ -161,9 +161,9 @@ mod tests {
         assert_eq!(line("0.0.0"), "0.0.0");
         assert!(text("worker.mjs").contains("import compiled from \"./shop.wasm\";"));
         assert!(text("wrangler.toml").starts_with("name = \"shop\"\n"));
-        assert!(text("package.json").contains(
-            "\"cairn-lang\": \"https://github.com/sanjay-bhat/cairn/releases/download/v0.0.90/cairn-lang-0.0.90.tgz\""
-        ));
+        // From npm, and that version exactly: no address, no range.
+        assert!(text("package.json").contains("\"cairn-lang\": \"0.0.90\""));
+        assert!(text("README.md").contains("cairn-lang@latest"));
         assert!(starter("edge", "shop", "0.0.0")
             .unwrap()
             .iter()

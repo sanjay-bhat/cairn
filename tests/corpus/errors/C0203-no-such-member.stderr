@@ -3,5 +3,4 @@ error[C0203]: `Point` has no member `Z`
    |
  3 | let z = p.Z;
    |           ^ not declared on this type
-help: change it to `X`
 

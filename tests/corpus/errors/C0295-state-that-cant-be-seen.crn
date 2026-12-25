@@ -1,0 +1,126 @@
+// A function value, an interface and a type parameter don't say whether what is behind them
+// changes, so a handler that reaches one from outside itself is refused unless the checker
+// can follow it to a lambda, a named function or a value that can't change (the security
+// review of 23 December 2026: `Put` and `Remember` gave each caller what the callers before
+// had sent).
+using Std.Http;
+uses Serve;
+
+interface Store { int Put(string s); }
+record Memory(List<string> Seen) : Store {
+    public int Put(string s) {
+        Seen.Add(s);
+        return Seen.Count;
+    }
+}
+record Fixed(int Size) : Store { public int Put(string s) => Size + s.Length; }
+
+let seen: List<string> = [];
+let remember = (string s) => {
+    seen.Add(s);
+    return seen.Count;
+};
+let store: Store = Memory([]);
+
+Func<string, int> Make() {
+    let mine: List<string> = [];
+    return s => {
+        mine.Add(s);
+        return mine.Count;
+    };
+}
+let made = Make();
+
+Func<Request, Response> Handler() {
+    let count = Make();
+    return request => Response.Text($"{count(request.Path)}");
+}
+let handler = Handler();
+
+async void ThroughALambda() uses Serve {
+    await Http.Serve(request => Response.Text($"{remember(request.Path)}"));
+}
+
+async void ThroughAnotherLambda() uses Serve {
+    let again = remember;
+    let twice = (string s) => again(s) + again(s);
+    await Http.Serve(request => Response.Text($"{twice(request.Path)}"));
+}
+
+async void ThroughAnInterface() uses Serve {
+    await Http.Serve(request => Response.Text($"{store.Put(request.Path)}"));
+}
+
+async void ThroughWhatACallGave() uses Serve {
+    await Http.Serve(request => Response.Text($"{made(request.Path)}"));
+}
+
+async void ThroughAParameter<T>(T value, Func<T, int> count) uses Serve {
+    await Http.Serve(request => Response.Text($"{count(value)}"));
+}
+
+async void ThroughABranch(bool small) uses Serve {
+    let either: Store = if (small) Fixed(1) else Memory([]);
+    await Http.Serve(request => Response.Text($"{either.Put(request.Path)}"));
+}
+
+async void AHandlerACallGave() uses Serve {
+    await Http.Serve(handler);
+}
+
+async void AHandlerMadeThere() uses Serve {
+    await Http.Serve(Handler());
+}
+
+async Stream<int> Numbers() {
+    var n = 0;
+    while (true) {
+        n += 1;
+        yield n;
+    }
+}
+let numbers = Numbers();
+
+async void ThroughAStream() uses Serve {
+    await Http.Serve(request => {
+        await foreach (n in numbers) {
+            return Response.Text($"{n}");
+        }
+        return Response.Status(204);
+    });
+}
+
+class Counter {
+    int n = 0;
+
+    int Up() {
+        n += 1;
+        return n;
+    }
+
+    public async void AField() uses Serve {
+        await Http.Serve(request => {
+            n += 1;
+            return Response.Status(204);
+        });
+    }
+
+    public async void AMethod() uses Serve {
+        await Http.Serve(request => Response.Text($"{Up()}"));
+    }
+}
+
+// Followed, and nothing they reach changes: allowed.
+int Twice(int n) => n * 2;
+let twice = Twice;
+let limit = 5;
+let clamp = if (limit > 3) (int n) => if (n > limit) limit else n else (int n) => twice(n);
+let fixed: Store = Fixed(2);
+
+await Http.Serve(request => {
+    let own: List<string> = [];
+    let add = (string s) => own.Add(s);
+    add(request.Path);
+    let mine: Store = Memory(own);
+    return Response.Text($"{clamp(9)} {fixed.Put("a")} {mine.Put("b")} {Handler()(request).StatusCode}");
+});

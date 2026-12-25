@@ -210,20 +210,6 @@ fn string_members() -> Vec<(&'static str, Ty)> {
     ]
 }
 
-/// Other languages' names for list methods, and Cairn's.
-pub fn alias(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "Map" => "Select",
-        "Filter" => "Where",
-        "Reduce" | "Aggregate" => "Fold",
-        "OrderBy" => "SortBy",
-        "Some" | "Exists" => "Any",
-        "Every" => "All",
-        "First" | "FirstOrDefault" => "Find",
-        _ => return None,
-    })
-}
-
 fn map_members(k: &Ty, v: &Ty) -> Vec<(&'static str, Ty)> {
     let (k, v) = (|| k.clone(), || v.clone());
     vec![

@@ -1,0 +1,16 @@
+error[C0301]: `Std.Fs` isn't there yet
+  --> errors/C0301-planned-using.crn:2:1
+   |
+ 2 | using Std.Fs;
+   | ^^^^^^^^^^^^^ it will be for files
+   = note: this is planned for after v0.1
+   = note: until then, JavaScript reads the file and passes its text to a `public` function
+
+error[C0301]: `Std.Db` isn't there yet
+  --> errors/C0301-planned-using.crn:3:1
+   |
+ 3 | using Std.Db;
+   | ^^^^^^^^^^^^^ it will be for SQLite and Postgres
+   = note: this is planned for after v0.1
+   = note: until then, JavaScript reads the database and passes the rows to a `public` function
+

@@ -5,6 +5,9 @@
 
 use crate::diag::{Diagnostic, Edit, Span};
 
+#[path = "habits/text.rs"]
+mod habits;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kw {
     Async,
@@ -141,6 +144,12 @@ pub enum P {
     Slash,
     Percent,
     Bang,
+    /// `&`, `|`, `^` and `~` aren't Cairn's. They are read so that the parser can say what
+    /// Cairn has instead (`habits.rs`), and every one of them is an error.
+    Amp,
+    Pipe,
+    Caret,
+    Tilde,
     AndAnd,
     OrOr,
     PlusEq,
@@ -193,6 +202,10 @@ impl P {
         ("/", P::Slash),
         ("%", P::Percent),
         ("!", P::Bang),
+        ("&", P::Amp),
+        ("|", P::Pipe),
+        ("^", P::Caret),
+        ("~", P::Tilde),
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -336,6 +349,9 @@ pub fn lex_range(src: &str, start: usize, end: usize, base: u32) -> (Vec<Token>,
         tokens: Vec::new(),
         diags: Vec::new(),
         doc: Vec::new(),
+        hash_said: None,
+        private_said: false,
+        private_names: None,
     };
     lx.run();
     (lx.tokens, lx.diags)
@@ -350,6 +366,12 @@ struct Lexer<'a> {
     tokens: Vec<Token>,
     diags: Vec<Diagnostic>,
     doc: Vec<String>,
+    /// The error about the file's first `#` comment, which the others join.
+    hash_said: Option<usize>,
+    /// Whether the file reads a private name of JavaScript's (`this.#n`), once asked for, and
+    /// whether that was said.
+    private_names: Option<bool>,
+    private_said: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -412,6 +434,14 @@ impl<'a> Lexer<'a> {
                 self.string(start, true);
             } else if c == '\'' && self.char_literal(start) {
                 // A C# character, `'a'`: said once, and read as the string it should be.
+            } else if c == '`' {
+                self.template(start);
+            } else if c == '@' && self.peek_at(1) == Some('"') {
+                self.verbatim(start);
+            } else if c == '#' {
+                self.hash(start);
+            } else if self.strict_equality(start) {
+                // JavaScript's `===`: said, and read as `==`.
             } else if c.is_ascii_digit() {
                 self.number(start);
             } else if c.is_alphabetic() || c == '_' {
@@ -435,47 +465,7 @@ impl<'a> Lexer<'a> {
             } else {
                 self.bump();
                 let span = self.span(start, self.pos);
-                let mut d = Diagnostic::error("C0101", format!("unexpected character `{c}`"), span);
-                d = match c {
-                    '&' => d.with_certain_fix(
-                        "use `&&` for \"and\"",
-                        vec![Edit {
-                            span,
-                            replacement: "&&".into(),
-                        }],
-                    ),
-                    '|' => d.with_certain_fix(
-                        "use `||` for \"or\"",
-                        vec![Edit {
-                            span,
-                            replacement: "||".into(),
-                        }],
-                    ),
-                    _ => d,
-                };
-                self.diags.push(d);
-                // Between two operands (`a & b`), carry on as if the fix were applied, so one
-                // typo is one error. Not in `&&&`, `&=` or `& &`, where it would make more.
-                let after_operand = self.tokens.last().is_some_and(|t| {
-                    matches!(
-                        t.kind,
-                        TokenKind::Ident(_)
-                            | TokenKind::Int { .. }
-                            | TokenKind::Float { .. }
-                            | TokenKind::Str { .. }
-                            | TokenKind::Kw(Kw::True | Kw::False | Kw::This)
-                            | TokenKind::Punct(P::RParen | P::RBracket)
-                    )
-                });
-                let next = self.peek();
-                let before_operand = !matches!(next, Some('=' | '&' | '|'));
-                if after_operand && before_operand {
-                    match c {
-                        '&' => self.push(TokenKind::Punct(P::AndAnd), start),
-                        '|' => self.push(TokenKind::Punct(P::OrOr), start),
-                        _ => {}
-                    }
-                }
+                self.error("C0101", format!("unexpected character `{c}`"), span);
             }
         }
     }
@@ -1313,9 +1303,8 @@ mod tests {
         let (_, d) = lex("\"open");
         assert_eq!(d[0].code, "C0102");
         assert_eq!(d[0].fixes.len(), 1);
-        let (_, d) = lex("a & b");
+        let (_, d) = lex("a @ b");
         assert_eq!(d[0].code, "C0101");
-        assert_eq!(d[0].fixes[0].edits[0].replacement, "&&");
         let (_, d) = lex("12abc");
         assert_eq!(d[0].code, "C0103");
     }

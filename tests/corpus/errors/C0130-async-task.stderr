@@ -1,0 +1,14 @@
+error[C0130]: an `async` function's type is what it gives
+  --> errors/C0130-async-task.crn:2:7
+   |
+ 2 | async Task<int> One() { return 1; }
+   |       ^^^^^^^^^ `async` already says that it is a task
+help: write `int`
+
+error[C0130]: an `async` function's type is what it gives
+  --> errors/C0130-async-task.crn:3:7
+   |
+ 3 | async Task Say() { Console.Print(await One()); }
+   |       ^^^^ `async` already says that it is a task
+help: write `void`
+

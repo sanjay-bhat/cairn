@@ -4,14 +4,13 @@
 
 Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Linux and Windows, plus a bundle of the spec.
 
-**Until v0.1.0** (the end of roadmap Phase 5, [decision 0096](docs/decisions/0096-v0-1-ends-at-phase-5.md)), every release is a `0.0.x` pre-release: the patch number goes up whatever the commit type. v0.1.0 is named by a commit when Phase 5 is done (below).
-
-**From v0.1.0:**
+Before v0.1.0 (the end of roadmap Phase 5, [decision 0096](docs/decisions/0096-v0-1-ends-at-phase-5.md)), every release was a `0.0.x` pre-release. Now the commits decide:
 
 | Commit starts with | Release | Example |
 |---|---|---|
 | `feat:` | patch while we are at 0.x (0.2.**1**), minor after 1.0 | `feat: parse match expressions` |
 | `spec:`, `fix:`, `perf:`, anything else | patch (0.2.**1**) | `spec: scoped capabilities` |
+| `chore:`, and nothing else since the last release | none: it goes out with the next | `chore: Bump the cargo group` |
 | `feat!:` or a `BREAKING CHANGE:` line | minor while we are at 0.x, major after 1.0 | `feat!: rename Llm.Ask to Model.Ask` |
 
 **What counts as breaking** is what [docs/promises.md](docs/promises.md) says holds ([decision 0108](docs/decisions/0108-additions-belong-in-0-1-x.md)). Some additions do, and need the `!`: a new member on a type that exists (a program may have added one of that name with `extend`, C0211), a new case in a library's enum (a `match` that was complete isn't; one of its errors, whose names end in `Error`, may gain one, [decision 0110](docs/decisions/0110-the-librarys-errors-may-grow.md)), a new field in a library's record, and a new reserved word.
@@ -23,6 +22,8 @@ Release-As: 0.1.0
 ```
 
 It wins over the table. It has to be one version, `x.y.z`, later than the last release, or CI fails and the release stops before anything is built. The newest commit that names one counts, so the next commit puts a wrong one right. v0.1.0 is made this way ([decision 0106](docs/decisions/0106-no-errors-means-it-builds.md)). Never push a tag by hand: it starts no build, and a `v*` tag can't be moved or deleted, so the number would be spent on nothing. `scripts/test-next-version.sh` holds the script to all of this.
+
+**An update that fixes a security problem is a `fix:`,** whoever proposed it, so that it goes out. Dependabot's own title says `chore:`, which makes no stable release ([decision 0112](docs/decisions/0112-small-things-before-v0-1.md)), so change it before merging.
 
 The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records.
 
@@ -49,8 +50,7 @@ CI runs on every branch push and pull request. CodeQL scans the Rust code and th
 
 ## Stable releases
 
-- **Until v0.1.0** every push to `main` is a `0.0.x` **pre-release**. Nothing is stable yet: the language can still change in incompatible ways.
-- **v0.1.0 is the first stable release**, made when Phase 5 (code mode, published) is done. It comes with a statement of what may still change: [docs/promises.md](docs/promises.md).
+- **v0.1.0 is the first stable release**, made at the end of Phase 5 (code mode, published). The `0.0.x` before it were pre-releases. It comes with a statement of what may still change: [docs/promises.md](docs/promises.md).
 - **After v0.1.0**, each completed phase merged to `main` is a **stable release**. Its number is what its commits make it: v0.1.x when nothing breaks, v0.2.0 when something does.
 - **v1.0.0** comes when the language and standard library are promised not to break. That will be its own decision record.
 

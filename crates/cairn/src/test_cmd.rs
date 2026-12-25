@@ -34,7 +34,10 @@ pub(crate) fn collect(paths: &[String]) -> Result<Vec<String>, String> {
             // that file read, and quoted in the errors.
             let linked = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink());
             if p.is_dir() {
-                if !linked && p.file_name().is_some_and(|n| n != "target") {
+                if !linked
+                    && p.file_name()
+                        .is_some_and(|n| n != "target" && n != "node_modules")
+                {
                     walk(&p, top, out)?;
                 }
             } else if p.extension().is_some_and(|e| e == "crn") {
@@ -199,7 +202,7 @@ pub fn test_command(args: &[String]) -> Outcome {
         }
         i += 1;
     }
-    test_paths(paths, json, limit, doc_tests, &granted, None, true)
+    test_paths(paths, json, limit, doc_tests, &granted, None, true, None)
 }
 
 /// One file's text taken as given, in place of what is on disk, for a run that grants
@@ -211,7 +214,10 @@ pub struct Instead<'a> {
     pub text: &'a str,
 }
 
-/// Runs the tests of `paths` and reports them, as `cairn test` does.
+/// Runs the tests of `paths` and reports them, as `cairn test` does. No file outside
+/// `within` is read, if it names a folder, and no file of a project from outside the
+/// project.
+#[allow(clippy::too_many_arguments)]
 pub fn test_paths(
     mut paths: Vec<String>,
     json: bool,
@@ -220,6 +226,7 @@ pub fn test_paths(
     granted: &[String],
     instead: Option<Instead>,
     project_grants: bool,
+    within: Option<&Path>,
 ) -> Outcome {
     if paths.is_empty() {
         // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
@@ -276,12 +283,19 @@ pub fn test_paths(
                 return Ok(i.text.to_string());
             }
         }
-        std::fs::read_to_string(path).map_err(|e| format!("error: can't read {path}: {e}\n"))
+        let project = projects
+            .iter()
+            .find(|(_, p)| p.as_ref().is_ok_and(|p| p.layout.index(path).is_some()));
+        match project.map(|(root, _)| root.as_path()).or(within) {
+            Some(folder) => crate::inside::read(folder, Path::new(path)),
+            None => std::fs::read_to_string(path),
+        }
+        .map_err(|e| format!("error: can't read {path}: {e}\n"))
     };
     let mut run = |wasm: &[u8], tests: &[TestInfo], granted: &[String]| {
         run_built(&node, limit, wasm, tests, granted)
     };
-    let projects: Vec<Result<testing::Project, String>> = projects
+    let named: Vec<Result<testing::Project, String>> = projects
         .iter()
         .map(|(_, found)| match found {
             Ok(found) => Ok(testing::Project {
@@ -300,7 +314,7 @@ pub fn test_paths(
         })
         .collect();
     let results = match testing::test_all(
-        &files, &member_of, &projects, &read, limit, doc_tests, granted, &mut run,
+        &files, &member_of, &named, &read, limit, doc_tests, granted, &mut run,
     ) {
         Ok(r) => r,
         Err(e) => return Outcome::fail(e),

@@ -1,0 +1,9 @@
+error[C0130]: Cairn has no `import`
+  --> errors/C0130-import.crn:2:1
+   |
+ 2 | import { readFile } from "node:fs";
+   | ^^^^^^ a namespace is opened with `using`
+   = note: the standard library's: `using Std.Http;`; a project's: `using Shop;` for the files in `src/shop/`
+   = note: what Node has of its own comes through a few lines of JavaScript you write: in `files.mjs`, `import { readFileSync } from "node:fs";` and `export const readText = (path) => readFileSync(path, "utf8");`
+   = note: then here, `uses Ffi;` and `[Js("readText", module: "files")] extern Result<string, JsError> ReadText(string path) uses Ffi;`, run with `cairn run --module files=./files.mjs --grant Ffi main.crn`
+

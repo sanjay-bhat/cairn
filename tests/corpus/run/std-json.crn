@@ -100,3 +100,6 @@ for (var i = 0; i < 40; i++) {
     deep = "[" + deep + "]";
 }
 Console.Print(Json.Read<int>(deep));
+// Too large for a `float`, whose largest is about 3.4e38: not infinity.
+Console.Print(Json.Read<float>("3.4e38"));
+Console.Print(Json.Read<List<float>>("[1, -1e39]"));

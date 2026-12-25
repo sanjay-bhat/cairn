@@ -81,6 +81,16 @@ pub struct SourceFile {
     pub name: String,
     pub text: String,
     line_starts: Vec<u32>,
+    /// How many characters come before each `COUNTED` bytes of the text, so that the column
+    /// of a place on a line of a megabyte isn't counted from the start of the line.
+    chars_before: Vec<u32>,
+}
+
+const COUNTED: usize = 1024;
+
+/// How many characters start in `bytes`: every byte but those that go on with one.
+fn chars_in(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|&&b| b & 0xc0 != 0x80).count()
 }
 
 impl SourceFile {
@@ -92,11 +102,25 @@ impl SourceFile {
                 line_starts.push(i as u32 + 1);
             }
         }
+        let mut chars_before = Vec::with_capacity(text.len() / COUNTED + 1);
+        let mut chars = 0;
+        for piece in text.as_bytes().chunks(COUNTED) {
+            chars_before.push(chars);
+            chars += chars_in(piece) as u32;
+        }
         SourceFile {
             name: name.into(),
             text,
             line_starts,
+            chars_before,
         }
+    }
+
+    /// How many characters come before the byte `at`.
+    fn chars_to(&self, at: usize) -> usize {
+        let block = (at / COUNTED).min(self.chars_before.len().saturating_sub(1));
+        let before = self.chars_before.get(block).copied().unwrap_or(0) as usize;
+        before + chars_in(&self.text.as_bytes()[block * COUNTED..at])
     }
 
     /// 1-based line and column (in characters) of a byte offset.
@@ -107,7 +131,11 @@ impl SourceFile {
         };
         let start = self.line_starts[line] as usize;
         let end = (offset as usize).min(self.text.len());
-        let col = self.text[start..end].chars().count();
+        let col = if end - start <= COUNTED {
+            self.text[start..end].chars().count()
+        } else {
+            self.chars_to(end) - self.chars_to(start)
+        };
         (line + 1, col + 1)
     }
 
@@ -454,6 +482,26 @@ mod tests {
         // column counts characters, not bytes: 'é' is two bytes
         assert_eq!(f.line_col(18), (2, 7));
         assert_eq!(f.line_text(2), "let yé = 2;");
+    }
+
+    /// A long line's columns are counted from a mark near them, and come to the same.
+    #[test]
+    fn a_column_far_along_a_line() {
+        for line in [
+            "é日a👩 ".repeat(700),
+            "x".repeat(COUNTED * 3),
+            "é".repeat(COUNTED),
+        ] {
+            let text = format!("first é\n{line}\n{line}");
+            let f = SourceFile::new("a.crn", text.clone());
+            for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+                let before = &text[..at];
+                let row = before.matches('\n').count() + 1;
+                let col = before.rsplit('\n').next().unwrap().chars().count() + 1;
+                assert_eq!(f.line_col(at as u32), (row, col), "at {at}");
+            }
+        }
+        assert_eq!(SourceFile::new("a.crn", "").line_col(0), (1, 1));
     }
 
     #[test]

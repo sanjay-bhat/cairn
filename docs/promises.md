@@ -1,6 +1,6 @@
 # What v0.1 promises
 
-Every young language says "things may change". Fair, but useless: which things? This page is the list. It counts from v0.1.0; the `0.0.x` versions before it promise nothing at all.
+Every young language says "things may change". Fair, but useless: which things? This page is the list. It counts from v0.1.0; the `0.0.x` versions before it promised nothing at all.
 
 The short version: **stay on `0.1.x` and your programs keep building and keep meaning the same thing. Moving to `0.2` is your decision, and may take some work.**
 

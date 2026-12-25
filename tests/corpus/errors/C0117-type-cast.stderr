@@ -3,7 +3,7 @@ error[C0117]: Cairn has no casts
    |
  8 | double Radius(Shape shape) => (Circle)shape;
    |                               ^^^^^^^^ a C# cast
-   = note: to ask what a value is, use a pattern: `if (shape is Circle c)`, or a `match`
+   = note: to ask which case of an enum a value is, use a pattern: `if (shape is Circle(r))`, or a `match`
 
 error[C0204]: expected `double`, found `Shape`
   --> errors/C0117-type-cast.crn:8:39

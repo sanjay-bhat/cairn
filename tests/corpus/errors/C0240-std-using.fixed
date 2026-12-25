@@ -1,0 +1,8 @@
+// A namespace the standard library doesn't have, one a letter out, and one whose names need
+// no `using`.
+using Std.Banana;
+using Std.Time;
+
+using Orders;
+
+Console.Print("hello");

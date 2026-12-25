@@ -18,6 +18,17 @@ writes the project's notes into `AGENTS.md`, the file most agents read first: it
 - `AGENTS.md` is written only as a file of the project's own: one that is a link, or isn't UTF-8 text, is left as it is, with a message saying so.
 - It writes no configuration that starts a program. Connecting the server is the next section.
 
+**With only the npm package, there is no `init --agent`.** The notes it writes send an agent to `cairn mcp`, `cairn why` and `cairn fix`, which the package doesn't have either. Put these lines in the file your agent reads first instead:
+
+```md
+The `.crn` files are Cairn. Read node_modules/cairn-lang/language.md before you write any.
+After every change run `npx --no-install cairn check` and fix what it says, then
+`npx --no-install cairn test`. Never add a `uses` clause or a grant to make an error go away: say
+what needs it, and let a person decide.
+```
+
+`language.md` is [the language in one page](language.md). An agent that can fetch pages may start at <https://cairnlang.ing/llms.txt>, which lists what to read, each as plain Markdown.
+
 ## Connecting
 
 The server is the command `cairn mcp`. It talks over standard input and output and stops when its input closes. It reads files and runs tests only under one folder: the one it was started in, or the one named with `cairn mcp --root <folder>`. Start it in the project's folder (it warns if that folder is your home folder or a whole disk), since an agent that has read hostile text can ask it to read any `.crn` file in there. Most clients are set up with a few lines like these:
@@ -105,7 +116,7 @@ A hole needs its type written in three places: a top-level `let`, a pattern or a
 ```
 
 - Up to ten candidates, each one expression as it would be written there, and nothing else: one that isn't (it closes a bracket it didn't open, or holds a statement) comes back `refused`, with why. `line` says which hole when a file has several, and `occurrence` which on that line.
-- `checks` is the file's and its project's: a candidate that breaks another file doesn't check, and its error names that `file`.
+- `checks` is the file's and its project's: a candidate that breaks another file doesn't check, and its error names that `file`. Candidates are checked for ten seconds in all: in a file that is slow to check, `checks` is null for those left, and `notTried` says so.
 - Leave `candidates` out and the hole's own suggestions are tried: the names in scope, what is one step from them, and each function that returns the type and whose arguments only one name in scope each fits.
 - `tests` runs the tests on each candidate that checks: an empty list for all of the file's or its project's, or the names of the ones to report. They run with nothing granted, whatever `cairn.toml` grants, so a test that needs a capability isn't run, and only when the whole project is inside the folder the server was started in.
 - `holds` names what a candidate contains of `todo`, `panic` and `Unwrap`: one that checks only by putting the hole off, or that can stop the program.
@@ -139,7 +150,7 @@ and once for each code:
 - what it means, a program from the compiler's tests that produces it, what the compiler says about that program, and the program fixed (as `explain` gives them);
 - `spec`: the section of the spec the rule comes from, its own words, and a link to it. Each row of [`errors.md`](errors.md) names its section; the few that are the compiler's limits rather than rules of the language have `noSpec` instead.
 
-Without `line` or `code`, `manager` covers the errors marked `stuck`, or every error if none is, at most five. It can be called at any time, not only on a stuck error. Its `quoted` field says which parts are your file's own text (`codeLine`, `before`, `after`, each line cut at 200 characters) and which come from the compiler.
+Without `line` or `code`, `manager` covers the errors marked `stuck`, or every error if none is, at most five. It can be called at any time, not only on a stuck error. Fixes are tried for three seconds in all: in a file that is slow to check, those left say `notTried`, and `clears` is null. Its `quoted` field says which parts are your file's own text (`codeLine`, `before`, `after`, each line cut at 200 characters) and which come from the compiler.
 
 ## The tools
 

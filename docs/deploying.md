@@ -14,6 +14,11 @@ A program that only computes needs the same build and the same flag, and none of
 cairn build --release service.crn
 ```
 
+`cairn` here is the native command, from [a release](https://github.com/sanjay-bhat/cairn/releases):
+`--release` makes the smallest file, and npm's package doesn't have it. With the package,
+`npx --no-install cairn build service.crn` writes the same two files, larger and just as good
+to deploy.
+
 That writes two files beside each other, and both go in the image:
 
 | File | What it is |
@@ -137,13 +142,21 @@ of it is not something this release can do.
 
 Before your handler runs, and before the caller is known: a body over 1 MiB is a `413`, more
 than 100 headers a `431`, a body sent as text that isn't UTF-8 a `400`, JSON nested past 32 levels an
-`Err`, and a `POST` a page on another site could have sent unasked a `403`. A panic ends
+`Err`, and a `POST` a page on another site sent, or could have sent unasked, a `403`. A panic ends
 only its own request and the instance it happened in, which the pool replaces.
 
 The pool and the queue behind it are 256 and 256 by default, measured
 ([bench/serve](../bench/serve/README.md)): a request that finds every instance busy waits in
 the queue, and one that finds the queue full too is answered `503` with `Retry-After: 1` at
 once rather than waiting.
+
+The bodies still arriving hold at most 64 MiB between them, and one that finds no room is a
+`503` as well. A request has two minutes to arrive in. `serve.bodies` (bytes) and
+`serve.arrive` (milliseconds) in the host's configuration change these. They bound what slow
+callers can hold; they don't keep such callers from taking all the room there is. If
+strangers can reach the service, put a proxy in front that reads a whole body before it
+passes the request on (nginx does unless told not to) and limits how many each caller may
+send.
 
 ## 9. Streamed answers
 

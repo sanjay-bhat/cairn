@@ -1,0 +1,27 @@
+headers Node treats in a way of its own: each answered
+an error before the head: 500 internal with its id: true
+before a stream's head: 500
+after the head: cut
+each is logged: true ERROR true | then: 200
+a caller who left: nothing failed | then: 200
+12 half-sent bodies, room for 3 at most: the rest told to come back | a request with no body: 200
+once their time is up: 201
+a slow one within its time: 201
+a large one in pieces: whole
+a form from another site: 403
+and a header a proxy added: 403
+from a browser that says only the origin: 403
+that says only the site: 403
+with no type and a token: 403
+from the same host at another port, with a header: 403
+JSON from another site, which its browser asked about first: 201
+a form from its own page, with a header: 400
+from its own page behind a proxy that renames it: 400
+from a page of the same site, with a header: 400
+from a page whose origin is `null`, with a header: 403
+from a tool or a webhook, with a header: 400
+from a tool, with none: 403
+at a port written out: 400
+handed over, a body that never ends: 408
+five of them, with room for two: 408 408 503 503 503
+then: 201

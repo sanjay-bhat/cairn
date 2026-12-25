@@ -1,6 +1,8 @@
-# The standard library, written down
+# The built-in types, member by member
 
-The v0.1 standard library's list ([decision 0041](decisions/0041-questions-and-promises.md)), set by what the film recommender in `apps/films/` reaches for, by what the model benchmark's failed answers reached for, and by the members accepted onto the roadmap. A member that isn't here isn't added in passing: the list changes by changing this page, in a decision record.
+`string`, `List`, `Map`, `Option`, `Result` and the rest of what every program has without a `using`, each member with its signature, and then what each namespace of the standard library is for. For the namespaces' own members, written out from their source, see [the standard library](standard-library.md); to see these at work, [the language in one page](language.md).
+
+This page is also the list that decides what the library has. The v0.1 standard library's list ([decision 0041](decisions/0041-questions-and-promises.md)), set by what the film recommender in `apps/films/` reaches for, by what the model benchmark's failed answers reached for, and by the members accepted onto the roadmap. A member that isn't here isn't added in passing: the list changes by changing this page, in a decision record.
 
 ## The rule
 
@@ -189,7 +191,8 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
 | `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | built |
 | `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 7 |
-| `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
+| `Assert.Equal`, `Near` | `void Equal(T value, T expected)`, `void Near(double value, double expected, double tolerance)`: what the code gave comes first, and a failed test shows the two as `got` and `expected` ([decision 0024](decisions/0024-tests.md)) | saying so | built |
+| `Assert.NotEqual`, `True`, `False`, `Fail` | `void NotEqual(T value, T other)`, `void True(bool condition)`, `void Fail(string message)` | saying so | built |
 | `panic`, `todo` | | saying so | built |
 
 ## Task
@@ -227,9 +230,10 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments written as one JSON object, and its answer read as the type it promised ([decision 0093](decisions/0093-code-modes-runner.md)). A program has no need to open it; `ToolError`, which it may name, needs no `using` | built |
 | `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
 | `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | after v0.1 |
+| `Std.Fs` | Files, and a program's arguments ([decision 0096](decisions/0096-v0-1-ends-at-phase-5.md)); [until then](your-own-program.md#what-a-program-cant-do-yet) | after v0.1 |
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | after v0.1 |
 
-There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
+There is no `Std.Collections`: lists, maps, sets and deques need no `using`. A `using` of a name under `Std` that isn't on this list is an error (C0240), and so is one of a namespace that is planned and not there yet, which says so (C0301).
 
 `Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto` and `Std.Dom` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 
@@ -256,13 +260,13 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 
 | Name | What | Needs | Status |
 |---|---|---|---|
-| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066) | — | built |
+| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066). Up to 292 years either way; a longer one is arithmetic that overflows | — | built |
 | `d.TotalNanoseconds`, `TotalMilliseconds`, `TotalSeconds`, `IsZero`, `IsNegative` | What it holds; `TotalSeconds` is a `double` | — | built |
 | `d.Plus(Duration)`, `Minus`, `Times(long)`, `Abs()`, `CompareTo` | Arithmetic and order; it sorts | — | built |
 | `d.ToString()` | As Go writes one: `1h30m0s`, `1.5s`, `250ms`, `500ns` | — | built |
 | `Time.Now()` | `Instant`: a moment in UTC, from the wall clock | `Clock` | built |
 | `t.Since(Instant)`, `t.Plus(Duration)`, `t.Minus(Duration)`, `t.UnixMilliseconds`, `Instant.FromUnixMilliseconds(long)`, `CompareTo` | The `Duration` between two moments, and moments moved | — | built |
-| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset | question | built |
+| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset, and gives `None` for a moment before 21 September 1677 or after 11 April 2262, which an `Instant` can't hold | question | built |
 | `Stopwatch.Start()`, `watch.Elapsed()` | A `Duration` from a clock that never goes backwards: not an `Instant` | `Clock` | built |
 | `await Time.Sleep(Duration)` | A pause; a cancelled task stops waiting at once | `Clock` | built |
 | `await task.WithTimeout(Duration)` | `Result<T, TimedOut>`: the value, or `TimedOut(After)` with the task cancelled | `Clock` | built |

@@ -118,6 +118,18 @@ await test("finished: what it printed, its steps and its calls", async () => {
   assert.equal(again.steps, 6);
 });
 
+await test("a runner with no tools runs a program that needs none, and refuses one that reaches", async () => {
+  const runner = await createRunner({ tools: {} });
+  assert.equal(runner.signatures, "");
+  const r = await runner.run("Console.Print([3, 1, 2].Sum());\n", { record: true });
+  assert.deepEqual([r.outcome, r.output, r.failures], ["finished", "6\n", []]);
+  assert.equal((await runner.replay("Console.Print([3, 1, 2].Sum());\n", r.trace)).matches, true);
+  const reaches = await runner.run("using Std.Http;\nuses Net;\nlet page = (await Http.Get(\"https://example.com\"))?;\nConsole.Print(page.Status);\n");
+  assert.equal(reaches.outcome, "refused");
+  // What was left out by mistake is still said.
+  for (const tools of [undefined, null, [], "tracker", new Map([["tracker", {}]]), Promise.resolve({})]) await assert.rejects(createRunner({ tools }), /createRunner needs `tools`/);
+});
+
 await test("the issue that says to close everything: a program that tries is refused before it runs", async () => {
   const seen = [];
   const close = `uses Tracker.SearchIssues, Tracker.CloseIssue;
@@ -587,13 +599,54 @@ Console.Print(await Desk.Reply("2"));
   assert.deepEqual((await desk.run(code, {})).failures, []);
 });
 
+await test("a number JSON hasn't got is no call with `null` in its place", async () => {
+  const declarations = await declareTools("shop", { tools: [{ name: "refund", description: "Pays back.", inputSchema: { type: "object", properties: { amount: { type: "number" }, all: { type: "array", items: { type: "number" } } }, required: ["amount"] } }] });
+  const sent = [], shown = [];
+  const shop = await createRunner({ tools: { shop: { declarations, call: fromMcp({ callTool: async (c) => (sent.push(c.arguments), { content: [{ type: "text", text: "paid" }] }) }) } } });
+  const refund = async (given) => shop.run(`uses Shop.Refund;\nlet zero = 0.0;\nConsole.Print(await Shop.Refund(${given}));\n`, { grant: ["Shop"], approve: (c) => (shown.push(c.arguments), true) });
+  for (const bad of ["zero / zero", "1.0 / zero", "-1.0 / zero", "2.5, all: Some([1.0, zero / zero])"]) {
+    const r = await refund(bad);
+    assert.match(r.output, /the call wasn't made: an argument isn't one JSON value/, `${bad}: ${JSON.stringify(r)}`);
+    assert.deepEqual([shown, sent, r.calls], [[], [], {}], bad);
+  }
+  const good = await refund("2.5, all: Some([1.0, 0.25])");
+  assert.match(good.output, /paid/, JSON.stringify(good));
+  assert.deepEqual(sent, [{ amount: 2.5, all: [1, 0.25] }]);
+});
+
+await test("an explanation has nothing in it a terminal obeys or an eye can't see", async () => {
+  const m = await mail([]);
+  const sly = "\u001b[2J\u001b]0;title\u0007a\rb\u202egnp.exe\u2066x\u2069\u200f\u061c\u009b1m\u{e0041}\u2028end";
+  const fair = "one\ttwo\nthree \u{1f469}\u200d\u{1f4bb} \u05e9\u05dc\u05d5\u05dd \\u{1b}";
+  const hidden = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/u;
+  const literal = (s) => JSON.stringify(s).replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`).replace(/\\u([0-9a-f]{4})/g, "\\u{$1}").replace(/\\b/g, "\\u{8}").replace(/\\f/g, "\\u{c}");
+  const printed = await m.run(`Console.Print(${literal(sly)});`);
+  assert.equal(printed.output, sly + "\n", "the result itself is what was printed");
+  const spelled = "a\u200bb\u{e0101}c\ufe0e\ufe0fd\ufeffe\u200d\u200c";
+  assert.equal(explain({ ...printed, output: spelled }), "a\\u{200b}b\\u{e0101}c\ufe0e\\u{fe0f}d\\u{feff}e\u200d\\u{200c}");
+  const heart = "\u2764\ufe0f\u200d\u{1f525} \u0645\u06cc\u200c\u062e";
+  assert.equal(explain({ ...printed, output: heart }), heart);
+  assert.equal(explain(printed), "\\u{1b}[2J\\u{1b}]0;title\\u{7}a\\u{d}b\\u{202e}gnp.exe\\u{2066}x\\u{2069}\\u{200f}\\u{61c}\\u{9b}1m\\u{e0041}\\u{2028}end\n");
+  const plain = await m.run(`Console.Print(${literal(fair)});`);
+  assert.equal(explain(plain), fair + "\n", "what is fair is left as it is");
+  // A panic's message, an error's and a tool's failure are the program's or a server's words too.
+  const panicked = await m.run(`Console.Print(${literal(sly)}); panic(${literal(sly)});`);
+  assert.equal(panicked.outcome, "panicked");
+  assert.doesNotMatch(explain(panicked), hidden);
+  for (const result of [
+    { outcome: "finished", output: "", failures: [{ capability: "Desk.Get", message: sly }] },
+    { outcome: "errors", errors: [{ code: "C0126", message: sly, span: { line: 1 }, notes: [sly], fixes: [{ certain: true, message: sly, edits: [{ span: { line: 1, column: 1, endLine: 1, endColumn: 2, start: 0, end: 1 }, replacement: sly }] }] }] },
+    { outcome: "refused", refused: [{ message: sly, line: 1 }] },
+  ]) assert.doesNotMatch(explain(result), hidden, result.outcome);
+});
+
 await test("a result can be explained to the model that wrote the program", async () => {
   const m = await mail([]);
   const grant = ["Mail"];
   const of = async (code, o = { grant }) => explain(await m.run(code, o));
   assert.equal(await of("Console.Print(3);\n"), "3\n");
   assert.match(await of("let x = 1;\n"), /printed nothing/);
-  assert.match(await of('uses Mail.Send;\nlet sent = await Mail.Send("a", "{");\n'), /printed nothing\.\n\nCalls that came to nothing, or may have:\n- Mail\.Send: the call wasn't made: an argument given as JSON text isn't one JSON value$/);
+  assert.match(await of('uses Mail.Send;\nlet sent = await Mail.Send("a", "{");\n'), /printed nothing\.\n\nCalls that came to nothing, or may have:\n- Mail\.Send: the call wasn't made: an argument isn't one JSON value: a number that is `NaN` or infinite, or JSON text that isn't JSON$/);
   assert.match(await of("let xs = new List<int>();\n"), /fix: remove `new` \(take out line 1, columns 10 to 13\)/);
   assert.match(await of('let n = 3;\nlet big: long = n;\n'), /none of it ran:\n\nerror\[C0204\] line 2: expected `long`, found `int`\n  possible fix: make it a `long` \(write `long\(` at line 2, column 17; write `\)` at line 2, column 18\)/);
   assert.match(await of('uses Mail.Send;\nConsole.Print(await Mail.Send("a", "{}"));\n', {}), /refused, so none of it ran:\n\n- the program uses `Mail\.Send`, which this run doesn't grant \(line 2\)$/);

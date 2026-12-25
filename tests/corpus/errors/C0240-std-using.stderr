@@ -1,0 +1,29 @@
+error[C0240]: the standard library has no namespace `Std.Banana`
+  --> errors/C0240-std-using.crn:3:1
+   |
+ 3 | using Std.Banana;
+   | ^^^^^^^^^^^^^^^^^ not one of them
+   = note: it has `Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Tools` and `Std.Env`
+
+error[C0240]: the standard library has no namespace `Std.Tyme`
+  --> errors/C0240-std-using.crn:4:1
+   |
+ 4 | using Std.Tyme;
+   | ^^^^^^^^^^^^^^^ not one of them
+help: change it to `Std.Time`
+
+error[C0240]: the standard library has no namespace `Std.Collections`
+  --> errors/C0240-std-using.crn:5:1
+   |
+ 5 | using Std.Collections;
+   | ^^^^^^^^^^^^^^^^^^^^^^ what this would open needs no `using`
+   = note: lists, maps, sets, strings, `Option`, `Result`, `Task`, `Console`, `Math`, `Log` and `Assert` are always there
+help: remove the line
+
+error[C0240]: there is no namespace `Orders` here
+  --> errors/C0240-std-using.crn:6:1
+   |
+ 6 | using Orders;
+   | ^^^^^^^^^^^^^ this file is on its own
+   = note: a file under a project's `src/` can open the project's other namespaces, and any file the standard library's, as in `using Std.Http;`
+

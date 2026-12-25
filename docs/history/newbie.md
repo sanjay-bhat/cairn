@@ -864,6 +864,24 @@ Decision 110 is about the drawer marked "other". Cairn makes you say what happen
 
 Decision 111 is about a doorman with a photograph. His job was to stop one particular key leaving the building, and he checked every parcel, unless it came from an address he didn't recognise, or the key was in two halves with a sticker on the join. The same company, writing from its other address, could have posted us the key with a bow on it. He checks every parcel now, from everybody, and he waits for the second half before he lets go of the first, which makes some honest parcels a minute late. A stranger found this by being asked to try, which is the cheapest way anybody has ever found a hole.
 
+Decision 112 is about the drawer by the door with the dead batteries in it: seven small things everybody had been stepping over. The best of them was a till. Ask it to refund zero divided by zero, which is not a number, and it filled in the form with a blank and sent it. A blank on a refund form is how somebody's cousin ends up with the whole shop. Now the form isn't sent, and the till says why. The other six were notes that should have been on the wall already, including one that says "there are no files here yet, stop looking".
+
+Decision 116 is about the notebook. A server isn't allowed to remember one visitor and mention them to the next, and the compiler checks. It checked every pocket. It did not check the pockets of the friend standing next to it, and that's where the notebook was. The rule now is that if we can't see into the pocket, you can't bring the friend. A few innocent friends will be turned away. That's the right way round: we can always wave more people in later, and we can't un-read somebody's notebook.
+
+Decision 117 is about accents. People arrive speaking other languages, and out come `throw` and `switch` and `const`, because that's what mouths do. We used to answer each one with a small riot: eleven complaints for one `switch`, not one of which mentioned the word they needed. Now the compiler hears the accent, says the Cairn word once, and carries on with the conversation. It's a lot of code for good manners. But good manners are most of what a compiler has to offer a stranger.
+
+Decision 118 is about directions. We had built a decent town, and a visitor walked in and asked where the language was. Nobody had written it down anywhere a visitor would look. There was a sign to a shop we'd closed, a map that stopped being true whenever a street moved, and a guide who, asked for a street that has never existed, said it wasn't open *yet*. So: one page that says what the language is, a map that redraws itself, and a guide who knows the difference between "not yet" and "no".
+
+## A price of nothing
+
+A program says `let Rate = 300;` and has a function `Price(hours)` that multiplies by it. JavaScript asked for the price of two hours, and Cairn said 0.
+
+No error. No warning. Its tests passed, all of them. What happened is that JavaScript got hold of the function *before* the program had got as far as its first line, so there was no rate yet, only the empty box where the rate goes, and an empty box for numbers holds a 0. Two times nothing is nothing. Correct arithmetic, terrible shop.
+
+A newcomer found it, in the version we were about to call 0.1.0, on Christmas Eve. Now (Decision 119) importing a Cairn file runs its own lines first, and if you call a function too early the other way it refuses and tells you which value it is waiting for. The compiler works out which functions need which boxes, so the ones that need none don't have to wait.
+
+The lesson is older than computers: "I don't know yet" and "zero" are different answers.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

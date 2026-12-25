@@ -2,7 +2,7 @@ error[C0203]: `int` has no member `Count`
   --> errors/C0203-no-members.crn:8:24
    |
  8 |     Console.Print($"{n.Count}");
-   |                        ^^^^^ a number has no members
+   |                        ^^^^^ a number has only `ToString` and `CompareTo`
 
 error[C0203]: `bool` has no member `Length`
   --> errors/C0203-no-members.crn:9:25
@@ -26,7 +26,7 @@ error[C0203]: `int` has no member `Push`
   --> errors/C0203-no-members.crn:12:7
    |
 12 |     n.Push(4);
-   |       ^^^^ a number has no members
+   |       ^^^^ a number has only `ToString` and `CompareTo`
 
 error[C0203]: `Console` has no member `Nope`
   --> errors/C0203-no-members.crn:13:13

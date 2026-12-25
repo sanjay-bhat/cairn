@@ -137,6 +137,7 @@ impl Local<'_> {
                 .map(|(n, s)| (n.clone(), self.span(*s)))
                 .collect(),
             opaque: d.opaque,
+            places: Default::default(),
         }
     }
 
@@ -151,6 +152,15 @@ impl Local<'_> {
             (s.start, s.end)
         };
         let syms = &analysis.syms;
+        let std_ext: Vec<(Ty, TypeDef)> = syms
+            .std_ext
+            .iter()
+            .map(|(t, d)| {
+                let mut def = self.def(d);
+                def.name = d.name.clone();
+                (self.ty(t), def)
+            })
+            .collect();
         let local = Symbols {
             capabilities: syms.capabilities.clone(),
             types: syms
@@ -184,15 +194,9 @@ impl Local<'_> {
                     (c.name.clone(), c)
                 })
                 .collect(),
-            std_ext: syms
-                .std_ext
-                .iter()
-                .map(|(t, d)| {
-                    let mut def = self.def(d);
-                    def.name = d.name.clone();
-                    (self.ty(t), def)
-                })
-                .collect(),
+            std_ext_of: index_by(&std_ext, |t| t.clone()),
+            std_ext_named: index_by(&std_ext, |t| t.to_string()),
+            std_ext,
             std_ext_at: syms
                 .std_ext_at
                 .iter()
@@ -204,11 +208,11 @@ impl Local<'_> {
                 .map(|(k, v)| {
                     // `Type.Field` or `Type.Case.Field`: the type as this file names it.
                     let (owner, rest) = k.split_at(k.find('.').unwrap_or(k.len()));
-                    let full = syms
-                        .types
-                        .keys()
-                        .filter(|t| k.starts_with(&format!("{t}.")))
-                        .max_by_key(|t| t.len());
+                    // The longest type the key starts with, looked up at each of its dots.
+                    let full = k
+                        .rmatch_indices('.')
+                        .map(|(at, _)| &k[..at])
+                        .find(|t| syms.types.contains_key(*t));
                     match full {
                         Some(t) => (format!("{}{}", self.name(t), &k[t.len()..]), v.clone()),
                         None => (format!("{owner}{rest}"), v.clone()),
@@ -263,6 +267,20 @@ impl Local<'_> {
             syms: Arc::new(local),
             types,
             locals,
+            doubts: Vec::new(),
+            state: Default::default(),
         }
     }
+}
+
+/// Where each entry is, by a key of its type: the first of two with the same one.
+fn index_by<K: std::hash::Hash + Eq>(
+    entries: &[(Ty, TypeDef)],
+    key: impl Fn(&Ty) -> K,
+) -> std::collections::HashMap<K, usize> {
+    let mut at = std::collections::HashMap::new();
+    for (i, (t, _)) in entries.iter().enumerate() {
+        at.entry(key(t)).or_insert(i);
+    }
+    at
 }

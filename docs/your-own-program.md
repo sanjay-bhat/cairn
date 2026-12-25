@@ -43,6 +43,7 @@ A project is a folder with a `cairn.toml`. This one also says what the program m
 [package]
 name = "books"
 version = "0.1.0"
+cairn = "0.1"
 
 [run]
 grant = ["Net(127.0.0.1:8431)"]
@@ -51,7 +52,7 @@ grant = ["Net(127.0.0.1:8431)"]
 BOOKS_KEY = "127.0.0.1:8431"
 ```
 
-`BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`. A secret listed here needs no grant of its own, though the program still says `uses Env`.
+`cairn` is the oldest Cairn the project works with ([what v0.1 promises](promises.md)). `BOOKS_KEY` is the name of an environment variable. The key's text is never written here. It goes in the header `Authorization`; for another one, write `"127.0.0.1:8431 in x-api-key"`, and send it with `Auth.Header("x-api-key", key)`. A secret listed here needs no grant of its own, though the program still says `uses Env`.
 
 What the program works out goes in a file of its own, with its test beside it. Save it as `src/books.crn`:
 
@@ -94,7 +95,7 @@ if (Cheapest(books) is Some(book)) {
 Console.Print($"the key is {key}");
 ```
 
-JSON names start with a small letter: `Title` is read from `title`, and written as it.
+JSON names start with a small letter: `Title` is read from `title`, and written as it. A field that the JSON may leave out is a type with `?`, such as `double? Price`: a default value in the record doesn't cover for it.
 
 `?` ends the program with the reason if a step fails: the key isn't set, no answer came, or the answer wasn't a list of books.
 
@@ -135,6 +136,53 @@ npx --no-install cairn test
 
 A test is never given a key, and reaches the network only if it says `[Allow(Net)]` and you run `cairn test --grant Net`. Give a function that takes a `Secret<string>` one made with `Secret.Of("anything")`. In a file on its own, with no `cairn.toml`, the program's own statements run before each test, so a program that needs a key fails its tests there: keep the two apart, as here.
 
+## What a program can't do yet
+
+**No files, no command-line arguments, no standard input.** Cairn has nothing of its own for them, and v0.1 won't get it. v0.1 has no database either. What does for now:
+
+- **Read it in TypeScript, and pass the values in.** The Cairn part then needs no permission at all, and is tested with no file in sight. It suits anything that already has a TypeScript or JavaScript side. Say `lines.crn` is:
+
+  ```cairn
+  /// How many of `lines` say something.
+  public int Full(List<string> lines) => lines.CountWhere(l => !l.Trim().IsEmpty);
+  ```
+
+  Then Node reads the file, or your database's own client reads its rows, and Cairn is handed the result. (Node takes the file below as it is once `package.json` says `"type": "module"`: `npm pkg set type=module`.)
+
+  ```ts
+  import { readFileSync } from "node:fs";
+  import { instantiate } from "./lines.mjs"; // `cairn build lines.crn` wrote it, with its types
+
+  const { functions } = await instantiate();
+  console.log(functions.Full(readFileSync("notes.txt", "utf8").split("\n")));
+  ```
+
+  Where the functions read a top-level `let` of the program's, run its statements first: `const { functions, call } = await instantiate(); await call("main");`. A function that needs one refuses until then.
+
+  In a bundler, `import { Full } from "./lines.crn"` does the same ([the package's page](../npm/cairn-lang/README.md#in-a-bundler) says how).
+- **A setting in place of an argument:** `Env.Get("NOTES")?` with `--grant "Env(NOTES)"`, run as `NOTES=notes.txt npx --no-install cairn run ...`.
+- **A few lines of JavaScript** that the program binds and you hand over. Say `files.mjs` is:
+
+  ```js
+  import { readFileSync } from "node:fs";
+
+  export const readText = (path) => readFileSync(path, "utf8");
+  export const standardInput = () => readFileSync(0, "utf8");
+  ```
+
+  Then the program declares what it uses of it:
+
+  ```cairn
+  uses Ffi;
+
+  [Js("readText", module: "files")]
+  extern Result<string, JsError> ReadText(string path) uses Ffi;
+
+  Console.Print((ReadText("notes.txt")?).Split("\n").Count);
+  ```
+
+  and is run with `--module files=./files.mjs --grant Ffi`. That module is yours, and it reads what *it* allows: this one reads any file you can. Give a program you didn't write one that names the file itself.
+
 ## Without a project
 
 One file needs no `cairn.toml`. The command says the same things:
@@ -143,4 +191,4 @@ One file needs no `cairn.toml`. The command says the same things:
 npx --no-install cairn run --grant "Net(127.0.0.1:8431)" --secret BOOKS_KEY=127.0.0.1:8431 app.crn
 ```
 
-`npx --no-install cairn run --help` explains each option. Everything a program can call is in [the standard library](standard-library.md).
+`npx --no-install cairn run --help` explains each option. Everything a program can call is in [the standard library](standard-library.md), and [the language in one page](language.md) is the short way in from TypeScript or C#.

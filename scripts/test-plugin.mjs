@@ -8,7 +8,7 @@
 //   node scripts/build-npm.mjs && node scripts/test-plugin.mjs
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -21,7 +21,7 @@ const { default: cairn } = await from(join(root, "npm/cairn-lang/vite.mjs"));
 const rollup = await from(join(hosts, "rollup/dist/es/rollup.js"));
 const vite = await from(join(hosts, "vite/dist/node/index.js"));
 
-const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35 | *pin* | one program";
+const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35 | *pin* | one program | 600 1 2";
 const config = { grant: ["Clock", "Ffi"], modules: ["./burst.mjs", "burst", "sparkle"] };
 const bad = [];
 let passed = 0;
@@ -65,8 +65,9 @@ import { Format, Orders, Quintuple, Shine } from "./shop/src/money.crn";
 import { Format as AlsoFormat } from "./shop/src/orders/count.crn";
 import { Answer } from "./waits.crn";
 import { Party } from "./party.crn";
+import { Asked, Price } from "./rates.crn";
 export const answer = async () =>
-  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7), Shine("pin"), Format === AlsoFormat ? "one program" : "two programs"].join(" | ");
+  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7), Shine("pin"), Format === AlsoFormat ? "one program" : "two programs", [Price(2), Asked(), Asked()].join(" ")].join(" | ");
 `,
   );
   writeFileSync(join(work, "main.mjs"), `import { answer } from "./app.mjs";\nconsole.log(await answer());\n`);
@@ -79,6 +80,17 @@ export const answer = async () =>
   await bundle.write({ dir: join(work, "rollup"), format: "es" });
   await bundle.close();
   expect("rollup, run with Node", node(join(work, "rollup/main.js")).stdout.trim(), EXPECTED);
+
+  // The program's own statements run as it is imported: what they print is printed, once,
+  // and a panic in them fails the import.
+  writeFileSync(join(work, "speaks.crn"), 'Console.Write("read");\nConsole.Print("y");\nlet Half = 21;\npublic int Whole() => Half * 2;\n');
+  writeFileSync(join(work, "breaks.crn"), 'let xs = [1];\nlet Third = xs[2];\npublic int Get() => Third;\n');
+  writeFileSync(join(work, "both.mjs"), 'import { Whole } from "./speaks.crn";\nconsole.log(Whole());\nconsole.log(await import("./breaks.crn").then((m) => m.Get(), (e) => String(e.message).split("\\n")[0]));\n');
+  const spoken = await rollup.rollup({ input: join(work, "both.mjs"), plugins: [cairn({ types: false })], ...quiet });
+  await spoken.write({ dir: join(work, "spoken"), format: "es" });
+  await spoken.close();
+  expect("a program's own statements, as it is imported", node(join(work, "spoken/both.js")).stdout.trim().split("\n").slice(0, 2).join(" "), "ready 42");
+  expect("a panic in them", /index|range|2/.test(node(join(work, "spoken/both.js")).stdout.trim().split("\n")[2] ?? ""), true);
 
   // What isn't granted or listed stops the build, saying where it is needed.
   await expectError(
@@ -112,11 +124,58 @@ export const answer = async () =>
   }, "error[C0", "broken.crn:1");
   await expectError("a grant that isn't a capability's name", async () => cairn({ grant: ["net"] }), "`grant` is a list of names");
 
-  // One instance of a project, however many of its files are imported: four programs
-  // (pricing, waits, party and the shop, two of whose files are imported), so four
-  // `instantiate` calls, where a project built for each import made five.
+  // The types beside each imported file (item by item: written, left alone when they are as
+  // they should be, written anew with a word about it, only checked, and refused).
+  const typesOf = (f) => (existsSync(join(work, `${f}.d.ts`)) ? readFileSync(join(work, `${f}.d.ts`), "utf8") : null);
+  const both = ["shop/src/money.crn", "shop/src/orders/count.crn"].map(typesOf);
+  expect("the types of a project's two files", both.map((t) => t?.includes("export declare function Quintuple(") && t.includes("  Count(items: Array<number>): number;")).join(), "true,true");
+  expect("each names its own file", both.map((t) => t?.split(":")[0].split(" ").at(-1)).join(), "money.crn,count.crn");
+  const said = [];
+  const price = async (options) => {
+    said.length = 0;
+    const b = await rollup.rollup({ input: join(work, "pricing.crn"), plugins: [cairn({ ...config, ...options })], ...quiet, onwarn: (w) => said.push(w.message) });
+    await b.close();
+    return said.join("\n");
+  };
+  const pricing = readFileSync(join(work, "pricing.crn"), "utf8");
+  const typed0 = typesOf("pricing.crn");
+  expect("types that are as they should be", await price({ types: "check" }), "");
+  writeFileSync(join(work, "pricing.crn"), `${pricing}\n/// What it costs to post.\npublic int Postage(int grams) => grams;\n`);
+  await expectError("types that are behind, only checked", () => price({ types: "check" }), "pricing.crn.d.ts is out of date", "cairn types pricing.crn");
+  expect("types nobody keeps", `${await price({ types: false })}${typesOf("pricing.crn") === typed0}`, "true");
+  expect("types that were behind", (await price()).includes("pricing.crn.d.ts was out of date and is written anew"), true);
+  expect("types written anew", typesOf("pricing.crn")?.includes("/** What it costs to post. */\nexport declare function Postage(grams: number): number;"), true);
+  rmSync(join(work, "pricing.crn.d.ts"));
+  await expectError("types that aren't there, only checked", () => price({ types: "check" }), "pricing.crn.d.ts doesn't exist");
+  // One somebody wrote, and one that can't be written (a folder is in its place).
+  writeFileSync(join(work, "pricing.crn.d.ts"), "export function Hello(name: string): string;\n");
+  await expectError("types somebody wrote", () => price(), "pricing.crn.d.ts wasn't written by `cairn`");
+  expect("and they are left as they were", typesOf("pricing.crn"), "export function Hello(name: string): string;\n");
+  rmSync(join(work, "pricing.crn.d.ts"));
+  if (process.platform !== "win32") {
+    // A link leads out of the project: nothing is made or written where it goes.
+    symlinkSync(join(top, "elsewhere.ts"), join(work, "pricing.crn.d.ts"));
+    await expectError("types that are a link", () => price(), "pricing.crn.d.ts is a link, so it is left as it is");
+    expect("and nothing is made where it leads", existsSync(join(top, "elsewhere.ts")), false);
+    rmSync(join(work, "pricing.crn.d.ts"));
+  }
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    chmodSync(work, 0o555);
+    try {
+      await expectError("types that can't be written", () => price(), "pricing.crn.d.ts doesn't exist, and can't be written");
+    } finally {
+      chmodSync(work, 0o755);
+    }
+  }
+  await expectError("a `types` that means nothing", async () => cairn({ types: true }), '`types` is "write", "check" or false');
+  writeFileSync(join(work, "pricing.crn"), pricing);
+  await price();
+
+  // One instance of a project, however many of its files are imported: five programs
+  // (pricing, waits, party, rates and the shop, two of whose files are imported), so five
+  // `instantiate` calls, where a project built for each import made six.
   const bundled = readFileSync(join(work, "rollup/main.js"), "utf8");
-  expect("rollup: one instance for each program", (bundled.match(/await instantiate(\$\d+)?\(\{ bytes/g) ?? []).length, 4);
+  expect("rollup: one instance for each program", (bundled.match(/await instantiate(\$\d+)?\(\{ bytes/g) ?? []).length, 5);
 
   // The types, as a strict TypeScript project sees them (decision 0049): a configuration
   // with the plugin, and a script using the compiler; a wrong option is an error.
@@ -186,7 +245,10 @@ export const answer = async () =>
   rmSync(join(work, "node_modules/fake-sparkle"), { recursive: true });
 
   // Vite: a build for a page, and its dev server, each in Chromium.
-  await vite.build({ ...viteQuiet, plugins: [cairn(config)], build: { outDir: join(work, "vite-page"), emptyOutDir: true } });
+  // It says nothing of Node's modules, which a page never reaches.
+  const pageSaid = [];
+  await vite.build({ ...viteQuiet, plugins: [cairn(config)], build: { outDir: join(work, "vite-page"), emptyOutDir: true }, customLogger: { ...vite.createLogger("silent"), warn: (m) => pageSaid.push(m), warnOnce: (m) => pageSaid.push(m) } });
+  expect("vite, built for a page: warnings", pageSaid.join("\n"), "");
   const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
   const files = createServer((req, res) => {
     const path = join(work, "vite-page", req.url === "/" ? "index.html" : decodeURIComponent(req.url.split("?")[0]));

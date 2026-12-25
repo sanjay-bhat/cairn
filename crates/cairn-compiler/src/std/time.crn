@@ -9,6 +9,8 @@
 // and only a file of the standard library may.
 
 /// A length of time, to the nanosecond: `Duration.Seconds(5)`, `Duration.Milliseconds(250)`.
+/// It holds up to 292 years either way (`Duration.Days(106751)`). Making one longer panics,
+/// as whole numbers that overflow do.
 public opaque record Duration(long Ns) : Comparable<Duration> {
     public static Duration Zero() => Duration(0L);
     public static Duration Nanoseconds(long n) => Duration(n);
@@ -39,6 +41,10 @@ public opaque record Duration(long Ns) : Comparable<Duration> {
     public string ToString() {
         if (Ns == 0L) {
             return "0s";
+        }
+        // The one whose opposite a `long` can't hold.
+        if (Ns < -9223372036854775807L) {
+            return "-2562047h47m16.854775808s";
         }
         let sign = if (Ns < 0L) "-" else "";
         let n = if (Ns < 0L) -Ns else Ns;
@@ -81,7 +87,9 @@ public opaque record Duration(long Ns) : Comparable<Duration> {
 }
 
 /// A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it
-/// can be wrong when the computer's clock is set, so measure with a `Stopwatch`.
+/// can be wrong when the computer's clock is set, so measure with a `Stopwatch`. It holds
+/// 21 September 1677 to 11 April 2262. Moving one past those, or making one from
+/// milliseconds that are, panics, as whole numbers that overflow do; `Parse` gives `None`.
 public opaque record Instant(long UnixNs) : Comparable<Instant> {
     /// The milliseconds since 1970-01-01T00:00:00Z.
     public long UnixMilliseconds => UnixNs / 1000000L;
@@ -118,7 +126,9 @@ public opaque record Instant(long UnixNs) : Comparable<Instant> {
     }
 
     /// `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset,
-    /// `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`.
+    /// `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`, and so is a moment
+    /// before 1677-09-21T00:12:43.146Z or after 2262-04-11T23:47:16.854Z, which an `Instant`
+    /// can't hold: `9999-12-31T23:59:59Z` is `None`.
     public static Instant? Parse(string text) {
         if (text.Length < 20 || text[4] != "-" || text[7] != "-" || text[10] != "T" || text[13] != ":" || text[16] != ":") {
             return None;
@@ -170,6 +180,9 @@ public opaque record Instant(long UnixNs) : Comparable<Instant> {
         }
         let days = Instant.DaysFromCivil(year, month, day);
         let unixMs = ((days * 24L + h) * 60L + m) * 60000L + s * 1000L + ms - offset;
+        if (unixMs < -9223372036854L || unixMs > 9223372036854L) {
+            return None;
+        }
         return Some(Instant(unixMs * 1000000L));
     }
 
@@ -204,7 +217,7 @@ public opaque record Instant(long UnixNs) : Comparable<Instant> {
         return era * 146097L + doe - 719468L;
     }
 
-    static long Floor(long n, long d) => if (n >= 0L) n / d else -((-n + d - 1L) / d);
+    static long Floor(long n, long d) => if (n >= 0L) n / d else (n + 1L) / d - 1L;
 
     static string Pad(long n, int width) {
         let text = $"{n}";

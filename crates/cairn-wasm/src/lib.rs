@@ -573,6 +573,9 @@ pub fn request(input: &str) -> Reply {
         Some(n) => n.clone(),
         None => source.trim_end_matches(".crn").to_string(),
     };
+    // The declarations beside a `.crn` file name that file, which in a project isn't what the
+    // program is called.
+    let beside = req.get("source").as_str().unwrap_or(&source).to_string();
     match command {
         "types" => Reply {
             json: format!(
@@ -580,8 +583,9 @@ pub fn request(input: &str) -> Reply {
                 json_str(&stderr),
                 json_str(&cairn_compiler::dts::declarations(
                     &wasm,
-                    &source,
-                    cairn_compiler::dts::Shape::Import
+                    &beside,
+                    cairn_compiler::dts::Shape::Import,
+                    &cairn_compiler::dts::Docs::of(&db)
                 ))
             ),
             wasm: Vec::new(),
@@ -599,6 +603,17 @@ pub fn request(input: &str) -> Reply {
                     );
                 }
                 loader = loader.replacen(MAIN, "if (false) {", 1);
+                // The types TypeScript reads for the import, which the plugin keeps beside
+                // the file.
+                granted.push_str(&format!(
+                    ",\"importTypes\":{}",
+                    json_str(&cairn_compiler::dts::declarations(
+                        &wasm,
+                        &beside,
+                        cairn_compiler::dts::Shape::Import,
+                        &cairn_compiler::dts::Docs::of(&db)
+                    ))
+                ));
                 // `run`'s import of a module named on the command line, which a bundler
                 // would try to follow: never reached here, and marked so for Vite.
                 loader = loader.replacen(
@@ -621,6 +636,7 @@ pub fn request(input: &str) -> Reply {
                 &wasm,
                 &source,
                 cairn_compiler::dts::Shape::Loader,
+                &cairn_compiler::dts::Docs::of(&db),
             );
             // For the bundler plugin (decision 0049): the names it exports, each function
             // of the root namespace and each namespace below it, as `instantiate()` gives
@@ -675,13 +691,14 @@ pub fn request(input: &str) -> Reply {
             }
             Reply {
                 json: format!(
-                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{}{granted}}}",
+                    "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{},\"forImport\":{},\"arguments\":{}{granted}}}",
                     json_str(&stderr),
                     json_str(&stem),
                     codegen::has_entry(&wasm),
                     json_str(&loader),
                     json_str(&types),
-                    json_str(&codegen::for_import(&wasm))
+                    json_str(&codegen::for_import(&wasm)),
+                    json_str(&cairn_compiler::testing::run_arguments(&wasm))
                 ),
                 wasm,
             }

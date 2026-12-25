@@ -1,0 +1,29 @@
+// The same for the other types. A name that means something a little different is offered
+// as a guess, with what is different; one that means the same is a certain fix.
+using Std.Time;
+
+let seen: Set<int> = [1, 2].ToSet();
+Console.Print(seen.has(1));
+Console.Print(seen.union([3].ToSet()));
+
+let queue: Deque<int> = Deque();
+queue.enqueue(1);
+Console.Print(queue.dequeue());
+
+let some: int? = Some(1);
+Console.Print(some.unwrapOr(0));
+Console.Print(some.HasValue);
+Console.Print(some.flatMap(x => Some(x)));
+
+let read: Result<int, string> = Ok(1);
+Console.Print(read.isOk());
+Console.Print(read.getOrElse(0));
+
+Console.Print((1.5).toFixed(2));
+Console.Print((-1).abs());
+Console.Print([1, 2].at(0));
+Console.Print("hello".charAt(0));
+Console.Print("a-b".indexOf("-"));
+Console.Print(Duration.Minutes(90).Seconds);
+Console.Print(Duration.Minutes(90).add(Duration.Zero()));
+Console.log("done");

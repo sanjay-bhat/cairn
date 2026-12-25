@@ -62,16 +62,27 @@ fn attack(name: &str) {
     let script = format!("{name}.mjs");
     std::fs::rename(dir.join(&script), dir.join(format!("{script}.loader.mjs"))).unwrap();
     std::fs::copy(host.join(&script), dir.join(&script)).unwrap();
-    let out = Command::new(node)
-        .arg(&script)
-        .current_dir(&dir)
-        .output()
-        .unwrap();
-    let got = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let run = |fetched: &[&str]| {
+        let out = Command::new(&node)
+            .arg(&script)
+            .args(fetched)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+    let got = run(&[]);
+    if name == "secrets" {
+        assert_eq!(
+            run(&["fetched"]),
+            got,
+            "a host that has used `fetch` itself"
+        );
+    }
     std::fs::remove_dir_all(&dir).ok();
     let path = host.join(format!("{name}.txt"));
     if std::env::var_os("CAIRN_BLESS").is_some() {
@@ -91,6 +102,21 @@ fn a_key_goes_to_its_host_and_nowhere_else() {
 #[test]
 fn a_key_nobody_asked_for_is_hidden_in_every_way_it_is_written() {
     attack("unasked");
+}
+
+/// A top-level value read before the program's own statements set it was 0, or a null pointer,
+/// in a page and on a server alike, and nothing said so (the newcomer's test of 24 December
+/// 2026, decision 0119).
+#[test]
+fn a_function_called_before_the_values_it_needs_are_set_says_so() {
+    attack("early");
+}
+
+/// The review before v0.1.0: on one Node a host's proxy was gone round, on another a name led
+/// where it liked, and both in silence.
+#[test]
+fn what_a_host_connects_with_is_kept_and_names_are_still_checked() {
+    attack("host-agents");
 }
 
 /// The review of those fixes: a pattern made of a key grew with each name it was sent under,

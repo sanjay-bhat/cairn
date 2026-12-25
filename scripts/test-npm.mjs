@@ -365,7 +365,13 @@ try {
   // How the two read their arguments (milestone 7's review found the npm command took the
   // first path and dropped the rest, and took any option): the same answer, word for word.
   const args = join(work, "arguments");
-  mkdirSync(join(args, "loose"), { recursive: true });
+  mkdirSync(join(args, "loose/deep/node_modules/other"), { recursive: true });
+  writeFileSync(join(args, "loose/one.crn"), "public int One() => 1;\n");
+  writeFileSync(join(args, "loose/deep/two.crn"), 'public int Two() => "two";\n');
+  writeFileSync(join(args, "loose/deep/node_modules/other/theirs.crn"), "not Cairn\n");
+  writeFileSync(join(args, "loose/side.mjs"), "export const twice = (n) => n * 2;\n");
+  writeFileSync(join(args, "bound.crn"), 'uses Ffi;\n\n[Js("twice", module: "side")]\nextern int Twice(int n) uses Ffi;\n\nConsole.Print(Twice(21));\n');
+  mkdirSync(join(args, "bare"));
   writeFileSync(join(args, "good.crn"), 'Console.Print("good");\n');
   writeFileSync(join(args, "bad.crn"), 'let n: int = "no";\n');
   writeFileSync(join(args, "notes.txt"), "Console.Print(1);\n");
@@ -378,6 +384,8 @@ try {
     ["an option neither has", ["check", "--bogus", "good.crn"]],
     ["a file that isn't there", ["check", "nothere.crn"]],
     ["a folder that is no project", ["check", "loose"]],
+    ["a folder with nothing in it", ["check", "bare"]],
+    ["a folder that is no project, and a file", ["check", "loose", "good.crn"]],
     ["one file of a project, another file broken", ["check", "shop/src/money.crn"]],
     ["two files of a project, neither broken", ["check", "shop/src/money.crn", "shop/src/main.crn"]],
     ["a project's file that isn't there", ["check", "shop/src/nope.crn"]],
@@ -399,6 +407,8 @@ try {
     ["no file for types", ["types"]],
     ["an option types hasn't", ["types", "--chek", "good.crn"]],
     ["a module without its file", ["run", "--module", "foo", "good.crn"]],
+    ["a module by its path from here", ["run", "--module", "side=./loose/side.mjs", "--grant", "Ffi", "bound.crn"]],
+    ["a module the program doesn't bind", ["run", "--module", "other=./nope.mjs", "good.crn"]],
     ["run, not a Cairn file", ["run", "notes.txt"]],
     ["build, not a Cairn file", ["build", "notes.txt"]],
     ["run, one file twice", ["run", "good.crn", "good.crn"]],
@@ -450,6 +460,26 @@ try {
     writeFileSync(join(linked, "proj/src/main.crn"), 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(1));\n');
     const r = ours(["run", "src/main.crn"], join(linked, "proj"));
     if (r.status === 0 || r.stdout.includes("35") || !r.stderr.includes("outside the project")) bad.push(`run, a module that links out: exit ${r.status} ${r.stdout}${r.stderr}`);
+    // So is a manifest or a lock that is one, and none of its text is shown.
+    const manifest = join(linked, "manifest");
+    mkdirSync(join(manifest, "src"), { recursive: true });
+    writeFileSync(join(linked, "outside/credentials"), "token = made-up-secret\n");
+    writeFileSync(join(manifest, "src/main.crn"), "Console.Print(1);\n");
+    symlinkSync("../outside/credentials", join(manifest, "cairn.toml"));
+    for (const args of [["check"], ["build"], ["run", "src/main.crn"], ["test"], ["audit"]]) {
+      const [a, b] = [args[0] === "audit" ? null : native(args, manifest), ours(args, manifest)];
+      for (const [who, r] of [["native", a], ["npm", b]]) {
+        if (r && (r.status === 0 || `${r.stdout}${r.stderr}`.includes("token") || !`${r.stdout}${r.stderr}`.includes("leads out of the folder"))) bad.push(`${args[0]}, a manifest that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+      }
+    }
+    const lock = join(linked, "lock");
+    mkdirSync(join(lock, "src"), { recursive: true });
+    writeFileSync(join(lock, "cairn.toml"), `[package]\nname = "lock"\n\n[modules]\n"x" = { npm = "x", version = "1.0.0", integrity = "sha512-${"A".repeat(86)}==" }\n`);
+    writeFileSync(join(lock, "src/main.crn"), "Console.Print(1);\n");
+    symlinkSync("../outside/credentials", join(lock, "package-lock.json"));
+    for (const [who, r] of [["native", native(["check"], lock)], ["npm", ours(["check"], lock)]]) {
+      if (r.status === 0 || r.stderr.includes("token") || !r.stderr.includes("leads out of the folder")) bad.push(`check, a lock that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+    }
   }
 
   // A service stuck in a loop can be stopped (decision 0107), as the native command's is:

@@ -1,6 +1,6 @@
 # Quick start: run a program a model wrote
 
-Ten minutes, Node 22 or later, no account and no API key until the last step. You will give a
+Ten minutes, Node 24.20 or later, no account and no API key until the last step. You will give a
 program some tools, watch one that reaches too far be refused before any of it runs, and run
 one again with nothing called.
 

@@ -13,6 +13,7 @@
 
 mod buffers;
 mod closures;
+mod db;
 mod deques;
 mod externs;
 pub mod lines;
@@ -43,7 +44,7 @@ use wasm_encoder::{
     StructType, SubType, TypeSection, ValType,
 };
 
-pub use runtime::{loader_js, loader_js_for};
+pub use runtime::{db_command, loader_js, loader_js_for};
 
 /// A `test` block in a module built by `compile_tests`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +60,8 @@ pub struct TestInfo {
     /// The capabilities its `[Allow(...)]` asks for. Whoever runs it grants them, or
     /// doesn't run it (decision 0063).
     pub allows: Vec<String>,
+    /// The file its `[Replay(...)]` names, where a model's answers come from (decision 0115).
+    pub replay: Option<String>,
 }
 
 /// A module built for `cairn test`, and the tests in it.
@@ -123,6 +126,8 @@ pub struct Whole<'a> {
     pub package: Option<&'a (String, String)>,
     /// `[log]`'s settings, and whether this is a release build (decision 0087).
     pub log: &'a crate::project::LogSettings,
+    /// The project's database, whose migrations the module names (decision 0113).
+    pub database: Option<&'a crate::migrations::Database>,
     /// Whether the module counts its steps (decision 0093).
     pub steps: bool,
     /// The most linear memory it may have, in pages, when its host set one.
@@ -143,6 +148,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.sources = whole.sources;
         m.root = whole.root.to_string();
         m.package = whole.package.cloned();
+        m.database = whole.database;
         m.log_crumbs = whole.log.crumbs;
         if whole.log.building_release {
             m.log_release = whole.log.release.clone();
@@ -412,6 +418,16 @@ pub fn json_lines(wasm: &[u8]) -> Vec<String> {
 
 pub fn json_section(lines: &[String]) -> Vec<u8> {
     lines_of(JSON, lines)
+}
+
+/// The statements a module asks its database, and the migrations they were checked against
+/// (decision 0113).
+pub fn db_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, db::DB)
+}
+
+pub fn db_section(lines: &[String]) -> Vec<u8> {
+    lines_of(db::DB, lines)
 }
 
 /// The JavaScript modules a module's `extern`s bind, each once, in order: what its host has
@@ -731,6 +747,11 @@ struct Gen<'a> {
     logs: Vec<logs::LogEvent>,
     log_types: std::collections::BTreeMap<String, String>,
     package: Option<(String, String)>,
+    /// The project's database, the statements asked of it as `cairn.db` lists them, and
+    /// whether a descriptor is being made for its values (`db.rs`, decision 0113).
+    database: Option<&'a crate::migrations::Database>,
+    statements: Vec<String>,
+    storing: bool,
     /// A release build's `[log] release`: the level below which `Log` calls are left out;
     /// and `[log] crumbs`, the crash trail's length (decision 0087).
     log_release: Option<String>,
@@ -739,6 +760,8 @@ struct Gen<'a> {
     /// records and enums they name.
     json_descs: Vec<String>,
     json_types: std::collections::BTreeMap<String, String>,
+    /// What the program's doc comments say of its types, read when a schema first needs it.
+    docs: Option<crate::schema::Docs>,
     globals: Vec<UserGlobal>,
     /// Which each top-level `let` is, from 1 in the order they run, by where it is written.
     lets: HashMap<u32, u32>,
@@ -950,10 +973,14 @@ impl<'a> Gen<'a> {
             logs: Vec::new(),
             log_types: std::collections::BTreeMap::new(),
             package: None,
+            database: None,
+            statements: Vec::new(),
+            storing: false,
             log_release: None,
             log_crumbs: None,
             json_descs: Vec::new(),
             json_types: std::collections::BTreeMap::new(),
+            docs: None,
             globals: Vec::new(),
             lets: HashMap::new(),
             global_names: HashMap::new(),
@@ -1168,6 +1195,7 @@ impl<'a> Gen<'a> {
                     offset: item.span.start,
                     setup: None,
                     allows: crate::check::uses::allows(&item.attrs, &self.syms.capabilities),
+                    replay: crate::check::attrs::replay(&item.attrs),
                 });
             }
             if self.names.is_some() {
@@ -2051,6 +2079,10 @@ impl<'a> Gen<'a> {
         if !json_lines.is_empty() {
             bytes.extend(lines_of(JSON, &json_lines));
         }
+        let db_lines = self.db_lines();
+        if !db_lines.is_empty() {
+            bytes.extend(lines_of(db::DB, &db_lines));
+        }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(
                 &bytes,
@@ -2272,6 +2304,8 @@ struct FnGen<'g, 'a> {
     returns_this: bool,
     /// In generic code: what each generic parameter stands for in this copy.
     subst: Vec<(String, Ty)>,
+    /// Values are going to or from the project's database (`db.rs`).
+    stored: bool,
     /// Expressions whose type arguments came from where they're used (see `expr_inner`).
     refined: HashMap<(u32, u32), Ty>,
     /// How many hidden locals `?.` has made, for their names.
@@ -2334,6 +2368,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             home: None,
             returns_this: false,
             subst: Vec::new(),
+            stored: false,
             refined: HashMap::new(),
             hidden: 0,
             is_binds: Vec::new(),
@@ -3138,9 +3173,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.call(FuncKey::Import(i));
     }
 
+    /// A string constant. It is imported by its own text, and a name in a module has at most
+    /// 100,000 bytes: a longer one, a schema with long comments, is joined from pieces.
     fn string_const(&mut self, s: &str) {
-        let id = self.m.global(GlobalKey::Str(s.to_string()));
-        self.emit(Instruction::GlobalGet(id));
+        const MOST: usize = 100_000;
+        let mut rest = s;
+        loop {
+            let mut end = rest.len().min(MOST);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            let id = self.m.global(GlobalKey::Str(rest[..end].to_string()));
+            self.emit(Instruction::GlobalGet(id));
+            if rest.len() < s.len() {
+                self.import(Import::Concat);
+            }
+            rest = &rest[end..];
+            if rest.is_empty() {
+                return;
+            }
+        }
     }
 
     /// Branch depth from here to the innermost label of `kind`.
@@ -3679,6 +3731,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         match &e.kind {
             ExprKind::Lit(lit) => {
+                if self.m.types.statement(e.span).is_some() {
+                    let Lit::Str(parts) = lit else { return Err(()) };
+                    return self.sql(parts, e.span);
+                }
                 self.lit(lit, &t, e.span, false)?;
                 Ok(t)
             }
@@ -4834,8 +4890,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         // A value as JSON text, and a text read as a `T` (decision 0078): the value crosses
         // in the plain form, with the number of its type's descriptor.
-        if matches!(name, "JsonWrite" | "JsonArgument" | "JsonRead") {
+        if matches!(name, "JsonWrite" | "JsonArgument" | "JsonRead" | "DbRead") {
             return self.host_json(name, args, &ret, span);
+        }
+        if crate::check::std_ns::OF_A_TYPE.contains(&name) {
+            return self.host_schema(name == "JsonWrapped", span);
         }
         // A buffer the library keeps: the loader forgets it for a test's count, and it is
         // handed back as it was.
@@ -4874,8 +4933,35 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(ret)
     }
 
+    /// `Host.JsonSchema<T>()` and `Host.JsonWrapped<T>()` (decision 0114): what the compiler
+    /// knows of `T`, which this copy of the code is made for, put in the code as it is.
+    fn host_schema(&mut self, wrapped: bool, span: Span) -> R<Ty> {
+        let given = self.m.types.call_args(span).cloned().unwrap_or_default();
+        let t = self.concrete(given.first().cloned().ok_or(())?);
+        if wrapped {
+            let wraps = crate::schema::wrapped(&t, self.m.syms);
+            self.emit(Instruction::I32Const(i32::from(wraps)));
+            return Ok(Ty::Bool);
+        }
+        let file = self.m.file;
+        let docs = self
+            .m
+            .docs
+            .get_or_insert_with(|| crate::schema::Docs::of(file));
+        match crate::schema::of(&t, self.m.syms, docs) {
+            Ok(text) => self.string_const(&text),
+            Err(no) => {
+                // The checker refuses this first (C0306): a program that gets here is a bug.
+                let what = format!("a schema for a `{t}` ({})", no.what);
+                return self.unsupported(&what, 4, span);
+            }
+        }
+        Ok(Ty::Str)
+    }
+
     fn host_json(&mut self, name: &str, args: &[Arg], ret: &Ty, span: Span) -> R<Ty> {
-        let read = name == "JsonRead";
+        let stored = name == "DbRead";
+        let read = name == "JsonRead" || stored;
         // What `T` is here: written (`JsonRead<T>`), or the argument's own type.
         let t = match read {
             true => {
@@ -4884,7 +4970,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             false => self.ty(&args[0].value),
         };
-        let k = match self.m.json_desc(&t) {
+        let desc = match stored {
+            true => self.m.stored_desc(&t),
+            false => self.m.json_desc(&t),
+        };
+        let k = match desc {
             Ok(k) => k,
             Err(part) => {
                 // The checker refuses this first (C0299): a program that gets here is a bug.
@@ -4910,6 +5000,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return Ok(Ty::Never);
             }
         }
+        // The host writes a row's fields by their exact names.
+        if stored {
+            self.emit(Instruction::I32Const(1));
+        }
         // The descriptor's number goes between the text and `strict`.
         let strict = self.new_local(ValType::I32);
         self.emit(Instruction::LocalSet(strict));
@@ -4918,7 +5012,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.import(Import::JsonRead);
         let made = self.concrete(ret.clone().subst(&[("T".to_string(), t)]));
         self.valtype(&made, span)?;
-        self.plain_in(&made);
+        match stored {
+            true => self.as_stored(|g| g.plain_in(&made)),
+            false => self.plain_in(&made),
+        }
         Ok(made)
     }
 

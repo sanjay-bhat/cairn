@@ -1,0 +1,10 @@
+[package]
+name = "orders"
+version = "0.1.0"
+
+[database]
+dialect = "sqlite"
+file = "data/orders.db"
+
+[run]
+grant = ["Db", "Serve", "Clock"]

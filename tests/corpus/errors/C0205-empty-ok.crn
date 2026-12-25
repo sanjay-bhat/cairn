@@ -1,0 +1,10 @@
+// An empty `Ok()` is what's wrong, and the error is there, not at the top of the file. A
+// `Result<void, E>` that worked gives `return;`.
+Result<void, string> Save(bool full) {
+    if (full) {
+        return Err("no room");
+    }
+    return Ok();
+}
+int? None2() => Some();
+Console.Print(Save(true));

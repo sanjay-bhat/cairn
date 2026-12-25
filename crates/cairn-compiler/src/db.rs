@@ -336,11 +336,14 @@ impl Database {
         self.counters.checks.fetch_add(1, Ordering::Relaxed);
         let collected = self.collected(st);
         let seen = st.seen[i].as_ref().expect("refreshed");
+        let layout = self.layout.as_ref().expect("a project");
         let within = Within {
             decls: &st.decls,
             collected: &collected,
             names: &st.names,
-            role: self.layout.as_ref().expect("a project").members[i].role,
+            role: layout.members[i].role,
+            models: layout.models.as_deref(),
+            database: layout.database.as_ref(),
         };
         let analysis = Arc::new(analyze_in(
             &seen.renamed,
@@ -568,6 +571,7 @@ impl Database {
             sources: &sources,
             package: layout.package.as_ref(),
             log: &layout.log,
+            database: layout.database.as_ref(),
             steps,
             memory_pages: self.memory_pages,
         };
@@ -1591,6 +1595,8 @@ mod tests {
         let mut db = Database::new();
         db.set_project(Layout {
             modules: None,
+            models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: files[0].1.split('.').next().unwrap_or("").to_string(),

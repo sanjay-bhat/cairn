@@ -13,6 +13,7 @@ Install it from npm as `cairn-lang` (plain `cairn` is someone else's package) an
 ## Do something with it
 
 - [Your own program](https://cairnlang.ing/your-own-program.md): a project, a request with a key the program can't read, tests, and what a program can't do yet
+- [A service with a database](https://cairnlang.ing/database.md): SQLite, SQL the compiler checks, migrations, transactions, tests and backups
 - [Quick start](https://cairnlang.ing/quick-start.md): run a program a model wrote, with only the tools you grant
 - [Coding agents](https://cairnlang.ing/docs/agents.md): what to put in `AGENTS.md`, and `cairn mcp`
 - [Deploying a service](https://cairnlang.ing/docs/deploying.md)
@@ -31,7 +32,7 @@ Programs under "Not built yet" don't run today, and neither does what the text p
 - [AI building blocks](https://cairnlang.ing/spec/ai.md): mostly not built yet
 - [Modules and packages](https://cairnlang.ing/spec/modules-and-packages.md)
 - [Runtime and hosts](https://cairnlang.ing/spec/runtime.md)
-- [Databases](https://cairnlang.ing/spec/databases.md): not built yet
+- [Databases](https://cairnlang.ing/spec/databases.md): SQLite on Node; the rest is under "Later" there
 
 ## Optional
 

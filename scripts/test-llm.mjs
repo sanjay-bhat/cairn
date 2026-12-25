@@ -1,0 +1,581 @@
+// Tries the host's half of `Std.Ai` (decision 0114) by itself: the two adapters in
+// `llm.mjs`, sent through the loader's own requests, against a server on this machine that
+// plays both providers. No model is called and no key is real.
+//
+//   node scripts/test-llm.mjs               every case, in a few seconds
+//   node scripts/test-llm.mjs --defences    also takes each defence out in turn, and checks
+//                                           that a case fails without it
+
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const from = resolve(import.meta.dirname, "../crates/cairn-compiler/src/codegen");
+// Without the few lines that hand a program its database, whose files aren't joined here.
+const LOADER = readFileSync(resolve(from, "loader.mjs"), "utf8").replace(/\/\/ @region db-own:[^]*?\/\/ @end db-own\n/, "");
+const LLM = readFileSync(resolve(from, "llm.mjs"), "utf8");
+// The loader and the adapters as one module, which is how a program is given them: so two
+// names that clash are found here, and the requests are the loader's.
+const join = async (llm) =>
+  import(`data:text/javascript;base64,${Buffer.from(`${LOADER}\n${llm.replace(/^export /gm, "")}\nexport { OWN_LLM, makeLlm, llmWire, llmModels, llmLimits, httpGet, netRule, keysFor, secretText, keyForms, hideText };`).toString("base64")}`);
+
+const KEY = "sk_demo_not+a/real==key";
+const OTHER = "sk_demo_the_other_one";
+
+// --- The server that plays both providers -------------------------------------------
+
+const claude = (over = {}) => ({ id: "msg_1", type: "message", role: "assistant", content: [{ type: "text", text: "hello" }], stop_reason: "end_turn", stop_details: null, usage: { input_tokens: 10, output_tokens: 5 }, ...over });
+const chat = (message = {}, over = {}, choice = {}) => ({ id: "c1", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: "hello", refusal: null, ...message }, finish_reason: "stop", ...choice }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }, ...over });
+// An array this deep is written by hand: `JSON.stringify` runs out of stack on it, on Linux
+// sooner than on a Mac.
+const DEEP = "an array 5,000 deep";
+const says = (body, status = 200, headers = {}) => (req, res) => {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(typeof body === "string" ? body : JSON.stringify(body).replaceAll(JSON.stringify(DEEP), "[".repeat(5000) + "]".repeat(5000)));
+};
+const wrong = (type, message, status, headers, code) => says({ type: "error", error: { type, message, ...(code ? { details: { error_code: code } } : {}) }, request_id: "req_1" }, status, headers);
+const wrongAi = (code, type, message, status, headers) => says({ error: { message, type, param: null, code } }, status, headers);
+const drops = (req) => req.socket.destroy();
+
+// Each case has its own model name at the "provider", and a list of what is answered in
+// turn, the last again and again.
+const scenes = new Map();
+const seen = new Map();
+const closed = new Map();
+let elsewhere = 0;
+const server = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => (body += d));
+  req.on("end", () => {
+    if (req.url === "/elsewhere") {
+      elsewhere++;
+      return says(claude())(req, res);
+    }
+    const sent = JSON.parse(body);
+    const asked = seen.get(sent.model) ?? [];
+    asked.push({ url: req.url, method: req.method, headers: req.headers, body: sent });
+    seen.set(sent.model, asked);
+    res.on("close", () => closed.set(sent.model, !res.writableEnded));
+    const plays = scenes.get(sent.model);
+    plays[Math.min(asked.length, plays.length) - 1](req, res);
+  });
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const HERE = `http://127.0.0.1:${server.address().port}`;
+
+// --- One run of every case ----------------------------------------------------------
+
+const quick = { sleep: async () => {}, random: () => 0 };
+let count = 0;
+let runs = 0;
+
+// `first` stops at the first that fails, which is all a defence taken out needs to show.
+async function cases(made, first = false) {
+  const { makeLlm, llmWire, llmModels, llmLimits, OWN_LLM } = made;
+  const bad = [];
+  const ok = (what, x, shown) => {
+    count++;
+    if (x) return;
+    bad.push(shown === undefined ? what : `${what}: ${JSON.stringify(shown)}`);
+    if (first) throw new Error(bad[0]);
+  };
+  const same = (what, got, want) => ok(what, JSON.stringify(got) === JSON.stringify(want), got);
+
+  // A run with one model, `fast`, whose provider answers with `plays`.
+  const run = (provider, plays, { cfg = {}, hooks = {}, secrets = new Map(), settings = { KEY } } = {}) => {
+    const model = `scene-${++runs}`;
+    seen.delete(model);
+    scenes.set(model, Array.isArray(plays) ? plays : [plays]);
+    const llm = { fast: { provider, model, url: provider === "openai" ? `${HERE}/v1` : HERE, key: "KEY", ...cfg } };
+    const given = { llm, secrets, settings, granted: (c) => c === "Llm(fast)", ...quick, ...hooks };
+    const limits = hooks.limits ?? [llmLimits(llm)];
+    const { ask } = OWN_LLM.exports({ ...given, ...llmWire(made, given), limits, ...hooks });
+    const asks = (over = {}, signal) => ask(JSON.stringify({ model: "fast", prompt: "Say hello", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, ...over }), signal);
+    return {
+      ask: asks,
+      raw: ask,
+      model,
+      tries: () => (seen.get(model) ?? []).length,
+      sent: () => (seen.get(model) ?? []).at(-1),
+      spent: () => limits[0].spent("fast"),
+      // The case of the error, and what it carries.
+      fails: async (over, signal) => {
+        try {
+          return ["ANSWER", await asks(over, signal)];
+        } catch (e) {
+          try {
+            return [e.name, JSON.parse(e.message)];
+          } catch {
+            return [e.name, e.message];
+          }
+        }
+      },
+    };
+  };
+  const both = [["anthropic", claude], ["openai", chat]];
+  const schema = { type: "object", properties: { mood: { type: "string" } }, required: ["mood"], additionalProperties: false };
+
+  // What is sent.
+  {
+    const r = run("anthropic", says(claude()));
+    same("anthropic answers", await r.ask({ system: "Be short.", schema }), "hello");
+    const { url, method, headers, body } = r.sent();
+    same("anthropic address", [method, url], ["POST", "/v1/messages"]);
+    same("anthropic headers", [headers.authorization, headers["x-api-key"], headers["anthropic-version"], headers["content-type"]], [`Bearer ${KEY}`, undefined, "2026-10-21", "application/json"]);
+    same("anthropic body", body, { model: r.model, max_tokens: 100, system: "Be short.", messages: [{ role: "user", content: "Say hello" }], output_config: { format: { type: "json_schema", schema } } });
+    same("anthropic usage", r.spent(), { calls: 1, tokens: 15 });
+    await r.ask();
+    same("anthropic plain body", r.sent().body, { model: r.model, max_tokens: 100, messages: [{ role: "user", content: "Say hello" }] });
+  }
+  {
+    const r = run("openai", says(chat()));
+    same("openai answers", await r.ask({ system: "Be short.", schema }), "hello");
+    const { url, headers, body } = r.sent();
+    same("openai address", [url, headers.authorization], ["/v1/chat/completions", `Bearer ${KEY}`]);
+    same("openai body", body, { model: r.model, messages: [{ role: "system", content: "Be short." }, { role: "user", content: "Say hello" }], max_completion_tokens: 100, max_tokens: 100, store: false, response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } } });
+    same("openai usage", r.spent(), { calls: 1, tokens: 15 });
+    // Away from this machine the older name isn't sent, which OpenAI's newer models refuse.
+    let far;
+    const send = async (q) => ((far = q), { status: 200, headers: [], text: JSON.stringify(chat()) });
+    const away = run("openai", says(chat()), { cfg: { url: undefined }, hooks: { send } });
+    await away.ask();
+    same("openai far away", [far.url, "max_tokens" in JSON.parse(far.body), JSON.parse(far.body).store], ["https://api.openai.com/v1/chat/completions", false, false]);
+    const claudeAway = run("anthropic", says(claude()), { cfg: { url: undefined }, hooks: { send: async (q) => ((far = q), { status: 200, headers: [], text: JSON.stringify(claude()) }) } });
+    await claudeAway.ask();
+    same("anthropic far away", far.url, "https://api.anthropic.com/v1/messages");
+    ok("no key in the address or the body", !far.url.includes("sk_demo") && !far.body.includes("sk_demo"));
+    const bare = run("openai", says(chat()), { cfg: { key: undefined } });
+    same("a local server without a key", [await bare.ask(), bare.sent().headers.authorization], ["hello", undefined]);
+    const slash = run("anthropic", says(claude()), { cfg: { url: `${HERE}/v1/` } });
+    same("an address with `/v1/` after it", [await slash.ask(), slash.sent().url], ["hello", "/v1/messages"]);
+    const line = run("anthropic", says(claude()), { settings: { KEY: `${KEY}\n` } });
+    same("a key with a line break after it", [await line.ask(), line.sent().headers.authorization], ["hello", `Bearer ${KEY}`]);
+  }
+
+  // What is read.
+  same("several blocks", await run("anthropic", says(claude({ content: [{ type: "thinking", thinking: "hm", text: "NO" }, { type: "text", text: "a" }, { type: "new_kind", text: "NO" }, null, 7, { type: "text", text: 9 }, { type: "text", text: "b" }] }))).ask(), "ab");
+  same("several parts", await run("openai", says(chat({ content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] }))).ask(), "ab");
+  same("no blocks", await run("anthropic", says(claude({ content: [] }))).ask(), "");
+  same("only thinking", await run("anthropic", says(claude({ content: [{ type: "thinking", thinking: "", signature: "x" }] }))).ask(), "");
+  same("null content", await run("openai", says(chat({ content: null }))).ask(), "");
+  for (const [provider, body] of [["anthropic", "null"], ["anthropic", "[]"], ["anthropic", '"x"'], ["anthropic", "{}"], ["anthropic", '{"content":"x","stop_reason":"end_turn"}'], ["anthropic", '{"__proto__":{"content":[],"stop_reason":"end_turn"}}'], ["anthropic", "{oops"], ["anthropic", ""], ["openai", "{}"], ["openai", '{"choices":[]}'], ["openai", '{"choices":[null]}'], ["openai", '{"choices":{"0":{}}}'], ["openai", "<html>"]]) {
+    const r = run(provider, says(body));
+    const [name] = await r.fails();
+    same(`${provider} ${body}`, [name, r.tries(), r.spent().tokens > 100], ["Unreachable", 1, true]);
+  }
+  {
+    // What an answer inherits isn't what it says.
+    Object.prototype.stop_reason = "end_turn";
+    Object.prototype.url = `${HERE}/elsewhere`;
+    try {
+      same("an inherited stop reason", (await run("anthropic", says({ content: [{ type: "text", text: "x" }] })).fails())[0], "Unreachable");
+      same("an inherited address", [...llmModels({ fast: { provider: "anthropic", model: "m", key: "KEY" } }).values()][0].url, "https://api.anthropic.com/v1/messages");
+    } finally {
+      delete Object.prototype.stop_reason;
+      delete Object.prototype.url;
+    }
+  }
+  for (const [stop, want] of [
+    ["max_tokens", ["CutOff", { maxTokens: 100 }]],
+    ["model_context_window_exceeded", ["TooLong", { why: "the prompt and the answer together filled the model's window" }]],
+    ["schema_enforcement_failed", ["Mismatch", { path: "", wanted: "an answer that fits the type", found: "one its provider says doesn't" }]],
+    ["pause_turn", ["Unreachable", { why: "the answer stopped for a reason this host doesn't know, `pause_turn`" }]],
+    [null, ["Unreachable", { why: "the answer doesn't say why it stopped" }]],
+  ]) {
+    const r = run("anthropic", says(claude({ stop_reason: stop, usage: { input_tokens: 7, output_tokens: 100 } })));
+    same(`anthropic ${stop}`, [await r.fails(), r.tries(), r.spent().tokens], [want, 1, 107]);
+  }
+  const refused = (details) => run("anthropic", says(claude({ content: [], stop_reason: "refusal", stop_details: details, usage: { input_tokens: 412, output_tokens: 0 } })));
+  {
+    const r = refused({ type: "refusal", category: "cyber", explanation: "It could do harm." });
+    same("anthropic refuses", [await r.fails(), r.tries(), r.spent().tokens], [["Refused", { why: "It could do harm." }], 1, 412]);
+  }
+  same("anthropic refuses, with a category", await refused({ type: "refusal", category: "cyber", explanation: null }).fails(), ["Refused", { why: "cyber" }]);
+  same("anthropic refuses, and says nothing", await refused(null).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
+  // Anything JSON can be may stand where the words should.
+  const deep = DEEP;
+  const deeper = `{"content":[],"stop_reason":"refusal","stop_details":{"category":7,"explanation":${"[".repeat(200_000) + "]".repeat(200_000)}},"usage":{"input_tokens":3,"output_tokens":0}}`;
+  same("anthropic refuses, with no words but an array", await run("anthropic", says(deeper)).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
+  same("anthropic refuses, with a category beside it", await refused({ category: "cyber", explanation: { a: 1 } }).fails(), ["Refused", { why: "cyber" }]);
+  for (const over of [{ stop_reason: deep }, { usage: { input_tokens: deep, output_tokens: 1 }, stop_reason: null }]) same("anthropic, an array for a word", (await run("anthropic", says(claude(over))).fails())[0], "Unreachable");
+  same("an array for an error's words", (await run("anthropic", says({ error: { message: deep, type: deep, details: { error_code: deep } } }, 400)).fails())[0], "Rejected");
+  same("openai refuses, with an array", await run("openai", says(chat({ content: "hello", refusal: deep }))).fails(), ["ANSWER", "hello"]);
+  same("openai refuses in a part", await run("openai", says(chat({ content: [{ type: "refusal", refusal: "Not that." }] }))).fails(), ["Refused", { why: "Not that." }]);
+  same("openai refuses in a part, without words", await run("openai", says(chat({ content: [{ type: "refusal", refusal: deep }] }))).fails(), ["Refused", { why: "the model declined, and didn't say why" }]);
+  same("openai refuses", await run("openai", says(chat({ content: null, refusal: "I can't help with that." }))).fails(), ["Refused", { why: "I can't help with that." }]);
+  same("openai's filter", await run("openai", says(chat({}, {}, { finish_reason: "content_filter" }))).fails(), ["Refused", { why: "the provider's filter stopped the answer" }]);
+  same("openai cut off", await run("openai", says(chat({}, {}, { finish_reason: "length" }))).fails(), ["CutOff", { maxTokens: 100 }]);
+  same("openai, another reason", (await run("openai", says(chat({}, {}, { finish_reason: "tool_calls" }))).fails())[0], "Unreachable");
+
+  // Errors that asking again won't mend.
+  for (const [what, provider, play, want] of [
+    ["too long", "anthropic", wrong("invalid_request_error", "prompt is too long: 1200000 tokens > 1000000 maximum", 400), ["TooLong", { why: "prompt is too long: 1200000 tokens > 1000000 maximum" }]],
+    ["too many bytes", "anthropic", wrong("request_too_large", "Request exceeds the maximum size", 413), ["TooLong", { why: "Request exceeds the maximum size" }]],
+    ["too long", "openai", wrongAi("context_length_exceeded", "invalid_request_error", "Too many tokens.", 400), ["TooLong", { why: "Too many tokens." }]],
+    ["a bad request", "anthropic", wrong("invalid_request_error", "schema: `oneOf` isn't supported", 400), ["Rejected", { status: 400, message: "schema: `oneOf` isn't supported" }]],
+    ["a wrong key", "anthropic", wrong("authentication_error", "invalid key", 401, { "retry-after": "1" }), ["Rejected", { status: 401, message: "invalid key" }]],
+    ["a wrong key", "openai", wrongAi("invalid_api_key", "invalid_request_error", "Incorrect API key provided", 401), ["Rejected", { status: 401, message: "Incorrect API key provided" }]],
+    ["billing", "anthropic", wrong("billing_error", "Pay.", 402), ["Rejected", { status: 402, message: "Pay." }]],
+    ["the month's cap", "anthropic", wrong("rate_limit_error", "You have reached your API usage limits", 429, { "retry-after": "1" }, "enforced_spend_limit_reached"), ["Rejected", { status: 429, message: "You have reached your API usage limits" }]],
+    ["no credit", "openai", wrongAi("credit_balance_exhausted", "insufficient_quota", "No credit.", 429, { "retry-after": "1" }), ["Rejected", { status: 429, message: "No credit." }]],
+    ["no quota, by its type", "openai", wrongAi(null, "insufficient_quota", "No quota.", 429, { "retry-after": "1" }), ["Rejected", { status: 429, message: "No quota." }]],
+    ["a spend limit", "openai", wrongAi("project_spend_limit_exceeded", "x", "Limit.", 429, { "retry-after": "1" }), ["Rejected", { status: 429, message: "Limit." }]],
+    ["429 with no wait", "anthropic", wrong("rate_limit_error", "Slow down", 429), ["Busy", { retryAfterMs: null }]],
+    ["429 with a nonsense wait", "anthropic", wrong("rate_limit_error", "Slow down", 429, { "retry-after": "-5" }), ["Busy", { retryAfterMs: null }]],
+    ["429 with too long a wait", "anthropic", wrong("rate_limit_error", "Slow down", 429, { "retry-after": "60" }), ["Busy", { retryAfterMs: 60000 }]],
+    ["told not to", "anthropic", wrong("api_error", "Broken", 500, { "x-should-retry": "false" }), ["Rejected", { status: 500, message: "Broken" }]],
+    ["a local server's error", "openai", says({ error: "model not found" }, 404), ["Rejected", { status: 404, message: "model not found" }]],
+    ["an error page", "openai", says("<h1>Not here</h1>", 404), ["Rejected", { status: 404, message: "it answered 404 and didn't say why" }]],
+  ]) {
+    const r = run(provider, play);
+    const got = await r.fails();
+    same(`${provider}, ${what}`, [got, r.tries()], [want, 1]);
+    same(`${provider}, ${what}: what it cost`, r.spent(), { calls: 1, tokens: what === "told not to" ? r.spent().tokens : 0 });
+  }
+
+  // Asking again.
+  const waits = [];
+  const noting = { sleep: async (ms) => void waits.push(ms) };
+  for (const [what, provider, plays, want] of [
+    ["529 and then an answer", "anthropic", [wrong("overloaded_error", "Overloaded", 529), says(claude())], [500]],
+    ["503 with its wait in ms", "openai", [wrongAi("server_is_overloaded", "service_unavailable_error", "Busy", 503, { "retry-after-ms": "40", "retry-after": "3" }), says(chat())], [40]],
+    ["429 with a wait", "anthropic", [wrong("rate_limit_error", "Slow", 429, { "retry-after": "2" }), says(claude())], [2000]],
+    ["429 with a date gone by", "openai", [wrongAi("slow_down", "rate_limit_error", "Slow", 429, { "retry-after": "Thu, 01 Jan 2026 00:00:00 GMT" }), says(chat())], [0]],
+    ["500, 502 and then an answer", "anthropic", [wrong("api_error", "x", 500), says("bad gateway", 502), says(claude())], [500, 1000]],
+  ]) {
+    waits.length = 0;
+    const r = run(provider, plays, { hooks: noting });
+    same(what, [await r.fails(), waits, r.spent().calls], [["ANSWER", "hello"], want, plays.length]);
+  }
+  {
+    waits.length = 0;
+    await run("anthropic", [wrong("rate_limit_error", "Slow", 429, { "retry-after": "2" }), says(claude())], { hooks: { ...noting, random: () => 0.99 } }).ask();
+    ok("a spread, never sooner than it was told", waits[0] > 2000 && waits[0] < 2300, waits);
+    const r = run("anthropic", wrong("overloaded_error", "Overloaded", 529));
+    same("three tries and no more", [await r.fails(), r.tries(), r.spent()], [["Busy", { retryAfterMs: null }], 3, { calls: 3, tokens: 0 }]);
+    // It had the question, so it may have answered, and been paid (decision 0114).
+    const d = run("anthropic", drops);
+    same("dropped after it had the question", [await d.fails(), d.tries(), d.spent().calls, d.spent().tokens > 100], [["Unreachable", { why: "the connection ended before the answer did" }], 1, 1, true]);
+    // Nobody at the address, at a name that leads nowhere, and at a port no client asks.
+    const gone = createServer();
+    await new Promise((ok) => gone.listen(0, "127.0.0.1", ok));
+    const port = gone.address().port;
+    await new Promise((ok) => gone.close(ok));
+    for (const url of [`http://127.0.0.1:${port}`, `http://localhost:${port}`, "https://nowhere.invalid", "http://127.0.0.1:1"]) {
+      const none = run("anthropic", says(claude()), { cfg: { url } });
+      same(`no connection to ${url.replace(port, "PORT")}`, [await none.fails({ timeoutMs: 20_000 }), none.tries(), none.spent()], [["Unreachable", { why: "no connection could be made" }], 0, { calls: 3, tokens: 0 }]);
+    }
+    const e = run("anthropic", says("", 504));
+    same("a 504 may have run, so it isn't tried again", [(await e.fails())[1].status, e.tries(), e.spent().tokens > 100], [504, 1, true]);
+    const two = run("anthropic", wrong("overloaded_error", "Overloaded", 529), { cfg: { calls: 2 } });
+    same("each try is a call", [await two.fails(), two.tries(), (await two.fails())[0]], [["Busy", { retryAfterMs: null }], 2, "Spent"]);
+    // The time limit is over all the tries and waits together: this clock moves as it waits.
+    let clock = 0;
+    const slow = run("anthropic", wrong("overloaded_error", "x", 529, { "retry-after": "3" }), { hooks: { now: () => clock, sleep: async (ms) => void (clock += ms) } });
+    same("one time limit for all of it", [await slow.fails(), slow.tries()], [["Busy", { retryAfterMs: 3000 }], 2]);
+  }
+  {
+    // An answer that breaks off isn't asked for again: a model wrote it, and was paid.
+    const r = run("anthropic", (req, res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-length": "500" });
+      res.write('{"content":[');
+      setTimeout(() => req.socket.destroy(), 30);
+    });
+    same("an answer that breaks off", [await r.fails(), r.tries(), r.spent().tokens > 100], [["Unreachable", { why: "the connection ended before the answer did" }], 1, true]);
+    const slow = run("anthropic", () => {});
+    const began = performance.now();
+    same("a slow one", [await slow.fails({ timeoutMs: 200 }), slow.tries()], [["Unreachable", { why: "no answer came in 200 ms" }], 1]);
+    ok("the slow one took its limit", performance.now() - began < 1500);
+    const drip = run("anthropic", (req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      const t = setInterval(() => res.write(" "), 20);
+      res.on("close", () => clearInterval(t));
+    });
+    same("one that drips", (await drip.fails({ timeoutMs: 200 }))[1].why, "no answer came in 200 ms");
+    const huge = run("anthropic", (req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      const piece = " ".repeat(1 << 20);
+      let left = 40;
+      const more = () => {
+        while (left-- > 0) if (!res.write(piece)) return res.once("drain", more);
+        res.end(JSON.stringify(claude()));
+      };
+      more();
+    });
+    same("a huge one", (await huge.fails())[1].why, "the answer was larger than this host reads");
+  }
+
+  // Limits.
+  for (const [what, usage, kept] of [
+    ["missing", undefined, true],
+    ["null", null, true],
+    ["negative", { input_tokens: -5, output_tokens: 5 }, true],
+    ["a negative part", { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: -14 }, true],
+    ["a fraction", { input_tokens: 0.5, output_tokens: 5 }, true],
+    ["text", { input_tokens: "10", output_tokens: "5" }, true],
+    ["huge", { input_tokens: 1e300, output_tokens: 5 }, true],
+    ["past any window", { input_tokens: 9e15, output_tokens: 5 }, true],
+    ["nothing at all", { input_tokens: 0, output_tokens: 0 }, true],
+    ["an answer to nothing", { input_tokens: 0, output_tokens: 5 }, true],
+    ["text that cost nothing", { input_tokens: 10, output_tokens: 0 }, true],
+    ["cached", { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 1000, cache_creation_input_tokens: 20 }, 1035],
+    ["more than was set aside", { input_tokens: 5000, output_tokens: 5 }, 5005],
+  ]) {
+    const r = run("anthropic", says(claude({ usage })));
+    await r.ask();
+    // 100 for the answer, 9 bytes of prompt, 64 for the rest.
+    same(`usage: ${what}`, r.spent().tokens, kept === true ? 173 : kept);
+  }
+  {
+    const r = run("openai", says(chat({}, { usage: { prompt_tokens: -1, completion_tokens: 5 } })));
+    await r.ask();
+    same("openai's usage: negative", r.spent().tokens, 173);
+    const bytes = run("anthropic", says(claude({ usage: null })));
+    await bytes.ask({ prompt: "日本", system: "é", schema });
+    same("the prompt by its bytes, and the schema", bytes.spent().tokens, 100 + 6 + 2 + 64 + 2 * JSON.stringify(schema).length + 512);
+  }
+  {
+    let at = 0;
+    let most = 0;
+    const slowly = (req, res) => {
+      most = Math.max(most, ++at);
+      setTimeout(() => (at--, says(claude())(req, res)), 50);
+    };
+    const calls = run("anthropic", slowly, { cfg: { calls: 10 } });
+    const got = await Promise.all(Array.from({ length: 20 }, () => calls.fails()));
+    same("twenty at once, ten calls", [got.filter(([n]) => n === "ANSWER").length, got.filter(([n]) => n === "Spent").length, calls.tries(), most > 1], [10, 10, 10, true]);
+    same("what `Spent` says", got.find(([n]) => n === "Spent")?.[1], { budget: "`fast` may be asked 10 times, and has been" });
+    const tokens = run("anthropic", slowly, { cfg: { tokens: 1730 } });
+    const some = await Promise.all(Array.from({ length: 20 }, () => tokens.fails()));
+    same("twenty at once, tokens for ten", [some.filter(([n]) => n === "ANSWER").length, tokens.tries()], [10, 10]);
+    same("and then what they cost is what counts", [(await tokens.fails())[0], tokens.spent().tokens], ["ANSWER", 165]);
+    const none = run("anthropic", says(claude()), { cfg: { tokens: 172 } });
+    same("one token short", [await none.fails(), none.tries(), none.spent()], [["Spent", { budget: "`fast` has 172 of its 172 tokens left, and this could take 173" }], 0, { calls: 0, tokens: 0 }]);
+    const usual = llmModels({ fast: { provider: "anthropic", model: "m", key: "KEY" } }).get("fast");
+    same("the usual limits", [usual.calls, usual.tokens], [50, 200000]);
+    // A run's limit and a request's, both held, and nothing counted where either says no.
+    const llm = { fast: { provider: "anthropic", model: "m", key: "KEY", calls: 3 } };
+    const whole = llmLimits(llm);
+    const one = () => run("anthropic", says(claude()), { hooks: { limits: [llmLimits({ fast: { ...llm.fast, calls: 2 } }), whole] } });
+    const first = one();
+    const second = one();
+    const names = [];
+    for (const r of [first, first, first, second, second]) names.push((await r.fails())[0]);
+    same("two limits at once", [names, whole.spent("fast").calls, second.spent().calls], [["ANSWER", "ANSWER", "Spent", "ANSWER", "Spent"], 3, 1]);
+  }
+
+  // The key.
+  for (const [provider, good] of both) {
+    const secret = "it sent sk_demo_not+a/real==key.";
+    const text = provider === "anthropic" ? claude({ content: [{ type: "text", text: secret }] }) : chat({ content: secret });
+    same(`${provider} repeats the key`, await run(provider, says(text)).ask(), "it sent ***.");
+    // The same with nothing cleared on the way, spelled so that only reading it shows it.
+    const spelled = JSON.stringify(text).replace("sk_demo", "\\u0073k_demo");
+    same(`${provider} repeats the key, spelled out`, await run(provider, says(good()), { hooks: { send: async () => ({ status: 200, headers: [], text: spelled }) } }).ask(), "it sent ***.");
+    // Written over two parts of the answer, and in the JSON the program reads out of it: each
+    // half came by as no key, and joined and read they are one.
+    if (provider === "anthropic") {
+      const halves = claude({ content: [{ type: "text", text: '{"mood":"\\u0073k_demo_not+a' }, { type: "text", text: '/real==key"}' }] });
+      same("a key over two parts, spelled out", await run(provider, says(halves)).ask({ schema }), '{"mood":"***"}');
+      const inBase64 = Buffer.from(KEY).toString("base64");
+      const coded = claude({ content: [{ type: "text", text: inBase64.slice(0, 9) }, { type: "text", text: inBase64.slice(9) }] });
+      same("a key over two parts, in base64", await run(provider, says(coded)).ask(), "***");
+    }
+    const parts = JSON.stringify({ error: { type: "x", message: `bad key sk_demo_not\u0007+a/real==key${"!".repeat(400)}` } });
+    const [name, carries] = await run(provider, says(good()), { hooks: { send: async () => ({ status: 401, headers: [], text: parts }) } }).fails();
+    ok(`${provider}, an error that repeats the key`, name === "Rejected" && carries.message.startsWith("bad key ***!!") && carries.message.length === 300 && carries.message.endsWith("…"), carries);
+    // Half a key at the cut is half a key told.
+    const cut = JSON.stringify({ error: { type: "x", message: `${"!".repeat(288)}${KEY}` } });
+    const half = await run(provider, says(good()), { hooks: { send: async () => ({ status: 400, headers: [], text: cut }) } }).fails();
+    ok(`${provider}, a key at the cut`, !half[1].message.includes("sk_"), half);
+    const thrown = await run(provider, says(good()), { hooks: { send: async () => { throw new Error(`Headers.append: "Bearer ${KEY}" is an invalid header value`); } } }).fails();
+    same(`${provider}, an engine that quotes the key`, thrown, ["Unreachable", { why: "the connection ended before the answer did" }]);
+  }
+  {
+    // Every key the run holds is taken out, in the loader's other spellings too.
+    const r = run("anthropic", says(claude({ content: [{ type: "text", text: `${Buffer.from(`x:${KEY}`).toString("base64")} and ${OTHER}` }] })), { secrets: new Map([["OTHER", { hosts: ["api.example.com"], header: "authorization", value: OTHER }]]) });
+    const got = await r.ask();
+    ok("the loader's own clearing", !got.includes(OTHER) && !Buffer.from(got, "base64").toString("latin1").includes("not+a"), got);
+    same("control characters in an error", await run("anthropic", wrong("x", "a\u001b[31mb\r\nc\u202ed", 400)).fails(), ["Rejected", { status: 400, message: "a[31mb cd" }]);
+    // A word that was given as a key isn't taken out of answers.
+    same("a short key", await run("openai", says(chat({ content: "ollama is a server" })), { settings: { KEY: "ollama" } }).ask(), "ollama is a server");
+
+    elsewhere = 0;
+    for (const status of [301, 302, 303, 307, 308]) for (const to of [`${HERE}/elsewhere`, `http://localhost:${server.address().port}/elsewhere`]) {
+      const m = run("anthropic", (req, res) => (res.writeHead(status, { location: to }), res.end()));
+      same(`a ${status} to ${to}`, [(await m.fails())[0], m.tries(), elsewhere], ["Unreachable", 1, 0]);
+    }
+    const named = (hosts) => new Map([["KEY", { hosts, header: "authorization", value: KEY }]]);
+    const kept = run("anthropic", says(claude()), { secrets: named(["api.example.com"]) });
+    const got2 = await kept.fails();
+    same("a key named for another host stays there", [got2[0], got2[1].status, kept.tries(), kept.spent().calls], ["Rejected", 0, 0, 0]);
+    const lets = run("anthropic", says(claude()), { secrets: named([new URL(HERE).host]) });
+    same("a key named for this one goes", await lets.ask(), "hello");
+    const missing = run("anthropic", says(claude()), { settings: {} });
+    same("no such key", [(await missing.fails())[1], missing.tries()], [{ status: 0, message: `this run has no key \`KEY\` that may go to \`${new URL(HERE).host}\`` }, 0]);
+    const odd = await run("anthropic", says(claude()), { settings: { KEY: "sk_demo_a\r\nx-evil: 1" } }).fails();
+    same("a key no header can hold", odd, ["Rejected", { status: 0, message: "the key `KEY` holds a character no header can" }]);
+  }
+
+  // Who may ask, and what.
+  {
+    const no = run("anthropic", says(claude()), { hooks: { granted: () => false } });
+    same("not granted", [await no.fails(), no.tries()], [["Rejected", { status: 0, message: "this run isn't granted `Llm(fast)`" }], 0]);
+    const other = run("anthropic", says(claude()), { hooks: { granted: () => true } });
+    for (const model of ["slow", "__proto__", "constructor", ""]) same(`no model \`${model}\``, (await other.fails({ model }))[1]?.status, 0);
+    for (const over of [{ maxTokens: 0 }, { maxTokens: -5 }, { maxTokens: 1.5 }, { maxTokens: "9" }, { maxTokens: null }, { prompt: 7 }, { prompt: null }, { system: 7 }, { schema: "x" }, { schema: [] }, { timeoutMs: 0 }, { timeoutMs: null }]) {
+      same(`a request with ${JSON.stringify(over)}`, [await other.fails(over), other.tries()], [["Rejected", { status: 0, message: "that isn't a request for a model" }], 0]);
+    }
+    same("not JSON", await other.raw("{").catch((e) => e.name), "Rejected");
+    same("a wait no timer can hold", await other.fails({ timeoutMs: 1e12 }), ["ANSWER", "hello"]);
+    const settled = other.tries();
+    for (const [what, name, value] of [["a page", "document", {}], ["a page's worker", "WorkerGlobalScope", class {}]]) {
+      globalThis[name] = value;
+      globalThis.location = { protocol: "https:" };
+      const got = await other.fails();
+      delete globalThis[name];
+      delete globalThis.location;
+      same(what, [got[1].status, other.tries()], [0, settled]);
+    }
+  }
+  const mistaken = (over) => {
+    try {
+      llmModels({ fast: { provider: "anthropic", model: "m", key: "KEY", ...over } });
+      return "taken";
+    } catch (e) {
+      return e.message;
+    }
+  };
+  for (const url of ["http://api.example.com", "http://10.0.0.1", "http://localhost.example.com", "http://127.0.0.1.example.com", "http://models.localhost", "http://localhost.:80", "http://127.0.0.2", "ftp://localhost", "https://me:pw@example.com", "https://example.com/?key=x", "https://example.com/#x", "nonsense"]) ok(`refused address ${url}`, mistaken({ url }).startsWith("the model `fast` has a `url`"), mistaken({ url }));
+  for (const url of ["https://api.example.com", "http://localhost:11434/v1/", "http://127.0.0.1:8000", "http://[::1]:8000", "http://2130706433:8000"]) same(`address ${url}`, mistaken({ url }), "taken");
+  for (const over of [{ provider: "other" }, { provider: "toString" }, { provider: "__proto__" }, { model: "" }, { key: undefined }, { key: 7 }, { calls: -1 }, { calls: "9" }, { tokens: NaN }, { tokens: Infinity }]) ok(`refused ${JSON.stringify(over)}`, mistaken(over) !== "taken");
+
+  // Node's `fetch` gives up after five minutes without a word, however long was asked for: the
+  // agent that connects is made without its limits, which is where they are set.
+  {
+    const at = Symbol.for(`undici.globalDispatcher.${parseInt(process.versions.undici, 10) >= 8 ? 2 : 1}`);
+    const shared = globalThis[at];
+    const made = [];
+    globalThis[at] = new (class Agent extends shared.constructor {
+      constructor(options) {
+        super(options);
+        if (options !== undefined) made.push([options.headersTimeout, options.bodyTimeout]);
+      }
+    })();
+    const got = await run("anthropic", says(claude())).fails();
+    globalThis[at] = shared;
+    same("no limit but the one asked for", [got, made], [["ANSWER", "hello"], [[0, 0]]]);
+  }
+
+  // Cancelling.
+  {
+    const open = run("anthropic", () => {});
+    const stop = new AbortController();
+    const waiting = open.fails({}, stop.signal);
+    while (open.tries() === 0) await new Promise((r) => setTimeout(r, 5));
+    stop.abort();
+    const began = performance.now();
+    same("cancelled", (await waiting)[1].why, "the call was cancelled");
+    for (let i = 0; i < 100 && !closed.has(open.model); i++) await new Promise((r) => setTimeout(r, 5));
+    ok("the connection closed", closed.get(open.model) === true && performance.now() - began < 600);
+    ok("and what was set aside stays spent", open.spent().tokens === 173, open.spent());
+    same("once, not again", open.tries(), 1);
+    const before = run("anthropic", says(claude()));
+    same("cancelled before it began", [(await before.fails({}, AbortSignal.abort()))[0], before.tries(), before.spent().calls], ["Unreachable", 0, 0]);
+    // While it waits to ask again, with the real wait.
+    const again = run("anthropic", wrong("rate_limit_error", "x", 429, { "retry-after": "4" }), { hooks: { sleep: undefined } });
+    const halt = new AbortController();
+    const start = performance.now();
+    const paused = again.fails({}, halt.signal);
+    setTimeout(() => halt.abort(), 150);
+    same("cancelled in a wait", [(await paused)[1].why, again.tries()], ["the call was cancelled", 1]);
+    ok("at once", performance.now() - start < 1500);
+  }
+  return bad;
+}
+
+// --- What each case is for ----------------------------------------------------------
+
+// Each defence, and the file without it: what is there, and what stands in its place. One
+// whose text has changed is reported, so the list is kept up with the file.
+const DEFENCES = [
+  ["the limit on calls", "if (now.calls >= limit.calls)", "if (false)"],
+  ["the limit on tokens", "if (tokens > limit.tokens - now.tokens)", "if (false)"],
+  ["tokens set aside before sending", "now.tokens += tokens;\n", ""],
+  ["calls counted before sending", "now.calls++;\n", "setTimeout(() => now.calls++, 20);\n"],
+  ["both limits asked before either is taken from", "for (const l of limits) {", "for (const l of limits.slice(0, 1)) {"],
+  ["what is set aside replaced by the report", "if (read.usage !== null) taken.settle(read.usage);", ""],
+  ["a bad report refused", "if (!counts.every((n) => Number.isSafeInteger(n) && n >= 0)) return null;", ""],
+  ["a report past any window refused", " || total > LLM_MOST ? null", " ? null"],
+  ["a report of nothing refused", "total === output || ", ""],
+  ["free text refused", "(text !== \"\" && output === 0) || ", ""],
+  ["the cached part of the input", 'llmGet(answer, "usage", "cache_read_input_tokens") ?? 0', "0"],
+  ["the prompt counted by its bytes", "new TextEncoder().encode(text).length", "text.length"],
+  ["a 5xx counted as spent", "if (outcome.free) taken.settle(0);", "taken.settle(0);"],
+  ["redirects not followed", "timeoutMs, maxBytes, 0, signal", "timeoutMs, maxBytes, 5, signal"],
+  ["the answer's size", "maxBytes: LLM_ANSWER", "maxBytes: 1e9"],
+  ["the time limit", "timeoutMs: left", "timeoutMs: 9000"],
+  ["one time limit for every try", "const left = Math.ceil(ends - now());", "const left = asked.timeoutMs;", "if (wait >= ends - now()) throw fail(last);", ""],
+  ["a longest wait", "Math.min(timeoutMs, LLM_LONGEST)", "timeoutMs"],
+  ["billing told from a rate limit", "LLM_BILLING.test(c)", "false"],
+  ["a 429 without a wait left alone", " && !(status === 429 && waitMs === null)", ""],
+  ["x-should-retry", ' && llmHeader(headers, "x-should-retry") !== "false"', ""],
+  ["two retries at most", "tries >= LLM_RETRIES", "tries >= 9"],
+  ["only some statuses tried again", "LLM_AGAIN.has(status)", "true"],
+  ["the wait it was told", "outcome.waitMs ?? 500", "500"],
+  ["a question it may have had not asked again", "again: unsent", "again: true"],
+  ["what was never sent given back", "if (e instanceof Error && e.unsent === true) taken.settle(0);", ""],
+  ["words that are words", 'typeof value === "string" ? value : undefined', "value ?? undefined"],
+  ["a refusal in a part of the content", 'text === "" && parts.length > 0', "false"],
+  ["the key cleared from an answer", "return hooks.clear(read.text);", "return read.text;"],
+  ["a key cleared in every spelling once an answer is read", "hideText(text, new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)])))", '[...secrets.keys()].reduce((t, name) => t.replaceAll(secretText(policy, name) ?? "\\0", "***"), text)'],
+  ["the key cleared from an error", "const plain = clear(text.replace(", "const plain = ((t) => t)(text.replace("],
+  ["the key cleared before the cut", "const plain = clear(text.replace(", "const plain = clear(text.slice(0, 295).replace("],
+  ["control characters taken out", '? " " : ""', "? c : c"],
+  ["an error's length", "plain.length <= 300", "true"],
+  ["an engine's words kept here", 'unsent ? "no connection could be made" : "the connection ended before the answer did"', "e.message"],
+  ["the loader's clearing", "    secrets,\n    settings: given.settings,", "    secrets: new Map(),\n    settings: given.settings,", "keysFor(policy, new URL(url)).includes(name) ? secretText(policy, name)", "keysFor({ secrets }, new URL(url)).includes(name) ? secretText({ secrets, settings: given.settings }, name)"],
+  ["a key kept to its hosts", "keysFor(policy, new URL(url)).includes(name) ?", "true ?"],
+  ["a key no header can hold", "/[^\\x21-\\x7e]/.test(key)", "false"],
+  ["the grant", "if (!hooks.granted(`Llm(${name})`))", "if (false)"],
+  ["no key in a page", "if (llmInPage())", "if (false)"],
+  ["no key in a page's worker", 'typeof document !== "undefined" ||\n  (', 'typeof document !== "undefined" ||\n  (false && '],
+  ["only what an answer has itself", '|| !llmOwn(from, key)', ""],
+  ["https", 'if (at.protocol !== "https:" && !(at.protocol === "http:" && local))', "if (false)"],
+  ["http for this machine only", "|\\[::1\\])$/", "|\\[::1\\])/"],
+  ["http for a name that is always this machine", "/^(?:localhost", "/^(?:(?:.+\\.)?localhost"],
+  ["no key in an address", 'if (at.username !== "" || at.password !== "" || at.search !== "" || at.hash !== "")', "if (false)"],
+  ["thinking left out", 'llmGet(block, "type") === "text"', "true"],
+  ["an unknown reason to stop", 'if (stop === "end_turn") return', 'if (stop !== "refusal" && stop !== "max_tokens") return'],
+  ["`store: false`", "      store: false,\n", ""],
+  ["the call cancelled at the provider", "[], body, undefined, \"\", timeoutMs, maxBytes, 0, signal ?? new AbortController().signal", "[], body, undefined, \"\", timeoutMs, maxBytes, 0, new AbortController().signal"],
+  ["a wait ended by cancelling", 'else signal?.addEventListener("abort", done, { once: true });', ""],
+  ["nothing sent once cancelled", "if (signal?.aborted) throw cancelled();\n      const left", "const left"],
+];
+
+const began = performance.now();
+let failed = 0;
+const bad = await cases(await join(LLM));
+for (const b of bad) console.log(`BAD ${b}`);
+failed += bad.length;
+console.log(`${count} checks, ${bad.length} failed, in ${((performance.now() - began) / 1000).toFixed(1)} s`);
+
+if (process.argv.includes("--defences")) {
+  for (const [what, ...swaps] of DEFENCES) {
+    let without = LLM;
+    let there = true;
+    for (let i = 0; i < swaps.length; i += 2) {
+      if (!without.includes(swaps[i])) there = false;
+      without = without.replace(swaps[i], () => swaps[i + 1]);
+    }
+    // A file that no longer loads says nothing of the cases.
+    const module = there ? await join(without).catch(() => null) : null;
+    const found = module === null ? [] : await cases(module, true).catch((e) => [e.message]);
+    if (found.length === 0) failed++;
+    const shown = module === null ? "the file isn't as it was when this was written" : (found[0] ?? "nothing failed").slice(0, 110);
+    console.log(`${found.length === 0 ? "BAD " : ""}without ${what}: ${shown}`);
+  }
+}
+server.closeAllConnections();
+server.close();
+process.exit(failed === 0 ? 0 : 1);

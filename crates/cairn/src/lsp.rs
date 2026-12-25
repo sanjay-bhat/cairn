@@ -261,6 +261,8 @@ struct Project {
     by_uri: HashMap<String, String>,
     /// The other way: the URI to give the editor for a file of the project.
     uris: HashMap<String, String>,
+    /// Its migrations as they were read, if it has a database: its SQL is held to them.
+    migrations: Option<Vec<(String, String)>>,
 }
 
 #[derive(Default)]
@@ -487,6 +489,7 @@ impl Server {
         };
         let real = std::fs::canonicalize(&path).unwrap_or(path);
         let mut project = Project {
+            migrations: (found.database.as_ref()).map(|_| crate::project::migrations_now(&root)),
             root,
             ..Project::default()
         };
@@ -523,6 +526,7 @@ impl Server {
     /// Reads again from disk the project's files the editor doesn't have open: another
     /// tool, or an agent, may have changed them.
     fn refresh(&mut self) {
+        self.refresh_tables();
         let Some(project) = &self.project else { return };
         for (uri, key) in &project.by_uri {
             if self.open.contains_key(uri) {
@@ -531,6 +535,25 @@ impl Server {
             if let Ok(text) = crate::inside::read(&project.root, std::path::Path::new(key)) {
                 self.db.set_file(key, text);
             }
+        }
+    }
+
+    /// Reads the project again if its migrations changed: a new one gives its queries other
+    /// tables. While one is wrong, the tables stay as they were.
+    fn refresh_tables(&mut self) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        let Some(known) = &mut project.migrations else {
+            return;
+        };
+        let now = crate::project::migrations_now(&project.root);
+        if *known == now {
+            return;
+        }
+        *known = now;
+        if let Ok(found) = crate::project::load(&project.root) {
+            self.db.set_project(found.layout);
         }
     }
 
@@ -554,6 +577,7 @@ impl Server {
     fn set_text(&mut self, uri: &str, text: String) -> Vec<Value> {
         self.open.insert(uri.to_string(), text.clone());
         self.join_project(uri);
+        self.refresh_tables();
         let key = self.key(uri);
         self.db.set_file(&key, text);
         let mut out = vec![self.published(uri)];
@@ -1249,6 +1273,45 @@ mod tests {
             out.replace_range(from..to, new);
         }
         out
+    }
+
+    /// Decision 0113: SQL is held to the project's migrations as they are now, and to those
+    /// before them while the newest is wrong.
+    #[test]
+    fn a_new_migration_is_seen_without_starting_again() {
+        let root = std::env::temp_dir().join(format!("cairn-lsp-db-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("db")).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
+        let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
+        write(
+            "cairn.toml",
+            "[package]\nname = \"shop\"\n\n[database]\ndialect = \"sqlite\"\nfile = \"a.db\"\n",
+        );
+        write(
+            "db/0001-a.sql",
+            "create table users (id integer primary key) strict;\n",
+        );
+        let main = "using Std.Db;\nuses Db;\n\nrecord User(long Id, string? Nick);\n\nlet db = (await Db.Open())?;\nlet _ = await db.Query<User>(\"select id, nick from users\");\n";
+        write("src/main.crn", main);
+        let uri = path_uri(&root.join("src/main.crn"));
+        let mut server = Server::default();
+        let mut said = || {
+            let out = server.set_text(&uri, main.to_string());
+            out.iter().map(Value::to_json).collect::<String>()
+        };
+        assert!(said().contains("has no column `nick`"));
+        write(
+            "db/0002-b.sql",
+            "alter table users add column nick integer;\n",
+        );
+        assert!(said().contains("User.Nick"));
+        write("db/0002-b.sql", "alter table users add colum nick;\n");
+        assert!(said().contains("User.Nick"));
+        write("db/0002-b.sql", "alter table users add column nick text;\n");
+        assert!(said().contains("\"diagnostics\":[]"));
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

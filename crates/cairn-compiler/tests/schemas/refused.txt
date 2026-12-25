@@ -1,0 +1,87 @@
+a model can't be asked for a `Tagged`: `Tagged.Tags` is a `Map<string, int>`, and not every provider takes an object of any keys
+    use a list of records, each with a key and a value
+
+a model can't be asked for a `Deep`: `Deep.Items[].Tags` is a `Map<string, int>`, and not every provider takes an object of any keys
+    use a list of records, each with a key and a value
+
+a model can't be asked for a `Holder`: `Holder.Full.Inside.Items[].Tags` is a `Map<string, int>`, and not every provider takes an object of any keys
+    use a list of records, each with a key and a value
+
+a model can't be asked for a `Map<string, int>`: not every provider takes an object of any keys
+    use a list of records, each with a key and a value
+
+a model can't be asked for a `List<Map<string, int>>`: `List<Map<string, int>>[]` is a `Map<string, int>`, and not every provider takes an object of any keys
+    use a list of records, each with a key and a value
+
+a model can't be asked for a `Tree`: `Tree.Children[]` is a `Tree` inside a `Tree`: not every provider takes a type that holds itself
+    use a list of records that each name their parent, by an id
+
+a model can't be asked for a `Ping`: `Ping.Next.Back` is a `Ping` inside a `Ping`: not every provider takes a type that holds itself
+    use a list of records that each name their parent, by an id
+
+a model can't be asked for a `Nest<int>`: `Nest<int>.Inner.Inner.Inner.Inner.Inner.Inner.Inner.Inner.Inner` is a type too large to write out
+    use a record that isn't generic
+
+a model can't be asked for a `Wide<int>`: `Wide<int>.Inner.Inner.Inner` is a type too large to write out
+    use a record that isn't generic
+
+a model can't be asked for a `Twice`: `Twice.Other` would be `user_id` in JSON, beside another `userId`
+    give it a name of its own: `[Name("...")]`
+
+a model can't be asked for a `Kinds`: `Kinds.Bad.Kind` would be `kind` in JSON, beside another `kind`
+    give it a name of its own: `[Name("...")]`
+
+a model can't be asked for a `Sets`: `Sets.Ids` is a `Set<int>`, and no provider holds a list to items that differ
+    use a `List`, and make a set of the answer
+
+a model can't be asked for a `Tuples`: `Tuples.Both` is a `(int, string)`, and not every provider takes a list whose items each have a type
+    use a record, whose fields have names the model can go by
+
+a model can't be asked for a `Results`: `Results.Done` is a `Result<int, string>`, and which half it is would be a `bool` with no name of its own
+    use an enum with a case for each
+
+a model can't be asked for a `Buffers`: `Buffers.Raw` is a `Bytes`, and a buffer has no JSON form
+    use a `string`, or a list of numbers
+
+a model can't be asked for a `Queue`: `Queue.Waiting` is a `Deque<int>`, and a `Deque` has no JSON form
+    use a `List`
+
+a model can't be asked for a `Funcs`: `Funcs.Next` is a `Func<int, int>`, and a function has no JSON form
+    use an enum of what may be done
+
+a model can't be asked for a `Patched`: `Patched.Age` is a `Patch<int>`, and an answer can't leave a property out, which is how `Keep` is said
+    use a `T?`, or an enum of your own
+
+a model can't be asked for a `Hidden`: `Hidden.Key` is a `Secret<string>`, and a secret has no JSON form
+    leave the field out
+
+a model can't be asked for a `Timed`: `Timed.Took` is a `Duration`, and it is opaque: what it is made of doesn't show outside its file
+    ask for what it is made from, and make it from the answer
+
+a model can't be asked for a `Email`: it is opaque: what it is made of doesn't show outside its file
+    ask for what it is made from, and make it from the answer
+
+a model can't be asked for a `Mailed`: `Mailed.To` is a `Email`, and it is opaque: what it is made of doesn't show outside its file
+    ask for what it is made from, and make it from the answer
+
+a model can't be asked for a `Counted`: `Counted.By` is a `Counter`, and a class has no JSON form
+    use a record
+
+a model can't be asked for a `Counter`: a class has no JSON form
+    use a record
+
+a model can't be asked for a `Shaped`: `Shaped.Shapes[]` is a `Shape`, and which type is behind an interface isn't known
+    use an enum with a case for each type it may be
+
+a model can't be asked for a `Doubled`: `Doubled.Gaps[]` is a `int??`, and `None` and `Some(None)` would both be `null`
+    use one `?`, or an enum with a case for each
+
+a model can't be asked for a `T1`: `T1.In.In.In.In.In.In.In.In.In.In` is more than 10 levels deep: that is the most every provider takes, counting each list and each record
+    make it flatter, or ask for the parts one at a time
+
+a model can't be asked for a `List<T2>`: `List<T2>[].In.In.In.In.In.In.In.In` is more than 10 levels deep: that is the most every provider takes, counting each list and each record
+    make it flatter, or ask for the parts one at a time
+
+a model can't be asked for a `Seventeen`: `Seventeen.Last[]` is the 17th place with a choice: a schema every provider takes has at most 16, counting each `T?` and each enum with data wherever it is used
+    make some of them plain types, or ask for the parts one at a time
+

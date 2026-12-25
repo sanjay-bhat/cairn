@@ -11,20 +11,33 @@ use crate::codegen::{self, TestInfo};
 use crate::db::Database;
 use crate::diag::{json_str, Diagnostic, SourceFile};
 use crate::project::Layout;
+use crate::recordings::{self, Asking, Asks};
+use crate::services::Model;
 use std::time::Duration;
 
 /// Gives a file's text, by its path, or what to say when it can't be read.
 pub type Read<'a> = dyn Fn(&str) -> Result<String, String> + 'a;
 
-/// Runs a module of tests under the runner, with what is granted, and gives back what the
-/// runner wrote and how it ended.
-pub type Run<'a> = dyn FnMut(&[u8], &[TestInfo], &[String]) -> Result<Finished, String> + 'a;
+/// Runs a module of tests under the runner, with what is granted, what answers a model's
+/// questions and the project's database, and gives back what the runner wrote and how it
+/// ended.
+pub type Run<'a> = dyn FnMut(
+        &[u8],
+        &[TestInfo],
+        &[String],
+        &Asks,
+        Option<&crate::migrations::Database>,
+    ) -> Result<Finished, String>
+    + 'a;
 
-/// A project as its tests need it: its name, its files and what its manifest grants tests.
+/// A project as its tests need it: its name, its files, what its manifest grants tests, its
+/// folder from where the command runs, and its models.
 pub struct Project<'a> {
     pub name: &'a str,
     pub layout: &'a Layout,
     pub test_grant: &'a [String],
+    pub root: String,
+    pub models: &'a [Model],
 }
 
 /// Whether a grant covers a capability: `Db` covers `Db.Read`.
@@ -42,6 +55,10 @@ pub const ENV_HELP: &str = "help: NAME is a setting the program reads. A secret 
 
 /// What granting `Reveal` gives away, said where the command is told how to (decision 0102).
 pub const REVEAL_HELP: &str = "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
+
+/// What granting `Llm` gives, and how to give less (decision 0114).
+pub const LLM_HELP: &str =
+    "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
 
 /// Capabilities as a command to type grants them: `Env` is granted by name only (decision
 /// 0100), so it is shown as `Env(NAME)`, in quotes for the shell.
@@ -146,14 +163,15 @@ pub fn test_unit(
     limit: Option<Duration>,
     doc_tests: bool,
     granted: &[String],
+    asking: &Asking,
     run: &mut Run,
 ) -> Result<Vec<(String, FileResult)>, String> {
     match unit {
-        Unit::File(i) => Ok(test_file(&files[*i], read, limit, doc_tests, granted, run)?
-            .map(|r| vec![(files[*i].clone(), r)])
-            .unwrap_or_default()),
+        Unit::File(i) => test_file(&files[*i], read, limit, doc_tests, granted, asking, run),
         Unit::Project(n, wanted) => match &projects[*n] {
-            Ok(project) => test_project(project, wanted, read, limit, doc_tests, granted, run),
+            Ok(project) => test_project(
+                project, wanted, read, limit, doc_tests, granted, asking, run,
+            ),
             Err(why) => Ok(vec![(
                 wanted[0].0.clone(),
                 FileResult::Broken(format!("error: {why}\n")),
@@ -172,20 +190,30 @@ pub fn test_all(
     limit: Option<Duration>,
     doc_tests: bool,
     granted: &[String],
+    asking: &Asking,
     run: &mut Run,
 ) -> Result<Vec<(String, FileResult)>, String> {
     let mut results = Vec::new();
     for unit in units(files, member_of) {
         results.extend(test_unit(
-            &unit, files, projects, read, limit, doc_tests, granted, run,
+            &unit, files, projects, read, limit, doc_tests, granted, asking, run,
         )?);
     }
     Ok(results)
 }
 
 /// The runner for `tests` of the module `wasm`, under what `granted` grants: each test's
-/// setup and export, and what it allows itself that isn't granted, written in.
-pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
+/// setup and export, what it allows itself that isn't granted, and its recording, written in.
+///
+/// Each test of a project with a database gets one of its own, in memory, with the project's
+/// migrations applied and nothing in it (decision 0113).
+pub fn runner(
+    wasm: &[u8],
+    tests: &[TestInfo],
+    granted: &[String],
+    asks: &Asks,
+    database: Option<&crate::migrations::Database>,
+) -> String {
     let parents = codegen::declared_parents(wasm);
     // For each test: the function that makes its file's `let`s (or nothing), and the test.
     let exports: Vec<String> = tests
@@ -204,7 +232,12 @@ pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
             } else {
                 json_str(&missing.join(","))
             };
-            format!("[{setup}, {}, {needs}]", json_str(&t.export))
+            let replay = t.replay.as_deref().map_or("null".to_string(), json_str);
+            format!(
+                "[{setup}, {}, {needs}, {replay}, {}]",
+                json_str(&t.export),
+                json_str(&t.name)
+            )
         })
         .collect();
     // The module declares what all its tests allow themselves, and starts only if all of it
@@ -232,9 +265,33 @@ pub fn runner(wasm: &[u8], tests: &[TestInfo], granted: &[String]) -> String {
         }
         all.extend(given);
     }
-    RUNNER
-        .replace("__TESTS__", &format!("[{}]", exports.join(", ")))
-        .replace("__GRANT__", &format!("[{}]", all.join(", ")))
+    // Every test may reach a question to a model, and it is answered from the test's
+    // recording, or the loader says that it has none (decision 0115).
+    if !all.iter().any(|c| c == "\"Llm\"") {
+        all.push(json_str("Llm"));
+    }
+    if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
+        all.push(json_str("Db"));
+    }
+    let (recordings, told) = recordings::in_runner(tests, asks);
+    let given = format!(
+        "{{ tests: [{}], grant: [{}], memory: {}, answers: {told} }}",
+        exports.join(", "),
+        all.join(", "),
+        database.map_or("undefined".into(), |d| d.for_tests()),
+    );
+    let [head, middle, tail] = runner_parts();
+    [head, &recordings, middle, &given, tail].concat()
+}
+
+/// The runner around its two places. They are found in the runner's own text and nowhere
+/// else: what goes in is the project's, and a place looked for in that too would be found in
+/// a migration's comment or a grant that says its name, with what goes there put inside a
+/// string of JavaScript, whose quotes would end it (the AI library's review).
+fn runner_parts() -> [&'static str; 3] {
+    let (head, rest) = RUNNER.split_once("__RECORDINGS__\n").expect("its place");
+    let (middle, tail) = rest.split_once("__GIVEN__").expect("its place");
+    [head, middle, tail]
 }
 
 /// What the runner wrote to `results.txt`, a row of fields for each test that finished.
@@ -253,7 +310,31 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
     } else {
         text_report(results)
     };
+    let unused = unused_lines(results);
+    if json && !unused.is_empty() {
+        let list: Vec<String> = unused
+            .iter()
+            .map(|(file, lines)| {
+                let lines: Vec<String> = lines.iter().map(|n| n.to_string()).collect();
+                format!(
+                    "{{\"file\":{},\"lines\":[{}]}}",
+                    json_str(file),
+                    lines.join(",")
+                )
+            })
+            .collect();
+        out.truncate(out.trim_end().len() - 1);
+        out.push_str(&format!(",\"unused_recordings\":[{}]}}\n", list.join(",")));
+    }
     if !json {
+        for (file, lines) in &unused {
+            let list: Vec<String> = lines.iter().map(|n| n.to_string()).collect();
+            out.push_str(&format!(
+                "note: no test asks for {} {} of {file}\n",
+                if lines.len() == 1 { "line" } else { "lines" },
+                list.join(", ")
+            ));
+        }
         let total = passed + failed;
         let skipped = results
             .iter()
@@ -296,10 +377,12 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
     (out, failed == 0 && broken == 0)
 }
 
-/// The runner. `__TESTS__` becomes the tests to run, in order: for each, the export that
-/// makes its file's top-level `let`s (or `null`) and the export that is the test. It writes one line per
-/// finished test to `results.txt`: fields separated by tabs, each percent-encoded, so
-/// nothing a test prints or panics with can be taken for a separator.
+/// The runner. `__GIVEN__` becomes what it is told, and `__RECORDINGS__` `recordings.mjs`
+/// where a test needs it (`runner_parts`). `tests` is the tests to run, in order: for each,
+/// the export that makes its file's top-level `let`s (or `null`) and the export that is the
+/// test. It writes one line per finished test to `results.txt`: fields separated by tabs,
+/// each percent-encoded, so nothing a test prints or panics with can be taken for a
+/// separator.
 ///
 /// The tests run on a second thread. The first only watches: a test that loops for ever
 /// keeps its own thread busy, and something has to notice when whoever started the
@@ -307,6 +390,7 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
 pub const RUNNER: &str = r#"import { instantiate, asPanic, cairnFrames } from "./p.mjs";
 import { appendFileSync, writeFileSync, rmSync } from "node:fs";
 import { Worker, isMainThread } from "node:worker_threads";
+__RECORDINGS__
 if (isMainThread) {
   const worker = new Worker(new URL(import.meta.url));
   worker.on("error", (e) => {
@@ -327,17 +411,15 @@ if (isMainThread) {
   process.stdin.on("end", gone).on("close", gone).on("error", gone);
   process.stdin.resume();
 } else {
-const tests = __TESTS__;
+// `memory` is the migrations of the project's database, and `answers` what answers a model's
+// questions, where a test names a recording (decision 0115).
+const { tests, grant, memory, answers } = __GIVEN__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
-for (const [setup, name, needs] of tests) {
-  // A test that allows itself a capability this run doesn't grant isn't run (decision
-  // 0063).
-  if (needs !== null) {
-    appendFileSync(file, ["skip", needs, "", "", "", "", "0", ""].map((f) => encodeURIComponent(f)).join("\t") + "\n");
-    continue;
-  }
+const wrote = (row) => appendFileSync(file, row.map((f) => encodeURIComponent(f)).join("\t") + "\n");
+// One test's row. `asking` answers its questions, from its recording or for one.
+const runOne = async ([setup, name], asking) => {
   const start = performance.now();
   // What the test prints stays with the test.
   let printed = "";
@@ -363,7 +445,7 @@ for (const [setup, name, needs] of tests) {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -402,9 +484,29 @@ for (const [setup, name, needs] of tests) {
       panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ") || f.includes("(")).join("\n") : "",
     ];
   }
+  if (asking) row = await answers.finish(asking, row);
   const ms = (performance.now() - start).toFixed(2);
-  appendFileSync(file, [...row, ms, printed].map((f) => encodeURIComponent(f)).join("\t") + "\n");
+  return [...row, ms, printed];
+};
+// The tests that name a recording, where the run records: asked before any other is run, so
+// that what will be asked is said before anything is.
+const replays = [];
+for (const [i, [, , needs, replay, title]] of tests.entries()) if (needs === null && replay !== null) replays.push({ i, test: title, file: replay });
+const recorded = answers?.records && replays.length > 0 ? await answers.recordAll(replays, (i, asking) => runOne(tests[i], asking)) : new Map();
+const passed = new Set();
+for (const [i, test] of tests.entries()) {
+  const [, , needs, replay, title] = test;
+  // A test that allows itself a capability this run doesn't grant isn't run (decision
+  // 0063).
+  if (needs !== null) {
+    wrote(["skip", needs, "", "", "", "", "0", ""]);
+    continue;
+  }
+  const row = recorded.get(i) ?? (await runOne(test, replay === null ? null : answers.start(title, replay, false)));
+  if (row[0] === "ok") passed.add(i);
+  wrote(row);
 }
+for (const row of answers?.unused(tests.flatMap(([, , , file, test], i) => (file === null ? [] : [{ test, file, ok: passed.has(i) }]))) ?? []) wrote(row);
 }
 "#;
 
@@ -472,6 +574,25 @@ pub enum FileResult {
     /// The file is fine, but uses something a later phase compiles: what, in a few words.
     Skipped(String),
     Ran(Vec<TestResult>),
+    /// Not a file of tests but a recording: its lines that no test asked for.
+    Unused(Vec<usize>),
+}
+
+/// The recordings with lines no test asked for. One that two files outside a project name
+/// comes from each, and what either asked for is used.
+fn unused_lines(results: &[(String, FileResult)]) -> Vec<(&str, Vec<usize>)> {
+    let mut out: Vec<(&str, Vec<usize>)> = Vec::new();
+    for (file, result) in results {
+        let FileResult::Unused(lines) = result else {
+            continue;
+        };
+        match out.iter_mut().find(|(f, _)| f == file) {
+            Some((_, seen)) => seen.retain(|n| lines.contains(n)),
+            None => out.push((file, lines.clone())),
+        }
+    }
+    out.retain(|(_, lines)| !lines.is_empty());
+    out
 }
 
 /// Code examples in doc comments, as tests added after the file's own text.
@@ -652,6 +773,13 @@ pub struct Finished {
 }
 
 impl Finished {
+    /// What the runner says after the tests, of their recordings.
+    fn unused(&self) -> impl Iterator<Item = (String, FileResult)> {
+        recordings::unused(&self.rows)
+            .into_iter()
+            .map(|(file, lines)| (file, FileResult::Unused(lines)))
+    }
+
     /// The result of test `i` of the run, a test named `name` on `line`. `place` turns the
     /// offset an `Assert` failed at into the file it is in (if not the test's own) and
     /// its line and column; `moved` is as `frame` takes it.
@@ -741,18 +869,20 @@ fn gaps(errors: &[&Diagnostic]) -> String {
 }
 
 /// Tests one file that is no project's (decision 0024): built with its tests, which `run`
-/// runs, and what came back made results. `None` when it has no tests.
+/// runs, and what came back made results. Nothing when it has no tests.
 pub fn test_file(
     path: &str,
     read: &Read,
     limit: Option<Duration>,
     doc_tests: bool,
     granted: &[String],
+    asking: &Asking,
     run: &mut Run,
-) -> Result<Option<FileResult>, String> {
+) -> Result<Vec<(String, FileResult)>, String> {
+    let one = |result: FileResult| Ok(vec![(path.to_string(), result)]);
     let file = match Tested::read(path, read, doc_tests) {
         Ok(f) => f,
-        Err(why) => return Ok(Some(FileResult::Broken(why))),
+        Err(why) => return one(FileResult::Broken(why)),
     };
     let mut db = Database::new();
     db.set_file(path, &file.source.text);
@@ -767,17 +897,25 @@ pub fn test_file(
             let later = errors.iter().all(|d| codegen::later_phase_gap(d));
             if later {
                 if !db.outline(path).contains("test \"") {
-                    return Ok(None);
+                    return Ok(Vec::new());
                 }
-                return Ok(Some(FileResult::Skipped(gaps(&errors))));
+                return one(FileResult::Skipped(gaps(&errors)));
             }
-            return Ok(Some(FileResult::Broken(file.errors(&errors))));
+            return one(FileResult::Broken(file.errors(&errors)));
         }
     };
     if tests.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let finished = run(&wasm, &tests, granted)?;
+    // A file that is no project's keeps its recordings beside it.
+    let folder = path.rfind(['/', '\\']).map_or("", |i| &path[..i.max(1)]);
+    let finished = run(
+        &wasm,
+        &tests,
+        granted,
+        &Asks::new(folder, asking, &[]),
+        None,
+    )?;
     let place = |offset: u32| (None, file.place(offset));
     let moved = |_: &str, line: usize, col: usize| file.moved(line, col);
     let out = tests
@@ -788,7 +926,9 @@ pub fn test_file(
             finished.result(i, &t.name, line, limit, &place, &moved)
         })
         .collect();
-    Ok(Some(FileResult::Ran(out)))
+    let mut out = vec![(path.to_string(), FileResult::Ran(out))];
+    out.extend(finished.unused());
+    Ok(out)
 }
 
 /// Tests files of one project (decision 0039). The project is built once, as one program
@@ -796,6 +936,7 @@ pub fn test_file(
 /// named, and as the project knows it) are run. What comes back is a result for each
 /// file that has one, under the name it was given; a file that wasn't named is there
 /// only if it is why nothing could run.
+#[allow(clippy::too_many_arguments)]
 pub fn test_project(
     found: &Project,
     wanted: &[(String, String)],
@@ -803,6 +944,7 @@ pub fn test_project(
     limit: Option<Duration>,
     doc_tests: bool,
     granted: &[String],
+    asking: &Asking,
     run: &mut Run,
 ) -> Result<Vec<(String, FileResult)>, String> {
     // The project's own list (`[test] grant` in `cairn.toml`) adds to the flags.
@@ -886,14 +1028,21 @@ pub fn test_project(
     // A test's place says which file it is in.
     let file_of = |offset: u32| crate::diag::Span::at(offset).file();
     let local = |offset: u32| crate::diag::Span::at(offset).local().start;
-    let tests: Vec<TestInfo> = tests
+    let (tests, others): (Vec<TestInfo>, Vec<TestInfo>) = tests
         .into_iter()
-        .filter(|t| is_wanted(file_of(t.offset)))
-        .collect();
+        .partition(|t| is_wanted(file_of(t.offset)));
     if tests.is_empty() {
         return Ok(out);
     }
-    let finished = run(&wasm, &tests, granted)?;
+    let mut asks = Asks::new(&found.root, asking, found.models);
+    asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
+    let finished = run(
+        &wasm,
+        &tests,
+        granted,
+        &asks,
+        found.layout.database.as_ref(),
+    )?;
     // A frame names its file as the project knows it, once a project's module says where
     // its instructions came from; until then a frame has no place to move.
     let moved = |file: &str, line: usize, col: usize| match files.iter().find(|f| f.path == file) {
@@ -923,6 +1072,7 @@ pub fn test_project(
     for (n, results) in by_file {
         out.push((named(&members[n].path), FileResult::Ran(results)));
     }
+    out.extend(finished.unused());
     Ok(out)
 }
 
@@ -997,6 +1147,9 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
     let mut out = String::new();
     let (mut passed, mut failed, mut broken) = (0, 0, 0);
     for (path, result) in files {
+        if matches!(result, FileResult::Unused(_)) {
+            continue;
+        }
         out.push_str(path);
         out.push('\n');
         match result {
@@ -1010,6 +1163,7 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
             FileResult::Skipped(what) => {
                 out.push_str(&format!("  skip  not compiled yet: {what}\n"));
             }
+            FileResult::Unused(_) => {}
             FileResult::Ran(tests) => {
                 for t in tests {
                     let name = one_line(&t.name);
@@ -1087,6 +1241,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
             FileResult::Skipped(what) => {
                 error = format!(",\"skipped\":{}", json_str(what));
             }
+            FileResult::Unused(_) => continue,
             FileResult::Ran(tests) => {
                 for t in tests {
                     if let Some(needs) = &t.not_run {
@@ -1157,6 +1312,63 @@ mod tests {
 
     /// A grant covers as a `uses` clause does (chapter 3): the dot rule, and `Db.Write`,
     /// which includes reading, for `Db.Read`; never the other way round.
+    /// What a project says goes into the runner once, as text, whatever it says: the name of a
+    /// place in the runner's own text among it, which was filled in a second time.
+    #[test]
+    fn nothing_a_project_says_is_filled_in_twice() {
+        let said = "__GIVEN____RECORDINGS__\n__TESTS____GRANT____DATABASE____ASKS__";
+        let quoted = json_str(said);
+        let test = TestInfo {
+            name: said.into(),
+            export: said.into(),
+            offset: 0,
+            setup: Some(said.into()),
+            allows: vec![said.into()],
+            replay: Some(said.into()),
+        };
+        let asks = Asks {
+            root: said.into(),
+            models: vec![crate::services::Model {
+                name: said.into(),
+                provider: said.into(),
+                model: said.into(),
+                key: Some(said.into()),
+                url: Some(said.into()),
+                calls: 1,
+                tokens: 1,
+            }],
+            record: None,
+            partial: vec![said.into()],
+        };
+        let migration = (
+            "db/0001-a.sql".to_string(),
+            format!("/* {said} */ CREATE TABLE a (id INTEGER PRIMARY KEY) STRICT;"),
+        );
+        let database = crate::migrations::database(vec![migration]).unwrap();
+        let module = [0, b'a', b's', b'm', 1, 0, 0, 0];
+        let out = runner(&module, &[test], &[], &asks, Some(&database));
+        let [head, middle, tail] = runner_parts();
+        let recordings = include_str!("recordings.mjs");
+        let given = out
+            .strip_prefix(head)
+            .and_then(|o| o.strip_prefix(recordings))
+            .and_then(|o| o.strip_prefix(middle))
+            .and_then(|o| o.strip_suffix(tail))
+            .expect("the runner's own text is as it was");
+        // The export, its setup, what it needs, its recording and its name; the project's
+        // folder and as it is shown; the model's five; and the recording left out.
+        let shown = json_str(&format!("{said}/"));
+        assert_eq!(
+            given.matches(&quoted).count() + given.matches(&shown).count(),
+            13
+        );
+        assert_eq!(
+            given.matches("__GIVEN__").count(),
+            14,
+            "and the migration's"
+        );
+    }
+
     #[test]
     fn a_grant_covers_as_the_compiler_does() {
         assert!(covers("Db", "Db.Read"));

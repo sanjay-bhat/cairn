@@ -1,0 +1,7 @@
+error[C0314]: `Db.Open` needs a database, and this program has none
+  --> errors/C0314-no-database.crn:7:17
+   |
+ 7 | let db = (await Db.Open())?;
+   |                 ^^^^^^^^^ no `[database]` in a `cairn.toml`
+   = note: SQL is checked against the tables a project's migrations make: add `[database]` with `dialect = "sqlite"` and `file = "data/app.db"` to its `cairn.toml`, and the first migration as `db/0001-tables.sql`
+

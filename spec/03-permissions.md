@@ -33,7 +33,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Spawn` | Starting workers |
 | `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
 | `Tool` | Calling a tool the host handed the program, such as an MCP server's. Each tool has a capability of its own, a narrower one of `Tool` ([Capabilities a file declares](#capabilities-a-file-declares), [decision 0093](../docs/decisions/0093-code-modes-runner.md)) |
-| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), after v0.1) |
+| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant that names tables or caps rows comes later ([chapter 8](08-databases.md)) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.
 
@@ -197,7 +197,8 @@ Until the standard library's own files declare what they use, the compiler holds
 
   This machine, private networks and the addresses where a cloud answers a machine about itself are refused, however they are spelled, unless a grant names that very host. The address a name leads to is checked as the connection is made, so a public name for a private address is refused too; the exception is a cloud's own, which only a grant of the address reaches. Every redirect is held to the same rules. The program gets `HttpError.Refused`, whose text says what to grant. In a shell the parentheses need quotes: `--grant "Net(api.example.com)"`.
 - **`Env` is granted by name only,** `Env(PORT)`; plain `Env` isn't a grant. A secret is named with where it may go, `cairn run --secret STRIPE_KEY=api.stripe.com` or `[run.secrets]` in the manifest, and naming it is the grant ([chapter 7](07-runtime.md#settings-and-secrets)).
-- Hosts configure what other capabilities reach: which model providers `Llm` routes to, and which directory `Fs` sees.
+- **`Llm` can be granted for one model,** by the name the run gives it: `Llm(fast)`. `Llm` alone is every model the run names, with `--model` or `[llm.<name>]` in the manifest ([chapter 5](05-ai.md#models-and-providers)). Neither gives the program `Net`, or the key.
+- Hosts configure what other capabilities reach, such as which directory `Fs` sees.
 
 ## Budgets
 

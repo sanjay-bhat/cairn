@@ -65,7 +65,7 @@ Code mode's programs get neither. This is what `cairn run`, or a host that calls
 
 - **A program without `Reveal` can't read a key the host holds.** It has the key's name; the text is put in as a request leaves. Printed, logged, compared, written as JSON or handed to JavaScript, the value is refused or shows as `Secret(***)`.
 - **The key goes only to the hosts named for it,** in the header named for it, over `https` (or plain `http` to the same machine, `127.0.0.1` or `localhost`, and nowhere else), and not on to another origin in a redirect.
-- **An answer comes without the key.** Every answer, from any host, is cleared of every key the run's host holds, whether or not the program asks for one ([decision 0111](decisions/0111-every-answer-is-cleared.md)). It is cut into pieces by a rule that never looks at whether the text is like the key. No answer says how long it was. From a host named for a key, parts of answers (`Range`) and codings the host can't undo are refused.
+- **An answer comes without the key.** Every answer, from any host, is cleared of every key the run's host holds, whether or not the program asks for one ([decision 0111](decisions/0111-every-answer-is-cleared.md)). A model's answer is cleared twice: as it comes, and again once its parts are joined and read. It is cut into pieces by a rule that never looks at whether the text is like the key. No answer says how long it was. From a host named for a key, parts of answers (`Range`) and codings the host can't undo are refused.
 - **One program's connections are its own.** Two instances, with different grants, never share one, and a program can't write the headers that say where a request ends or which site it is for.
 - **The program reaches only the hosts granted,** redirects included, and no private address unless one is named. On Node, Deno and Bun the address is checked as the connection is made; on an edge worker and in a page, what a name leads to is left to the platform. A name with a dot at its end is the same host as one without, to a grant and to a key.
 
@@ -79,6 +79,27 @@ What it can't promise:
 - **Keys of fewer than eight characters** aren't removed from answers.
 - **The host's own JavaScript,** a binding's included, has everything the process has.
 - **A key kept as a `string`,** by a program that has it from somewhere else, is protected by none of this.
+
+## A program with a database
+
+What `Std.Db` holds a program to is in [chapter 8](../spec/08-databases.md#permissions) and [decision 0113](decisions/0113-sqlite-first-and-smaller.md). The adversary is whoever sends the program its values, a model included, and the program itself where its grant is `Db.Read`.
+
+What holds:
+
+- **A value is never SQL.** A statement's text is written in the program and fixed when it is compiled; every value is bound. A list is bound as one value too.
+- **No statement but the program's.** The module calls each by its number. The host prepares them all when it opens the database, and takes no SQL after that.
+- **`Db.Read` reads.** The file is opened for reading only, and SQLite's authorizer refuses everything but reading, whatever the module says of its own statements.
+- **One file.** It is the one the project or the command names, inside the project's folder, links followed. A journal beside it that names another file isn't handed to SQLite, which could delete that file.
+- **No program changes the tables.** Migrations are applied by `cairn db migrate --apply`, which a person types: all of them or none, after a copy is made. Without `--apply` it lists the tables whose rows they would delete or write over.
+- **Nothing acts behind a statement.** A database with a trigger in it isn't opened. Tables that another tool added can't be named by any program ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)).
+- **A model's program in code mode has no database.** Give it a tool that asks one.
+
+What isn't claimed:
+
+- **That one question can't hold up the rest.** Nothing can interrupt a statement that is running, so a slow one stops the whole program until it is done, a server's other requests with it. Index what strangers can ask by, and put a `limit` on what they can list.
+- **That a statement can't fill the disk.** Sorting more than fits in memory goes to a temporary file, also under `Db.Read`. One that joins a table to itself with nothing to hold it wrote 4.7 GB in 8 seconds. Only the program's author can write such a statement; a value can't make one.
+- **Which rows.** `Db.Read` reads every table. Who may see which row is the program's to check.
+- **Anything against somebody who can write the file.** It isn't encrypted or signed, and neither are the copies that `migrate` leaves beside it. They hold everything the database does, so keep them as carefully and out of git. A new database can be read by whoever your system lets read a new file, which on most is everyone with an account; a copy is as private as its original.
 
 ## A program that serves
 

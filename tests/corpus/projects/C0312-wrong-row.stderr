@@ -1,0 +1,71 @@
+error[C0312]: this doesn't say what `Db.Query` reads each row as
+  --> src/main.crn:11:24
+   |
+11 | let _ = await db.Query("select id, name from users");
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ what its rows are isn't known
+   = note: write the record, as in `Db.Query<User>(...)`
+
+error[C0312]: a row can't be read as `long`
+  --> src/main.crn:12:30
+   |
+12 | let _ = await db.Query<long>("select count(*) as count from users");
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ what its rows are isn't known
+   = note: a single column is a record of one field: `record Total(long Count);` for `select count(*) as count`
+
+error[C0312]: `User` has no field for the column `name`
+  --> src/main.crn:13:42
+   |
+13 | let _ = await db.Query<User>("select id, name from users");
+   |                                          ^^^^ fills nothing
+   = note: it has `FullName`: write `name as fullName` if that is the one
+
+error[C0312]: `User` has no field for the column `score`
+  --> src/main.crn:14:61
+   |
+14 | let _ = await db.Query<User>("select id, name as full_name, score from users");
+   |                                                             ^^^^^ fills nothing
+   = note: a column fills the field of its own name, case and `_` aside: add the field, or leave the column out
+
+error[C0312]: no column fills `Id` of `User`
+  --> src/main.crn:15:30
+   |
+15 | let _ = await db.Query<User>("select name as full_name from users");
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ selects nothing for it
+   = note: there is a column `id`: select it too
+
+error[C0312]: `id` is a real number, and `User.Id` is `long`
+  --> src/main.crn:16:38
+   |
+16 | let _ = await db.Query<User>("select score as id, name as full_name from users");
+   |                                      ^^^^^ fills a `double`
+   = note: a database holds `long`, `int`, `double`, `string`, `bool` and `Instant`, each of which may be optional
+
+error[C0312]: `nick` can be null, and `Named.Nick` is `string`
+  --> src/main.crn:17:45
+   |
+17 | let _ = await db.Query<Named>("select name, nick from users where nick is not null");
+   |                                             ^^^^ can be null
+   = note: make the field `string?`, or give null a value with `coalesce(nick, ...)`. A condition such as `where nick is not null` doesn't change its type
+
+error[C0312]: this column has no name to match a field by
+  --> src/main.crn:18:39
+   |
+18 | let _ = await db.First<Total>("select count(*) from users");
+   |                                       ^^^^^^^^ has no name
+   = note: give it one with `as`: `... as count`
+
+error[C0310]: two columns are called `count`
+  --> src/main.crn:19:58
+   |
+19 | let _ = await db.First<Total>("select count(*) as count, 1 as count from users");
+   |                                                          ^ 
+   = note: Give one another name with `as`.
+
+error[C0312]: a row can't be read as `T`
+  --> src/main.crn:25:80
+   |
+25 | async Result<List<T>, DbError> All<T>(Db db) uses Db.Read => await db.Query<T>("select id from users");
+   |                                                                                ^^^^^^^^^^^^^^^^^^^^^^ what its rows are isn't known
+   = note: the SQL is checked against the record it fills, and `T` is whatever a caller says: write a method for each record
+
+Checked 1 file: 10 errors.

@@ -1,0 +1,58 @@
+typed: 2, Bad(Why: "the lid"), It broke., ["lid"]
+as it was asked: ["claude-demo",16000,["stars","mood","summary","problems"],{"description":"One sentence.","type":"string"}]
+the other model: 2, Bad(Why: "the lid"), It broke., ["lid"] from claude-other
+a list: [Good, Bad(Why: "x")]
+text: Ok("you said hello \"you\"\n🐸")
+limits: Ok("you said limits"), 7, "be brief"
+wrong type: Mismatch(Path: "$.stars", Wanted: "int", Found: "a string")
+no field: Mismatch(Path: "$.mood", Wanted: "Mood", Found: "nothing")
+not json: Mismatch(Path: "$", Wanted: "JSON", Found: "something that isn't a value at 1:1")
+a wrong part of a list: Mismatch(Path: "$[1].why", Wanted: "string", Found: "nothing")
+refused: Err(Refused(Why: "the model declined, and didn't say why"))
+cut off: Err(CutOff(MaxTokens: 16000))
+too long: Err(TooLong(Why: "prompt is too long: 9 tokens > 8 maximum"))
+busy: Err(Busy(RetryAfter: Some(15m0s)))
+wrong key: Err(Rejected(Status: 401, Message: "invalid key ***"))
+garbage: Err(Unreachable(Why: "the answer isn't in the form a model's is"))
+no time: Err(Rejected(Status: 0, Message: "`timeout` is a millisecond or more, not 0s"))
+no tokens: Err(Rejected(Status: 0, Message: "`maxTokens` is 1 or more, not 0"))
+too slow: Err(Unreachable(Why: "no answer came in 100 ms"))
+a model the run hasn't: Err(Rejected(Status: 0, Message: "this run has no model `slow`: its host names each one")), 0 sent
+
+The key
+a model that repeats it: Ok("the key is ***, or ***")
+another service that repeats it: /echo was sent undefined; the last model's was Bearer ***
+as a setting: Err(Refused(Name: "KEY", Why: "this run isn't granted `Env(KEY)`"))
+as a secret: Refused(Name: "KEY", Why: "this run has no secret `KEY`: its host names each one, and where it may go")
+a setting of its own: Ok("80")
+as a setting it is granted: CairnHostError: this run grants `Env(KEY)`, and `KEY` is the key the model `fast` is asked with, which a program never reads: leave out the grant
+
+Grants
+the one granted: Ok("you said hi")
+the other: Err(Rejected(Status: 0, Message: "this run isn't granted `Llm(smart)`"))
+a host, by a grant of `Llm`: Refused(Why: "this run may not reach `HOST`: its host would grant it with `Net(HOST)`")
+only Net and Env(Llm): this program uses `Llm`, which its host doesn't grant
+only Llm and Env(PORT): this program uses `Net`, which its host doesn't grant
+a list of models that isn't one: CairnHostError: the model `fast` has a `kye`, which none has: only `provider`, `model`, `url`, `key`, `calls`, `tokens`
+a list of models that isn't one: CairnHostError: `llm` takes the models by name: `{ fast: { provider, model, key } }`
+
+Limits
+question 1: Ok("you said hi")
+question 2: Ok("you said hi")
+question 3: Err(Spent(Budget: "`fast` may be asked 2 times, and has been"))
+sent: 2
+more tokens than there are: Err(Spent(Budget: "`fast` has 40 of its 40 tokens left, and this could take 1078")), 0 sent
+nobody there, 1: Err(Unreachable(Why: "no connection could be made"))
+nobody there, 2: Err(Unreachable(Why: "no connection could be made"))
+nobody there, 3: Err(Spent(Budget: "`fast` may be asked 5 times, and has been"))
+
+Cancelled
+the quicker of two: Ok("you said quick")
+requests ended early: 1
+
+Served, with two places for requests and two questions between them
+the first two: Ok("you said /quick") | Ok("you said /quick")
+three more: Err(Spent(Budget: "`fast` may be asked 2 times, and has been")) | Err(Spent(Budget: "`fast` may be asked 2 times, and has been")) | Err(Spent(Budget: "`fast` may be asked 2 times, and has been"))
+sent: 2
+
+the key, anywhere above: none

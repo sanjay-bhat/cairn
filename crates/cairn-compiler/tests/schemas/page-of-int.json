@@ -1,0 +1,1 @@
+{"type":"object","properties":{"items":{"type":"array","items":{"type":"integer"}},"next":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["items","next"],"additionalProperties":false}

@@ -21,6 +21,8 @@ use cairn_compiler::ide::Symbol;
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 
+mod schema;
+
 include!(concat!(env!("OUT_DIR"), "/codes.rs"));
 
 /// An error code, from `docs/errors.md`.
@@ -332,6 +334,19 @@ const TOOLS: &[Tool] = &[
         read_only: true,
     },
     Tool {
+        name: "schema",
+        title: "See the database's tables",
+        description: "The tables a project's migrations make, for writing SQL against them: each table's columns with their types (`integer`, `real` or `text`), its keys, what it refers to, and its indexes. A column has `null` where it can be null, `default` where a new row may leave it out, and `numbered` where SQLite numbers it. In Cairn, `integer` is a `long`, `int`, `bool` or `Instant`; `real` is a `double`; `text` is a `string`; and one with `null` is optional (`string?`). It is worked out from the files in the project's `db` folder: the database is never opened, so no data is ever in the answer, and whether a migration has been applied isn't either (`cairn db migrate` says). Past `budget` (estimated tokens, default 8000) whole tables are left out and `notShown` says how many: ask for one with `table`.",
+        on_file: false,
+        at_position: false,
+        extra: &[
+            ("path", "string", "The project's folder, or a folder or file in it.", true),
+            ("table", "string", "Only this table.", false),
+            ("budget", "integer", BUDGET_HELP, false),
+        ],
+        read_only: true,
+    },
+    Tool {
         name: "fill",
         title: "Try candidates for a hole",
         description: "Tries expressions in the place of a `todo()` without changing the file, and says of each whether the file then checks, with its first errors, and, when `tests` is given, which tests pass. Give up to ten `candidates`; with none, the hole's own suggestions are tried: the names in scope of its type, what is one step from them, and each function that returns its type whose arguments only one name in scope each fits. A candidate that itself holds a `todo`, a `panic` or an `Unwrap` is labelled. Tests run with nothing granted, whatever `cairn.toml` grants, so one that needs a capability isn't run; they need Node.js. `line` says which hole, when the file has more than one.",
@@ -466,7 +481,7 @@ fn run_snippet(args: &Value) -> Answer {
         );
     }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
-    if let Some(problem) = crate::node_problem(&node) {
+    if let Some(problem) = crate::node_problem(&node, crate::RUN_NEEDS) {
         return Err(problem
             .trim()
             .trim_start_matches("error: ")
@@ -1672,6 +1687,7 @@ impl Server {
             "explain" => return explain(args),
             "manager" => return self.manager(args),
             "interface" => return self.interface(args),
+            "schema" => return self.schema(args),
             "context" => return self.context(args),
             "fill" => return self.fill(args),
             _ => {}
@@ -2563,14 +2579,15 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
     // be inside the folder this server was started in, as `fill` holds (the security audit
     // of Phase 4, 4-3: a root inside a project read the files above it).
     if let Some(project) = crate::project::root_above(&real) {
-        let all_inside = std::fs::canonicalize(&project).is_ok_and(|p| inside(root, &p))
-            && crate::project::load(&project).is_ok_and(|found| {
-                found
-                    .layout
-                    .members
-                    .iter()
-                    .all(|m| std::fs::canonicalize(&m.path).is_ok_and(|r| inside(root, &r)))
-            });
+        let mut all_inside = std::fs::canonicalize(&project).is_ok_and(|p| inside(root, &p));
+        if all_inside {
+            // A mistake in the project's own `cairn.toml` is said as the mistake it is.
+            all_inside = crate::project::load(&project)?
+                .layout
+                .members
+                .iter()
+                .all(|m| std::fs::canonicalize(&m.path).is_ok_and(|r| inside(root, &r)));
+        }
         if !all_inside {
             return Err(format!(
                 "`{path}` belongs to a project that reaches outside the folder this server was started in, and it only runs tests inside it"
@@ -2585,6 +2602,7 @@ fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
         Some(std::time::Duration::from_secs_f64(seconds)),
         true,
         &[],
+        &Default::default(),
         None,
         false,
         root.as_deref(),
@@ -2783,6 +2801,7 @@ fn fill_tests(
         Some(std::time::Duration::from_secs_f64(seconds)),
         false,
         &[],
+        &Default::default(),
         Some(test_cmd::Instead { file: real, text }),
         false,
         root,
@@ -3168,7 +3187,7 @@ mod tests {
     }
 
     /// A project on disk under a fresh folder; gives the folder.
-    fn project_in(name: &str) -> std::path::PathBuf {
+    pub fn project_in(name: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("cairn-mcp-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("proj/src/orders")).unwrap();
@@ -3285,6 +3304,8 @@ mod tests {
         for (tool, key, at) in [
             ("interface", "path", "linked"),
             ("interface", "path", "linked/src/a.crn"),
+            ("schema", "path", "linked"),
+            ("schema", "path", "linked/src/a.crn"),
             ("test", "path", "linked"),
             ("test", "path", "linked/src/a.crn"),
             ("test", "path", "holds"),
@@ -3300,7 +3321,7 @@ mod tests {
             assert!(!said.contains("token"), "{tool} {at}: {said}");
             asked += usize::from(said.contains("leads out of the folder"));
         }
-        assert!(asked >= 3, "{asked} answers said why");
+        assert!(asked >= 5, "{asked} answers said why");
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
     }
@@ -3313,7 +3334,7 @@ mod tests {
     }
 
     /// Calls a tool with `arguments` (JSON) and returns what it answered, or its refusal.
-    fn call(server: &mut Server, tool: &str, arguments: &str) -> Result<Value, String> {
+    pub fn call(server: &mut Server, tool: &str, arguments: &str) -> Result<Value, String> {
         let reply = ask(
             server,
             &format!(
@@ -3405,7 +3426,8 @@ mod tests {
             .map(|t| t.get("name").as_str().unwrap())
             .collect();
         // The eight tools of decision 0016, run and context (Phase 4 milestone 4),
-        // decision 0038's manager, decision 0040's interface, and decision 0074's fill.
+        // decision 0038's manager, decision 0040's interface, decision 0113's schema, and
+        // decision 0074's fill.
         assert_eq!(
             names,
             [
@@ -3421,6 +3443,7 @@ mod tests {
                 "manager",
                 "context",
                 "interface",
+                "schema",
                 "fill",
             ]
         );
@@ -3920,7 +3943,7 @@ mod tests {
         assert!(call(&mut s, "run", r#"{"code":"","timeoutSeconds":0}"#)
             .unwrap_err()
             .contains("timeoutSeconds"));
-        if crate::node_problem("node").is_some() {
+        if crate::node_problem("node", crate::RUN_NEEDS).is_some() {
             return;
         }
         let ok = call(
@@ -4281,7 +4304,7 @@ mod tests {
         );
         assert!(text.contains("return Count(all);"), "{text}");
         // And the filled program's test passes, by the server's own `test` tool.
-        if crate::node_problem("node").is_some() {
+        if crate::node_problem("node", crate::RUN_NEEDS).is_some() {
             return;
         }
         let dir = std::env::temp_dir().join(format!("cairn-mcp-{}", std::process::id()));
@@ -4529,6 +4552,26 @@ mod tests {
     /// The security audit of Phase 4, 4-3 and 4-9: a server started inside a project ran
     /// the whole project's tests, reading files above its folder, under the project's
     /// `[test] grant`. It refuses now, and grants nothing where it does run tests.
+    /// A project with a mistake in its `cairn.toml` was said to reach outside the folder.
+    #[test]
+    fn a_mistake_in_the_manifest_is_said_as_one() {
+        let dir = std::env::temp_dir().join(format!("cairn-mcp-typo-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("p/tests")).unwrap();
+        let toml = "[package]\nname = \"p\"\nversoin = \"1\"\n";
+        std::fs::write(dir.join("p/cairn.toml"), toml).unwrap();
+        std::fs::write(
+            dir.join("p/tests/a.crn"),
+            "test \"a\" { Assert.Equal(1, 1); }\n",
+        )
+        .unwrap();
+        let path = Value::from(dir.join("p").to_str().unwrap()).to_json();
+        let mut server = Server::within(&dir);
+        let why = call(&mut server, "test", &format!(r#"{{"path":{path}}}"#)).unwrap_err();
+        assert!(why.contains("did you mean `version`"), "{why}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn test_stays_inside_the_servers_folder_and_grants_nothing() {
         if std::process::Command::new("node")
@@ -5011,7 +5054,7 @@ mod tests {
     /// text in the file's place, nothing granted, and the file on disk is never changed.
     #[test]
     fn fill_runs_the_tests_on_a_candidate_without_writing_it() {
-        if crate::node_problem("node").is_some() {
+        if crate::node_problem("node", crate::RUN_NEEDS).is_some() {
             eprintln!("skipped: no Node.js");
             return;
         }

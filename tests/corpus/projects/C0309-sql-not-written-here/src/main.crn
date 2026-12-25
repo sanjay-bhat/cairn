@@ -1,0 +1,15 @@
+// SQL is a string written at the call, so that nothing a user typed can become part of it.
+using Std.Db;
+uses Db;
+
+record User(long Id, string Name);
+
+let db = (await Db.Open())?;
+let wanted = "Ann";
+let sql = "select id, name from users where name = 'Ann'";
+let _ = await db.Query<User>(sql);
+let _ = await db.Query<User>("select id, name from users where name = '" + wanted + "'");
+let _ = await db.First<User>(if (wanted == "") "select id, name from users" else "select id, name from users where id = 1");
+let _ = await db.Execute(Wipe("users"));
+
+string Wipe(string table) => $"delete from {table}";

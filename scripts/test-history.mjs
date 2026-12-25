@@ -410,7 +410,7 @@ await test("nothing in the History folder is a kind of file the pages don't use"
 await test("every chapter of the spec is a page and Markdown, its links lead somewhere, and what isn't built says so", () => {
   const chapters = readdirSync("spec").filter((n) => /^\d\d-.+\.md$/.test(n)).map((n) => `spec/${n.slice(3, -3)}`);
   assert.ok(chapters.length >= 8);
-  const others = ["spec", "docs", "language", "docs/built-in-types", "docs/errors", "docs/agents", "standard-library", "your-own-program", "quick-start"];
+  const others = ["spec", "docs", "language", "docs/built-in-types", "docs/errors", "docs/agents", "standard-library", "your-own-program", "database", "quick-start"];
   const llms = readFileSync(resolve(site, "llms.txt"), "utf8");
   for (const name of [...chapters, ...others]) {
     const file = resolve(site, name, "index.html");
@@ -428,12 +428,17 @@ await test("every chapter of the spec is a page and Markdown, its links lead som
     if (name !== "docs") assert.ok(llms.includes(`https://cairnlang.ing/${name}.md`), `llms.txt doesn't name /${name}.md`);
   }
   // A program that waits for something not built says so above itself, on the page and in the text.
-  for (const [name, marker] of [["spec/databases", "08-databases.md"], ["spec/ai", "05-ai.md"]]) {
-    const waiting = (readFileSync(join("spec", marker), "utf8").match(/^<!-- unchecked: .* comes .*-->$/gm) ?? []).length;
-    assert.ok(waiting > 0, marker);
+  // Asked of every chapter, so that a marker worded another way can't lose it in silence.
+  const says = /^<!-- unchecked: .*(?: comes | built yet).*-->$/gm;
+  let marked = 0;
+  for (const marker of readdirSync("spec").filter((n) => /^\d\d-.+\.md$/.test(n))) {
+    const name = `spec/${marker.slice(3, -3)}`;
+    const waiting = (readFileSync(join("spec", marker), "utf8").match(says) ?? []).length;
+    marked += waiting;
     assert.equal((readFileSync(resolve(site, name, "index.html"), "utf8").match(/<strong>Not built yet:<\/strong>/g) ?? []).length, waiting, name);
     assert.equal((readFileSync(resolve(site, `${name}.md`), "utf8").match(/^\*\*Not built yet:\*\*/gm) ?? []).length, waiting, name);
   }
+  assert.ok(marked > 0, "no program of the spec waits for anything: is a marker worded another way?");
   // The search leads to the site's own pages.
   const found = search(index.entries, "opaque", { kind: "spec" });
   assert.ok(found.total > 0 && found.results.every((r) => r.entry.url.startsWith("./../spec/")), "a search of the spec leaves the site");

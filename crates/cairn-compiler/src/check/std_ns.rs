@@ -35,16 +35,6 @@ pub struct Namespace {
 /// each will be for, and what a program does until then.
 const PLANNED: &[(&str, &str, &str)] = &[
     (
-        "Std.Ai",
-        "calling a model",
-        "a request to a model's service goes through `Std.Http`, or JavaScript makes the call and passes the answer in",
-    ),
-    (
-        "Std.Db",
-        "SQLite and Postgres",
-        "JavaScript reads the database and passes the rows to a `public` function",
-    ),
-    (
         "Std.Kv",
         "a store the host keeps",
         "JavaScript keeps it and passes in what is needed",
@@ -63,14 +53,6 @@ const PLANNED_WORDS: &[(&str, &str)] = &[
     ("Files", "Std.Fs"),
     ("FileSystem", "Std.Fs"),
     ("Path", "Std.Fs"),
-    ("Sql", "Std.Db"),
-    ("Sqlite", "Std.Db"),
-    ("Postgres", "Std.Db"),
-    ("Database", "Std.Db"),
-    ("Data", "Std.Db"),
-    ("Llm", "Std.Ai"),
-    ("Agents", "Std.Ai"),
-    ("Agent", "Std.Ai"),
     ("Cache", "Std.Kv"),
 ];
 
@@ -115,6 +97,12 @@ const HERE_AS: &[(&str, &str)] = &[
     ("Environment", "Std.Env"),
     ("Process", "Std.Env"),
     ("Serialization", "Std.Json"),
+    ("Sql", "Std.Db"),
+    ("Sqlite", "Std.Db"),
+    ("Database", "Std.Db"),
+    ("Data", "Std.Db"),
+    ("Llm", "Std.Ai"),
+    ("Models", "Std.Ai"),
 ];
 
 /// Whether `path` is one of the standard library's, there or not.
@@ -198,7 +186,11 @@ fn quoted(names: &[&str]) -> String {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 10] = [
+/// How many there are. The compiler's own tests have one more, which gives them a schema
+/// and reads an answer as `Std.Ai` does.
+const COUNT: usize = if cfg!(test) { 13 } else { 12 };
+
+pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -282,6 +274,30 @@ pub static NAMESPACES: [Namespace; 10] = [
         names: &["Env", "EnvError"],
         always: false,
     },
+    // Questions to a language model (decision 0114).
+    Namespace {
+        path: "Std.Ai",
+        file: FIRST_FILE + 10,
+        src: include_str!("../std/ai.crn"),
+        names: &["Llm", "LlmAnswered", "LlmFailure", "ModelError"],
+        always: false,
+    },
+    // The project's database (decision 0113).
+    Namespace {
+        path: "Std.Db",
+        file: FIRST_FILE + 11,
+        src: include_str!("../std/db.crn"),
+        names: &["Db", "DbError", "Sql"],
+        always: false,
+    },
+    #[cfg(test)]
+    Namespace {
+        path: "Std.SchemaTest",
+        file: FIRST_FILE + 12,
+        src: crate::schema::tests::LIBRARY,
+        names: &["Answered", "SchemaTest"],
+        always: false,
+    },
 ];
 
 /// The methods of the standard namespaces whose type parameter is a value that is written
@@ -306,6 +322,61 @@ pub fn carries_json(at: Span, name: &str) -> bool {
             .any(|(p, n)| *p == ns.path && *n == name)
     })
 }
+
+/// The methods whose type parameter is what a model is asked for (decision 0114): a call of
+/// one is held to a type that has a schema (`schema::of`), which is always one JSON carries.
+pub const ASKS_FOR: &[(&str, &str)] = &[
+    ("Std.Ai", "Ask"),
+    #[cfg(test)]
+    ("Std.SchemaTest", "Of"),
+    #[cfg(test)]
+    ("Std.SchemaTest", "Read"),
+];
+
+/// Whether the method declared at `at` and called `name` is one of `ASKS_FOR`.
+pub fn asks_for(at: Span, name: &str) -> bool {
+    of_span(at).is_some_and(|ns| ASKS_FOR.contains(&(ns.path, name)))
+}
+
+/// The library's types that may gain members in a `0.1.x` (decision 0114), so a program may
+/// not add its own to them: `extend` on one is C0307. A type of the program's own that has
+/// one of these names is its own to extend.
+pub const MAY_GROW: &[&str] = &["Llm", "ModelError", "Db", "DbError", "Sql"];
+
+/// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
+pub fn may_grow(at: Span, name: &str) -> bool {
+    is_std(at) && MAY_GROW.contains(&name)
+}
+
+/// The methods whose `model` is a name the host gives one (decision 0114): in a project, one
+/// written at the call has to be in its `cairn.toml` (C0308).
+pub const NAMES_A_MODEL: &[(&str, &str)] = &[("Std.Ai", "Ask"), ("Std.Ai", "Text")];
+
+/// Whether the method declared at `at` and called `name` is one of `NAMES_A_MODEL`.
+pub fn names_a_model(at: Span, name: &str) -> bool {
+    of_span(at).is_some_and(|ns| NAMES_A_MODEL.contains(&(ns.path, name)))
+}
+
+/// The method of `Db`'s that takes SQL, if the one declared at `at` and called `name` does.
+pub fn takes_sql(at: Span, name: &str) -> Option<super::db::Method> {
+    use super::db::Method;
+    of_span(at).filter(|ns| ns.path == "Std.Db")?;
+    Some(match name {
+        "Query" => Method::Query,
+        "First" => Method::First,
+        "Execute" => Method::Execute,
+        _ => return None,
+    })
+}
+
+/// Whether the method declared at `at` and called `name` is `Db.Open`.
+pub fn opens_database(at: Span, name: &str) -> bool {
+    name == "Open" && of_span(at).is_some_and(|ns| ns.path == "Std.Db")
+}
+
+/// Those of `Host`'s functions that take a type and nothing that has it, so that it has to
+/// be written: `Host.JsonSchema<T>()`.
+pub const OF_A_TYPE: &[&str] = &["JsonSchema", "JsonWrapped"];
 
 /// `Host.NowNanos()` and the rest: the loader's own functions, which only a namespace's file
 /// may call. Each is checked as a function of this signature: its parameters, what it
@@ -341,6 +412,22 @@ pub fn host(name: &str) -> Option<(Vec<Ty>, Ty, &'static str, bool)> {
             "",
             false,
         ),
+        // A database's rows as the records they fill: JSON, but for an `Instant`, which is a
+        // whole number of nanoseconds (decision 0113).
+        "DbRead" => (
+            vec![Ty::Str],
+            Ty::Result(
+                Box::new(Ty::Param("T".into())),
+                Box::new(Ty::Named("JsonError".into(), Vec::new())),
+            ),
+            "",
+            false,
+        ),
+        // The schema a model is asked to answer in for a `T`, as a constant; and whether it
+        // asks for `{"value": ...}`, since `T` isn't a record (decision 0114). Neither calls
+        // the loader: the compiler puts the answer in the code.
+        "JsonSchema" => (vec![], Ty::Str, "", false),
+        "JsonWrapped" => (vec![], Ty::Bool, "", false),
         // Bytes as text, what isn't UTF-8 read as U+FFFD (decision 0082). It uses nothing.
         "TextLossy" => (vec![Ty::Buffer(Box::new(Ty::Byte))], Ty::Str, "", false),
         // A buffer the library keeps inside a value of its own, a response's bytes: the
@@ -367,6 +454,9 @@ pub const HOST: &[&str] = &[
     "JsonWrite",
     "JsonArgument",
     "JsonRead",
+    "DbRead",
+    "JsonSchema",
+    "JsonWrapped",
     "TextLossy",
     "Kept",
 ];
@@ -561,9 +651,13 @@ mod tests {
             fix("Std.Collections"),
             ("C0240", Some(("remove the line".into(), true)))
         );
+        assert_eq!(
+            fix("Std.Sqlite"),
+            ("C0240", Some(("change it to `Std.Db`".into(), false)))
+        );
         assert_eq!(fix("Std.Banana"), ("C0240", None));
         assert_eq!(fix("Std"), ("C0240", None));
-        for path in ["Std.Fs", "Std.Db", "Std.Ai", "Std.Kv", "Std.IO"] {
+        for path in ["Std.Fs", "Std.Kv", "Std.IO", "Std.Cache"] {
             let d = said(path).unwrap();
             assert!(crate::codegen::later_phase_gap(&d), "{path}: {d:?}");
             assert!(d.fixes.is_empty(), "{path}");

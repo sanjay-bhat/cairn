@@ -7,7 +7,7 @@
 
 use cairn_compiler::codegen;
 use cairn_compiler::db::Database;
-use cairn_compiler::diag::{json_str, Diagnostic, Severity, SourceFile};
+use cairn_compiler::diag::{json_str, unbuilt, Diagnostic, Severity, SourceFile};
 use cairn_compiler::syntax::format::format;
 use std::cell::RefCell;
 
@@ -282,6 +282,40 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(format!("error: {why}\n")),
         };
     }
+    // `cairn db migrate` (decision 0113), asked twice: with the arguments alone, for the folder
+    // they name, and then with the project there, for the text Node is to run.
+    if command == "db" {
+        use cairn_compiler::db_command;
+        let asked = match db_command::asked(&strings(req.get("args"))) {
+            Ok(a) => a,
+            Err(why) => return refuse(why),
+        };
+        let folder = asked.folder.as_deref().unwrap_or(".");
+        if !req.has("project") {
+            return Reply {
+                json: format!(
+                    "{{\"ok\":true,\"folder\":{},\"none\":{}}}",
+                    json_str(folder),
+                    json_str(&db_command::no_project(folder))
+                ),
+                wasm: Vec::new(),
+            };
+        }
+        let p = req.get("project");
+        let project = db_command::Project {
+            manifest: p.get("manifest").as_str().unwrap_or(""),
+            shown: p.get("shown").as_str().unwrap_or("cairn.toml"),
+            root: p.get("root").as_str().unwrap_or(""),
+        };
+        let made = db_command::script(&asked, &project, || migrations(p.get("migrations")));
+        return match made {
+            Ok(script) => Reply {
+                json: format!("{{\"ok\":true,\"script\":{}}}", json_str(&script)),
+                wasm: Vec::new(),
+            },
+            Err(why) => fail(why),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {
@@ -351,6 +385,11 @@ pub fn request(input: &str) -> Reply {
             return refuse(format!("error: `--secret`: {why}\n"));
         }
     }
+    for given in strings(req.get("asked")) {
+        if let Err(why) = cairn_compiler::services::model_flag(&given) {
+            return refuse(format!("error: `--model`: {why}\n"));
+        }
+    }
     // The files the report covers, in order, and the name the module is built under.
     let (paths, name) = if req.has("project") {
         let p = req.get("project");
@@ -377,10 +416,15 @@ pub fn request(input: &str) -> Reply {
                 test: f.get("test").as_bool() == Some(true),
             });
         }
-        let layout = match cairn_compiler::manifest::layout(&manifest, found, &shown) {
-            Ok(l) => l,
-            Err(why) => return fail(format!("error: {why}\n")),
-        };
+        let layout =
+            match cairn_compiler::manifest::layout(&manifest, found, &shown).and_then(|l| {
+                cairn_compiler::manifest::with_database(l, &manifest, || {
+                    migrations(p.get("migrations"))
+                })
+            }) {
+                Ok(l) => l,
+                Err(why) => return fail(format!("error: {why}\n")),
+            };
         let paths: Vec<String> = layout.members.iter().map(|m| m.path.clone()).collect();
         db.set_project(layout);
         // What npm installed, held to the pins, where the command needs the modules.
@@ -404,7 +448,7 @@ pub fn request(input: &str) -> Reply {
             })
             .collect();
         granted = format!(
-            ",\"run\":[{}],\"secrets\":[{}],\"test\":[{}],\"modules\":[{}]",
+            ",\"run\":[{}],\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{}",
             list(&manifest.run_grant),
             list(
                 &manifest
@@ -413,8 +457,13 @@ pub fn request(input: &str) -> Reply {
                     .map(|(name, to)| format!("{name}={to}"))
                     .collect::<Vec<_>>()
             ),
+            list(&manifest.models.iter().map(|m| m.flag()).collect::<Vec<_>>()),
             list(&manifest.test_grant),
-            modules.join(",")
+            modules.join(","),
+            manifest
+                .database
+                .as_ref()
+                .map_or("null".into(), |d| json_str(&d.file))
         );
         (paths, Some(manifest.name))
     } else if req.has("files") {
@@ -461,7 +510,12 @@ pub fn request(input: &str) -> Reply {
         "check" => db.unbuildable(reported),
         _ => Default::default(),
     };
-    for path in reported {
+    // A project's build says it below, as the native command does.
+    let checked: &[String] = match (&name, command) {
+        (Some(_), other) if other != "check" => &[],
+        _ => reported,
+    };
+    for path in checked {
         let mut diags = db.diagnostics(path).to_vec();
         diags.extend(refused.get(path).into_iter().flatten().cloned());
         let source = SourceFile::new(path.clone(), db.text(path).to_string());
@@ -505,65 +559,55 @@ pub fn request(input: &str) -> Reply {
     }
     if errors > 0 {
         let word = if errors == 1 { "error" } else { "errors" };
-        let shown = name.clone().unwrap_or_else(|| paths[0].clone());
-        stderr.push_str(&format!("Couldn't build {shown}: {errors} {word}.\n"));
+        stderr.push_str(&format!("Couldn't build {}: {errors} {word}.\n", paths[0]));
         return fail(stderr);
     }
-    // Each with the file it is about: a project's are sorted to their files.
     // A module that counts its steps (decision 0093), for a host that holds it to a number.
     let counting = req.get("steps").as_bool() == Some(true);
-    let built = match &name {
-        Some(_) if counting => db.build_project_counting().map_err(|files| {
-            files
-                .into_iter()
-                .flat_map(|(path, d)| {
-                    d.iter()
-                        .map(|d| (path.clone(), d.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-        }),
-        None if counting => db
-            .build_counting(&paths[0])
-            .map(|w| w.to_vec())
-            .map_err(|d| {
-                d.iter()
-                    .map(|d| (paths[0].clone(), d.clone()))
-                    .collect::<Vec<_>>()
-            }),
-        Some(_) => db.build_project(false).map(|(w, _)| w).map_err(|files| {
-            files
-                .into_iter()
-                .flat_map(|(path, d)| {
-                    d.iter()
-                        .map(|d| (path.clone(), d.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-        }),
-        None => db.build(&paths[0]).map(|w| w.to_vec()).map_err(|d| {
-            d.iter()
-                .map(|d| (paths[0].clone(), d.clone()))
-                .collect::<Vec<_>>()
-        }),
-    };
-    let wasm = match built {
-        Ok(w) => w,
-        Err(diags) => {
-            // What checks and doesn't compile yet: the build says why, in the file it is
-            // in (milestone 7's review: every one was shown against the first file).
-            for (path, d) in &diags {
-                let source = SourceFile::new(path.clone(), db.text(path).to_string());
-                stderr.push_str(&d.render(&source));
-                stderr.push('\n');
+    // A build says why it can't be in the file it is in, and what checks and doesn't compile
+    // yet is among it (milestone 7's review: every one was shown against the first file).
+    let wasm = match &name {
+        Some(project) => {
+            let built = match counting {
+                true => db.build_project_counting(),
+                false => db.build_project(false).map(|(w, _)| w),
+            };
+            match built {
+                Ok(w) => {
+                    let members = db.layout().map_or(&[][..], |l| &l.members);
+                    for m in members {
+                        if m.role != cairn_compiler::project::Role::Test {
+                            let source =
+                                SourceFile::new(m.path.clone(), db.text(&m.path).to_string());
+                            for d in db.diagnostics(&m.path).iter() {
+                                stderr.push_str(&d.render(&source));
+                                stderr.push('\n');
+                            }
+                        }
+                    }
+                    w
+                }
+                Err(files) => {
+                    let said = files.iter().map(|(path, diags)| match path.is_empty() {
+                        // The compiler's own fault, about no file.
+                        true => unbuilt(project, "", diags),
+                        false => unbuilt(path, &db.text(path), diags),
+                    });
+                    return fail(said.collect());
+                }
             }
-            let n = diags.iter().filter(|(_, d)| d.is_error()).count();
-            let shown = name.clone().unwrap_or_else(|| paths[0].clone());
-            stderr.push_str(&format!(
-                "Couldn't build {shown}: {n} {}.\n",
-                if n == 1 { "error" } else { "errors" }
-            ));
-            return fail(stderr);
+        }
+        None => {
+            let built = match counting {
+                true => db.build_counting(&paths[0]),
+                false => db.build(&paths[0]),
+            };
+            match built {
+                Ok(w) => w.to_vec(),
+                Err(diags) => {
+                    return fail(stderr + &unbuilt(&paths[0], &db.text(&paths[0]), &diags))
+                }
+            }
         }
     };
     let source = name
@@ -717,6 +761,7 @@ pub fn request(input: &str) -> Reply {
 pub fn test_request(input: &str) -> Reply {
     use cairn_compiler::codegen::TestInfo;
     use cairn_compiler::json::{self, Value};
+    use cairn_compiler::recordings::{self, Asking, Asks};
     use cairn_compiler::testing::{self, Finished, Ran};
     use std::collections::HashMap;
     use std::time::Duration;
@@ -744,6 +789,20 @@ pub fn test_request(input: &str) -> Reply {
             Err(why) => return refuse(format!("error: `--grant`: {why}")),
         }
     }
+    // `--record` and `--model`, held to the native command's rules (decision 0115).
+    let mut asking = Asking::default();
+    for value in strings(req.get("record")) {
+        match recordings::record_flag(value.strip_prefix("--record=")) {
+            Ok(record) => asking.record = Some(record),
+            Err(why) => return refuse(why),
+        }
+    }
+    for given in strings(req.get("asked")) {
+        match cairn_compiler::services::model_flag(&given) {
+            Ok(model) => asking.models.push(model),
+            Err(why) => return refuse(format!("error: `--model`: {why}")),
+        }
+    }
     let doc_tests = req.get("docTests").as_bool() != Some(false);
     let json_out = req.get("json").as_bool() == Some(true);
     let limit = match req.get("timeout") {
@@ -767,18 +826,23 @@ pub fn test_request(input: &str) -> Reply {
         None => (Vec::new(), 0),
     };
     // The next run, if the step needs one: its module and runner.
-    let mut next: Option<(Vec<u8>, String)> = None;
+    let mut next: Option<(Vec<u8>, String, bool)> = None;
     const PENDING: &str = "\u{0}pending";
-    let mut run =
-        |wasm: &[u8], tests: &[TestInfo], granted: &[String]| -> Result<Finished, String> {
-            match ran.take() {
-                Some(f) => Ok(f),
-                None => {
-                    next = Some((wasm.to_vec(), testing::runner(wasm, tests, granted)));
-                    Err(PENDING.to_string())
-                }
+    let mut run = |wasm: &[u8],
+                   tests: &[TestInfo],
+                   granted: &[String],
+                   asks: &Asks,
+                   database: Option<&cairn_compiler::migrations::Database>|
+     -> Result<Finished, String> {
+        match ran.take() {
+            Some(f) => Ok(f),
+            None => {
+                let runner = testing::runner(wasm, tests, granted, asks, database);
+                next = Some((wasm.to_vec(), runner, recordings::tells(tests, asks)));
+                Err(PENDING.to_string())
             }
-        };
+        }
+    };
     // Every file's text, by the path it was named by, and the projects' manifests and files.
     let mut texts: HashMap<String, String> = HashMap::new();
     let text_of = |f: &Value| {
@@ -820,16 +884,35 @@ pub fn test_request(input: &str) -> Reply {
         laid.push(
             cairn_compiler::manifest::manifest(p.get("manifest").as_str().unwrap_or(""))
                 .map_err(|why| format!("{shown}: {why}"))
-                .and_then(|m| cairn_compiler::manifest::layout(&m, found, &shown).map(|l| (m, l))),
+                .and_then(|m| {
+                    let l = cairn_compiler::manifest::layout(&m, found, &shown)?;
+                    let given = || migrations(p.get("migrations"));
+                    let l = cairn_compiler::manifest::with_database(l, &m, given)?;
+                    Ok((m, l))
+                }),
         );
     }
+    let roots: Vec<String> = req
+        .get("projects")
+        .as_array()
+        .iter()
+        .map(|p| {
+            let shown = p.get("shown").as_str().unwrap_or("cairn.toml");
+            shown
+                .rfind('/')
+                .map_or(String::new(), |i| shown[..i].to_string())
+        })
+        .collect();
     let projects: Vec<Result<testing::Project, String>> = laid
         .iter()
-        .map(|p| match p {
+        .zip(roots)
+        .map(|(p, root)| match p {
             Ok((m, layout)) => Ok(testing::Project {
                 name: &m.name,
                 layout,
                 test_grant: &m.test_grant,
+                root,
+                models: &m.models,
             }),
             Err(why) => Err(why.clone()),
         })
@@ -872,7 +955,7 @@ pub fn test_request(input: &str) -> Reply {
     let units = testing::units(&files, &member_of);
     while let Some(unit) = units.get(step) {
         match testing::test_unit(
-            unit, &files, &projects, &read, limit, doc_tests, &granted, &mut run,
+            unit, &files, &projects, &read, limit, doc_tests, &granted, &asking, &mut run,
         ) {
             Ok(r) => results.extend(r),
             Err(e) if e == PENDING => break,
@@ -880,11 +963,11 @@ pub fn test_request(input: &str) -> Reply {
         }
         step += 1;
     }
-    if let Some((wasm, runner)) = next {
+    if let Some((wasm, runner, tells)) = next {
         TESTING.with(|t| *t.borrow_mut() = Some((results, step)));
         return Reply {
             json: format!(
-                "{{\"ok\":true,\"pending\":true,\"runner\":{},\"loader\":{}}}",
+                "{{\"ok\":true,\"pending\":true,\"tells\":{tells},\"runner\":{},\"loader\":{}}}",
                 json_str(&runner),
                 json_str(&codegen::loader_js("p.wasm"))
             ),
@@ -1054,6 +1137,17 @@ pub extern "C" fn cairn_out_len(slot: u32) -> usize {
 }
 
 /// The strings of a request's list, or none.
+/// The files of a project's `db` folder, as the npm command read them (`project.mjs`).
+fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String)>, String> {
+    let text =
+        |f: &cairn_compiler::json::Value, k: &str| f.get(k).as_str().unwrap_or("").to_string();
+    Ok(given
+        .as_array()
+        .iter()
+        .map(|f| (text(f, "path"), text(f, "text")))
+        .collect())
+}
+
 fn strings(v: &cairn_compiler::json::Value) -> Vec<String> {
     v.as_array()
         .iter()

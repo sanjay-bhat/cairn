@@ -8,6 +8,7 @@ In the order they are worth reading. Every page is on the website under <https:/
 |---|---|
 | [Quick start](quick-start.md) | From an empty folder to a model's program running under a grant and a budget, in ten minutes |
 | [Your own program](your-own-program.md) | A program that calls a service with a key it can't read; and [what a program can't do yet](your-own-program.md#what-a-program-cant-do-yet), with the way round |
+| [A program that remembers](database.md) | A web service with a database, from an empty folder: tables, tests, changing a table, backups |
 | [Cairn for people who know TypeScript or C#](language.md) | The language in one page: what you would write, and what Cairn writes |
 | [Playground](https://cairnlang.ing/play/) | The compiler in your browser, with nothing to install |
 | [Sample programs](../examples/) | Whole programs, from hello world to a chat server, each with its tests |
@@ -46,6 +47,6 @@ In the order they are worth reading. Every page is on the website under <https:/
 | [guide.md](guide.md) | Setting up, how the work is done, every phase step by step |
 | [decisions/](decisions/README.md) | Why each thing is the way it is: the design decision records |
 | [history/](history/README.md) | How Cairn got here, told three ways, with a search over everything at <https://cairnlang.ing/history/> |
-| [phase-5.md](phase-5.md) | The current phase: milestones, status and known gaps |
+| [phase-6.md](phase-6.md) | The current phase: milestones, status and known gaps. How the ones before it went is in `phase-1.md` to `phase-5.md` |
 | [../site/](../site/index.html) | The website's home page; built by `scripts/build-site.py` |
 | [../brand/](../brand/BRAND.md) | Logo, colours and usage rules. Logo sheet at <https://cairnlang.ing/brand/> |

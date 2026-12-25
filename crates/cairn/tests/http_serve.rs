@@ -314,3 +314,103 @@ child.kill("SIGINT");
         "listed: 200\nlisted, another case, a port: 200\nthe second listed: 200\nnot listed: 421\na change from a listed page: 201\na change from a page not listed: 421\n"
     );
 }
+
+/// An instance the server starts for the requests waiting may never serve: a database it opens
+/// first was changed under it, say. A caller sees a `503`, and the log says why, once for each
+/// reason and not once a request.
+#[test]
+fn an_instance_that_never_serves_says_why() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("cairn-http-serve-never-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("never.crn"),
+        r#"using Std.Http;
+uses Serve, Dom;
+
+[Js("start", module: "host")]
+extern Result<int, JsError> Start() uses Dom;
+
+[Js("hold", module: "host")]
+async extern int Hold() uses Dom;
+
+async Response Handle(Request request) uses Dom => Response.Text($"{await Hold()}");
+
+let n = Start()?;
+if (n == 3) {
+    panic("no table left");
+}
+await Http.Serve(Handle);
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("run.mjs"),
+        r#"import { instantiate } from "./never.mjs";
+let started = 0;
+const held = [];
+const logs = [];
+const host = {
+  start: () => {
+    if (++started === 2 || started > 3) throw new Error("the tables changed");
+    return started;
+  },
+  hold: () => new Promise((done) => held.push(done)),
+};
+const program = await instantiate({ grant: ["Serve", "Dom"], modules: { host }, output: { print() {}, write() {}, flush() {} }, serve: { instances: 2 }, log: (r) => logs.push(r) });
+program.call("main").catch(() => {});
+await new Promise((r) => setTimeout(r, 100));
+const ask = () => program.serve.handle(new Request("http://127.0.0.1/")).then((r) => r.status);
+const first = ask();
+while (held.length === 0) await new Promise((r) => setTimeout(r, 5));
+const second = await ask();
+const third = await ask();
+held[0](1);
+console.log([await first, second, third].join(" "));
+for (const r of logs) if (r.event === "http.instance.failed") console.log(`${r.level} ${r.error?.kind} ${r.message}`);
+process.exit(0);
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["build", "never.crn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got = said(&node, &dir, &["run.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    let changed = "ERROR Panic a `?` ended the program: Err(JsError(Name: \"Error\", Message: \"the tables changed\"))\n";
+    assert_eq!(
+        got,
+        format!("200 503 503\n{changed}ERROR Panic no table left\n{changed}")
+    );
+}
+
+/// Ctrl-C at a terminal reaches the program twice, by itself and through `cairn run`. A server
+/// that had stopped, and was only leaving when the second came, ended with 130 and not 0 in
+/// v0.1.0 (`tests/host/serve-twice.mjs`).
+#[cfg(unix)]
+#[test]
+fn a_second_interrupt_does_not_undo_a_stop() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = built("twice");
+    std::fs::copy(source().join("serve-twice.mjs"), dir.join("twice.mjs")).unwrap();
+    let cairn = env!("CARGO_BIN_EXE_cairn");
+    let args = ["twice.mjs", "--", cairn, "run", "--grant", "Serve,Clock"];
+    let rest = ["--listen", "127.0.0.1:0", "serve.crn"];
+    let got = said(&node, &dir, &[&args[..], &rest[..]].concat());
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(got, "answered 200, ended 0: 24\n");
+}

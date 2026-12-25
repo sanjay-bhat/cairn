@@ -1,0 +1,30 @@
+// The SQL is held to the tables the project's migrations make, and what is wrong is shown at
+// its own word, in a string of any kind.
+using Std.Db;
+uses Db;
+
+record User(long Id, string Name);
+
+let db = (await Db.Open())?;
+let table = "users";
+let id = 3L;
+let _ = await db.Query<User>("select id, nmae as name from users");
+let _ = await db.Query<User>("""
+    select id,
+        name
+    from user
+    """);
+let _ = await db.Query<User>($"""
+    select u.id, u.name
+    from users u  -- not everyone's
+    where u.id = {id} and u.emial = {"a"}
+    """);
+let _ = await db.Query<User>("select id, \u{6E}mae from users");
+let _ = await db.Query<User>($"select id, name from {table}");
+let _ = await db.Query<User>($"select id, name from users order by {table}");
+let _ = await db.Query<User>($"select id, name from users where name = '{table}'");
+let _ = await db.Query<User>($"select id, name from users where id = {id:N2}");
+let _ = await db.Execute("delete from users");
+let _ = await db.Execute("drop table users");
+let _ = await db.Execute("delete from users where id = 1; delete from users where id = 2");
+let _ = await db.Execute("");

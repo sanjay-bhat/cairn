@@ -12,7 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
+import { databaseOf, installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -24,7 +24,7 @@ const err = (s) => process.stderr.write(typed(s));
 // someone what to run: a sentence about `cairn build` keeps its name for it.
 const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn /;
 const typed = (s) =>
-  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|--help)/g, "$1npx --no-install cairn ") : line));
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|db|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
 const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 
@@ -65,7 +65,7 @@ function read(command, args, { flags = [], valued = [], inlines = false } = {}) 
     const a = args[i];
     const [name, inline] = inlines && a.startsWith("--") && a.includes("=") ? a.split(/=(.*)/s) : [a, undefined];
     if (valued.includes(name)) {
-      const value = inline ?? args[++i] ?? (name === "--secret" ? "" : undefined);
+      const value = inline ?? args[++i] ?? (name === "--secret" || name === "--model" ? "" : undefined);
       if (value === undefined) throw new Usage(`error: \`${name}\` needs a value\n`);
       given.push([name, value]);
     } else if (flags.includes(a)) given.push([a, true]);
@@ -171,7 +171,8 @@ function status(code, signal) {
 
 // Runs a module of tests under its runner, as the native command does: in a folder of its
 // own, with standard input held open (the runner stops when it closes) and standard error
-// kept in a file, and stopped when it has run `limit` seconds.
+// kept in a file, and stopped when it has run `limit` seconds. What it says of a recording
+// (`tells`) goes to this command's standard error.
 async function runTests(reply, limit) {
   const dir = mkdtempSync(join(tmpdir(), "cairn-test-"));
   try {
@@ -179,7 +180,7 @@ async function runTests(reply, limit) {
     writeFileSync(join(dir, "p.mjs"), reply.loader);
     writeFileSync(join(dir, "run.mjs"), reply.runner);
     const errFile = openSync(join(dir, "stderr.txt"), "w");
-    const child = spawn(process.execPath, [join(dir, "run.mjs")], { stdio: ["pipe", "ignore", errFile] });
+    const child = spawn(process.execPath, [join(dir, "run.mjs")], { stdio: ["pipe", reply.tells ? 2 : "ignore", errFile] });
     closeSync(errFile);
     let timedOut = false;
     const timer = limit ? setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, limit * 1000) : null;
@@ -223,31 +224,52 @@ Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch a
 
 cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
-cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
+cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
+cairn db migrate [--apply] [--format text|json] [project folder]
 cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
 cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
-cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...
+cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
+`;
+
+// What `cairn test`'s options mean, as `test_help.txt` has them.
+const TEST_HELP = `  --timeout <seconds>      Stop a file's tests after that long
+  --no-doc-tests           Leave out the examples in doc comments
+  --grant <capability>     Let the tests use it, as \`cairn run --grant\` does
+  --record                 Ask the real model what the recordings of \`[Replay]\` tests lack, and
+                           keep its answers. It costs money, and only this asks a model
+  --record=all             Ask everything again. Lines written by hand stay as they are
+  --model "<name>=<who>/<model> key <NAME>"
+                           A model to record, as \`cairn run --model\` names one
 `;
 
 // What `cairn run`'s options mean, in the native command's words (`run_help.txt`, which
 // scripts/test-npm.mjs holds this to).
 const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, \`Net\` (any public host),
                            \`Net(api.example.com)\` or \`Net(127.0.0.1:8080)\` (that one only),
-                           \`Env(PORT)\` (that setting). Several with commas, or given again
+                           \`Env(PORT)\` (that setting), \`Llm\` (every model this run names),
+                           \`Llm(fast)\` (that one). Several with commas, or given again
   --secret <NAME>=<host>   Give it the environment variable NAME as a secret: the program can
                            send it to that host, such as \`api.example.com\` or \`127.0.0.1:8080\`,
                            and can't read it. It goes in \`Authorization\`, or in a header you
                            name: \`--secret "NAME=api.example.com in x-api-key"\`
+  --model "<name>=<who>/<model> key <NAME>"
+                           A model the program may ask, by the name it asks it by, and the
+                           environment variable that holds its key, which the program never
+                           sees: \`--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"\`.
+                           After those, \`calls 100\` and \`tokens 500000\` are the most the run may
+                           spend on it (50 and 200000 unless you say), and \`url\` is another
+                           address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`
   --module <name>=<file>   The JavaScript module the program binds by that name
   --listen <address:port>  Where a program that serves listens
   --steps <n>              Stop it after that many steps
 
-In a project, \`[run]\` and \`[run.secrets]\` in \`cairn.toml\` say the same for every run.
+In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for
+every run.
 `;
 
 const commands = {
@@ -332,7 +354,7 @@ const commands = {
 
   async run(args) {
     if (args.at(-1) === "--steps") stepsOf("");
-    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--module", "--listen", "--steps"], inlines: true });
+    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps"], inlines: true });
     if (paths.length > 1) {
       err(`error: \`cairn run\` takes one \`.crn\` file (programs can't read arguments yet), not \`${paths[1]}\` too\n`);
       return 2;
@@ -347,7 +369,7 @@ const commands = {
     if (!target) return usage();
     mustBeCairn(target);
     const valuesOf = (flag) => given.filter(([f]) => f === flag).map(([, v]) => v);
-    const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret") });
+    const { reply, root } = await ask("build", target, true, { ...(steps === undefined ? {} : { steps: true }), grants: valuesOf("--grant"), named: valuesOf("--secret"), asked: valuesOf("--model") });
     if (!reply.ok) {
       err(reply.stderr);
       return reply.usage ? 2 : 1;
@@ -370,7 +392,9 @@ const commands = {
     if (root) granted.push(...reply.run);
     // The project's secrets first, so one the command names is the one that counts. A
     // secret the host names is one the program may ask for (decision 0100).
-    if (root) flags.unshift(...reply.secrets.flatMap((s) => ["--secret", s]));
+    if (root) flags.unshift(...reply.secrets.flatMap((s) => ["--secret", s]), ...reply.models.flatMap((m) => ["--model", m]));
+    // Its database's file, which stays inside its folder (decision 0113).
+    if (root && reply.database) flags.unshift("--database", reply.database, "--project", resolve(root));
     if (flags.includes("--secret")) granted.push("Env");
     const listed = (names) => {
       const q = names.map((n) => `\`${n}\``);
@@ -429,6 +453,7 @@ const commands = {
         said += `help: or for every run, in the project's \`cairn.toml\`:\n      [run]\n      grant = [${all}]\n`;
       }
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
+      if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
       if (missing.includes("Reveal")) said += "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
       err(said);
       return 2;
@@ -474,7 +499,7 @@ const commands = {
       // An interrupt or a request to stop sent to this command is the program's (decision
       // 0084): it is handed on, and this command waits for the program to finish. A
       // program that serves stops when this command is gone (`CAIRN_RUN_PARENT`).
-      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive } });
+      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive, CAIRN_RUN_AS: "npx --no-install cairn" } });
       // Not on Windows, where the console gives Ctrl-C to the program itself and `kill`
       // would end it at once, with no clean stop (as the native command hands signals on
       // only where there are any).
@@ -491,6 +516,7 @@ const commands = {
       };
       let told, heard, again, last, killed, timer;
       const hand = (signal) => {
+        if (leaving) return;
         child.kill(signal);
         const now = performance.now();
         last = signal;
@@ -525,12 +551,18 @@ const commands = {
         child.on("exit", (status, signal) => done({ status, signal }));
       });
       clearInterval(timer);
-      process.off("SIGINT", hand);
-      process.off("SIGTERM", hand);
+      // The handlers stay, and this command leaves by `process.exit` (at the end of this
+      // file): one that takes them off, or ends as Node does by itself, is killed by a second
+      // interrupt that comes in its last milliseconds, and the program's exit code is lost.
+      leaving = true;
       if (ended.failed) {
         err(`error: couldn't start Node: ${ended.failed.message}\n`);
         return 1;
       }
+      // It says so when it is over, and with what code. An interrupt that comes after that ends
+      // only Node's leaving.
+      const over = ended.status === null ? /^over (\d+)$/.exec(sign() ?? "") : null;
+      if (over !== null) return Number(over[1]);
       if (ended.signal === "SIGKILL" && killed !== undefined) {
         err("error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends\n");
         return killed === "SIGINT" ? 130 : 143;
@@ -544,6 +576,34 @@ const commands = {
         } catch {}
       }
     }
+  },
+
+  // `cairn db migrate` (decision 0113): the compiler checks the migrations and gives back the
+  // module that does what was asked, and Node reads that on its standard input, as the native
+  // command has it do. Nothing is written to run it.
+  async db(args) {
+    const c = await compile();
+    const asked = await c.request({ command: "db", args });
+    if (!asked.ok) {
+      err(asked.stderr);
+      return 2;
+    }
+    if (!existsSync(asked.folder)) throw new Error(`can't read ${asked.folder}: no such file or folder`);
+    const root = projectAbove(asked.folder);
+    if (root === null) {
+      err(asked.none);
+      return 1;
+    }
+    const reply = await c.request({ command: "db", args, project: databaseOf(root, shown) });
+    if (!reply.ok) {
+      err(reply.stderr);
+      return 1;
+    }
+    const done = spawnSync(process.execPath, ["--input-type=module", "-"], { input: reply.script, encoding: "utf8", maxBuffer: Infinity });
+    if (done.error && done.status === null) throw new Error(`couldn't start Node: ${done.error.message}`);
+    out(typed(done.stdout));
+    err(done.stderr);
+    return done.status ?? 1;
   },
 
   async fmt(args) {
@@ -598,10 +658,16 @@ const commands = {
     let limit = null;
     let docTests = true;
     const grants = [];
+    const record = [];
+    const asked = [];
     const paths = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (a === "--grant") {
+      // Real questions, and money: only ever because this was typed (decision 0115).
+      if (a === "--record" || a.startsWith("--record=")) record.push(a);
+      else if (a === "--model") asked.push(args[++i] ?? "");
+      else if (a.startsWith("--model=")) asked.push(a.slice("--model=".length));
+      else if (a === "--grant") {
         if (args[i + 1] === undefined) {
           err("error: `--grant` needs a capability, like `--grant Net`\n");
           return 2;
@@ -619,7 +685,7 @@ const commands = {
         limit = n;
       } else if (a === "--no-doc-tests") docTests = false;
       else if (a.startsWith("-")) {
-        err(`error: unknown option \`${a}\`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...\n`);
+        err(`error: unknown option \`${a}\`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...\n`);
         return 2;
       } else paths.push(a);
     }
@@ -665,7 +731,7 @@ const commands = {
       files.push({ path: f, project: n, member: real(realFile) });
     }
     const c = await compile();
-    const request = { files, projects, grants, json, docTests, timeout: limit };
+    const request = { files, projects, grants, record, asked, json, docTests, timeout: limit };
     let reply = await c.test(request);
     while (reply.ok && reply.pending) {
       reply = await c.test({ ...request, ran: await runTests(reply, limit) });
@@ -931,6 +997,8 @@ if (major < 22 || !gc) {
 
 const [command, ...rest] = process.argv.slice(2);
 let code;
+// Whether `cairn run` has run its program to the end.
+let leaving = false;
 if (command === undefined || command === "help" || command === "--help" || command === "-h") {
   out(USAGE);
   code = 0;
@@ -939,7 +1007,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
 } else if (Object.hasOwn(commands, command) && rest.some((a) => a === "--help" || a === "-h")) {
-  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : ""}`);
+  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : command === "test" ? `\n${TEST_HELP}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {
@@ -955,5 +1023,9 @@ if (command === undefined || command === "help" || command === "--help" || comma
 } else {
   err(`error: unknown command \`${command}\`. Run \`cairn --help\` to see the commands.\n`);
   code = 2;
+}
+if (leaving) {
+  for (const stream of [process.stdout, process.stderr]) await new Promise((written) => stream.write("", written));
+  process.exit(code);
 }
 process.exitCode = code;

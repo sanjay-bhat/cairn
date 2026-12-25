@@ -1,0 +1,14 @@
+// `Query` and `First` read rows, and `Execute` says how many it changed.
+using Std.Db;
+uses Db;
+
+record User(long Id);
+
+let db = (await Db.Open())?;
+let _ = await db.Execute("select id from users");
+let _ = await db.Execute("delete from users where id = 1 returning id");
+let _ = await db.Query<User>("delete from users where id = 1");
+let _ = await db.First<User>("update users set score = 1.0 where id = 1");
+// These are right.
+let _ = await db.Execute("delete from users where id = 1");
+let _ = await db.Query<User>("delete from users where id = 1 returning id");

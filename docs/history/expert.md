@@ -1159,6 +1159,24 @@ Record: [0111](../decisions/0111-every-answer-is-cleared.md).
 
 Record: [0112](../decisions/0112-small-things-before-v0-1.md).
 
+### 0113: the database's first release
+
+**Decided** on 24 December 2026, from a plan that tried [0043](#0043-databases) against today's SQLite and Node. The first release is checked queries, transactions, migrations and a fresh database for each test, on **SQLite and Node 24.15 or later**, **over** waiting until Postgres, previews and row caps are ready too. A transaction hands its lambda a `Db`, **over** a type of its own, so a helper is written once. An authorizer holds `Db.Read`, since a read-only connection still wrote a copy of the whole database to a new file. **Cost:** a slow statement can't be stopped, and a `bool` and an `Instant` are stored as whole numbers for good.
+
+Record: [0113](../decisions/0113-sqlite-first-and-smaller.md).
+
+### 0114: asking a model
+
+**Decided** on 24 December 2026. `Std.Ai` starts with `Llm.Ask<T>` and `Llm.Text` and one error, **over** everything chapter 5 sketched, because providers change theirs every few months and what is released is promised. A program names a model by its host's name for it, **over** a model's own name in the code, so the key, the address and the limits are the host's. Limits are calls and tokens, **over** money: prices have tiers and dates, and a sum would be wrong. **Cost:** no temperature, no streaming and no tools yet.
+
+Record: [0114](../decisions/0114-asking-a-model.md).
+
+### 0115: how a recorded answer is found
+
+**Decided** on 24 December 2026. A test's `[Replay]` file answers a question by what it says: the model's name in the program, the system text, the prompt, the shape asked for and the longest answer, **over** by its place in the file, where one new question moves every answer after it. A line may leave parts out, so a person can write one, and no recording changes a line a person wrote. **Cost:** a changed prompt makes its line stale, and the test fails until it is recorded again. That is the point of it, and it costs a real question each time.
+
+Record: [0115](../decisions/0115-recorded-answers.md).
+
 ### 0116: what can't be followed may keep state
 
 **Decided** on 24 December 2026, after an independent review passed one caller's text to the next through a list that a lambda held. A handler or a tool that reaches a value the checker can't follow, a made function or an interface's value, is refused, **over** letting it pass in silence, which had been the rule's behaviour without anyone deciding it. The same review bounded what a server holds for half-sent requests, and replaced a list of headers by what the browser says of a request. **Cost:** `Http.Serve(Make())` is refused even where `Make` is innocent. Loosening that later breaks no one.
@@ -1190,6 +1208,30 @@ Record: [0118](../decisions/0118-what-the-package-tells-a-newcomer.md).
 **What it costs.** A few bytes where a module has both functions and top-level values, one comparison a call, and an error for callers that had been taking zeros for answers.
 
 Record: [0119](../decisions/0119-a-value-is-never-read-before-it-is-set.md).
+
+### 0120: the loader ships without its indentation
+
+**Problem.** Decision 0007 lets a typical program that asks a model be 60 KB compressed and 150 KB unpacked. The first real one was 43 KB and 173 KB: fine to download, over once it was there. Nearly all of it is the loader beside the module.
+
+**Options.** Raise the ceiling to what the program had reached; minify the loader; or leave out what each line starts with and raise the ceiling by the rest.
+
+**Chosen.** The third. 18 KB went from that program and 5 KB from hello world, every line of code is still a line with its own names, and the unpacked ceiling is 160 KB. The compressed budgets stay where they were.
+
+**Cost.** The loader is harder to read where it lands. A minifier would have saved more, and made every stack trace into it say line 1.
+
+Record: [0120](../decisions/0120-the-loader-ships-without-indentation.md).
+
+### 0121: what the database keeps of its tables
+
+**Problem.** [0113](#0113-the-databases-first-release) kept one hash of the whole schema. An index added by a person, or a table added by a tool that copies the database, changed it, and the program wouldn't start. The same record promised Node 24.15, where SQLite's side was ready and a program that waits can't run: that came in 24.20.
+
+**Options.** Keep the hash and list what may be added; look at nothing; or keep the list of what the migrations made and ask only that it is still so.
+
+**Chosen.** The third. What the migrations made has to be there as they made it, and the message names what isn't. Anything else is let be, since the authorizer gives a program its migrations' tables only. A trigger is refused, because it changes rows no statement names. Node 24.20 is the oldest promised, and CI runs exactly that one.
+
+**Cost.** The list takes more room than a hash, and an index added by hand goes when a migration makes its table again.
+
+Record: [0121](../decisions/0121-what-the-database-keeps-of-its-tables.md).
 
 ## Where it stands
 

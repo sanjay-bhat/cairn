@@ -6,7 +6,7 @@
 //! `cairn-lang/codemode`, holds what this says to the host's grant.
 
 use crate::db::Database;
-use crate::diag::{json_str, SourceFile};
+use crate::diag::{json_str, Diagnostic, SourceFile};
 use crate::syntax::ast::{Expr, ExprKind, FnBody, Item, ItemKind, Stmt, TopDecl};
 use crate::syntax::walk;
 
@@ -104,7 +104,10 @@ pub fn check(
         });
         types.push((server.clone(), owner, pinned, path));
     }
-    let layout = crate::manifest::layout(&manifest, found, "cairn.toml")?;
+    let mut layout = crate::manifest::layout(&manifest, found, "cairn.toml")?;
+    // A program that asks a model is refused for its capability, as one that uses `Net` is,
+    // and not told to name the model in a manifest it doesn't have (decision 0114).
+    layout.models = None;
     db.set_project(layout);
 
     let mut diagnostics = Vec::new();
@@ -116,6 +119,16 @@ pub fn check(
         let source = SourceFile::new(path.to_string(), db.text(path).to_string());
         for d in db.diagnostics(path).iter() {
             errors += usize::from(d.is_error());
+            // A model has no `cairn.toml` to put a database in, so it isn't told to (decision
+            // 0113).
+            let d = match d.code {
+                "C0314" => Diagnostic {
+                    label: Some("no database here".into()),
+                    notes: vec!["this run hands the program its tools and nothing else: use one that gives what you need".into()],
+                    ..d.clone()
+                },
+                _ => d.clone(),
+            };
             diagnostics.push(d.to_json(&source));
         }
     }
@@ -316,6 +329,16 @@ mod tests {
             "tracker".into(),
             crate::tools::generate("tracker", list, "2026-12-20").unwrap(),
         )
+    }
+
+    #[test]
+    fn a_program_that_asks_for_a_database_isnt_sent_to_a_manifest() {
+        let program = "using Std.Db;\nuses Db;\n\nlet db = (await Db.Open())?;\n";
+        let c = check(&[tracker()], program, true, None).unwrap();
+        assert!(c.wasm.is_none() && c.errors == 1);
+        let said = &c.diagnostics[0];
+        assert!(said.contains("C0314") && said.contains("hands the program its tools"));
+        assert!(!said.contains("cairn.toml"), "{said}");
     }
 
     #[test]

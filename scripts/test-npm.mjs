@@ -10,9 +10,10 @@
 
 import { execFile, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 const at = process.argv.indexOf("--cairn");
@@ -26,7 +27,7 @@ const bad = [];
 const plain = (r) => ({ ...r, stdout: r.stdout.replaceAll("npx --no-install cairn ", "cairn "), stderr: r.stderr.replaceAll("npx --no-install cairn ", "cairn ") });
 const same = (what, a, given) => {
   for (const line of given.stderr.split("\n")) {
-    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
+    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test|db)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
   }
   const b = plain(given);
   if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
@@ -35,12 +36,15 @@ const same = (what, a, given) => {
   }
 };
 
-// `cairn run --help` explains the same options in the same words, and every command has its own.
+// `cairn run --help` and `cairn test --help` explain the same options in the same words, and
+// every command has its own.
 {
-  const options = (text) => text.slice(text.indexOf("  --grant "));
-  const [a, b] = [native(["run", "--help"], root), ours(["run", "--help"], root)];
-  if (a.status !== 0 || b.status !== 0 || !a.stdout.includes("  --secret ") || options(a.stdout) !== options(b.stdout)) bad.push(`run --help: the two say different things\n${b.stdout}${b.stderr}`);
-  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test"]) {
+  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "]]) {
+    const options = (text) => text.slice(text.indexOf(first));
+    const [a, b] = [native([command, "--help"], root), ours([command, "--help"], root)];
+    if (a.status !== 0 || b.status !== 0 || !a.stdout.includes(part) || options(a.stdout) !== options(b.stdout)) bad.push(`${command} --help: the two say different things\n${b.stdout}${b.stderr}`);
+  }
+  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test", "db"]) {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
@@ -321,6 +325,255 @@ try {
   for (const grant of ["Db.Write", "Db.Read", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
   if (ours(["run", "--grant", "Db.Write", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db.Write doesn't cover Db.Read");
 
+  // A question to a model (decision 0114): what each says where the run names none, or a key
+  // isn't there, and the answer from a stand-in on this machine, whose key is made up.
+  {
+    const dir = join(work, "asks");
+    mkdirSync(join(dir, "project/src"), { recursive: true });
+    const asks = 'using Std.Ai;\nuses Llm;\n\nConsole.Print($"{await Llm.Text("hello", model: "fast")}");\n';
+    writeFileSync(join(dir, "asks.crn"), asks);
+    writeFileSync(join(dir, "project/src/main.crn"), asks);
+    const provider = createServer(async (q, r) => {
+      const parts = [];
+      for await (const part of q) parts.push(part);
+      const { model, messages } = JSON.parse(Buffer.concat(parts));
+      r.end(JSON.stringify({ content: [{ type: "text", text: `${model} was asked ${messages[0].content} with ${q.headers.authorization}` }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }));
+    });
+    await new Promise((ok) => provider.listen(0, "127.0.0.1", ok));
+    const url = `http://127.0.0.1:${provider.address().port}`;
+    const fast = `fast=anthropic/demo key DEMO_MODEL_KEY url ${url}`;
+    const manifest = (more = "") => writeFileSync(join(dir, "project/cairn.toml"), `[package]\nname = "asks"\nversion = "0.1.0"\n\n[run]\ngrant = ["Llm(fast)"]\n\n[llm.fast]\nmodel = "anthropic/demo"\nkey = "DEMO_MODEL_KEY"\nurl = "${url}"\n${more}`);
+    manifest();
+    // The answer comes from this process, so the commands can't hold it up while they run.
+    const go = (command, args, cwd, key) =>
+      new Promise((done) => {
+        const env = { ...process.env, ...(key === undefined ? {} : { DEMO_MODEL_KEY: key }) };
+        execFile(command, args, { cwd, env, encoding: "utf8" }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr }));
+      });
+    const key = "sk_demo_not_a_real_key_0123456789";
+    const both = async (what, args, given, part, cwd = dir) => {
+      const [a, b] = [await go(cairn, args, cwd, given), await go(process.execPath, [npm, ...args], cwd, given)];
+      same(what, a, b);
+      const said = b.stdout + b.stderr;
+      if (!said.includes(part) || said.includes(key)) bad.push(`${what}: npm said ${said.trim()}`);
+    };
+    const answered = "demo was asked hello with Bearer ***";
+    try {
+      for (const grant of ["Llm", "Llm(fast)"]) await both(`run, a model granted by ${grant}`, ["run", "--grant", grant, "--model", fast, "asks.crn"], key, answered);
+      await both("run, no grant for a model", ["run", "--model", fast, "asks.crn"], key, "which this run doesn't grant");
+      await both("run, no model", ["run", "--grant", "Llm", "asks.crn"], key, "this run names none");
+      await both("run, no key", ["run", "--grant", "Llm", "--model", fast, "asks.crn"], undefined, "`DEMO_MODEL_KEY` isn't set");
+      await both("run, a key granted as a setting", ["run", "--grant", "Llm,Env(DEMO_MODEL_KEY)", "--model", fast, "asks.crn"], key, "leave out the grant");
+      await both("run, a model that isn't one", ["run", "--grant", "Llm", "--model", "fast=demo", "asks.crn"], key, "`--model`");
+      await both("run, --model with nothing", ["run", "asks.crn", "--model"], key, "a model is given as");
+      const project = join(dir, "project");
+      await both("run, a project's model", ["run"], key, answered, project);
+      await both("run, the command's model over the project's", ["run", "--model", fast.replace("demo", "other")], key, "other was asked", project);
+      manifest('\n[test]\ngrant = ["Env(DEMO_MODEL_KEY)"]\n');
+      await both("run, a manifest that grants a model's key", ["run"], key, "which a program never reads", project);
+      manifest();
+      writeFileSync(join(project, "src/main.crn"), asks.replace('"fast"', '"fats"'));
+      await both("check, a model the project hasn't", ["check"], key, "C0308", project);
+      // Where nothing is built the two end with another name for it, the file's or the project's.
+      for (const command of ["build", "run"]) {
+        const r = await go(process.execPath, [npm, command], project, key);
+        if (r.status !== 1 || !r.stderr.includes("C0308")) bad.push(`${command}, a model the project hasn't: exit ${r.status}: ${r.stderr.trim()}`);
+      }
+      // A test's answers (decision 0115): each command writes the same recording, says the same
+      // of it, and is answered from it with no key.
+      writeFileSync(join(project, "src/main.crn"), asks);
+      const replay = '[Replay("recordings/a.jsonl")]';
+      const says = (prompt) => `${replay}\ntest "${prompt}" {\n    Assert.Equal((await Llm.Text("${prompt}", model: "fast")).Unwrap(), "demo was asked ${prompt} with Bearer ***");\n}\n`;
+      mkdirSync(join(project, "tests"));
+      writeFileSync(join(project, "tests/a.crn"), `using Std.Ai;\n\n${says("one")}\n${says("two")}`);
+      const at = join(project, "recordings/a.jsonl");
+      const mine = '{"prompt":"mine","answer":"mine"}\n';
+      const tests = async (what, args, given, part, cwd = project, file = at) => {
+        const before = existsSync(file) ? readFileSync(file) : null;
+        const ran = [];
+        for (const [command, first] of [[cairn, []], [process.execPath, [npm]]]) {
+          rmSync(file, { force: true });
+          if (before !== null) writeFileSync(file, before);
+          const r = await go(command, [...first, "test", ...args], cwd, given);
+          const quiet = (t) => t.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)").replace(/"ms":[\d.e+-]+/g, '"ms":0');
+          ran.push({ ...r, stdout: quiet(r.stdout), kept: existsSync(file) ? readFileSync(file, "utf8") : "" });
+        }
+        same(`test ${what}`, ...ran);
+        const said = ran[1].stdout + ran[1].stderr;
+        if (!said.includes(part) || (said + ran[1].kept).includes(key)) bad.push(`test ${what}: npm said ${said.trim()}`);
+      };
+      await tests("with no recording", [], key, "recordings/a.jsonl isn't there yet");
+      await tests("--record, no key", ["--record"], undefined, "`DEMO_MODEL_KEY` isn't set");
+      await tests("--record", ["--record"], key, "Recorded 2 answers in recordings/a.jsonl: 2 calls and 4 tokens of `fast` used.");
+      await tests("with a recording", [], undefined, "2 tests: all passed.");
+      await tests("--record, with nothing to ask", ["--record"], key, "Nothing to record");
+      writeFileSync(at, readFileSync(at, "utf8") + mine);
+      await tests("--record=all", ["--record=all"], key, "Recorded 2 answers");
+      if (!readFileSync(at, "utf8").endsWith(mine)) bad.push("test --record=all: a line written by hand went");
+      await tests("with a line left over", [], undefined, "note: no test asks for line 4 of recordings/a.jsonl");
+      await tests("--format json, with a line left over", ["--format", "json"], undefined, '"unused_recordings":[{"file":"recordings/a.jsonl","lines":[4]}]');
+      await tests("by its folder", ["project"], undefined, "no test asks for line 4 of project/recordings/a.jsonl", dir);
+      await tests("--record=some", ["--record=some"], key, "not `some`");
+      await tests("--model that isn't one", ["--model", "fast=demo"], key, "`--model`");
+      await tests("--model with nothing", ["--model"], key, "a model is given as");
+      writeFileSync(at, "{}\n");
+      await tests("with a broken line", ["--record"], key, "recordings/a.jsonl:1: ");
+      writeFileSync(join(dir, "alone.crn"), `using Std.Ai;\n\n${says("alone")}`);
+      const beside = join(dir, "recordings/a.jsonl");
+      await tests("a file alone, --record", ["--record", "alone.crn"], key, "this run names none", dir, beside);
+      await tests("a file alone, --record and --model", ["--record", "--model", fast, "alone.crn"], key, "Recorded 1 answer ", dir, beside);
+      await tests("a file alone, from another folder", ["../alone.crn"], undefined, "1 test: all passed.", project, beside);
+    } finally {
+      provider.close();
+      provider.closeAllConnections();
+    }
+  }
+
+  // A project with a database (decision 0113): what each says of SQL and of migrations, and
+  // what `cairn db migrate` says and does, on a copy of the same project for each.
+  {
+    const dirs = [join(work, "keeps"), join(work, "keeps-npm")];
+    const put = (path, text) => {
+      for (const dir of dirs) writeFileSync(join(dir, path), text);
+    };
+    const drop = (path) => {
+      for (const dir of dirs) rmSync(join(dir, path), { recursive: true });
+    };
+    for (const dir of dirs) for (const part of ["src", "db", "tests"]) mkdirSync(join(dir, part), { recursive: true });
+    const tables = "create table users (id integer primary key, name text not null) strict;\n";
+    const toml = '[package]\nname = "keeps"\nversion = "0.1.0"\n\n[database]\ndialect = "sqlite"\nfile = "data/keeps.db"\n\n[run]\ngrant = ["Db"]\n';
+    const program = (sql, method = "Query<User>") => `using Std.Db;\nuses Db;\n\nrecord User(long Id, string Name);\n\nlet db = (await Db.Open())?;\nConsole.Print($"{await db.${method}(${sql})}");\n`;
+    const all = '"select id, name from users"';
+    // Copies are named by the time, which no two runs share.
+    const timed = (text) => text.replace(/\.backup-\d{8}T\d{6}-\d{3}Z/g, ".backup-(time)");
+    const files = (dir, at = "") => readdirSync(join(dir, at)).sort().flatMap((name) => (statSync(join(dir, at, name)).isDirectory() ? [`${at}${name}/`, ...files(dir, `${at}${name}/`)] : [timed(`${at}${name}`)]));
+    const compared = (what, args, code, part, at = ".") => {
+      const [a, b] = [native(args, join(dirs[0], at)), ours(args, join(dirs[1], at))].map((r) => ({ ...r, stdout: timed(r.stdout) }));
+      same(what, a, b);
+      if (b.status !== code || !(b.stdout + b.stderr).includes(part)) bad.push(`${what}: npm said, with ${b.status}: ${(b.stdout + b.stderr).trim()}`);
+      const [there, here] = dirs.map((dir) => files(dir).join(" "));
+      if (there !== here) bad.push(`${what}: the files differ\n    native ${there}\n    npm    ${here}`);
+      return here;
+    };
+    const typed = (what, args, part) => {
+      const r = ours(args, dirs[1]);
+      if (!(r.stdout + r.stderr).includes(part)) bad.push(`${what}: npm's own hint isn't there: ${r.stdout}${r.stderr}`);
+    };
+    put("cairn.toml", toml);
+    put("src/main.crn", program(all));
+    compared("db migrate, a project with no migrations", ["db", "migrate"], 0, "There are no migrations in `db` yet");
+    put("db/0001-users.sql", tables);
+    const before = files(dirs[1]).join(" ");
+    compared("run, a database that isn't made", ["run"], 2, "there is no database yet");
+    typed("run, a database that isn't made", ["run"], "`npx --no-install cairn db migrate --apply` applies it");
+    compared("db migrate, before there is a database", ["db", "migrate"], 0, "  pending  0001-users");
+    typed("db migrate, before there is a database", ["db", "migrate"], "help: `npx --no-install cairn db migrate --apply` makes it");
+    if (compared("db migrate --format json, before there is a database", ["db", "migrate", "--format", "json"], 0, '"made":false') !== before) bad.push("db migrate: it made something without `--apply`");
+    if (!compared("db migrate --apply, the first time", ["db", "migrate", "--apply"], 0, "Made `data/keeps.db`").includes("data/keeps.db")) bad.push("db migrate --apply: made no database");
+    compared("db migrate, nothing to do", ["db", "migrate"], 0, "`data/keeps.db` has every migration.");
+    compared("db migrate --apply, nothing to do", ["db", "migrate", "--apply"], 0, "`data/keeps.db` has every migration.");
+    compared("db migrate, from a folder of the project", ["db", "migrate"], 0, "`../data/keeps.db` has every migration.", "src");
+    compared("db migrate, by the project's folder", ["db", "migrate", ".."], 0, "`../data/keeps.db` has every migration.", "tests");
+    compared("run, a project's database", ["run"], 0, "Ok([])");
+    put("src/main.crn", program('$"insert into users (id, name) values ({7L}, {"Bo\'); --"}) on conflict (id) do nothing"', "Execute"));
+    compared("run, a row added", ["run"], 0, "Ok(1)");
+    put("src/main.crn", program(all));
+    compared("run, the row again", ["run"], 0, "Bo'); --");
+    put("tests/users.crn", 'using Std.Db;\n\ntest "its own" {\n    let db = (await Db.Open()).Unwrap();\n    Assert.Equal(await db.Execute("insert into users (name) values (\'x\')"), Ok(1L));\n}\n');
+    const tested = (r) => ({ ...r, stdout: r.stdout.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)") });
+    same("test, a project's database", tested(native(["test"], dirs[0])), tested(ours(["test"], dirs[1])));
+    if (!ours(["test"], dirs[1]).stdout.includes("1 test: all passed.")) bad.push(`test, a project's database: ${ours(["test"], dirs[1]).stdout}`);
+
+    // What destroys, applied with a copy; and what fails half way, which leaves nothing.
+    put("db/0002-names.sql", "-- destroys: users.name\nalter table users add column first text;\nupdate users set first = name where true;\nalter table users drop column name;\n");
+    compared("run, a database that is behind", ["run"], 1, "Couldn't build src/main.crn: 1 error.");
+    compared("db migrate, one that destroys", ["db", "migrate"], 0, "           destroys `users.name`\n           changes rows of `users`");
+    compared("db migrate --format json, one that destroys", ["db", "migrate", "--format", "json"], 0, '"destroys":["users.name"],"deletes":[],"updates":["users"]');
+    put("src/main.crn", program(`"select id, coalesce(first, '') as name from users"`));
+    put("db/0003-fails.sql", "create table once (id integer primary key) strict;\ninsert into once (id) values (1), (1);\n");
+    const kept = dirs.map((dir) => readFileSync(join(dir, "data/keeps.db")));
+    const half = compared("db migrate --apply, one that fails half way", ["db", "migrate", "--apply"], 1, "Nothing was applied: the database is as it was.");
+    if (half.includes("backup") || half.includes("partial") || dirs.some((dir, i) => !kept[i].equals(readFileSync(join(dir, "data/keeps.db"))))) bad.push(`db migrate --apply, one that fails half way: it left ${half}`);
+    drop("db/0003-fails.sql");
+    if (!compared("db migrate --apply, with a copy", ["db", "migrate", "--apply"], 0, "As it was before, it is in `data/keeps.db.backup-(time)`.").includes("data/keeps.db.backup-(time)")) bad.push("db migrate --apply: there is no copy");
+    compared("run, a database migrated", ["run"], 0, "Bo'); --");
+    put("db/0003-more.sql", "alter table users add column more integer;\n");
+    compared("run, a database that is behind", ["run"], 2, "the database is without migration `0003-more`");
+    compared("db migrate --apply --format json", ["db", "migrate", "--apply", "--format", "json"], 0, '"backup":"data/keeps.db.backup-(time)"');
+
+    // What stops it, each with what to do.
+    put("db/0001-users.sql", `${tables}-- more\n`);
+    for (const more of [[], ["--apply"]]) compared(`db migrate ${more}, a migration changed`, ["db", "migrate", ...more], 1, "migration 1 was changed after it was applied");
+    compared("run, a migration changed", ["run"], 2, "migration 1 was changed after it was applied");
+    put("db/0001-users.sql", tables);
+    for (const [name, text, part] of [["0002-names", "", "migration 2 was changed"], ["0004-gone", "drop table users;\n", "`-- destroys: users`"], ["0004-far", "alter table user add column age integer;\n", "db/0004-far.sql:1:13: "]]) {
+      const was = existsSync(join(dirs[0], `db/${name}.sql`)) ? readFileSync(join(dirs[0], `db/${name}.sql`), "utf8") : null;
+      put(`db/${name}.sql`, text);
+      compared(`db migrate, ${name}`, ["db", "migrate"], 1, part);
+      compared(`db migrate --apply, ${name}`, ["db", "migrate", "--apply"], 1, part);
+      if (was === null) drop(`db/${name}.sql`);
+      else put(`db/${name}.sql`, was);
+    }
+    for (const [what, args, code, part] of [["nothing said", [], 2, "Usage: "], ["another word", ["status"], 2, "no `status`"], ["an option there isn't", ["migrate", "--now"], 2, "--now"], ["a format there isn't", ["migrate", "--format", "xml"], 2, "not `xml`"], ["two folders", ["migrate", "a", "b"], 2, "not `b` too"], ["a folder that isn't there", ["migrate", "nowhere"], 1, "can't read nowhere"]]) compared(`db, ${what}`, ["db", ...args], code, part);
+    // What it ends with where it can't begin, as `docs/commands.md` has it: 1 for each.
+    for (const more of [[], ["--apply"]]) {
+      const none = ours(["db", "migrate", ...more], work);
+      same(`db migrate ${more}, no project`, native(["db", "migrate", ...more], work), none);
+      if (none.status !== 1 || !none.stderr.includes("there is no `cairn.toml` in or above .")) bad.push(`db migrate ${more}, no project: npm said, with ${none.status}: ${none.stderr}`);
+    }
+    {
+      const old = join(work, "old-node.mjs");
+      writeFileSync(old, 'Object.defineProperty(process.versions, "node", { value: "24.19.9" });\n');
+      const env = { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(old)}` };
+      const [a, b] = [spawnSync(cairn, ["db", "migrate"], { cwd: dirs[0], encoding: "utf8", env }), spawnSync(process.execPath, [npm, "db", "migrate"], { cwd: dirs[1], encoding: "utf8", env })];
+      same("db migrate, a Node too old", a, b);
+      if (b.status !== 1 || !b.stderr.includes("found Node.js v24.19.9. `cairn db migrate` needs Node.js 24.20 or later")) bad.push(`db migrate, a Node too old: npm said, with ${b.status}: ${b.stderr}`);
+    }
+    // The folder is said again in the hint, which someone may paste: it comes out quoted.
+    {
+      const odd = "it's a shop; exit 9 & x";
+      const said = process.platform === "win32" ? `"${odd}"` : "'it'\\''s a shop; exit 9 & x'";
+      for (const dir of dirs) {
+        mkdirSync(join(dir, odd, "db"), { recursive: true });
+        writeFileSync(join(dir, odd, "cairn.toml"), toml);
+        writeFileSync(join(dir, odd, "db/0001-users.sql"), tables);
+      }
+      compared("db migrate, a folder a shell would read otherwise", ["db", "migrate", odd], 0, `db migrate --apply ${said}\` makes it, in \`${odd}/data/keeps.db\``);
+      typed("db migrate, a folder a shell would read otherwise", ["db", "migrate", odd], `help: \`npx --no-install cairn db migrate --apply ${said}\` makes it`);
+      drop(odd);
+    }
+    put("cairn.toml", '[package]\nname = "keeps"\n');
+    compared("db migrate, a project with no database", ["db", "migrate"], 1, 'file = "data/keeps.db"');
+    // A name that could say something else in a message, or in `AGENTS.md`, is refused.
+    for (const file of ["data/a`b.db", "data/a\u202ebd.b"]) {
+      put("cairn.toml", toml.replace("data/keeps.db", file));
+      for (const args of [["db", "migrate"], ["check"], ["run"]]) compared(`${args.join(" ")}, a database's file with an odd name`, args, 1, "`file` in `[database]` has a character it can't have");
+    }
+    put("cairn.toml", toml);
+
+    put("src/main.crn", program('"select id, nmae from users"'));
+    put("src/other.crn", "public int Two() => \"two\";\n");
+    for (const command of ["check", "build", "run"]) compared(`${command}, a column that isn't there`, [command], 1, "C0310");
+    // A file of tests that is wrong stops no build of the program.
+    put("src/main.crn", program(`"select id, coalesce(first, '') as name from users"`));
+    drop("src/other.crn");
+    const good = readFileSync(join(dirs[0], "tests/users.crn"), "utf8");
+    put("tests/users.crn", "test \"wrong\" { Assert.Equal(1, \"one\"); }\n");
+    compared("run, with a test that doesn't check", ["run"], 0, "Bo'); --");
+    put("tests/users.crn", good);
+    put("db/0004-more.sql", "alter table user add column age integer;\n");
+    for (const command of ["check", "run", "test"]) compared(`${command}, a wrong migration`, [command], 1, "db/0004-more.sql:1:13: ");
+    drop("db/0004-more.sql");
+    if (process.platform !== "win32") {
+      for (const dir of dirs) symlinkSync(join(root, "README.md"), join(dir, "db/0004-more.sql"));
+      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a migration that is a link`, args, 1, "is a link");
+      drop("db");
+      mkdirSync(join(work, "elsewhere"));
+      for (const dir of dirs) symlinkSync(join(work, "elsewhere"), join(dir, "db"));
+      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a folder of migrations that is a link`, args, 1, "`db` is a link");
+    }
+  }
+
   // `fmt --check` on a formatted file and on one that isn't.
   if (ours(["fmt", "--check", "tests/corpus/run/hello.crn"], root).status !== 0) bad.push("fmt --check: a formatted file said otherwise");
   const messy = join(work, "messy.crn");
@@ -488,6 +741,9 @@ try {
     const host = join(root, "tests/host");
     const r = spawnSync(process.execPath, ["serve-stuck.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve-stuck.crn"], { cwd: host, encoding: "utf8" });
     if (r.stdout !== readFileSync(join(host, "serve-stuck.txt"), "utf8")) bad.push(`a service stuck in a loop: ${r.stdout}${r.stderr}`);
+    // And Ctrl-C, which reaches the program twice, ends a server that stops with 0.
+    const twice = spawnSync(process.execPath, ["serve-twice.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve.crn"], { cwd: host, encoding: "utf8" });
+    if (twice.stdout !== "answered 200, ended 0: 24\n") bad.push(`two interrupts at once: ${twice.stdout}${twice.stderr}`);
   }
 
   // What the package leaves to the native command says where to get it.

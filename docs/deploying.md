@@ -34,7 +34,7 @@ service is 133 KB of the two together, next to whichever JavaScript engine you r
 
 | Host | Version |
 |---|---|
-| Node | 24 for a program that waits (`async`, `await`, `Http.Serve`): one with JavaScript Promise Integration on, which CI runs as 24.22. Node 22 runs a program that doesn't wait and refuses one that does at start, with exit code 2 |
+| Node | 24.20 or later for a program that waits (`async`, `await`, `Http.Serve`), or that has a database: it is the first 24 with JavaScript Promise Integration on. Node 22 runs a program that doesn't wait and refuses one that does at start, with exit code 2 |
 | Deno | CI runs 2.9.6; reported to have what a program that waits needs from 2.4 |
 | Bun | CI runs 1.4.5 |
 | Cloudflare Workers and other edge workers | the worker imports the `.wasm` itself and hands it to `instantiate` as `module`; it calls `serve.handle(request)` and the loader listens for nothing |
@@ -62,6 +62,10 @@ node --max-semi-space-size=8 service.mjs --grant Serve,Net,Clock --listen 127.0.
   That stops a web page whose name was pointed at your machine from talking to the server
   as if it were its own (DNS rebinding). If your proxy rewrites `Host` to the address it
   forwards to, you need nothing here.
+- **`--database`** is the file of a program that uses [a database](database.md), such as
+  `--database data/shop.db`, inside the folder it is started in (or `--project`'s). The
+  loader refuses to start on one that is behind the program's migrations: stop the old
+  version, run `cairn db migrate --apply`, and start the new one.
 - **`--max-semi-space-size=8`** is the one below.
 
 ## 4. The flag that is easy to leave out

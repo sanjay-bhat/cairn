@@ -667,7 +667,63 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
     }
 }
 
+/// The loader, with `llm.mjs` read into it where it says `@join llm` (decision 0114). That
+/// one is a file of its own, whose `export`s are for `scripts/test-llm.mjs`: joined, its names
+/// are the loader's. `db-sqlite.mjs` and `db.mjs` go in where it says `@join db` (decision
+/// 0113), without what they need only alone and what only `cairn db` uses.
+fn whole_loader() -> &'static str {
+    static WHOLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    WHOLE.get_or_init(|| {
+        let mut out = String::with_capacity(LOADER.len() + LLM.len());
+        for line in LOADER.lines() {
+            if !line.starts_with("// @join llm") {
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+            for line in LLM.lines() {
+                out.push_str(line.strip_prefix("export ").unwrap_or(line));
+                out.push('\n');
+            }
+        }
+        let (before, after) = out.split_once("// @join db").expect("the loader joins it");
+        let after = after.split_once('\n').map_or("", |(_, after)| after);
+        format!("{before}{}{}{after}", joined(DB_SQLITE), joined(DB))
+    })
+}
+
 const LOADER: &str = include_str!("loader.mjs");
+const LLM: &str = include_str!("llm.mjs");
+const DB_SQLITE: &str = include_str!("db-sqlite.mjs");
+const DB: &str = include_str!("db.mjs");
+const DB_COMMAND: &str = include_str!("db-command.mjs");
+
+/// The module that is `cairn db migrate`, for Node to read on its standard input: what was
+/// `given`, as JSON, and of the database's two files what no program carries.
+pub fn db_command(given: &str) -> String {
+    let own = DB
+        .split_once("// @region db-migrate")
+        .and_then(|(_, rest)| rest.split_once('\n'))
+        .and_then(|(_, rest)| rest.split_once("// @end db-migrate"))
+        .map(|(own, _)| own)
+        .expect("`db.mjs` has it");
+    let host: String = DB_SQLITE
+        .lines()
+        .filter(|l| !l.starts_with("export {"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    format!("const GIVEN = {given};\n{host}{own}{DB_COMMAND}")
+}
+
+/// One of the database's two files as it is in the loader.
+fn joined(src: &str) -> String {
+    let own = without_region(src, "db-alone", "");
+    without_region(&own, "db-migrate", "")
+        .lines()
+        .filter(|l| !l.starts_with("import {") && !l.starts_with("export {"))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
 
 /// The JavaScript loader for `<name>.wasm`. `cairn build` writes it next to the module as
 /// `<name>.mjs`; `node <name>.mjs` runs the program.
@@ -675,7 +731,7 @@ pub fn loader_js(wasm_file_name: &str) -> String {
     static SHIPPED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let quoted = crate::diag::json_str(wasm_file_name);
     SHIPPED
-        .get_or_init(|| without_comments(LOADER))
+        .get_or_init(|| as_shipped(whole_loader()))
         .replace("\"__CAIRN_WASM__\"", &quoted)
 }
 
@@ -687,7 +743,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 9], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 12], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -696,8 +752,12 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let logs = serve || !super::logs_lines(wasm).is_empty();
     let host = imports_with_prefix(wasm, "host_");
     let json = imports_with_prefix(wasm, "json_");
+    // `Std.Ai`'s questions to a model (decision 0114), which go out as `Std.Http`'s requests
+    // do, so that part comes along.
+    let llm = own.iter().any(|m| m == "cairn:llm");
     // The loader's own request function, for a module `Std.Http` is joined to.
-    let http = own.iter().any(|m| m == "cairn:http");
+    let requests = own.iter().any(|m| m == "cairn:http");
+    let http = llm || requests;
     // `Std.Crypto`'s hashes and checks (decision 0085).
     let crypto = own.iter().any(|m| m == "cairn:crypto");
     // `Std.Dom`'s page kit (decision 0085).
@@ -709,16 +769,32 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
-    if logs && host && json && http && serve && crypto && dom && env {
-        return loader_js(wasm_file_name);
-    }
+    // `Std.Db`'s database (decision 0113).
+    let db = own.iter().any(|m| m == "cairn:db");
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry([logs, host, json, http, serve, bindings, crypto, dom, env])
+        .entry([
+            logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, db,
+        ])
         .or_insert_with(|| {
-            let mut src = LOADER.to_string();
+            let mut src = whole_loader().to_string();
+            // What only `cairn test` uses, whose loader is the whole one.
+            for region in TEST_REGIONS {
+                src = without_region(&src, region, "");
+            }
+            if !llm {
+                // The part itself, and what it needs of the rest.
+                for region in LLM_REGIONS {
+                    src = without_region(&src, region, "");
+                }
+            }
+            if !db {
+                for region in DB_REGIONS {
+                    src = without_region(&src, region, "");
+                }
+            }
             if !logs {
                 src = without_region(&src, "logs", "const makeLogs = () => ({});");
             }
@@ -735,6 +811,16 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             }
             if !http {
                 src = without_region(&src, "http", "const OWN_HTTP = null;");
+            }
+            if http && !requests {
+                // A question to a model goes out as one of the host's own: its address and its
+                // key are the host's, and no program is told of it but by `Std.Ai`.
+                for (region, stub) in HTTP_REGIONS {
+                    src = without_region(&src, region, stub);
+                }
+            }
+            if !http && !serve {
+                src = without_region(&src, "workerd", "");
             }
             if !dom {
                 src = without_region(&src, "dom", "const OWN_DOM = null;");
@@ -767,11 +853,63 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                     "const bindExterns = () => ({ __proto__: null });",
                 );
             }
-            Box::leak(without_comments(&src).into_boxed_str())
+            Box::leak(as_shipped(&src).into_boxed_str())
         });
     let quoted = crate::diag::json_str(wasm_file_name);
     shipped.replace("\"__CAIRN_WASM__\"", &quoted)
 }
+
+/// The regions of the loader only a module that asks a model has.
+const LLM_REGIONS: [&str; 7] = [
+    "llm",
+    "llm-options",
+    "llm-hooks",
+    "llm-given",
+    "llm-flag",
+    "llm-give",
+    "llm-keys",
+];
+
+/// The regions of the loader only a module that has a database has.
+const DB_REGIONS: [&str; 9] = [
+    "db-sqlite",
+    "db",
+    "db-own",
+    "db-options",
+    "db-hooks",
+    "db-given",
+    "db-flag",
+    "db-give",
+    "db-ready",
+];
+
+/// The regions of the `http` region that only a module with `Std.Http` has, and what stands
+/// in the place of each (decision 0007).
+const HTTP_REGIONS: [(&str, &str); 6] = [
+    ("http-told", ""),
+    ("http-crumb", ""),
+    ("http-policy", ""),
+    // `cairn:llm` writes its own header, and passes no `auth`.
+    (
+        "http-auth",
+        "const authFor = (_, auth) => { if (auth.length > 0) throw httpFail(\"Refused\", \"no `auth` here\"); return null; };",
+    ),
+    ("http-send", ""),
+    ("http-program", "const OWN_HTTP = null;"),
+];
+
+/// The regions no program's loader has: how a test's model answers from a recording
+/// (decision 0115), and how a test gets a database of its own (decision 0113).
+const TEST_REGIONS: [&str; 8] = [
+    "llm-test",
+    "llm-kit",
+    "llm-asks",
+    "llm-asks-hook",
+    "llm-asks-clock",
+    "db-test",
+    "db-memory",
+    "db-tables",
+];
 
 /// Whether the module imports a function of the loader's whose name starts with `prefix`.
 fn imports_with_prefix(wasm: &[u8], prefix: &str) -> bool {
@@ -814,11 +952,12 @@ fn without_region(src: &str, name: &str, stub: &str) -> String {
 }
 
 /// The loader as it ships: its first line (what wrote it), and none of its other comment
-/// lines or blank lines, which are a fifth of it and count against hello world's size budget
-/// (decision 0007). Whole lines only: a comment after code stays. That is safe because no
-/// string or template literal in the loader spans lines, which
+/// lines, its blank lines or its indentation, which are more than a quarter of it and count
+/// against the size budgets (decisions 0007 and 0120). Whole lines only: a comment after code
+/// stays, and so does each line, so a place in an error is still one to look at. That is safe
+/// because no string or template literal in the loader spans lines, which
 /// `the_loader_has_no_string_that_spans_lines` holds it to.
-fn without_comments(src: &str) -> String {
+fn as_shipped(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut in_block = false;
     for (i, line) in src.lines().enumerate() {
@@ -834,7 +973,7 @@ fn without_comments(src: &str) -> String {
             in_block = !t.ends_with("*/");
             continue;
         }
-        out.push_str(line);
+        out.push_str(t);
         out.push('\n');
     }
     out
@@ -937,6 +1076,11 @@ mod loader_tests {
         let serving = with(&bare, &[next]);
         assert!(has(&serving, "function makeServer") && has(&serving, "log_record"));
         assert!(!has(&serving, "async function httpSend"));
+        // What both read is with either: a name nobody declared stopped the first program
+        // that asked a model, which sends requests and serves none.
+        for part in [&requesting, &serving] {
+            assert!(has(part, "const IN_WORKERD ="));
+        }
         // `Std.Crypto`'s module goes with a binding of `cairn:crypto` and nothing else.
         let digest = "{\"name\":\"Digest\",\"module\":\"cairn:crypto\",\"js\":\"digest\",\"params\":[],\"ret\":\"void\"}";
         assert!(!has(&requesting, "cryptoDigest"));
@@ -949,7 +1093,65 @@ mod loader_tests {
         // or not (Phase 5's security audit, 5-4).
         assert!(has(&requesting, "settingOf") && has(&with(&bare, &[get]), "settingOf"));
         assert!(!has(&serving, "settingOf"));
-        assert_eq!(with(&all, &[send, next, digest, find, get]), full);
+        // `Std.Ai`'s goes with a binding of `cairn:llm`, and takes the requests with it; a
+        // module that asks nothing has no line of it, nor of what it needs elsewhere.
+        let ask = "{\"name\":\"Ask\",\"module\":\"cairn:llm\",\"js\":\"ask\",\"params\":[],\"ret\":\"void\"}";
+        let asking = with(&bare, &[ask]);
+        assert!(
+            has(&asking, "OWN_MODULES[\"cairn:llm\"]") && has(&asking, "async function httpGet")
+        );
+        assert!(has(&asking, "--model") && has(&asking, "llmUnready("));
+        // Of the requests, what only `Std.Http` reaches stays out, and comes with it.
+        for part in ["httpStream", "httpSend", "netPolicy", "httpCrumb"] {
+            assert!(!has(&asking, part), "{part}");
+        }
+        assert!(has(&asking, "const OWN_HTTP = null;") && has(&asking, "no `auth` here"));
+        let sending = with(&bare, &[ask, send]);
+        for part in ["httpStream", "httpSend(", "netPolicy", "httpCrumb"] {
+            assert!(has(&sending, part) && has(&requesting, part), "{part}");
+        }
+        assert!(!has(&sending, "no `auth` here") && !has(&requesting, "no `auth` here"));
+        let silent = with(&all, &[send, next, digest, find, get]);
+        for part in [
+            "llmLimits",
+            "llmHides",
+            "llmFlags",
+            "llmUnready",
+            "--model",
+            "anthropic",
+        ] {
+            assert!(has(&asking, part) && !has(&silent, part), "{part}");
+        }
+        // `Std.Db`'s goes with a binding of `cairn:db`.
+        let open = "{\"name\":\"Open\",\"module\":\"cairn:db\",\"js\":\"open\",\"params\":[],\"ret\":\"void\"}";
+        let keeping = with(&bare, &[open]);
+        for part in [
+            "OWN_DB",
+            "dbConnect",
+            "dbGiven(",
+            "--database",
+            "node:sqlite",
+        ] {
+            assert!(has(&keeping, part) && !has(&silent, part), "{part}");
+            assert!(!has(&asking, part), "{part}");
+        }
+        // A program that uses every part has the whole loader, but for what is a test's.
+        let every = with(&all, &[send, next, digest, find, get, ask, open]);
+        for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
+            assert!(!has(&every, part), "{part}");
+        }
+        assert!(has(&full, "llmKit") && has(&full, "options.asks?.busy()"));
+        // Nor has any what applies migrations: a program never has a migration's rights.
+        for part in [
+            "dbInMemory",
+            "dbApply",
+            "dbMigrationGuard",
+            "own(\"memory\")",
+        ] {
+            assert!(has(&full, part) && !has(&every, part), "{part}");
+        }
+        assert!(!has(&full, "dbCopy") && !has(&full, "const migrate ="));
+        assert!(full.len() - every.len() < 9000);
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
@@ -959,23 +1161,75 @@ mod loader_tests {
             "bindings",
             "json",
             "http",
+            "workerd",
             "serve",
             "crypto",
             "dom",
             "env",
-        ] {
+        ]
+        .iter()
+        .chain(&LLM_REGIONS)
+        .chain(&DB_REGIONS)
+        .chain(&TEST_REGIONS)
+        .chain(HTTP_REGIONS.iter().map(|(name, _)| name))
+        {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");
-            assert_eq!(LOADER.matches(&begin).count(), 1, "{name}");
-            assert_eq!(LOADER.matches(&end).count(), 1, "{name}");
+            assert_eq!(whole_loader().matches(&begin).count(), 1, "{name}");
+            assert_eq!(whole_loader().matches(&end).count(), 1, "{name}");
         }
+    }
+
+    /// Joined, the two files are one module: a name both declare would stop every program.
+    #[test]
+    fn no_name_is_declared_by_both_files() {
+        let declared = |src: &str| -> std::collections::BTreeSet<String> {
+            src.lines()
+                .filter_map(|l| {
+                    let l = l.strip_prefix("export ").unwrap_or(l);
+                    let l = l.strip_prefix("async ").unwrap_or(l);
+                    ["const ", "let ", "var ", "function ", "class "]
+                        .iter()
+                        .find_map(|w| l.strip_prefix(w))
+                })
+                .map(|l| {
+                    l.trim_start_matches('*')
+                        .trim_start()
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '$'))
+                        .collect()
+                })
+                .collect()
+        };
+        let parts = [
+            declared(LOADER),
+            declared(LLM),
+            declared(&joined(DB_SQLITE)),
+            declared(&joined(DB)),
+        ];
+        assert!(parts[0].len() > 100 && parts[1].len() > 20 && parts[2].len() > 20);
+        for (i, one) in parts.iter().enumerate() {
+            for other in &parts[i + 1..] {
+                let both: Vec<&String> = one.intersection(other).collect();
+                assert!(both.is_empty(), "{both:?}");
+            }
+        }
+        // Read in whole, in its place, with none of its `export`s left.
+        let whole = whole_loader();
+        assert_eq!(whole.matches("OWN_LLM = {").count(), 1);
+        assert_eq!(whole.matches("const OWN_DB = {").count(), 1);
+        assert!(!whole.contains("@region db-alone") && !whole.contains("from \"./db-sqlite"));
+        assert_eq!(
+            whole.lines().filter(|l| l.starts_with("export ")).count(),
+            LOADER.lines().filter(|l| l.starts_with("export ")).count()
+        );
     }
 
     #[test]
     fn the_loader_has_no_string_that_spans_lines() {
         // A line with an odd number of backticks or quotes opens a string another line
         // closes, and stripping whole comment lines inside it would change its text.
-        for (i, line) in LOADER.lines().enumerate() {
+        for (i, line) in whole_loader().lines().enumerate() {
             let code = line.split(" // ").next().unwrap_or(line);
             let ticks = code.matches('`').count() - code.matches("\\`").count();
             assert!(
@@ -986,7 +1240,7 @@ mod loader_tests {
         }
         // A block comment ends at the end of its line, so nothing after `*/` is dropped.
         let mut in_block = false;
-        for (i, line) in LOADER.lines().enumerate() {
+        for (i, line) in whole_loader().lines().enumerate() {
             let t = line.trim();
             if t.starts_with("/*") || in_block {
                 if let Some(at) = t.find("*/") {
@@ -1006,7 +1260,7 @@ mod loader_tests {
 
     #[test]
     fn the_shipped_loader_keeps_every_line_of_code() {
-        let shipped = without_comments(LOADER);
+        let shipped = as_shipped(whole_loader());
         assert!(shipped.starts_with("// Loader written by `cairn build`"));
         let code = |s: &str| {
             s.lines()
@@ -1019,10 +1273,14 @@ mod loader_tests {
                 })
                 .count()
         };
-        assert_eq!(code(&shipped), code(LOADER));
+        assert_eq!(code(&shipped), code(whole_loader()));
         assert!(
-            shipped.len() * 10 < LOADER.len() * 9,
-            "comments are more than a tenth of it"
+            shipped.lines().all(|l| l == l.trim() && !l.is_empty()),
+            "no line has space around it"
+        );
+        assert!(
+            shipped.len() * 4 < whole_loader().len() * 3,
+            "comments and indentation are more than a quarter of it"
         );
     }
 }

@@ -3,6 +3,7 @@
 //! them by its JavaScript, and both make the same project from them.
 
 use crate::project::{pascal, Layout, Member, Role};
+use crate::services::{self, Database, Model};
 
 /// What Phase 4 reads of `cairn.toml`: two keys under `[package]`, and what a run and a
 /// test run are granted (decision 0063).
@@ -31,6 +32,10 @@ pub struct Manifest {
     /// trail's length (decision 0087).
     pub log_release: Option<String>,
     pub log_crumbs: Option<u32>,
+    /// `[database]`: the project's database (decision 0113).
+    pub database: Option<Database>,
+    /// `[llm.<name>]`: the models its programs ask, by name (decision 0114).
+    pub models: Vec<Model>,
 }
 
 /// Where a module of `[modules]` comes from.
@@ -460,6 +465,12 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         if let Some((what, inside)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
             match what {
                 "Net" => host_named(inside).map_err(|why| format!("`{name}`: {why}"))?,
+                "Llm" if services::model_name(inside) => {}
+                "Llm" => {
+                    return Err(format!(
+                        "`{name}` doesn't name a model: write one as in `Llm(fast)`, in small letters, digits and `-`"
+                    ))
+                }
                 "Env" if variable(inside) => {}
                 "Env" => {
                     return Err(format!(
@@ -468,7 +479,7 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
                 }
                 _ => {
                     return Err(format!(
-                        "`{name}`: only `Net` and `Env` are granted for what they name, as in `Net(api.example.com)` and `Env(PORT)`"
+                        "`{name}`: only `Net`, `Env` and `Llm` are granted for what they name, as in `Net(api.example.com)`, `Env(PORT)` and `Llm(fast)`"
                     ))
                 }
             }
@@ -631,13 +642,14 @@ const TABLES: &[(&str, &[&str])] = &[
     ("test", &["grant"]),
     ("modules", &[]),
     ("log", &["release", "crumbs"]),
+    ("database", services::DATABASE_KEYS),
 ];
 
 /// What the design has and no Cairn reads yet, with what there is instead.
 const NOT_YET: &[(&str, &str)] = &[
     ("package.uses", "`uses` in `[package]` isn't read yet, so it would limit nothing: take it out. What a program may do is its own `uses` lines, and what `[run]`'s `grant` gives it"),
     ("dependencies", "`[dependencies]` isn't read yet: Cairn has no packages of its own. Take it out; a JavaScript module goes under `[modules]`"),
-    ("llm", "`[llm]` isn't read yet: `Llm` can't be built. Take it out"),
+    ("llm", "a model has a name of its own: write `[llm.fast]`, and ask it with `model: \"fast\"`"),
 ];
 
 /// Refuses what no Cairn reads: `key` in `table`, or the table itself where `key` is none.
@@ -649,7 +661,20 @@ fn known(table: &str, key: Option<&str>) -> Result<(), String> {
     let near = |name: &str, all: &[&'static str]| {
         crate::check::symbols::suggest(name, all.iter().copied())
     };
-    let Some((_, keys)) = TABLES.iter().find(|(name, _)| *name == table) else {
+    let of_model = services::model_of(table);
+    if let Some(name) = of_model.filter(|n| !services::model_name(n)) {
+        return Err(format!(
+            "`{name}` in `[{table}]` isn't a model's name: small letters, digits and `-`, starting with a letter, like `[llm.fast]`"
+        ));
+    }
+    let keys = match of_model {
+        Some(_) => Some(&services::MODEL_KEYS),
+        None => TABLES
+            .iter()
+            .find(|(name, _)| *name == table)
+            .map(|(_, keys)| keys),
+    };
+    let Some(keys) = keys else {
         if table.is_empty() {
             return Err(format!(
                 "`{}` is under no table: put it under `[package]` or the one it belongs to",
@@ -742,6 +767,7 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
     // Every table and key said so far. TOML has each once, and the last of two isn't
     // plainly the one that counts.
     let mut said: Vec<String> = Vec::new();
+    let mut models: Vec<(String, services::Said)> = Vec::new();
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -762,6 +788,12 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
                 .to_string();
             known(&table, None)?;
             once(format!("[{table}]"))?;
+            if let Some(name) = services::model_of(&table) {
+                models.push((name.to_string(), services::Said::default()));
+            }
+            if table == "database" {
+                m.database = Some(Database::default());
+            }
             continue;
         }
         let Some((key, _)) = line.split_once('=') else {
@@ -812,6 +844,17 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
             }
             continue;
         }
+        if let Some((key, value)) = line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
+            if let (Some(name), Some((_, model))) = (services::model_of(&table), models.last_mut())
+            {
+                model.line(name, key, value)?;
+                continue;
+            }
+            if let (true, Some(d)) = (table == "database", &mut m.database) {
+                services::database_line(d, key, value)?;
+                continue;
+            }
+        }
         if table == "log" {
             if let Some((key, value)) = line.split_once('=') {
                 let value = value.trim();
@@ -858,6 +901,25 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
                 ))
             }
             _ => {}
+        }
+    }
+    if m.database.as_ref().is_some_and(|d| d.file.is_empty()) {
+        return Err("`[database]` has no `file`, like `file = \"data/shop.db\"`".into());
+    }
+    if m.database.is_some() && !said.iter().any(|s| s == "database.dialect") {
+        return Err("`[database]` has no `dialect`: write `dialect = \"sqlite\"`".into());
+    }
+    for (name, model) in models {
+        m.models.push(model.done(&name)?);
+    }
+    // A key a model is asked with is the host's alone, so no program is let read it.
+    for model in &m.models {
+        let grant = format!("Env({})", model.key.as_deref().unwrap_or_default());
+        if m.run_grant.contains(&grant) || m.test_grant.contains(&grant) {
+            return Err(format!(
+                "`{grant}` is granted, and that is the key `[llm.{}]` is asked with, which a program never reads: leave out the grant",
+                model.name
+            ));
         }
     }
     m.name = name.ok_or("it has no `name` under `[package]`")?;
@@ -970,6 +1032,9 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
     }
     Ok(Layout {
         modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
+        models: Some(m.models.iter().map(|x| x.name.clone()).collect()),
+        // Whoever reads the project's files reads these too (`with_database`).
+        database: None,
         root: root_space,
         members,
         package: Some((m.name.clone(), m.version.clone().unwrap_or_default())),
@@ -979,6 +1044,19 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
             building_release: false,
         },
     })
+}
+
+/// `layout` with the project's database, if its manifest has `[database]`: `read` gives the
+/// files of its `db` folder, each a path as a message shows it and its text.
+pub fn with_database(
+    mut layout: Layout,
+    m: &Manifest,
+    read: impl FnOnce() -> Result<Vec<(String, String)>, String>,
+) -> Result<Layout, String> {
+    if m.database.is_some() {
+        layout.database = Some(crate::migrations::database(read()?)?);
+    }
+    Ok(layout)
 }
 
 /// The places in a lock's `packages` of the package at `at` and of everything it needs,
@@ -1232,7 +1310,7 @@ mod tests {
             ("uses = []", "limit nothing"),
             ("uses = [\"Net\"]", "limit nothing"),
             ("[dependencies]\nx = \"y\"", "isn't read yet"),
-            ("[llm]", "isn't read yet"),
+            ("[llm]", "a name of its own"),
             ("nmae = \"q\"", "did you mean `name`?"),
             ("license = \"MIT\"", "it has `name`, `namespace`"),
             ("version = 1", "text in double quotes"),
@@ -1772,6 +1850,132 @@ mod tests {
         assert_eq!(
             check_pins(&m, Some(&apart), &on_disk("1.2.3"), None),
             Ok(())
+        );
+    }
+
+    #[test]
+    fn a_database_and_models_are_read() {
+        let of = |rest: &str| manifest(&format!("[package]\nname = \"shop\"\n{rest}"));
+        let m = of("[database]\ndialect = \"sqlite\"\nfile = \"data/shop.db\"\n[llm.fast]\nmodel = \"anthropic/claude-haiku-5-5\"\nkey = \"ANTHROPIC_API_KEY\"\ntokens = 500_000\n[llm.home]\nmodel = \"openai/llama\"\nurl = \"http://localhost:11434/v1/\"\ncalls = 7\n").unwrap();
+        assert_eq!(m.database.unwrap().file, "data/shop.db");
+        let far =
+            of("[database]\ndialect = \"sqlite\"\nfile = \"mes données/日本 (1).db\"\n").unwrap();
+        assert_eq!(far.database.unwrap().file, "mes données/日本 (1).db");
+        let [fast, home] = &m.models[..] else {
+            panic!("two models")
+        };
+        assert_eq!(
+            (fast.provider.as_str(), fast.model.as_str()),
+            ("anthropic", "claude-haiku-5-5")
+        );
+        assert_eq!((fast.calls, fast.tokens), (services::CALLS, 500_000));
+        assert_eq!(home.url.as_deref(), Some("http://localhost:11434/v1"));
+        assert_eq!((home.key.as_deref(), home.calls), (None, 7));
+        // Each is refused, with a word of why.
+        for (bad, why) in [
+            ("[database]\nfile = \"a.db\"\n", "dialect"),
+            ("[database]\ndialect = \"sqlite\"\n", "no `file`"),
+            (
+                "[database]\ndialect = \"postgres\"\nfile = \"a.db\"\n",
+                "isn't built yet",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"../a.db\"\n",
+                "in the project",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"/etc/a.db\"\n",
+                "in the project",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"file:a.db?mode=memory\"\n",
+                "in the project",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \":memory:\"\n",
+                "in the project",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a//b.db\"\n",
+                "in the project",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a`; b`.db\"\n",
+                "a character it can't have",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\rb.db\"\n",
+                "a character it can't have",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\u{202e}bd.b\"\n",
+                "a character it can't have",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\u{2028}b.db\"\n",
+                "a character it can't have",
+            ),
+            // A line break ends the line, so the name has no end.
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a\nb.db\"\n",
+                "in the project",
+            ),
+            ("[database]\nfiles = \"a.db\"\n", "did you mean `file`"),
+            ("[llm]\nmodel = \"x\"\n", "a name of its own"),
+            ("[llm.Fast]\n", "isn't a model's name"),
+            ("[llm.a.b]\n", "isn't a model's name"),
+            ("[llm.fast]\nkey = \"K\"\n", "has no `model`"),
+            ("[llm.fast]\nmodel = \"gpt\"\nkey = \"K\"\n", "who is asked"),
+            (
+                "[llm.fast]\nmodel = \"mistral/x\"\nkey = \"K\"\n",
+                "starts with",
+            ),
+            ("[llm.fast]\nmodel = \"openai/x\"\n", "has no `key`"),
+            (
+                "[run]\ngrant = [\"Env(K)\"]\n[llm.fast]\nmodel = \"openai/x\"\nkey = \"K\"\n",
+                "`Env(K)` is granted, and that is the key `[llm.fast]` is asked with",
+            ),
+            (
+                "[llm.fast]\nmodel = \"openai/x\"\nkey = \"K\"\n[test]\ngrant = [\"Env(K)\"]\n",
+                "which a program never reads",
+            ),
+            (
+                "[llm.fast]\nurl = \"http://models.localhost\"\n",
+                "on this machine",
+            ),
+            (
+                "[llm.fast]\nmodel = \"openai/x\"\nurl = \"https://localhost.example.com\"\n",
+                "has no `key`",
+            ),
+            (
+                "[llm.fast]\nurl = \"http://api.example.com\"\n",
+                "on this machine",
+            ),
+            (
+                "[llm.fast]\nurl = \"https://k:v@api.example.com\"\n",
+                "on this machine",
+            ),
+            (
+                "[llm.fast]\nurl = \"http://127.0.0.1@example.com\"\n",
+                "on this machine",
+            ),
+            ("[llm.fast]\ncalls = 0\n", "from 1"),
+            ("[llm.fast]\ntokens = \"lots\"\n", "most tokens"),
+            ("[llm.fast]\ntemperature = 1\n", "has no `temperature`"),
+            ("[llm.fast]\ncalls = 1\ncalls = 2\n", "there twice"),
+            (
+                "[llm.fast]\nmodel = \"openai/x\"\nkey = \"K\"\n[llm.fast]\n",
+                "there twice",
+            ),
+        ] {
+            let said = of(bad).unwrap_err();
+            assert!(said.contains(why), "{bad}: {said}");
+        }
+        // A key pasted where its variable's name goes isn't shown again.
+        let said = of("[llm.fast]\nkey = \"sk-demo-abc123\"\n").unwrap_err();
+        assert!(
+            said.contains("never the key") && !said.contains("demo"),
+            "{said}"
         );
     }
 }

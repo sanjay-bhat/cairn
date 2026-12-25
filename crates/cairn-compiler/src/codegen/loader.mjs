@@ -125,9 +125,10 @@ function parentsOf(module) {
  * or one the project declared under it (`Tool` covers `Tracker.Search`).
  */
 function covers(granted, capability, parents) {
-  // `Net(api.example.com)` and `Env(PORT)` give their capability, for what they name
-  // (decision 0100): which that is, `cairn:http` and `cairn:env` hold each call to.
-  granted = granted.replace(/^(Net|Env)\(.*\)$/, "$1");
+  // `Net(api.example.com)`, `Env(PORT)` and `Llm(fast)` give their capability, for what
+  // they name (decisions 0100 and 0114): which that is, `cairn:http`, `cairn:env` and
+  // `cairn:llm` hold each call to.
+  granted = granted.replace(/^(Net|Env|Llm)\(.*\)$/, "$1");
   // As the compiler covers: the dot rule, and `Db.Write`, which includes reading (chapter 3).
   const under = (g, c) => g === c || c.startsWith(g + ".") || (g === "Db.Write" && c === "Db.Read");
   if (under(granted, capability)) return true;
@@ -1799,6 +1800,11 @@ function makeLogs(module, options, context = () => null) {
 }
 // @end logs
 
+// @region workerd: left out of a module that sends no request and serves none (`loader_js_for`).
+// Cloudflare's worker runtime, which says it is Node where it stands in for Node.
+const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
+// @end workerd
+
 // @region http: left out of a module that binds none of `cairn:http` (`loader_js_for`).
 // What `Std.Http` is written over (decision 0078): one request, sent with the host's
 // `fetch`. Every request has a time limit and a size limit; redirects are followed here,
@@ -1821,23 +1827,25 @@ const httpFail = (name, message) => {
   HTTP_FAILS.add(e);
   return e;
 };
+// @region http-told: left out where only `cairn:llm` sends requests.
 // What a program is told of a request that failed: an engine's own error can quote what it
 // was given, a key among it, so its words stay here, and ours are cleared like an answer.
 const told = (policy, f) => async (...given) => {
   try {
     return await f(...given);
   } catch (e) {
-    if (policy.secrets.size === 0) throw e;
+    if (policy.hiding.secrets.size === 0) throw e;
     const why = "the request couldn't be finished";
     if (!HTTP_FAILS.has(e)) throw httpFail("Unreachable", why);
     try {
-      e.message = hideText(e.message, lowered([...policy.secrets.keys()].flatMap((name) => [...keyForms(policy, name)])));
+      e.message = hideText(e.message, lowered([...policy.hiding.secrets.keys()].flatMap((name) => [...keyForms(policy.hiding, name)])));
     } catch {
       e.message = why;
     }
     throw e;
   }
 };
+// @end http-told
 
 // Sends a request and follows its redirects to the response that isn't one, with the rules
 // above, and gives it with what aborts it. `timeoutMs` runs from the start until `settle`.
@@ -1856,6 +1864,7 @@ const traceAllowed = (hostname) => {
   const host = hostname.toLowerCase();
   return traceTo.some((p) => (p.startsWith("*.") ? host.endsWith(p.slice(1)) && host.length > p.length - 1 : host === p));
 };
+// @region http-crumb: left out where only `cairn:llm` sends requests.
 // A request out's crumb (decision 0075): its method, its host, and its status or how it
 // failed, with how long it took. Never its path, its query or a header.
 const httpCrumb = (ctx, method, url, began, status, failed) => {
@@ -1869,6 +1878,7 @@ const httpCrumb = (ctx, method, url, began, status, failed) => {
   else c.failed = failed;
   crumb(ctx.root, c);
 };
+// @end http-crumb
 
 // What a program granted `Net` may reach (decision 0100). `Net(api.example.com)` names a
 // host, at the port of `http` or `https`; `Net(localhost:8080)` one port of it, and
@@ -1950,6 +1960,7 @@ const isLoopback = (hostname) => {
   return b !== null && ((b[10] === 255 && b[12] === 127 && b.slice(0, 10).every((x) => x === 0)) || (b[15] === 1 && b.slice(0, 15).every((x) => x === 0)));
 };
 
+// @region http-policy: left out where only `cairn:llm` sends requests.
 // What an instance's requests are held to, read from its grants once.
 const netPolicy = (hooks) => {
   const rules = [];
@@ -1963,8 +1974,12 @@ const netPolicy = (hooks) => {
   // Its connections and the forms its keys were sent in are its own: no other instance's
   // request goes down a connection this one has used.
   const agents = { __proto__: null };
-  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, forms: new Map() };
+  // What an answer is cleared of is more than what the program may send: a model's key is
+  // the host's alone, and a service that was sent one could still repeat it (decision 0114).
+  const hiding = { secrets: hooks.hides ?? hooks.secrets, settings: hooks.settings, forms: new Map() };
+  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding };
 };
+// @end http-policy
 // Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
 // which the host has vouched for wherever its name leads, and `"public"` otherwise.
 const netAllows = (policy, at) => {
@@ -2026,6 +2041,17 @@ const refusedWithin = (e) => {
   return null;
 };
 
+// Whether a request failed before there was a connection to send it on: the name led
+// nowhere, or nobody answered there. Told by what the system was asked for, so a connection
+// that broke, which may have taken the request with it, is never one.
+const neverMade = (e) => {
+  for (let at = e, n = 0; at instanceof Error && n < 6; at = at.cause, n++) {
+    if (at.syscall === "connect" || at.syscall === "getaddrinfo" || at.code === "UND_ERR_CONNECT_TIMEOUT" || at.message === "bad port") return true;
+    if (Array.isArray(at.errors) && at.errors.length > 0) return at.errors.every((x) => x?.syscall === "connect");
+  }
+  return false;
+};
+
 // Where undici keeps the agent every `fetch` connects with: from its version 8 (Node 26's) in
 // the second place, with a wrapper of it in the first for older callers.
 const agentAt = (n) => globalThis[Symbol.for(`undici.globalDispatcher.${n}`)];
@@ -2050,7 +2076,9 @@ const agentLike = (set) => {
   if (typeof connect === "function") return null;
   // A lookup of the host's (one that keeps answers, say) is asked, and its answers checked.
   const theirs = connect?.lookup;
-  return (lookup) => new Made({ ...given, connect: { ...connect, lookup: theirs === undefined ? lookup : (name, options, done) => lookup(name, options, done, theirs) } });
+  // Its limits of five minutes, for the head and between two pieces of a body, are off unless
+  // the host set them: ours are what the program asked for, and a longer one was cut short.
+  return (lookup) => new Made({ headersTimeout: 0, bodyTimeout: 0, ...given, connect: { ...connect, lookup: theirs === undefined ? lookup : (name, options, done) => lookup(name, options, done, theirs) } });
 };
 
 // One request, with its connection held to `kind`. Node's `fetch` takes the agent that
@@ -2157,6 +2185,7 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
   });
 }
 
+// @region http-auth: left out where only `cairn:llm` sends requests.
 // The credential a request carries (decision 0100): where it goes, and the text put there.
 // `auth` is how it is sent (`bearer`, `basic` or `header`), with what (`basic`'s user, the
 // header's name), whether the host holds the key (`held`) or the program made it, and its
@@ -2187,6 +2216,7 @@ const authFor = (policy, auth, at) => {
   const whole = how === "bearer" ? `Bearer ${text}` : how === "basic" ? `Basic ${base64Of(`${user}:${text}`)}` : text;
   return { header, whole };
 };
+// @end http-auth
 // What of a key is looked for in an answer: its text, as it is now and as it was for the
 // requests before, since a host may change it while the program runs. Kept by its name.
 const keyForms = (policy, name) => {
@@ -2610,7 +2640,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
   // two names, a key named for one of them, and can show what it was sent before.
   const hide = new Set();
   const refresh = () => {
-    for (const name of policy.secrets.keys()) for (const form of keyForms(policy, name)) hide.add(form);
+    for (const name of policy.hiding.secrets.keys()) for (const form of keyForms(policy.hiding, name)) hide.add(form);
   };
   refresh();
   // Is a host a key is named for among those asked?
@@ -2658,7 +2688,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
       headers.forEach((_, name) => {
         if (HTTP_FRAMING.has(name)) throw fail("Refused", OURS(name));
       });
-      if (keysFor(policy, at).length > 0) {
+      if (keysFor(policy.hiding, at).length > 0) {
         named = true;
         // A key cut in two is in neither part.
         if (headers.has("range") || headers.has("if-range")) throw fail("Refused", PARTS(at));
@@ -2687,7 +2717,9 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
         if (e instanceof Error && e.name === "Refused") throw e;
         const inside = refusedWithin(e);
         if (inside !== null) throw fail("Refused", inside.message);
-        throw fail("Unreachable", e instanceof Error && typeof e.message === "string" ? e.message : "the request failed");
+        const why = fail("Unreachable", e instanceof Error && typeof e.message === "string" ? e.message : "the request failed");
+        why.unsent = hop === 0 && neverMade(e);
+        throw why;
       }
       const to = response.status >= 300 && response.status < 400 && response.status !== 304 ? response.headers.get("location") : null;
       if (to !== null) {
@@ -2759,6 +2791,7 @@ function httpHeaders({ response, hide }) {
   return { names, values };
 }
 
+// @region http-send: left out where only `cairn:llm` sends requests.
 async function httpSend(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
   // Whose request it is, read before anything waits (decision 0087).
   const ctx = calling;
@@ -2772,6 +2805,7 @@ async function httpSend(policy, method, url, names, values, auth, body, raw, con
     throw e;
   }
 }
+// @end http-send
 
 async function httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx) {
   const fail = httpFail;
@@ -2784,7 +2818,7 @@ async function httpGet(policy, method, url, names, values, auth, body, raw, cont
     let total = 0;
     try {
       const raw = response.body?.getReader();
-      const reader = policy.secrets.size === 0 ? raw : hideReader(raw, hide, { whole: true, heard: reached.refresh });
+      const reader = policy.hiding.secrets.size === 0 ? raw : hideReader(raw, hide, { whole: true, heard: reached.refresh });
       for (; reader; ) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -2822,6 +2856,7 @@ async function httpGet(policy, method, url, names, values, auth, body, raw, cont
   }
 }
 
+// @region http-program: left out where only `cairn:llm` sends requests.
 // Streamed answers read as they arrive (decision 0083). `Http.Stream` is given its answer's
 // head and a number; its body is read here a piece at a time, as bytes or as text, by
 // whichever is asked first, the other finding it ended. Each read waits at most `idle` for a next piece.
@@ -2861,7 +2896,7 @@ async function httpStream(policy, method, url, names, values, auth, body, raw, c
     s.heard();
   };
   const events = /^text\/event-stream\b/i.test((reached.response.headers.get("content-type") ?? "").trim());
-  s.reader = policy.secrets.size === 0 ? own : hideReader(own, reached.hide, { events, heard });
+  s.reader = policy.hiding.secrets.size === 0 ? own : hideReader(own, reached.hide, { events, heard });
   HTTP_STREAMS.set(id, s);
   const head = httpHeaders(reached);
   return [`${reached.response.status}`, id, ...head.names.flatMap((name, i) => [name, head.values[i]])];
@@ -2952,6 +2987,7 @@ const OWN_HTTP = {
     };
   },
 };
+// @end http-program
 // @end http
 
 // @region serve: left out of a module that binds none of `cairn:serve` (`loader_js_for`).
@@ -2961,8 +2997,6 @@ const OWN_HTTP = {
 // other: the instances come from a pool, a request that finds none free waits in a
 // bounded queue, and past the queue it is told to come back. What a request must be
 // before a handler sees it is checked here, and so is what goes out with a response.
-// Cloudflare's worker runtime, which says it is Node where it stands in for Node.
-const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
 // The pool's and the queue's sizes, from decision 0064's benchmark (bench/serve/README.md).
 // An instance is a place for one request in flight, made when it is first needed and kept:
 // about 110 KB at rest and 0.6 ms to make, measured, so a full pool of 256 adds some
@@ -3470,6 +3504,8 @@ function makeServer(options, spawn, emit, panicLog) {
   let unasked = 0;
   let barren = 0;
   const soon = () => unmade + unasked;
+  // Why the last instance that never served didn't, as the log was told it.
+  let unable = null;
   let finish;
   const finished = new Promise((resolve) => (finish = resolve));
   let heard;
@@ -3535,6 +3571,19 @@ function makeServer(options, spawn, emit, panicLog) {
     return { status, headers, body: bodiless ? "" : a.content };
   };
 
+  // An instance the server started never served: said once for each reason until one does,
+  // or a request waiting on a program that can't start would fill the log with it.
+  const unstarted = (error) => {
+    const why = String(error?.message ?? error);
+    if (why === unable) return;
+    unable = why;
+    try {
+      emit("ERROR", "Std.Http", "http.instance.failed", why, [["error.kind", asPanic(error) ? "Panic" : "Host"]]);
+    } catch {
+      // What the host's log throws doesn't change what the server does next.
+    }
+  };
+
   // Starts as many instances as there are requests waiting, up to the pool's size.
   const grow = () => {
     while (!stopped && soon() < queue.length && seats.size + unmade < maxInstances) {
@@ -3563,7 +3612,7 @@ function makeServer(options, spawn, emit, panicLog) {
               unmade = Math.max(0, unmade - 1);
               barren++;
             }
-            emit("ERROR", "Std.Http", "http.instance.failed", String(error?.message ?? error), [["error.kind", "Host"]]);
+            unstarted(error);
             grow();
           },
         );
@@ -4043,6 +4092,7 @@ function makeServer(options, spawn, emit, panicLog) {
             mine.entered = true;
             settle();
             barren = 0;
+            unable = null;
             open();
           }
           // A request left unanswered (its handler was never reached) is answered now.
@@ -4130,6 +4180,7 @@ function makeServer(options, spawn, emit, panicLog) {
       const job = mine.current;
       mine.current = null;
       const served = mine.asked;
+      const started = mine.awaited;
       leave();
       sent();
       const theirs = job && root && job.root !== root;
@@ -4151,6 +4202,11 @@ function makeServer(options, spawn, emit, panicLog) {
           } catch {
             // What the host's log throws doesn't change how the instance ended.
           }
+        } else if (started) {
+          // One the server started for the requests waiting, over before it served: nobody
+          // else hears why (the first instance's end is the command's to tell), and all a
+          // caller sees is a `503`.
+          unstarted(error);
         }
       }
       drained();
@@ -4197,17 +4253,20 @@ function makeServer(options, spawn, emit, panicLog) {
 // A handler that computes without pausing keeps this from hearing any of it. So under
 // `cairn run` it says that it is alive, in a file the command names (`CAIRN_RUN_ALIVE`):
 // once at the start, and twice a second from the stop on. The command ends a program that
-// has gone quiet (decision 0107).
+// has gone quiet (decision 0107). The last thing it says there is `over`, and its exit code:
+// a second interrupt may come while Node is leaving and has taken its handlers off, and what
+// it ends then had finished.
 async function commandServes(serving, watch, finish) {
   const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
   const sign = parent > 0 && watch ? hostEnv("CAIRN_RUN_ALIVE") : undefined;
   const { unlinkSync, writeFileSync } = sign ? await import("node:fs") : {};
   let beats = 0;
   let stopping = false;
+  let over;
   const beat = () => {
     if (!sign) return;
     try {
-      writeFileSync(sign, String(beats++));
+      writeFileSync(sign, over ?? String(beats++));
     } catch {
       // The command is gone, and its folder with it; or the disk is full. Without the
       // file the command can't tell, and leaves the program to end by itself.
@@ -4262,7 +4321,10 @@ async function commandServes(serving, watch, finish) {
     await serving.finished;
     finish();
     if (serving.failure) console.error("error: " + serving.failure.message);
-    return serving.failure ? 2 : 0;
+    const code = serving.failure ? 2 : 0;
+    over = `over ${code}`;
+    beat();
+    return code;
   };
 }
 
@@ -4862,6 +4924,31 @@ const OWN_DOM = {
 // The loader's own modules, which the standard library's namespaces bind (decision 0078):
 // each is handed over only to a program granted the capability it needs, if it needs one.
 const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM, "cairn:env": OWN_ENV };
+
+// @join llm: `llm.mjs`, which is a file of its own (`whole_loader`).
+
+// @join db: `db-sqlite.mjs` and `db.mjs`, which are files of their own (`whole_loader`).
+
+// @region db-own: left out with the db region (`loader_js_for`).
+OWN_MODULES["cairn:db"] = OWN_DB;
+// What the host gave of a database, `{ file, root }`, or a test's `{ memory }`, with what
+// `makeDb` needs of the module and of Node.
+const dbGiven = (given, module) => {
+  if (given === undefined || given === null) return undefined;
+  const own = (name) => (typeof given === "object" && hasOwn(given, name) ? given[name] : undefined);
+  const list = sectionLines(module, "cairn.db")[0];
+  return {
+    __proto__: null,
+    file: own("file"),
+    root: own("root") ?? (typeof process !== "undefined" ? process.cwd?.() : undefined),
+    // @region db-tables: left out with the db-test region.
+    memory: own("memory"),
+    // @end db-tables
+    section: list === undefined ? null : JSON.parse(list),
+    open: () => import("node:sqlite"),
+  };
+};
+// @end db-own
 
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript
@@ -5592,6 +5679,11 @@ function makeHost(options, memory) {
   const timers = [];
   let ticking = false;
   const tick = () => {
+    // @region llm-asks-clock: left out with the llm-test region.
+    // While a real question is out, no task's wait is over: a test that gives a model ten
+    // seconds is recorded as it will be replayed, with the answer there first.
+    if (options.asks?.busy()) return void setTimeout(tick, 5);
+    // @end llm-asks-clock
     ticking = false;
     timers.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     const next = timers.shift();
@@ -5750,6 +5842,29 @@ export async function instantiate(given = {}) {
   for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
+  // @region llm-options: left out with the llm region (`loader_js_for`).
+  // The models the host names, and what this run has spent on them, which every instance a
+  // server makes shares and no request starts again (decision 0114).
+  for (const key of ["llm", "spent"]) {
+    if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
+  }
+  try {
+    // @region llm-asks: left out with the llm-test region.
+    // What answers a test that names a recording (decision 0115).
+    if (Object.hasOwn(given, "asks")) options.asks = given.asks;
+    // @end llm-asks
+    // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.
+    options.spent ??= llmLimits(options.llm === "test" ? undefined : options.llm);
+    llmKept(options.llm, options.grant);
+  } catch (e) {
+    throw new CairnHostError(e.message);
+  }
+  // @end llm-options
+  // @region db-options: left out with the db region (`loader_js_for`).
+  // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop" }`,
+  // a file and the folder it must be in.
+  if (given !== null && typeof given === "object" && Object.hasOwn(given, "database")) options.database = given.database;
+  // @end db-options
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
   // already holds (the playground compiles one in the browser); otherwise it's the .wasm
@@ -5770,7 +5885,8 @@ export async function instantiate(given = {}) {
   if (waiting && !canWait) {
     throw new CairnHostError(
       "this program waits for a task (`await`), and this host can't pause WebAssembly while " +
-        "a promise settles: it has no JavaScript Promise Integration (`WebAssembly.Suspending`)",
+        "a promise settles: it has no JavaScript Promise Integration (`WebAssembly.Suspending`). " +
+        "Node has it from 24.20",
     );
   }
   const unknown = needed.find((name) => name !== "jspi");
@@ -5844,6 +5960,17 @@ export async function instantiate(given = {}) {
     // What `Net` and `Env` were granted for, and the secrets and settings the host gave.
     grants: granted,
     secrets,
+    // @region llm-hooks: left out with the llm region (`loader_js_for`).
+    llm: options.llm,
+    // @region llm-asks-hook: left out with the llm-test region.
+    asks: options.asks,
+    // @end llm-asks-hook
+    limits: [options.spent],
+    hides: options.llm === "test" ? secrets : llmHides(options.llm, secrets),
+    // @end llm-hooks
+    // @region db-hooks: left out with the db region (`loader_js_for`).
+    db: dbGiven(options.database, module),
+    // @end db-hooks
     settings: options.env,
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
@@ -6821,6 +6948,12 @@ export async function run() {
   // `--secret STRIPE_KEY=api.stripe.com`: a secret of the environment's, and where it may
   // go (decision 0100). Its text is never an argument, which other programs can read.
   const secrets = Object.create(null);
+  // @region llm-given: left out with the llm region (`loader_js_for`).
+  const asked = [];
+  // @end llm-given
+  // @region db-given: left out with the db region (`loader_js_for`).
+  const kept = Object.create(null);
+  // @end db-given
   let listen;
   let steps;
   for (let i = 0; i < args.length; i++) {
@@ -6836,6 +6969,23 @@ export async function run() {
       secrets[name] = to.join("=");
       continue;
     }
+    // @region llm-flag: left out with the llm region (`loader_js_for`).
+    // `--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"`: a model, by the name
+    // the program asks for it by (decision 0114).
+    if (args[i] === "--model") {
+      asked.push(args[++i] ?? "");
+      continue;
+    }
+    // @end llm-flag
+    // @region db-flag: left out with the db region (`loader_js_for`).
+    // `--database data/shop.db`: the program's database, and `--project <folder>`: the folder
+    // that file must be in, which is this one unless it is said.
+    if (args[i] === "--database" || args[i] === "--project") {
+      const name = args[i] === "--project" ? "root" : "file";
+      kept[name] = args[++i] ?? "";
+      continue;
+    }
+    // @end db-flag
     // `--steps 1000`: how many steps the run may take (decision 0093).
     if (args[i] === "--steps") {
       steps = BigInt(args[++i]);
@@ -6849,7 +6999,14 @@ export async function run() {
   }
   let made;
   try {
-    made = await instantiate({ grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
+    made = await instantiate({
+      // @region llm-give: left out with the llm region (`loader_js_for`).
+      llm: llmFlags(asked),
+      // @end llm-give
+      // @region db-give: left out with the db region (`loader_js_for`).
+      database: kept.file === undefined ? undefined : kept,
+      // @end db-give
+      grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);
@@ -6858,6 +7015,34 @@ export async function run() {
     }
     return 2;
   }
+  // @region llm-keys: left out with the llm region (`loader_js_for`).
+  const unready = llmUnready(llmFlags(asked), grant, declares(compiled));
+  if (unready !== null) {
+    console.error(unready);
+    return 2;
+  }
+  // @end llm-keys
+  // @region db-ready: left out with the db region (`loader_js_for`).
+  if (kept.file === undefined && sectionLines(compiled, "cairn.db").length > 0) {
+    console.error("error: this program has a database, and this run names none\nhelp: name its file: `--database data/shop.db`, or in a project, in `cairn.toml`:\n      [database]\n      dialect = \"sqlite\"\n      file = \"data/shop.db\"");
+    return 2;
+  }
+  // A program never migrates its database, and never starts with one that is behind.
+  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled));
+  if (late !== null) {
+    // How `cairn` is typed where this was run, which the command that ran it says, and the
+    // project's folder, unless this is in it. Someone may paste it into a shell, so only a
+    // plain one is repeated (`again` in `db-command.mjs`).
+    const { relative } = await import("node:path");
+    const { realpathSync } = await import("node:fs");
+    // Both as the system spells them: Windows has a short name for a long one.
+    const at = relative(realpathSync.native("."), realpathSync.native(kept.root ?? "."));
+    const where = /^(\.\.([\\/]\.\.)*)?$/.test(at) ? "" : /^[\w./+:\\][\w./+:\\-]*$/.test(at) ? ` ${at}` : ' "the project\'s folder"';
+    const does = `${hostEnv("CAIRN_RUN_AS") ?? "cairn"} db migrate`;
+    console.error(`error: ${late.why}. The program didn't start\nhelp: \`${does}${where}\` ${late.behind ? `says what is to be applied, and \`${does} --apply${where}\` applies it` : "says what to do"}`);
+    return 2;
+  }
+  // @end db-ready
   const { exports, output, call } = made;
   if (typeof exports.main !== "function") {
     console.error("error: this program has nothing to run: add top-level statements or a `Main` function");

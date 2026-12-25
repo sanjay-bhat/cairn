@@ -1,0 +1,8 @@
+// A model is asked by the name the project's `cairn.toml` gives it (decision 0114).
+using Std.Ai;
+uses Llm;
+
+Console.Print($"{await Llm.Text("Hello.", model: "fats")}");
+Console.Print($"{await Llm.Text("Hello.", "Be brief.", "smart")}");
+Console.Print($"{await Llm.Text("Hello.")}");
+Console.Print($"{await Llm.Ask<int>("How many?", model: "gpt")}");

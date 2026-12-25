@@ -349,12 +349,40 @@ pub fn lex_range(src: &str, start: usize, end: usize, base: u32) -> (Vec<Token>,
         tokens: Vec::new(),
         diags: Vec::new(),
         doc: Vec::new(),
+        places: None,
         hash_said: None,
         private_said: false,
         private_names: None,
     };
     lx.run();
     (lx.tokens, lx.diags)
+}
+
+/// For each part of the string written at `start`, what `StrPart` has for it: where each byte
+/// of a text's is written, by the start and the end of the character or the escape it came
+/// from, and nothing for a hole. SQL is checked as the text it is, and its errors are shown
+/// where they were typed.
+pub fn string_places(src: &str, start: usize, base: u32) -> Vec<Vec<(u32, u32)>> {
+    let mut lx = Lexer {
+        src,
+        pos: start,
+        end: src.len(),
+        base,
+        tokens: Vec::new(),
+        diags: Vec::new(),
+        doc: Vec::new(),
+        places: Some(Vec::new()),
+        hash_said: None,
+        private_said: false,
+        private_names: None,
+    };
+    let interpolated = lx.rest().starts_with('$');
+    lx.pos += usize::from(interpolated);
+    if !lx.rest().starts_with('"') {
+        return Vec::new();
+    }
+    lx.string(start, interpolated);
+    lx.places.unwrap_or_default()
 }
 
 struct Lexer<'a> {
@@ -366,6 +394,8 @@ struct Lexer<'a> {
     tokens: Vec<Token>,
     diags: Vec<Diagnostic>,
     doc: Vec<String>,
+    /// What `string_places` asks for, while it does.
+    places: Option<Vec<Vec<(u32, u32)>>>,
     /// The error about the file's first `#` comment, which the others join.
     hash_said: Option<usize>,
     /// Whether the file reads a private name of JavaScript's (`this.#n`), once asked for, and
@@ -657,7 +687,12 @@ impl<'a> Lexer<'a> {
         let mut text = String::new();
         let mut closed = false;
         let mut warned = false;
+        // For `string_places`: where each byte of `text` is written, and where the last turn
+        // of the loop began.
+        let mut at = Vec::new();
+        let mut from = self.pos;
         while let Some(c) = self.peek() {
+            self.place(&parts, &text, &mut at, &mut from);
             if raw && self.rest().starts_with("\"\"\"") {
                 self.pos += 3;
                 closed = true;
@@ -733,8 +768,10 @@ impl<'a> Lexer<'a> {
             text.push(c);
             self.bump();
         }
+        self.place(&parts, &text, &mut at, &mut from);
         if !text.is_empty() || parts.is_empty() {
             parts.push(StrPart::Text(text));
+            self.place(&parts, "", &mut at, &mut from);
         }
         if !closed {
             let open = if raw { 3 } else { 1 } + usize::from(interpolated);
@@ -755,7 +792,7 @@ impl<'a> Lexer<'a> {
             self.diags.push(d);
         }
         if raw {
-            dedent(&mut parts);
+            dedent(&mut parts, self.places.as_mut());
         }
         self.push(
             TokenKind::Str {
@@ -764,6 +801,23 @@ impl<'a> Lexer<'a> {
             },
             start,
         );
+    }
+
+    /// For `string_places`, once a turn of `string`'s loop: the bytes the last one added to
+    /// `text` are from where it was, and a text that has since become a part takes its own.
+    fn place(&mut self, parts: &[StrPart], text: &str, at: &mut Vec<(u32, u32)>, from: &mut usize) {
+        let (start, end) = (*from as u32 + self.base, self.pos as u32 + self.base);
+        *from = self.pos;
+        let Some(places) = &mut self.places else {
+            return;
+        };
+        while let Some(part) = parts.get(places.len()) {
+            places.push(match part {
+                StrPart::Text(_) => std::mem::take(at),
+                _ => Vec::new(),
+            });
+        }
+        at.resize(text.len(), (start, end));
     }
 
     /// `'a'`, a C# character, or `'hello'`, a JavaScript or Python string: Cairn writes
@@ -1072,8 +1126,8 @@ impl<'a> Lexer<'a> {
 
 /// Raw string indentation, as in C#: when the content starts on the line after `"""`,
 /// the closing `"""` line's indentation is removed from every line, along with the first
-/// and last line breaks.
-fn dedent(parts: &mut [StrPart]) {
+/// and last line breaks. `places` loses what the text does.
+fn dedent(parts: &mut [StrPart], mut places: Option<&mut Vec<Vec<(u32, u32)>>>) {
     let Some(StrPart::Text(first)) = parts.first() else {
         return;
     };
@@ -1093,18 +1147,33 @@ fn dedent(parts: &mut [StrPart]) {
     let n = parts.len();
     for (idx, part) in parts.iter_mut().enumerate() {
         let StrPart::Text(t) = part else { continue };
+        let mut unused = Vec::new();
+        let at = places.as_mut().map_or(&mut unused, |p| &mut p[idx]);
+        let placed = at.len() == t.len();
         if idx == 0 {
             let i = t.find('\n').unwrap();
             t.replace_range(..=i, "");
+            let mut gone = i + 1;
             if let Some(rest) = t.strip_prefix(indent.as_str()) {
                 *t = rest.to_string();
+                gone += indent.len();
+            }
+            if placed {
+                at.drain(..gone);
             }
         }
         if idx == n - 1 {
             let i = t.rfind('\n').unwrap_or(0);
             t.truncate(i);
+            at.truncate(i);
         }
-        *t = t.replace(&format!("\n{indent}"), "\n");
+        let line = format!("\n{indent}");
+        if placed {
+            for (i, _) in t.rmatch_indices(&line).collect::<Vec<_>>() {
+                at.drain(i + 1..i + line.len());
+            }
+        }
+        *t = t.replace(&line, "\n");
     }
 }
 
@@ -1134,6 +1203,48 @@ mod tests {
         let (toks, diags) = lex(src);
         assert!(diags.is_empty(), "{diags:?}");
         toks.into_iter().map(|t| t.kind).collect()
+    }
+
+    // Every text's bytes are found where they are typed, whatever was escaped or taken away.
+    #[test]
+    fn a_strings_bytes_know_where_they_are_written() {
+        let written = [
+            r#""plain""#,
+            r#"$"a {x} b""#,
+            r#"$"{x}{y}""#,
+            "\"\"",
+            r#"$"tab\t{x:N2}\"q\" {{b}} \u{e9} \u{d83d}\u{de00} é end""#,
+            r#""\u{d83d} half""#,
+            "\"\"\"one \\n line\"\"\"",
+            "$\"\"\"\n    select a,\n      b é\n    where x = {x}\n    and {y}\n    \"\"\"",
+            "\"\"\"\n  a\n\n  b\n  \"\"\"",
+        ];
+        for one in written {
+            let src = format!("let é = {one};");
+            let start = src.find(one).unwrap();
+            let (tokens, _) = lex(&src);
+            let parts = tokens
+                .iter()
+                .find_map(|t| match &t.kind {
+                    TokenKind::Str { parts, .. } => Some(parts),
+                    _ => None,
+                })
+                .unwrap();
+            let places = string_places(&src, start, 0);
+            assert_eq!(places.len(), parts.len(), "{one}");
+            for (part, at) in parts.iter().zip(&places) {
+                let StrPart::Text(t) = part else { continue };
+                assert_eq!(t.len(), at.len(), "{one}");
+                for (i, c) in t.char_indices() {
+                    let typed = &src[at[i].0 as usize..at[i].1 as usize];
+                    let same = typed == c.to_string()
+                        || typed.starts_with('\\')
+                        || (typed == "{{" && c == '{')
+                        || (typed == "}}" && c == '}');
+                    assert!(same, "{one}: {c:?} from {typed:?}");
+                }
+            }
+        }
     }
 
     #[test]

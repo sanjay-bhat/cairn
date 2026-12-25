@@ -866,6 +866,12 @@ Decision 111 is about a doorman with a photograph. His job was to stop one parti
 
 Decision 112 is about the drawer by the door with the dead batteries in it: seven small things everybody had been stepping over. The best of them was a till. Ask it to refund zero divided by zero, which is not a number, and it filled in the form with a blank and sent it. A blank on a refund form is how somebody's cousin ends up with the whole shop. Now the form isn't sent, and the till says why. The other six were notes that should have been on the wall already, including one that says "there are no files here yet, stop looking".
 
+Decision 113 is about a filing cabinet. The grand plan had three kinds of cabinet, a preview window, and a photocopier. The first one we'll build has drawers that open and shut, and a clerk who reads every request before the drawer moves. The best discovery was about the key marked "look, don't touch". Somebody tried it, and it was perfectly happy to photocopy the entire cabinet into the corridor. So the key alone isn't trusted any more: the clerk checks that too. One thing we can't fix yet is the customer who asks for something enormous and makes everybody behind them wait. That's written on the door.
+
+Decision 114 is about ringing a very clever, very expensive friend. The program may ring them. It may not know their number, or whose phone bill it is, or call them anything but "fast". It gets a number of calls, and a number of words, and when they're gone the phone goes quiet. We didn't put the limit in money, because the price list has small print, and small print changes on New Year's Day.
+
+Decision 115 is about answering machines. A test that rings a model every time is slow, costs money, and gets a different answer on Tuesdays. So the answer is taped, and the test plays the tape. The question is how to find the right bit of tape. Counting ("the third answer") works until somebody adds a question in the middle, and then everyone gets their neighbour's answer. So each piece of tape is labelled with the question. Change the question and the label no longer fits, and the test tells you so instead of playing you something soothing.
+
 Decision 116 is about the notebook. A server isn't allowed to remember one visitor and mention them to the next, and the compiler checks. It checked every pocket. It did not check the pockets of the friend standing next to it, and that's where the notebook was. The rule now is that if we can't see into the pocket, you can't bring the friend. A few innocent friends will be turned away. That's the right way round: we can always wave more people in later, and we can't un-read somebody's notebook.
 
 Decision 117 is about accents. People arrive speaking other languages, and out come `throw` and `switch` and `const`, because that's what mouths do. We used to answer each one with a small riot: eleven complaints for one `switch`, not one of which mentioned the word they needed. Now the compiler hears the accent, says the Cairn word once, and carries on with the conversation. It's a lot of code for good manners. But good manners are most of what a compiler has to offer a stranger.
@@ -881,6 +887,14 @@ No error. No warning. Its tests passed, all of them. What happened is that JavaS
 A newcomer found it, in the version we were about to call 0.1.0, on Christmas Eve. Now (Decision 119) importing a Cairn file runs its own lines first, and if you call a function too early the other way it refuses and tells you which value it is waiting for. The compiler works out which functions need which boxes, so the ones that need none don't have to wait.
 
 The lesson is older than computers: "I don't know yet" and "zero" are different answers.
+
+Decision 120 is about packing. Cairn has a rule for how big a program may be, written down back when nothing was big, so that nobody could let it grow and look surprised later. The first program that talks to an AI was inside the rule folded up for posting, and well over it unpacked. We looked in the suitcase. A good tenth of it was *spaces*: the neat margin at the start of every line, there for people to read by and of no interest whatever to a computer. Out they went.
+
+It still didn't quite fit, so the suitcase got a little bigger, in writing, with a reason and a date. That is the difference between changing a rule and breaking one.
+
+Decision 121 is about a guard dog. The database used to remember one number that stood for the shape of all its tables, and if the number was different the program refused to start. Very safe. It also barked at the postman, the neighbours and the wind: put one harmless index in there with another tool and nothing worked until you took it out. Now it keeps a *list* of what your migrations made, checks that each of those is still as it was, and says which one isn't. Strangers may visit. Only a trigger, which is a table's way of doing things behind your back, is still thrown out on sight.
+
+The same day, a machine that runs our tests on the oldest Node we had promised told us that no program with a database ran there at all. We had promised it from reading. Promises made from reading are guesses in a nice suit.
 
 ## What to take from this
 

@@ -54,6 +54,12 @@ pub struct Layout {
     /// (decision 0063). An `extern` that names another is C0276. `None` where nothing
     /// was read from a manifest, as in a test of the compiler alone.
     pub modules: Option<Vec<String>>,
+    /// The models its `[llm.<name>]` tables name (decision 0114). A call that names another
+    /// is C0308. `None` where nothing was read from a manifest.
+    pub models: Option<Vec<String>>,
+    /// Its database (decision 0113): the migrations in `db` and what they make. `None` where
+    /// its `cairn.toml` has no `[database]`, or nothing was read.
+    pub database: Option<crate::migrations::Database>,
     /// `[package]`'s name and version, which log records carry as `service` and `version`
     /// (decision 0073). `None` where nothing was read from a manifest.
     pub package: Option<(String, String)>,
@@ -826,6 +832,8 @@ mod tests {
     fn a_name_means_what_its_file_can_see() {
         let layout = Layout {
             modules: None,
+            models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: "Acme".into(),
@@ -902,6 +910,8 @@ mod tests {
     fn nothing_is_named_after_a_namespace() {
         let layout = Layout {
             modules: None,
+            models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: "Acme".into(),
@@ -983,6 +993,8 @@ mod tests {
     fn private_is_the_files_own() {
         let layout = Layout {
             modules: None,
+            models: None,
+            database: None,
             package: None,
             log: Default::default(),
             root: "Acme".into(),

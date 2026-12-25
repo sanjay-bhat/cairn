@@ -1,0 +1,61 @@
+// A program that asks models (decision 0114), driven by `ai.mjs`: what it is given for each
+// way an answer can go, and every way it could look for the key it is asked with.
+using Std.Ai;
+using Std.Env;
+using Std.Http;
+using Std.Time;
+uses Llm, Serve;
+
+public enum Mood { Good, Bad(string Why) }
+
+/// What a review says.
+public record Review(
+    int Stars,
+    Mood Mood,
+    /// One sentence.
+    string Summary,
+    List<string> Problems);
+
+public async string Typed(string prompt, string model) uses Llm {
+    match await Llm.Ask<Review>(prompt, model: model) {
+        Ok(r) => { return $"{r.Stars}, {r.Mood}, {r.Summary}, {r.Problems}"; }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public async string Moods(string prompt) uses Llm {
+    match await Llm.Ask<List<Mood>>(prompt, model: "fast") {
+        Ok(moods) => { return $"{moods}"; }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public async string Words(string prompt, string model) uses Llm => $"{await Llm.Text(prompt, model: model)}";
+
+public async string Limits(string prompt, int tokens, long ms) uses Llm
+    => $"{await Llm.Text(prompt, system: "be brief", model: "fast", maxTokens: tokens, timeout: Duration.Milliseconds(ms))}";
+
+async Result<string, ModelError> Asked(string prompt) uses Llm => await Llm.Text(prompt, model: "fast");
+
+// The first to finish cancels the other.
+public async string Raced() uses Llm => $"{await Task.Race([Asked("never"), Asked("quick")])}";
+
+public async string Read(string url) uses Net {
+    match await Http.Get(url) {
+        Ok(got) => { return got.Text(); }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+public string Setting(string name) uses Env => $"{Env.Get(name)}";
+
+public async string Send(string url, string name) uses Net, Env {
+    match Env.Secret(name) {
+        Ok(key) => { return $"{await Http.Get(url, auth: Auth.Bearer(key))}"; }
+        Err(e) => { return $"{e}"; }
+    }
+}
+
+await Http.Serve(request => {
+    return Response.Text($"{await Llm.Text(request.Path, model: "fast")}");
+});

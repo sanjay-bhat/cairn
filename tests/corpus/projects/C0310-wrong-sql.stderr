@@ -1,0 +1,82 @@
+error[C0310]: `users` has no column `nmae`
+  --> src/main.crn:11:42
+   |
+11 | let _ = await db.Query<User>("select id, nmae as name from users");
+   |                                          ^^^^ did you mean `name`?
+help: write `name`
+
+error[C0310]: there is no table `user`
+  --> src/main.crn:15:10
+   |
+15 |     from user
+   |          ^^^^ did you mean `users`?
+help: write `users`
+
+error[C0310]: `u` has no column `emial`
+  --> src/main.crn:20:29
+   |
+20 |     where u.id = {id} and u.emial = {"a"}
+   |                             ^^^^^ did you mean `email`?
+help: write `email`
+
+error[C0310]: `users` has no column `nmae`
+  --> src/main.crn:22:42
+   |
+22 | let _ = await db.Query<User>("select id, \u{6E}mae from users");
+   |                                          ^^^^^^^^^ did you mean `name`?
+help: write `name`
+
+error[C0310]: expected a table's name, and found a `{...}`
+  --> src/main.crn:23:54
+   |
+23 | let _ = await db.Query<User>($"select id, name from {table}");
+   |                                                      ^^^^^ 
+
+error[C0310]: a `{...}` can't stand in `order by`
+  --> src/main.crn:24:69
+   |
+24 | let _ = await db.Query<User>($"select id, name from users order by {table}");
+   |                                                                     ^^^^^ a value here wouldn't do what it says
+   = note: Write the query once for each order, and choose between them.
+
+error[C0310]: a `{...}` can't stand inside quoted text
+  --> src/main.crn:25:74
+   |
+25 | let _ = await db.Query<User>($"select id, name from users where name = '{table}'");
+   |                                                                          ^^^^^ SQL would read it as the text itself
+   = note: Take it out of the quotes. To join text to a value: `'Hello ' || {name}`.
+
+error[C0310]: a value in SQL takes no format: it goes to the database as the value it is, not as text
+  --> src/main.crn:26:71
+   |
+26 | let _ = await db.Query<User>($"select id, name from users where id = {id:N2}");
+   |                                                                       ^^ 
+
+error[C0310]: this would delete every row of the table
+  --> src/main.crn:27:27
+   |
+27 | let _ = await db.Execute("delete from users");
+   |                           ^^^^^^^^^^^^^^^^^ it has no `where`
+   = note: If every row is meant, say so: `where true`.
+help: write `where true`
+
+error[C0310]: expected `select`, `insert`, `update` or `delete`, and found `drop`
+  --> src/main.crn:28:27
+   |
+28 | let _ = await db.Execute("drop table users");
+   |                           ^^^^ 
+
+error[C0310]: a query is one statement, and this has another after its `;`
+  --> src/main.crn:29:59
+   |
+29 | let _ = await db.Execute("delete from users where id = 1; delete from users where id = 2");
+   |                                                           ^^^^^^ 
+   = note: Run each on its own. `db.Transaction` keeps them together.
+
+error[C0310]: expected `select`, `insert`, `update` or `delete`, and found the end of the SQL
+  --> src/main.crn:30:26
+   |
+30 | let _ = await db.Execute("");
+   |                          ^^ 
+
+Checked 1 file: 12 errors.

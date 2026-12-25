@@ -1,0 +1,21 @@
+// Each `{value}` has the type its place in the SQL wants.
+using Std.Db;
+uses Db;
+
+record User(long Id, string Name);
+
+let db = (await Db.Open())?;
+let id = 3L;
+let nick: string? = None;
+let maybe: long? = Some(3L);
+let half = 0.5f;
+let _ = await db.Query<User>($"select id, name from users where name = {id}");
+let _ = await db.Query<User>($"select id, name from users where score > {half}");
+let _ = await db.Query<User>($"select id, name from users where nick = {nick}");
+let _ = await db.Query<User>($"select id, name from users where nick != {nick}");
+let _ = await db.Query<User>($"select id, name from users limit {maybe}");
+let _ = await db.Query<User>($"select id, name from users where id in {id}");
+let _ = await db.Query<User>($"select id, name from users where id in ({[1L, 2L]})");
+let _ = await db.Execute($"insert into users (email, name) values ({nick}, {User(1L, "x")})");
+// This is right.
+let _ = await db.Query<User>($"select id, name from users where nick is {nick} and id in {[1L, 2L]} limit {10}");

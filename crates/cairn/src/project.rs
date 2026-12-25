@@ -20,6 +20,10 @@ pub struct Found {
     pub test_grant: Vec<String>,
     /// The secrets it names for a run, and where each may go (decision 0100).
     pub run_secrets: Vec<(String, String)>,
+    /// The models it names, as `[llm.<name>]` has them (decision 0114).
+    pub models: Vec<cairn_compiler::services::Model>,
+    /// Its database's file, from `root` (decision 0113).
+    pub database: Option<cairn_compiler::services::Database>,
     /// The JavaScript modules its manifest lists, and where each comes from.
     pub modules: Vec<(String, cairn_compiler::manifest::Source)>,
 }
@@ -167,6 +171,85 @@ fn walk(dir: &Path, folders: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathB
     }
 }
 
+/// The project's migrations as they are now, to see whether they changed since it was read.
+pub fn migrations_now(root: &Path) -> Vec<(String, String)> {
+    migrations(root, root, "cairn.toml").unwrap_or_default()
+}
+
+/// The files of the project's `db` folder (decision 0113), each by its path from `cwd` and
+/// its text. A migration that can't be read is an error: the tables would be others.
+fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, String)>, String> {
+    let link = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    let folder = root.join("db");
+    if link(&folder) {
+        return Err(format!(
+            "{manifest}: `db` is a link, and a project's files have to be inside its own folder"
+        ));
+    }
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return Ok(Vec::new());
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name.starts_with('.') || !cairn_compiler::migrations::is_sql(&name) {
+            continue;
+        }
+        let shown = relative(cwd, &path);
+        if link(&path) {
+            return Err(format!(
+                "{shown} is a link, and a project's files have to be inside its own folder"
+            ));
+        }
+        let text = inside::read(root, &path);
+        out.push((
+            shown.clone(),
+            text.map_err(|e| format!("can't read {shown}: {e}"))?,
+        ));
+    }
+    Ok(out)
+}
+
+/// The database that the migrations of the project whose `cairn.toml` is in `root` make. Only
+/// that file and the migrations are read, and never the database.
+pub fn database_of(root: &Path) -> Result<cairn_compiler::migrations::Database, String> {
+    let cwd = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_else(|_| root.to_path_buf());
+    let toml = root.join("cairn.toml");
+    let shown = relative(&cwd, &toml);
+    let text = inside::read(root, &toml).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let m = manifest(&text).map_err(|why| format!("{shown}: {why}"))?;
+    if m.database.is_none() {
+        return Err(format!("{shown} has no `[database]`"));
+    }
+    cairn_compiler::migrations::database(migrations(root, &cwd, &shown)?)
+}
+
+/// What Node is given to do `cairn db migrate` for the project whose `cairn.toml` is in `root`.
+/// Of its files, only that and its migrations are read: its programs may be half written.
+pub fn database_script(
+    root: &Path,
+    asked: &cairn_compiler::db_command::Asked,
+) -> Result<String, String> {
+    let cwd = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_else(|_| root.to_path_buf());
+    let toml = root.join("cairn.toml");
+    let shown = relative(&cwd, &toml);
+    let manifest =
+        inside::read(root, &toml).map_err(|e| format!("error: can't read {shown}: {e}\n"))?;
+    let folder = crate::plain_path(root.to_path_buf());
+    let project = cairn_compiler::db_command::Project {
+        manifest: &manifest,
+        shown: &shown,
+        root: &folder.to_string_lossy(),
+    };
+    cairn_compiler::db_command::script(asked, &project, || migrations(root, &cwd, &shown))
+}
+
 /// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
 /// that numbers them.
 pub fn load(root: &Path) -> Result<Found, String> {
@@ -203,6 +286,8 @@ pub fn load(root: &Path) -> Result<Found, String> {
         }
     }
     let layout = cairn_compiler::manifest::layout(&m, found, &shown)?;
+    let layout =
+        cairn_compiler::manifest::with_database(layout, &m, || migrations(&root, &cwd, &shown))?;
     Ok(Found {
         root,
         layout,
@@ -210,6 +295,8 @@ pub fn load(root: &Path) -> Result<Found, String> {
         run_grant: m.run_grant,
         test_grant: m.test_grant,
         run_secrets: m.run_secrets,
+        models: m.models,
+        database: m.database,
         modules: m.modules,
     })
 }

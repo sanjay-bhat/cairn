@@ -1,0 +1,11 @@
+// A model can be asked only for a shape every provider takes (decision 0114): the message
+// names the field, and the note says what to write instead.
+using Std.Ai;
+uses Llm;
+
+record Order(string Id, Map<string, int> Counts);
+record Node(string Name, List<Node> Children);
+
+Console.Print($"{await Llm.Ask<Order>("Read the order.")}");
+Console.Print($"{await Llm.Ask<Node>("Draw the tree.")}");
+Console.Print($"{await Llm.Ask("Say hello.")}");

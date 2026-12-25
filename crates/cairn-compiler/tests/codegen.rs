@@ -643,8 +643,8 @@ fn later_phases_are_reported_not_crashed() {
             "function used as a value",
         ),
         (
-            "record Tags(ModelError E);\nvoid Show(Tags t) { Console.Print(t); }",
-            "type (here `ModelError`)",
+            "record Tags(AgentError E);\nvoid Show(Tags t) { Console.Print(t); }",
+            "type (here `AgentError`)",
         ),
         ("let xs = Schema.Of(4);\nConsole.Print(1);", "`Schema.Of`"),
         ("let f = (int x) => x + 1;\nConsole.Print(f);", "converting"),
@@ -871,7 +871,7 @@ fn nested_loops_break_the_right_one() {
 fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
     // Found by the M4 corpus: later globals took the failed one's slot and its type.
     let errors = build_errors(
-        "record Box(ModelError V);\nlet p = Box(ModelError.Timeout);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
+        "record Box(AgentError V);\nlet p = Box(AgentError.StepLimit);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
     );
     // Only `Box`'s field: uses of `p` stay quiet, and nothing after it is affected.
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -880,9 +880,9 @@ fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
 
 #[test]
 fn a_signature_names_the_type_it_cant_compile() {
-    let errors = build_errors("ModelError Pair(ModelError a) => a;\n");
+    let errors = build_errors("AgentError Pair(AgentError a) => a;\n");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].1.contains("`ModelError`"), "{}", errors[0].1);
+    assert!(errors[0].1.contains("`AgentError`"), "{}", errors[0].1);
 }
 
 /// Found by the M8 review: the loader kept one table of lines, so with two programs
@@ -1012,6 +1012,25 @@ fn a_wait_leaves_nothing_in_the_old_generation() {
          300000\n",
         "stderr: {stderr}"
     );
+}
+
+/// A string is imported by its own text, and a name in a module has at most 100,000 bytes.
+/// The lexer refuses a literal over 64 KB, but not one inside an interpolation: that was an
+/// internal compiler error, and is joined from pieces cut between characters.
+#[test]
+fn a_string_longer_than_a_modules_names_may_be() {
+    for (text, units) in [
+        ("x".repeat(100_000), 100_000),
+        ("ab🐸".repeat(50_001), 200_004),
+    ] {
+        prints(
+            &format!(
+                "Console.Print($\"{{\"{text}\".Length}} {{\"{text}\".EndsWith(\"{}\")}}\");\n",
+                &text[text.len() - 6..]
+            ),
+            &format!("{units} true\n"),
+        );
+    }
 }
 
 /// Decision 0079: `Json.Read` reads a text in one pass when it is what nearly every caller

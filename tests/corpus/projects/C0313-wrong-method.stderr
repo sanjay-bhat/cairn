@@ -1,0 +1,29 @@
+error[C0313]: this only reads, and `Db.Execute` is for a statement that changes rows
+  --> src/main.crn:8:26
+   |
+ 8 | let _ = await db.Execute("select id from users");
+   |                          ^^^^^^^^^^^^^^^^^^^^^^ this statement
+   = note: read them with `Query<T>`, or with `First<T>` for the first
+
+error[C0313]: this gives rows, and `Db.Execute` gives only how many it changed
+  --> src/main.crn:9:26
+   |
+ 9 | let _ = await db.Execute("delete from users where id = 1 returning id");
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this statement
+   = note: take `returning` out, or read what it returns with `Query<T>` or `First<T>`
+
+error[C0313]: this gives no rows, and `Db.Query` reads them
+  --> src/main.crn:10:30
+   |
+10 | let _ = await db.Query<User>("delete from users where id = 1");
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this statement
+   = note: run it with `Execute`, which gives how many rows it changed, or end it with `returning` and the columns you want
+
+error[C0313]: this gives no rows, and `Db.First` reads them
+  --> src/main.crn:11:30
+   |
+11 | let _ = await db.First<User>("update users set score = 1.0 where id = 1");
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this statement
+   = note: run it with `Execute`, which gives how many rows it changed, or end it with `returning` and the columns you want
+
+Checked 1 file: 4 errors.

@@ -1,0 +1,1 @@
+{"type":"object","properties":{"value":{"type":"string","enum":["Only"]}},"required":["value"],"additionalProperties":false}

@@ -1,0 +1,14 @@
+// The types of `Std.Ai` may gain members in a later 0.1.x, and one of the program's own by
+// the same name would stop it building (decision 0114).
+using Std.Ai;
+
+extend Llm {
+    int Mine() => 1;
+}
+
+extend ModelError {
+    bool Again() => this is ModelError.Busy(_);
+}
+
+let error = ModelError.Refused("no");
+Console.Print($"{error}");

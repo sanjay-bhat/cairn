@@ -1,0 +1,63 @@
+// A small shop with its orders in SQLite (decision 0113). Make the database, and start it:
+//
+//     cairn db migrate --apply
+//     cairn run
+//
+//     curl http://127.0.0.1:8080/items
+//     curl -H "Content-Type: application/json" -d '{"reference":"a-1","item":1,"count":2}' http://127.0.0.1:8080/orders
+//     curl "http://127.0.0.1:8080/orders?item=1"
+//
+// docs/database.md builds one like it from an empty folder.
+uses Db, Serve, Clock;
+
+using Std.Db;
+using Std.Http;
+using Std.Time;
+
+// Each request has its own instance of the program, and these lines are run in each before it
+// is handed one: what it may reach of the database is opened here, once.
+let db = (await Db.Open())?;
+
+async Response Handle(Request request) uses Db, Clock => match (request.Method, request.Path) {
+    ("GET", "/items") => match await Items(db) {
+        Ok(items) => Response.Json(items),
+        Err(why) => Failed(why),
+    },
+    ("GET", "/orders") => match long.Parse(request.Query("item") ?? "") {
+        Some(item) => match await Latest(db, item) {
+            Ok(orders) => Response.Json(orders),
+            Err(why) => Failed(why),
+        },
+        None => Said(400, "say which item: /orders?item=1"),
+    },
+    ("POST", "/orders") => match request.Json<Wanted>() {
+        Ok(wanted) => Ordered(await Place(db, wanted, Time.Now())),
+        Err(e) => Response.Invalid(e),
+    },
+    _ => Response.Status(404),
+};
+
+Response Ordered(Result<Order, OrderError> made) => match made {
+    Ok(order) => Response.Json(order).WithStatus(201),
+    Err(OrderError.NoSuchItem) => Said(404, "there is no such item"),
+    Err(OrderError.NotEnough) => Said(409, "there aren't that many left"),
+    Err(OrderError.ReferenceTaken) => Said(409, "that reference is another order's"),
+    Err(OrderError.Db(why)) => Failed(why),
+};
+
+// What a customer is told when the database says no. The rest is for the log: a `DbError`
+// holds no value it was given, but it names tables, which are nobody else's business.
+Response Failed(DbError why) => match why {
+    DbError.CheckFailed(_) => Said(400, "the count has to be 1 or more"),
+    DbError.Busy => Said(503, "too busy just now: try again").WithHeader("Retry-After", "1"),
+    _ => Broken(why),
+};
+
+Response Broken(DbError why) {
+    Log.Error("the database failed", error: $"{why}");
+    return Said(500, "something went wrong here");
+}
+
+Response Said(int status, string why) => Response.Text(why).WithStatus(status);
+
+await Http.Serve(Handle);

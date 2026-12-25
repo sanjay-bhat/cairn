@@ -20,6 +20,8 @@ NAMESPACES = [
     ("Std.Http", "http.crn", "Requests out, and serving. Sending needs `Net`, serving `Serve`."),
     ("Std.Env", "env.crn", "The settings and secrets the host names. Needs `Env`."),
     (None, "secret.crn", "`Secret<T>`, which every program sees without a `using`."),
+    ("Std.Ai", "ai.crn", "Questions to a language model. Needs `Llm`."),
+    ("Std.Db", "db.crn", "The project's database, its SQL checked when compiling. Needs `Db`."),
     ("Std.Json", "json.crn", "Values as JSON and back."),
     ("Std.Time", "time.crn", "The time, waiting and timeouts. Most of it needs `Clock`."),
     ("Std.Random", "random.crn", "Numbers and choices from the host's generator. Needs `Random`."),
@@ -87,7 +89,7 @@ def page():
         "",
         "`using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown. [Your own program](your-own-program.md) uses some of it, start to end.",
         "",
-        "There is nothing here for files, command-line arguments, standard input or a database, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.",
+        "There is nothing here for files, command-line arguments or standard input, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.",
         "",
     ]
     for path, name, what in NAMESPACES:

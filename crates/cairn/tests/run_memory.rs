@@ -116,3 +116,33 @@ fn the_owners_own_size_stands() {
     assert_eq!(underscored[0], "", "{underscored:?}");
     assert_eq!(other[0], "--max-semi-space-size=8", "{other:?}");
 }
+
+/// A terminal's Ctrl-C reaches the program, and `cairn run` hands it on too. When the second
+/// lands while Node is leaving, it ends Node and nothing else: the program was over and had
+/// said so, and that is what the command says. One that hadn't was interrupted.
+#[cfg(unix)]
+#[test]
+fn an_interrupt_after_the_program_is_over_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    if !node_ok() {
+        return;
+    }
+    let dir = folder("late");
+    std::fs::write(dir.join("hello.crn"), "Console.Print(1);\n").unwrap();
+    let real = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    for (said, code) in [("over 0", 0), ("over 2", 2), ("7", 130), ("over", 130)] {
+        let node = dir.join("node");
+        let script = format!("#!/bin/sh\ncase \"$1\" in --version|-*) case \"$*\" in *.mjs*) ;; *) exec '{real}' \"$@\";; esac;; esac\nprintf '{said}' > \"$CAIRN_RUN_ALIVE\"\nkill -INT $$\nsleep 5\n");
+        std::fs::write(&node, script).unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+            .args(["run", "hello.crn"])
+            .current_dir(&dir)
+            .env("CAIRN_NODE", &node)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(code), "{said}: {err}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

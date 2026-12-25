@@ -1,0 +1,14 @@
+error[C0307]: `Llm` can't be extended
+  --> errors/C0307-extend-the-librarys.crn:5:8
+   |
+ 5 | extend Llm {
+   |        ^^^ the library's, and still growing
+   = note: a later 0.1.x may add a member, and one of your own by that name would stop your program building: write a function that takes what you need, or a type of your own
+
+error[C0307]: `ModelError` can't be extended
+  --> errors/C0307-extend-the-librarys.crn:9:8
+   |
+ 9 | extend ModelError {
+   |        ^^^^^^^^^^ the library's, and still growing
+   = note: a later 0.1.x may add a member, and one of your own by that name would stop your program building: write a function that takes what you need, or a type of your own
+

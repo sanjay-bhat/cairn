@@ -15,7 +15,7 @@ When the spec and an example disagree, the spec wins and the example is a bug. W
 | 5 | [AI building blocks](05-ai.md) | Schemas from types, `Llm.Ask<T>`, tools, agents, replay, evals |
 | 6 | [Modules and packages](06-modules-and-packages.md) | Namespaces, `cairn.toml`, dependencies from git, publishing |
 | 7 | [Runtime and hosts](07-runtime.md) | Wasm mapping, hosts, feature detection, JS interop, size |
-| 8 | [Databases](08-databases.md) | `Std.Db` for SQLite and Postgres, SQL checked against the migrations, the `Db` capability (designed, not built) |
+| 8 | [Databases](08-databases.md) | `Std.Db` for SQLite, SQL checked against the migrations, transactions, the `Db` capability; Postgres later |
 
 ## Sample programs
 
@@ -30,7 +30,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [05-json-parser.crn](../examples/05-json-parser.crn) | A recursive enum, a class with state, `Result` and `?` |
 | [06-generics.crn](../examples/06-generics.crn) | Generic classes and functions, bounds, interface values |
 | [07-async-fetch.crn](../examples/07-async-fetch.crn) | `async`/`await`, `uses Net`, error conversion with `From` |
-| [08-ai-triage.crn](../examples/08-ai-triage.crn) | **AI:** typed structured output, schemas from doc comments, replayed tests (waits for the AI library: its types are checked, and `cairn check` says C0301) |
+| [08-ai-triage.crn](../examples/08-ai-triage.crn) | **AI:** typed structured output, schemas from doc comments, every way a model gives no answer, and tests that answer from [a file](../examples/recordings/08-ai-triage.jsonl), offline: `cairn test examples/08-ai-triage.crn` |
 | [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools (waits for the AI library: its types are checked, and `cairn check` says C0301) |
 | [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores (waits for the AI library: its types are checked, and `cairn check` says C0301) |
 | [11-numbers.crn](../examples/11-numbers.crn) | Numbers, loops and `match` on tuples: what `cairn run` compiles in Phase 1 |
@@ -39,6 +39,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [12-shop/](../examples/12-shop/) | **A project:** several files, a namespace for each folder, `using`, `private`, constants, and tests under `tests/` (decision 0039) |
 | [15-shared-rules/](../examples/15-shared-rules/) | **Cairn in a JavaScript app:** an order's rules written once, asked by a form in the browser through the Vite plugin and again by the server through the built module (decisions 0049 and 0086) |
 | [16-code-mode/](../examples/16-code-mode/) | **A model's program, read before it runs:** an MCP server's tools as permissions, a program that obeys a planted instruction refused before anything runs, a runaway loop stopped at the same step twice, a person asked before a call, and a run replayed with the server off (decisions 0093 and 0097) |
+| [17-orders/](../examples/17-orders/) | **A service with a database:** migrations, SQL checked against them, a transaction that takes stock and writes the order or does neither, an order sent twice that is one order, and tests with a database each (decision 0113) |
 
 ## Open questions for v0
 
@@ -54,6 +55,6 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - Lists in order element by element, `SortDescending`, and `Take`: candidates for the standard library's list ([decision 0051](../docs/decisions/0051-the-standard-library-list.md))
 - `is not` binding and list patterns, a record before milestone 5 ([decision 0052](../docs/decisions/0052-research-batch-one.md))
 - Whether `Std.Db` has an unchecked form for SQL built at run time, and what it needs ([decision 0043](../docs/decisions/0043-databases.md))
-- How each dialect's column types map to Cairn types, and whether a project may have two databases ([chapter 8](08-databases.md))
+- How Postgres's column types map to Cairn types, and whether a project may have two databases ([chapter 8](08-databases.md))
 - The policy language for values tagged by where they came from, how far a tag follows a value, and whether `[Durable]` is an attribute or a kind of function ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md))
 - The application framework's name, and whether `cairn new` takes its templates from packages ([decision 0044](../docs/decisions/0044-a-framework-for-ai-services.md))

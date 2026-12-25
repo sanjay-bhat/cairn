@@ -69,7 +69,7 @@ That's the whole idea. Models write a lot of code, quickly, and you run it with 
 - 🧠 **Made for the one writing it.** Every error has a code that never changes, about two in five come with a fix a tool can apply, which says if it is certain or a guess, and `--format json` hands it all to an agent. Write `todo()` anywhere and the compiler says what fits there: its type, every name in scope, what those types are made of.
 - 🔐 **Permissions you can read.** `uses Net`, `uses Db.Read`, checked by the compiler, and refused by the host unless granted. "What's the worst this code can do?" has an answer one line long.
 - 🦀 **Rust's habits in C#'s clothes.** No `null`, no exceptions, no forgotten `match` case. `Option`, `Result` and `?`, in syntax you can read on day one.
-- 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd. One that waits for something needs a recent one: Node 24, or a browser from this year.
+- 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd. One that waits for something needs a recent one: Node 24.20, or a browser from this year.
 - 🤝 **Polite to JavaScript, not trusting.** `extern` bindings check every value that crosses: read once, never coerced, and a `Map` that lies about itself is caught out.
 - 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if `cairn check` says "no errors", the program builds.
 
@@ -122,32 +122,25 @@ test "finds the pair" {
 That `?` after `(int, int)` means "there might be no answer", and the compiler won't let you forget it.
 
 <details>
-<summary><b>Where it's going: a typed model call, tested offline (Phase 6)</b></summary>
+<summary><b>A typed model call</b></summary>
 
 <br>
 
-Not yet: the compiler refuses this today, and says so. Phase 6 brings it:
-
-<!-- unchecked: the AI library comes in Phase 6 -->
 ```cairn
+using Std.Ai;
+
 /// How the customer feels about the product.
 enum Sentiment { Positive, Negative, Mixed(string Reason) }
 
-record Review([Range(1, 5)] int Stars, Sentiment Sentiment, string Summary);
+record Review(int Stars, Sentiment Sentiment, string Summary);
 
 // The JSON schema sent to the model comes from `Review`, doc comments included.
 // The reply is parsed into a Review, or the call returns a typed ModelError.
 async Result<Review, ModelError> Triage(string text) uses Llm =>
-    await Llm.Ask<Review>($"Classify this product review.\n\n{text}");
-
-[Replay("cassettes/broken-lid.jsonl")]   // tests answer from a recording: offline, free, exact
-test "a broken lid is a problem" {
-    let review = (await Triage("Looks great, but the lid broke in a week.")).Unwrap();
-    Assert.True(review.Sentiment is Sentiment.Mixed(_));
-}
+    await Llm.Ask<Review>($"Classify this product review.\n\n{text}", model: "fast");
 ```
 
-No schema written by hand, no JSON parsed by hand, and a test that never calls the model.
+No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Tests answer from a recording, so they run offline and cost nothing. Still to come: tools, agents and evals.
 
 </details>
 
@@ -157,7 +150,9 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Next: a database, then model calls, tools and agents (Phase 6) |
+| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Next: tools, chats and agents (Phase 6) |
+| **Asking a model:** a typed answer from Claude or anything that speaks OpenAI's format, a cap on what a run may spend, and tests that answer from a recording ([how](spec/05-ai.md)) | Not tried on a paid key yet: it is tested against stand-ins |
+| **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
 | Tests, in the file with the code or beside it | Later: evals, and replay of every call (Phase 7) |
@@ -180,6 +175,7 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 | `cairn run` | Builds and runs with Node.js 22 or later, granting only what `--grant` names |
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |
+| `cairn db migrate` | What would change in the project's database, changing nothing. `--apply` copies it first and does all of it or none |
 | `cairn fmt` | One style, no options, no arguments about tabs |
 | `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
 | `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it. `cairn why todo` does the same for unfinished code |
@@ -206,7 +202,7 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
 | 9–13 | Later | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, and [docs/phase-6.md](docs/phase-6.md) where the work stands.
 
 ## Built by an AI, on a short leash
 
@@ -224,13 +220,13 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **How do you say it?** Like the pile of stones hikers stack to mark a trail: *kairn*. The logo is one, wearing a haircut.
 
-**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer. A database comes next, then an AI library; until then, a program can call a model over the web with a key it can't read. Don't hang the company on it.
+**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer, and its newest parts, the database and the model calls, have had the fewest eyes on them. Don't hang the company on it.
 
 **Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and [the package](https://www.npmjs.com/package/cairn-lang) is on npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 
 **Is this StarkWare's Cairo?** No. Cairo, one letter away, is a language for zero-knowledge proofs and blockchains. Cairn is a language for AI software, compiled to WebAssembly, and it proves nothing: it can check a signature, and later a proof someone else made, and that's it.
 
-**Can my coding agent use it?** That's the point. `cairn mcp` lets an agent check code, ask the type at a position, find definitions and references across a project, run a snippet with nothing granted, and call a "manager" when it's stuck on an error. The repository also ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`.
+**Can my coding agent use it?** That's the point. `cairn mcp` lets an agent check code, ask the type at a position, find definitions and references across a project, see the database's tables without its data, run a snippet with nothing granted, and call a "manager" when it's stuck on an error. The repository also ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`.
 
 ## Read more
 

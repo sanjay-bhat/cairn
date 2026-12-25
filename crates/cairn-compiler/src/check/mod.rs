@@ -6,6 +6,7 @@
 
 pub(crate) mod attrs;
 pub mod consts;
+pub mod db;
 pub mod early;
 pub mod exhaust;
 pub mod externs;
@@ -154,6 +155,8 @@ pub struct Types(
     /// The bodies of lambdas that wait for nothing and stand where a function that gives a
     /// task is wanted (decision 0078): the code generator runs each as a task.
     std::collections::HashSet<(u32, u32)>,
+    /// The SQL written at a call of `Std.Db`'s (decision 0113), as the host is to prepare it.
+    HashMap<(u32, u32), Arc<db::Statement>>,
 );
 
 impl Types {
@@ -165,6 +168,12 @@ impl Types {
         self.2.extend(other.2.iter().copied());
         self.3.extend(other.3.iter().map(|(k, v)| (*k, v.clone())));
         self.4.extend(other.4.iter().copied());
+        self.5.extend(other.5.iter().map(|(k, v)| (*k, v.clone())));
+    }
+
+    /// The statement the string at `span` is, if it is SQL (`db.rs`).
+    pub fn statement(&self, span: Span) -> Option<&Arc<db::Statement>> {
+        self.5.get(&(span.start, span.end))
     }
 
     /// Whether the lambda whose body is at `body` waits for nothing but stands where a
@@ -294,6 +303,11 @@ pub struct Within<'a> {
     /// What the file is to the project: only the entry file runs code, a source file's
     /// top-level `let`s are constants, and a test file's are made afresh for each test.
     pub role: Role,
+    /// The models the project's `cairn.toml` names (decision 0114), or `None` where nothing
+    /// was read from a manifest.
+    pub models: Option<&'a [String]>,
+    /// The project's database (decision 0113), or `None` where its manifest has none.
+    pub database: Option<&'a crate::migrations::Database>,
 }
 
 /// Checks one file. `base` is where its spans start. In a project, `file` is the file with
@@ -432,6 +446,10 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             opened_std,
             names,
             role: within.map_or(Role::Entry, |w| w.role),
+            models: within.and_then(|w| w.models),
+            database: within.and_then(|w| w.database),
+            asks: None,
+            no_database_said: false,
             syms,
             type_names,
             diags,
@@ -840,6 +858,14 @@ struct Checker<'a> {
     names: Option<&'a Names>,
     /// What this file is to its project. A program of one file is its own entry file.
     role: Role,
+    /// The models the project names, if a manifest was read (`Within::models`).
+    models: Option<&'a [String]>,
+    /// The project's database (`Within::database`), and what `db.rs` keeps: the call of
+    /// `Std.Db`'s whose SQL is about to be checked, and whether this file was told there is
+    /// no database.
+    database: Option<&'a crate::migrations::Database>,
+    asks: Option<db::Asked>,
+    no_database_said: bool,
     syms: Arc<Symbols>,
     type_names: Arc<HashMap<String, (DefKind, usize)>>,
     diags: Vec<Diagnostic>,
@@ -1589,7 +1615,8 @@ impl Checker<'_> {
             self.err(d);
             return Ty::Unknown;
         };
-        let generic = params.iter().chain([&ret]).any(Ty::has_param);
+        let generic = params.iter().chain([&ret]).any(Ty::has_param)
+            || std_ns::OF_A_TYPE.contains(&name.name.as_str());
         let sig = FnSig {
             name: format!("Host.{}", name.name),
             generics: if generic {
@@ -4684,6 +4711,11 @@ impl Checker<'_> {
             // JavaScript shows what it is given, so a secret never leaves by a binding.
             Ty::Named(..) if self.is_secret(t) => Some((
                 "a secret doesn't cross to JavaScript, which could read it: `Reveal()` it first, under the capability of that name".into(),
+                "C0274",
+            )),
+            // JavaScript could make one, and SQL is only ever a string written at a call.
+            Ty::Named(n, _) if self.is_sql(t) || self.is_database(t) => Some((
+                format!("a `{n}` doesn't cross to JavaScript: only `Std.Db` makes one"),
                 "C0274",
             )),
             // `Set(None)` would be left out or `null`, which are `Keep` and `Clear`.
@@ -8285,7 +8317,7 @@ impl Checker<'_> {
                     return self.call_followed(&sig, &[], None, args, &id.name, span);
                 }
                 if self.lookup_local(&id.name).is_none() {
-                    if let Some(t) = self.builtin_ctor(&id.name, args, expected) {
+                    if let Some(t) = self.builtin_ctor(&id.name, args, expected, span) {
                         return t;
                     }
                     if let Some(owner) = self.ctx.self_def.clone() {
@@ -9767,10 +9799,17 @@ impl Checker<'_> {
         }
     }
 
-    fn builtin_ctor(&mut self, name: &str, args: &[Arg], expected: Option<&Ty>) -> Option<Ty> {
+    /// `at` is the whole call, which is what an empty one is wrong about.
+    fn builtin_ctor(
+        &mut self,
+        name: &str,
+        args: &[Arg],
+        expected: Option<&Ty>,
+        at: Span,
+    ) -> Option<Ty> {
         let one = |c: &mut Self, want: Option<Ty>| -> Ty {
             if args.len() != 1 {
-                let span = args.first().map(|a| a.value.span).unwrap_or_default();
+                let span = args.first().map_or(at, |a| a.value.span);
                 c.err(Diagnostic::error(
                     "C0205",
                     format!("`{name}` takes 1 argument, found {}", args.len()),
@@ -9941,6 +9980,61 @@ impl Checker<'_> {
         )
     }
 
+    /// `Llm.Ask<Review>(text, model: "fast")` in a project: the model it names has to be one
+    /// `cairn.toml` does (decision 0114), or nobody would know until a customer asked. One
+    /// worked out while running is the host's to refuse.
+    fn model_named(&mut self, args: &[Arg], label: &str, span: Span) {
+        let Some(models) = self.models else { return };
+        let given = args
+            .iter()
+            .enumerate()
+            .find(|(i, a)| match &a.name {
+                Some(n) => n.name == "model",
+                None => *i == 2,
+            })
+            .map(|(_, a)| &a.value);
+        let (name, at) = match given.map(|e| (&e.kind, e.span)) {
+            None => ("default", span),
+            Some((ExprKind::Lit(Lit::Str(parts)), at)) => match &parts[..] {
+                [] => ("", at),
+                [StrSegment::Text(text)] => (text.as_str(), at),
+                _ => return,
+            },
+            Some(_) => return,
+        };
+        if models.iter().any(|m| m == name) {
+            return;
+        }
+        let shown: String = name.chars().take(60).collect();
+        let list = models.join("`, `");
+        let mut d = Diagnostic::error("C0308", format!("this project has no model `{shown}`"), at);
+        d = match (given, models.is_empty()) {
+            (_, true) => d.with_label("`cairn.toml` names none").with_note(format!(
+                "a program asks a model by the name its host gives it: add `[llm.{}]` to `cairn.toml`, with `model = \"anthropic/claude-haiku-5-5\"` and `key = \"ANTHROPIC_API_KEY\"`",
+                if crate::services::model_name(name) { name } else { "fast" }
+            )),
+            (None, _) => d.with_label("asked when no `model:` is given").with_note(format!(
+                "`cairn.toml` has `{list}`: say which, as in `{label}(..., model: \"{}\")`, or call one of them `default`",
+                models[0]
+            )),
+            (Some(_), _) => d
+                .with_label("not in `cairn.toml`")
+                .with_note(format!("it has `{list}`, each a table `[llm.<name>]`")),
+        };
+        if given.is_some() {
+            if let Some(near) = suggest(name, models.iter().map(String::as_str)) {
+                d = d.with_fix(
+                    format!("change it to `{near}`"),
+                    vec![Edit {
+                        span: at,
+                        replacement: format!("\"{near}\""),
+                    }],
+                );
+            }
+        }
+        self.err(d);
+    }
+
     /// A call of what `sig` is of. Every call of a declaration comes through here, so what
     /// it can do is followed however it was found (`state.rs`).
     fn call_sig(
@@ -9982,8 +10076,34 @@ impl Checker<'_> {
             }
             subst.extend(sig.generics.iter().cloned().zip(ts.iter().cloned()));
         }
-        self.need(&sig.uses, span, Why::Calls(label));
+        // `db.Query<User>($"select ...")`: its SQL is checked as the argument it is, and says
+        // what the call uses (decision 0113). A call without its SQL is a call wrong in
+        // another way.
+        let asks = match std_ns::takes_sql(sig.span, &sig.name) {
+            Some(method) if !std_ns::is_std(Span::at(self.base)) => {
+                self.asks = Some(db::Asked {
+                    method,
+                    row: explicit.and_then(|ts| ts.first()).cloned(),
+                    label: format!("Db.{}", sig.name),
+                    kind: crate::sql::Kind::Read,
+                });
+                true
+            }
+            _ => {
+                self.need(&sig.uses, span, Why::Calls(label));
+                false
+            }
+        };
         let inferred = self.check_args(&sig.params, &subst, args, label, span, &sig.generics);
+        if asks {
+            if let Some(asked) = self.asks.take() {
+                self.sql_needs(&asked, span);
+            }
+        } else if std_ns::opens_database(sig.span, &sig.name)
+            && !std_ns::is_std(Span::at(self.base))
+        {
+            self.needs_database(label, span);
+        }
         for (n, t) in inferred {
             if !subst.iter().any(|(m, _)| *m == n) {
                 subst.push((n, t));
@@ -10016,6 +10136,33 @@ impl Checker<'_> {
                     );
                 }
             }
+        }
+        // `Llm.Ask<Review>(...)`: the same for what a model is asked for, which has to be a
+        // type that has a schema (decision 0114). It has to be written: one worked out later,
+        // from where the answer goes, would never be looked at here.
+        if std_ns::asks_for(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
+            let said = match explicit.map(|ts| ts.first()) {
+                None => Some((
+                    "this doesn't say what the model is asked for".to_string(),
+                    "no type here",
+                    format!("write the type of the answer, as in `{label}<Review>(...)`"),
+                )),
+                Some(t) => t.and_then(|t| {
+                    let no = crate::schema::of(t, &self.syms, &Default::default()).err()?;
+                    let what = format!("a model can't be asked for a `{t}`: {}", no.what);
+                    Some((what, "no schema for this", no.instead))
+                }),
+            };
+            if let Some((what, at, note)) = said {
+                self.err(
+                    Diagnostic::error("C0306", what, span)
+                        .with_label(at)
+                        .with_note(note),
+                );
+            }
+        }
+        if std_ns::names_a_model(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
+            self.model_named(args, label, span);
         }
         if !sig.generics.is_empty() {
             let args = sig
@@ -10187,6 +10334,13 @@ impl Checker<'_> {
     /// function (chapter 3), the argument may be a borrowed function passed on as it is,
     /// and whatever the function given uses, the call needs of the code that makes it.
     fn argument(&mut self, e: &Expr, want: &Ty, callee: &str) -> Ty {
+        // The SQL of a call of `Std.Db`'s. Kept for `call_sig`, which asks what it does.
+        if self.asks.is_some() && self.is_sql(want) {
+            let mut asked = self.asks.take().expect("just looked");
+            let sql = self.sql_argument(e, want, &mut asked);
+            self.asks = Some(asked);
+            return sql;
+        }
         let lends = matches!(want, Ty::Func(_, _, c) if c.open);
         if lends {
             self.lending = Some((e.span.start, e.span.end));

@@ -86,7 +86,7 @@ A task has that one method and no other member. It is work, not a value: a membe
 
 `Stream<T>` is an async sequence. Model output, server-sent events and file lines are streams.
 
-<!-- expect: C0301 -->
+<!-- unchecked: `Llm.Stream` isn't built yet -->
 ```cairn
 async Result<void, ModelError> PrintAnswer(string question) uses Llm {
     await foreach (item in Llm.Stream(question)) {

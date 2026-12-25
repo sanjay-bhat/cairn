@@ -203,7 +203,7 @@ async Result<string, HttpError> Fetch(string url) uses Net {
 }
 ```
 
-There are no files, command-line arguments or databases yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has the way round: read them in JavaScript or TypeScript, and pass the values in.
+There are no files or command-line arguments yet; there is [a database](database.md). [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has the way round: read them in JavaScript or TypeScript, and pass the values in.
 
 ## Classes
 

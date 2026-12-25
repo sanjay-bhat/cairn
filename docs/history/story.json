@@ -4760,6 +4760,78 @@
      ]
     },
     {
+     "id": "d0113-photocopier",
+     "title": "Look, don't touch",
+     "scene": "fork",
+     "caption": "A key that only lets you look is tried on the filing cabinet. It photocopies the lot into the corridor.",
+     "options": [
+      {
+       "label": "A clerk reads every request as well",
+       "chosen": true
+      },
+      {
+       "label": "Trust the key marked read-only"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Read-only mode isn't enough."
+      }
+     ],
+     "sources": [
+      "decision:0113"
+     ]
+    },
+    {
+     "id": "d0114-clever-friend",
+     "title": "The expensive friend",
+     "scene": "fork",
+     "caption": "The program may ring a clever friend. Somebody else pays for the call.",
+     "options": [
+      {
+       "label": "Limit the calls and the words",
+       "chosen": true
+      },
+      {
+       "label": "Limit the money, by a price list that changes"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Prices have tiers and dates, so a sum would be wrong."
+      }
+     ],
+     "sources": [
+      "decision:0114"
+     ]
+    },
+    {
+     "id": "d0115-tape",
+     "title": "The answering machine",
+     "scene": "fork",
+     "caption": "A test plays back a model's taped answer. Then somebody adds a question in the middle of the tape.",
+     "options": [
+      {
+       "label": "Label each answer with its question",
+       "chosen": true
+      },
+      {
+       "label": "Count: it was the third one"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A changed question makes its answer stale, and the test says so."
+      }
+     ],
+     "sources": [
+      "decision:0115"
+     ]
+    },
+    {
      "id": "d0116-notebook",
      "title": "The friend's pocket",
      "scene": "fork",
@@ -4853,6 +4925,60 @@
      ],
      "sources": [
       "decision:0119"
+     ]
+    },
+    {
+     "id": "d0120-suitcase",
+     "title": "The suitcase full of spaces",
+     "scene": "fork",
+     "caption": "The first program that asks a model was over its size once unpacked. A tenth of it was the margin at the start of each line.",
+     "options": [
+      {
+       "label": "Leave the margins out, and raise the limit a little",
+       "chosen": true
+      },
+      {
+       "label": "Raise the limit to wherever we got to"
+      },
+      {
+       "label": "Squash it all onto one line"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "What a visitor waits for is the download, and that was always inside its budget."
+      }
+     ],
+     "sources": [
+      "decision:0120"
+     ]
+    },
+    {
+     "id": "d0121-guard-dog",
+     "title": "The dog that barked at the postman",
+     "scene": "fork",
+     "caption": "The database refused to open if anything at all in it had changed, even an index that somebody else's tool had put there.",
+     "options": [
+      {
+       "label": "Keep a list of what is ours, and check that",
+       "chosen": true
+      },
+      {
+       "label": "Bark at everything, and keep a guest list"
+      },
+      {
+       "label": "Get rid of the dog"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The hash asked whether anything at all had changed."
+      }
+     ],
+     "sources": [
+      "decision:0121"
      ]
     }
    ]

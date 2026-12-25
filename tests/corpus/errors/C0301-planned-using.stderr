@@ -6,11 +6,11 @@ error[C0301]: `Std.Fs` isn't there yet
    = note: this is planned for after v0.1
    = note: until then, JavaScript reads the file and passes its text to a `public` function
 
-error[C0301]: `Std.Db` isn't there yet
+error[C0301]: `Std.Kv` isn't there yet
   --> errors/C0301-planned-using.crn:3:1
    |
- 3 | using Std.Db;
-   | ^^^^^^^^^^^^^ it will be for SQLite and Postgres
+ 3 | using Std.Kv;
+   | ^^^^^^^^^^^^^ it will be for a store the host keeps
    = note: this is planned for after v0.1
-   = note: until then, JavaScript reads the database and passes the rows to a `public` function
+   = note: until then, JavaScript keeps it and passes in what is needed
 

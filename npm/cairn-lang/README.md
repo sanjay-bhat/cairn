@@ -164,7 +164,15 @@ typed and may change from one version to the next.
 ## Where it runs
 
 Node 22 or later, with WebAssembly GC, on Linux, macOS and Windows; it says so and stops on
-an older Node. Deno and Bun run it too (`deno run -A`, `bun`), but aren't promised yet.
+an older Node. A program that waits (`await`), as one that calls a service does, runs on Node
+24.20 or later. Deno and Bun run it too (`deno run -A`, `bun`), but aren't promised yet.
+
+A project with a database (SQLite, in a file of its own) needs Node 24.20 or later:
+[a program that remembers](https://cairnlang.ing/database/) builds one, tables, tests and backups.
+
+A program can ask a model and get a typed answer: the models, and what a run may spend, are named
+in `cairn.toml` ([how](https://cairnlang.ing/spec/ai/#asking-for-typed-output)). `cairn test`
+answers from recordings and never asks one.
 
 - **pnpm, Yarn, Bun or an npm workspace:** a pinned npm module is held to npm's
   `package-lock.json` beside `cairn.toml`, and only that one, for now.

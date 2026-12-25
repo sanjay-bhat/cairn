@@ -1,0 +1,33 @@
+// `[Replay]` names the file a test's model answers from, and `cairn test --record` writes it:
+// so it is a `.jsonl` inside the project, and on a test (decision 0115).
+using Std.Ai;
+
+[Replay]
+test "no file" { Assert.True(true); }
+
+[Replay("recordings/a.jsonl", "recordings/b.jsonl")]
+test "two files" { Assert.True(true); }
+
+let name = "a";
+
+[Replay($"recordings/{name}.jsonl")]
+test "worked out" { Assert.True(true); }
+
+[Replay("recordings/a.json")]
+test "another kind of file" { Assert.True(true); }
+
+[Replay("../a.jsonl")]
+test "outside" { Assert.True(true); }
+
+[Replay("/tmp/a.jsonl")]
+test "from the root" { Assert.True(true); }
+
+[Replay("recordings\\a.jsonl")]
+test "as one system writes it" { Assert.True(true); }
+
+[Replay("recordings/a.jsonl")]
+[Replay("recordings/b.jsonl")]
+test "twice" { Assert.True(true); }
+
+[Replay("recordings/a.jsonl")]
+async Result<string, ModelError> Say() uses Llm => await Llm.Text("hello");

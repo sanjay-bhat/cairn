@@ -1,0 +1,109 @@
+// Std.Ai (decision 0114): a question to a language model, under `Llm`, answered as text or
+// as a type of the program's own. The program names a model as its host does (`"fast"`).
+// Which model that is, its key, its address and what it may spend are the host's, in
+// `cairn.toml` or on the command line, so a key never reaches the program.
+//
+// The host asks again where a provider says to, within the time and the limits given.
+// Cancelling the task that waits ends the request.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Ai;`. `Host.X(...)` and the `extern` below reach the
+// loader's own functions, which only a file of the standard library may.
+using Std.Json;
+using Std.Time;
+
+/// Why a model gave no answer, or one that can't be used. A later `0.1.x` may add a case, so
+/// a `match` on one needs a catch-all.
+public enum ModelError {
+    /// The model or its provider declined.
+    Refused(string Why),
+    /// The answer reached `maxTokens` before it was finished.
+    CutOff(int MaxTokens),
+    /// The answer isn't the type asked for: where in it (`$` is the whole), what was wanted
+    /// there, and what was found.
+    Mismatch(string Path, string Wanted, string Found),
+    /// The prompt doesn't fit the model.
+    TooLong(string Why),
+    /// The provider has too much to do, or this key has asked too often: how long it said to
+    /// wait, if it did.
+    Busy(Duration? RetryAfter),
+    /// The host's limit on calls or tokens is reached: nothing was sent.
+    Spent(string Budget),
+    /// The provider turned the request down, with its status; or, with status 0, the host
+    /// did, and nothing was sent.
+    Rejected(int Status, string Message),
+    /// No answer came in time, or none that could be read.
+    Unreachable(string Why),
+}
+
+/// An answer that isn't a record, as it is asked for: `{"value": ...}`.
+record LlmAnswered<T>(T Value);
+
+/// What a failure carries, as the host writes it: each case has some of these.
+record LlmFailure(string? Why, int? MaxTokens, string? Path, string? Wanted, string? Found, long? RetryAfterMs, string? Budget, int? Status, string? Message);
+
+/// Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`,
+/// `await Llm.Text(prompt)`.
+public opaque record Llm() {
+    /// Asks for a `T`, whose shape and `///` comments go with the question as a JSON Schema.
+    /// An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be
+    /// false.
+    public static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm {
+        let answer = (await Llm.Asked(prompt, system, model, Host.JsonSchema<T>(), maxTokens, timeout))?;
+        if (!Host.JsonWrapped<T>()) {
+            return Host.JsonRead<T>(answer, true).MapErr(why => ModelError.Mismatch(why.Path, why.Wanted, why.Found));
+        }
+        return match Host.JsonRead<LlmAnswered<T>>(answer, true) {
+            Ok(answered) => Ok(answered.Value),
+            Err(why) => Err(ModelError.Mismatch(Llm.Inside(why.Path), why.Wanted, why.Found)),
+        };
+    }
+
+    /// Asks for text, and gives it as the model wrote it.
+    public static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm
+        => await Llm.Asked(prompt, system, model, "null", maxTokens, timeout);
+
+    /// The question as the host takes it, and the text of its answer. `schema` is JSON
+    /// already.
+    private static async Result<string, ModelError> Asked(string prompt, string system, string model, string schema, int maxTokens, Duration timeout) uses Llm {
+        if (maxTokens < 1) {
+            return Err(ModelError.Rejected(0, $"`maxTokens` is 1 or more, not {maxTokens}"));
+        }
+        let ms = timeout.TotalMilliseconds;
+        if (ms < 1L) {
+            return Err(ModelError.Rejected(0, $"`timeout` is a millisecond or more, not {timeout}"));
+        }
+        let request = "{\"model\":" + Host.JsonWrite(model) + ",\"prompt\":" + Host.JsonWrite(prompt) + ",\"system\":" + Host.JsonWrite(system) + ",\"schema\":" + schema + $",\"maxTokens\":{maxTokens},\"timeoutMs\":{ms}}}";
+        return (await HostLlmAsk(request)).MapErr(e => Llm.Failure(e));
+    }
+
+    /// A place in the answer that was asked for, from its place in `{"value": ...}`.
+    private static string Inside(string path) => if (path.StartsWith("$.value")) "$" + path[7..] else path;
+
+    /// A wait a provider named, which may be longer than the 292 years a `Duration` holds.
+    private static Duration Wait(long ms) => Duration.Milliseconds(if (ms < 0L) 0L else if (ms > 9_000_000_000_000L) 9_000_000_000_000L else ms);
+
+    /// Why there is no answer, from the host's word for it.
+    private static ModelError Failure(JsError e) {
+        let read = Host.JsonRead<LlmFailure>(e.Message, false);
+        if (read is Err(_)) {
+            return ModelError.Unreachable(e.Message);
+        }
+        let given = read.Unwrap();
+        let why = given.Why ?? "";
+        return match e.Name {
+            "Refused" => ModelError.Refused(why),
+            "CutOff" => ModelError.CutOff(given.MaxTokens ?? 0),
+            // A provider says only that it doesn't fit; a recording written by hand says where.
+            "Mismatch" => ModelError.Mismatch(if ((given.Path ?? "") == "") "$" else given.Path ?? "$", given.Wanted ?? "", given.Found ?? ""),
+            "TooLong" => ModelError.TooLong(why),
+            "Busy" => ModelError.Busy(given.RetryAfterMs.Map(ms => Llm.Wait(ms))),
+            "Spent" => ModelError.Spent(given.Budget ?? ""),
+            "Rejected" => ModelError.Rejected(given.Status ?? 0, given.Message ?? ""),
+            _ => ModelError.Unreachable(why),
+        };
+    }
+}
+
+[Js("ask", module: "cairn:llm", signal: true)]
+async extern Result<string, JsError> HostLlmAsk(string request) uses Llm;

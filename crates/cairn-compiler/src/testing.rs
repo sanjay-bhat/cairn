@@ -274,15 +274,24 @@ pub fn runner(
         all.push(json_str("Db"));
     }
     let (recordings, told) = recordings::in_runner(tests, asks);
-    RUNNER
-        .replace("__GRANT__", &format!("[{}]", all.join(", ")))
-        .replace(
-            "__DATABASE__",
-            &database.map_or("undefined".into(), |d| d.for_tests()),
-        )
-        .replace("__ASKS__", &told)
-        .replace("__RECORDINGS__\n", &recordings)
-        .replace("__TESTS__", &format!("[{}]", exports.join(", ")))
+    let given = format!(
+        "{{ tests: [{}], grant: [{}], memory: {}, answers: {told} }}",
+        exports.join(", "),
+        all.join(", "),
+        database.map_or("undefined".into(), |d| d.for_tests()),
+    );
+    let [head, middle, tail] = runner_parts();
+    [head, &recordings, middle, &given, tail].concat()
+}
+
+/// The runner around its two places. They are found in the runner's own text and nowhere
+/// else: what goes in is the project's, and a place looked for in that too would be found in
+/// a migration's comment or a grant that says its name, with what goes there put inside a
+/// string of JavaScript, whose quotes would end it (the AI library's review).
+fn runner_parts() -> [&'static str; 3] {
+    let (head, rest) = RUNNER.split_once("__RECORDINGS__\n").expect("its place");
+    let (middle, tail) = rest.split_once("__GIVEN__").expect("its place");
+    [head, middle, tail]
 }
 
 /// What the runner wrote to `results.txt`, a row of fields for each test that finished.
@@ -368,10 +377,12 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
     (out, failed == 0 && broken == 0)
 }
 
-/// The runner. `__TESTS__` becomes the tests to run, in order: for each, the export that
-/// makes its file's top-level `let`s (or `null`) and the export that is the test. It writes one line per
-/// finished test to `results.txt`: fields separated by tabs, each percent-encoded, so
-/// nothing a test prints or panics with can be taken for a separator.
+/// The runner. `__GIVEN__` becomes what it is told, and `__RECORDINGS__` `recordings.mjs`
+/// where a test needs it (`runner_parts`). `tests` is the tests to run, in order: for each,
+/// the export that makes its file's top-level `let`s (or `null`) and the export that is the
+/// test. It writes one line per finished test to `results.txt`: fields separated by tabs,
+/// each percent-encoded, so nothing a test prints or panics with can be taken for a
+/// separator.
 ///
 /// The tests run on a second thread. The first only watches: a test that loops for ever
 /// keeps its own thread busy, and something has to notice when whoever started the
@@ -400,10 +411,9 @@ if (isMainThread) {
   process.stdin.on("end", gone).on("close", gone).on("error", gone);
   process.stdin.resume();
 } else {
-const tests = __TESTS__;
-const memory = __DATABASE__;
-// What answers a model's questions, where a test names a recording (decision 0115).
-const answers = __ASKS__;
+// `memory` is the migrations of the project's database, and `answers` what answers a model's
+// questions, where a test names a recording (decision 0115).
+const { tests, grant, memory, answers } = __GIVEN__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
@@ -435,7 +445,7 @@ const runOne = async ([setup, name], asking) => {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -1302,6 +1312,63 @@ mod tests {
 
     /// A grant covers as a `uses` clause does (chapter 3): the dot rule, and `Db.Write`,
     /// which includes reading, for `Db.Read`; never the other way round.
+    /// What a project says goes into the runner once, as text, whatever it says: the name of a
+    /// place in the runner's own text among it, which was filled in a second time.
+    #[test]
+    fn nothing_a_project_says_is_filled_in_twice() {
+        let said = "__GIVEN____RECORDINGS__\n__TESTS____GRANT____DATABASE____ASKS__";
+        let quoted = json_str(said);
+        let test = TestInfo {
+            name: said.into(),
+            export: said.into(),
+            offset: 0,
+            setup: Some(said.into()),
+            allows: vec![said.into()],
+            replay: Some(said.into()),
+        };
+        let asks = Asks {
+            root: said.into(),
+            models: vec![crate::services::Model {
+                name: said.into(),
+                provider: said.into(),
+                model: said.into(),
+                key: Some(said.into()),
+                url: Some(said.into()),
+                calls: 1,
+                tokens: 1,
+            }],
+            record: None,
+            partial: vec![said.into()],
+        };
+        let migration = (
+            "db/0001-a.sql".to_string(),
+            format!("/* {said} */ CREATE TABLE a (id INTEGER PRIMARY KEY) STRICT;"),
+        );
+        let database = crate::migrations::database(vec![migration]).unwrap();
+        let module = [0, b'a', b's', b'm', 1, 0, 0, 0];
+        let out = runner(&module, &[test], &[], &asks, Some(&database));
+        let [head, middle, tail] = runner_parts();
+        let recordings = include_str!("recordings.mjs");
+        let given = out
+            .strip_prefix(head)
+            .and_then(|o| o.strip_prefix(recordings))
+            .and_then(|o| o.strip_prefix(middle))
+            .and_then(|o| o.strip_suffix(tail))
+            .expect("the runner's own text is as it was");
+        // The export, its setup, what it needs, its recording and its name; the project's
+        // folder and as it is shown; the model's five; and the recording left out.
+        let shown = json_str(&format!("{said}/"));
+        assert_eq!(
+            given.matches(&quoted).count() + given.matches(&shown).count(),
+            13
+        );
+        assert_eq!(
+            given.matches("__GIVEN__").count(),
+            14,
+            "and the migration's"
+        );
+    }
+
     #[test]
     fn a_grant_covers_as_the_compiler_does() {
         assert!(covers("Db", "Db.Read"));

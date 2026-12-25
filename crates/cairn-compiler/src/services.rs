@@ -119,11 +119,16 @@ impl Said {
                 let Some((provider, model)) = text(value)
                     .and_then(|v| v.split_once('/'))
                     .filter(|(p, m)| !p.is_empty() && !m.is_empty() && m.len() <= 200)
-                    // One word, as every provider's is: a command says it with others after it.
-                    .filter(|(_, m)| !m.contains(char::is_whitespace))
+                    // One word, as every provider's is: a command says it with others after
+                    // it. In what providers name models with, and nothing that is a quote or a
+                    // bracket somewhere.
+                    .filter(|(_, m)| {
+                        m.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "._-:/@+~".contains(c))
+                    })
                 else {
                     return Err(format!(
-                        "{at} is who is asked and which model, like `\"anthropic/claude-haiku-5-5\"`, not `{value}`"
+                        "{at} is who is asked and which model, like `\"anthropic/claude-haiku-5-5\"`, in letters, digits and `. _ - : / @ + ~`, not `{value}`"
                     ));
                 };
                 if !["anthropic", "openai"].contains(&provider) {
@@ -293,9 +298,22 @@ mod tests {
             model_flag("a=openai/x key K tokens 1_000").unwrap().tokens,
             1000
         );
+        for good in [
+            "ft:gpt-4o-mini:org::ab_1",
+            "@cf/meta/llama-3.1-8b",
+            "hf.co/a/B:Q4_K_M",
+        ] {
+            let flag = format!("a=openai/{good} key K");
+            assert_eq!(model_flag(&flag).unwrap().model, good);
+        }
         for bad in [
             "",
             "fast",
+            "fast=openai/x`y key K",
+            "fast=openai/x$y key K",
+            "fast=openai/x(y) key K",
+            "fast=openai/x}];y//' key K",
+            "fast=openai/x\u{202e}y key K",
             "=openai/x key K",
             "Fast=openai/x key K",
             "fast=",

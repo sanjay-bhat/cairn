@@ -17,7 +17,7 @@ const LLM = readFileSync(resolve(from, "llm.mjs"), "utf8");
 // The loader and the adapters as one module, which is how a program is given them: so two
 // names that clash are found here, and the requests are the loader's.
 const join = async (llm) =>
-  import(`data:text/javascript;base64,${Buffer.from(`${LOADER}\n${llm.replace(/^export /gm, "")}\nexport { OWN_LLM, makeLlm, llmWire, llmModels, llmLimits, httpGet, netRule, keysFor, secretText };`).toString("base64")}`);
+  import(`data:text/javascript;base64,${Buffer.from(`${LOADER}\n${llm.replace(/^export /gm, "")}\nexport { OWN_LLM, makeLlm, llmWire, llmModels, llmLimits, httpGet, netRule, keysFor, secretText, keyForms, hideText };`).toString("base64")}`);
 
 const KEY = "sk_demo_not+a/real==key";
 const OTHER = "sk_demo_the_other_one";
@@ -372,6 +372,15 @@ async function cases(made, first = false) {
     // The same with nothing cleared on the way, spelled so that only reading it shows it.
     const spelled = JSON.stringify(text).replace("sk_demo", "\\u0073k_demo");
     same(`${provider} repeats the key, spelled out`, await run(provider, says(good()), { hooks: { send: async () => ({ status: 200, headers: [], text: spelled }) } }).ask(), "it sent ***.");
+    // Written over two parts of the answer, and in the JSON the program reads out of it: each
+    // half came by as no key, and joined and read they are one.
+    if (provider === "anthropic") {
+      const halves = claude({ content: [{ type: "text", text: '{"mood":"\\u0073k_demo_not+a' }, { type: "text", text: '/real==key"}' }] });
+      same("a key over two parts, spelled out", await run(provider, says(halves)).ask({ schema }), '{"mood":"***"}');
+      const inBase64 = Buffer.from(KEY).toString("base64");
+      const coded = claude({ content: [{ type: "text", text: inBase64.slice(0, 9) }, { type: "text", text: inBase64.slice(9) }] });
+      same("a key over two parts, in base64", await run(provider, says(coded)).ask(), "***");
+    }
     const parts = JSON.stringify({ error: { type: "x", message: `bad key sk_demo_not\u0007+a/real==key${"!".repeat(400)}` } });
     const [name, carries] = await run(provider, says(good()), { hooks: { send: async () => ({ status: 401, headers: [], text: parts }) } }).fails();
     ok(`${provider}, an error that repeats the key`, name === "Rejected" && carries.message.startsWith("bad key ***!!") && carries.message.length === 300 && carries.message.endsWith("…"), carries);
@@ -518,7 +527,8 @@ const DEFENCES = [
   ["what was never sent given back", "if (e instanceof Error && e.unsent === true) taken.settle(0);", ""],
   ["words that are words", 'typeof value === "string" ? value : undefined', "value ?? undefined"],
   ["a refusal in a part of the content", 'text === "" && parts.length > 0', "false"],
-  ["the key cleared from an answer", "return clear(read.text);", "return read.text;"],
+  ["the key cleared from an answer", "return hooks.clear(read.text);", "return read.text;"],
+  ["a key cleared in every spelling once an answer is read", "hideText(text, new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)])))", '[...secrets.keys()].reduce((t, name) => t.replaceAll(secretText(policy, name) ?? "\\0", "***"), text)'],
   ["the key cleared from an error", "const plain = clear(text.replace(", "const plain = ((t) => t)(text.replace("],
   ["the key cleared before the cut", "const plain = clear(text.replace(", "const plain = clear(text.slice(0, 295).replace("],
   ["control characters taken out", '? " " : ""', "? c : c"],
@@ -527,7 +537,6 @@ const DEFENCES = [
   ["the loader's clearing", "    secrets,\n    settings: given.settings,", "    secrets: new Map(),\n    settings: given.settings,", "keysFor(policy, new URL(url)).includes(name) ? secretText(policy, name)", "keysFor({ secrets }, new URL(url)).includes(name) ? secretText({ secrets, settings: given.settings }, name)"],
   ["a key kept to its hosts", "keysFor(policy, new URL(url)).includes(name) ?", "true ?"],
   ["a key no header can hold", "/[^\\x21-\\x7e]/.test(key)", "false"],
-  ["a word not taken for a key", "if (key.length >= 8) clear", "clear"],
   ["the grant", "if (!hooks.granted(`Llm(${name})`))", "if (false)"],
   ["no key in a page", "if (llmInPage())", "if (false)"],
   ["no key in a page's worker", 'typeof document !== "undefined" ||\n  (', 'typeof document !== "undefined" ||\n  (false && '],

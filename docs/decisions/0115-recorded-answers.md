@@ -55,4 +55,5 @@ test "a double charge goes to billing at once" { ... }
 - While a real question is out, the test's clock stands still, so a program that gives a model ten seconds is recorded as it will be replayed.
 - Files that are no project's each have the limit to themselves, since each is built and run alone.
 - There is no way yet to record one test of a file: name the file.
+- Two commands that record in one file take turns to write it: a `.lock` beside it says one is, for as long as a write takes. The review of this found that the second took out what the first had paid for.
 - The loader of a built program has none of this.

@@ -80,6 +80,9 @@ public opaque record Llm() {
     /// A place in the answer that was asked for, from its place in `{"value": ...}`.
     private static string Inside(string path) => if (path.StartsWith("$.value")) "$" + path[7..] else path;
 
+    /// A wait a provider named, which may be longer than the 292 years a `Duration` holds.
+    private static Duration Wait(long ms) => Duration.Milliseconds(if (ms < 0L) 0L else if (ms > 9_000_000_000_000L) 9_000_000_000_000L else ms);
+
     /// Why there is no answer, from the host's word for it.
     private static ModelError Failure(JsError e) {
         let read = Host.JsonRead<LlmFailure>(e.Message, false);
@@ -94,7 +97,7 @@ public opaque record Llm() {
             // A provider says only that it doesn't fit; a recording written by hand says where.
             "Mismatch" => ModelError.Mismatch(if ((given.Path ?? "") == "") "$" else given.Path ?? "$", given.Wanted ?? "", given.Found ?? ""),
             "TooLong" => ModelError.TooLong(why),
-            "Busy" => ModelError.Busy(given.RetryAfterMs.Map(ms => Duration.Milliseconds(ms))),
+            "Busy" => ModelError.Busy(given.RetryAfterMs.Map(ms => Llm.Wait(ms))),
             "Spent" => ModelError.Spent(given.Budget ?? ""),
             "Rejected" => ModelError.Rejected(given.Status ?? 0, given.Message ?? ""),
             _ => ModelError.Unreachable(why),

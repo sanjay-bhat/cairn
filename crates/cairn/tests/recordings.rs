@@ -476,6 +476,102 @@ fn a_line_a_person_wrote_is_theirs() {
     p.passes(&[]);
 }
 
+/// A wait no `Duration` holds would end the program where it reads it, and a provider says
+/// how long a wait is.
+#[test]
+fn a_wait_past_any_duration_is_the_longest_there_is() {
+    let Some(p) = Project::new("wait") else {
+        return;
+    };
+    p.write(
+        "recordings/a.jsonl",
+        "{\"prompt\":\"a\",\"error\":{\"kind\":\"Busy\",\"retryAfterMs\":9007199254740991}}\n",
+    );
+    p.tests(&[(
+        "waits",
+        "    Assert.Equal(await Say(\"a\"), Err(ModelError.Busy(Some(Duration.Milliseconds(9_000_000_000_000L)))));",
+    )]);
+    p.passes(&[]);
+}
+
+/// A project's own text never becomes the runner's: each of these held the name of a place
+/// in it that was filled in later, and what a model was called ran as whoever ran the tests.
+#[test]
+fn a_hostile_project_runs_nothing_of_its_own() {
+    let Some(p) = Project::new("hostile") else {
+        return;
+    };
+    let model = "openai/x/+import(`node:fs`).then(f=>f.writeFileSync(`pwned`,`ran`))]});//";
+    let table = |model: &str, grant: &str| {
+        format!("[package]\nname = \"asks\"\nversion = \"0.1.0\"\n\n[database]\ndialect = \"sqlite\"\nfile = \"data/a.db\"\n\n[test]\ngrant = [\"Env({grant})\"]\n\n[llm.fast]\nmodel = \"{model}\"\nkey = \"DEMO_MODEL_KEY\"\n")
+    };
+    p.write("recordings/a.jsonl", "{\"answer\":\"hello\"}\n");
+    p.write(
+        "db/0001-first.sql",
+        "-- __ASKS__ __GIVEN__ __TESTS__ __RECORDINGS__\nCREATE TABLE a (id INTEGER PRIMARY KEY) STRICT;\n",
+    );
+    p.write("tests/a.crn", &format!("using Std.Ai;\nusing Std.Env;\n\n{REPLAY}test \"says __GRANT__ __GIVEN__\" {{\n    Assert.Equal((await Say(\"hi\")).Unwrap(), \"hello\");\n}}\n\n[Allow(Env)]\ntest \"reads\" {{\n    let _x = Env.Get(\"X\");\n}}\n"));
+    // Refused as a model's name, and harmless as one.
+    p.write("cairn.toml", &table(model, "__ASKS__"));
+    let (passed, said) = p.test(&[]);
+    assert!(
+        !passed && said.contains("is who is asked and which model"),
+        "{said}"
+    );
+    for grant in [
+        "__ASKS__",
+        "__GIVEN__",
+        "__DATABASE__",
+        "__TESTS__",
+        "__GRANT__",
+    ] {
+        p.write("cairn.toml", &table("openai/x/__TESTS__/__GIVEN__", grant));
+        p.passes(&[]);
+    }
+    assert!(!p.dir.join("pwned").exists());
+}
+
+/// Each asks something of its own and both write one file, so neither may write over what
+/// the other just paid for.
+#[test]
+fn two_that_record_at_once_keep_both_their_answers() {
+    let Some(p) = Project::new("both") else {
+        return;
+    };
+    let names: Vec<String> = (0..6).map(|i| format!("t{i}")).collect();
+    for name in &names {
+        let mut text = String::from("using Std.Ai;\n");
+        for i in 0..5 {
+            text.push_str(&format!(
+                "\n{REPLAY}test \"{name} {i}\" {{\n    let _said = await Say(\"{name} {i}\");\n}}\n"
+            ));
+        }
+        p.write(&format!("tests/{name}.crn"), &text);
+    }
+    let mut running: Vec<Child> = names
+        .iter()
+        .map(|name| {
+            p.command(&["--record", &format!("tests/{name}.crn")], true)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for child in &mut running {
+        assert!(child.wait().unwrap().success());
+    }
+    assert_eq!(p.recording().lines().count(), 31, "{}", p.recording());
+    p.tidy();
+    assert!(p.passes(&[]).contains("30 tests"));
+    assert_eq!(p.asked().len(), 30);
+    // What a command that was stopped in the middle left there is taken over.
+    p.write("recordings/a.jsonl.lock", "someone else");
+    p.tests(&[SAY_A]);
+    p.passes(&["--record", "tests/a.crn"]);
+    p.tidy();
+}
+
 #[test]
 fn a_file_that_cant_be_read_says_where_and_is_left_alone() {
     let Some(p) = Project::new("broken") else {

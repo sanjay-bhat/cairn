@@ -42,4 +42,4 @@ The host's module is `cairn:llm` with one function, `ask(request)`, where `reque
 
 - No temperature: a current provider refuses any value. No effort, caching or price either, since no two agree.
 - A model can still answer with something false that fits the type.
-- The adapters hold keys and count what is spent, so they get a review of their own.
+- The adapters hold keys and count what is spent, so they get a review of their own. It had an answer's text cleared of keys again once its parts are joined, a model's name held to letters, digits and `. _ - : / @ + ~`, and a wait longer than a `Duration` holds given as the longest it does.

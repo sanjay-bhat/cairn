@@ -168,6 +168,47 @@ const recPlace = (root, file, shown) => {
   }
 };
 
+// Runs `job` while this command alone writes `path`. Two that record in one file would else
+// both read it, and the second to write would take out what the first had just paid for. The
+// file beside it that says so is there for as long as a write takes; one left by a command
+// that was stopped in the middle is taken over once it has stood still for `REC_STILL`.
+const REC_STILL = 5_000;
+const recAlone = (path, job) => {
+  const lock = `${path}.lock`;
+  const mine = `${process.pid} ${performance.timeOrigin} ${Math.random()}`;
+  const said = () => {
+    try {
+      return recFs.readFileSync(lock, "utf8");
+    } catch {
+      return null;
+    }
+  };
+  let theirs = null;
+  let since = 0;
+  for (;;) {
+    try {
+      recFs.writeFileSync(lock, mine, { flag: "wx" });
+      break;
+    } catch (e) {
+      // Windows says a file that is just being taken away may not be opened.
+      if (e.code !== "EEXIST" && !(process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(e.code))) throw e;
+      const now = said();
+      if (now !== theirs || since === 0) [theirs, since] = [now, performance.now()];
+      else if (performance.now() - since > REC_STILL) {
+        if (now === null) throw e;
+        recFs.rmSync(lock, { force: true });
+        since = 0;
+      }
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 + Math.random() * 10);
+  }
+  try {
+    return job();
+  } finally {
+    if (said() === mine) recFs.rmSync(lock, { force: true });
+  }
+};
+
 // Thrown where a question can't be answered or recorded: the test ends there, whatever the
 // program would do with an error.
 class RecStop extends Error {}
@@ -204,6 +245,10 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
   // end, and takes out `gone`. The file is read again first, since another command may have
   // written it, and replaced whole, so that whoever reads it finds the old or the new.
   const write = (f, test, group, gone) => {
+    recFs.mkdirSync(recPath.dirname(f.real), { recursive: true });
+    recAlone(f.real, () => writeAlone(f, test, group, gone));
+  };
+  const writeAlone = (f, test, group, gone) => {
     const now = recFs.existsSync(f.real) ? recRead(f.shown, recFs.readFileSync(f.real, "utf8")) : [];
     // Two lines may be the same to the letter, so each is taken out as often as it is here.
     const moved = [...group.filter((l) => !l.fresh || l.written), ...gone].map((l) => l.raw);
@@ -217,7 +262,6 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
     else rest[at].unshift(...group);
     const lines = rest.flat();
     const text = [REC_HEAD, ...lines.map((l) => l.raw), ""].join("\n");
-    recFs.mkdirSync(recPath.dirname(f.real), { recursive: true });
     const beside = `${f.real}.${process.pid}.tmp`;
     try {
       recFs.writeFileSync(beside, text, { flag: "wx" });

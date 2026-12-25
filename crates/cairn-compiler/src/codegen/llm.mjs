@@ -427,7 +427,6 @@ export const makeLlm = (hooks) => {
 
     const speaks = LLM_SPEAKS[model.provider];
     const headers = [["content-type", "application/json"], ...speaks.headers];
-    let clear = (text) => text;
     if (model.key !== undefined) {
       // A key read from a file ends in a line break, which a header would lose.
       const key = hooks.key(model.key, model.url)?.trim();
@@ -436,9 +435,6 @@ export const makeLlm = (hooks) => {
       // `Bearer` for both. Anthropic calls `x-api-key` the older way, and takes only one of
       // the two (platform.claude.com/docs/en/api/overview, "Authentication").
       headers.push(["authorization", `Bearer ${key}`]);
-      // The loader looks for the key in every spelling; this is for the text it becomes once
-      // the JSON around it is read. One as short as `ollama` isn't a key, but a word.
-      if (key.length >= 8) clear = (text) => text.replaceAll(key, "***");
     }
     const body = JSON.stringify(speaks.body(model, asked));
     const most = llmMost(asked);
@@ -450,7 +446,7 @@ export const makeLlm = (hooks) => {
     // Every error leaves through here, with whatever words it holds made safe to show.
     const fail = (error) => {
       const carries = JSON.parse(error.message);
-      for (const [key, value] of Object.entries(carries)) if (typeof value === "string") carries[key] = llmSaid(value, clear);
+      for (const [key, value] of Object.entries(carries)) if (typeof value === "string") carries[key] = llmSaid(value, hooks.clear);
       if (error.name === "Refused" && (typeof carries.why !== "string" || carries.why === "")) carries.why = "the model declined, and didn't say why";
       return llmFail(error.name, carries);
     };
@@ -487,7 +483,7 @@ export const makeLlm = (hooks) => {
         // With no report that can be believed, what was set aside stays spent.
         if (read.usage !== null) taken.settle(read.usage);
         if (read.error !== undefined) throw fail(read.error);
-        return clear(read.text);
+        return hooks.clear(read.text);
       }
       if (got !== null) {
         outcome = llmStatus(speaks, got);
@@ -527,12 +523,12 @@ export const llmHides = (llm, given) => {
  * rules every request does (decision 0100): the address checked as the connection is made,
  * a size and a time limit, and the answer cleared of every key the run holds, however it is
  * written. `given` is the run's `{ llm, secrets, settings }`; `http` is the loader's
- * `{ httpGet, netRule, keysFor, secretText }`.
+ * `{ httpGet, netRule, keysFor, secretText, keyForms, hideText }`.
  *
  * A model's key is known here and to whatever clears answers, and isn't one of the run's
  * secrets by being named for a model: `Env.Secret` would then hand it to the program.
  */
-export const llmWire = ({ httpGet, netRule, keysFor, secretText }, given) => {
+export const llmWire = ({ httpGet, netRule, keysFor, secretText, keyForms, hideText }, given) => {
   const models = [...llmModels(given.llm).values()];
   const secrets = llmHides(given.llm, given.secrets);
   // Any public address, though only the models' own are ever asked for. One on this machine
@@ -551,6 +547,10 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText }, given) => {
     __proto__: null,
     // A key the host also named as a secret goes only to the hosts it named there.
     key: (name, url) => (keysFor(policy, new URL(url)).includes(name) ? secretText(policy, name) : undefined),
+    // The answer was cleared as it came. This is for the text it became once it was read: its
+    // parts are joined, and a key may be written over two of them, or in JSON the program
+    // reads next, so it is looked for again, in every spelling the loader knows.
+    clear: (text) => hideText(text, new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)]))),
     send: async ({ url, headers, body, timeoutMs, maxBytes, signal, ctx }) => {
       let got;
       try {
@@ -579,7 +579,7 @@ OWN_MODULES["cairn:llm"] = {
   exports: (hooks) => {
     // `Llm` is every model the run has, and `Llm(fast)` that one.
     const granted = (capability) => hooks.grants.includes("Llm") || hooks.grants.includes(capability);
-    const over = (more) => OWN_LLM.exports({ ...hooks, granted, ...llmWire({ httpGet, netRule, keysFor, secretText }, hooks), ...more });
+    const over = (more) => OWN_LLM.exports({ ...hooks, granted, ...llmWire({ httpGet, netRule, keysFor, secretText, keyForms, hideText }, hooks), ...more });
     // @region llm-test: in no program's loader, only where `cairn test` runs.
     // A test with a recording is answered from it (decision 0115, `recordings.mjs`), and one
     // without never asks: it stops, and nothing is spent.

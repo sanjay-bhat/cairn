@@ -10,7 +10,7 @@
 
 import { execFile, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,7 +27,7 @@ const bad = [];
 const plain = (r) => ({ ...r, stdout: r.stdout.replaceAll("npx --no-install cairn ", "cairn "), stderr: r.stderr.replaceAll("npx --no-install cairn ", "cairn ") });
 const same = (what, a, given) => {
   for (const line of given.stderr.split("\n")) {
-    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
+    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test|db)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
   }
   const b = plain(given);
   if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
@@ -44,7 +44,7 @@ const same = (what, a, given) => {
     const [a, b] = [native([command, "--help"], root), ours([command, "--help"], root)];
     if (a.status !== 0 || b.status !== 0 || !a.stdout.includes(part) || options(a.stdout) !== options(b.stdout)) bad.push(`${command} --help: the two say different things\n${b.stdout}${b.stderr}`);
   }
-  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test"]) {
+  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test", "db"]) {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
@@ -429,51 +429,117 @@ try {
     }
   }
 
-  // A project with a database (decision 0113): the file `cairn.toml` names, made here as
-  // `cairn db migrate` will make it, and what each says of SQL and of migrations.
+  // A project with a database (decision 0113): what each says of SQL and of migrations, and
+  // what `cairn db migrate` says and does, on a copy of the same project for each.
   {
-    const { migrate } = await import(pathToFileURL(join(root, "crates/cairn-compiler/src/codegen/db.mjs")).href);
-    const dir = join(work, "keeps");
-    for (const part of ["src", "db", "data", "tests"]) mkdirSync(join(dir, part), { recursive: true });
-    const put = (path, text) => writeFileSync(join(dir, path), text);
+    const dirs = [join(work, "keeps"), join(work, "keeps-npm")];
+    const put = (path, text) => {
+      for (const dir of dirs) writeFileSync(join(dir, path), text);
+    };
+    const drop = (path) => {
+      for (const dir of dirs) rmSync(join(dir, path), { recursive: true });
+    };
+    for (const dir of dirs) for (const part of ["src", "db", "tests"]) mkdirSync(join(dir, part), { recursive: true });
     const tables = "create table users (id integer primary key, name text not null) strict;\n";
-    put("cairn.toml", '[package]\nname = "keeps"\nversion = "0.1.0"\n\n[database]\ndialect = "sqlite"\nfile = "data/keeps.db"\n\n[run]\ngrant = ["Db"]\n');
-    put("db/0001-users.sql", tables);
+    const toml = '[package]\nname = "keeps"\nversion = "0.1.0"\n\n[database]\ndialect = "sqlite"\nfile = "data/keeps.db"\n\n[run]\ngrant = ["Db"]\n';
     const program = (sql, method = "Query<User>") => `using Std.Db;\nuses Db;\n\nrecord User(long Id, string Name);\n\nlet db = (await Db.Open())?;\nConsole.Print($"{await db.${method}(${sql})}");\n`;
     const all = '"select id, name from users"';
-    const compared = (what, args, part) => {
-      // The last line of a failed build names the project here, and its entry file there.
-      const said = (r) => ({ ...r, stderr: r.stderr.replace(/^Couldn't build \S+:/m, "Couldn't build it:") });
-      const [a, b] = [said(native(args, dir)), said(ours(args, dir))];
+    // Copies are named by the time, which no two runs share.
+    const timed = (text) => text.replace(/\.backup-\d{8}T\d{6}-\d{3}Z/g, ".backup-(time)");
+    const files = (dir, at = "") => readdirSync(join(dir, at)).sort().flatMap((name) => (statSync(join(dir, at, name)).isDirectory() ? [`${at}${name}/`, ...files(dir, `${at}${name}/`)] : [timed(`${at}${name}`)]));
+    const compared = (what, args, code, part, at = ".") => {
+      const [a, b] = [native(args, join(dirs[0], at)), ours(args, join(dirs[1], at))].map((r) => ({ ...r, stdout: timed(r.stdout) }));
       same(what, a, b);
-      if (!(b.stdout + b.stderr).includes(part)) bad.push(`${what}: npm said ${(b.stdout + b.stderr).trim()}`);
+      if (b.status !== code || !(b.stdout + b.stderr).includes(part)) bad.push(`${what}: npm said, with ${b.status}: ${(b.stdout + b.stderr).trim()}`);
+      const [there, here] = dirs.map((dir) => files(dir).join(" "));
+      if (there !== here) bad.push(`${what}: the files differ\n    native ${there}\n    npm    ${here}`);
+      return here;
     };
+    const typed = (what, args, part) => {
+      const r = ours(args, dirs[1]);
+      if (!(r.stdout + r.stderr).includes(part)) bad.push(`${what}: npm's own hint isn't there: ${r.stdout}${r.stderr}`);
+    };
+    put("cairn.toml", toml);
     put("src/main.crn", program(all));
-    compared("run, a database that isn't made", ["run"], "Unavailable");
-    await migrate({ file: "data/keeps.db", root: dir, migrations: [{ number: 1, name: "users", text: tables }], open: () => import("node:sqlite") });
-    compared("run, a project's database", ["run"], "Ok([])");
+    compared("db migrate, a project with no migrations", ["db", "migrate"], 0, "There are no migrations in `db` yet");
+    put("db/0001-users.sql", tables);
+    const before = files(dirs[1]).join(" ");
+    compared("run, a database that isn't made", ["run"], 2, "there is no database yet");
+    typed("run, a database that isn't made", ["run"], "`npx --no-install cairn db migrate --apply` applies it");
+    compared("db migrate, before there is a database", ["db", "migrate"], 0, "  pending  0001-users");
+    typed("db migrate, before there is a database", ["db", "migrate"], "help: `npx --no-install cairn db migrate --apply` makes it");
+    if (compared("db migrate --format json, before there is a database", ["db", "migrate", "--format", "json"], 0, '"made":false') !== before) bad.push("db migrate: it made something without `--apply`");
+    if (!compared("db migrate --apply, the first time", ["db", "migrate", "--apply"], 0, "Made `data/keeps.db`").includes("data/keeps.db")) bad.push("db migrate --apply: made no database");
+    compared("db migrate, nothing to do", ["db", "migrate"], 0, "`data/keeps.db` has every migration.");
+    compared("db migrate --apply, nothing to do", ["db", "migrate", "--apply"], 0, "`data/keeps.db` has every migration.");
+    compared("db migrate, from a folder of the project", ["db", "migrate"], 0, "`../data/keeps.db` has every migration.", "src");
+    compared("db migrate, by the project's folder", ["db", "migrate", ".."], 0, "`../data/keeps.db` has every migration.", "tests");
+    compared("run, a project's database", ["run"], 0, "Ok([])");
     put("src/main.crn", program('$"insert into users (id, name) values ({7L}, {"Bo\'); --"}) on conflict (id) do nothing"', "Execute"));
-    const added = ours(["run"], dir);
-    if (added.stdout !== "Ok(1)\n") bad.push(`run, a row added: ${added.stdout}${added.stderr}`);
+    compared("run, a row added", ["run"], 0, "Ok(1)");
     put("src/main.crn", program(all));
-    compared("run, the row again", ["run"], "Bo'); --");
+    compared("run, the row again", ["run"], 0, "Bo'); --");
     put("tests/users.crn", 'using Std.Db;\n\ntest "its own" {\n    let db = (await Db.Open()).Unwrap();\n    Assert.Equal(await db.Execute("insert into users (name) values (\'x\')"), Ok(1L));\n}\n');
     const tested = (r) => ({ ...r, stdout: r.stdout.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)") });
-    same("test, a project's database", tested(native(["test"], dir)), tested(ours(["test"], dir)));
-    if (!ours(["test"], dir).stdout.includes("1 test: all passed.")) bad.push(`test, a project's database: ${ours(["test"], dir).stdout}`);
+    same("test, a project's database", tested(native(["test"], dirs[0])), tested(ours(["test"], dirs[1])));
+    if (!ours(["test"], dirs[1]).stdout.includes("1 test: all passed.")) bad.push(`test, a project's database: ${ours(["test"], dirs[1]).stdout}`);
+
+    // What destroys, applied with a copy; and what fails half way, which leaves nothing.
+    put("db/0002-names.sql", "-- destroys: users.name\nalter table users add column first text;\nupdate users set first = name where true;\nalter table users drop column name;\n");
+    compared("run, a database that is behind", ["run"], 1, "Couldn't build src/main.crn: 1 error.");
+    compared("db migrate, one that destroys", ["db", "migrate"], 0, "           destroys `users.name`\n           changes rows of `users`");
+    compared("db migrate --format json, one that destroys", ["db", "migrate", "--format", "json"], 0, '"destroys":["users.name"],"deletes":[],"updates":["users"]');
+    put("src/main.crn", program(`"select id, coalesce(first, '') as name from users"`));
+    put("db/0003-fails.sql", "create table once (id integer primary key) strict;\ninsert into once (id) values (1), (1);\n");
+    const kept = dirs.map((dir) => readFileSync(join(dir, "data/keeps.db")));
+    const half = compared("db migrate --apply, one that fails half way", ["db", "migrate", "--apply"], 1, "Nothing was applied: the database is as it was.");
+    if (half.includes("backup") || half.includes("partial") || dirs.some((dir, i) => !kept[i].equals(readFileSync(join(dir, "data/keeps.db"))))) bad.push(`db migrate --apply, one that fails half way: it left ${half}`);
+    drop("db/0003-fails.sql");
+    if (!compared("db migrate --apply, with a copy", ["db", "migrate", "--apply"], 0, "As it was before, it is in `data/keeps.db.backup-(time)`.").includes("data/keeps.db.backup-(time)")) bad.push("db migrate --apply: there is no copy");
+    compared("run, a database migrated", ["run"], 0, "Bo'); --");
+    put("db/0003-more.sql", "alter table users add column more integer;\n");
+    compared("run, a database that is behind", ["run"], 2, "the database is without migration `0003-more`");
+    compared("db migrate --apply --format json", ["db", "migrate", "--apply", "--format", "json"], 0, '"backup":"data/keeps.db.backup-(time)"');
+
+    // What stops it, each with what to do.
+    put("db/0001-users.sql", `${tables}-- more\n`);
+    for (const more of [[], ["--apply"]]) compared(`db migrate ${more}, a migration changed`, ["db", "migrate", ...more], 1, "migration 1 was changed after it was applied");
+    compared("run, a migration changed", ["run"], 2, "migration 1 was changed after it was applied");
+    put("db/0001-users.sql", tables);
+    for (const [name, text, part] of [["0002-names", "", "migration 2 was changed"], ["0004-gone", "drop table users;\n", "`-- destroys: users`"], ["0004-far", "alter table user add column age integer;\n", "db/0004-far.sql:1:13: "]]) {
+      const was = existsSync(join(dirs[0], `db/${name}.sql`)) ? readFileSync(join(dirs[0], `db/${name}.sql`), "utf8") : null;
+      put(`db/${name}.sql`, text);
+      compared(`db migrate, ${name}`, ["db", "migrate"], 1, part);
+      compared(`db migrate --apply, ${name}`, ["db", "migrate", "--apply"], 1, part);
+      if (was === null) drop(`db/${name}.sql`);
+      else put(`db/${name}.sql`, was);
+    }
+    for (const [what, args, code, part] of [["nothing said", [], 2, "Usage: "], ["another word", ["status"], 2, "no `status`"], ["an option there isn't", ["migrate", "--now"], 2, "--now"], ["a format there isn't", ["migrate", "--format", "xml"], 2, "not `xml`"], ["two folders", ["migrate", "a", "b"], 2, "not `b` too"], ["a folder that isn't there", ["migrate", "nowhere"], 1, "can't read nowhere"]]) compared(`db, ${what}`, ["db", ...args], code, part);
+    same("db migrate, no project", native(["db", "migrate"], work), ours(["db", "migrate"], work));
+    put("cairn.toml", '[package]\nname = "keeps"\n');
+    compared("db migrate, a project with no database", ["db", "migrate"], 1, 'file = "data/keeps.db"');
+    put("cairn.toml", toml);
+
     put("src/main.crn", program('"select id, nmae from users"'));
-    for (const command of ["check", "build", "run"]) compared(`${command}, a column that isn't there`, [command], "C0310");
-    put("src/main.crn", program(all));
-    put("db/0002-more.sql", "alter table user add column age integer;\n");
-    for (const command of ["check", "run", "test"]) compared(`${command}, a wrong migration`, [command], "db/0002-more.sql:1:13: ");
-    rmSync(join(dir, "db/0002-more.sql"));
+    put("src/other.crn", "public int Two() => \"two\";\n");
+    for (const command of ["check", "build", "run"]) compared(`${command}, a column that isn't there`, [command], 1, "C0310");
+    // A file of tests that is wrong stops no build of the program.
+    put("src/main.crn", program(`"select id, coalesce(first, '') as name from users"`));
+    drop("src/other.crn");
+    const good = readFileSync(join(dirs[0], "tests/users.crn"), "utf8");
+    put("tests/users.crn", "test \"wrong\" { Assert.Equal(1, \"one\"); }\n");
+    compared("run, with a test that doesn't check", ["run"], 0, "Bo'); --");
+    put("tests/users.crn", good);
+    put("db/0004-more.sql", "alter table user add column age integer;\n");
+    for (const command of ["check", "run", "test"]) compared(`${command}, a wrong migration`, [command], 1, "db/0004-more.sql:1:13: ");
+    drop("db/0004-more.sql");
     if (process.platform !== "win32") {
-      symlinkSync(join(root, "README.md"), join(dir, "db/0002-more.sql"));
-      compared("check, a migration that is a link", ["check"], "is a link");
-      rmSync(join(dir, "db"), { recursive: true });
+      for (const dir of dirs) symlinkSync(join(root, "README.md"), join(dir, "db/0004-more.sql"));
+      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a migration that is a link`, args, 1, "is a link");
+      drop("db");
       mkdirSync(join(work, "elsewhere"));
-      symlinkSync(join(work, "elsewhere"), join(dir, "db"));
-      compared("check, a folder of migrations that is a link", ["check"], "`db` is a link");
+      for (const dir of dirs) symlinkSync(join(work, "elsewhere"), join(dir, "db"));
+      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a folder of migrations that is a link`, args, 1, "`db` is a link");
     }
   }
 

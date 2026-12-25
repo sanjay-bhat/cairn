@@ -7,7 +7,7 @@
 
 use cairn_compiler::codegen;
 use cairn_compiler::db::Database;
-use cairn_compiler::diag::{json_str, Diagnostic, Severity, SourceFile};
+use cairn_compiler::diag::{json_str, unbuilt, Diagnostic, Severity, SourceFile};
 use cairn_compiler::syntax::format::format;
 use std::cell::RefCell;
 
@@ -282,6 +282,40 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(format!("error: {why}\n")),
         };
     }
+    // `cairn db migrate` (decision 0113), asked twice: with the arguments alone, for the folder
+    // they name, and then with the project there, for the text Node is to run.
+    if command == "db" {
+        use cairn_compiler::db_command;
+        let asked = match db_command::asked(&strings(req.get("args"))) {
+            Ok(a) => a,
+            Err(why) => return refuse(why),
+        };
+        let folder = asked.folder.as_deref().unwrap_or(".");
+        if !req.has("project") {
+            return Reply {
+                json: format!(
+                    "{{\"ok\":true,\"folder\":{},\"none\":{}}}",
+                    json_str(folder),
+                    json_str(&db_command::no_project(folder))
+                ),
+                wasm: Vec::new(),
+            };
+        }
+        let p = req.get("project");
+        let project = db_command::Project {
+            manifest: p.get("manifest").as_str().unwrap_or(""),
+            shown: p.get("shown").as_str().unwrap_or("cairn.toml"),
+            root: p.get("root").as_str().unwrap_or(""),
+        };
+        let made = db_command::script(&asked, &project, || migrations(p.get("migrations")));
+        return match made {
+            Ok(script) => Reply {
+                json: format!("{{\"ok\":true,\"script\":{}}}", json_str(&script)),
+                wasm: Vec::new(),
+            },
+            Err(why) => fail(why),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {
@@ -476,7 +510,12 @@ pub fn request(input: &str) -> Reply {
         "check" => db.unbuildable(reported),
         _ => Default::default(),
     };
-    for path in reported {
+    // A project's build says it below, as the native command does.
+    let checked: &[String] = match (&name, command) {
+        (Some(_), other) if other != "check" => &[],
+        _ => reported,
+    };
+    for path in checked {
         let mut diags = db.diagnostics(path).to_vec();
         diags.extend(refused.get(path).into_iter().flatten().cloned());
         let source = SourceFile::new(path.clone(), db.text(path).to_string());
@@ -520,65 +559,55 @@ pub fn request(input: &str) -> Reply {
     }
     if errors > 0 {
         let word = if errors == 1 { "error" } else { "errors" };
-        let shown = name.clone().unwrap_or_else(|| paths[0].clone());
-        stderr.push_str(&format!("Couldn't build {shown}: {errors} {word}.\n"));
+        stderr.push_str(&format!("Couldn't build {}: {errors} {word}.\n", paths[0]));
         return fail(stderr);
     }
-    // Each with the file it is about: a project's are sorted to their files.
     // A module that counts its steps (decision 0093), for a host that holds it to a number.
     let counting = req.get("steps").as_bool() == Some(true);
-    let built = match &name {
-        Some(_) if counting => db.build_project_counting().map_err(|files| {
-            files
-                .into_iter()
-                .flat_map(|(path, d)| {
-                    d.iter()
-                        .map(|d| (path.clone(), d.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-        }),
-        None if counting => db
-            .build_counting(&paths[0])
-            .map(|w| w.to_vec())
-            .map_err(|d| {
-                d.iter()
-                    .map(|d| (paths[0].clone(), d.clone()))
-                    .collect::<Vec<_>>()
-            }),
-        Some(_) => db.build_project(false).map(|(w, _)| w).map_err(|files| {
-            files
-                .into_iter()
-                .flat_map(|(path, d)| {
-                    d.iter()
-                        .map(|d| (path.clone(), d.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-        }),
-        None => db.build(&paths[0]).map(|w| w.to_vec()).map_err(|d| {
-            d.iter()
-                .map(|d| (paths[0].clone(), d.clone()))
-                .collect::<Vec<_>>()
-        }),
-    };
-    let wasm = match built {
-        Ok(w) => w,
-        Err(diags) => {
-            // What checks and doesn't compile yet: the build says why, in the file it is
-            // in (milestone 7's review: every one was shown against the first file).
-            for (path, d) in &diags {
-                let source = SourceFile::new(path.clone(), db.text(path).to_string());
-                stderr.push_str(&d.render(&source));
-                stderr.push('\n');
+    // A build says why it can't be in the file it is in, and what checks and doesn't compile
+    // yet is among it (milestone 7's review: every one was shown against the first file).
+    let wasm = match &name {
+        Some(project) => {
+            let built = match counting {
+                true => db.build_project_counting(),
+                false => db.build_project(false).map(|(w, _)| w),
+            };
+            match built {
+                Ok(w) => {
+                    let members = db.layout().map_or(&[][..], |l| &l.members);
+                    for m in members {
+                        if m.role != cairn_compiler::project::Role::Test {
+                            let source =
+                                SourceFile::new(m.path.clone(), db.text(&m.path).to_string());
+                            for d in db.diagnostics(&m.path).iter() {
+                                stderr.push_str(&d.render(&source));
+                                stderr.push('\n');
+                            }
+                        }
+                    }
+                    w
+                }
+                Err(files) => {
+                    let said = files.iter().map(|(path, diags)| match path.is_empty() {
+                        // The compiler's own fault, about no file.
+                        true => unbuilt(project, "", diags),
+                        false => unbuilt(path, &db.text(path), diags),
+                    });
+                    return fail(said.collect());
+                }
             }
-            let n = diags.iter().filter(|(_, d)| d.is_error()).count();
-            let shown = name.clone().unwrap_or_else(|| paths[0].clone());
-            stderr.push_str(&format!(
-                "Couldn't build {shown}: {n} {}.\n",
-                if n == 1 { "error" } else { "errors" }
-            ));
-            return fail(stderr);
+        }
+        None => {
+            let built = match counting {
+                true => db.build_counting(&paths[0]),
+                false => db.build(&paths[0]),
+            };
+            match built {
+                Ok(w) => w.to_vec(),
+                Err(diags) => {
+                    return fail(stderr + &unbuilt(&paths[0], &db.text(&paths[0]), &diags))
+                }
+            }
         }
     };
     let source = name

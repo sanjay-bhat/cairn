@@ -160,6 +160,47 @@ pub struct Checked {
     pub tables: Vec<(String, Kind)>,
 }
 
+/// What a migration that was accepted takes from the rows a database has, by the names of its
+/// tables and columns.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Losses {
+    /// What its `-- destroys: ...` comments name. None is needed for what follows.
+    pub destroys: Vec<String>,
+    /// The tables it deletes rows of, and those whose rows it writes over. A table it makes
+    /// itself is neither: nothing was in it.
+    pub deletes: Vec<String>,
+    pub updates: Vec<String>,
+}
+
+pub fn losses(text: &str) -> Losses {
+    let mut out = Losses::default();
+    let Ok(lx) = lexer::lex(text) else {
+        return out;
+    };
+    for name in &lx.destroys {
+        if !name.is_empty() && !out.destroys.contains(name) {
+            out.destroys.push(name.clone());
+        }
+    }
+    let mut own: Vec<String> = Vec::new();
+    let mut parser = parser::Parser::new(&lx);
+    while let Ok(Some(step)) = parser.step() {
+        let (of, table) = match &step {
+            ast::Step::CreateTable(t) => (&mut own, &t.name),
+            ast::Step::Change(ast::Statement::Delete(d)) => (&mut out.deletes, &d.target.table),
+            ast::Step::Change(ast::Statement::Update(u)) => (&mut out.updates, &u.target.table),
+            _ => continue,
+        };
+        let table = table.text.to_ascii_lowercase();
+        if !of.contains(&table) {
+            of.push(table);
+        }
+    }
+    out.deletes.retain(|t| !own.contains(t));
+    out.updates.retain(|t| !own.contains(t));
+    out
+}
+
 /// Checks one query, and writes the SQL the host prepares.
 pub fn check_query(schema: &Schema, parts: &[Part]) -> Result<Checked, Vec<SqlError>> {
     // The parts become one text, with one byte for each hole, and errors are given their

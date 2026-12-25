@@ -212,6 +212,28 @@ fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, St
     Ok(out)
 }
 
+/// What Node is given to do `cairn db migrate` for the project whose `cairn.toml` is in `root`.
+/// Of its files, only that and its migrations are read: its programs may be half written.
+pub fn database_script(
+    root: &Path,
+    asked: &cairn_compiler::db_command::Asked,
+) -> Result<String, String> {
+    let cwd = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_else(|_| root.to_path_buf());
+    let toml = root.join("cairn.toml");
+    let shown = relative(&cwd, &toml);
+    let manifest =
+        inside::read(root, &toml).map_err(|e| format!("error: can't read {shown}: {e}\n"))?;
+    let folder = crate::plain_path(root.to_path_buf());
+    let project = cairn_compiler::db_command::Project {
+        manifest: &manifest,
+        shown: &shown,
+        root: &folder.to_string_lossy(),
+    };
+    cairn_compiler::db_command::script(asked, &project, || migrations(root, &cwd, &shown))
+}
+
 /// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
 /// that numbers them.
 pub fn load(root: &Path) -> Result<Found, String> {

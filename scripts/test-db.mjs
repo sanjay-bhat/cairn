@@ -217,6 +217,18 @@ const DEFENCES = {
     cut("`migrate` copies first", "? null : await dbCopy", "? null : false && await dbCopy"),
     cut("a copy is as private as the file", ", fs.statSync(path).mode & 0o777", ""),
   ],
+  "`plan` leaves nothing beside a database in WAL mode, and reads what is in the WAL": [
+    cut("a WAL's files aren't made to read it", "head[18] === 2 && ", "head[18] === 3 && "),
+    cut("a WAL that is there is read", "&& !fs.existsSync(`${path}-wal`)", ""),
+  ],
+  "a database made for the first time is there whole or not at all": [
+    cut("a new database is made beside its place", "const done = await dbMake(path, given);", "const done = await dbChange(path, given);"),
+    cut("it takes no file's place", "fs.linkSync(part, path);", "fs.renameSync(part, path);"),
+    cut("the folders made for it go too", "        fs.rmdirSync(at);\n", ""),
+  ],
+  "a folder that would be made outside the project isn't": [
+    cut("a folder outside the project", "folder = (await dbPlace(path.dirname(asked), root, true)).path;", "return { path: asked, made: false };"),
+  ],
   "no copy, no migration": [
     cut("a copy takes no one's name", 'if (fs.existsSync(to)) throw', 'if (false) throw'),
     cut("a copy that failed isn't left", "if (made) fs.rmSync", "if (false) fs.rmSync"),

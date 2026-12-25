@@ -277,7 +277,7 @@ pub fn test_paths(
         Err(e) => return Outcome::fail(e),
     };
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
-    if let Some(problem) = node_problem(&node) {
+    if let Some(problem) = node_problem(&node, crate::RUN_NEEDS) {
         return Outcome::fail(problem.replace("`cairn run`", "`cairn test`"));
     }
     // A project's files are tested together: it is built once, as one program. Which

@@ -141,7 +141,17 @@ db/
 - The compiler applies them in order to a model of the schema, so no database is reached when building. A mistake in one is an error at its line. Two files with one number are an error.
 - A migration holds `create table`, `alter table`, `drop table`, `create index`, `drop index`, and `insert`, `update` and `delete` to move data. A table must be `strict`.
 - The database keeps a table of the migrations applied, each with a hash of its file, whose line endings don't count, since git changes them on Windows. A `Db` whose migrations or tables differ from what the program was checked against is `WrongSchema`, before any statement runs. Names that start with `_cairn` are Cairn's own.
-- A program can't change a schema. The command that applies migrations, `cairn db migrate`, isn't built yet.
+- A program can't change a schema, and `cairn run` never does. It refuses to start a program whose database is behind its migrations, or isn't what they make, and names the command that says more.
+
+**`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, not even by making a file. **`cairn db migrate --apply`** applies all that are waiting, or none:
+
+- The database is copied first, beside itself, as `<file>.backup-` and the time, and the copy is named in the answer. It is the owner's to delete. A new database has nothing to copy.
+- One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole.
+- A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand.
+- It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered and some aren't. Stop it first.
+- `--format json` gives the same as data. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly or can't begin.
+
+A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch.
 
 ## Permissions
 
@@ -169,7 +179,7 @@ db/
 
 Designed in decision 0043 and not built:
 
-- **`cairn db migrate`**, which shows what it would do, and with `--apply` copies the file and does it; and the `schema` tool of `cairn mcp`, with `cairn check --emit schema`: every table and column, from the migrations.
+- **`cairn check --emit schema`**: every table and column, from the migrations, as `cairn mcp`'s `schema` tool gives them (chapter 5).
 - **Postgres**, through the same `Db`.
 - **Grants that name tables**, and a cap on the rows one statement may change.
 - **`db.Preview(...)`**, which runs a statement in a transaction it undoes and gives the rows it would change; and `db.Fork()`, a copy for an agent to change and throw away.

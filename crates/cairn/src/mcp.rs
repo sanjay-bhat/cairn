@@ -466,7 +466,7 @@ fn run_snippet(args: &Value) -> Answer {
         );
     }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
-    if let Some(problem) = crate::node_problem(&node) {
+    if let Some(problem) = crate::node_problem(&node, crate::RUN_NEEDS) {
         return Err(problem
             .trim()
             .trim_start_matches("error: ")
@@ -3922,7 +3922,7 @@ mod tests {
         assert!(call(&mut s, "run", r#"{"code":"","timeoutSeconds":0}"#)
             .unwrap_err()
             .contains("timeoutSeconds"));
-        if crate::node_problem("node").is_some() {
+        if crate::node_problem("node", crate::RUN_NEEDS).is_some() {
             return;
         }
         let ok = call(
@@ -4283,7 +4283,7 @@ mod tests {
         );
         assert!(text.contains("return Count(all);"), "{text}");
         // And the filled program's test passes, by the server's own `test` tool.
-        if crate::node_problem("node").is_some() {
+        if crate::node_problem("node", crate::RUN_NEEDS).is_some() {
             return;
         }
         let dir = std::env::temp_dir().join(format!("cairn-mcp-{}", std::process::id()));
@@ -5013,7 +5013,7 @@ mod tests {
     /// text in the file's place, nothing granted, and the file on disk is never changed.
     #[test]
     fn fill_runs_the_tests_on_a_candidate_without_writing_it() {
-        if crate::node_problem("node").is_some() {
+        if crate::node_problem("node", crate::RUN_NEEDS).is_some() {
             eprintln!("skipped: no Node.js");
             return;
         }

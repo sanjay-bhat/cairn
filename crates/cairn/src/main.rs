@@ -7,7 +7,7 @@
 
 use cairn_compiler::codegen;
 use cairn_compiler::db::Database;
-use cairn_compiler::diag::{json_str, Diagnostic, SourceFile};
+use cairn_compiler::diag::{json_str, unbuilt, Diagnostic, SourceFile};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -65,6 +65,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
         "Write the types TypeScript reads for a file's functions",
         4,
     ),
+    (
+        "db",
+        "Show what a project's migrations would do, and apply them (`cairn db migrate`)",
+        6,
+    ),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -79,8 +84,8 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "fmt", "fix", "why", "new", "init", "audit", "tools", "types",
-    "lsp", "mcp",
+    "check", "build", "run", "test", "db", "fmt", "fix", "why", "new", "init", "audit", "tools",
+    "types", "lsp", "mcp",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -134,6 +139,7 @@ fn usage() -> String {
     out.push_str("cairn new <starter> <folder>\n");
     out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--model \"<name>=<who>/<model> key <NAME>\"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...\n");
+    out.push_str("cairn db migrate [--apply] [--format text|json] [project folder]\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
@@ -176,6 +182,7 @@ fn run(args: &[String]) -> Outcome {
         Some("build") => build_command(&args[1..]),
         Some("run") => run_command(&args[1..]),
         Some("test") => test_cmd::test_command(&args[1..]),
+        Some("db") => db_command(&args[1..]),
         Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
         Some("fix") => fix_command(&args[1..]),
         Some("why") => why::why_command(&args[1..]),
@@ -958,20 +965,6 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
     }
 }
 
-/// Diagnostics as text, with the summary line `cairn check` prints.
-fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
-    let source = SourceFile::new(path.to_string(), text.to_string());
-    let mut out = String::new();
-    for d in diags {
-        out.push_str(&d.render(&source));
-        out.push('\n');
-    }
-    let errors = diags.iter().filter(|d| d.is_error()).count();
-    let word = if errors == 1 { "error" } else { "errors" };
-    out.push_str(&format!("Couldn't build {path}: {errors} {word}.\n"));
-    out
-}
-
 /// Parses, checks and compiles a file. Warnings go to `notes`.
 /// Builds the project `found` into one module: every file is read and checked, and what
 /// any of them gets wrong is said under its own name.
@@ -1029,9 +1022,9 @@ fn compile_project_counting(
             for (path, diags) in &files {
                 if path.is_empty() {
                     // The compiler's own fault, about no file.
-                    out.push_str(&render(&found.name, "", diags));
+                    out.push_str(&unbuilt(&found.name, "", diags));
                 } else {
-                    out.push_str(&render(path, &db.text(path), diags));
+                    out.push_str(&unbuilt(path, &db.text(path), diags));
                 }
             }
             Err(out)
@@ -1083,7 +1076,7 @@ fn compile_counting(
                     notes.push('\n');
                 }
             }
-            Err(render(path, text, &diags))
+            Err(unbuilt(path, text, &diags))
         }
     }
 }
@@ -1349,6 +1342,53 @@ fn tools_command(args: &[String]) -> Outcome {
             Err(e) => Outcome::fail(format!("error: can't write {path}: {e}")),
         },
         Err(e) => Outcome::fail(format!("error: {e}")),
+    }
+}
+
+/// `cairn db migrate`: Node has the database, and does it all, from a text on its standard
+/// input (`cairn_compiler::db_command`). So nothing is written to run it.
+fn db_command(args: &[String]) -> Outcome {
+    use cairn_compiler::db_command::{asked, no_project, NEEDS};
+    let asked = match asked(args) {
+        Ok(a) => a,
+        Err(why) => return Outcome::usage(why),
+    };
+    let at = asked.folder.as_deref().unwrap_or(".");
+    if !Path::new(at).exists() {
+        return Outcome::fail(format!("error: can't read {at}: no such file or folder\n"));
+    }
+    let Some(root) = project::root_above(Path::new(at)) else {
+        return Outcome::fail(no_project(at));
+    };
+    let script = match project::database_script(&root, &asked) {
+        Ok(s) => s,
+        Err(why) => return Outcome::fail(why),
+    };
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    if let Some(problem) = node_problem(&node, NEEDS) {
+        return Outcome::fail(problem);
+    }
+    let done = Command::new(&node)
+        .args(["--input-type=module", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            // One that is gone already says why itself.
+            if let Some(mut to) = child.stdin.take() {
+                let _ = std::io::Write::write_all(&mut to, script.as_bytes());
+            }
+            child.wait_with_output()
+        });
+    match done {
+        Ok(out) => Outcome {
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            success: out.status.success(),
+            code: out.status.code().map(|c| c.clamp(0, 255) as u8),
+        },
+        Err(e) => Outcome::fail(format!("error: couldn't start {node}: {e}\n")),
     }
 }
 
@@ -1723,7 +1763,7 @@ fn run_command(args: &[String]) -> Outcome {
         };
     }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
-    if let Some(problem) = node_problem(&node) {
+    if let Some(problem) = node_problem(&node, RUN_NEEDS) {
         return Outcome::fail(notes + &problem);
     }
     // A program that imports an npm package runs from a fresh folder straight inside the
@@ -2018,9 +2058,12 @@ fn young_generation_cap(node_options: Option<&str>) -> Option<String> {
     (!theirs).then(|| format!("--max-semi-space-size={YOUNG_HALF_MB}"))
 }
 
-/// Why `node` can't run Cairn programs, if it can't: Wasm GC needs Node 22 or later.
-fn node_problem(node: &str) -> Option<String> {
-    let help = "`cairn run` needs Node.js 22 or later (https://nodejs.org). `cairn build` works without it.";
+const RUN_NEEDS: &str =
+    "`cairn run` needs Node.js 22 or later (https://nodejs.org). `cairn build` works without it.";
+
+/// Why `node` can't run Cairn programs, if it can't: Wasm GC needs Node 22 or later. `help` is
+/// what the command needs.
+fn node_problem(node: &str, help: &str) -> Option<String> {
     let out = match Command::new(node).arg("--version").output() {
         Ok(out) if out.status.success() => out,
         _ => return Some(format!("error: couldn't find `{node}`. {help}\n")),
@@ -2419,7 +2462,7 @@ mod tests {
 
     #[test]
     fn test_runs_test_blocks_and_doc_examples() {
-        if node_problem("node").is_some() {
+        if node_problem("node", RUN_NEEDS).is_some() {
             return;
         }
         let src = concat!(
@@ -2473,7 +2516,7 @@ mod tests {
     /// limit took the whole run down.
     #[test]
     fn test_keeps_each_result_with_its_test() {
-        if node_problem("node").is_some() {
+        if node_problem("node", RUN_NEEDS).is_some() {
             return;
         }
         let src = concat!(
@@ -2520,7 +2563,7 @@ mod tests {
 
     #[test]
     fn test_doc_examples_are_cairn_fences_in_real_comments() {
-        if node_problem("node").is_some() {
+        if node_problem("node", RUN_NEEDS).is_some() {
             return;
         }
         let src = concat!(
@@ -2556,7 +2599,7 @@ mod tests {
 
     #[test]
     fn test_skips_what_a_later_phase_compiles_and_fails_what_is_wrong() {
-        if node_problem("node").is_some() {
+        if node_problem("node", RUN_NEEDS).is_some() {
             return;
         }
         let later = temp_program(
@@ -2595,7 +2638,7 @@ mod tests {
         let loader = std::fs::read_to_string(path.with_extension("mjs")).unwrap();
         assert!(loader.contains("const WASM_FILE = \"seven.wasm\";"));
         // `cairn run` passes the program's exit code on, when Node is available.
-        if node_problem("node").is_none() {
+        if node_problem("node", RUN_NEEDS).is_none() {
             let out = run(&args(&["run", "--no-opt", &p]));
             assert_eq!(out.code, Some(7), "{}", out.stderr);
         }
@@ -2653,7 +2696,7 @@ mod tests {
     /// optimiser, through it (where it's installed), and not at all in a release build.
     #[test]
     fn a_panic_names_the_line_of_every_frame() {
-        if node_problem("node").is_some() {
+        if node_problem("node", RUN_NEEDS).is_some() {
             return;
         }
         let src = concat!(
@@ -2745,7 +2788,7 @@ mod tests {
     /// that made the call.
     #[test]
     fn a_failed_test_names_its_lines() {
-        if node_problem("node").is_some() {
+        if node_problem("node", RUN_NEEDS).is_some() {
             return;
         }
         let src = "int Half(int n) {\n    return 10 / n;\n}\n\ntest \"divides\" {\n    Assert.Equal(Half(2), 5);\n    Assert.Equal(Half(0), 1);\n}\n";
@@ -2772,7 +2815,7 @@ mod tests {
     /// A test's name may hold brackets, and a doc example's lines are its comment's.
     #[test]
     fn a_failed_doc_example_names_its_comment() {
-        if node_problem("node").is_some() {
+        if node_problem("node", RUN_NEEDS).is_some() {
             return;
         }
         let src = "/// Halves.\n///\n/// ```cairn\n/// Assert.Equal(Half(8), 4);\n/// Assert.Equal(Half(0), 1);\n/// ```\nint Half(int n) {\n    if (n == 0) {\n        panic(\"nothing\");\n    }\n    return n / 2;\n}\n\ntest \"halves (twice)\" {\n    Assert.Equal(Half(Half(0)), 2);\n}\n";
@@ -2797,7 +2840,7 @@ mod tests {
             .arg("--version")
             .output()
             .is_ok_and(|o| o.status.success());
-        if !have_opt || node_problem("node").is_some() {
+        if !have_opt || node_problem("node", RUN_NEEDS).is_some() {
             assert!(
                 std::env::var("CAIRN_REQUIRE_WASM_OPT").map_or(true, |v| v != "1"),
                 "CAIRN_REQUIRE_WASM_OPT=1 but wasm-opt or Node is missing"

@@ -6998,6 +6998,14 @@ export async function run() {
     console.error("error: this program has a database, and this run names none\nhelp: name its file: `--database data/shop.db`, or in a project, in `cairn.toml`:\n      [database]\n      dialect = \"sqlite\"\n      file = \"data/shop.db\"");
     return 2;
   }
+  // A program never migrates its database, and never starts with one that is behind.
+  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled));
+  if (late !== null) {
+    // How `cairn` is typed where this was run, which the command that ran it says.
+    const does = `${hostEnv("CAIRN_RUN_AS") ?? "cairn"} db migrate`;
+    console.error(`error: ${late.why}. The program didn't start\nhelp: \`${does}\` ${late.behind ? `says what is to be applied, and \`${does} --apply\` applies it` : "says what to do"}`);
+    return 2;
+  }
   // @end db-ready
   const { exports, output, call } = made;
   if (typeof exports.main !== "function") {

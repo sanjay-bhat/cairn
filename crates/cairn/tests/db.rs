@@ -88,26 +88,50 @@ impl Shop {
         std::fs::write(self.dir.join(path), text).unwrap();
     }
 
-    /// Applies the project's migrations, as `cairn db migrate` will (decision 0113, D4).
+    /// Applies the project's migrations.
     fn migrate(&self) {
-        let host = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../cairn-compiler/src/codegen/db.mjs")
-            .canonicalize()
-            .unwrap();
-        let script = r#"
-const { readdirSync, readFileSync } = await import("node:fs");
-const { pathToFileURL } = await import("node:url");
-const { migrate } = await import(pathToFileURL(process.argv[1]).href);
-const migrations = readdirSync("db").sort().map((n) => ({
-  number: Number(n.split("-")[0]),
-  name: n.slice(n.indexOf("-") + 1, -4),
-  text: readFileSync(`db/${n}`, "utf8"),
-}));
-await migrate({ file: "data/shop.db", root: process.cwd(), migrations, open: () => import("node:sqlite") });
-"#;
+        let (code, said) = self.cairn(&["db", "migrate", "--apply"]);
+        assert_eq!(code, Some(0), "{said}");
+    }
+
+    /// Every file and folder of the project but its programs, each file with what is in it.
+    fn everything(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(at: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            let mut there: Vec<PathBuf> = std::fs::read_dir(at)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            there.sort();
+            for path in there {
+                if path.is_dir() {
+                    out.push((path.clone(), Vec::new()));
+                    walk(&path, out);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    out.push((path, bytes));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.dir, &mut out);
+        out
+    }
+
+    /// The names of what is beside the database.
+    fn beside(&self) -> Vec<String> {
+        let there = std::fs::read_dir(self.dir.join("data")).unwrap();
+        let mut names: Vec<String> = there
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Runs SQL on the database as its owner might by hand.
+    fn by_hand(&self, sql: &str) {
+        let script = "const { DatabaseSync } = await import('node:sqlite'); const db = new DatabaseSync('data/shop.db'); db.exec(process.argv[1]); db.close();";
         let out = Command::new(&self.node)
-            .args(["--input-type=module", "-e", script])
-            .arg(host)
+            .args(["--input-type=module", "-e", script, sql])
             .current_dir(&self.dir)
             .output()
             .unwrap();
@@ -231,24 +255,406 @@ Console.Print($"{await db.Query<Count>("select a.id as n from users a cross join
         assert!(line.starts_with(want), "{line}\nnot {want}");
     }
 
-    // The file isn't there, or isn't what the program was checked against.
-    shop.write(
-        "src/main.crn",
-        "using Std.Db;\nuses Db.Read;\nConsole.Print($\"{(await Db.Open()).Map(_ => 0)}\");\n",
-    );
-    shop.write(
-        "db/0002-more.sql",
-        "alter table users add column age integer;\n",
-    );
-    assert!(shop.run().starts_with("Err(WrongSchema(Why: "));
-    std::fs::remove_file(shop.dir.join("db/0002-more.sql")).unwrap();
+    // Trouble with the file itself is the program's to hear of. (One that is behind, or isn't
+    // there, stops the run before it starts: `a_run_never_starts_on_a_database_that_is_behind`.)
+    shop.write("src/main.crn", OPENS);
     // The endings of its lines aren't what a migration says.
     shop.write("db/0001-tables.sql", &TABLES.replace('\n', "\r\n"));
     assert_eq!(shop.run(), "Ok(0)\n");
-    shop.write("db/0001-tables.sql", &TABLES.replace("nick", "nack"));
-    assert!(shop.run().starts_with("Err(WrongSchema(Why: "));
+    shop.write(
+        "data/shop.db",
+        "not a database, and long enough to be looked at as one",
+    );
+    let said = shop.run();
+    assert!(
+        said.starts_with("Err(Unavailable(Why: ") && said.contains("isn't a SQLite database"),
+        "{said}"
+    );
+}
+
+const OPENS: &str =
+    "using Std.Db;\nuses Db.Read;\nConsole.Print($\"{(await Db.Open()).Map(_ => 0)}\");\n";
+
+/// `cairn run` says what the database lacks and what to type. It never migrates.
+#[test]
+fn a_run_never_starts_on_a_database_that_is_behind() {
+    let Some(shop) = Shop::new("behind", OPENS) else {
+        return;
+    };
+    assert_eq!(shop.run(), "Ok(0)\n");
+    let refused = |parts: &[&str]| {
+        let before = shop.everything();
+        let (code, said) = shop.cairn(&["run"]);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(!said.contains("Ok(") && !said.contains("Err("), "{said}");
+        for part in parts {
+            assert!(said.contains(part), "{said}\nhas no {part}");
+        }
+        assert!(before == shop.everything(), "the run changed something");
+    };
+    shop.write(
+        "db/0002-ages.sql",
+        "alter table users add column age integer;\n",
+    );
+    refused(&[
+        "without migration `0002-ages`",
+        "`cairn db migrate --apply` applies it",
+    ]);
+    shop.write(
+        "db/0003-more.sql",
+        "alter table users add column more integer;\n",
+    );
+    refused(&["without 2 migrations, from `0002-ages` on"]);
+    shop.migrate();
+    assert_eq!(shop.run(), "Ok(0)\n");
+    shop.write(
+        "db/0002-ages.sql",
+        "alter table users add column age text;\n",
+    );
+    refused(&[
+        "migration 2 was changed after it was applied",
+        "help: `cairn db migrate` says what to do",
+    ]);
+    shop.write(
+        "db/0002-ages.sql",
+        "alter table users add column age integer;\n",
+    );
     std::fs::remove_file(shop.dir.join("data/shop.db")).unwrap();
-    assert!(shop.run().starts_with("Err(Unavailable(Why: "));
+    refused(&["there is no database yet", "`cairn db migrate --apply`"]);
+    std::fs::remove_dir_all(shop.dir.join("data")).unwrap();
+    refused(&["there is no database yet", "`cairn db migrate --apply`"]);
+    // A program of the project that uses no database runs without one.
+    shop.write("src/shared.crn", "");
+    assert_eq!(shop.then("Console.Print(1);\n"), "1\n");
+}
+
+/// Without `--apply` it only says, and with it, all or nothing.
+#[test]
+fn migrating_says_what_it_would_do_and_does_it_only_when_asked() {
+    let Some(shop) = Shop::new("migrates", HOW_MANY) else {
+        return;
+    };
+    std::fs::remove_dir_all(shop.dir.join("data")).unwrap();
+    let says = |args: &[&str], want: &str| {
+        let before = shop.everything();
+        let (code, said) = shop.cairn(&[&["db", "migrate"], args].concat());
+        assert_eq!((code, said.as_str()), (Some(0), want));
+        assert!(before == shop.everything(), "it changed something");
+    };
+    says(
+        &[],
+        "  pending  0001-tables
+
+There is no database yet, and nothing was changed.
+help: `cairn db migrate --apply` makes it, in `data/shop.db`
+",
+    );
+    says(
+        &["--format", "json"],
+        "{\"database\":\"data/shop.db\",\"made\":false,\"applied\":[],\"pending\":[{\"number\":1,\"name\":\"0001-tables\",\"destroys\":[],\"deletes\":[],\"updates\":[]}]}\n",
+    );
+    let (code, said) = shop.cairn(&["db", "migrate", "--apply"]);
+    let made = "  applied  0001-tables\n\nMade `data/shop.db`, with every migration.\n";
+    assert_eq!((code, said.as_str()), (Some(0), made));
+    assert_eq!(shop.beside(), ["shop.db"]);
+    let all = "  applied  0001-tables\n\n`data/shop.db` has every migration.\n";
+    says(&[], all);
+    says(&["--apply"], "`data/shop.db` has every migration.\n");
+    // By its folder, or from one inside it, it is the same project.
+    says(&["."], all);
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["db", "migrate"])
+        .current_dir(shop.dir.join("src"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains("`../data/shop.db` has every migration."),
+        "{said}"
+    );
+
+    shop.by_hand("insert into users (email, name, nick) values ('a', 'a', 'kept')");
+    let nick = "-- destroys: users.nick\nalter table users drop column nick;\ndelete from orders where true;\n";
+    shop.write("db/0002-no-nicks.sql", nick);
+    says(
+        &[],
+        "  applied  0001-tables
+  pending  0002-no-nicks
+           destroys `users.nick`
+           deletes rows of `orders`
+
+Nothing was changed.
+help: `cairn db migrate --apply` copies `data/shop.db`, then applies what is pending: all of it, or nothing
+",
+    );
+    let (code, said) = shop.cairn(&["db", "migrate", "--apply"]);
+    assert_eq!(code, Some(0), "{said}");
+    let there = shop.beside();
+    assert_eq!(there.len(), 2, "{there:?}");
+    let copy = &there[1];
+    assert!(copy.starts_with("shop.db.backup-"), "{copy}");
+    assert!(
+        said.contains(&format!("As it was before, it is in `data/{copy}`.")),
+        "{said}"
+    );
+    // The copy is the database it was: put back, it has what the migration destroyed.
+    std::fs::rename(
+        shop.dir.join("data").join(copy),
+        shop.dir.join("data/shop.db"),
+    )
+    .unwrap();
+    std::fs::remove_file(shop.dir.join("db/0002-no-nicks.sql")).unwrap();
+    assert_eq!(
+        shop.then("using Std.Db;\nuses Db.Read;\nrecord Nick(string? Nick);\nlet db = (await Db.Open())?;\nConsole.Print($\"{await db.Query<Nick>(\"select nick from users\")}\");\n"),
+        "Ok([Nick(Nick: Some(\"kept\"))])\n"
+    );
+}
+
+/// Each thing that is wrong is told, with what to do, and nothing is changed by finding it.
+#[test]
+fn what_stops_a_migration_is_told_and_changes_nothing() {
+    let Some(shop) = Shop::new("stops", HOW_MANY) else {
+        return;
+    };
+    shop.by_hand("insert into users (email, name) values ('a', 'same'), ('b', 'same')");
+    let told = |args: &[&str], code: i32, parts: &[&str]| {
+        let before = shop.everything();
+        let (got, said) = shop.cairn(&[&["db"], args].concat());
+        assert_eq!(got, Some(code), "{said}");
+        for part in parts {
+            assert!(said.contains(part), "{said}\nhas no {part}");
+        }
+        assert!(before == shop.everything(), "it changed something:\n{said}");
+    };
+    let both = |code: i32, parts: &[&str]| {
+        told(&["migrate"], code, parts);
+        told(&["migrate", "--apply"], code, parts);
+    };
+    told(&[], 2, &["Usage: cairn db migrate"]);
+    told(&["migrate", "--now"], 2, &["unknown option `--now`"]);
+    told(&["migrate", "nowhere"], 1, &["can't read nowhere"]);
+
+    // The second fails, half way: what the first did is undone, and the copy goes with it.
+    shop.write("db/0002-ages.sql", "alter table users add column age integer;\nupdate users set name = 'other' where id = 1;\n");
+    shop.write(
+        "db/0003-names.sql",
+        "update users set name = 'same' where true;\ncreate unique index names on users (name);\n",
+    );
+    told(
+        &["migrate"],
+        0,
+        &["pending  0002-ages", "changes rows of `users`"],
+    );
+    told(
+        &["migrate", "--apply"],
+        1,
+        &[
+            "error: migration 3 can't be applied: two rows have the same `users.name`",
+            "Nothing was applied: the database is as it was.",
+        ],
+    );
+    std::fs::remove_file(shop.dir.join("db/0003-names.sql")).unwrap();
+
+    // What the compiler finds, before the database is looked at.
+    shop.write("db/0003-gone.sql", "drop table orders;\n");
+    both(
+        1,
+        &[
+            "error: db/0003-gone.sql:1:1: this destroys what is in `orders`",
+            "`-- destroys: orders`",
+        ],
+    );
+    shop.write("db/0003-gone.sql", "alter table user drop column x;\n");
+    both(1, &["db/0003-gone.sql:1:13: "]);
+    std::fs::remove_file(shop.dir.join("db/0003-gone.sql")).unwrap();
+    shop.write("db/0002-again.sql", "create index i on users (name);\n");
+    both(1, &["the same number"]);
+    std::fs::remove_file(shop.dir.join("db/0002-again.sql")).unwrap();
+    shop.write("db/later.sql", "select 1;\n");
+    both(
+        1,
+        &["db/later.sql: a migration's file is named by its number"],
+    );
+    std::fs::remove_file(shop.dir.join("db/later.sql")).unwrap();
+
+    // What the files and the database disagree on.
+    std::fs::rename(
+        shop.dir.join("db/0002-ages.sql"),
+        shop.dir.join("db/0003-ages.sql"),
+    )
+    .unwrap();
+    shop.migrate();
+    std::fs::rename(shop.dir.join("db/0003-ages.sql"), shop.dir.join("ages")).unwrap();
+    both(
+        1,
+        &[
+            "has migration 3, which isn't among the project's",
+            "help: put its file back in `db`",
+        ],
+    );
+    std::fs::rename(shop.dir.join("ages"), shop.dir.join("db/0003-ages.sql")).unwrap();
+    shop.write(
+        "db/0002-late.sql",
+        "alter table users add column late integer;\n",
+    );
+    both(
+        1,
+        &["migration 2 wasn't applied, and 3, which comes after it, was: give it the next number"],
+    );
+    std::fs::remove_file(shop.dir.join("db/0002-late.sql")).unwrap();
+    shop.write("db/0001-tables.sql", &TABLES.replace("nick", "nack"));
+    both(
+        1,
+        &["migration 1 was changed after it was applied", "help: "],
+    );
+    shop.write("db/0001-tables.sql", TABLES);
+    shop.by_hand("alter table users add column hand integer");
+    both(1, &["they were changed by hand", "help: undo that change"]);
+    shop.by_hand("alter table users drop column hand");
+    told(&["migrate"], 0, &["has every migration"]);
+
+    // The file and the project.
+    let toml = std::fs::read_to_string(shop.dir.join("cairn.toml")).unwrap();
+    shop.write("cairn.toml", &toml.replace("data/shop.db", "../shop.db"));
+    both(1, &["cairn.toml: ", "`file` in `[database]`"]);
+    shop.write("cairn.toml", "[package]\nname = \"shop\"\n");
+    both(
+        1,
+        &[
+            "cairn.toml: this project has no database",
+            "help: ",
+            "file = \"data/shop.db\"",
+        ],
+    );
+    shop.write("cairn.toml", &toml.replace("data/shop.db", "cairn.toml"));
+    both(
+        1,
+        &["isn't a SQLite database", "help: the file is `cairn.toml`"],
+    );
+    shop.write("cairn.toml", &toml);
+    std::fs::rename(shop.dir.join("cairn.toml"), shop.dir.join("toml")).unwrap();
+    both(1, &["there is no `cairn.toml` in or above .", "help: "]);
+    std::fs::rename(shop.dir.join("toml"), shop.dir.join("cairn.toml")).unwrap();
+    std::fs::rename(shop.dir.join("db"), shop.dir.join("later")).unwrap();
+    both(1, &["has migration 1, which isn't among the project's"]);
+    std::fs::rename(shop.dir.join("data"), shop.dir.join("old")).unwrap();
+    both(0, &["There are no migrations in `db` yet."]);
+    std::fs::rename(shop.dir.join("later"), shop.dir.join("db")).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        // No file is read or made outside the project, whatever links say.
+        let outside = std::env::temp_dir().join(format!("cairn-db-out-{}", std::process::id()));
+        std::fs::remove_dir_all(&outside).ok();
+        std::fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, shop.dir.join("data")).unwrap();
+        both(
+            1,
+            &[
+                "is outside the project's folder",
+                "help: the file is `data/shop.db`",
+            ],
+        );
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        std::fs::remove_file(shop.dir.join("data")).unwrap();
+        std::fs::rename(shop.dir.join("old"), shop.dir.join("data")).unwrap();
+        std::fs::write(outside.join("0004-far.sql"), "secret").unwrap();
+        symlink(
+            outside.join("0004-far.sql"),
+            shop.dir.join("db/0004-far.sql"),
+        )
+        .unwrap();
+        both(1, &["db/0004-far.sql is a link"]);
+        let (_, said) = shop.cairn(&["db", "migrate"]);
+        assert!(!said.contains("secret"), "{said}");
+        std::fs::remove_file(shop.dir.join("db/0004-far.sql")).unwrap();
+        std::fs::remove_dir_all(&outside).unwrap();
+    }
+}
+
+/// Another program that holds the database, and a machine with no Node, or an old one.
+#[test]
+fn a_locked_database_and_a_missing_node_are_told() {
+    let Some(shop) = Shop::new("locked", HOW_MANY) else {
+        return;
+    };
+    shop.write(
+        "db/0002-ages.sql",
+        "alter table users add column age integer;\n",
+    );
+    let held = "const { DatabaseSync } = await import('node:sqlite'); const db = new DatabaseSync('data/shop.db'); db.exec('begin immediate'); console.log('held'); await new Promise((r) => process.stdin.once('data', r)); process.exit();";
+    let mut other = Command::new(&shop.node)
+        .args(["--input-type=module", "-e", held])
+        .current_dir(&shop.dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = [0; 4];
+    std::io::Read::read_exact(other.stdout.as_mut().unwrap(), &mut first).unwrap();
+    // One that only holds the lock to write stops nobody from looking.
+    let (code, said) = shop.cairn(&["db", "migrate"]);
+    assert!(
+        code == Some(0) && said.contains("pending  0002-ages"),
+        "{said}"
+    );
+    let (code, said) = shop.cairn(&["db", "migrate", "--apply"]);
+    std::io::Write::write_all(other.stdin.as_mut().unwrap(), b"go").unwrap();
+    other.wait().unwrap();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("error: another program held the database for 5 seconds, and this gave up\nhelp: stop that program")
+            && said.contains("Nothing was applied"),
+        "{said}"
+    );
+    assert_eq!(shop.beside(), ["shop.db"]);
+
+    let with = |node: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+            .args(["db", "migrate", "--apply"])
+            .current_dir(&shop.dir)
+            .env("CAIRN_NODE", node)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (code, said) = with("no-such-node");
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains(
+            "couldn't find `no-such-node`. `cairn db migrate` needs Node.js 24.15 or later"
+        ),
+        "{said}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // A Node that says it is older: the same words from the command and from the script.
+        let old = shop.dir.join("old-node");
+        for (version, says) in [("v18.1.0", "v18.1.0"), ("v24.14.9", "v24.14.9")] {
+            let real = &shop.node;
+            std::fs::write(&old, format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo {version}; else {{ echo 'Object.defineProperty(process.versions, \"node\", {{ value: \"{}\" }});'; cat; }} | {real} \"$@\"; fi\n", &version[1..])).unwrap();
+            std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let (code, said) = with(&old.to_string_lossy());
+            assert_eq!(code, Some(1), "{said}");
+            assert!(
+                said.contains(&format!(
+                    "error: found Node.js {says}. `cairn db migrate` needs Node.js 24.15 or later"
+                )),
+                "{said}"
+            );
+        }
+        std::fs::remove_file(old).unwrap();
+        let (code, said) = shop.cairn(&["db", "migrate"]);
+        assert!(
+            code == Some(0) && said.contains("pending  0002-ages"),
+            "{said}"
+        );
+    }
 }
 
 /// Every way out of a transaction that isn't `Ok` leaves the file as it was.

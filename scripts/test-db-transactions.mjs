@@ -1,5 +1,6 @@
 // `Std.Db`'s host half: transactions, locks and migrations. `test-db.mjs` runs these.
 import * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { Raw, again, said, sleep, FILES, hashed, read, write, folder, open, ready, raw, program, opened, test, same, yes, fails, ADD, NAMES, COUNT, n, migrate, plan } from "./test-db-kit.mjs";
 
@@ -430,6 +431,78 @@ test("`plan` says what is pending and changes nothing", async () => {
   same(await plan({ ...o, migrations: FILES.slice(0, 1) }), { made: true, applied: 1, pending: [] });
   await fails(plan({ ...o, migrations: [{ ...FILES[0], text: "select 1" }] }), "WrongSchema", /was changed/);
 });
+test("`plan` leaves nothing beside a database in WAL mode, and reads what is in the WAL", async () => {
+  const root = await ready(FILES.slice(0, 1));
+  const o = { file: "app.db", root, migrations: FILES, open };
+  raw(root, "pragma journal_mode = wal");
+  same(fs.readdirSync(root), ["app.db"]);
+  same((await plan(o)).applied, 1);
+  same(fs.readdirSync(root), ["app.db"], "files beside it");
+  // Migrated by someone who has it open: the file itself doesn't hold that yet.
+  const writer = raw(root);
+  writer.prepare("select 1 from people").all();
+  await migrate(o);
+  yes(fs.existsSync(join(root, "app.db-wal")), "there is no WAL to read");
+  same((await plan(o)).applied, 3);
+  writer.close();
+});
+test("a database made for the first time is there whole or not at all", async () => {
+  const root = folder();
+  const o = { file: "a/b/app.db", root, open };
+  same(await plan({ ...o, migrations: FILES }), { made: false, applied: 0, pending: FILES.map(({ number, name }) => ({ number, name })) });
+  same(fs.readdirSync(root), [], "`plan` made something");
+  const bad = [...FILES, { number: 4, name: "0004-bad", text: "insert into nope values (1)" }];
+  await fails(migrate({ ...o, migrations: bad }), "Failed", /there is no table `nope`/);
+  same(fs.readdirSync(root), [], "what failed left something");
+  // A folder that was there stays, and so does what is in it.
+  fs.mkdirSync(join(root, "a"));
+  await fails(migrate({ ...o, migrations: bad }), "Failed", /there is no table `nope`/);
+  same([fs.readdirSync(root), fs.readdirSync(join(root, "a"))], [["a"], []]);
+  same(await migrate({ ...o, migrations: [] }), { applied: [], backup: null });
+  same(fs.readdirSync(join(root, "a")), [], "no migrations made something");
+  const { applied, backup } = await migrate({ ...o, migrations: FILES });
+  same([applied.length, backup, fs.readdirSync(join(root, "a/b"))], [3, null, ["app.db"]]);
+  // One made meanwhile by someone else is kept, not replaced.
+  const other = folder();
+  const { linkSync } = fs.default;
+  let first = true;
+  const linked = (link) => {
+    fs.default.linkSync = link;
+    syncBuiltinESMExports();
+  };
+  try {
+    linked((from, to) => {
+      if (first) {
+        first = false;
+        fs.copyFileSync(from, to);
+        raw(other, "insert into people (name) values ('theirs')");
+      }
+      return linkSync(from, to);
+    });
+    same((await migrate({ file: "app.db", root: other, migrations: FILES, open })).applied, []);
+    same([raw(other, "select name from people"), fs.readdirSync(other)], [[{ name: "theirs" }], ["app.db"]]);
+    // On a disk with no links it is made in its place.
+    linked(() => {
+      throw Object.assign(new Error("no links"), { code: "ENOTSUP" });
+    });
+    const third = folder();
+    same((await migrate({ file: "app.db", root: third, migrations: FILES, open })).applied.length, 3);
+    same(fs.readdirSync(third), ["app.db"]);
+  } finally {
+    linked(linkSync);
+  }
+});
+test("a folder that would be made outside the project isn't", async () => {
+  const root = folder();
+  const far = folder();
+  fs.symlinkSync(far, join(root, "far"));
+  fs.symlinkSync(join(far, "gone"), join(root, "gone"));
+  for (const [file, why] of [["far/a/b/new.db", /outside the project/], ["../a/new.db", /outside the project/], [join(far, "a/new.db"), /outside the project/], ["gone/new.db", /link to nothing/]]) {
+    for (const does of [plan, migrate]) await fails(does({ file, root, migrations: FILES, open }), "Refused", why, file);
+  }
+  same([fs.readdirSync(far), fs.readdirSync(root)], [[], ["far", "gone"]]);
+  yes(!fs.existsSync(join(root, "../a")), "a folder was made beside the project");
+});
 test("`migrate` applies what is pending, in order, with a copy made first", async () => {
   const root = folder();
   const o = { file: "app.db", root, open, now: () => 1767225600123 };
@@ -484,6 +557,26 @@ test("the first failure undoes them all", async () => {
   // Each had copied the database first, and nothing had changed.
   same(fs.readdirSync(root), ["app.db"]);
   same((await plan({ file: "app.db", root, migrations: FILES, open })).applied, 1);
+});
+test("a run of `migrate` killed half way leaves the database as it was", async () => {
+  const root = await ready(FILES.slice(0, 1));
+  raw(root, "insert into people (name, age) select 'x', 1 from json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]')");
+  // The second is done and the third never ends by itself: too many rows to write.
+  const slow = [FILES[0], { number: 2, name: "0002-ages", text: "update people set age = 2 where true;" }, { number: 3, name: "0003-slow", text: `create table t (a integer) strict; insert into t select 1 from ${"abcdefg".split("").map((t) => `people ${t}`).join(", ")};` }];
+  fs.writeFileSync(join(root, "slow.json"), JSON.stringify(slow));
+  const child = again(["--child", "migrate", root]);
+  const ended = said(child);
+  // Killed once it writes to the file: its journal is there, and the file has grown.
+  const size = fs.statSync(join(root, "app.db")).size;
+  for (let i = 0; i < 1000 && fs.statSync(join(root, "app.db")).size === size; i++) await sleep(10);
+  child.kill("SIGKILL");
+  yes((await ended).out === "" && fs.existsSync(join(root, "app.db-journal")), "it wasn't stopped half way");
+  // Read or written next, the file is put back first.
+  await fails(plan({ file: "app.db", root, migrations: slow, open }), "Unavailable", /last write to the database didn't finish/);
+  same((await migrate({ file: "app.db", root, migrations: slow.slice(0, 1), open })).applied, []);
+  same(raw(root, "select distinct age from people"), [{ age: 1 }]);
+  same((await plan({ file: "app.db", root, migrations: slow, open })).pending.length, 2);
+  same(raw(root, "select name from sqlite_schema where name = 't'"), []);
 });
 test("a copy has a backup's name only when it is whole", async () => {
   const root = await ready(FILES.slice(0, 1));

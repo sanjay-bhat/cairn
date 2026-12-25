@@ -632,7 +632,7 @@ const TOO_MANY_FIELDS: &str =
 
 /// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
 /// same). A C0301 gap from an earlier phase names no phase to bring it.
-const CURRENT_PHASE: u8 = 5;
+const CURRENT_PHASE: u8 = 6;
 
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";

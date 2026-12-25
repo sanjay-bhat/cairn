@@ -1,6 +1,6 @@
 # Your own program, with a key it can't read
 
-Ten minutes, Node 22 or later. You will write a small Cairn program that calls a web service with a key, run it so that it can use the key and never see it, and test it. For running programs a *model* wrote, start with [the quick start](quick-start.md).
+Ten minutes, Node 24.20 or later. You will write a small Cairn program that calls a web service with a key, run it so that it can use the key and never see it, and test it. For running programs a *model* wrote, start with [the quick start](quick-start.md).
 
 ## 1. Install
 

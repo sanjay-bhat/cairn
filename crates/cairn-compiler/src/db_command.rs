@@ -9,7 +9,7 @@ const USAGE: &str = "Usage: cairn db migrate [--apply] [--format text|json] [pro
 
 /// What it needs of Node, as `cairn run` says what it does.
 pub const NEEDS: &str =
-    "`cairn db migrate` needs Node.js 24.15 or later (https://nodejs.org), which has the database.";
+    "`cairn db migrate` needs Node.js 24.20 or later (https://nodejs.org), which has the database.";
 
 /// What was asked of `cairn db`.
 #[derive(Debug, Default, PartialEq)]

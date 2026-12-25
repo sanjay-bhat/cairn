@@ -160,8 +160,9 @@ pub struct Checked {
     pub tables: Vec<(String, Kind)>,
 }
 
-/// What a migration that was accepted takes from the rows a database has, by the names of its
-/// tables and columns.
+/// What a migration that was accepted takes from the rows a database has, by the names its
+/// tables and columns have before it: whoever approves it knows them by those, whatever it
+/// calls them on its way.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Losses {
     /// What its `-- destroys: ...` comments name. None is needed for what follows.
@@ -182,23 +183,111 @@ pub fn losses(text: &str) -> Losses {
             out.destroys.push(name.clone());
         }
     }
-    let mut own: Vec<String> = Vec::new();
+    let small = |n: &ast::Name| n.text.to_ascii_lowercase();
+    let mut names = Names::default();
     let mut parser = parser::Parser::new(&lx);
     while let Ok(Some(step)) = parser.step() {
+        use ast::{Statement, Step};
         let (of, table) = match &step {
-            ast::Step::CreateTable(t) => (&mut own, &t.name),
-            ast::Step::Change(ast::Statement::Delete(d)) => (&mut out.deletes, &d.target.table),
-            ast::Step::Change(ast::Statement::Update(u)) => (&mut out.updates, &u.target.table),
+            Step::Change(Statement::Delete(d)) => (&mut out.deletes, &d.target.table),
+            Step::Change(Statement::Update(u)) => (&mut out.updates, &u.target.table),
+            // `on conflict ... do update` writes over a row that is there.
+            Step::Change(Statement::Insert(i))
+                if i.conflict.as_ref().is_some_and(|c| !c.set.is_empty()) =>
+            {
+                (&mut out.updates, &i.target.table)
+            }
+            Step::CreateTable(t) => {
+                names.of(&small(&t.name)).before = None;
+                continue;
+            }
+            Step::RenameTable(from, to) => {
+                let to = small(to);
+                names.of(&small(from)).now = to;
+                continue;
+            }
+            Step::RenameColumn(table, from, to) => {
+                let (from, to) = (small(from), small(to));
+                let columns = &mut names.of(&small(table)).columns;
+                match columns.iter_mut().find(|(now, _)| *now == from) {
+                    Some((now, _)) => *now = to,
+                    None => columns.push((to, from)),
+                }
+                continue;
+            }
+            // Each is named in a comment, by the name it has when it goes.
+            Step::DropTable(table) => {
+                let now = small(table);
+                if let Some(before) = names.of(&now).before.clone() {
+                    renamed(&mut out.destroys, &now, before);
+                }
+                names.0.retain(|t| t.now != now);
+                continue;
+            }
+            Step::DropColumn(table, column) => {
+                let (now, column) = (small(table), small(column));
+                let known = names.of(&now);
+                let first = known.columns.iter().find(|(now, _)| *now == column);
+                let first = first.map_or(&column, |(_, first)| first);
+                if let Some(before) = &known.before {
+                    let before = format!("{before}.{first}");
+                    renamed(&mut out.destroys, &format!("{now}.{column}"), before);
+                }
+                continue;
+            }
             _ => continue,
         };
-        let table = table.text.to_ascii_lowercase();
-        if !of.contains(&table) {
-            of.push(table);
+        // Nothing was in a table it made itself.
+        if let Some(before) = &names.of(&small(table)).before {
+            if !of.contains(before) {
+                of.push(before.clone());
+            }
         }
     }
-    out.deletes.retain(|t| !own.contains(t));
-    out.updates.retain(|t| !own.contains(t));
     out
+}
+
+/// In the list of what a migration destroys, the name a thing had before it for the one it
+/// has when it goes.
+fn renamed(destroys: &mut Vec<String>, now: &str, before: String) {
+    if now == before {
+        return;
+    }
+    let known = destroys.contains(&before);
+    match destroys.iter().position(|d| d == now) {
+        Some(at) if known => drop(destroys.remove(at)),
+        Some(at) => destroys[at] = before,
+        None if known => {}
+        None => destroys.push(before),
+    }
+}
+
+/// The tables a migration has named so far: what each is called at this point of it, what it
+/// was called before, and its columns that were given other names.
+#[derive(Default)]
+struct Names(Vec<Known>);
+
+struct Known {
+    now: String,
+    /// `None` for a table the migration made.
+    before: Option<String>,
+    /// Each as it is called now, and before.
+    columns: Vec<(String, String)>,
+}
+
+impl Names {
+    fn of(&mut self, now: &str) -> &mut Known {
+        let at = self.0.iter().position(|t| t.now == now);
+        let at = at.unwrap_or_else(|| {
+            self.0.push(Known {
+                now: now.to_string(),
+                before: Some(now.to_string()),
+                columns: Vec::new(),
+            });
+            self.0.len() - 1
+        });
+        &mut self.0[at]
+    }
 }
 
 /// Checks one query, and writes the SQL the host prepares.

@@ -1,6 +1,6 @@
 # A program that remembers
 
-Twenty minutes, Node 24.15 or later. You lend people your drill. They are lovely people, and you will never see that drill again unless somebody writes it down. So you will build the somebody: a small web service that knows who has what, and still knows after a restart.
+Twenty minutes, Node 24.20 or later. You lend people your drill. They are lovely people, and you will never see that drill again unless somebody writes it down. So you will build the somebody: a small web service that knows who has what, and still knows after a restart.
 
 Its memory is SQLite, a database that is one file on your disk. There is no server to install, no password to lose, and nothing to pay for.
 
@@ -336,6 +336,8 @@ npx --no-install cairn db migrate --apply
 As it was before, it is in `data/lent.db.backup-20261225T084448-261Z`.
 ```
 
+Look at the list before you add `--apply`: a migration that deletes rows, or writes over them, says there whose.
+
 If several were waiting and the third failed, none of them would have happened. The copy is a whole database, with everyone's names in it. It is yours to keep, and yours to delete: Cairn never does.
 
 Start the service again, and the drill comes home:
@@ -500,5 +502,6 @@ An agent that works on your project can ask `cairn mcp` for the tables, with its
 - **A database for a program a model wrote.** [Code mode](quick-start.md) gives such a program tools, and nothing else.
 - **A way back.** There are no "down" migrations. To undo one, write the next one, or go back to the copy.
 - **Columns of bytes**, `with recursive`, and searching by likeness.
+- **Letters beyond A to Z, in SQL.** `lower('Éva')` stays `Éva`, and `like` minds the difference between `é` and `É`. Cairn's own `ToLower()` knows both, so store what it gives if you need to search by it.
 
 [The whole example](../examples/17-orders/) is a shop with stock, orders and the same tricks, and [the language reference](../spec/08-databases.md) has every rule.

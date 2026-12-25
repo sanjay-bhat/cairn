@@ -247,7 +247,8 @@ const makeDb = (hooks) => {
       if (pending.length > 0) throw dbError("WrongSchema", `the database is without migration ${pending[0].number}: \`cairn db migrate --apply\` applies it`);
       if (over) throw dbRefused("the run is over");
       c = made;
-      tables = new Set(state.tables);
+      // The migrations' own, and no other's. A virtual table runs code of its own.
+      tables = new Set(state.made.filter((r) => r[0] === "table" && !/^\s*create\s+virtual\b/i.test(r[3])).map((r) => r[1]));
       await dbPatient(wait(), () => {
         version = made.ask("pragma schema_version")[0][0];
         section.statements.forEach(prepare);
@@ -642,7 +643,7 @@ const dbChange = async (path, { Database, copy, files, wait, now }) => {
     const state = dbState(c);
     const pending = await dbPending(state, files);
     if (pending.length === 0) return { applied: [], backup: null };
-    backup = state.schema === "[]" && state.applied.length === 0 ? null : await dbCopy(copy, connect, path, now());
+    backup = state.schema.length === 0 && state.applied.length === 0 ? null : await dbCopy(copy, connect, path, now());
     await dbApply(c, pending, () => BigInt(now()));
     saving = true;
     await dbPatient(wait, () => c.exec("commit"));

@@ -12,7 +12,7 @@
 //   cargo build -p cairn-compiler --example sql_check
 //   node scripts/test-sql.mjs [--checker path] [--seed 1] [--count 6000]
 //
-// It needs Node 24.15 or later, as `Std.Db` does.
+// It needs Node 24.20 or later, as `Std.Db` does.
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";

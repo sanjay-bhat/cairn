@@ -150,7 +150,7 @@ function migrations(root, manifest, show) {
   if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return [];
   const out = [];
   for (const name of readdirSync(folder).sort()) {
-    if (name.startsWith(".") || !name.endsWith(".sql")) continue;
+    if (name.startsWith(".") || !/\.sql$/i.test(name)) continue;
     const path = join(folder, name);
     if (isLink(path)) throw new Error(`${show(path)} is a link, ${outside}`);
     out.push({ path: show(path), text: readInside(root, path) });

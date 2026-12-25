@@ -34,7 +34,7 @@ test("a database that isn't there, or a host with none, is Unavailable", async (
   same(fs.readdirSync(root), [], "opening it");
   await fails(program([NAMES], { root, file: undefined }).open(), "Unavailable", /./);
   await fails(program([NAMES], { root: join(root, "no") }).open(), "Unavailable", /folder/);
-  for (const opens of [null, () => undefined, () => ({}), () => { throw new Error("no such module"); }]) await fails(program([NAMES], { root, open: opens }).open(), "Unavailable", /Node 24\.15/);
+  for (const opens of [null, () => undefined, () => ({}), () => { throw new Error("no such module"); }]) await fails(program([NAMES], { root, open: opens }).open(), "Unavailable", /Node 24\.20/);
   const bare = makeDb({ granted: () => true, panic: () => {} });
   await fails(bare.open(), "Unavailable", /gives it no database/);
   fs.writeFileSync(join(root, "app.db"), "this isn't a database, whatever its name says it is. ".repeat(40));
@@ -162,7 +162,7 @@ test("SQLite's own tables, the tool's, and tables that run code can't be read or
     for (const grant of ["Db.Read", "Db.Write"]) await refuses(read(`select count(*) from ${from}`, "", "n:long"), /no program may|can't be prepared/, { root, grant });
   }
   await refuses(read("select (select sql from sqlite_schema) from people", "", "x:string?"), /no program may/, { root });
-  for (const sql of ["delete from _cairn_migrations where true", "update _cairn_schema set sha256 = 'x' where true", "insert into _cairn_migrations values (9, 'x', 'x', 1)", "delete from sqlite_schema where true", "insert into people (name) select name from _cairn_migrations"]) await refuses(write(sql), /no program may|can't be prepared/, { root });
+  for (const sql of ["delete from _cairn_migrations where true", "update _cairn_schema set made = 'x' where true", "insert into _cairn_migrations values (9, 'x', 'x', 1)", "delete from sqlite_schema where true", "insert into people (name) select name from _cairn_migrations"]) await refuses(write(sql), /no program may|can't be prepared/, { root });
 });
 test("a function that isn't on the list is refused, and so is `with recursive`", async () => {
   const root = await ready();
@@ -249,15 +249,46 @@ test("a database short of a migration, or ahead of the program, is WrongSchema",
   await fails(program([NAMES], { files: [FILES[0], { ...FILES[1], number: 1 }] }).open(), "WrongSchema", /two migrations/);
 });
 test("tables changed by hand are WrongSchema, under any name", async () => {
-  for (const by of ["alter table people add column z text", "create table more (a)", "drop index orders_person", "create trigger t after insert on people begin delete from orders; end", "create trigger _cairn_t after insert on people begin delete from orders; end", "create view _cairn_v as select 1", "create trigger t after insert on _cairn_schema begin delete from orders; end", "delete from _cairn_schema"]) {
+  for (const [by, why] of [
+    ["alter table people add column z text", /table `people` isn't as its migrations made it: it was changed by hand/],
+    ["drop index orders_person", /index `orders_person` isn't as its migrations made it: it was taken away by hand/],
+    ["drop index orders_person; create index orders_person on orders (cents)", /index `orders_person`.*changed by hand/],
+    ["drop table pairs; create view pairs as select 1 a, 2 b", /table `pairs`.*taken away by hand/],
+    ["create trigger t after insert on people begin delete from orders; end", /trigger `t`, which was added by hand/],
+    ["create trigger _cairn_t after insert on people begin delete from orders; end", /trigger `_cairn_t`/],
+    ["create trigger t after insert on _cairn_schema begin delete from orders; end", /trigger `t`/],
+    ["create table more (a); create trigger t after insert on more begin delete from orders; end", /trigger `t`/],
+    ['create trigger "a\u001b[2J\u202eb" after insert on people begin delete from orders; end', /trigger `a\?\[2J\?b`/],
+    ["delete from _cairn_schema", /the list the database keeps of its tables was changed by hand/],
+    ["update _cairn_schema set made = '[[1]]'", /the list the database keeps/],
+    ["drop table _cairn_schema", /the list the database keeps/],
+    ["delete from _cairn_migrations", /already, which no migration made/],
+  ]) {
     const root = await ready();
     raw(root, by);
-    await fails(program([NAMES], { root }).open(), "WrongSchema", /changed by hand/, by);
-    await fails(migrate({ file: "app.db", root, migrations: FILES, open }), "WrongSchema", /changed by hand/, by);
+    await fails(program([NAMES], { root }).open(), "WrongSchema", why, by);
+    await fails(migrate({ file: "app.db", root, migrations: FILES, open }), "WrongSchema", why, by);
   }
-  // `analyze` makes tables of SQLite's own, and changes none of the project's.
-  const root = await ready();
-  raw(root, "analyze");
+  // Another program's file.
+  const root = folder();
+  raw(root, "create table theirs (a)");
+  await fails(migrate({ file: "app.db", root, migrations: FILES, open }), "WrongSchema", /has a table `theirs` already, which no migration made/);
+  same(raw(root, "select count(*) n from sqlite_schema"), [{ n: 1 }]);
+});
+// `analyze` makes tables of SQLite's own; tools that copy a database, or look into it, make
+// some of theirs, and an index is anyone's to add.
+test("what another tool adds is let be, and no program can name it", async () => {
+  const root = await ready(FILES.slice(0, 2));
+  raw(root, "analyze; create table _tool_seq (id integer primary key, seq integer); insert into _tool_seq values (1, 7); create index theirs on people (age); create view _cairn_v as select 1");
+  const { applied } = await migrate({ file: "app.db", root, migrations: FILES, open });
+  same(applied.length, 1);
+  await opened([NAMES], { root });
+  for (const statement of [read("select seq from _tool_seq", "", "seq:long"), write("delete from _tool_seq where true")]) await fails(program([statement], { root }).open(), "Refused", /isn't granted, or no program may/);
+  // They stay the tool's, so it may change them, and take them away.
+  raw(root, "alter table _tool_seq add column more text; drop index theirs");
+  await opened([NAMES], { root });
+  same((await migrate({ file: "app.db", root, migrations: FILES, open })).applied, []);
+  raw(root, "drop table _tool_seq; drop view _cairn_v");
   await opened([NAMES], { root });
 });
 test("tables changed while the program runs are WrongSchema, and a grant still holds", async () => {
@@ -480,6 +511,11 @@ test("each test has a fresh database, with the migrations applied", async () => 
   await opened([NAMES], { ...o, grant: "Db.Read" });
   await fails(program([NAMES], { files: [{ number: 1, name: "bad", text: "nonsense" }] }).open(), "Failed", /migration 1 can't be applied/);
   await fails(program([NAMES], { section: { v: 1, dialect: "sqlite", migrations: [...hashed(FILES.slice(0, 2)), { number: 3, name: "x", sha256: "0" }], statements: [] } }).open(), "WrongSchema", /was changed/);
+});
+test("a test's database is held to 100 MB, and says so", async () => {
+  const rows = "insert into t (b) select hex(zeroblob(500000)) from json_each('[1,2,3,4,5,6,7,8,9,10,11,12]') a, json_each('[1,2,3,4,5,6,7,8,9,10,11,12]') b";
+  const files = [{ number: 1, name: "0001-t", text: `create table t (b text) strict; ${rows};` }];
+  await fails(program([read("select count(*) from t", "", "n:long")], { files }).open(), "Unavailable", /a test's database is over 100 MB/);
 });
 test("a test's database is the program's once its migrations are in", async () => {
   // One connection has both been a migration's and the program's: nothing of the first is left.

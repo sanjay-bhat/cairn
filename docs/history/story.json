@@ -4953,6 +4953,33 @@
      "sources": [
       "decision:0120"
      ]
+    },
+    {
+     "id": "d0121-guard-dog",
+     "title": "The dog that barked at the postman",
+     "scene": "fork",
+     "caption": "The database refused to open if anything at all in it had changed, even an index that somebody else's tool had put there.",
+     "options": [
+      {
+       "label": "Keep a list of what is ours, and check that",
+       "chosen": true
+      },
+      {
+       "label": "Bark at everything, and keep a guest list"
+      },
+      {
+       "label": "Get rid of the dog"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The hash asked whether anything at all had changed."
+      }
+     ],
+     "sources": [
+      "decision:0121"
+     ]
     }
    ]
   },

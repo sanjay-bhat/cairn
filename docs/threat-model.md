@@ -89,15 +89,17 @@ What holds:
 - **A value is never SQL.** A statement's text is written in the program and fixed when it is compiled; every value is bound. A list is bound as one value too.
 - **No statement but the program's.** The module calls each by its number. The host prepares them all when it opens the database, and takes no SQL after that.
 - **`Db.Read` reads.** The file is opened for reading only, and SQLite's authorizer refuses everything but reading, whatever the module says of its own statements.
-- **One file.** It is the one the project or the command names, inside the project's folder, links followed.
-- **No program changes the tables.** Migrations are applied by `cairn db migrate --apply`, which a person types: all of them or none, after a copy is made.
+- **One file.** It is the one the project or the command names, inside the project's folder, links followed. A journal beside it that names another file isn't handed to SQLite, which could delete that file.
+- **No program changes the tables.** Migrations are applied by `cairn db migrate --apply`, which a person types: all of them or none, after a copy is made. Without `--apply` it lists the tables whose rows they would delete or write over.
+- **Nothing acts behind a statement.** A database with a trigger in it isn't opened. Tables that another tool added can't be named by any program ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)).
 - **A model's program in code mode has no database.** Give it a tool that asks one.
 
 What isn't claimed:
 
 - **That one question can't hold up the rest.** Nothing can interrupt a statement that is running, so a slow one stops the whole program until it is done, a server's other requests with it. Index what strangers can ask by, and put a `limit` on what they can list.
+- **That a statement can't fill the disk.** Sorting more than fits in memory goes to a temporary file, also under `Db.Read`. One that joins a table to itself with nothing to hold it wrote 4.7 GB in 8 seconds. Only the program's author can write such a statement; a value can't make one.
 - **Which rows.** `Db.Read` reads every table. Who may see which row is the program's to check.
-- **Anything against somebody who can write the file.** It isn't encrypted or signed, and neither are the copies that `migrate` leaves beside it. They hold everything the database does, so keep them as carefully and out of git.
+- **Anything against somebody who can write the file.** It isn't encrypted or signed, and neither are the copies that `migrate` leaves beside it. They hold everything the database does, so keep them as carefully and out of git. A new database can be read by whoever your system lets read a new file, which on most is everyone with an account; a copy is as private as its original.
 
 ## A program that serves
 

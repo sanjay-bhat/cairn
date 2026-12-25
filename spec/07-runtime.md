@@ -34,7 +34,7 @@ All struct types of a module are in one recursive type group, so they can refer 
 | Host | v0.1 | Run in CI today (`scripts/test-hosts.mjs`): ten programs that don't wait, two of them `async`, and six that wait, on tasks and on streams | Notes |
 |---|---|---|---|
 | Browsers | Yes | Chromium 159, Firefox 159, and Safari on GitHub's macOS runner (through `safaridriver`), all waiting | Chrome/Edge 119+, Firefox 120+, Safari 18.2+ (Wasm GC). Waiting needs newer ones: Firefox 153 by Mozilla's notice; Chrome 137 and Safari 27 are reported |
-| Node | Yes. A program that waits: from 24 | Node 22, 24 and 26: 24 and 26 wait, 22 runs the ten that don't and refuses the six that do at start (exit code 2) | Node 22 and later; waiting needs a release with JSPI on: 24.20 here, 24.22 in CI |
+| Node | Yes. A program that waits: from 24.20 | Node 22, 24 and 26: 24 and 26 wait, 22 runs the ten that don't and refuses the six that do at start (exit code 2) | Node 22 and later; waiting needs a release with JSPI on, which 24.20 was the first of the 24s to be |
 | Deno | Runs, not promised ([v0.1's promises](../docs/promises.md)) | Deno 2.9.6, waiting | Reported to have what a program that waits needs from 2.4 |
 | Edge workers (Cloudflare Workers first) | Yes | `workerd` of 2026-12-03, waiting with no setting | A worker may not compile WebAssembly from bytes: its own module imports the `.wasm` and passes it to `instantiate` as `module` |
 | Bun | Runs, not promised | Bun 1.4.5, waiting | Its engine is Safari's |

@@ -194,7 +194,7 @@ fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, St
     let mut out = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if name.starts_with('.') || !name.ends_with(".sql") {
+        if name.starts_with('.') || !cairn_compiler::migrations::is_sql(&name) {
             continue;
         }
         let shown = relative(cwd, &path);

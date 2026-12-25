@@ -34,7 +34,7 @@ service is 133 KB of the two together, next to whichever JavaScript engine you r
 
 | Host | Version |
 |---|---|
-| Node | 24 for a program that waits (`async`, `await`, `Http.Serve`): one with JavaScript Promise Integration on, which CI runs as 24.22. Node 22 runs a program that doesn't wait and refuses one that does at start, with exit code 2 |
+| Node | 24.20 or later for a program that waits (`async`, `await`, `Http.Serve`), or that has a database: it is the first 24 with JavaScript Promise Integration on. Node 22 runs a program that doesn't wait and refuses one that does at start, with exit code 2 |
 | Deno | CI runs 2.9.6; reported to have what a program that waits needs from 2.4 |
 | Bun | CI runs 1.4.5 |
 | Cloudflare Workers and other edge workers | the worker imports the `.wasm` itself and hands it to `instantiate` as `module`; it calls `serve.handle(request)` and the loader listens for nothing |

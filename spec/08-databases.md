@@ -1,6 +1,6 @@
 # 8. Databases
 
-Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.md) and cut down to a first release by [decision 0113](../docs/decisions/0113-sqlite-first-and-smaller.md): SQLite, on Node 24.15 or later. What isn't built is under [Later](#later).
+Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.md) and cut down to a first release by [decision 0113](../docs/decisions/0113-sqlite-first-and-smaller.md): SQLite, on Node 24.20 or later ([decision 0121](../docs/decisions/0121-what-the-database-keeps-of-its-tables.md)). What isn't built is under [Later](#later).
 
 ## One `Db`
 
@@ -70,7 +70,9 @@ A program that asks for a database and has none, a file by itself or a project w
 
 A string with a zero character in it is refused on its way in, since SQLite takes one for the end of the text in some places and not in others. Text that another program stored with one may come back cut short there, depending on the version of Node.
 
-The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits is the usual way to meet it.
+The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits, or a `real` that became infinite, is the usual way to meet it.
+
+**SQL's words for text aren't Cairn's.** `lower`, `upper` and `like` know the letters A to Z only, so `lower('Éva')` is `Éva`. `length` counts whole characters, where a string's `Length` counts UTF-16 units: `length('😀')` is 1, and 2 in Cairn. Where it matters, do it in Cairn and store the answer.
 
 ### When it fails
 
@@ -140,18 +142,20 @@ db/
 
 - The compiler applies them in order to a model of the schema, so no database is reached when building. A mistake in one is an error at its line. Two files with one number are an error.
 - A migration holds `create table`, `alter table`, `drop table`, `create index`, `drop index`, and `insert`, `update` and `delete` to move data. A table must be `strict`.
-- The database keeps a table of the migrations applied, each with a hash of its file, whose line endings don't count, since git changes them on Windows. A `Db` whose migrations or tables differ from what the program was checked against is `WrongSchema`, before any statement runs. Names that start with `_cairn` are Cairn's own.
+- The database keeps a table of the migrations applied, each with a hash of its file, whose line endings don't count, since git changes them on Windows. A `Db` whose migrations differ from the program's is `WrongSchema`, before any statement runs. Names that start with `_cairn` are Cairn's own.
+- **It also keeps the list of the tables and indexes they made**, and one that is gone or different is `WrongSchema`, by name. Tables, indexes and views that another tool added are let be, and no program can name them. A trigger is refused wherever it is, since it would change rows that no statement names.
+- A file in `db/` that ends in `.sql`, however that is spelled, and isn't named like `0001-orders.sql` is an error, and so is one that starts with a byte order mark.
 - A program can't change a schema, and `cairn run` never does. It refuses to start a program whose database is behind its migrations, or isn't what they make, and names the command that says more.
 
 **`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, not even by making a file. **`cairn db migrate --apply`** applies all that are waiting, or none:
 
 - The database is copied first, beside itself, as `<file>.backup-` and the time, and the copy is named in the answer. It is the owner's to delete. A new database has nothing to copy.
 - One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole.
-- A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand.
+- A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand, and one that has tables and no migration of the project's: it is most likely another program's.
 - It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered, some get a `503`, and the log says why (`http.instance.failed`). Stop it first.
 - `--format json` gives the same as data. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).
 
-A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch.
+A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch, `insert ... on conflict ... do update` included, by the names those had before the migration, whatever it calls them on its way.
 
 ## Permissions
 
@@ -165,7 +169,7 @@ A destroying migration says so in a line of its own, `-- destroys: orders.note`,
 
 | Host | |
 |---|---|
-| Node 24.15 or later | Works, and is tested |
+| Node 24.20 or later | Works, and is tested |
 | Deno, Bun | Not promised: what lacks the authorizer or the limits is `Unavailable` |
 | `workerd`, a browser | `Unavailable`: there is no database there yet |
 
@@ -173,7 +177,7 @@ A destroying migration says so in a line of its own, `-- destroys: orders.note`,
 
 ## Tests
 
-`cairn test` gives each test a database of its own, in memory, with the project's migrations applied and nothing else in it, and grants the test `Db`. The project's file isn't opened. What one test writes, no other sees.
+`cairn test` gives each test a database of its own, in memory, with the project's migrations applied and nothing else in it, and grants the test `Db`. The project's file isn't opened. What one test writes, no other sees. A test's database holds up to 100 MB; past that a statement is `Unavailable`.
 
 ## Later
 

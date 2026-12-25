@@ -12,7 +12,7 @@
 //   needs           what to say of a Node too old
 const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, named, needs }) => {
   // A comment names what a migration destroys, and could hold anything.
-  const plain = (text) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "?");
+  const plain = (text) => text.replace(/[\p{C}\u2028\u2029]/gu, "?");
   // What follows a command to say the same project again. It is as it was typed, and someone
   // may paste it into a shell, so any but the plainest folder is quoted as shells there read
   // it. Windows has two, which agree on few signs; one they don't agree on isn't repeated.
@@ -24,7 +24,7 @@ const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, n
     return windows ? ` "${named.replace(/[/\\]+$/, "")}"` : ` '${named.replaceAll("'", "'\\''")}'`;
   };
   const version = process.versions.node.split(".").map(Number);
-  if (version[0] < 24 || (version[0] === 24 && version[1] < 15)) {
+  if (version[0] < 24 || (version[0] === 24 && version[1] < 20)) {
     console.error(`error: found Node.js v${process.versions.node}. ${needs}`);
     return 1;
   }
@@ -83,7 +83,7 @@ const dbMigrate = async ({ file, root, shown, folder, migrations, apply, json, n
     for (const [of, what] of [
       [/was changed after it was applied/, "where the project is in git, its log of that file shows what it was"],
       [/isn't among the project's/, `put its file back in \`${folder}\`, or run the version of the project that the database is for`],
-      [/changed by hand/, "undo that change, or put back a copy from before it, then make the change in a migration"],
+      [/ by hand/, "undo that change, or put back a copy from before it, then make the change in a migration"],
       [/last write to the database didn't finish/, `\`cairn db migrate --apply${again()}\` puts it right too`],
     ]) {
       if (of.test(message)) return what;

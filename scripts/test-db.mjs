@@ -6,7 +6,7 @@
 //   node scripts/test-db.mjs --defences   take each defence out in turn, and see a test fail
 //   node scripts/test-db.mjs --measure    how long a slow statement holds the thread, and more
 //
-// Node 24.15 or later; `--from <folder>` tries the two files in another folder.
+// Node 24.20 or later; `--from <folder>` tries the two files in another folder.
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { join } from "node:path";
@@ -119,8 +119,21 @@ const DEFENCES = {
     cut("two of one number", "if (i > 0 && out[i].number === out[i - 1].number) throw", "if (false) throw"),
   ],
   "tables changed by hand are WrongSchema, under any name": [
-    cut("tables changed by hand", '!== (await dbHash(state.schema))) throw', '!== (await dbHash(state.schema)) && false) throw'),
+    cut("tables changed by hand", "if (there === undefined || there[2] !== r[2] || there[3] !== r[3]) throw", "if (there === undefined) throw"),
+    cut("a table or an index taken away by hand", "const there = now.get(dbThing(r));", "const there = now.get(dbThing(r)) ?? r;"),
+    cut("a trigger added by hand", "if (trigger !== undefined) throw", "if (false) throw"),
     cut("a trigger under the tool's name", "/^sqlite_/i.test(name) || ", "/^(sqlite_|_cairn)/i.test(name) || "),
+    cut("the list that is kept is looked at", "if (!Array.isArray(list) || !list.every(row)) throw", "if (!Array.isArray(list)) return []; if (false) throw"),
+    cut("the list that is kept can't go missing", 'has("_cairn_migrations") || has("_cairn_schema") ?', 'has("_cairn_schema") ?'),
+    cut("another program's file isn't taken over", "if (applied.length === 0 && schema.length > 0) throw", "if (false) throw"),
+  ],
+  "what another tool adds is let be, and no program can name it": [
+    cut("a program's tables are its migrations' own", 'state.made.filter((r) => r[0] === "table"', 'state.schema.filter((r) => r[0] === "table"'),
+    cut("what another tool added isn't kept as a migration's", " && !others.has(dbThing(r)));", ");"),
+  ],
+  "a journal that names another file is never handed to SQLite": [
+    cut("a journal's end is looked at", "  throw dbRefused(\"the journal beside the database's file names", "  if (false) throw dbRefused(\"the journal beside the database's file names"),
+    cut("a journal that isn't a file", "if (!there.isFile()) throw", "if (there.isDirectory()) return; if (false) throw"),
   ],
   "tables changed while the program runs are WrongSchema, and a grant still holds": [
     cut("a change while the program runs", 'if (c.ask("pragma schema_version")[0][0] !== version)', "if (false)"),
@@ -241,7 +254,7 @@ const DEFENCES = {
     cut("a migration is held to tables and rows", "if (!DB_MIGRATES.has(does)) return false;", ""),
     cut("a migration can't reach the tool's tables", 'return !/^_cairn/i.test(a ?? "") && ', "return "),
     cut("a migration can't change them through an index", '!(second && /^_cairn/i.test(b ?? ""))', "true"),
-    cut("a migration can't take the tool's names", "if (state.taken) throw", "if (false) throw"),
+    cut("a migration can't take the tool's names", "if (own.some((r) => /^_cairn/i.test(r[1]))) throw", "if (false) throw"),
     cut("a zero character in a migration", 'if (text.includes("\\0")) throw', "if (false) throw"),
     cut("a migration can't load an extension", 'return b !== "load_extension"', "return true"),
   ],
@@ -253,6 +266,9 @@ const DEFENCES = {
   ],
   "two runs of `migrate` at once apply each migration once": [
     cut("`migrate` locks before it looks", 'c.exec("begin immediate"));\n    const state', 'c.exec("begin"));\n    const state'),
+  ],
+  "a test's database is held to 100 MB, and says so": [
+    cut("the most a test's database holds", 'c.exec("pragma max_page_count = 25600");', 'c.exec("pragma max_page_count = 100000");'),
   ],
   "a test's database is the program's once its migrations are in": [
     cut("a test's program has its own limits", "for (const name of Object.keys(limits)) c.made.limits[name] = limits[name];\n    c.exec", "limits = {};\n    c.exec"),

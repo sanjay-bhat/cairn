@@ -270,9 +270,20 @@ fn what_stops_a_migration_is_told_and_changes_nothing() {
     );
     shop.write("db/0001-tables.sql", TABLES);
     shop.by_hand("alter table users add column hand integer");
-    both(1, &["they were changed by hand", "help: undo that change"]);
+    both(
+        1,
+        &[
+            "the database's table `users` isn't as its migrations made it: it was changed by hand",
+            "help: undo that change",
+        ],
+    );
     shop.by_hand("alter table users drop column hand");
+    // Another tool's table is nobody's business but its own.
+    shop.by_hand("create table their_notes (a)");
     told(&["migrate"], 0, &["has every migration"]);
+    shop.write("db/0003-more.SQL", "");
+    both(1, &["db/0003-more.SQL: a migration's file is named by"]);
+    std::fs::remove_file(shop.dir.join("db/0003-more.SQL")).unwrap();
 
     // The file and the project.
     let toml = std::fs::read_to_string(shop.dir.join("cairn.toml")).unwrap();
@@ -387,7 +398,7 @@ fn a_locked_database_and_a_missing_node_are_told() {
     assert_eq!(code, Some(1), "{said}");
     assert!(
         said.contains(
-            "couldn't find `no-such-node`. `cairn db migrate` needs Node.js 24.15 or later"
+            "couldn't find `no-such-node`. `cairn db migrate` needs Node.js 24.20 or later"
         ),
         "{said}"
     );
@@ -396,7 +407,7 @@ fn a_locked_database_and_a_missing_node_are_told() {
         use std::os::unix::fs::PermissionsExt;
         // A Node that says it is older: the same words from the command and from the script.
         let old = shop.dir.join("old-node");
-        for (version, says) in [("v18.1.0", "v18.1.0"), ("v24.14.9", "v24.14.9")] {
+        for (version, says) in [("v18.1.0", "v18.1.0"), ("v24.19.9", "v24.19.9")] {
             let real = &shop.node;
             std::fs::write(&old, format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo {version}; else {{ echo 'Object.defineProperty(process.versions, \"node\", {{ value: \"{}\" }});'; cat; }} | {real} \"$@\"; fi\n", &version[1..])).unwrap();
             std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -404,7 +415,7 @@ fn a_locked_database_and_a_missing_node_are_told() {
             assert_eq!(code, Some(1), "{said}");
             assert!(
                 said.contains(&format!(
-                    "error: found Node.js {says}. `cairn db migrate` needs Node.js 24.15 or later"
+                    "error: found Node.js {says}. `cairn db migrate` needs Node.js 24.20 or later"
                 )),
                 "{said}"
             );

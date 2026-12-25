@@ -1221,6 +1221,18 @@ Record: [0119](../decisions/0119-a-value-is-never-read-before-it-is-set.md).
 
 Record: [0120](../decisions/0120-the-loader-ships-without-indentation.md).
 
+### 0121: what the database keeps of its tables
+
+**Problem.** [0113](#0113-the-databases-first-release) kept one hash of the whole schema. An index added by a person, or a table added by a tool that copies the database, changed it, and the program wouldn't start. The same record promised Node 24.15, where SQLite's side was ready and a program that waits can't run: that came in 24.20.
+
+**Options.** Keep the hash and list what may be added; look at nothing; or keep the list of what the migrations made and ask only that it is still so.
+
+**Chosen.** The third. What the migrations made has to be there as they made it, and the message names what isn't. Anything else is let be, since the authorizer gives a program its migrations' tables only. A trigger is refused, because it changes rows no statement names. Node 24.20 is the oldest promised, and CI runs exactly that one.
+
+**Cost.** The list takes more room than a hash, and an index added by hand goes when a migration makes its table again.
+
+Record: [0121](../decisions/0121-what-the-database-keeps-of-its-tables.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

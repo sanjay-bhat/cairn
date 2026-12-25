@@ -147,7 +147,7 @@ const dbFailure = (e, table) => {
     case 11: // CORRUPT
       return dbError("Unavailable", "the database's file is damaged");
     case 13: // FULL
-      return dbError("Unavailable", "the disk is full");
+      return dbError("Unavailable", "the disk is full, or a test's database is over 100 MB");
     case 26: // NOTADB
       return dbError("Unavailable", "the database's file isn't a SQLite database");
   }
@@ -402,6 +402,7 @@ const dbPlace = async (file, root, making) => {
   try {
     const found = within(real(asked));
     if (!fs.statSync(found).isFile()) throw refused("isn't a file");
+    dbJournal(fs, `${found}-journal`);
     return { path: found, made: true };
   } catch (e) {
     if (dbOurs.has(e)) throw e;
@@ -420,6 +421,33 @@ const dbPlace = async (file, root, making) => {
   const place = within(path.join(folder, path.basename(asked)));
   if (!making) throw dbError("Unavailable", DB_NONE);
   return { path: place, made: false };
+};
+
+// What a write that didn't finish left beside the file, which SQLite undoes when it opens it.
+// Such a journal can end with another file's name and these bytes, for a write to several
+// databases at once, and some versions of SQLite then delete that file, wherever it is. No
+// connection of this one's ever has two databases. So one that ends so came from elsewhere.
+const DB_JOURNAL_ENDS = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+const dbJournal = (fs, path) => {
+  const there = fs.lstatSync(path, { throwIfNoEntry: false });
+  if (there === undefined) return;
+  // A pipe would be waited on for ever.
+  if (!there.isFile()) throw dbRefused("the journal beside the database's file isn't a file");
+  let file;
+  try {
+    file = fs.openSync(path, "r");
+    const { size } = fs.fstatSync(file);
+    const end = new Uint8Array(8);
+    if (size < 8 || fs.readSync(file, end, 0, 8, size - 8) < 8) return;
+    for (let i = 0; i < 8; i++) if (end[i] !== DB_JOURNAL_ENDS[i]) return;
+  } catch (e) {
+    // Whoever was writing is done.
+    if (e?.code === "ENOENT") return;
+    throw dbError("Unavailable", "the journal beside the database's file can't be read");
+  } finally {
+    if (file !== undefined) fs.closeSync(file);
+  }
+  throw dbRefused("the journal beside the database's file names a file of another program's, and opening the database could delete it");
 };
 
 // ---- A connection ----
@@ -445,7 +473,7 @@ const dbPatient = async (wait, f, over) => {
 // That a connection keeps its limits, and checks references or doesn't, as it was asked to.
 const dbHeld = (c, limits, keys) => {
   for (const name of Object.keys(limits)) {
-    if (c.made.limits[name] !== limits[name]) throw dbError("Unavailable", "this host's SQLite doesn't keep its limits: Node 24.15 or later does");
+    if (c.made.limits[name] !== limits[name]) throw dbError("Unavailable", "this host's SQLite doesn't keep its limits: Node 24.20 or later does");
   }
   if (c.ask("pragma foreign_keys")[0][0] !== (keys ? 1n : 0n)) throw dbError("Unavailable", "this host's SQLite doesn't check references");
 };
@@ -470,7 +498,7 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
       limits,
     });
   } catch (e) {
-    throw isInteger(e?.errcode) ? dbFailure(e) : dbError("Unavailable", "this host's SQLite can't be opened as `Std.Db` needs: Node 24.15 or later can");
+    throw isInteger(e?.errcode) ? dbFailure(e) : dbError("Unavailable", "this host's SQLite can't be opened as `Std.Db` needs: Node 24.20 or later can");
   }
   const { prepare, exec, setAuthorizer, enableDefensive, enableLoadExtension, close } = made;
   let ours = false;
@@ -499,7 +527,7 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
   try {
     // Older hosts take the options and ignore what they don't know, so each is looked for.
     const held = typeof setAuthorizer === "function" && typeof enableDefensive === "function" && made.limits !== undefined;
-    if (!held) throw dbError("Unavailable", "this host's SQLite can't hold a program to its grant: Node 24.15 or later can");
+    if (!held) throw dbError("Unavailable", "this host's SQLite can't hold a program to its grant: Node 24.20 or later can");
     apply(enableDefensive, made, [true]);
     // Off already, by `allowExtension`. Deno has no such function.
     if (typeof enableLoadExtension === "function") apply(enableLoadExtension, made, [false]);
@@ -513,7 +541,7 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
       c.prepare("pragma user_version");
       asked = false;
     } catch {}
-    if (!asked) throw dbError("Unavailable", "this host's SQLite doesn't ask before it acts: Node 24.15 or later does");
+    if (!asked) throw dbError("Unavailable", "this host's SQLite doesn't ask before it acts: Node 24.20 or later does");
     // Deno 2.9 gives a statement that failed as one with no rows, and a failure of `exec` with
     // no number. An answer cut short in silence is worse than none.
     for (const failing of [() => c.exec("nonsense"), () => c.mine(() => c.prepare("select abs(-9223372036854775807 - 1)").iterate().next())]) {
@@ -523,7 +551,7 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
       } catch (e) {
         told = isInteger(e?.errcode);
       }
-      if (!told) throw dbError("Unavailable", "this host's SQLite doesn't tell of every failure: Node 24.15 or later does");
+      if (!told) throw dbError("Unavailable", "this host's SQLite doesn't tell of every failure: Node 24.20 or later does");
     }
   } catch (e) {
     c.close();
@@ -534,8 +562,8 @@ const dbConnect = (Database, place, { reads, limits, guard, keys }) => {
 
 // ---- What was applied ----
 
-// SQLite's own, and those two. Nothing else is left out of the hash, whatever its name: a
-// trigger called `_cairn_x` could write rows as well as any other.
+// SQLite's own, and those two. Nothing else is left out, whatever its name: a trigger called
+// `_cairn_x` could write rows as well as any other.
 const dbHidden = ([type, name, on]) => /^sqlite_/i.test(name) || (type === "table" && (name === "_cairn_migrations" || name === "_cairn_schema") && on === name);
 
 // Migrations in the order of their numbers, which must be whole, from 1, and used once.
@@ -548,25 +576,38 @@ const dbInOrder = (list) => {
   return out;
 };
 
-// What the database holds: the migrations applied to it, the hash kept of its tables, and
-// its tables now, as SQLite wrote them down. Read together, so that they agree.
+// The list the database keeps of what its migrations made: `[type, name, on, sql]` for each,
+// as SQLite wrote it down. A file can hold anything, so it is read as anything.
+const dbKept = (text) => {
+  let list;
+  try {
+    list = dbParse(text);
+  } catch {}
+  const row = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => typeof v === "string");
+  if (!Array.isArray(list) || !list.every(row)) throw dbError("WrongSchema", "the list the database keeps of its tables was changed by hand");
+  return list;
+};
+const dbThing = ([type, name]) => `${type} ${name}`;
+// For a message. Someone else may have named it.
+const dbShown = ([type, name]) => `${type} \`${name.slice(0, 80).replace(/[\p{C}\u2028\u2029\x60]/gu, "?")}\``;
+
+const dbSchema = (c) => c.ask("select type, name, tbl_name, sql from sqlite_schema order by type, name");
+
+// What the database holds: the migrations applied to it, the list kept of what they made, and
+// what is there now. Read together, so that they agree.
 const dbState = (c) => {
   const begun = !c.made.isTransaction;
   if (begun) c.exec("begin");
   try {
-    const rows = c.ask("select type, name, tbl_name, sql from sqlite_schema order by type, name");
+    const rows = dbSchema(c);
     const has = (name) => rows.some((r) => r[0] === "table" && r[1] === name);
-    const schema = rows.filter((r) => !dbHidden(r));
     return {
       applied: has("_cairn_migrations")
         ? c.ask("select number, name, sha256 from _cairn_migrations order by number").map((r) => ({ number: Number(r[0]), name: r[1], sha256: r[2] }))
         : [],
-      kept: has("_cairn_schema") ? c.ask("select sha256 from _cairn_schema")[0]?.[0] : undefined,
-      schema: dbQuote(schema),
-      // A virtual table runs code of its own: only an ordinary one may be used.
-      tables: schema.filter((r) => r[0] === "table" && !/^\s*create\s+virtual\b/i.test(r[3])).map((r) => r[1]),
-      // Names that are the tool's, on things the tool didn't make.
-      taken: schema.some((r) => /^_cairn/i.test(r[1])),
+      // Both are there, or neither is.
+      made: has("_cairn_migrations") || has("_cairn_schema") ? dbKept(has("_cairn_schema") ? c.ask("select made from _cairn_schema")[0]?.[0] : undefined) : [],
+      schema: rows.filter((r) => !dbHidden(r)),
     };
   } finally {
     if (begun) c.exec("rollback");
@@ -588,14 +629,25 @@ const dbPending = async (state, wanted) => {
   for (const m of wanted) {
     if (m.number < last && !applied.some((a) => a.number === m.number)) throw wrong(`migration ${m.number} wasn't applied, and ${last}, which comes after it, was: give it the next number`);
   }
-  if ((state.kept ?? (await dbHash("[]"))) !== (await dbHash(state.schema))) throw wrong("the database's tables aren't what its migrations made: they were changed by hand");
+  // What the migrations made is there as they made it. A tool that copies the database, or
+  // looks into it, adds tables and indexes of its own, which no program can name. But a
+  // trigger does more than the statement that sets it off says, so there may be none.
+  const { made, schema } = state;
+  if (applied.length === 0 && schema.length > 0) throw wrong(`the database has a ${dbShown(schema[0])} already, which no migration made: is the file another program's?`);
+  const now = new Map(schema.map((r) => [dbThing(r), r]));
+  for (const r of made) {
+    const there = now.get(dbThing(r));
+    if (there === undefined || there[2] !== r[2] || there[3] !== r[3]) throw wrong(`the database's ${dbShown(r)} isn't as its migrations made it: it was ${there === undefined ? "taken away" : "changed"} by hand`);
+  }
+  const trigger = schema.find((r) => r[0] === "trigger");
+  if (trigger !== undefined) throw wrong(`the database has a ${dbShown(trigger)}, which was added by hand: it would change rows that no statement of the program's names`);
   return pending;
 };
 
 // The class that opens a database, from what the host gave: the class, or the module it is in.
 const dbClass = (given) => {
   const made = typeof given === "function" ? given : (given?.Database ?? given?.DatabaseSync);
-  if (typeof made !== "function") throw dbError("Unavailable", "this host has no SQLite yet: Node 24.15 or later has");
+  if (typeof made !== "function") throw dbError("Unavailable", "this host has no SQLite yet: Node 24.20 or later has");
   return made;
 };
 const dbDriver = async (open) => {
@@ -609,11 +661,15 @@ const dbDriver = async (open) => {
 
 // @region db-test: how migrations are applied, by `cairn db migrate`, and for a test in a
 // database of its own. No program's loader has it.
-const dbMigrated = "create table if not exists _cairn_migrations (number integer primary key, name text not null, sha256 text not null, applied integer not null) strict; create table if not exists _cairn_schema (id integer primary key check (id = 1), sha256 text not null) strict";
+const dbMigrated = "create table if not exists _cairn_migrations (number integer primary key, name text not null, sha256 text not null, applied integer not null) strict; create table if not exists _cairn_schema (id integer primary key check (id = 1), made text not null) strict";
 
 // Applies migrations inside a transaction the caller opened, each with its row, and keeps
 // the hash of what they made. The caller rolls back if it throws.
 const dbApply = async (c, pending, now) => {
+  // What another tool added is still its own when these are done.
+  const before = dbState(c);
+  const made = new Set(before.made.map(dbThing));
+  const others = new Set(before.schema.map(dbThing).filter((thing) => !made.has(thing)));
   c.exec(dbMigrated);
   for (const m of pending) {
     const failed = (why) => dbError("Failed", `migration ${m.number} can't be applied: ${why}`);
@@ -635,9 +691,9 @@ const dbApply = async (c, pending, now) => {
   // its own name without its rows' children going with it. They are checked now.
   const [broken] = c.ask("select \"table\" from pragma_foreign_key_check limit 1");
   if (broken !== undefined) throw dbError("Failed", `the migrations leave a row of \`${broken[0]}\` that refers to one that isn't there`);
-  const state = dbState(c);
-  if (state.taken) throw dbError("Failed", "a migration may not make a table whose name starts with `_cairn`");
-  c.ask("insert into _cairn_schema (id, sha256) values (1, ?) on conflict (id) do update set sha256 = excluded.sha256", await dbHash(state.schema));
+  const own = dbSchema(c).filter((r) => !dbHidden(r) && !others.has(dbThing(r)));
+  if (own.some((r) => /^_cairn/i.test(r[1]))) throw dbError("Failed", "a migration may not make a table whose name starts with `_cairn`");
+  c.ask("insert into _cairn_schema (id, made) values (1, ?) on conflict (id) do update set made = excluded.made", dbQuote(own));
 };
 
 // What a migration may do: make, change and drop tables and indexes, and move rows. SQLite
@@ -679,6 +735,8 @@ const dbInMemory = async (Database, migrations, { reads, limits, guard, keys }) 
   const files = await dbTests.get(migrations);
   const c = dbConnect(Database, ":memory:", { reads: false, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false });
   try {
+    // 100 MB of its pages. All of it is in memory, and a migration can write more than it reads.
+    c.exec("pragma max_page_count = 25600");
     c.exec("begin");
     await dbApply(c, files, () => 0n);
     c.exec("commit");

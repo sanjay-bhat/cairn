@@ -578,6 +578,28 @@ test("a run of `migrate` killed half way leaves the database as it was", async (
   same((await plan({ file: "app.db", root, migrations: slow, open })).pending.length, 2);
   same(raw(root, "select name from sqlite_schema where name = 't'"), []);
 });
+test("a journal that names another file is never handed to SQLite", async () => {
+  const root = await ready();
+  const journal = join(root, "app.db-journal");
+  // How SQLite ends one of a write to several databases: a name, its length, its sum, and these.
+  const other = join(folder(), "keep");
+  const name = Buffer.from(other);
+  const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+  length.writeUInt32BE(name.length);
+  sum.writeUInt32BE(name.reduce((a, b) => a + b, 0));
+  fs.writeFileSync(other, "");
+  fs.writeFileSync(journal, Buffer.concat([Buffer.alloc(516), name, length, sum, Buffer.from("d9d505f920a163d7", "hex")]));
+  const every = [() => program([NAMES], { root }).open(), () => plan({ file: "app.db", root, migrations: FILES, open }), () => migrate({ file: "app.db", root, migrations: FILES, open })];
+  for (const f of every) await fails(f(), "Refused", /journal beside the database's file names a file of another program's/);
+  yes(fs.existsSync(other) && fs.existsSync(journal), "a file is gone");
+  fs.rmSync(journal);
+  fs.mkdirSync(journal);
+  for (const f of every) await fails(f(), "Refused", /journal beside the database's file isn't a file/);
+  fs.rmdirSync(journal);
+  // One of nothing is nothing.
+  fs.writeFileSync(journal, "");
+  await opened([NAMES], { root });
+});
 test("a copy has a backup's name only when it is whole", async () => {
   const root = await ready(FILES.slice(0, 1));
   const { DatabaseSync, backup } = await import("node:sqlite");
@@ -603,7 +625,7 @@ test("a migration's line endings may change, as git changes them on Windows", as
 });
 test("a migration may change tables, indexes and rows, and nothing else", async () => {
   const root = await ready(FILES.slice(0, 1));
-  for (const text of ["commit", "commit; create table t (a); begin", "end; select 1", "rollback", "savepoint s", `attach '${join(root, "b.db")}' as b`, "pragma foreign_keys = off", "create view v as select 1", "create trigger t after insert on people begin select 1; end", "create temp table t (a)", "create virtual table t using fts5 (a)", "select load_extension('x')", "drop table _cairn_migrations", "delete from _cairn_migrations where true", "insert into _cairn_migrations values (9, 'x', 'x', 1)", "create table _cairn_mine (a)", "create table _CAIRN_mine (a)", "create index _cairn_i on people (name)", "create index i on _cairn_migrations (name)", "alter table _cairn_migrations add column z", "select sha256 from _cairn_schema"]) {
+  for (const text of ["commit", "commit; create table t (a); begin", "end; select 1", "rollback", "savepoint s", `attach '${join(root, "b.db")}' as b`, "pragma foreign_keys = off", "create view v as select 1", "create trigger t after insert on people begin select 1; end", "create temp table t (a)", "create virtual table t using fts5 (a)", "select load_extension('x')", "drop table _cairn_migrations", "delete from _cairn_migrations where true", "insert into _cairn_migrations values (9, 'x', 'x', 1)", "create table _cairn_mine (a)", "create table _CAIRN_mine (a)", "create index _cairn_i on people (name)", "create index i on _cairn_migrations (name)", "alter table _cairn_migrations add column z", "select made from _cairn_schema"]) {
     await fails(migrate({ file: "app.db", root, migrations: [FILES[0], { number: 2, name: "0002-bad", text }], open }), "Failed", /a migration may not|may not call/, text);
   }
   await fails(migrate({ file: "app.db", root, migrations: [FILES[0], { number: 2, name: "0002-bad", text: "alter table people rename to _cairn_people" }], open }), "Failed", /`_cairn`/);

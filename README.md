@@ -69,7 +69,7 @@ That's the whole idea. Models write a lot of code, quickly, and you run it with 
 - 🧠 **Made for the one writing it.** Every error has a code that never changes, about two in five come with a fix a tool can apply, which says if it is certain or a guess, and `--format json` hands it all to an agent. Write `todo()` anywhere and the compiler says what fits there: its type, every name in scope, what those types are made of.
 - 🔐 **Permissions you can read.** `uses Net`, `uses Db.Read`, checked by the compiler, and refused by the host unless granted. "What's the worst this code can do?" has an answer one line long.
 - 🦀 **Rust's habits in C#'s clothes.** No `null`, no exceptions, no forgotten `match` case. `Option`, `Result` and `?`, in syntax you can read on day one.
-- 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd. One that waits for something needs a recent one: Node 24, or a browser from this year.
+- 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd. One that waits for something needs a recent one: Node 24.20, or a browser from this year.
 - 🤝 **Polite to JavaScript, not trusting.** `extern` bindings check every value that crosses: read once, never coerced, and a `Map` that lies about itself is caught out.
 - 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if `cairn check` says "no errors", the program builds.
 

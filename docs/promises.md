@@ -56,5 +56,5 @@ It doesn't choose a version for you: npm does that. Install an exact one (`npm i
 ## What isn't promised
 
 - **Fixes for old versions.** Only the latest release gets them, security fixes too. Additions go into `0.1.x` so that staying on it is staying on the latest; the day `0.2` is out, `0.1` gets no more. Cairn is one person's project, with AI doing much of the typing.
-- **Places it isn't tested as a promise:** Deno and Bun run the npm package today, and nothing here says they will tomorrow. Node 22 or later is the promise, and Node 24 for a program that waits.
+- **Places it isn't tested as a promise:** Deno and Bun run the npm package today, and nothing here says they will tomorrow. Node 22 or later is the promise, and Node 24.20 for a program that waits (`await`): the earlier 24s can't pause one.
 - **That it is finished.** [The roadmap](roadmap.html) says what isn't there. What the compiler can't build yet is refused by name, with code `C0301`, never built wrong on purpose.

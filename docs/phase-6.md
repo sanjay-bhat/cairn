@@ -16,7 +16,7 @@ The phase ends with a security audit and a readiness score, as every phase from 
 
 | Milestone | Status |
 |---|---|
-| M1. The database | Built (25 December 2026), on Node 24.15 or later. An independent review is under way |
+| M1. The database | Built (25 December 2026), on Node 24.20 or later. Reviewed by a fresh agent, and what it found is fixed ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)) |
 | M2. Asking a model | Built and reviewed (25 December 2026), against stand-ins for both providers. Not yet tried on a real one with a paid key |
 | M3. Tools, chats and agents | Not planned in detail yet |
 

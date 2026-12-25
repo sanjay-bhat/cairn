@@ -372,6 +372,41 @@ fn what_a_migration_takes_from_the_rows_there_are_is_listed() {
     assert_eq!(losses(SHOP), Default::default());
 }
 
+// The review of 25 December 2026: both were listed as taking nothing.
+#[test]
+fn what_a_migration_takes_is_listed_whatever_it_calls_the_table() {
+    let of = |text: &str| {
+        let l = losses(text);
+        [l.destroys, l.deletes, l.updates].map(|names| names.join(" "))
+    };
+    let over = "insert into users (id, name) select id, name from users where true
+        on conflict (id) do update set name = '';";
+    assert_eq!(of(over), ["", "", "users"]);
+    let kept = "insert into users (id, name) values (1, 'a') on conflict (id) do nothing;";
+    assert_eq!(of(kept), ["", "", ""]);
+    // The old table comes back under its own name.
+    let round = "alter table users rename to old_users;
+        create table users (id integer primary key) strict;
+        alter table users rename to fresh_users;
+        alter table old_users rename to users;
+        delete from users where true; delete from fresh_users where true;";
+    assert_eq!(of(round), ["", "users", ""]);
+    let aside = "alter table Users rename to gone; update gone set name = '' where true;
+        delete from gone where id = 1;";
+    assert_eq!(of(aside), ["", "users", "users"]);
+    // What goes is named as it was before, too.
+    let dropped = "-- destroys: gone, orders.total
+        alter table users rename to gone; drop table gone;
+        alter table orders rename column cents to total; alter table orders drop column total;";
+    assert_eq!(of(dropped), ["users orders.cents", "", ""]);
+    // A table made again after it was dropped is another one: rows of the first were
+    // deleted, and the second's are its own.
+    let again = "-- destroys: users
+        delete from users where id = 1; drop table users;
+        create table users (id integer primary key) strict; delete from users where id = 2;";
+    assert_eq!(of(again), ["users", "users", ""]);
+}
+
 #[test]
 fn a_migration_that_destroys_says_so() {
     let made = migrate(&[SHOP, "alter table users drop column age;"]);

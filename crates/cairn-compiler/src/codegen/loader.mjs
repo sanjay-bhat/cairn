@@ -5885,7 +5885,8 @@ export async function instantiate(given = {}) {
   if (waiting && !canWait) {
     throw new CairnHostError(
       "this program waits for a task (`await`), and this host can't pause WebAssembly while " +
-        "a promise settles: it has no JavaScript Promise Integration (`WebAssembly.Suspending`)",
+        "a promise settles: it has no JavaScript Promise Integration (`WebAssembly.Suspending`). " +
+        "Node has it from 24.20",
     );
   }
   const unknown = needed.find((name) => name !== "jspi");
@@ -7034,7 +7035,8 @@ export async function run() {
     // plain one is repeated (`again` in `db-command.mjs`).
     const { relative } = await import("node:path");
     const { realpathSync } = await import("node:fs");
-    const at = relative(process.cwd(), realpathSync(kept.root ?? "."));
+    // Both as the system spells them: Windows has a short name for a long one.
+    const at = relative(realpathSync.native("."), realpathSync.native(kept.root ?? "."));
     const where = /^(\.\.([\\/]\.\.)*)?$/.test(at) ? "" : /^[\w./+:\\][\w./+:\\-]*$/.test(at) ? ` ${at}` : ' "the project\'s folder"';
     const does = `${hostEnv("CAIRN_RUN_AS") ?? "cairn"} db migrate`;
     console.error(`error: ${late.why}. The program didn't start\nhelp: \`${does}${where}\` ${late.behind ? `says what is to be applied, and \`${does} --apply${where}\` applies it` : "says what to do"}`);

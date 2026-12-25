@@ -523,11 +523,11 @@ try {
     }
     {
       const old = join(work, "old-node.mjs");
-      writeFileSync(old, 'Object.defineProperty(process.versions, "node", { value: "24.14.9" });\n');
+      writeFileSync(old, 'Object.defineProperty(process.versions, "node", { value: "24.19.9" });\n');
       const env = { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(old)}` };
       const [a, b] = [spawnSync(cairn, ["db", "migrate"], { cwd: dirs[0], encoding: "utf8", env }), spawnSync(process.execPath, [npm, "db", "migrate"], { cwd: dirs[1], encoding: "utf8", env })];
       same("db migrate, a Node too old", a, b);
-      if (b.status !== 1 || !b.stderr.includes("found Node.js v24.14.9. `cairn db migrate` needs Node.js 24.15 or later")) bad.push(`db migrate, a Node too old: npm said, with ${b.status}: ${b.stderr}`);
+      if (b.status !== 1 || !b.stderr.includes("found Node.js v24.19.9. `cairn db migrate` needs Node.js 24.20 or later")) bad.push(`db migrate, a Node too old: npm said, with ${b.status}: ${b.stderr}`);
     }
     // The folder is said again in the hint, which someone may paste: it comes out quoted.
     {

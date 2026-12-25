@@ -66,13 +66,34 @@ fn named(file: &str) -> Option<(u32, &str)> {
     Some((digits.parse().ok().filter(|n| *n > 0)?, name))
 }
 
+/// Whether a file of `db` is meant as a migration. `0002-b.SQL` is, and is told that it is
+/// named wrongly: left out in silence, its tables would be missing.
+pub fn is_sql(file: &str) -> bool {
+    let ending = file.len().checked_sub(4).and_then(|at| file.get(at..));
+    ending.is_some_and(|e| e.eq_ignore_ascii_case(".sql"))
+}
+
+/// A message with nothing in it that a terminal would obey, or that hides itself: it holds a
+/// file's name and its words, and the project may be someone else's.
+fn shown(message: &str) -> String {
+    let hidden = |c: char| c != '\n' && (c.is_control() || crate::syntax::lexer::invisible(c));
+    message
+        .chars()
+        .map(|c| if hidden(c) { '?' } else { c })
+        .collect()
+}
+
 /// The database the files of `db` make, each a path as a message shows it and its text. A
 /// file that isn't `.sql` is none of its business.
 pub fn database(files: Vec<(String, String)>) -> Result<Database, String> {
+    made(files).map_err(|why| shown(&why))
+}
+
+fn made(files: Vec<(String, String)>) -> Result<Database, String> {
     let mut migrations: Vec<(String, MigrationFile)> = Vec::new();
     for (path, text) in files {
         let file = path.rsplit(['/', '\\']).next().unwrap_or(&path);
-        if !file.ends_with(".sql") {
+        if !is_sql(file) {
             continue;
         }
         let Some((number, name)) = named(file) else {
@@ -80,6 +101,11 @@ pub fn database(files: Vec<(String, String)>) -> Result<Database, String> {
                 "{path}: a migration's file is named by its number, from 0001, and what it does, like `0001-orders.sql`"
             ));
         };
+        if text.starts_with('\u{feff}') {
+            return Err(format!(
+                "{path}: it starts with a byte order mark, which nobody can see and SQL doesn't know: save it as UTF-8 without one"
+            ));
+        }
         let made = MigrationFile {
             number,
             name: name.to_string(),
@@ -137,14 +163,14 @@ impl Database {
 mod tests {
     use super::*;
 
-    fn made(files: &[(&str, &str)]) -> Result<Database, String> {
+    fn of(files: &[(&str, &str)]) -> Result<Database, String> {
         let own = |(a, b): &(&str, &str)| (a.to_string(), b.to_string());
         database(files.iter().map(own).collect())
     }
 
     #[test]
     fn a_folder_of_migrations_makes_a_schema() {
-        let db = made(&[
+        let db = of(&[
             ("db/0002-more.sql", "alter table a add column c text;"),
             ("db/README.md", "not SQL"),
             (
@@ -156,7 +182,7 @@ mod tests {
         let names: Vec<&str> = db.migrations.iter().map(|m| &*m.name).collect();
         assert_eq!(names, ["0001-first", "0002-more"]);
         assert_eq!(db.schema.table("a").unwrap().columns.len(), 2);
-        assert!(made(&[]).unwrap().migrations.is_empty());
+        assert!(of(&[]).unwrap().migrations.is_empty());
     }
 
     #[test]
@@ -167,24 +193,38 @@ mod tests {
             "0000-a.sql",
             "0001.sql",
             "0001-a b.sql",
+            "0002-b.SQL",
         ] {
-            let why = made(&[(&format!("db/{file}"), "")]).unwrap_err();
+            let why = of(&[(&format!("db/{file}"), "")]).unwrap_err();
             assert!(why.starts_with(&format!("db/{file}: ")), "{why}");
         }
-        let why = made(&[("db/0001-a.sql", "create table a (\n  id integr\n) strict;")]);
+        let why = of(&[("db/0001-a.sql", "create table a (\n  id integr\n) strict;")]);
         assert!(why.unwrap_err().starts_with("db/0001-a.sql:2:6: "));
         let one = "create table a (id integer primary key) strict;";
         let two = "create table b (id integer primary key) strict;";
-        let why = made(&[("db/0001-a.sql", one), ("db/0001-b.sql", two)]);
+        let why = of(&[("db/0001-a.sql", one), ("db/0001-b.sql", two)]);
         assert!(why.unwrap_err().contains("the same number"));
+    }
+
+    // The review of 25 December 2026.
+    #[test]
+    fn a_wrong_file_cant_speak_to_the_terminal() {
+        let bad = "create table a (\"\u{1b}[2J\u{202e}b\" integr) strict;";
+        let why = of(&[("db/0001-a.sql", bad)]).unwrap_err();
+        assert!(!why.contains(['\u{1b}', '\u{202e}']), "{why:?}");
+        let why = of(&[("db/\u{1b}[31m.sql", "")]).unwrap_err();
+        assert!(why.starts_with("db/?[31m.sql: "), "{why:?}");
+        let marked = "\u{feff}create table a (id integer primary key) strict;";
+        let why = of(&[("db/0001-a.sql", marked)]).unwrap_err();
+        assert!(why.contains("byte order mark"), "{why}");
     }
 
     // git on Windows writes `\r\n` for `\n`: the migration is the same one.
     #[test]
     fn a_line_ending_doesnt_change_a_migrations_hash() {
         let text = "create table a (id integer primary key) strict;\n-- done\n";
-        let one = made(&[("db/0001-a.sql", text)]).unwrap();
-        let two = made(&[("db/0001-a.sql", &text.replace('\n', "\r\n"))]).unwrap();
+        let one = of(&[("db/0001-a.sql", text)]).unwrap();
+        let two = of(&[("db/0001-a.sql", &text.replace('\n', "\r\n"))]).unwrap();
         assert_eq!(one.migrations[0].sha256, two.migrations[0].sha256);
         assert_eq!(two.schema.tables().count(), 1);
         // What the host's half gives for the same text (`scripts/test-db-transactions.mjs`).

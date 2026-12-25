@@ -892,6 +892,10 @@ Decision 120 is about packing. Cairn has a rule for how big a program may be, wr
 
 It still didn't quite fit, so the suitcase got a little bigger, in writing, with a reason and a date. That is the difference between changing a rule and breaking one.
 
+Decision 121 is about a guard dog. The database used to remember one number that stood for the shape of all its tables, and if the number was different the program refused to start. Very safe. It also barked at the postman, the neighbours and the wind: put one harmless index in there with another tool and nothing worked until you took it out. Now it keeps a *list* of what your migrations made, checks that each of those is still as it was, and says which one isn't. Strangers may visit. Only a trigger, which is a table's way of doing things behind your back, is still thrown out on sight.
+
+The same day, a machine that runs our tests on the oldest Node we had promised told us that no program with a database ran there at all. We had promised it from reading. Promises made from reading are guesses in a nice suit.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

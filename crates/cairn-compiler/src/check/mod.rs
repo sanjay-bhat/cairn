@@ -8317,7 +8317,7 @@ impl Checker<'_> {
                     return self.call_followed(&sig, &[], None, args, &id.name, span);
                 }
                 if self.lookup_local(&id.name).is_none() {
-                    if let Some(t) = self.builtin_ctor(&id.name, args, expected) {
+                    if let Some(t) = self.builtin_ctor(&id.name, args, expected, span) {
                         return t;
                     }
                     if let Some(owner) = self.ctx.self_def.clone() {
@@ -9799,10 +9799,17 @@ impl Checker<'_> {
         }
     }
 
-    fn builtin_ctor(&mut self, name: &str, args: &[Arg], expected: Option<&Ty>) -> Option<Ty> {
+    /// `at` is the whole call, which is what an empty one is wrong about.
+    fn builtin_ctor(
+        &mut self,
+        name: &str,
+        args: &[Arg],
+        expected: Option<&Ty>,
+        at: Span,
+    ) -> Option<Ty> {
         let one = |c: &mut Self, want: Option<Ty>| -> Ty {
             if args.len() != 1 {
-                let span = args.first().map(|a| a.value.span).unwrap_or_default();
+                let span = args.first().map_or(at, |a| a.value.span);
                 c.err(Diagnostic::error(
                     "C0205",
                     format!("`{name}` takes 1 argument, found {}", args.len()),

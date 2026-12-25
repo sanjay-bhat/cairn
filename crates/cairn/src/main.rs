@@ -1782,6 +1782,8 @@ fn run_command(args: &[String]) -> Outcome {
         Ok(dir) => dir,
         Err(e) => return Outcome::fail(format!("{notes}{e}")),
     };
+    // Where a program that serves gives its signs of life.
+    let alive = dir.join("alive");
     let stem = Path::new(&o.file)
         .file_stem()
         .map_or("program".into(), |s| s.to_string_lossy().into_owned());
@@ -1825,7 +1827,6 @@ fn run_command(args: &[String]) -> Outcome {
         }
         // A program that serves stops when this command is gone (the loader's `run`).
         command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
-        let alive = dir.join("alive");
         command.env("CAIRN_RUN_ALIVE", &alive);
         let mut child = command
             .spawn()
@@ -1833,7 +1834,7 @@ fn run_command(args: &[String]) -> Outcome {
         // An interrupt or a request to stop sent to this command is the program's:
         // it is handed on, and this command waits for the program to finish.
         #[cfg(unix)]
-        signals::hand_on_to(child.id(), alive);
+        signals::hand_on_to(child.id(), alive.clone());
         let ended = child
             .wait()
             .map_err(|e| format!("error: couldn't wait for {node}: {e}"));
@@ -1841,6 +1842,11 @@ fn run_command(args: &[String]) -> Outcome {
         signals::ended();
         ended
     });
+    // A program that serves says so when it is over, and with what code. An interrupt that
+    // comes after that ends only Node's leaving.
+    let over = std::fs::read_to_string(&alive)
+        .ok()
+        .and_then(|said| Some((said.strip_prefix("over ")?.parse().ok()?, String::new())));
     let _ = std::fs::remove_dir_all(&dir);
     match result {
         Ok(status) => match status.code() {
@@ -1851,9 +1857,9 @@ fn run_command(args: &[String]) -> Outcome {
             },
             // Ended by the interrupt or the stop it was handed: 128 and the signal's number,
             // as a shell has it, and nothing to say, as nothing went wrong.
-            None => match signals::stopped_code(&status) {
+            None => match over.or_else(|| signals::stopped_code(&status)) {
                 Some((code, stderr)) => Outcome {
-                    success: false,
+                    success: code == 0,
                     code: Some(code),
                     stderr,
                     ..Outcome::default()

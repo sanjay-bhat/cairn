@@ -3504,6 +3504,8 @@ function makeServer(options, spawn, emit, panicLog) {
   let unasked = 0;
   let barren = 0;
   const soon = () => unmade + unasked;
+  // Why the last instance that never served didn't, as the log was told it.
+  let unable = null;
   let finish;
   const finished = new Promise((resolve) => (finish = resolve));
   let heard;
@@ -3569,6 +3571,19 @@ function makeServer(options, spawn, emit, panicLog) {
     return { status, headers, body: bodiless ? "" : a.content };
   };
 
+  // An instance the server started never served: said once for each reason until one does,
+  // or a request waiting on a program that can't start would fill the log with it.
+  const unstarted = (error) => {
+    const why = String(error?.message ?? error);
+    if (why === unable) return;
+    unable = why;
+    try {
+      emit("ERROR", "Std.Http", "http.instance.failed", why, [["error.kind", asPanic(error) ? "Panic" : "Host"]]);
+    } catch {
+      // What the host's log throws doesn't change what the server does next.
+    }
+  };
+
   // Starts as many instances as there are requests waiting, up to the pool's size.
   const grow = () => {
     while (!stopped && soon() < queue.length && seats.size + unmade < maxInstances) {
@@ -3597,7 +3612,7 @@ function makeServer(options, spawn, emit, panicLog) {
               unmade = Math.max(0, unmade - 1);
               barren++;
             }
-            emit("ERROR", "Std.Http", "http.instance.failed", String(error?.message ?? error), [["error.kind", "Host"]]);
+            unstarted(error);
             grow();
           },
         );
@@ -4077,6 +4092,7 @@ function makeServer(options, spawn, emit, panicLog) {
             mine.entered = true;
             settle();
             barren = 0;
+            unable = null;
             open();
           }
           // A request left unanswered (its handler was never reached) is answered now.
@@ -4164,6 +4180,7 @@ function makeServer(options, spawn, emit, panicLog) {
       const job = mine.current;
       mine.current = null;
       const served = mine.asked;
+      const started = mine.awaited;
       leave();
       sent();
       const theirs = job && root && job.root !== root;
@@ -4185,6 +4202,11 @@ function makeServer(options, spawn, emit, panicLog) {
           } catch {
             // What the host's log throws doesn't change how the instance ended.
           }
+        } else if (started) {
+          // One the server started for the requests waiting, over before it served: nobody
+          // else hears why (the first instance's end is the command's to tell), and all a
+          // caller sees is a `503`.
+          unstarted(error);
         }
       }
       drained();
@@ -4231,17 +4253,20 @@ function makeServer(options, spawn, emit, panicLog) {
 // A handler that computes without pausing keeps this from hearing any of it. So under
 // `cairn run` it says that it is alive, in a file the command names (`CAIRN_RUN_ALIVE`):
 // once at the start, and twice a second from the stop on. The command ends a program that
-// has gone quiet (decision 0107).
+// has gone quiet (decision 0107). The last thing it says there is `over`, and its exit code:
+// a second interrupt may come while Node is leaving and has taken its handlers off, and what
+// it ends then had finished.
 async function commandServes(serving, watch, finish) {
   const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
   const sign = parent > 0 && watch ? hostEnv("CAIRN_RUN_ALIVE") : undefined;
   const { unlinkSync, writeFileSync } = sign ? await import("node:fs") : {};
   let beats = 0;
   let stopping = false;
+  let over;
   const beat = () => {
     if (!sign) return;
     try {
-      writeFileSync(sign, String(beats++));
+      writeFileSync(sign, over ?? String(beats++));
     } catch {
       // The command is gone, and its folder with it; or the disk is full. Without the
       // file the command can't tell, and leaves the program to end by itself.
@@ -4296,7 +4321,10 @@ async function commandServes(serving, watch, finish) {
     await serving.finished;
     finish();
     if (serving.failure) console.error("error: " + serving.failure.message);
-    return serving.failure ? 2 : 0;
+    const code = serving.failure ? 2 : 0;
+    over = `over ${code}`;
+    beat();
+    return code;
   };
 }
 
@@ -7001,9 +7029,15 @@ export async function run() {
   // A program never migrates its database, and never starts with one that is behind.
   const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled));
   if (late !== null) {
-    // How `cairn` is typed where this was run, which the command that ran it says.
+    // How `cairn` is typed where this was run, which the command that ran it says, and the
+    // project's folder, unless this is in it. Someone may paste it into a shell, so only a
+    // plain one is repeated (`again` in `db-command.mjs`).
+    const { relative } = await import("node:path");
+    const { realpathSync } = await import("node:fs");
+    const at = relative(process.cwd(), realpathSync(kept.root ?? "."));
+    const where = /^(\.\.([\\/]\.\.)*)?$/.test(at) ? "" : /^[\w./+:\\][\w./+:\\-]*$/.test(at) ? ` ${at}` : ' "the project\'s folder"';
     const does = `${hostEnv("CAIRN_RUN_AS") ?? "cairn"} db migrate`;
-    console.error(`error: ${late.why}. The program didn't start\nhelp: \`${does}\` ${late.behind ? `says what is to be applied, and \`${does} --apply\` applies it` : "says what to do"}`);
+    console.error(`error: ${late.why}. The program didn't start\nhelp: \`${does}${where}\` ${late.behind ? `says what is to be applied, and \`${does} --apply${where}\` applies it` : "says what to do"}`);
     return 2;
   }
   // @end db-ready

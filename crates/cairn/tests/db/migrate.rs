@@ -52,6 +52,38 @@ fn a_run_never_starts_on_a_database_that_is_behind() {
     refused(&["there is no database yet", "`cairn db migrate --apply`"]);
     std::fs::remove_dir_all(shop.dir.join("data")).unwrap();
     refused(&["there is no database yet", "`cairn db migrate --apply`"]);
+    // Asked from beside the project, it says the folder, which is what to type there. From
+    // inside it there is nothing to say, and one a shell would read otherwise isn't repeated.
+    let from = |at: &std::path::Path, file: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+            .args(["run", file])
+            .current_dir(at)
+            .env("CAIRN_NODE", &shop.node)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let beside = shop.dir.parent().unwrap();
+    let name = shop.dir.file_name().unwrap().to_str().unwrap();
+    let said = from(beside, &format!("{name}/src/main.crn"));
+    assert!(
+        said.contains(&format!("`cairn db migrate --apply {name}` applies it")),
+        "{said}"
+    );
+    let said = from(&shop.dir.join("src"), "main.crn");
+    assert!(
+        said.contains("`cairn db migrate --apply` applies it"),
+        "{said}"
+    );
+    let odd = beside.join(format!("{name} $(x)"));
+    std::fs::rename(&shop.dir, &odd).unwrap();
+    let said = from(beside, &format!("{name} $(x)/src/main.crn"));
+    std::fs::rename(&odd, &shop.dir).unwrap();
+    assert!(
+        said.contains("`cairn db migrate --apply \"the project's folder\"`"),
+        "{said}"
+    );
     // A program of the project that uses no database runs without one.
     shop.write("src/shared.crn", "");
     assert_eq!(shop.then("Console.Print(1);\n"), "1\n");

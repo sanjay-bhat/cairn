@@ -741,6 +741,9 @@ try {
     const host = join(root, "tests/host");
     const r = spawnSync(process.execPath, ["serve-stuck.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve-stuck.crn"], { cwd: host, encoding: "utf8" });
     if (r.stdout !== readFileSync(join(host, "serve-stuck.txt"), "utf8")) bad.push(`a service stuck in a loop: ${r.stdout}${r.stderr}`);
+    // And Ctrl-C, which reaches the program twice, ends a server that stops with 0.
+    const twice = spawnSync(process.execPath, ["serve-twice.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve.crn"], { cwd: host, encoding: "utf8" });
+    if (twice.stdout !== "answered 200, ended 0: 24\n") bad.push(`two interrupts at once: ${twice.stdout}${twice.stderr}`);
   }
 
   // What the package leaves to the native command says where to get it.

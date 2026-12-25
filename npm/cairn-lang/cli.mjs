@@ -556,6 +556,10 @@ const commands = {
         err(`error: couldn't start Node: ${ended.failed.message}\n`);
         return 1;
       }
+      // It says so when it is over, and with what code. An interrupt that comes after that ends
+      // only Node's leaving.
+      const over = ended.status === null ? /^over (\d+)$/.exec(sign() ?? "") : null;
+      if (over !== null) return Number(over[1]);
       if (ended.signal === "SIGKILL" && killed !== undefined) {
         err("error: the program was told to stop and didn't answer, so it was ended: something in it computes without pausing, such as a loop that never ends\n");
         return killed === "SIGINT" ? 130 : 143;

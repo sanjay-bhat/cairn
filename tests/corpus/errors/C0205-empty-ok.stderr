@@ -1,0 +1,12 @@
+error[C0205]: `Ok` takes 1 argument, found 0
+  --> errors/C0205-empty-ok.crn:7:12
+   |
+ 7 |     return Ok();
+   |            ^^^^ 
+
+error[C0205]: `Some` takes 1 argument, found 0
+  --> errors/C0205-empty-ok.crn:9:17
+   |
+ 9 | int? None2() => Some();
+   |                 ^^^^^^ 
+

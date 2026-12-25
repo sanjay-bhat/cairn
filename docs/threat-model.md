@@ -80,6 +80,25 @@ What it can't promise:
 - **The host's own JavaScript,** a binding's included, has everything the process has.
 - **A key kept as a `string`,** by a program that has it from somewhere else, is protected by none of this.
 
+## A program with a database
+
+What `Std.Db` holds a program to is in [chapter 8](../spec/08-databases.md#permissions) and [decision 0113](decisions/0113-sqlite-first-and-smaller.md). The adversary is whoever sends the program its values, a model included, and the program itself where its grant is `Db.Read`.
+
+What holds:
+
+- **A value is never SQL.** A statement's text is written in the program and fixed when it is compiled; every value is bound. A list is bound as one value too.
+- **No statement but the program's.** The module calls each by its number. The host prepares them all when it opens the database, and takes no SQL after that.
+- **`Db.Read` reads.** The file is opened for reading only, and SQLite's authorizer refuses everything but reading, whatever the module says of its own statements.
+- **One file.** It is the one the project or the command names, inside the project's folder, links followed.
+- **No program changes the tables.** Migrations are applied by `cairn db migrate --apply`, which a person types: all of them or none, after a copy is made.
+- **A model's program in code mode has no database.** Give it a tool that asks one.
+
+What isn't claimed:
+
+- **That one question can't hold up the rest.** Nothing can interrupt a statement that is running, so a slow one stops the whole program until it is done, a server's other requests with it. Index what strangers can ask by, and put a `limit` on what they can list.
+- **Which rows.** `Db.Read` reads every table. Who may see which row is the program's to check.
+- **Anything against somebody who can write the file.** It isn't encrypted or signed, and neither are the copies that `migrate` leaves beside it. They hold everything the database does, so keep them as carefully and out of git.
+
 ## A program that serves
 
 What `Http.Serve` holds a request to is in [chapter 7](../spec/07-runtime.md) and [the guide to deploying](deploying.md). One thing it expects of whoever runs it:

@@ -23,7 +23,7 @@ Until the program starts, the table holds. From then on, the code is the program
 ## `cairn db migrate`
 
 - **0** when it said what is applied and what is waiting, even if something is waiting; and with `--apply`, when all of it is applied, or already was.
-- **1** when something stops it: a mistake in a migration, one changed after it was applied, tables changed by hand, a database something else is holding, one that can't be opened; and no `cairn.toml`, no `[database]` in it, or no Node 24.15 or later, as `cairn run` and `cairn test` have it. The database is as it was.
+- **1** when something stops it: a mistake in a migration, one changed after it was applied, tables changed by hand, a database something else is holding, one that can't be opened; and no `cairn.toml`, no `[database]` in it, or no Node 24.15 or later, as `cairn run` and `cairn test` have it. The database is as it was. The one exception is a disk that fails at the last write: then it names the copy it made, and asking again says what was applied.
 - **2** when it was asked wrongly: an option there isn't, two folders, not saying `migrate`.
 
 A script that wants to know whether anything is waiting asks for `--format json` and reads `pending`. `cairn run` ends with 2 on a database that is behind.

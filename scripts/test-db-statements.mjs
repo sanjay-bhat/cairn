@@ -1,7 +1,7 @@
 // `Std.Db`'s host half: opening a database, what a grant allows, values, rows, limits and
 // failures. `test-db.mjs` runs these.
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Raw, sleep, FILES, hashed, read, write, folder, open, ready, raw, program, opened, test, same, yes, fails, refuses, ADD, NAMES, COUNT, n, OWN_DB, makeDb, migrate } from "./test-db-kit.mjs";
 
 // ---- Opening, and where the file is ----
@@ -46,7 +46,7 @@ test("a file outside the project is refused, whatever its path says", async () =
   fs.mkdirSync(join(root, "data"));
   fs.symlinkSync(join(outside, "app.db"), join(root, "link.db"));
   fs.symlinkSync(outside, join(root, "far"));
-  for (const file of [join(outside, "app.db"), `../${outside.split("/").at(-1)}/app.db`, "link.db", "far/app.db", "data/../../x.db"]) {
+  for (const file of [join(outside, "app.db"), `../${basename(outside)}/app.db`, "link.db", "far/app.db", "data/../../x.db"]) {
     await fails(program([NAMES], { root, file }).open(), "Refused", /outside the project/, file);
     await fails(migrate({ file, root, migrations: FILES, open }), "Refused", /outside the project/, file);
   }

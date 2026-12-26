@@ -411,11 +411,18 @@ Somebody will ask your database something enormous one day, and it will probably
 
 To choose another limit, say so in `cairn.toml`, in whole seconds from 1 to 3600:
 
-```toml
+```toml file=cairn.toml
+[package]
+name = "lent"
+version = "0.1.0"
+
 [database]
 dialect = "sqlite"
 file = "data/lent.db"
 seconds = 30
+
+[run]
+grant = ["Db", "Serve", "Clock"]
 ```
 
 For one question that has to be quicker than the rest, `await Lent(db).WithTimeout(Duration.Seconds(2))` stops it after two, and so does cancelling the task it is in. A visitor who closes the page stops nothing: a server finishes a request it has begun.
@@ -437,7 +444,7 @@ An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooLar
 
 People who read don't hold up people who save, either. That is how a database made since v0.1.2 is kept. One made by v0.1.1 still works, but there somebody's long question can make a save wait. To change it, stop the service and run this once:
 
-```sh
+```sh run
 node -e 'new (require("node:sqlite").DatabaseSync)("data/lent.db").exec("pragma journal_mode = wal")'
 ```
 
@@ -502,14 +509,14 @@ Three small print items about values. An `Instant` is kept in whole milliseconds
 
 ## 14. Putting it somewhere real
 
-`npx --no-install cairn build` writes the two files [a deployment](deploying.md) needs, `lent.wasm` and `lent.mjs`. They don't hold the database's place, so say it when you start:
+`npx --no-install cairn build` writes the two files [a deployment](deploying.md) needs, `lent.wasm` and `lent.mjs`. They don't hold the database's place, nor how long a statement may run, so say both when you start:
 
 ```sh serve
 npx --no-install cairn build
-node --max-semi-space-size=8 lent.mjs --grant Db,Serve,Clock --database data/lent.db --listen 127.0.0.1:8432
+node --max-semi-space-size=8 lent.mjs --grant Db,Serve,Clock --database data/lent.db --database-seconds 30 --listen 127.0.0.1:8432
 ```
 
-If `cairn.toml` says `seconds`, say that too, with `--database-seconds 30`: those two files don't know it. It too refuses to start on a database that is behind. The order for a new version is: stop, `cairn db migrate --apply`, start.
+It too refuses to start on a database that is behind. The order for a new version is: stop, `cairn db migrate --apply`, start.
 
 An agent that works on your project can ask `cairn mcp` for the tables, with its `schema` tool ([coding agents](agents.md)). It is told what the migrations make, and never sees a row.
 

@@ -406,8 +406,9 @@ test("a database in WAL mode is read under `Db.Read`, its last writes too", asyn
   same(JSON.parse(await db.query(h, 0, "[]")).length, 2);
   writer.close();
   db.close();
-  // A folder that can't be written to, which root can write to all the same.
-  if (process.getuid?.() !== 0) {
+  // A folder that can't be written to, which root can write to all the same, and which on
+  // Windows is another thing.
+  if (process.getuid?.() !== 0 && process.platform !== "win32") {
     raw(root, "pragma wal_checkpoint(truncate)");
     for (const f of ["app.db-wal", "app.db-shm"]) fs.rmSync(join(root, f), { force: true });
     fs.chmodSync(root, 0o555);
@@ -482,6 +483,17 @@ test("a database made for the first time is there whole or not at all", async ()
   // A folder that was there stays, and so does what is in it.
   fs.mkdirSync(join(root, "a"));
   await fails(migrate({ ...o, migrations: bad }), "Failed", /there is no table `nope`/);
+  same([fs.readdirSync(root), fs.readdirSync(join(root, "a"))], [["a"], []]);
+  // Nor is a folder that was there taken away because Windows spells what was made in its own way.
+  const make = fs.default.mkdirSync;
+  try {
+    fs.default.mkdirSync = (at, how) => (make(at, how) === undefined ? undefined : `\\\\?\\${at}`);
+    syncBuiltinESMExports();
+    await fails(migrate({ ...o, migrations: bad }), "Failed", /there is no table `nope`/);
+  } finally {
+    fs.default.mkdirSync = make;
+    syncBuiltinESMExports();
+  }
   same([fs.readdirSync(root), fs.readdirSync(join(root, "a"))], [["a"], []]);
   same(await migrate({ ...o, migrations: [] }), { applied: [], backup: null });
   same(fs.readdirSync(join(root, "a")), [], "no migrations made something");
@@ -567,7 +579,7 @@ test("`migrate` applies what is pending, in order, with a copy made first", asyn
   fs.chmodSync(join(root, "app.db"), 0o600);
   const { applied, backup } = await migrate({ ...o, migrations: [FILES[2], FILES[0], FILES[1]] });
   same([applied.map((m) => m.number), backup], [[2, 3], "app.db.backup-20260101T000000-123Z"]);
-  same(fs.statSync(join(root, backup)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") same(fs.statSync(join(root, backup)).mode & 0o777, 0o600);
   same(raw(root, "select name from people", backup), [{ name: "kept" }]);
   same(raw(root, "select number from _cairn_migrations", backup), [{ number: 1 }]);
   same(raw(root, "select number, name, sha256, applied from _cairn_migrations"), hashed(FILES).map((m) => ({ ...m, applied: 1767225600123 })));

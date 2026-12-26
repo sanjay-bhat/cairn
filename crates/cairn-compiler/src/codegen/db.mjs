@@ -734,17 +734,19 @@ const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Dat
   const files = await dbFiles(migrations);
   const sqlite = await dbDriver(open);
   const given = { Database: dbClass(sqlite), copy: sqlite?.backup, files, wait, now };
-  let folder;
-  let within;
+  let folders = [];
   try {
     for (;;) {
       const { path, made } = await dbPlace(file, root, true);
       if (made) return await dbChange(path, given);
       if (files.length === 0) return { applied: [], backup: null };
       if (!fs.existsSync(dirname(path))) {
-        folder = dirname(path);
+        // Those that aren't there, innermost first. What `mkdirSync` says it made is spelled
+        // in another way on Windows, and can't be compared with anything.
+        const missing = [];
+        for (let at = dirname(path); !fs.existsSync(at); at = dirname(at)) missing.push(at);
         try {
-          within = fs.mkdirSync(folder, { recursive: true });
+          if (fs.mkdirSync(missing[0], { recursive: true }) !== undefined) folders = missing;
         } catch {
           throw dbError("Unavailable", "the folder for the database's file can't be made");
         }
@@ -754,12 +756,9 @@ const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Dat
       if (done !== null) return done;
     }
   } catch (e) {
-    // The folders made for it go too, up to the outermost, if nothing is in them.
+    // The folders made for it go too, if nothing is in them.
     try {
-      for (let at = folder; within !== undefined; at = dirname(at)) {
-        fs.rmdirSync(at);
-        if (at === within) break;
-      }
+      for (const at of folders) fs.rmdirSync(at);
     } catch {}
     throw dbFailure(e);
   }

@@ -288,7 +288,8 @@ const DEFENCES = {
   "a database made for the first time is there whole or not at all": [
     cut("a new database is made beside its place", "const done = await dbMake(path, given);", "const done = await dbChange(path, given);"),
     cut("it takes no file's place", "fs.linkSync(part, path);", "fs.renameSync(part, path);"),
-    cut("the folders made for it go too", "        fs.rmdirSync(at);\n", ""),
+    cut("the folders made for it go too", "for (const at of folders) fs.rmdirSync(at);", ""),
+    cut("and none that was there", "!fs.existsSync(at); at = dirname(at)) missing", "at !== dirname(at); at = dirname(at)) missing"),
   ],
   "a folder that would be made outside the project isn't": [
     cut("a folder outside the project", "above = (await dbPlace(path.dirname(asked), root, true, true)).path;", "return { path: asked, made: false };"),

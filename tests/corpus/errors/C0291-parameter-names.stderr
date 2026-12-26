@@ -5,4 +5,6 @@ error[C0291]: `Flat.Price` names its parameters `qty, cents`, and `Pricer` names
    |                          ^^^ `Pricer` calls this `cents`
    = note: a call may name its arguments, so with other names the same call would mean one thing through the interface and another on the type: name them as the interface does
 help: name them as the interface does
+10 |     public int Price(int cents, int qty) => qty * 10 + cents;
+16 | Console.Print(Flat(1).Price(cents: 2, qty: 5));
 

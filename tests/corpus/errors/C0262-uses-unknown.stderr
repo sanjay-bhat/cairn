@@ -18,7 +18,7 @@ error[C0262]: `Nothing` is written only on a function type
    |
  8 | int One() uses Nothing => 1;
    |                ^^^^^^^ a function that uses nothing has no `uses` clause
-   = note: on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`
+   = note: on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`; an `extern` always uses something, and `Ffi` where nothing else fits
 
 error[C0262]: only a function type takes a `uses` clause
   --> errors/C0262-uses-unknown.crn:10:26

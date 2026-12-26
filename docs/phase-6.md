@@ -17,7 +17,7 @@ The phase ends with a security audit and a readiness score, as every phase from 
 | Milestone | Status |
 |---|---|
 | M1. The database | Built (25 December 2026), on Node 24.20 or later. Reviewed by a fresh agent, and what it found is fixed ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)) |
-| M2. Asking a model | Built and reviewed, released as v0.1.1 and tried on Anthropic's own API with a paid key (25 December 2026): every kind of type, five failures, and tests replayed offline from what was recorded. The adapter for OpenAI-style providers has met only a stand-in |
+| M2. Asking a model | Built and reviewed, released as v0.1.1 and tried on Anthropic's own API with a paid key (25 December 2026): every kind of type, five failures, and tests replayed offline from what was recorded. Asked again the same day, 270 answers of 270 were right: the nine recorded questions, five times each, of Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6, through both adapters, the OpenAI-style one at Anthropic's compatible address. That one hasn't met OpenAI's own servers |
 | M3. Tools, chats and agents | Not planned in detail yet |
 
 ## Known gaps

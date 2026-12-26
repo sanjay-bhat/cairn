@@ -5868,3 +5868,15 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **The failures are the ones on the page:** a wrong key, a model that doesn't exist, no key at all, a limit reached with nothing sent, a time limit of 60 ms, and an answer cut short. The key was looked for in every file and every output, and was in none.
 - **A model can't be asked for a time,** and the error said to make the `Instant` "from what it is made of", which is no help at all. It says now to ask for a `string` and read it with `Instant.Parse`. It also said "a `Instant`".
 - **Not tried:** the adapter for OpenAI-style providers, on a real one.
+
+## 2026-12-26: 260 programs broken on purpose, and a model to mend them
+
+- **Asked three models the same nine questions again, 270 times.** Haiku 5.5, Sonnet 5.6 and Opus 5.6, through both of the library's adapters: 270 right. The OpenAI-style adapter spoke to Anthropic's own version of that API; it still hasn't met OpenAI's.
+- **What a model gets wrong in its first Cairn is one line.** With only the page our package ships, Haiku got 477 of 540 tasks right. Of the 52 that didn't compile, 34 began a local with its type: `List<string> names = [];`. The page never said not to. It says so first now, and 504 are right.
+- **Our error messages double what a model repairs,** from 37% of our own broken programs to 75%. We had believed in them for four weeks without asking.
+- **The compiler knew the answer and described it** (decision 0122). "Help: write a field", with the field itself kept for editors. The sample in chapter 3 of the spec had shown the line since the first day, and nobody had noticed that the compiler didn't. It does now, and 80% are repaired.
+- **Messages that sent a model the wrong way:** `yield` was asked for without saying where; `uses Nothing` on a binding was told to write no clause at all, and then refused for having none; the list of attributes had seven that can't be built yet, and didn't say so; and one `;` after a `match` arm gave six errors, none of which said "comma".
+- **One of the new hints was wrong too.** It told people to write a member in the body of `JsValue`, which has no body. The second measurement caught it: three repairs of three had become none.
+- **Quotes go before the `;`.** `Console.Print("Hello);` was told to close its string at the end of the line, after the bracket. Following that advice made it worse.
+- **A claim taken back.** The benchmark's page said that Cairn was 3 points behind TypeScript. 69 of 72 against 72 of 72 is a gap that chance alone gives one time in four. It says so now.
+- **Spent: $3.54 of the $9 agreed.** Every batch's worst case is written down before it is sent, and one that wouldn't fit isn't. It refused one of ours.

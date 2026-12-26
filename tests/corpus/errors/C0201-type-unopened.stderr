@@ -12,4 +12,5 @@ warning[C0266]: `Say` declares Llm, and nothing in it uses it
    |                                                        ^^^ not used
    = note: a function declares only what it uses, so that its callers aren't asked for more
 help: remove Llm
+ 3 | async Result<string, ModelError> Say(string text) => Ok(text);
 

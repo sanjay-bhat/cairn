@@ -19,6 +19,7 @@ error[C0130]: Cairn has no `println!`
    | ^^^^^^^^ Cairn has no macros
    = note: a line is printed with `Console.Print($"n is {n}")`
 help: write it as Cairn does
+ 5 | Console.Print($"n is {n}");
 
 error[C0130]: Cairn has no strings in backticks
   --> errors/C0130-print.crn:6:15
@@ -26,6 +27,7 @@ error[C0130]: Cairn has no strings in backticks
  6 | Console.Print(`n is ${n}`);
    |               ^^^^^^^^^^^ a string is written `"text"`, or `$"n is {n}"` with values in it
 help: write it in double quotes
+ 6 | Console.Print($"n is {n}");
 
 error[C0130]: Cairn has no `f` before a string
   --> errors/C0130-print.crn:7:15

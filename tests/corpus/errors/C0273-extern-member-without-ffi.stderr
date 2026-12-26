@@ -13,4 +13,5 @@ error[C0273]: `Canvas.Clear` binds a member of a JavaScript object, so it uses `
    |                 ^^^^^ a member binding without `Ffi`
    = note: from one JavaScript object every other can be reached, so nothing narrower can be believed of it
 help: declare `Ffi`
+ 6 |     extern void Clear() uses Dom, Ffi;
 

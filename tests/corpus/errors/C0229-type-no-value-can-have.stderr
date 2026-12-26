@@ -3,14 +3,14 @@ error[C0229]: a `Buffer` holds numbers, not `bool`
    |
  3 | void Kept(List<Buffer<bool>> all) { }
    |           ^^^^^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: a `Buffer` holds numbers, not `string`
   --> errors/C0229-type-no-value-can-have.crn:5:1
    |
  5 | Buffer<string>? Names() => None;
    | ^^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: `List<int>` can't be in a `Set`
   --> errors/C0229-type-no-value-can-have.crn:7:13
@@ -31,28 +31,28 @@ error[C0229]: a `Buffer` holds numbers, not `bool`
    |
 15 |     Buffer<bool> flags;
    |     ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: a `Buffer` holds numbers, not `bool`
   --> errors/C0229-type-no-value-can-have.crn:16:11
    |
 16 |     Store(Buffer<bool> given) { flags = given; }
    |           ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: a `Buffer` holds numbers, not `string`
   --> errors/C0229-type-no-value-can-have.crn:17:14
    |
 17 |     int Size(Buffer<string> names) => 1;
    |              ^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: a `Buffer` holds numbers, not `bool`
   --> errors/C0229-type-no-value-can-have.crn:21:14
    |
 21 |     int Read(Buffer<bool> from);
    |              ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: `List<int>` can't be in a `Set`
   --> errors/C0229-type-no-value-can-have.crn:25:12
@@ -66,7 +66,7 @@ error[C0229]: a `Buffer` holds numbers, not `bool`
    |
 30 | int Width(Frame<int> good, Frame<bool> bad) => 1;
    |                            ^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: `List<int>` can't be in a `Set`
   --> errors/C0229-type-no-value-can-have.crn:34:27

@@ -11,6 +11,7 @@ error[C0240]: the standard library has no namespace `Std.Tyme`
  4 | using Std.Tyme;
    | ^^^^^^^^^^^^^^^ not one of them
 help: change it to `Std.Time`
+ 4 | using Std.Time;
 
 error[C0240]: the standard library has no namespace `Std.Collections`
   --> errors/C0240-std-using.crn:5:1

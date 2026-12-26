@@ -5,6 +5,7 @@ error[C0130]: Cairn has no exceptions
    |                       ^^^^^ nothing to `throw`
    = note: a function that can fail returns a `Result`: `return Err(why);`, and its caller writes `?` or a `match`; a bug stops the program with `panic("why")`
 help: stop the program with `panic`
+ 4 |     if (name.IsEmpty) panic("no name");
 
 error[C0130]: Cairn has no exceptions
   --> errors/C0130-exceptions.crn:7:1

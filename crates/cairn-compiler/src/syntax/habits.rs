@@ -479,12 +479,12 @@ pub(super) fn cast_note(ty: &str) -> &'static str {
     match ty {
         "string" => "any value becomes text with `.ToString()` or `$\"{value}\"`",
         "bool" => "a value isn't a `bool` by being cast: compare it, as in `count != 0`",
-        _ => "to ask which case of an enum a value is, use a pattern: `if (shape is Circle(r))`, or a `match`",
+        _ => "to ask which case of an enum a value is, use a `match`, `match (shape) { Circle(r) => r, _ => 0.0 }`, or a pattern, `if (shape is Circle(r)) { ... }`",
     }
 }
 
 fn bits_note(d: Diagnostic) -> Diagnostic {
-    d.with_note("for a number that isn't negative, `x << n` is `x` times 2 to the `n`, `x >> n` is `x` divided by it, and `x & 1` is `x % 2`")
+    d.with_note("for a number that isn't negative, 2 to the `n` is `int(Math.Pow(2.0, double(n)))`: `x << n` is `x` times it, `x >> n` is `x` divided by it, and `x & 1` is `x % 2`")
 }
 
 fn untyped(name: Ident, span: Span) -> Param {

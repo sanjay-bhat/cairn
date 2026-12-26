@@ -36,7 +36,7 @@ error[C0207]: `JsValue` is made in JavaScript, not here
    |
 15 | let made = JsValue();
    |            ^^^^^^^ an `extern class` has no constructor
-   = note: a `JsValue` comes from a binding that gives one, or from a `static` member with `[Js(new: true)]`, which calls the constructor its class names
+   = note: a `JsValue` comes from a binding that gives one, an `extern` function
 
 error[C0204]: `JsValue` values can't be compared
   --> errors/C0278-js-value.crn:16:15

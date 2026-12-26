@@ -125,5 +125,6 @@ Each record states one design decision, the options that were considered and why
 | [0119](0119-a-value-is-never-read-before-it-is-set.md) | A function JavaScript calls before the program has set a value it needs refuses, in place of reading 0; an import runs the program's statements first | Accepted (v0) |
 | [0120](0120-the-loader-ships-without-indentation.md) | The loader ships without its indentation, and a program that asks a model may be 160 KB unpacked (60 KB compressed, as before) | Accepted (v0) |
 | [0121](0121-what-the-database-keeps-of-its-tables.md) | The database keeps the list of what its migrations made, so other tools may add to it, but no triggers; it needs Node 24.20 | Accepted (v0) |
+| [0122](0122-a-fix-shows-the-line-it-writes.md) | A fix is shown with the lines it would write, where its words don't say it all: measured on a model that repairs our own broken programs | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

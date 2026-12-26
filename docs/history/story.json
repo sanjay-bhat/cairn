@@ -4980,6 +4980,33 @@
      "sources": [
       "decision:0121"
      ]
+    },
+    {
+     "id": "d0122-pocket",
+     "title": "The answer was in its pocket",
+     "scene": "fork",
+     "caption": "We gave a small model 260 broken programs and our error messages. Where it failed, the compiler had known the right line all along and had only described it.",
+     "options": [
+      {
+       "label": "Show the line",
+       "chosen": true
+      },
+      {
+       "label": "Describe the line better, 260 times"
+      },
+      {
+       "label": "Show a patch, wrong line and all"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The line can't disagree with the edit, since it is made from it."
+      }
+     ],
+     "sources": [
+      "decision:0122"
+     ]
     }
    ]
   },

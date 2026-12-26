@@ -4,6 +4,7 @@ error[C0130]: Cairn has no `const`
  2 | const int Limit = 10;
    | ^^^^^^^^^^^^^^^ `let Limit: int`, or no type at all
 help: write it as a `let`
+ 2 | let Limit: int = 10;
 
 error[C0130]: a local starts with `let` or `var`, not its type
   --> errors/C0130-locals.crn:3:1
@@ -11,6 +12,7 @@ error[C0130]: a local starts with `let` or `var`, not its type
  3 | int total = 0;
    | ^^^^^^^^^ `var total: int`, or no type at all
 help: write it as a `var`
+ 3 | var total: int = 0;
 
 error[C0130]: Cairn has no `let mut`
   --> errors/C0130-locals.crn:4:1

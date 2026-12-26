@@ -1,0 +1,3 @@
+// The quote was lost before the `);`, so that is where the fix puts it.
+Console.Print("Hello");
+let n = 1;

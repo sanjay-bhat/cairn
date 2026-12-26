@@ -1,0 +1,20 @@
+// C#'s and Kotlin's `class Account(string owner)`: what a record has. One error says how the
+// class is written, and what uses the names is checked as it was meant.
+public class Account(string owner, int start) {
+    int start;
+
+    public string Name => owner;
+    public int Take(int n) => start - n;
+}
+
+class Box<T>(T item) {
+    public T Item => item;
+}
+
+class Empty() {
+    public int One => 1;
+}
+
+let a = Account("Ada", 3);
+Console.Print($"{a.Name} {a.Take(1)} {Box(2).Item} {Empty().One}");
+Console.Print(Account("Ada").Name);

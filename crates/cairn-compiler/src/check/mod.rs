@@ -1303,7 +1303,7 @@ impl Checker<'_> {
             ),
             Ty::Stream(_) => (
                 "a stream".to_string(),
-                format!("loop over it with `await foreach`, and {how} each item"),
+                format!("loop over it with `await foreach (item in ...)`, and {how} each item"),
             ),
             Ty::Named(n, _) if n == symbols::JS_VALUE && self.syms.hosts.contains_key(n) => (
                 "a `JsValue`".to_string(),
@@ -1318,9 +1318,34 @@ impl Checker<'_> {
                 None => return,
             },
         };
-        self.err(
-            Diagnostic::error("C0204", format!("{what} can't be printed"), e.span).with_label(fix),
-        );
+        let d = Diagnostic::error("C0204", format!("{what} can't be printed"), e.span);
+        self.err(match self.meant_to_read(e) {
+            Some(how) => d
+                .with_label("this makes one, and doesn't read the one before the `.`")
+                .with_note(how),
+            None => d.with_label(fix),
+        });
+    }
+
+    /// `length.Hours`, where `Hours` is the static method that makes a `Duration`: how to read
+    /// what was meant.
+    fn meant_to_read(&self, e: &Expr) -> Option<String> {
+        let ExprKind::Field { base, name } = &e.kind else {
+            return None;
+        };
+        let of = self.types.0.get(&(base.span.start, base.span.end))?;
+        let Ty::Named(tn, _) = of else { return None };
+        self.method_of(tn, &name.name).filter(|m| m.is_static)?;
+        self.how_in_std(tn, name)
+    }
+
+    /// What the standard library has where another language has `name` on a value, in words.
+    fn how_in_std(&self, tn: &str, name: &Ident) -> Option<String> {
+        let (to, how) = self.instead_in_std(tn, name)?;
+        match to.is_empty() {
+            true => how.map(str::to_string),
+            false => Some(format!("to read it, `{to}`")),
+        }
     }
 
     /// "a function" or "a task", if one is somewhere inside `t`: in its type arguments, or
@@ -1426,7 +1451,7 @@ impl Checker<'_> {
         self.err(
             Diagnostic::error("C0277", format!("`{}` is an `extern` member outside an `extern class`", f.name.name), f.name.span)
                 .with_label("an `extern` member")
-                .with_note("a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)"),
+                .with_note(format!("a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write a function of a module's that takes the object, at the top of the file: `extern {} {}(Element it) uses Ffi;` (decision 0085)", crate::syntax::outline::type_str(&f.ret), f.name.name)),
         );
     }
 
@@ -2315,7 +2340,7 @@ impl Checker<'_> {
                     (
                         format!("a `Buffer` holds numbers, not `{e}`"),
                         "needs `byte`, `int`, `long`, `float` or `double`",
-                        "use a `List` for anything else",
+                        "use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`",
                     )
                 });
             }
@@ -4040,7 +4065,10 @@ impl Checker<'_> {
                             e.span,
                         )
                         .with_label("this value would be lost")
-                        .with_note("to pass on another stream's items, loop over it and `yield` each"),
+                        .with_note(match found {
+                            Ty::Stream(_) => "to pass on another stream's items, loop over it in a body: `{ await foreach (item in other) { yield item; } }`",
+                            _ => "give each item with `yield`, in a body: `{ yield 1; yield 2; }`",
+                        }),
                     );
                 }
             }
@@ -4635,7 +4663,7 @@ impl Checker<'_> {
         let d = match *code {
             "C0275" => Diagnostic::error("C0275", msg.clone(), span)
                 .with_label("a function from JavaScript")
-                .with_note("JavaScript's function can do anything the binding can, so its type says so: write `uses` on it, covering at least the binding's own"),
+                .with_note("JavaScript's function can do anything the binding can, so its type says so: write `uses` on it, covering at least the binding's own. It goes right after that function's type, inside another's too: `Func<Func<int> uses Dom, int>`"),
             _ => Diagnostic::error("C0274", msg.clone(), span)
                 .with_label("can't cross to JavaScript")
                 .with_note("chapter 7's table says how each type crosses"),
@@ -9535,14 +9563,24 @@ impl Checker<'_> {
                 let subst = self.type_subst(&tn, targs);
                 if let Some(sig) = self.method_of(&tn, &name.name) {
                     if sig.is_static {
-                        self.err(Diagnostic::error(
-                            "C0225",
-                            format!(
-                                "`{tn}.{}` is static; call it on the type: `{tn}.{}(...)`",
-                                sig.name, sig.name
-                            ),
-                            name.span,
-                        ));
+                        // `length.Hours()`, which makes one of that many hours, was meant to
+                        // read them.
+                        let how = self.how_in_std(&tn, name);
+                        self.err(
+                            Diagnostic::error(
+                                "C0225",
+                                format!(
+                                    "`{tn}.{}` is static; call it on the type: `{tn}.{}(...)`",
+                                    sig.name, sig.name
+                                ),
+                                name.span,
+                            )
+                            .with_notes(how.clone()),
+                        );
+                        if how.is_some() {
+                            self.args_unknown(args);
+                            return Ty::Unknown;
+                        }
                     }
                     return self.call_sig(
                         &sig,
@@ -9885,7 +9923,10 @@ impl Checker<'_> {
             self.err(
                 Diagnostic::error("C0207", format!("`{shown}` is made in JavaScript, not here"), name_span)
                     .with_label("an `extern class` has no constructor")
-                    .with_note(format!("a `{shown}` comes from a binding that gives one, or from a `static` member with `[Js(new: true)]`, which calls the constructor its class names")),
+                    .with_note(match tn == symbols::JS_VALUE {
+                        true => "a `JsValue` comes from a binding that gives one, an `extern` function".to_string(),
+                        false => format!("a `{shown}` comes from a binding that gives one, or from a member in its class's body that calls the constructor the class names: `[Js(new: true)] static extern {shown} Make() uses Ffi;`, then `{shown}.Make()`"),
+                    }),
             );
             self.args_unknown(args);
             return Ty::Named(tn.into(), Vec::new());
@@ -10955,13 +10996,15 @@ impl Checker<'_> {
                             format!("this pattern can't match a value of type `{ty}`"),
                             id.span,
                         )
-                        .with_label("`None` is a case of an Option, and this isn't one"),
+                        .with_label("`None` is a case of an Option, and this isn't one")
+                        .with_notes(self.cases_of(ty)),
                     );
                     return Pat::Partial;
                 }
                 // And so are `Some`, `Ok` and `Err`: `result is Some` was a binding that
                 // always matched, true for an `Err` (found by the review of 15 December 2026).
                 if matches!(id.name.as_str(), "Some" | "Ok" | "Err") && !ty.is_vague() {
+                    let cases = self.cases_of(ty);
                     let of = if id.name == "Some" {
                         "an Option"
                     } else {
@@ -10976,7 +11019,8 @@ impl Checker<'_> {
                         .with_label(format!(
                             "`{}` is a case of {of}, and this isn't one",
                             id.name
-                        )),
+                        ))
+                        .with_notes(cases),
                     );
                     return Pat::Partial;
                 }
@@ -11376,6 +11420,36 @@ impl Checker<'_> {
         Pat::Partial
     }
 
+    /// The patterns a value of type `ty` can have, for one that can't match it.
+    fn cases_of(&self, ty: &Ty) -> Option<String> {
+        Some(match ty {
+            Ty::Option(_) => "it is `Some(value)` or `None`".to_string(),
+            Ty::Result(..) => "it is `Ok(value)` or `Err(why)`".to_string(),
+            Ty::Named(n, _) => {
+                let cases = &self.def(n)?.cases;
+                let shown = cases.iter().take(6).map(|c| match &c.fields {
+                    Some(fs) => {
+                        let names: Vec<String> =
+                            fs.iter().map(|f| symbols::camel(&f.name)).collect();
+                        format!("`{}({})`", c.name, names.join(", "))
+                    }
+                    None => format!("`{}`", c.name),
+                });
+                let shown: Vec<String> = shown.collect();
+                if shown.is_empty() {
+                    return None;
+                }
+                let more = if cases.len() > shown.len() {
+                    ", ..."
+                } else {
+                    ""
+                };
+                format!("its cases are {}{more}", shown.join(", "))
+            }
+            _ => return None,
+        })
+    }
+
     fn pattern_mismatch(&mut self, p: &Pattern, ty: &Ty, args: Option<&[Pattern]>) -> Pat {
         self.err(
             Diagnostic::error(
@@ -11383,7 +11457,8 @@ impl Checker<'_> {
                 format!("this pattern can't match a value of type `{ty}`"),
                 p.span,
             )
-            .with_label("wrong kind of pattern"),
+            .with_label("wrong kind of pattern")
+            .with_notes(self.cases_of(ty)),
         );
         for a in args.unwrap_or_default() {
             self.pattern(a, &Ty::Unknown);

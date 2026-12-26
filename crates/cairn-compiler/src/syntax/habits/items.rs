@@ -668,6 +668,109 @@ impl Parser<'_> {
         }))
     }
 
+    /// `class Account(string owner) {`, C#'s and Kotlin's, with `list` its brackets and
+    /// `brace` the end of its `{`: what a record has. Adds the fields and the constructor it
+    /// stands for to `members`, so that what uses them is checked as it was meant.
+    #[inline(never)]
+    pub(in super::super) fn primary_constructor(
+        &mut self,
+        class: Span,
+        (list, brace): (Span, u32),
+        name: &Ident,
+        params: Vec<Param>,
+        members: &mut Vec<Item>,
+    ) {
+        let missing = Expr {
+            kind: ExprKind::Error,
+            span: list,
+        };
+        // Those the body declares as well are set by the constructor, and need no second one.
+        let mut declared: Vec<String> = Vec::new();
+        for m in members.iter_mut() {
+            let ItemKind::Field(f) = &mut m.kind else {
+                continue;
+            };
+            if params.iter().any(|p| p.name.name == f.name.name) {
+                declared.push(f.name.name.clone());
+                f.init.get_or_insert_with(|| missing.clone());
+            }
+        }
+        let known: Vec<(&Type, &Ident)> = params
+            .iter()
+            .filter_map(|p| Some((p.ty.as_ref()?, &p.name)))
+            .collect();
+        let new: Vec<(&Type, &Ident)> = known
+            .iter()
+            .copied()
+            .filter(|(_, f)| !declared.contains(&f.name))
+            .collect();
+        let indent = self.line_indent(class.start);
+        let mut body = String::new();
+        for (ty, field) in &new {
+            body += &format!("\n{indent}    {} {};", self.text(ty.span), field.name);
+        }
+        if !new.is_empty() {
+            body += "\n";
+        }
+        let before = &self.src[..(class.start - self.base) as usize];
+        let public = match before.ends_with("public ") {
+            true => "public ",
+            false => "",
+        };
+        body += &format!("\n{indent}    {public}{}{} {{", name.name, self.text(list));
+        for (_, field) in &known {
+            body += &format!("\n{indent}        this.{0} = {0};", field.name);
+        }
+        body += &format!("\n{indent}    }}\n");
+        let edits = vec![
+            self.edit(list.start, list.end, ""),
+            self.edit(brace, brace, body),
+        ];
+        self.habit(
+            Diagnostic::error(
+                "C0130",
+                "a class's constructor is written in its body",
+                list,
+            )
+            .with_label("only a record has its fields here")
+            .with_fix("write the constructor out", edits),
+        );
+        let item = |kind| Item {
+            attrs: Vec::new(),
+            doc: None,
+            public: false,
+            private: false,
+            opaque: false,
+            is_static: false,
+            kind,
+            span: list,
+        };
+        members.extend(new.into_iter().map(|(ty, name)| {
+            item(ItemKind::Field(FieldDecl {
+                ty: ty.clone(),
+                name: name.clone(),
+                init: Some(missing.clone()),
+            }))
+        }));
+        members.push(item(ItemKind::Constructor(CtorDecl {
+            name: name.clone(),
+            params,
+            body: Block {
+                stmts: Vec::new(),
+                tail: None,
+                span: list,
+            },
+        })));
+    }
+
+    /// The spaces the line of `at` starts with.
+    fn line_indent(&self, at: u32) -> String {
+        let end = (at - self.base) as usize;
+        let start = self.src[..end].rfind('\n').map_or(0, |i| i + 1);
+        let line = &self.src[start..];
+        line[..line.len() - line.trim_start_matches([' ', '\t']).len()].to_string()
+    }
+
     /// `x: number;` in a class, TypeScript's, at the name.
     pub(in super::super) fn field_type_last(&mut self) -> PResult<ItemKind> {
         let start = self.span();

@@ -3,14 +3,14 @@ error[C0229]: a `Buffer` holds numbers, not `string`
    |
  2 | let names = Buffer<string>(4);
    |             ^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0229]: a `Buffer` holds numbers, not `bool`
   --> errors/C0229-buffer-element.crn:3:13
    |
  3 | let flags = Buffer<bool>(4);
    |             ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
-   = note: use a `List` for anything else
+   = note: use a `List` for anything else, which starts empty and grows: `let names: List<string> = [];`
 
 error[C0204]: expected `int`, found `string`
   --> errors/C0229-buffer-element.crn:6:19

@@ -1,2 +1,2 @@
 let n = 1;
-let s = $"n is {n";;"
+let s = $"n is {n";;

@@ -4,4 +4,5 @@ error[C0130]: Cairn has no `? :`
  2 | string Size(int n) => n > 100 ? "large" : n > 10 ? "medium" : "small";
    |                                                  ^ `if` gives a value: `if (c) a else b`
 help: write it as an `if`
+ 2 | string Size(int n) => if (n > 100) "large" else if (n > 10) "medium" else "small";
 

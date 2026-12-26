@@ -104,7 +104,8 @@ error[C0204]: a function can't be printed
   --> errors/C0203-foreign-members-more.crn:27:15
    |
 27 | Console.Print(Duration.Minutes(90).Seconds);
-   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ call it, and print what it gives back
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this makes one, and doesn't read the one before the `.`
+   = note: to read it, `TotalSeconds`
 
 error[C0203]: `Duration` has no member `add`
   --> errors/C0203-foreign-members-more.crn:28:36

@@ -5,6 +5,7 @@ error[C0222]: `?.` reads a member of an optional value, but this is `Result<Box,
    |                     ^^ not optional
    = note: to pass the `Err` on and then read the member, give the `?` parentheses of its own
 help: pass the `Err` on first
+10 | Console.Print((Find()?).Or<int>(1));
 
 error[C0222]: `?.` doesn't take a method that is given a type yet
   --> errors/C0222-typed-method.crn:11:19

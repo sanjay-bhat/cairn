@@ -896,6 +896,10 @@ Decision 121 is about a guard dog. The database used to remember one number that
 
 The same day, a machine that runs our tests on the oldest Node we had promised told us that no program with a database ran there at all. We had promised it from reading. Promises made from reading are guesses in a nice suit.
 
+Decision 122 started with an experiment, which is science-speak for "we broke 260 programs on purpose". Each had one mistake. We handed them to a small model that had never met Cairn, together with our error message, and counted how many came back working. Three in four. Without the message, about one in three, so the messages do earn their keep.
+
+Then we read the failures, which is the part everybody skips. The message said "write a field". Lovely. What does a field *look* like? The compiler knew, to the letter: it had the corrected line in its pocket and handed it only to editors. That is a waiter who tells you the soup is good and won't say what's in it. Now it shows you the line. Four in five come back working, and the same trick helps you, who are not a small model.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

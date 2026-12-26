@@ -3,12 +3,12 @@ error[C0213]: `Again` gives its items with `yield` and returns nothing, but this
    |
  7 | async Stream<int> Again() => Count();
    |                              ^^^^^^^ this value would be lost
-   = note: to pass on another stream's items, loop over it and `yield` each
+   = note: to pass on another stream's items, loop over it in a body: `{ await foreach (item in other) { yield item; } }`
 
 error[C0213]: `One` gives its items with `yield` and returns nothing, but this is `int`
   --> errors/C0213-producer-gives-a-value.crn:9:28
    |
  9 | async Stream<int> One() => 1;
    |                            ^ this value would be lost
-   = note: to pass on another stream's items, loop over it and `yield` each
+   = note: give each item with `yield`, in a body: `{ yield 1; yield 2; }`
 

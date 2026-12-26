@@ -48,6 +48,7 @@ error[C0261]: `Forecast` calls `Http.Get`, which uses Net
  5 |     let reply = (await Http.Get($"https://api.example.com/weather/{city}"))?;
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
 help: declare it on `Forecast`
+ 4 | async Result<string, HttpError> Forecast(string city) uses Net {
 ```
 
 Every function that touches the outside world says so in its signature, `uses Net`, and so does everything that calls it, all the way up. Accept the fix and every caller now admits to the network: `cairn why Net` lists them, and a code review can see at a glance what a change lets the code reach.

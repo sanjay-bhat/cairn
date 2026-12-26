@@ -4,6 +4,7 @@ error[C0204]: expected `double`, found `int`
  6 |     let d: double? = xs.Fold(None, (acc, x) => Some(x));
    |                                                     ^ this is `int`
 help: make it a `double`
+ 6 |     let d: double? = xs.Fold(None, (acc, x) => Some(double(x)));
 
 error[C0204]: expected `int`, found `List<int>`
   --> errors/C0204-settled-later.crn:7:50

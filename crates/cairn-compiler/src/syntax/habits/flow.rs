@@ -629,6 +629,7 @@ impl Parser<'_> {
             true => d
                 .with_note("`foreach (i in 0..xs.Count)` goes over the positions")
                 .with_fix("write a `foreach`", edits),
+            false if !is_for && !of => d.with_certain_fix("remove the type", edits),
             false => d.with_certain_fix("write a `foreach`", edits),
         };
         self.habit(d);
@@ -659,6 +660,22 @@ impl Parser<'_> {
                 false => Err(()),
             }
         })
+    }
+
+    /// `Err(e) => return Err(e);` in a `match`, at the `;`: an arm is a value and not a
+    /// statement, so it ends as the items of a list do. Said once for a statement's arms.
+    #[inline(never)]
+    pub(in super::super) fn arm_with_semi(&mut self) {
+        let at = self.bump().span;
+        let d = Diagnostic::error("C0110", "an arm of a `match` ends with `,`, not `;`", at)
+            .with_label("expected `,`");
+        // `=> x;,` has its comma already.
+        let (what, to) = match self.eat(P::Comma) {
+            true => ("remove `;`", ""),
+            false => ("write `,`", ","),
+        };
+        let edit = self.edit(at.start, at.end, to);
+        self.habit(d.with_certain_fix(what, vec![edit]));
     }
 
     pub(in super::super) fn empty_block(&self, start: Span) -> Expr {

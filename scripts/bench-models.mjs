@@ -391,7 +391,7 @@ const PY_SYSTEM = `You are writing Python. Your code runs in Monty, Pydantic's s
 const TS_SYSTEM = `You are writing TypeScript. Your file is checked with \`tsc --strict\` (target ES2022) and run on Node.js.\n\n${ANSWER_CODEMODE.typescript}`;
 
 /** What a reply has to be, for a task's set and language. */
-function answerFor(task) {
+export function answerFor(task) {
   return task.given === undefined ? ANSWER : ANSWER_CODEMODE[task.language];
 }
 
@@ -554,9 +554,13 @@ function laterPhaseText(cairn, dir) {
 /** The names of the environment variables that hold API keys (from models.json). */
 const KEY_VARS = new Set();
 
-/** This process's environment without any API key, for the processes it starts. */
+/**
+ * This process's environment without any API key, for the processes it starts: those
+ * models.json names, and any other by its name's ending. `ANTHROPIC_API_KEY` above all: Claude
+ * Code given it would charge a run to that key and not to the subscription.
+ */
 function keyless() {
-  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !KEY_VARS.has(name)));
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !KEY_VARS.has(name) && !/_(?:API_KEY|AUTH_TOKEN)$/.test(name)));
 }
 
 function cairnRun(cairn, args, cwd) {

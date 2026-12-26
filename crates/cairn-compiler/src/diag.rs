@@ -188,6 +188,73 @@ pub struct Fix {
     pub certain: bool,
 }
 
+/// The most lines a fix is shown in, the most bytes they may be, and how far apart in the
+/// file its first and last edit may stand.
+const FIX_LINES: usize = 8;
+const FIX_BYTES: usize = 1000;
+const FIX_REACH: usize = 64 * 1024;
+
+impl Fix {
+    /// The lines the fix changes as it would leave them, numbered, for a message to show
+    /// (decision 0122): "write a field" says less than `int Balance = 0;` does. None where
+    /// the message has what is put in or taken out in it already, and where it is long.
+    fn lines(&self, file: &SourceFile) -> Vec<(usize, String)> {
+        let said = |e: &Edit| {
+            let what = match e.replacement.trim() {
+                "" => file.slice(e.span).trim(),
+                put_in => put_in,
+            };
+            self.message.contains(what)
+        };
+        if self.edits.iter().all(said) {
+            return Vec::new();
+        }
+        let mut edits: Vec<&Edit> = self.edits.iter().collect();
+        edits.sort_by_key(|e| (e.span.start, e.span.end));
+        let end = edits.iter().map(|e| e.span.end).max().unwrap_or(0);
+        let (first, last) = (file.line_col(edits[0].span.start).0, file.line_col(end).0);
+        let from = file.line_starts[first - 1] as usize;
+        let to = file.line_starts[last - 1] as usize + file.line_text(last).len();
+        if to.saturating_sub(from) > FIX_REACH || end as usize > to {
+            return Vec::new();
+        }
+        let mut made = String::new();
+        let mut changed: Vec<(usize, usize)> = Vec::new();
+        let mut at = from;
+        for e in edits {
+            // Two edits that meet: which goes first isn't for a message to say.
+            if (e.span.start as usize) < at {
+                return Vec::new();
+            }
+            made.push_str(&file.text[at..e.span.start as usize]);
+            let start = made.len();
+            made.push_str(&e.replacement);
+            changed.push((start, made.len()));
+            at = e.span.end as usize;
+        }
+        made.push_str(&file.text[at..to]);
+        let mut shown = Vec::new();
+        let mut start = 0;
+        for (i, line) in made.split('\n').enumerate() {
+            let end = start + line.len();
+            if changed.iter().any(|&(a, b)| a <= end && b >= start) {
+                shown.push((first + i, line.trim_end().to_string()));
+            }
+            start = end + 1;
+        }
+        while shown.last().is_some_and(|(_, l)| l.is_empty()) {
+            shown.pop();
+        }
+        let bytes: usize = shown.iter().map(|(_, l)| l.len()).sum();
+        // A line that still hides something would look like the clean one.
+        let hides = |(_, l): &(usize, String)| l.chars().any(crate::syntax::lexer::invisible);
+        if shown.len() > FIX_LINES || bytes > FIX_BYTES || shown.iter().any(hides) {
+            return Vec::new();
+        }
+        shown
+    }
+}
+
 /// What a `todo()` needs (C0231): the facts an agent fills it from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hole {
@@ -273,6 +340,11 @@ impl Diagnostic {
         self
     }
 
+    pub fn with_notes(mut self, notes: impl IntoIterator<Item = String>) -> Diagnostic {
+        self.notes.extend(notes);
+        self
+    }
+
     /// A fix that is a guess: offered, never applied unasked.
     pub fn with_fix(mut self, message: impl Into<String>, edits: Vec<Edit>) -> Diagnostic {
         self.fixes.push(Fix {
@@ -337,6 +409,9 @@ impl Diagnostic {
         }
         for fix in &self.fixes {
             let _ = writeln!(out, "help: {}", fix.message);
+            for (line, text) in fix.lines(file) {
+                let _ = writeln!(out, "{line:>gutter$} | {text}");
+            }
         }
         out
     }
@@ -543,5 +618,49 @@ mod tests {
         assert!(json.contains("\"line\":1,\"column\":10"), "{json}");
         assert!(json.contains("\"replacement\":\";\""), "{json}");
         assert_eq!(apply_fix(&f.text, &d.fixes[0]), "let x = 1;\nlet y = 2;\n");
+    }
+
+    /// Decision 0122: a fix shows the lines it changes, where its words don't say it all.
+    #[test]
+    fn a_fix_shows_what_it_would_write() {
+        let f = SourceFile::new("a.crn", "int a = 1;\n// kept\nforeach (int x in xs) { }\n");
+        let edit = |start, end, to: &str| Edit {
+            span: Span { start, end },
+            replacement: to.into(),
+        };
+        let shown = |message: &str, edits| {
+            let fix = Fix {
+                message: message.into(),
+                edits,
+                certain: false,
+            };
+            fix.lines(&f)
+        };
+        let line = |n, text: &str| (n, text.to_string());
+        // What is put in, or taken out, is in the words already.
+        assert_eq!(shown("change it to `let`", vec![edit(0, 3, "let")]), []);
+        assert_eq!(shown("remove `int`", vec![edit(28, 32, "")]), []);
+        // It isn't, so the line is shown; of two far apart, not what is between them.
+        assert_eq!(
+            shown("remove the type", vec![edit(28, 32, "")]),
+            [line(3, "foreach (x in xs) { }")]
+        );
+        assert_eq!(
+            shown("write both", vec![edit(28, 32, ""), edit(0, 3, "let")]),
+            [line(1, "let a = 1;"), line(3, "foreach (x in xs) { }")]
+        );
+        // A line that is made of two, and one that is too long to help.
+        assert_eq!(
+            shown("write it out", vec![edit(10, 10, "\nint b = 2;\n")]),
+            [line(1, "int a = 1;"), line(2, "int b = 2;")]
+        );
+        assert_eq!(shown("write it", vec![edit(0, 3, &"x".repeat(2000))]), []);
+        assert_eq!(shown("write it", vec![edit(0, 3, &"x;\n".repeat(20))]), []);
+        // Two edits of one place, and what can't be seen.
+        assert_eq!(
+            shown("write it", vec![edit(0, 3, "a"), edit(2, 4, "b")]),
+            []
+        );
+        assert_eq!(shown("write it", vec![edit(0, 3, "a\u{200b}")]), []);
     }
 }

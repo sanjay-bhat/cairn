@@ -4,6 +4,7 @@ error[C0130]: a loop over a list is a `foreach`
  3 | for (const x of xs) { Console.Print(x); }
    | ^^^ `foreach (x in xs)`
 help: write a `foreach`
+ 3 | foreach (x in xs) { Console.Print(x); }
 
 error[C0130]: a loop over a list is a `foreach`
   --> errors/C0130-loops.crn:4:1
@@ -11,6 +12,7 @@ error[C0130]: a loop over a list is a `foreach`
  4 | for x in xs { Console.Print(x); }
    | ^^^ `foreach (x in xs)`
 help: write a `foreach`
+ 4 | foreach (x in xs) { Console.Print(x); }
 
 error[C0130]: a local starts with `let` or `var`, not its type
   --> errors/C0130-loops.crn:5:6
@@ -18,6 +20,7 @@ error[C0130]: a local starts with `let` or `var`, not its type
  5 | for (int i = 0; i < 3; i++) { Console.Print(i); }
    |      ^^^^^ `var i: int`, or no type at all
 help: write it as a `var`
+ 5 | for (var i: int = 0; i < 3; i++) { Console.Print(i); }
 
 error[C0130]: Cairn has no `do`
   --> errors/C0130-loops.crn:7:1
@@ -26,4 +29,7 @@ error[C0130]: Cairn has no `do`
    | ^^ `while (true)`, with a `break` at its end
    = note: as in `while (true) { ...; if (!(x > 0)) { break; } }`
 help: write a `while`
+ 7 | while (true) {
+ 9 |     if (!(n > 0)) { break; }
+10 | }
 

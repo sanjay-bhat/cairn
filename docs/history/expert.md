@@ -1233,6 +1233,18 @@ Record: [0120](../decisions/0120-the-loader-ships-without-indentation.md).
 
 Record: [0121](../decisions/0121-what-the-database-keeps-of-its-tables.md).
 
+### 0122: a fix is shown with the lines it would write
+
+**Problem.** A message ended with the words of its fix, "write a field", and kept the edit for editors and JSON. Claude Haiku 5.5, told nothing of Cairn, was given each of the 260 broken programs of our tests three times: with our message it repaired 585 of 780, without it 96 of 260. Most of what it got wrong was what the words left open.
+
+**Options.** Write each fix's result into its words by hand; show a patch with `+` and `-`; or show the lines as the fix would leave them.
+
+**Chosen.** The third, made from the edit itself. Not where the words say it already, where it is long, or where the line would still hold a character nobody can see. Messages that led the model astray were rewritten in the same change.
+
+**Cost.** Longer messages. Afterwards it repaired 624 of 780, on programs whose failures we had read first, so that measures the repair of the messages and not of programs nobody has seen.
+
+Record: [0122](../decisions/0122-a-fix-shows-the-line-it-writes.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

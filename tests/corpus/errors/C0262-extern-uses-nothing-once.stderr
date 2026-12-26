@@ -3,7 +3,7 @@ error[C0262]: `Nothing` is written only on a function type
    |
  5 | extern bool Verify(string proof) uses Nothing;
    |                                       ^^^^^^^ a function that uses nothing has no `uses` clause
-   = note: on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`
+   = note: on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`; an `extern` always uses something, and `Ffi` where nothing else fits
 
 error[C0262]: there is no capability `Nett`
   --> errors/C0262-extern-uses-nothing-once.crn:8:38

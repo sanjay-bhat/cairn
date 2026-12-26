@@ -4,6 +4,7 @@ error[C0227]: `3000000000` doesn't fit in `int`
  2 | let big = 3000000000;
    |           ^^^^^^^^^^ 
 help: make it a `long`
+ 2 | let big = 3000000000L;
 
 error[C0227]: `300` doesn't fit in `byte`
   --> errors/C0227-literal-too-big.crn:3:15

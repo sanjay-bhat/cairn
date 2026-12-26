@@ -5,6 +5,7 @@ error[C0204]: expected `double`, found `int`
    |                       ^^^^^^^^^^^^^ this is `int`
    = note: `int / int` is an `int`, its fraction dropped: convert both sides before dividing, `double(a) / double(b)`
 help: divide as `double`s
+ 4 | let average: double = double(total) / double(count);
 
 error[C0204]: expected `double`, found `int`
   --> errors/C0204-whole-division.crn:5:26
@@ -13,6 +14,7 @@ error[C0204]: expected `double`, found `int`
    |                          ^^^^^^^^^^^^^ this is `int`
    = note: `int / int` is an `int`, its fraction dropped: convert both sides before dividing, `double(a) / double(b)`
 help: divide as `double`s
+ 5 | let most: double? = Some(double(total) / double(count));
 
 error[C0204]: expected `double`, found `int`
   --> errors/C0204-whole-division.crn:6:21
@@ -27,4 +29,5 @@ error[C0204]: expected `double`, found `int`
  7 | let plain: double = total;
    |                     ^^^^^ this is `int`
 help: make it a `double`
+ 7 | let plain: double = double(total);
 

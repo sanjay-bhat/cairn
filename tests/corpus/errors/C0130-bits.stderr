@@ -3,12 +3,12 @@ error[C0130]: Cairn has no `&`
    |
  3 | Console.Print(flags & 1);
    |                     ^ Cairn has no operators on bits yet
-   = note: for a number that isn't negative, `x << n` is `x` times 2 to the `n`, `x >> n` is `x` divided by it, and `x & 1` is `x % 2`
+   = note: for a number that isn't negative, 2 to the `n` is `int(Math.Pow(2.0, double(n)))`: `x << n` is `x` times it, `x >> n` is `x` divided by it, and `x & 1` is `x % 2`
 
 error[C0130]: Cairn has no `<<`
   --> errors/C0130-bits.crn:4:17
    |
  4 | Console.Print(1 << flags);
    |                 ^^ Cairn has no operators on bits yet
-   = note: for a number that isn't negative, `x << n` is `x` times 2 to the `n`, `x >> n` is `x` divided by it, and `x & 1` is `x % 2`
+   = note: for a number that isn't negative, 2 to the `n` is `int(Math.Pow(2.0, double(n)))`: `x << n` is `x` times it, `x >> n` is `x` divided by it, and `x & 1` is `x % 2`
 

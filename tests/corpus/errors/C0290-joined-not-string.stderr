@@ -5,6 +5,7 @@ error[C0290]: `+` joins two strings, and this side is `int`
    |                        ^^^^^ not a string
    = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
 help: write it with interpolation
+ 9 | Console.Print($"n = {count}");
 
 error[C0290]: `+` joins two strings, and this side is `int`
   --> errors/C0290-joined-not-string.crn:10:15
@@ -13,6 +14,7 @@ error[C0290]: `+` joins two strings, and this side is `int`
    |               ^^^^^ not a string
    = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
 help: write it with interpolation
+10 | Console.Print($"{count} items");
 
 error[C0290]: `+` joins two strings, and this side is `bool`
   --> errors/C0290-joined-not-string.crn:11:27
@@ -21,6 +23,7 @@ error[C0290]: `+` joins two strings, and this side is `bool`
    |                           ^^ not a string
    = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
 help: write it with interpolation
+11 | Console.Print($"ready: {ok}");
 
 error[C0290]: `+` joins two strings, and this side is `Func<string, string>`
   --> errors/C0290-joined-not-string.crn:12:26
@@ -36,6 +39,7 @@ error[C0290]: `+` joins two strings, and this side is `int`
    |                     ^ not a string
    = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
 help: write it with interpolation
+13 | Console.Print($"x{1}" + 2);
 
 error[C0290]: `+` joins two strings, and this side is `int`
   --> errors/C0290-joined-not-string.crn:13:25

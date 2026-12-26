@@ -47,6 +47,7 @@ error[C0203]: `List<int>` has no member `reduce`
    |                  ^^^^^^ not in the standard library
    = note: the value to start from comes first: `xs.Fold(0, (sum, x) => sum + x)`
 help: change it to `Fold`, its start first
+14 | Console.Print(xs.Fold(0, (a, x) => a + x));
 
 error[C0203]: `int` has no member `toString`
   --> errors/C0203-foreign-members.crn:15:17

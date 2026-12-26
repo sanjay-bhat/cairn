@@ -4,6 +4,7 @@ error[C0261]: `NoClause` gives `Via` a function that uses Db.Read
 14 | int NoClause(Store store) => 3.Via((int x) => x + store.Count("a")) + 4.Reads(store);
    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this function uses Db.Read
 help: declare it on `NoClause`
+14 | int NoClause(Store store) uses Db.Read => 3.Via((int x) => x + store.Count("a")) + 4.Reads(store);
 
 error[C0261]: `Direct` calls `Reads`, which uses Db.Read
   --> errors/C0261-uses-through-extend.crn:16:28
@@ -11,4 +12,5 @@ error[C0261]: `Direct` calls `Reads`, which uses Db.Read
 16 | int Direct(Store store) => 5.Reads(store);
    |                            ^^^^^^^^^^^^^^ uses Db.Read
 help: declare it on `Direct`
+16 | int Direct(Store store) uses Db.Read => 5.Reads(store);
 

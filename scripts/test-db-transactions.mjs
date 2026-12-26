@@ -140,13 +140,16 @@ test("a statement beside a transaction waits for it, and never joins it", async 
   const root = await ready();
   const [db, h] = await opened([ADD, COUNT], { root, wait: 5000 });
   const t = await db.begin(h);
+  await db.execute(t, 0, '["inside",null,null]');
+  // The lock holds up nobody who only reads, on a connection of its own: its turn does.
   let done = false;
+  const read = n(db, h, 1).then((rows) => ((done = true), rows));
   const beside = db.execute(h, 0, '["beside",null,null]').then(() => (done = true));
   const second = db.begin(h);
-  await sleep(30);
-  same(done, false, "the statement beside it");
-  await db.execute(t, 0, '["inside",null,null]');
+  await Promise.race([read, beside, sleep(1_000)]);
+  same(done, false, "a statement beside it was done");
   await db.rollback(t);
+  same(await read, 0);
   await beside;
   const s = await second;
   same(raw(root, "select name from people"), [{ name: "beside" }]);

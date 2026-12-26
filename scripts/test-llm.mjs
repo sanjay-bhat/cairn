@@ -121,7 +121,7 @@ async function cases(made, first = false) {
     same("anthropic answers", await r.ask({ system: "Be short.", schema }), "hello");
     const { url, method, headers, body } = r.sent();
     same("anthropic address", [method, url], ["POST", "/v1/messages"]);
-    same("anthropic headers", [headers.authorization, headers["x-api-key"], headers["anthropic-version"], headers["content-type"]], [`Bearer ${KEY}`, undefined, "2026-10-21", "application/json"]);
+    same("anthropic headers", [headers.authorization, "x-api-key" in headers, headers["anthropic-version"], headers["content-type"]], [`Bearer ${KEY}`, false, "2026-10-21", "application/json"]);
     same("anthropic body", body, { model: r.model, max_tokens: 100, system: "Be short.", messages: [{ role: "user", content: "Say hello" }], output_config: { format: { type: "json_schema", schema } } });
     same("anthropic usage", r.spent(), { calls: 1, tokens: 15 });
     await r.ask();

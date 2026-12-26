@@ -27,7 +27,7 @@ const server = createServer(async (q, r) => {
   const parts = [];
   for await (const part of q) parts.push(part);
   // Another service at this address, which repeats the last key a model was asked with.
-  if (q.method === "GET") return r.end(`${q.url} was sent ${q.headers.authorization}; the last model's was ${sent.at(-1)?.key}`);
+  if (q.method === "GET") return r.writeHead(200, { "content-type": "text/plain" }).end(`${q.url} was sent ${q.headers.authorization}; the last model's was ${sent.at(-1)?.key}`);
   const body = JSON.parse(Buffer.concat(parts));
   const prompt = body.messages[0].content;
   sent.push({ prompt, key: q.headers.authorization, body });

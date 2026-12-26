@@ -165,18 +165,31 @@ test("a cancelled task's statement is stopped, and one that is nearly done isn't
   }
   same(started.length, at + 1, "processes started for 20 quick ones");
 });
+// How large the one that adds a row and takes its time has to be, to take this many milliseconds
+// or a little more. It leaves no row.
+const lasting = async (root, ms) => {
+  const [db, h] = await run({ root, seconds: 30 });
+  const once = () => timed(() => db.execute(h, 8, `["warm",${size}]`));
+  let size = 30;
+  while (Math.min(await once(), await once()) < ms) size = Math.ceil(size * 1.12);
+  raw(root, "delete from people");
+  return size;
+};
+// A timer of Windows' is late by up to 15 milliseconds.
+const exactly = async (ms) => {
+  const until = performance.now() + ms;
+  while (performance.now() < until) await new Promise(setImmediate);
+};
 test("a write that was cancelled before it was over is never saved, though it had the time to be", async () => {
   const root = await full();
   const [db, h] = await run({ root, seconds: 30 });
-  // As long as makes it some 20 milliseconds: less than it is given to end by itself.
-  let size = 50;
-  while ((await timed(() => db.execute(h, 8, `["warm",${size}]`))) < 20) size = Math.ceil(size * 1.5);
-  raw(root, "delete from people");
+  // Less than it is given to end by itself.
+  const size = await lasting(root, 20);
   const at = started.length;
   for (let i = 0; i < 15; i++) {
     const stop = new AbortController();
     const asked = fails(db.execute(h, 8, `["n${i}",${size}]`, stop.signal), "Busy");
-    await sleep(5);
+    await exactly(5);
     stop.abort();
     await asked;
     // The next isn't taken for the one that was cancelled.
@@ -198,31 +211,36 @@ test("one cancelled as it gets a process is never asked", async () => {
   }
 });
 test("a statement is stopped or saved, never both", async () => {
-  // The watch is slow to act on what it saw, as a thread is that lost its core. The statements
-  // here are over at about the moment they would be stopped.
-  changed = (text) => {
-    const kill = 'process.kill(process.pid, "SIGKILL");';
-    yes(text.includes(kill), "the watch doesn't stop a statement as this test thinks");
-    const decided = "const stop = (why) => {";
-    return text.replace(decided, `${decided}\n    Atomics.wait(bell, 2, 0, 2);`).replace(kill, `Atomics.wait(bell, 2, 0, 2); ${kill}`);
-  };
-  try {
-    const root = await full();
-    const [db, h] = await run({ root, seconds: 0.06 });
-    let size = 100;
-    const tally = { saved: 0, stopped: 0 };
-    for (let i = 0; i < 90; i++) {
-      const name = `n${i}`;
-      const how = await db.execute(h, 8, `["${name}",${size}]`).then(() => "saved", (e) => (e.name === "TimedOut" ? "stopped" : e.message));
-      const there = raw(root, `select count(*) c from people where name = '${name}'`)[0].c;
-      same([how, there], how === "saved" ? ["saved", 1] : ["stopped", 0]);
-      tally[how]++;
-      size = Math.max(10, Math.round(size * (how === "saved" ? 1.12 : 0.93)));
+  const root = await full();
+  const size = await lasting(root, 120);
+  const saved = (name) => raw(root, `select count(*) c from people where name = '${name}'`)[0].c;
+  // Between seeing that one has run for too long and stopping it, a thread may lose its core.
+  const slowly = async (from, to, then) => {
+    changed = (text) => {
+      yes(text.includes(from), "the watch doesn't stop a statement as this test thinks");
+      return text.replace(from, to);
+    };
+    try {
+      // How long a statement may run says whose processes these are, so each has its own.
+      const [db, h] = await run({ root, seconds: then === "saved" ? 0.06 : 0.061 });
+      let at = null;
+      for (let i = 0; i < 4; i++) {
+        const name = `${then} ${i}`;
+        const how = await db.execute(h, 8, `["${name}",${size}]`).then(() => "saved", (e) => (e.name === "TimedOut" ? "stopped" : e.message));
+        same([how, saved(name)], [then, then === "saved" ? 1 : 0]);
+        at ??= started.length;
+      }
+      if (then === "saved") same(started.length, at, "one that had stopped nothing was ended");
+    } finally {
+      changed = (text) => text;
     }
-    yes(tally.saved > 10 && tally.stopped > 10, `too few near the limit: ${JSON.stringify(tally)}`);
-  } finally {
-    changed = (text) => text;
-  }
+  };
+  // It is over before the watch can say that it is stopped: it is saved, and nothing is ended.
+  const decided = "const stop = (why) => {";
+  await slowly(decided, `${decided}\n    for (let i = 0; i < 1000 && Atomics.load(bell, 0) === last; i++) Atomics.wait(bell, 2, 0, 2);\n    Atomics.wait(bell, 2, 0, 50);`, "saved");
+  // The watch has said so, and it is over before it is ended: it is not saved.
+  const kill = 'process.kill(process.pid, "SIGKILL");';
+  await slowly(kill, `Atomics.wait(bell, 2, 0, 1000); ${kill}`, "stopped");
 });
 test("two things asked of one process at once get neither's answer", async () => {
   const root = await full();

@@ -5904,6 +5904,7 @@ A fresh agent attacked decision 0123 for nine hours, before any release had it. 
 - **For ten minutes the fix didn't work.** Still twenty-eight of sixty, exactly. They were the reviewer's twenty-eight, left in the file from the run before.
 - **Two processes, one door.** Told to close at the same moment, each sees that the other is still in the database and leaves the tidying to it. They go one at a time now. The new test for a server that breaks found that one, three runs in four.
 - **Tests:** thirteen more, some with a real server and the library's real `Transaction`. All 171 checks of the database are taken out in turn, and a test fails each time. The first try found five that could go unnoticed; one of them did nothing and is gone.
+- **Two of the new tests needed luck, and GitHub's machines hadn't any.** One tried ninety times to land in a gap of four milliseconds. A fast Linux machine never did, so the check it was for could be taken out and nobody noticed. It holds the watch still in that gap now, and needs four tries for certain. The other counted on a timer of five milliseconds, which on Windows can be fifteen late.
 
 ## 2026-12-26: the fuzzer finds an old one
 

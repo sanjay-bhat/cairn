@@ -8,7 +8,7 @@ error[C0204]: a stream can't be printed
   --> errors/C0204-stream-misused.crn:9:19
    |
  9 |     Console.Print(s);
-   |                   ^ loop over it with `await foreach`, and print each item
+   |                   ^ loop over it with `await foreach (item in ...)`, and print each item
 
 error[C0204]: `Stream<string>` values can't be compared
   --> errors/C0204-stream-misused.crn:10:19

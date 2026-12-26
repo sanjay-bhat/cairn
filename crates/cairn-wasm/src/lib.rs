@@ -448,7 +448,7 @@ pub fn request(input: &str) -> Reply {
             })
             .collect();
         granted = format!(
-            ",\"run\":[{}],\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{}",
+            ",\"run\":[{}],\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{},\"seconds\":{}",
             list(&manifest.run_grant),
             list(
                 &manifest
@@ -463,7 +463,10 @@ pub fn request(input: &str) -> Reply {
             manifest
                 .database
                 .as_ref()
-                .map_or("null".into(), |d| json_str(&d.file))
+                .map_or("null".into(), |d| json_str(&d.file)),
+            (manifest.database.as_ref())
+                .and_then(|d| d.seconds)
+                .map_or("null".into(), |n| n.to_string())
         );
         (paths, Some(manifest.name))
     } else if req.has("files") {

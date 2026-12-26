@@ -4,6 +4,7 @@ error[C0207]: `Length` is `int`, which can't be called
  4 | Console.Print("hello".Length());
    |               ^^^^^^^^^^^^^^^^ not a function
 help: remove the parentheses
+ 4 | Console.Print("hello".Length);
 
 error[C0207]: `Count` is `int`, which can't be called
   --> errors/C0207-not-a-method.crn:5:15
@@ -11,4 +12,5 @@ error[C0207]: `Count` is `int`, which can't be called
  5 | Console.Print(xs.Count());
    |               ^^^^^^^^^^ not a function
 help: remove the parentheses
+ 5 | Console.Print(xs.Count);
 

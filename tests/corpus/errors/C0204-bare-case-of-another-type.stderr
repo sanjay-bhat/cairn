@@ -3,16 +3,19 @@ error[C0204]: this pattern can't match a value of type `Result<int, string>`
    |
  5 | Console.Print(r is Some);
    |                    ^^^^ `Some` is a case of an Option, and this isn't one
+   = note: it is `Ok(value)` or `Err(why)`
 
 error[C0204]: this pattern can't match a value of type `int?`
   --> errors/C0204-bare-case-of-another-type.crn:7:20
    |
  7 | Console.Print(o is Ok);
    |                    ^^ `Ok` is a case of a Result, and this isn't one
+   = note: it is `Some(value)` or `None`
 
 error[C0204]: this pattern can't match a value of type `int?`
   --> errors/C0204-bare-case-of-another-type.crn:8:20
    |
  8 | Console.Print(o is Err(_));
    |                    ^^^^^^ wrong kind of pattern
+   = note: it is `Some(value)` or `None`
 

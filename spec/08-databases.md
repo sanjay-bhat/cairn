@@ -16,7 +16,7 @@ uses Db.Read;
 let db = (await Db.Open())?;
 ```
 
-- `Db.Open()` gives a `Result<Db, DbError>`. Asked again in the same run, it gives the same `Db`: a run has one connection.
+- `Db.Open()` gives a `Result<Db, DbError>`. Asked again in the same run, it gives the same `Db`.
 - A program never says where the database is, and never sees its path. The file has to be inside the project's folder, links followed.
 - `Db` is opaque, and only `Std.Db` makes one. It doesn't cross to JavaScript, nor become JSON.
 
@@ -52,7 +52,7 @@ async Result<List<Order>, DbError> Recent(Db db, string customer) uses Db.Read {
 - **A list** goes after `in`, with no brackets of its own: `where id in {ids}`. An empty one finds nothing.
 - A `double` that isn't finite is refused when the statement runs, as `DbError.Refused`.
 
-**The SQL is held to the project's tables** (C0310), and an error points at the word inside the string: a table or a column that isn't there, with the closest name as its fix; a comparison of a number with text; an `update` or `delete` with no `where` (`where true` means every row); a second statement after a `;`. What is checked is `select` (joins, `where`, grouping, ordering, `limit`, subqueries, `with`), `insert` (with `on conflict`), `update` and `delete`, each with `returning`, and the functions on a list. Anything else is an error that says so. `with recursive` is refused: it is the easiest way to write a query that never ends.
+**The SQL is held to the project's tables** (C0310), and an error points at the word inside the string: a table or a column that isn't there, with the closest name as its fix; a comparison of a number with text; an `update` or `delete` with no `where` (`where true` means every row); a column with no name in a `select` that stands for a table, since SQLite may take the outer table's for it; a second statement after a `;`. What is checked is `select` (joins, `where`, grouping, ordering, `limit`, subqueries, `with`), `insert` (with `on conflict`), `update` and `delete`, each with `returning`, and the functions on a list. Anything else is an error that says so. `with recursive` is refused: it is the easiest way to write a query that never ends.
 
 **A row fills a record** (C0312). Each column fills the field of its name, with case and underscores ignored (`created_at` is `CreatedAt`; `[Name("...")]` on the field says another); a column with no field and a field with no column are both errors. A column that can be null needs an optional field, and `where nick is not null` doesn't change that: `coalesce(nick, '')` does. A single column is a record of one field.
 
@@ -86,14 +86,25 @@ The compiler can't tell a time from a count, since both are `integer`: that is t
 | `Duplicate(Key)` | Another row has this already; `Key` is the columns, like `users.email` |
 | `BrokenReference` | A row refers to one that isn't there, or is referred to by one that is |
 | `CheckFailed(Why)` | A `check` of the table's, or a column that may not be null |
-| `Busy` | Something else had the database for as long as this waited, five seconds |
-| `TooLarge(Limit)` | An answer over 100,000 rows or 64 MB |
+| `Busy` | Something else had the database for as long as this waited, five seconds, or the task was cancelled |
+| `TimedOut(After)` | The statement ran for longer than it may, and was stopped |
+| `TooLarge(Limit)` | An answer over 100,000 rows or 64 MB, or a statement that needed more than 512 MB of memory, which was stopped |
 | `BudgetExceeded(Capability, Limit)` | A limit of the host's on this run; no host sets one yet |
 | `Failed(Why)` | Anything else |
 
 No message holds a value the statement was given.
 
-**A slow statement can't be stopped.** SQLite runs on the program's own thread, and until a statement is done nothing else in the program runs: not a timeout, nor another request a server has. A cancelled task stops at its next `await`.
+### How long a statement may run
+
+A statement runs beside the program, which goes on meanwhile, and one that runs for too long is stopped ([decision 0123](../docs/decisions/0123-a-statement-can-be-stopped.md)):
+
+- **The limit is 10 seconds**, or `seconds` under `[database]` in `cairn.toml`, a whole number from 1 to 3600. A built program is told with `--database-seconds`. It is `TimedOut`, with the limit it passed.
+- **A cancelled task's statement is stopped with it.** So `await db.Query<Order>(sql).WithTimeout(Duration.Seconds(2))` is a shorter limit for one statement. A write that had run and wasn't saved yet is undone.
+- **Nothing a stopped statement did is saved.** If it was in a transaction, all of that is undone, and later statements on the `tx` are `Failed`. The limit is on statements, never on saving what they did, so a `DbError.TimedOut` always means that nothing was.
+- **The `TimedOut` of `WithTimeout` can't say that.** It comes when the time is up, whatever was happening then, and what was being saved at that moment is saved. So after one on a write or a whole transaction, look before writing it again, or write it so that a second time changes nothing.
+- **Up to four statements or transactions run at once** in a program, all its requests counted together. Another waits its turn, and is `Busy` after five seconds. A transaction counts for as long as it is open, and the limit is on its statements, not on it: one that waits for something else, a request to another service or a model's answer, keeps its place all the while. On one `Db`, they are done one at a time and in the order they were asked.
+
+This holds on Node, where the database is promised. In `cairn test`, a statement runs in the tests' own process and nothing stops it.
 
 ## Transactions
 
@@ -132,6 +143,7 @@ A project with a database says so in `cairn.toml` and keeps numbered SQL files i
 [database]
 dialect = "sqlite"
 file = "data/shop.db"
+seconds = 10            # how long one statement may run; 10 if it isn't said
 ```
 
 ```text
@@ -147,10 +159,10 @@ db/
 - A file in `db/` that ends in `.sql`, however that is spelled, and isn't named like `0001-orders.sql` is an error, and so is one that starts with a byte order mark.
 - A program can't change a schema, and `cairn run` never does. It refuses to start a program whose database is behind its migrations, or isn't what they make, and names the command that says more.
 
-**`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, not even by making a file. **`cairn db migrate --apply`** applies all that are waiting, or none:
+**`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, and makes no file. (SQLite makes one, its `-shm`, beside a `-wal` that was copied here without it.) **`cairn db migrate --apply`** applies all that are waiting, or none:
 
 - The database is copied first, beside itself, as `<file>.backup-` and the time, and the copy is named in the answer. It is the owner's to delete. A new database has nothing to copy.
-- One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole.
+- One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole. It is in SQLite's WAL mode, so nobody who reads holds up one who saves; one made before v0.1.2 keeps the mode it has.
 - A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand, and one that has tables and no migration of the project's: it is most likely another program's.
 - It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered, some get a `503`, and the log says why (`http.instance.failed`). Stop it first.
 - `--format json` gives the same as data. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).
@@ -173,7 +185,7 @@ A destroying migration says so in a line of its own, `-- destroys: orders.note`,
 | Deno, Bun | Not promised: what lacks the authorizer or the limits is `Unavailable` |
 | `workerd`, a browser | `Unavailable`: there is no database there yet |
 
-**A server's instances each open their own connection.** `Http.Serve` runs each request in an instance of the program with nothing shared (chapter 7), and an instance's statements before `Serve` open its `Db`. Requests that read run beside each other; those that write take turns by the file's own lock, each waiting up to five seconds.
+**A server's requests share the database.** `Http.Serve` runs each request in an instance of the program with nothing shared (chapter 7), and an instance's statements before `Serve` open its `Db`. Up to four of them are asking at any moment. Those that read run beside each other; those that write take turns by the file's own lock, each waiting up to five seconds.
 
 ## Tests
 

@@ -848,7 +848,7 @@ pub fn capability(u: &ast::Ident, declared: &Declared) -> Result<(), Box<Diagnos
             u.span,
         )
         .with_label("a function that uses nothing has no `uses` clause")
-        .with_note("on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`");
+        .with_note("on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`; an `extern` always uses something, and `Ffi` where nothing else fits");
     } else if let Some(s) = suggest(&u.name, candidates.iter().copied()) {
         d = d.with_fix(
             format!("change it to `{s}`"),

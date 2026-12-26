@@ -1380,11 +1380,23 @@ impl<'a> Parser<'a> {
         self.bump();
         let name = self.ident()?;
         let generics = self.generics()?;
+        let primary = match self.at(P::LParen) {
+            true => {
+                let at = self.span();
+                let params = self.params()?;
+                Some((self.since(at), params))
+            }
+            false => None,
+        };
         let mut implements = self.implements()?;
         implements.extend(self.heritage()?);
         self.expect(P::LBrace)?;
+        let brace = self.prev_end();
         let owner = name.name.clone();
-        let members = self.members(Ctx::Type(&owner))?;
+        let mut members = self.members(Ctx::Type(&owner))?;
+        if let Some((list, params)) = primary {
+            self.primary_constructor(start, (list, brace), &name, params, &mut members);
+        }
         self.main_in_class(start, said, &members);
         Ok(ItemKind::Class(ClassDecl {
             name,
@@ -2812,7 +2824,9 @@ impl<'a> Parser<'a> {
                 guard: None,
                 pat,
             }));
-            if !self.eat(P::Comma) && !self.at(P::RBrace) && !block_like {
+            if self.at(P::Semi) {
+                self.arm_with_semi();
+            } else if !self.eat(P::Comma) && !self.at(P::RBrace) && !block_like {
                 self.error_expected("`,`");
             }
         }

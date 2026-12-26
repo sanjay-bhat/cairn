@@ -1,0 +1,8 @@
+error[C0102]: this string is never closed
+  --> errors/C0102-unclosed-in-a-call.crn:2:15
+   |
+ 2 | Console.Print("Hello);
+   |               ^ 
+help: close the string
+ 2 | Console.Print("Hello");
+

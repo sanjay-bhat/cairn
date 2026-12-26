@@ -152,6 +152,7 @@ python3 scripts/test-models-site.py
 step "The model benchmark's tasks and harness (scripts/test-bench-models.mjs)"
 if command -v node >/dev/null; then
   node scripts/test-bench-models.mjs --cairn target/debug/cairn | tail -1
+  node scripts/test-model-habits.mjs --cairn target/debug/cairn
 else
   echo "skipped: Node isn't installed"
 fi

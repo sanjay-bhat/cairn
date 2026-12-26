@@ -279,7 +279,7 @@ From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](..
 | `db.Execute(sql)` | `Result<long, DbError>`: how many rows it changed | `Db.Write` | built |
 | `db.Transaction(tx => ...)` | `Result<Result<T, E>, DbError>`: saved if the function gives `Ok`, and undone however else it ends | `Db.Read`, and what the function uses | built |
 | `Sql` | What a string written at one of these calls becomes; nothing else makes one (C0309) | — | built |
-| `DbError` | `Unavailable`, `Refused`, `WrongSchema`, `Duplicate(Key)`, `BrokenReference`, `CheckFailed`, `Busy`, `TooLarge(Limit)`, `BudgetExceeded(Capability, Limit)`, `Failed` | — | built |
+| `DbError` | `Unavailable`, `Refused`, `WrongSchema`, `Duplicate(Key)`, `BrokenReference`, `CheckFailed`, `Busy`, `TimedOut(After)`, `TooLarge(Limit)`, `BudgetExceeded(Capability, Limit)`, `Failed` | — | built |
 
 ### Std.Time's names
 

@@ -5504,17 +5504,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(Ty::Int)
     }
 
-    /// Leaves a call's arguments on the stack in parameter order: positional first, then by
-    /// name, then defaults. They're evaluated in the order they're written. `Ok(false)`
-    /// means one of them never finishes.
+    /// Leaves a call's arguments on the stack in parameter order: those without a name fill
+    /// the parameters from the first, wherever they're written, as `check_args` counts them;
+    /// then by name, then defaults. They're evaluated in the order they're written.
+    /// `Ok(false)` means one of them never finishes.
     fn call_args(&mut self, decl_params: &[Param], params: &[Ty], args: &[Arg]) -> R<bool> {
         // Built-in cases (`Some(x)`) have no written parameters: only positions.
         let mut slots: Vec<Option<&Expr>> = vec![None; params.len()];
         let mut in_order = true;
+        let mut unnamed = 0..;
         for (k, a) in args.iter().enumerate() {
             let pos = match &a.name {
                 Some(n) => decl_params.iter().position(|p| p.name.name == n.name),
-                None => Some(k),
+                None => unnamed.next(),
             };
             let Some(pos) = pos.filter(|&p| p < slots.len()) else {
                 return Err(());

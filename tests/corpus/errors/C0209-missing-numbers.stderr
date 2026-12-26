@@ -5,4 +5,6 @@ error[C0209]: `match` doesn't handle `_`
    |                       ^^^^^ missing cases
    = note: add the missing cases, or `_ => ...` to handle everything else
 help: add the missing case
+ 5 |     _ => panic("not handled yet"),
+ 6 | };
 

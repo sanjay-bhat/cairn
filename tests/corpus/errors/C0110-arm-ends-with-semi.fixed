@@ -1,0 +1,15 @@
+// An arm that leaves the function looks like a statement, and is written with its `;`. One
+// error for each, and the arms after it are read as they are.
+Result<int, string> Next(string text) {
+    let n = match (int.Parse(text)) {
+        Some(n) => n,
+        None => return Err("not a number"),
+    };
+    match (n) {
+        0 => { Console.Print("none"); },
+        _ => Console.Print("some"),
+    }
+    return Ok(n + 1);
+}
+
+Console.Print(Next("4"));

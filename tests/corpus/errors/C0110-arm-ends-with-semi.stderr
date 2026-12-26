@@ -1,0 +1,28 @@
+error[C0110]: an arm of a `match` ends with `,`, not `;`
+  --> errors/C0110-arm-ends-with-semi.crn:5:21
+   |
+ 5 |         Some(n) => n;
+   |                     ^ expected `,`
+help: write `,`
+
+error[C0110]: an arm of a `match` ends with `,`, not `;`
+  --> errors/C0110-arm-ends-with-semi.crn:6:43
+   |
+ 6 |         None => return Err("not a number");
+   |                                           ^ expected `,`
+help: write `,`
+
+error[C0110]: an arm of a `match` ends with `,`, not `;`
+  --> errors/C0110-arm-ends-with-semi.crn:9:40
+   |
+ 9 |         0 => { Console.Print("none"); };
+   |                                        ^ expected `,`
+help: write `,`
+
+error[C0110]: an arm of a `match` ends with `,`, not `;`
+  --> errors/C0110-arm-ends-with-semi.crn:10:35
+   |
+10 |         _ => Console.Print("some");,
+   |                                   ^ expected `,`
+help: remove `;`
+

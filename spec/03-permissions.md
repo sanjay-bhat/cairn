@@ -157,12 +157,11 @@ error[C0261]: `Summarize` calls `Llm.Ask`, which uses Llm
    |
 12 |     return await Llm.Ask<Summary>(prompt);
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm
-   |
 help: declare it on `Summarize`
-   |
  9 | async Result<Summary, ModelError> Summarize(string text) uses Llm {
-   |                                                          ++++++++
 ```
+
+A fix is shown with the lines it changes, as it would leave them, unless its words say it all ("insert `;`") or it is long ([decision 0122](../docs/decisions/0122-a-fix-shows-the-line-it-writes.md)).
 
 The same error is available as JSON for tools and coding agents (`cairn check --format json`).
 

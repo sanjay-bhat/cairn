@@ -1,0 +1,9 @@
+// What `Some`, `Ok` and `Err` hold has no name, and neither have the parameters of a function
+// that is a value, or of a list's own members.
+let a = Some(3);
+let b: Result<int, string> = Ok(3);
+let c: Result<int, string> = Err("no");
+let half = (int n) => n / 2;
+let d = half(4);
+let e = [1, 2].Where(n => n > 1);
+Console.Print($"{a} {b} {c} {d} {e}");

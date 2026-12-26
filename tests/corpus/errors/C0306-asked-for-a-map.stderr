@@ -1,21 +1,28 @@
 error[C0306]: a model can't be asked for a `Order`: `Order.Counts` is a `Map<string, int>`, and not every provider takes an object of any keys
-  --> errors/C0306-asked-for-a-map.crn:9:24
+  --> errors/C0306-asked-for-a-map.crn:11:24
    |
- 9 | Console.Print($"{await Llm.Ask<Order>("Read the order.")}");
+11 | Console.Print($"{await Llm.Ask<Order>("Read the order.")}");
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no schema for this
    = note: use a list of records, each with a key and a value
 
-error[C0306]: a model can't be asked for a `Node`: `Node.Children[]` is a `Node` inside a `Node`: not every provider takes a type that holds itself
-  --> errors/C0306-asked-for-a-map.crn:10:24
+error[C0306]: a model can't be asked for a `Train`: `Train.Leaves` is an `Instant`, and a moment has no form in a schema that every provider takes
+  --> errors/C0306-asked-for-a-map.crn:12:24
    |
-10 | Console.Print($"{await Llm.Ask<Node>("Draw the tree.")}");
+12 | Console.Print($"{await Llm.Ask<Train>("When does it leave?")}");
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no schema for this
+   = note: ask for a `string`, say in its doc comment that it is like `2026-01-31T09:00:00Z`, and read it with `Instant.Parse`
+
+error[C0306]: a model can't be asked for a `Node`: `Node.Children[]` is a `Node` inside a `Node`: not every provider takes a type that holds itself
+  --> errors/C0306-asked-for-a-map.crn:13:24
+   |
+13 | Console.Print($"{await Llm.Ask<Node>("Draw the tree.")}");
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no schema for this
    = note: use a list of records that each name their parent, by an id
 
 error[C0306]: this doesn't say what the model is asked for
-  --> errors/C0306-asked-for-a-map.crn:11:24
+  --> errors/C0306-asked-for-a-map.crn:14:24
    |
-11 | Console.Print($"{await Llm.Ask("Say hello.")}");
+14 | Console.Print($"{await Llm.Ask("Say hello.")}");
    |                        ^^^^^^^^^^^^^^^^^^^^^ no type here
    = note: write the type of the answer, as in `Llm.Ask<Review>(...)`
 

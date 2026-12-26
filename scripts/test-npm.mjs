@@ -479,6 +479,15 @@ try {
     compared("run, a row added", ["run"], 0, "Ok(1)");
     put("src/main.crn", program(all));
     compared("run, the row again", ["run"], 0, "Bo'); --");
+    // A statement that would take hours, in a project that lets one run for a second (0123).
+    put("cairn.toml", toml.replace("[run]", "seconds = 1\n\n[run]").replace("\n\nseconds", "\nseconds"));
+    const seven = "abcdefg".split("");
+    put("src/main.crn", `using Std.Db;\nuses Db;\n\nrecord Count(long N);\n\nlet db = (await Db.Open())?;\nforeach (i in 1..=40) {\n    let _ = (await db.Execute("insert into users (name) values ('x')"))?;\n}\nConsole.Print($"{await db.First<Count>("select count(*) as n from ${seven.map((t) => `users ${t}`).join(", ")} where ${seven.map((t) => `${t}.id`).join(" + ")} < 0")}");\nConsole.Print($"{await db.Execute("delete from users where name = 'x'")}");\n`);
+    compared("run, a statement that takes too long", ["run"], 0, "Err(TimedOut(After: 1s))\nOk(40)\n");
+    put("cairn.toml", toml.replace("[run]", "seconds = 0\n\n[run]"));
+    compared("run, a limit that is none", ["run"], 1, "a whole number from 1 to 3600");
+    put("cairn.toml", toml);
+    put("src/main.crn", program(all));
     put("tests/users.crn", 'using Std.Db;\n\ntest "its own" {\n    let db = (await Db.Open()).Unwrap();\n    Assert.Equal(await db.Execute("insert into users (name) values (\'x\')"), Ok(1L));\n}\n');
     const tested = (r) => ({ ...r, stdout: r.stdout.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)") });
     same("test, a project's database", tested(native(["test"], dirs[0])), tested(ours(["test"], dirs[1])));

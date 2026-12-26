@@ -55,6 +55,7 @@ let blocks = 0;
 try {
   must(`npm pack --ignore-scripts --pack-destination ${work}`, join(root, "npm/cairn-lang"));
   const file = readdirSync(work).find((f) => f.endsWith(".tgz"));
+  if (file === undefined) throw new Error("npm packed nothing");
   if (!/^```sh\nmkdir lent && cd lent\nnpm init -y\nnpm install --ignore-scripts cairn-lang\n```$/m.test(page)) throw new Error("step 1 no longer installs `cairn-lang` from npm");
   // No command may fetch the stranger's `cairn` when step 1 failed (review of 22 December 2026).
   if (/^npx (?!--no-install )/m.test(page)) throw new Error("an `npx` on the page could install another package");
@@ -62,7 +63,10 @@ try {
   const untagged = [...page.matchAll(/^```(?:sh|js|cairn|sql|toml)$/gm)].length;
   if (untagged !== 1) throw new Error(`${untagged} blocks of the page have no tag, so nothing here tries them`);
   must("npm init -y");
-  must(`npm install --ignore-scripts --offline --no-audit --no-fund ../${file}`);
+  // Its name is an argument, never part of what a shell reads.
+  const got = spawnSync("npm", ["install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", join(work, file)], { cwd: at, encoding: "utf8", timeout: 120_000 });
+  if (got.error) throw got.error;
+  if (got.status !== 0) throw new Error(`the package couldn't be installed:\n${got.stdout}${got.stderr}`);
 
   let printed = "";
   const ran = [];
@@ -94,7 +98,7 @@ try {
     } else if (what === "stop") await stop();
     else throw new Error(`a block's tag is \`${info}\`, which nothing here knows`);
   }
-  if (blocks !== 42) throw new Error(`the page has ${blocks} blocks to follow, not 42`);
+  if (blocks !== 44) throw new Error(`the page has ${blocks} blocks to follow, not 44`);
   if (!ran.some((r) => /1 test: all passed\./.test(r))) throw new Error("step 5's test wasn't run");
   if (!ran.some((r) => /error\[C0310\]: `history` has no column `who`\n +--> src\/returns\.crn/.test(r))) throw new Error("step 10's `cairn check` doesn't say what the page says of it");
 

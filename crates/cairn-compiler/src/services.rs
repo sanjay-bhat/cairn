@@ -7,6 +7,8 @@
 pub struct Database {
     /// Its file, from the project's folder: `data/shop.db`.
     pub file: String,
+    /// How long one statement may run (decision 0123), if the project says.
+    pub seconds: Option<u32>,
 }
 
 /// `[llm.<name>]`: one model, by the name programs ask it by.
@@ -30,7 +32,7 @@ pub struct Model {
 pub const CALLS: u32 = 50;
 pub const TOKENS: u64 = 200_000;
 
-pub const DATABASE_KEYS: &[&str] = &["dialect", "file"];
+pub const DATABASE_KEYS: &[&str] = &["dialect", "file", "seconds"];
 pub const MODEL_KEYS: &[&str] = &["model", "key", "url", "calls", "tokens"];
 
 /// The name in `llm.fast`, if `table` is a model's.
@@ -86,6 +88,15 @@ pub fn database_line(d: &mut Database, key: &str, value: &str) -> Result<(), Str
             }
             _ => Err(format!(
                 "`dialect` in `[database]` is `\"sqlite\"`, not `{value}`"
+            )),
+        },
+        "seconds" => match number(value) {
+            Some(n @ 1..=3600) => {
+                d.seconds = Some(n as u32);
+                Ok(())
+            }
+            _ => Err(format!(
+                "`seconds` in `[database]` is how long one statement may run, a whole number from 1 to 3600, not `{value}`"
             )),
         },
         // Messages and `AGENTS.md` have the name between backticks, and one that ended them

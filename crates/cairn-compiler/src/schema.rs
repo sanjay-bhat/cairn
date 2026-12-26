@@ -289,6 +289,13 @@ impl Writer<'_> {
         if name == symbols::SECRET && std_ns::is_std(d.span) {
             return self.refuse(t, "a secret has no JSON form", "leave the field out");
         }
+        if name == "Instant" && std_ns::is_std(d.span) {
+            return self.refuse(
+                t,
+                "a moment has no form in a schema that every provider takes",
+                "ask for a `string`, say in its doc comment that it is like `2026-01-31T09:00:00Z`, and read it with `Instant.Parse`",
+            );
+        }
         if d.opaque {
             return self.refuse(
                 t,
@@ -455,7 +462,11 @@ impl Writer<'_> {
     fn refuse(&self, t: &Ty, why: &str, instead: &str) -> R {
         let what = match self.path.len() {
             1 => why.to_string(),
-            _ => format!("`{}` is a `{t}`, and {why}", self.path.concat()),
+            _ => {
+                let of = t.to_string();
+                let a = crate::check::article(&of);
+                format!("`{}` is {a} `{of}`, and {why}", self.path.concat())
+            }
         };
         Err(Refused {
             what,

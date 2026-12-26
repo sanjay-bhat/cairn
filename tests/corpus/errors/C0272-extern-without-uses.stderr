@@ -5,4 +5,5 @@ error[C0272]: `extern Now` doesn't say what it uses
    |             ^^^ no `uses` clause
    = note: the compiler can't see into JavaScript, so a binding can't claim to use nothing: declare what the JavaScript reaches, or `Ffi`
 help: declare `Ffi`
+ 6 | extern long Now() uses Ffi;
 

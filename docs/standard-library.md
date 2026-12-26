@@ -236,9 +236,14 @@ enum DbError {
     BrokenReference,
     /// A `check` of the table's, or a column that may not be null.
     CheckFailed(string Why),
-    /// Another had the database for as long as this waited.
+    /// Another had the database for as long as this waited, or the task was cancelled.
     Busy,
-    /// The rows, or one value, are over this many: rows, or bytes.
+    /// The statement ran for longer than the project lets one, `seconds` in `cairn.toml`, and
+    /// was stopped. Nothing of it was saved, nor of a transaction it was in.
+    TimedOut(Duration After),
+    /// The rows, or one value, are over this many, rows or bytes; or the statement needed more
+    /// memory than this to sort or compare what it read, and was stopped as one that ran too
+    /// long is.
     TooLarge(long Limit),
     /// The host's limit on this run is reached.
     BudgetExceeded(string Capability, long Limit),

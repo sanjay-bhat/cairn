@@ -85,5 +85,7 @@ error[C0209]: `match` on the opaque `Delivery` doesn't handle every value
    |                          ^^^^^ needs `_ => ...`
    = note: an opaque type's cases can be named only in its own file: ask it with its methods, and end the `match` with `_ => ...`
 help: add a catch-all `_` case
+29 |     _ => panic("not handled yet"),
+30 | };
 
 Checked 3 files: 10 errors, 1 warning.

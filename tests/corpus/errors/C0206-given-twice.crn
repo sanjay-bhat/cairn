@@ -1,0 +1,3 @@
+// Those without a name fill the parameters from the first, so `2` is `a` too.
+int Sub(int a, int b) => a - b;
+let c = Sub(a: 1, 2);

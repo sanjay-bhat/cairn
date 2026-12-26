@@ -3,7 +3,7 @@ error[C0292]: Cairn has no attribute `[MaxLenght]`
    |
  4 | record Row([MaxLenght(3)] string Name, [Rnage(0, 1)] double Score);
    |             ^^^^^^^^^ not an attribute
-   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Name, Deprecated, MustUse
+   = note: the attributes are Allow, Replay, Js, Name, Deprecated, MustUse; Tool, Pass, Range, MaxLength, Pattern, Example, Durable are planned, and can't be built yet
 help: write `MaxLength`
 
 error[C0292]: Cairn has no attribute `[Rnage]`
@@ -11,7 +11,7 @@ error[C0292]: Cairn has no attribute `[Rnage]`
    |
  4 | record Row([MaxLenght(3)] string Name, [Rnage(0, 1)] double Score);
    |                                         ^^^^^ not an attribute
-   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Name, Deprecated, MustUse
+   = note: the attributes are Allow, Replay, Js, Name, Deprecated, MustUse; Tool, Pass, Range, MaxLength, Pattern, Example, Durable are planned, and can't be built yet
 help: write `Range`
 
 error[C0292]: Cairn has no attribute `[Tol]`
@@ -19,7 +19,7 @@ error[C0292]: Cairn has no attribute `[Tol]`
    |
  7 | [Tol]
    |  ^^^ not an attribute
-   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Name, Deprecated, MustUse
+   = note: the attributes are Allow, Replay, Js, Name, Deprecated, MustUse; Tool, Pass, Range, MaxLength, Pattern, Example, Durable are planned, and can't be built yet
 help: write `Tool`
 
 error[C0292]: Cairn has no attribute `[Inline]`
@@ -27,5 +27,5 @@ error[C0292]: Cairn has no attribute `[Inline]`
    |
 10 | [Inline]
    |  ^^^^^^ not an attribute
-   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Name, Deprecated, MustUse
+   = note: the attributes are Allow, Replay, Js, Name, Deprecated, MustUse; Tool, Pass, Range, MaxLength, Pattern, Example, Durable are planned, and can't be built yet
 

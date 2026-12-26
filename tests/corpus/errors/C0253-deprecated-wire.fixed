@@ -8,6 +8,8 @@ enum Status { Open, [Deprecated(use: "Closed")] Done, Closed }
 /// Charges an order.
 long Charge(Order order, [Deprecated("the tax is worked out now")] bool withTax = false) => order.Total;
 
+long Fee([Deprecated] long cents, long total) => total;
+
 void Main() {
     let o = Order("A-1", 100, 120);
     Console.Print(o.Total);
@@ -15,6 +17,8 @@ void Main() {
     Console.Print(Charge(o, true));
     Console.Print(Charge(o, withTax: false));
     Console.Print(Charge(o));
+    // The one without a name is for the first parameter, wherever it is written.
+    Console.Print(Fee(total: 7, 3));
 }
 
 Main();

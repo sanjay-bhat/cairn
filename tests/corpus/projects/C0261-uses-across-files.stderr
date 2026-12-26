@@ -4,6 +4,7 @@ error[C0261]: this file's statements call `Store.Take`, which uses Db.Write
 15 | store.Take("pen", 1);
    | ^^^^^^^^^^^^^^^^^^^^ uses Db.Write
 help: add it to the file's `uses` line
+ 3 | uses Db.Read, Db.Write;
 
 error[C0263]: this function uses Db.Write, and a function that uses no more than Db.Read is wanted here
   --> src/main.crn:17:26

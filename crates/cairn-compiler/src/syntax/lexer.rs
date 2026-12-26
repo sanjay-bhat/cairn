@@ -686,6 +686,7 @@ impl<'a> Lexer<'a> {
         let mut parts: Vec<StrPart> = Vec::new();
         let mut text = String::new();
         let mut closed = false;
+        let said = self.diags.len();
         let mut warned = false;
         // For `string_places`: where each byte of `text` is written, and where the last turn
         // of the loop began.
@@ -780,9 +781,23 @@ impl<'a> Lexer<'a> {
                 "this string is never closed",
                 self.span(start, start + open),
             );
-            if !raw {
+            // Not where a `{` was never closed: the string's own quote is inside it.
+            if !raw && !self.diags[said..].iter().any(|d| d.code == "C0106") {
+                // `Console.Print("Hello);` lost its quote before the `);`, most likely: the
+                // string ends there, and the statement after it is whole.
+                let line = &self.src[start + open..self.pos];
+                let kept = line
+                    .strip_suffix(';')
+                    .map(|l| l.trim_end_matches(')').len());
+                let tail = &line[kept.unwrap_or(line.len())..];
+                if let Some(StrPart::Text(t)) = parts.last_mut() {
+                    if t.ends_with(tail) {
+                        t.truncate(t.len() - tail.len());
+                        self.pos -= tail.len();
+                    }
+                }
                 d = d.with_fix(
-                    "close the string at the end of the line",
+                    "close the string",
                     vec![Edit {
                         span: self.span(self.pos, self.pos),
                         replacement: "\"".into(),

@@ -4980,6 +4980,60 @@
      "sources": [
       "decision:0121"
      ]
+    },
+    {
+     "id": "d0122-pocket",
+     "title": "The answer was in its pocket",
+     "scene": "fork",
+     "caption": "We gave a small model 260 broken programs and our error messages. Where it failed, the compiler had known the right line all along and had only described it.",
+     "options": [
+      {
+       "label": "Show the line",
+       "chosen": true
+      },
+      {
+       "label": "Describe the line better, 260 times"
+      },
+      {
+       "label": "Show a patch, wrong line and all"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The line can't disagree with the edit, since it is made from it."
+      }
+     ],
+     "sources": [
+      "decision:0122"
+     ]
+    },
+    {
+     "id": "d0123-kitchen",
+     "title": "The dish that never ended",
+     "scene": "fork",
+     "caption": "One enormous question to the database stopped the whole program, and nothing could stop the question. Something had to be able to pull the plug.",
+     "options": [
+      {
+       "label": "Give the database a process of its own, which can be ended",
+       "chosen": true
+      },
+      {
+       "label": "Give it a thread, and find out that threads don't listen"
+      },
+      {
+       "label": "Put up a sign: please ask small questions"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Only a process can be ended from outside."
+      }
+     ],
+     "sources": [
+      "decision:0123"
+     ]
     }
    ]
   },

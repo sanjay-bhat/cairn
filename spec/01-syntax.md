@@ -108,6 +108,8 @@ public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a 
 
 **Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field.
 
+**A call may name its arguments:** `Point(Y: 2.0, X: 1.0)`. Those without a name fill the parameters from the first, wherever they're written, so `Point(Y: 2.0, 1.0)` is the same point. Arguments are worked out in the order they're written.
+
 **Visibility:** declarations are visible within their package by default. `public` exports them from the package.
 
 **`extend` adds members to any type.** For a type the program declares, the block's methods, properties and interfaces are the type's own, as if written in its declaration. For one it doesn't declare (`extend int`, `extend string`, `extend List<int>`, `extend int?`, a tuple), the block adds its methods and properties to exactly the type written (decision 0062):

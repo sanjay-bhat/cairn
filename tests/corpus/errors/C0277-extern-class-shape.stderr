@@ -45,5 +45,5 @@ error[C0277]: `Nope` is an `extern` member outside an `extern class`
    |
 16 |     extern void Nope() uses Ffi;
    |                 ^^^^ an `extern` member
-   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)
+   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write a function of a module's that takes the object, at the top of the file: `extern void Nope(Element it) uses Ffi;` (decision 0085)
 

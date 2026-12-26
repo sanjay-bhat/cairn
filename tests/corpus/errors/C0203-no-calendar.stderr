@@ -23,7 +23,8 @@ error[C0204]: a function can't be printed
   --> errors/C0203-no-calendar.crn:13:15
    |
 13 | Console.Print(Duration.Days(2).Hours);
-   |               ^^^^^^^^^^^^^^^^^^^^^^ call it, and print what it gives back
+   |               ^^^^^^^^^^^^^^^^^^^^^^ this makes one, and doesn't read the one before the `.`
+   = note: divide what it has: `d.TotalSeconds / 60.0` is its minutes
 
 error[C0203]: `Size` has no member `Banana`
   --> errors/C0203-no-calendar.crn:14:23

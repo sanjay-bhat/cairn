@@ -3,5 +3,5 @@ error[C0207]: `Picture` is made in JavaScript, not here
    |
 10 | let made = Picture();
    |            ^^^^^^^ an `extern class` has no constructor
-   = note: a `Picture` comes from a binding that gives one, or from a `static` member with `[Js(new: true)]`, which calls the constructor its class names
+   = note: a `Picture` comes from a binding that gives one, or from a member in its class's body that calls the constructor the class names: `[Js(new: true)] static extern Picture Make() uses Ffi;`, then `Picture.Make()`
 

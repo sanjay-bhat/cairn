@@ -40,8 +40,9 @@ The whole language, chapter by chapter, is [the reference](../spec/README.md). E
 
 Names are `PascalCase` for types, functions and members, and `camelCase` for locals and parameters. Nothing is imported to use any of the above.
 
-Two things that surprise people:
+Three things that surprise people:
 
+- **A local starts with `let` or `var`, never with its type.** Where C# has `List<string> names = [];`, Cairn has `var names: List<string> = [];`. Most of what a model gets wrong in its first Cairn is this one line.
 - **There is no `new`.** `Trip("Oslo", 3)` makes one.
 - **There is no implicit conversion.** With an `int` called `n`, `n + 1.5` is an error, and `double(n) + 1.5` isn't.
 
@@ -67,7 +68,7 @@ Console.Print(Describe(Payment.Card("4242")));
 Console.Print(Describe(Payment.Transfer("Post", 5)));
 ```
 
-`match` gives a value, and must cover every case: add one to the enum and the compiler lists each `match` that has not heard of it. `_ => ...` covers the rest.
+`match` gives a value, and must cover every case: add one to the enum and the compiler lists each `match` that has not heard of it. `_ => ...` covers the rest. The arms are a list, so each ends with `,`, one that leaves the function too: `Err(e) => return Err(e),`.
 
 ## Something that may be missing: `Option`
 
@@ -211,7 +212,13 @@ A record is a value: two with the same contents are equal, and `with` makes a ch
 
 ```cairn
 class Counter {
-    int count = 0;
+    int count;
+
+    public Counter(int start) {
+        count = start;
+    }
+
+    public int Count => count;
 
     public int Next() {
         count += 1;
@@ -219,10 +226,12 @@ class Counter {
     }
 }
 
-let counter = Counter();
+let counter = Counter(5);
 counter.Next();
-Console.Print(counter.Next());             // 2
+Console.Print(counter.Next());             // 7
 ```
+
+The constructor is written in the body, as above, and not after the class's name. A field is read and set as it is, so there is no `{ get; set; }`: `int count = 0;` is all of one.
 
 ## Tests
 

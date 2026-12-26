@@ -5,4 +5,6 @@ error[C0110]: this `{` is never closed
    |                       ^ opened here
    = note: the code goes back to this line's indentation at line 9 without a `}`
 help: close it after its last line
+ 7 |         total += x;
+ 8 |     }
 

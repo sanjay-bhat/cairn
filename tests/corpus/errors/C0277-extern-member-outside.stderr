@@ -3,26 +3,26 @@ error[C0277]: `Width` is an `extern` member outside an `extern class`
    |
 10 |     extern int Width() uses Ffi;
    |                ^^^^^ an `extern` member
-   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)
+   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write a function of a module's that takes the object, at the top of the file: `extern int Width(Element it) uses Ffi;` (decision 0085)
 
 error[C0277]: `Abs` is an `extern` member outside an `extern class`
   --> errors/C0277-extern-member-outside.crn:15:16
    |
 15 |     extern int Abs() uses Ffi;
    |                ^^^ an `extern` member
-   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)
+   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write a function of a module's that takes the object, at the top of the file: `extern int Abs(Element it) uses Ffi;` (decision 0085)
 
 error[C0277]: `Bigger` is an `extern` member outside an `extern class`
   --> errors/C0277-extern-member-outside.crn:20:16
    |
 20 |     extern int Bigger() uses Ffi;
    |                ^^^^^^ an `extern` member
-   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)
+   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write a function of a module's that takes the object, at the top of the file: `extern int Bigger(Element it) uses Ffi;` (decision 0085)
 
 error[C0277]: `Area` is an `extern` member outside an `extern class`
   --> errors/C0277-extern-member-outside.crn:24:19
    |
 24 |     extern double Area() uses Ffi;
    |                   ^^^^ an `extern` member
-   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)
+   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write a function of a module's that takes the object, at the top of the file: `extern double Area(Element it) uses Ffi;` (decision 0085)
 

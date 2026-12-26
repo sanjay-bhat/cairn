@@ -4,4 +4,5 @@ error[C0114]: a `foreach` binding is always immutable, so it takes no `var` or `
  2 | foreach (var i in 0..3) {
    |          ^^^ 
 help: remove it
+ 2 | foreach (i in 0..3) {
 

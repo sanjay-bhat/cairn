@@ -1,0 +1,12 @@
+error[C0205]: `Sub` is missing the argument `b`
+  --> errors/C0206-given-twice.crn:3:9
+   |
+ 3 | let c = Sub(a: 1, 2);
+   |         ^^^^^^^^^^^^ missing b
+
+error[C0206]: `a` is given twice
+  --> errors/C0206-given-twice.crn:3:19
+   |
+ 3 | let c = Sub(a: 1, 2);
+   |                   ^ 
+

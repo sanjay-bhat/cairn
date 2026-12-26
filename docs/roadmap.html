@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>a slow question to the database can be stopped</b> (decision 0123). It is asked from processes of its own, so the rest of the program goes on, and one that takes over 10 seconds is ended with nothing of it saved. <code>seconds</code> in <code>cairn.toml</code> says otherwise.</li>
       <li>Draft 6, updated: <b>the first two things after v0.1 are built</b>. A database, SQLite, whose SQL is checked against your tables when compiling, with migrations that change all of it or none (decision 0113). And a question to a model: <code>Llm.Ask&lt;T&gt;</code> gives a typed answer or a typed error, under a limit in calls and tokens (0114), and a test is answered from a recording, offline and for nothing (0115). Tools, chats and agents are next.</li>
       <li>Draft 6, updated: <b>a value is never read before it is set</b> (decision 0119). A function JavaScript called before the program's own statements had run could read a top-level number as 0. An import runs them first now, and any other early call is refused with the name of the value it is waiting for.</li>
       <li>Draft 6, updated: <b>what a newcomer is told stays true</b> (decision 0118). The language in one page, the reference on the website, starters that install from npm, and types that the Vite plugin keeps in step with the program.</li>

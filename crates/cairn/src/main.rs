@@ -1666,7 +1666,7 @@ fn run_command(args: &[String]) -> Outcome {
             granted.extend(found.run_grant.iter().cloned());
             secrets.extend(found.run_secrets.iter().cloned());
             models.extend(found.models.iter().cloned());
-            database = found.database.map(|d| (d.file, found.root.clone()));
+            database = found.database.map(|d| (d, found.root.clone()));
             modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
         }
@@ -1812,9 +1812,12 @@ fn run_command(args: &[String]) -> Outcome {
         for model in &models {
             command.arg("--model").arg(model.flag());
         }
-        if let Some((file, root)) = &database {
-            command.arg("--database").arg(file);
+        if let Some((kept, root)) = &database {
+            command.arg("--database").arg(&kept.file);
             command.arg("--project").arg(plain_path(root.clone()));
+            if let Some(n) = kept.seconds {
+                command.arg("--database-seconds").arg(n.to_string());
+            }
         }
         for (name, url) in &handed {
             command.arg("--module").arg(format!("{name}={url}"));

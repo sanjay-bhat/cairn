@@ -546,8 +546,9 @@ pub fn param_uses(file: &File, owner_uses: &[Span], index: usize, name: &str) ->
             .find(|a| a.name.as_ref().is_some_and(|n| n.name == name))
         {
             out.push(a.name.as_ref().map_or(a.value.span, |n| n.span));
-        } else if args.iter().take_while(|a| a.name.is_none()).count() > index {
-            out.push(args[index].value.span);
+        } else if let Some(a) = args.iter().filter(|a| a.name.is_none()).nth(index) {
+            // Those without a name fill the parameters from the first, wherever they are.
+            out.push(a.value.span);
         }
     };
     every_expr(file, &mut look);

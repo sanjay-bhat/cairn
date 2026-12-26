@@ -4,4 +4,5 @@ error[C0261]: `Read` calls `JsValue.As`, which uses Ffi
  8 | int Read(JsValue v) => match v.As<int>() {
    |                                ^^ uses Ffi
 help: declare it on `Read`
+ 8 | int Read(JsValue v) uses Ffi => match v.As<int>() {
 

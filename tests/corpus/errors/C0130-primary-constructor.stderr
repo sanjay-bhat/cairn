@@ -1,0 +1,43 @@
+error[C0130]: a class's constructor is written in its body
+  --> errors/C0130-primary-constructor.crn:3:21
+   |
+ 3 | public class Account(string owner, int start) {
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^ only a record has its fields here
+help: write the constructor out
+ 3 | public class Account {
+ 4 |     string owner;
+ 5 | 
+ 6 |     public Account(string owner, int start) {
+ 7 |         this.owner = owner;
+ 8 |         this.start = start;
+ 9 |     }
+
+error[C0130]: a class's constructor is written in its body
+  --> errors/C0130-primary-constructor.crn:10:13
+   |
+10 | class Box<T>(T item) {
+   |             ^^^^^^^^ only a record has its fields here
+help: write the constructor out
+10 | class Box<T> {
+11 |     T item;
+12 | 
+13 |     Box(T item) {
+14 |         this.item = item;
+15 |     }
+
+error[C0130]: a class's constructor is written in its body
+  --> errors/C0130-primary-constructor.crn:14:12
+   |
+14 | class Empty() {
+   |            ^^ only a record has its fields here
+help: write the constructor out
+14 | class Empty {
+15 |     Empty() {
+16 |     }
+
+error[C0205]: `Account` takes 2 arguments, found 1
+  --> errors/C0130-primary-constructor.crn:20:15
+   |
+20 | Console.Print(Account("Ada").Name);
+   |               ^^^^^^^^^^^^^^ missing start
+

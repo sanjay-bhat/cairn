@@ -2,7 +2,7 @@
 import * as fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { Raw, again, said, sleep, FILES, hashed, read, write, folder, open, ready, raw, program, opened, test, same, yes, fails, ADD, NAMES, COUNT, n, migrate, plan } from "./test-db-kit.mjs";
+import { Raw, again, said, sleep, FILES, hashed, read, write, folder, open, ready, raw, older, unlocked, program, opened, test, same, yes, fails, ADD, NAMES, COUNT, n, transaction, migrate, plan } from "./test-db-kit.mjs";
 
 // ---- Transactions ----
 
@@ -95,17 +95,61 @@ test("what was begun on a ticket is undone when its holder ends, whatever is ope
   await db.commit(one);
   yes(open1 !== one, "two transactions of one number");
 });
+test("a commit that waits for a reader is given up when nobody wants it", async () => {
+  const root = older(await ready());
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 10_000 });
+  const reader = raw(root);
+  reader.exec("begin");
+  reader.prepare("select count(*) from people").get();
+  let saved;
+  const from = performance.now();
+  await transaction(db, h, async (t, holder) => {
+    await db.execute(t, 0, '["x",null,null]');
+    saved = db.commit(t).then(() => "saved", (e) => e.name);
+    await sleep(60);
+    holder.abort();
+    return false;
+  });
+  same(await saved, "Busy");
+  yes(performance.now() - from < 2_000, "it was tried until its time was over");
+  reader.exec("commit");
+  reader.close();
+  same(await n(db, h, 1), 0);
+});
+test("one inside another is kept or undone as its commit said, whenever its holder ends", async () => {
+  const root = await ready();
+  const [db, h] = await opened([ADD, COUNT], { root });
+  const said = [];
+  for (let hops = 0; hops < 12; hops++) {
+    await transaction(db, h, async (t) => {
+      await transaction(db, t, async (u, holder) => {
+        await db.execute(u, 0, '["x",null,null]');
+        const saved = db.commit(u).then(() => 1, () => 0);
+        for (let i = 0; i < hops; i++) await null;
+        holder.abort();
+        said.push(await saved);
+        return false;
+      });
+      return true;
+    });
+    same(await n(db, h, 1), said.reduce((a, b) => a + b), `${hops} turns after it was asked to be saved`);
+  }
+  yes(said.includes(0) && said.includes(1), `it was never in time, or always: ${said}`);
+});
 test("a statement beside a transaction waits for it, and never joins it", async () => {
   const root = await ready();
   const [db, h] = await opened([ADD, COUNT], { root, wait: 5000 });
   const t = await db.begin(h);
+  await db.execute(t, 0, '["inside",null,null]');
+  // The lock holds up nobody who only reads, on a connection of its own: its turn does.
   let done = false;
+  const read = n(db, h, 1).then((rows) => ((done = true), rows));
   const beside = db.execute(h, 0, '["beside",null,null]').then(() => (done = true));
   const second = db.begin(h);
-  await sleep(30);
-  same(done, false, "the statement beside it");
-  await db.execute(t, 0, '["inside",null,null]');
+  await Promise.race([read, beside, sleep(1_000)]);
+  same(done, false, "a statement beside it was done");
   await db.rollback(t);
+  same(await read, 0);
   await beside;
   const s = await second;
   same(raw(root, "select name from people"), [{ name: "beside" }]);
@@ -244,9 +288,25 @@ test("a `begin` cancelled at any moment leaves nothing open", async () => {
     same(await n(db, h, 1), 0, `${ticks} ticks after a wait`);
   }
 });
+test("what is asked of one `Db` is done in the order it was asked, though somebody else is saving", async () => {
+  const root = await ready();
+  const [db, h] = await opened([ADD, COUNT, NAMES], { root, wait: 30_000 });
+  const wanted = [];
+  for (let i = 0; i < 10; i++) {
+    const other = new Raw(join(root, "app.db"));
+    other.exec("begin immediate");
+    const saved = sleep(5 + 5 * i).then(() => (other.exec("commit"), other.close()));
+    const names = ["a", "b", "c", "d", "e", "f"].map((name) => `${name}${i}`);
+    wanted.push(...names);
+    const all = names.map((name) => db.execute(h, 0, `["${name}",null,null]`));
+    same(await n(db, h, 1), wanted.length);
+    await Promise.all([saved, ...all]);
+  }
+  same(raw(root, "select name from people order by id").map((r) => r.name), wanted);
+});
 test("those that wait have their turns one after another, and none is forgotten", async () => {
   const root = await ready();
-  const [db, h] = await opened([ADD, COUNT], { root, wait: 5000 });
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 60_000 });
   const one = async (i) => {
     // Some begin a transaction, some ask, and some give up while they wait.
     if (i % 3 === 0) return db.execute(h, 0, `["s${i}",null,null]`);
@@ -262,13 +322,16 @@ test("those that wait have their turns one after another, and none is forgotten"
   };
   const first = performance.now();
   await Promise.all(Array.from({ length: 300 }, (_, i) => one(i)));
-  // One that nobody wakes runs when its patience is over, five seconds on.
-  yes(performance.now() - first < 4000, `${Math.round(performance.now() - first)} ms`);
+  // One that nobody wakes runs when its patience is over, a minute on.
+  yes(performance.now() - first < 40_000, `${Math.round(performance.now() - first)} ms`);
   same(await n(db, h, 1), 150);
-  // A tenth of a second. Waking all of them each time took over five.
+  // All at once they take no longer than one after another. Waking all of them each time took
+  // fifty times as long.
+  const alone = performance.now();
+  for (let i = 0; i < 4000; i++) await db.rollback(await db.begin(h));
   const from = performance.now();
   await Promise.all(Array.from({ length: 4000 }, () => db.begin(h).then((t) => db.rollback(t))));
-  yes(performance.now() - from < 2000, `${Math.round(performance.now() - from)} ms`);
+  yes(performance.now() - from < 500 + 3 * (from - alone), `${Math.round(performance.now() - from)} ms, and ${Math.round(from - alone)} one after another`);
   // Those who wait inside a transaction that is over are told at once.
   const t = await db.begin(h);
   const inner = await db.begin(t);
@@ -292,20 +355,45 @@ test("when the run ends everything is undone and closed, and nothing waits on", 
   await fails(waiting, "Refused");
   await fails(db.query(t, 1, "[]"), "Refused");
   await fails(db.open(), "Refused", /run is over/);
+  await unlocked(root);
   same(raw(root, "select name from people"), [{ name: "kept" }]);
-  raw(root, "begin exclusive; commit");
   // Closed while it was being opened.
   const early = program([NAMES], { root });
   const opening = early.open();
   early.close();
   await fails(opening, "Refused", /run is over/);
-  raw(root, "begin exclusive; commit");
+  await unlocked(root);
 });
 
 // ---- Locks ----
 
-test("a lock someone else holds is waited for, with the thread free, and then Busy", async () => {
+test("nobody who reads holds up one who saves, however long they read", async () => {
   const root = await ready();
+  same(raw(root, "select * from pragma_journal_mode"), [{ journal_mode: "wal" }]);
+  // Nobody has it open: it is one file.
+  same(fs.readdirSync(root), ["app.db"]);
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 200 });
+  const reader = raw(root);
+  reader.exec("begin");
+  const seen = () => reader.prepare("select count(*) c from people").get().c;
+  same(seen(), 0);
+  same(await db.execute(h, 0, '["x",null,null]'), 1n);
+  const t = await db.begin(h);
+  await db.execute(t, 0, '["y",null,null]');
+  await db.commit(t);
+  // What they read is as it was when they began.
+  same([seen(), await n(db, h, 1)], [0, 2]);
+  reader.exec("commit");
+  same(seen(), 2);
+  reader.close();
+  // One made before is let be.
+  const old = older(await ready(FILES.slice(0, 1)));
+  await migrate({ file: "app.db", root: old, migrations: FILES, open });
+  same(raw(old, "select * from pragma_journal_mode"), [{ journal_mode: "delete" }]);
+});
+
+test("a lock someone else holds is waited for, with the thread free, and then Busy", async () => {
+  const root = older(await ready());
   const [db, h] = await opened([ADD, COUNT], { root, wait: 200 });
   const holder = raw(root);
   holder.exec("begin immediate");
@@ -381,8 +469,9 @@ test("a database in WAL mode is read under `Db.Read`, its last writes too", asyn
   same(JSON.parse(await db.query(h, 0, "[]")).length, 2);
   writer.close();
   db.close();
-  // A folder that can't be written to, which root can write to all the same.
-  if (process.getuid?.() !== 0) {
+  // A folder that can't be written to, which root can write to all the same, and which on
+  // Windows is another thing.
+  if (process.getuid?.() !== 0 && process.platform !== "win32") {
     raw(root, "pragma wal_checkpoint(truncate)");
     for (const f of ["app.db-wal", "app.db-shm"]) fs.rmSync(join(root, f), { force: true });
     fs.chmodSync(root, 0o555);
@@ -394,7 +483,7 @@ test("a database in WAL mode is read under `Db.Read`, its last writes too", asyn
   }
 });
 test("a write cut short is put right by a run that may write, and said to one that may not", async () => {
-  const root = await ready();
+  const root = older(await ready());
   const writer = raw(root);
   writer.exec("insert into people (name) values ('kept'); pragma cache_size = 1; begin");
   const add = writer.prepare("insert into people (name) values (?)");
@@ -457,6 +546,17 @@ test("a database made for the first time is there whole or not at all", async ()
   // A folder that was there stays, and so does what is in it.
   fs.mkdirSync(join(root, "a"));
   await fails(migrate({ ...o, migrations: bad }), "Failed", /there is no table `nope`/);
+  same([fs.readdirSync(root), fs.readdirSync(join(root, "a"))], [["a"], []]);
+  // Nor is a folder that was there taken away because Windows spells what was made in its own way.
+  const make = fs.default.mkdirSync;
+  try {
+    fs.default.mkdirSync = (at, how) => (make(at, how) === undefined ? undefined : `\\\\?\\${at}`);
+    syncBuiltinESMExports();
+    await fails(migrate({ ...o, migrations: bad }), "Failed", /there is no table `nope`/);
+  } finally {
+    fs.default.mkdirSync = make;
+    syncBuiltinESMExports();
+  }
   same([fs.readdirSync(root), fs.readdirSync(join(root, "a"))], [["a"], []]);
   same(await migrate({ ...o, migrations: [] }), { applied: [], backup: null });
   same(fs.readdirSync(join(root, "a")), [], "no migrations made something");
@@ -542,7 +642,7 @@ test("`migrate` applies what is pending, in order, with a copy made first", asyn
   fs.chmodSync(join(root, "app.db"), 0o600);
   const { applied, backup } = await migrate({ ...o, migrations: [FILES[2], FILES[0], FILES[1]] });
   same([applied.map((m) => m.number), backup], [[2, 3], "app.db.backup-20260101T000000-123Z"]);
-  same(fs.statSync(join(root, backup)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") same(fs.statSync(join(root, backup)).mode & 0o777, 0o600);
   same(raw(root, "select name from people", backup), [{ name: "kept" }]);
   same(raw(root, "select number from _cairn_migrations", backup), [{ number: 1 }]);
   same(raw(root, "select number, name, sha256, applied from _cairn_migrations"), hashed(FILES).map((m) => ({ ...m, applied: 1767225600123 })));
@@ -589,21 +689,25 @@ test("the first failure undoes them all", async () => {
   same(fs.readdirSync(root), ["app.db"]);
   same((await plan({ file: "app.db", root, migrations: FILES, open })).applied, 1);
 });
-test("a run of `migrate` killed half way leaves the database as it was", async () => {
+for (const kept of ["journal", "wal"]) test(`a run of \`migrate\` killed half way leaves the database as it was, with a ${kept}`, async () => {
   const root = await ready(FILES.slice(0, 1));
+  if (kept === "journal") older(root);
   raw(root, "insert into people (name, age) select 'x', 1 from json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]')");
   // The second is done and the third never ends by itself: too many rows to write.
   const slow = [FILES[0], { number: 2, name: "0002-ages", text: "update people set age = 2 where true;" }, { number: 3, name: "0003-slow", text: `create table t (a integer) strict; insert into t select 1 from ${"abcdefg".split("").map((t) => `people ${t}`).join(", ")};` }];
   fs.writeFileSync(join(root, "slow.json"), JSON.stringify(slow));
   const child = again(["--child", "migrate", root]);
   const ended = said(child);
-  // Killed once it writes to the file: its journal is there, and the file has grown.
-  const size = fs.statSync(join(root, "app.db")).size;
-  for (let i = 0; i < 1000 && fs.statSync(join(root, "app.db")).size === size; i++) await sleep(10);
+  // Killed once it writes: to the file, whose journal is there, or to the WAL.
+  const grows = join(root, kept === "wal" ? "app.db-wal" : "app.db");
+  const size = () => fs.statSync(grows, { throwIfNoEntry: false })?.size ?? 0;
+  const before = size();
+  for (let i = 0; i < 1000 && size() <= before + 100_000; i++) await sleep(10);
   child.kill("SIGKILL");
-  yes((await ended).out === "" && fs.existsSync(join(root, "app.db-journal")), "it wasn't stopped half way");
-  // Read or written next, the file is put back first.
-  await fails(plan({ file: "app.db", root, migrations: slow, open }), "Unavailable", /last write to the database didn't finish/);
+  yes((await ended).out === "" && size() > before && fs.existsSync(join(root, `app.db-${kept}`)), "it wasn't stopped half way");
+  // Read or written next, the file is put back first. What a WAL holds that wasn't saved is
+  // nobody's.
+  if (kept === "journal") await fails(plan({ file: "app.db", root, migrations: slow, open }), "Unavailable", /last write to the database didn't finish/);
   same((await migrate({ file: "app.db", root, migrations: slow.slice(0, 1), open })).applied, []);
   same(raw(root, "select distinct age from people"), [{ age: 1 }]);
   same((await plan({ file: "app.db", root, migrations: slow, open })).pending.length, 2);

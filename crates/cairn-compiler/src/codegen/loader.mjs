@@ -4927,12 +4927,13 @@ const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OW
 
 // @join llm: `llm.mjs`, which is a file of its own (`whole_loader`).
 
-// @join db: `db-sqlite.mjs` and `db.mjs`, which are files of their own (`whole_loader`).
+// @join db: `db-sqlite.mjs`, `db-engine.mjs` and `db.mjs`, which are files of their own
+// (`whole_loader`).
 
 // @region db-own: left out with the db region (`loader_js_for`).
 OWN_MODULES["cairn:db"] = OWN_DB;
-// What the host gave of a database, `{ file, root }`, or a test's `{ memory }`, with what
-// `makeDb` needs of the module and of Node.
+// What the host gave of a database, `{ file, root, seconds }`, or a test's `{ memory }`, with
+// what `makeDb` needs of the module.
 const dbGiven = (given, module) => {
   if (given === undefined || given === null) return undefined;
   const own = (name) => (typeof given === "object" && hasOwn(given, name) ? given[name] : undefined);
@@ -4941,11 +4942,12 @@ const dbGiven = (given, module) => {
     __proto__: null,
     file: own("file"),
     root: own("root") ?? (typeof process !== "undefined" ? process.cwd?.() : undefined),
+    seconds: own("seconds"),
     // @region db-tables: left out with the db-test region.
     memory: own("memory"),
     // @end db-tables
     section: list === undefined ? null : JSON.parse(list),
-    open: () => import("node:sqlite"),
+    of: module,
   };
 };
 // @end db-own
@@ -5861,8 +5863,8 @@ export async function instantiate(given = {}) {
   }
   // @end llm-options
   // @region db-options: left out with the db region (`loader_js_for`).
-  // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop" }`,
-  // a file and the folder it must be in.
+  // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop",
+  // seconds: 10 }`, a file, the folder it must be in, and how long one statement may run.
   if (given !== null && typeof given === "object" && Object.hasOwn(given, "database")) options.database = given.database;
   // @end db-options
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -6979,11 +6981,18 @@ export async function run() {
     // @end llm-flag
     // @region db-flag: left out with the db region (`loader_js_for`).
     // `--database data/shop.db`: the program's database, and `--project <folder>`: the folder
-    // that file must be in, which is this one unless it is said.
+    // that file must be in, which is this one unless it is said. `--database-seconds 30`: how
+    // long one statement may run (decision 0123).
     if (args[i] === "--database" || args[i] === "--project") {
       const name = args[i] === "--project" ? "root" : "file";
       kept[name] = args[++i] ?? "";
       continue;
+    }
+    if (args[i] === "--database-seconds") {
+      kept.seconds = Number(args[++i]);
+      if (dbSeconds(kept.seconds)) continue;
+      console.error("error: `--database-seconds` is how long one statement may run: a whole number of seconds, from 1 to 3600");
+      return 2;
     }
     // @end db-flag
     // `--steps 1000`: how many steps the run may take (decision 0093).
@@ -7028,7 +7037,7 @@ export async function run() {
     return 2;
   }
   // A program never migrates its database, and never starts with one that is behind.
-  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled));
+  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled), !grant.some((g) => covers(g, "Db.Write")));
   if (late !== null) {
     // How `cairn` is typed where this was run, which the command that ran it says, and the
     // project's folder, unless this is in it. Someone may paste it into a shell, so only a

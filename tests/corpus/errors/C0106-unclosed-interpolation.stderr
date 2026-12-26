@@ -3,7 +3,6 @@ error[C0102]: this string is never closed
    |
  2 | let s = $"n is {n";
    |         ^^ 
-help: close the string at the end of the line
 
 error[C0106]: this interpolation `{` is never closed
   --> errors/C0106-unclosed-interpolation.crn:2:16

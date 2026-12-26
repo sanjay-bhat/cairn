@@ -254,7 +254,16 @@ fn check(attrs: &[Attribute], out: &mut Vec<Diagnostic>) {
             a.path.span,
         )
         .with_label("not an attribute")
-        .with_note(format!("the attributes are {}", KNOWN.join(", ")));
+        .with_note(format!(
+            "the attributes are {}; {} are planned, and can't be built yet",
+            KNOWN
+                .iter()
+                .filter(|k| !WAITING.contains(k))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", "),
+            WAITING.join(", ")
+        ));
         if let Some(near) = suggest(&written, KNOWN.iter().copied()) {
             d = d.with_fix(
                 format!("write `{near}`"),

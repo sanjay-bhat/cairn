@@ -5,6 +5,8 @@ error[C0209]: `match` on the library's error needs `_` too
    |                           ^^^^^ needs a catch-all
    = note: every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then
 help: add the catch-all
+18 |     _ => panic("not handled yet"),
+19 | };
 
 error[C0209]: `match` on the library's error needs `Err(_)` too
   --> errors/C0209-library-error-may-grow.crn:20:44
@@ -13,6 +15,8 @@ error[C0209]: `match` on the library's error needs `Err(_)` too
    |                                            ^^^^^ needs a catch-all
    = note: every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then
 help: add the catch-all
+24 |     Err(_) => panic("not handled yet"),
+25 | };
 
 error[C0209]: `match` doesn't handle 5 cases: `TooLarge(_)`, `TooManyRedirects(_)`, `Refused(_)`, `Decode(_, _, _)`, `_`
   --> errors/C0209-library-error-may-grow.crn:26:28
@@ -21,6 +25,12 @@ error[C0209]: `match` doesn't handle 5 cases: `TooLarge(_)`, `TooManyRedirects(_
    |                            ^^^^^ missing cases
    = note: add the missing cases, or `_ => ...` to handle everything else
 help: add the missing cases
+29 |     TooLarge(_) => panic("not handled yet"),
+30 |     TooManyRedirects(_) => panic("not handled yet"),
+31 |     Refused(_) => panic("not handled yet"),
+32 |     Decode(_, _, _) => panic("not handled yet"),
+33 |     _ => panic("not handled yet"),
+34 | };
 
 error[C0226]: this pattern doesn't match every value: `_` isn't handled
   --> errors/C0209-library-error-may-grow.crn:32:5

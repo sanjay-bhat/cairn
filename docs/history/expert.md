@@ -1233,6 +1233,32 @@ Record: [0120](../decisions/0120-the-loader-ships-without-indentation.md).
 
 Record: [0121](../decisions/0121-what-the-database-keeps-of-its-tables.md).
 
+### 0122: a fix is shown with the lines it would write
+
+**Problem.** A message ended with the words of its fix, "write a field", and kept the edit for editors and JSON. Claude Haiku 5.5, told nothing of Cairn, was given each of the 260 broken programs of our tests three times: with our message it repaired 585 of 780, without it 96 of 260. Most of what it got wrong was what the words left open.
+
+**Options.** Write each fix's result into its words by hand; show a patch with `+` and `-`; or show the lines as the fix would leave them.
+
+**Chosen.** The third, made from the edit itself. Not where the words say it already, where it is long, or where the line would still hold a character nobody can see. Messages that led the model astray were rewritten in the same change.
+
+**Cost.** Longer messages. Afterwards it repaired 624 of 780, on programs whose failures we had read first, so that measures the repair of the messages and not of programs nobody has seen.
+
+Record: [0122](../decisions/0122-a-fix-shows-the-line-it-writes.md).
+
+### 0123: a statement can be stopped
+
+**Problem.** SQLite ran on the program's own thread, so one slow statement stopped every request, timer and Ctrl-C until it was done, and one that sorted a join wrote 4.7 GB to a temporary file in 8 seconds. `node:sqlite` has no way to interrupt a statement.
+
+**Options.** Leave it and warn; a worker thread, which Node can't end while it is inside SQLite; another build of SQLite that can be interrupted; or a process, which the system can end at any moment.
+
+**Chosen.** The last. Up to four processes for a program, each doing one statement or one transaction at a time. A second thread in each watches the first, and ends the process at 10 seconds (`seconds` in `cairn.toml`), at 512 MB of growth, or when the program is gone. Cancelling a task stops its statement. The code travels in the loader and goes to Node on its standard input, so there is no extra file to deploy. New databases use SQLite's WAL, without which one long read still kept everybody from saving.
+
+**Cost.** One row by its key takes 0.06 ms and not 0.03; 20,000 writes in one transaction 800 ms and not 116; opening 122 ms and not 10; 50 to 60 MB for each process. Four slow statements at once still make a fifth wait.
+
+**Review.** The first version could give one statement another's answer, and say "saved" of what wasn't, once a transaction inside another had given up; and it never noticed that a process it had told to close was gone, so after four of those the database answered nobody. SQLite's side had held. Both faults were in the program's half, in whose turn it is and in when a process is over, and `cairn test`, which uses no process, showed neither. All 95 tests had passed. A second review of the fixes found the answers right and a process's start and end still wrong: one that had been ended was lent to the next request, and a server with no file left to open ended when it needed another.
+
+Record: [0123](../decisions/0123-a-statement-can-be-stopped.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

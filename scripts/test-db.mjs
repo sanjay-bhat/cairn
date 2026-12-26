@@ -3,6 +3,7 @@
 // docs/research/2026-12-23-database-plan.md is here, from a module that was tampered with.
 //
 //   node scripts/test-db.mjs              run on this host (`deno run -A`, or `bun`, as well)
+//   node scripts/test-db.mjs --processes  the same, each database asked through real processes
 //   node scripts/test-db.mjs --defences   take each defence out in turn, and see a test fail
 //   node scripts/test-db.mjs --measure    how long a slow statement holds the thread, and more
 //
@@ -13,10 +14,12 @@ import { join } from "node:path";
 import { args, option, SOURCE, self, said, sleep, read, write, roots, folder, open, ready, raw, live, program, opened, tests, test, same, ADD, NAMES, COUNT, n, migrate } from "./test-db-kit.mjs";
 import "./test-db-statements.mjs";
 import "./test-db-transactions.mjs";
+import { CHILD as PROCESSES } from "./test-db-process.mjs";
 
 const only = option("--only");
 
 const CHILD = {
+  ...PROCESSES,
   // Adds rows, each in a transaction that reads how many there are first: two that both read
   // before either wrote would write the same number.
   write: async (root, w, each) => {
@@ -44,9 +47,12 @@ const DEFENCES = {
   "one connection for a run, and the same `Db` each time it is asked for": [cut("one connection", "(opening ??= connect())", "(opening = connect())")],
   "the loader is handed its functions, and closes them when the run ends": [cut("the loader's end closes it", "hooks.atEnd(close);")],
   "a `begin` cancelled at any moment leaves nothing open": [cut("a `begin` cancelled as it is made", "    if (signal?.aborted) {\n", "    if (false) {\n")],
+  "what is asked of one `Db` is done in the order it was asked, though somebody else is saving": [
+    cut("the turn is kept while the lock is waited for", "        await locks.wait(Math.min(DB_RETRY[tries]", "        pass(n);\n        if (n.busy) await n.queue.wait(Infinity);\n        n.busy = true;\n        await locks.wait(Math.min(DB_RETRY[tries]"),
+  ],
   "those that wait have their turns one after another, and none is forgotten": [
-    cut("one is woken at a time", "for (const wake of n.waiting) return wake();", "for (const wake of [...n.waiting]) wake();"),
-    cut("the next is woken when one has had its turn", "    } finally {\n      pass(n);\n    }", "    } finally {\n    }"),
+    cut("one is given its turn at a time", "for (const end of waiting) {\n        end(got);\n        return true;", "for (const end of [...waiting]) end(got);\n      if (waiting.size > 0) {\n        return true;"),
+    cut("the turn is the next one's when one has had its own", "    } finally {\n      if (n.child === null) pass(n);\n    }", "    } finally {\n    }"),
   ],
   "a copy has a backup's name only when it is whole": [cut("a copy half made is named so", "const part = `${to}.partial`;", "const part = to;")],
   "a migration's line endings may change, as git changes them on Windows": [cut("the hash is of `\\n`", 'text.replaceAll("\\r\\n", "\\n")', "text")],
@@ -65,7 +71,7 @@ const DEFENCES = {
     cut("a program with no grant", 'if (!hooks.granted("Db.Read")) hooks.panic', "if (false) hooks.panic"),
   ],
   "under `Db.Read` nothing that writes is prepared, whatever the module says of it": [
-    cut("the authorizer refuses a write under `Db.Read`", "if (!writes || base", "if (base"),
+    cut("the authorizer refuses a write under `Db.Read`", "if (reads || base", "if (base"),
   ],
   "under `Db.Read` the file is open for reading only, and so is one in memory": [
     without("a file is open for reading only", ["readOnly: reads", "readOnly: false"], ['trusted_schema = off; pragma query_only = ${reads ? "on" : "off"}', "trusted_schema = off"]),
@@ -115,7 +121,7 @@ const DEFENCES = {
   "a database short of a migration, or ahead of the program, is WrongSchema": [
     cut("the applied migrations are compared", "if (m.sha256 !== a.sha256) throw", "if (false) throw"),
     cut("a migration the program doesn't know", "if (m === undefined) throw wrong", "if (m === undefined) continue; if (false) throw wrong"),
-    cut("a migration that wasn't applied", "if (pending.length > 0) throw", "if (false) throw"),
+    cut("a migration that wasn't applied", "if (pending.length > 0) {\n      const why", "if (false) {\n      const why"),
     cut("two of one number", "if (i > 0 && out[i].number === out[i - 1].number) throw", "if (false) throw"),
   ],
   "tables changed by hand are WrongSchema, under any name": [
@@ -173,7 +179,7 @@ const DEFENCES = {
     cut("the longest value", "length: 16_000_000", "length: 900_000_000"),
   ],
   "a statement that writes and then answers too much, or wrongly, writes nothing": [
-    cut("what is written is undone with its answer", "if (!s.writes) return rows", "if (true) return rows"),
+    cut("what is written is undone with its answer", "if (!s.writes) return watched();", "if (true) return watched();"),
   ],
   "each failure is its own case, and says nothing of the values": [
     without("foreign keys are on", ["enableForeignKeyConstraints: keys", "enableForeignKeyConstraints: false"], ["(keys ? 1n : 0n)", "0n"]),
@@ -182,49 +188,163 @@ const DEFENCES = {
   ],
   "what was begun on a ticket is undone when its holder ends, whatever is open": [
     cut("a transaction ends with its holder", "        abandon(n);\n", ""),
-    cut("what is inside it is undone first", "if (n.child !== null) abandon(n.child);", ""),
+    cut("what is inside it ends with it", "at !== null && !at.ending; at = at.child) all.push(at);", "at === n; at = null) all.push(at);"),
     cut("a holder that ended while it waited", "    if (held.get(which) !== null) {\n", "    if (false) {\n"),
-    cut("a ticket is for one transaction", 'if (held.get(which) !== null) throw dbRefused("a transaction needs', 'if (false) throw dbRefused("a transaction needs'),
+    cut("a ticket is for one transaction", 'if (held.get(which) !== null) throw dbFail("Refused", "a transaction needs', 'if (false) throw dbFail("Refused", "a transaction needs'),
+  ],
+  "a transaction goes on after one inside it gave up, and each hears of its own": [
+    cut("one that is ending is waited for", "if (n.child !== null && !n.child.ending) throw", "if (n.child !== null) throw"),
+  ],
+  "one that is ending is waited for by the one it is in, whoever ends that": [
+    cut("one that is ending by itself goes on to", "at !== null && !at.ending; at", "at !== null; at"),
+  ],
+  "a commit that waits for a reader is given up when nobody wants it": [
+    cut("a commit nobody wants isn't tried again", 'if (n.unwanted) throw dbFail("Busy");', ""),
   ],
   "a statement beside a transaction waits for it, and never joins it": [
-    cut("a statement beside a transaction waits", "if (n.child === null) {", "if (true) {"),
+    cut("a statement beside a transaction waits", "      if (n.child === null) pass(n);", "      pass(n);"),
   ],
   "a wait that is over is Busy, and the thread was free meanwhile": [
-    cut("a wait ends", "if (left <= 0) throw", "if (false) throw"),
+    cut("a wait ends", "ms === Infinity ? undefined", "true ? undefined"),
   ],
   "a `Db` that is closed, wrong, or another program's is refused": [
     cut("a `Db` is one of this run's", 'if (over || n === undefined || n.ending) throw', "if (n === undefined) return [...nodes.values()][0]; if (over || n.ending) throw"),
     cut("a `Db`'s number can't be guessed", "do getRandom(pick);", "do pick[0] = (nodes.size + 1) * 2;"),
   ],
   "a transaction ended out of order is refused, and stays as it was": [
-    cut("a transaction inside is ended first", "if (n.child !== null) throw", "if (false) throw"),
+    cut("a transaction inside is ended first", "if (n.child !== null && !n.child.ending) throw", "if (false) throw"),
     cut("the connection isn't a transaction", "if (n.parent === null) throw", "if (false) throw"),
   ],
   "a transaction the database ended itself saves nothing after": [
-    cut("a transaction the database ended", "if (n.lost || (n.depth > 0 && !c.made.isTransaction)) throw lose(n);", ""),
+    cut("a transaction the database ended", "if (n.lost || (n.depth > 0 && !n.line.open)) throw lose(n);", ""),
   ],
-  "a commit that is refused undoes the transaction and ends it": [
-    cut("a commit that fails is undone", "if (!over) undo(n);", ""),
+  "one inside another is kept or undone as its commit said, whenever its holder ends": [
+    cut("a commit that fails is undone", "if (!over) await undo(n).catch(() => {});", ""),
   ],
   "a task cancelled while it waits runs nothing, and leaves no transaction behind": [
     cut("a cancelled task's transaction", "if (!n.used && nodes.has(n.id)) rollback", "if (false) rollback"),
-    cut("a cancelled task stops waiting", 'if (signal?.aborted) throw dbError("Busy");', ""),
+    cut("a cancelled task stops waiting", '        among?.add(end);\n        signal?.addEventListener("abort", stop);\n', "        among?.add(end);\n"),
   ],
   "when the run ends everything is undone and closed, and nothing waits on": [
-    cut("the run's end closes it", "    c?.close();\n", ""),
-    cut("the run's end wakes what waits", "for (const wake of [...sleeping]) wake();", ""),
+    cut("the run's end wakes what waits", "for (const end of [...waits]) end(undefined);", ""),
   ],
   "a lock someone else holds is waited for, with the thread free, and then Busy": [
-    cut("a lock is waited for", 'why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        pass(n);\n        await sleep(Math.min', "true) throw why;\n        }\n        await sleep(Math.min"),
+    cut("a lock is waited for", 'if (why.name !== "Busy" || signal?.aborted || dbClock() >= until) throw why;', "throw why;"),
     cut("SQLite doesn't wait itself", "timeout: 0,", "timeout: 200,"),
-    cut("a commit is tried again", 'if (why.name !== "Busy" || dbNow() >= until) throw why;\n        }\n        await sleep(DB_AGAIN', "throw why;\n        }\n        await sleep(DB_AGAIN"),
+    cut("a commit is tried again", 'if (why.name !== "Busy" || dbClock() >= until) throw why;\n        }\n        await locks.wait(DB_RETRY', "throw why;\n        }\n        await locks.wait(DB_RETRY"),
     cut("a statement while it commits", "n === undefined || n.ending) throw", "n === undefined) throw"),
   ],
-  "a statement waiting for a lock doesn't join a transaction that began meanwhile": [
-    cut("the turn is looked at after a lock", "const n = find(id);\n      if (signal", "const n = tries > 0 ? { ...find(id), child: null } : find(id);\n      if (signal"),
-  ],
   "two processes writing at once lose nothing": [
-    cut("the lock is taken at once", '"begin immediate" : "begin");\n      return', '"begin" : "begin");\n      return'),
+    cut("the lock is taken at once", 'reads ? "begin" : "begin immediate"', '"begin"'),
+  ],
+  "a statement that runs too long is stopped, and the program goes on meanwhile and after": [
+    cut("the watch looks at the time", 'if (performance.now() - since > limit) stop("time");', ""),
+    cut("the watch is woken", "Atomics.notify(bell, 1);", ""),
+  ],
+  "a transaction whose statement was stopped is undone, and nothing after it is saved by itself": [
+    cut("the program stays for an answer", "      holds(true);\n", ""),
+  ],
+  "what a stopped statement wrote is undone, and the disk has its room back": [
+    cut("the room beside the database is given back", 'c.exec("pragma journal_size_limit = 16777216");', ""),
+  ],
+  "a program that has ended has all that it saved in the one file": [
+    cut("each is told when the program has nothing left to do", 'process.on("beforeExit", dbLast);', ";"),
+    cut("the program stays until it has closed", "    closed();\n    holds(true);\n", "    closed();\n"),
+    cut("they end one after another", "      return new CorePromise((resolve) => (gone.then(resolve), late.then(resolve)));\n", ""),
+  ],
+  "a program that may start no process is told what to add": [
+    cut("Node's own refusal is told apart", 'e?.code === "ERR_ACCESS_DENIED"', "false"),
+  ],
+  "nobody who reads holds up one who saves, however long they read": [
+    cut("what is saved is written beside the file", 'c.ask("pragma journal_mode = wal");', ""),
+  ],
+  "a statement that sorts more than there is room for is stopped, and writes no file to do it": [
+    cut("the watch looks at the memory", 'if (process.memoryUsage.rss() - before > room) stop("memory");', ""),
+    cut("what is sorted stays in memory", 'c.exec("pragma temp_store = 2");', ""),
+  ],
+  "a cancelled task's statement is stopped, and one that is nearly done isn't": [
+    cut("a cancelled statement is stopped", 'signal?.addEventListener("abort", line.stop);', ""),
+    cut("one that is nearly done isn't", "    }, DB_GRACE);", "    }, 0);"),
+  ],
+  "a write that was cancelled before it was over is never saved, though it had the time to be": [
+    cut("a write is saved if it is still wanted", "if (alone && watch.wanted !== undefined && !(await watch.wanted())) throw", "if (false) throw"),
+    cut("what the program has said is read first", "for (let i = 0; i < 2; i++) await new Promise(setImmediate);", ""),
+    cut("each statement is wanted until it isn't", "      unwanted = false;\n", ""),
+  ],
+  "one cancelled as it gets a process is never asked": [
+    cut("a signal that has come already", '    if (signal?.aborted) throw dbFail("Busy");\n    signal?.add', "    signal?.add"),
+  ],
+  "a statement is stopped or saved, never both": [
+    cut("the watch says so before it stops one", "if (Atomics.compareExchange(bell, 0, last, last + 1) !== last) return;", ""),
+    cut("one that is stopped goes no further", "if (Atomics.compareExchange(bell, 0, rung, rung + 1) !== rung) Atomics.wait(bell, 2, 0);", "Atomics.compareExchange(bell, 0, rung, rung + 1);"),
+  ],
+  "two things asked of one process at once get neither's answer": [
+    cut("one thing is asked at a time", "      if (waits !== null) {\n        kill();", "      if (false) {\n        kill();"),
+  ],
+  "a database is opened again after its processes were let go": [
+    cut("one that was told to close is over", "    closed();\n    holds(true);\n", "    holds(true);\n"),
+  ],
+  "runs that end with a transaction open are undone, and cost nobody a process": [
+    cut("a transaction left open is undone", '      line.ask(["rollback", 1]).then(', "      line.end();\n      CorePromise.reject().then("),
+  ],
+  "opening a database waits for nobody who uses it": [
+    cut("opening waits for no process to be free", "    if (lines.size > 0) return;\n    const waits = openers", "    if (lines.size > 0) return void give(await take(Infinity, undefined, among));\n    const waits = openers"),
+  ],
+  "what a stopped write left is put right at once, for a program that may only read": [
+    cut("another is started in place of one that was stopped", "(lines.size === 0 || line.broken)", "lines.size === 0"),
+  ],
+  "a transaction whose holder ends while a statement of it runs is undone": [
+    cut("a statement nobody will hear of is stopped", "    if (inner.child === null) inner.line.stop();\n", ""),
+  ],
+  "what is begun as its holder ends is undone with it": [
+    cut("what is begun in what has ended", "if (over || parent.ending) throw dbGone();", ""),
+  ],
+  "runs of one program share their processes, and a slow statement of one is the others' business no more": [
+    cut("the run's end closes it", "pool.give(line);\n    }\n    leave();\n", "pool.give(line);\n    }\n"),
+    cut("another process is started for those that wait", "if (queue.waiting.size > 0 && starting === 0 && lines.size < most) grow();", ""),
+    cut("the processes end when no run is left", "else dbLater(end, linger)?.unref?.();", ""),
+    cut("runs share their processes", "if (of === undefined || memory) return", "return"),
+  ],
+  "four slow statements at once keep the next one waiting, and no longer than it waits for anything": [
+    without("the most processes", ["starting > 0 || lines.size >= most) return;", "starting > 0) return;"], ["starting === 0 && lines.size < most) grow();", "starting === 0) grow();"]),
+  ],
+  "a process ended by someone else costs what it was asked, and no more": [
+    cut("another is started in place of the last", "if (users > 0 && line.used && (lines.size === 0 || line.broken) && starting === 0 && !line.last) grow();\n      else crowd();", "crowd();"),
+  ],
+  "one that is on its way out is handed to nobody": [
+    cut("one that was killed is asked nothing more", "!over && !killed && child.connected", "!over && child.connected"),
+  ],
+  "nor is one that was ended from outside, between the end of its channel and its own": [
+    cut("nor one whose channel has ended", "!over && !killed && child.connected", "!over && !killed"),
+  ],
+  "a transaction on one that was ended is over, whatever the last answer was": [
+    cut("nothing is open on one that was killed", "line.open = open && !killed;", "line.open = open;"),
+  ],
+  "a process that is ended as soon as it starts isn't started for ever": [
+    cut("one that did nothing isn't replaced", "line.used && ", ""),
+  ],
+  "one the system can't end holds up nobody for ever": [
+    cut("whoever asked it is told", "        closed();\n        holds(false);\n        resolve();", "        holds(false);\n        resolve();"),
+    cut("the program ends without it", "        closed();\n        holds(false);\n        resolve();", "        closed();\n        resolve();"),
+    cut("the others are closed after it", "          leaves().then(resolve);\n", "          leaves();\n"),
+    cut("one that doesn't close is ended", "          child.kill(\"SIGKILL\");\n          leaves()", "          leaves()"),
+  ],
+  "a program with no file left to open goes on, and asks again once it has": [
+    cut("nothing is asked of what never was", "if (child.stdin === undefined) {", "if (false) {"),
+  ],
+  "what was saved is in the one file, though a program that may only read goes on": [
+    cut("what was saved goes into the one file", '        c.exec("pragma wal_checkpoint(truncate)");\n', ""),
+    cut("what wasn't is out of the way first", '        if (c.made.isTransaction) c.exec("rollback");\n        c.exec("pragma wal', '        c.exec("pragma wal'),
+  ],
+  "the processes are told nothing of the program's environment, and a signal to stop doesn't end them": [
+    cut("an environment of its own", "env: { ELECTRON_RUN_AS_NODE", "env: { ...process.env, ELECTRON_RUN_AS_NODE"),
+    cut("a signal doesn't end it", "process.on(name, () => {});", ""),
+  ],
+  "a program that ends leaves no process, however it ends and whatever they were doing": [
+    cut("the watch looks for the program", 'if (gone()) stop("alone");', ""),
+  ],
+  "the watch covers a statement, and never the saving of what it wrote": [
+    cut("the saving isn't watched", '      c.exec(alone ? "commit"', '      watch.begin();\n      c.exec(alone ? "commit"'),
   ],
   "`migrate` applies what is pending, in order, with a copy made first": [
     cut("`migrate` copies first", "? null : await dbCopy", "? null : false && await dbCopy"),
@@ -237,7 +357,8 @@ const DEFENCES = {
   "a database made for the first time is there whole or not at all": [
     cut("a new database is made beside its place", "const done = await dbMake(path, given);", "const done = await dbChange(path, given);"),
     cut("it takes no file's place", "fs.linkSync(part, path);", "fs.renameSync(part, path);"),
-    cut("the folders made for it go too", "        fs.rmdirSync(at);\n", ""),
+    cut("the folders made for it go too", "for (const at of folders) fs.rmdirSync(at);", ""),
+    cut("and none that was there", "!fs.existsSync(at); at = dirname(at)) missing", "at !== dirname(at); at = dirname(at)) missing"),
   ],
   "a folder that would be made outside the project isn't": [
     cut("a folder outside the project", "above = (await dbPlace(path.dirname(asked), root, true, true)).path;", "return { path: asked, made: false };"),
@@ -263,7 +384,7 @@ const DEFENCES = {
     cut("a migration can't load an extension", 'return b !== "load_extension"', "return true"),
   ],
   "the usual ways to change a table work, and keep what refers to it": [
-    without("references aren't followed while migrating", ["guard: dbMigrationGuard, keys: false }));", "guard: dbMigrationGuard, keys: true }));"]),
+    without("references aren't followed while migrating", ["guard: dbMigrationGuard, keys: false };", "guard: dbMigrationGuard, keys: true };"]),
   ],
   "a migration changed, missing, or slipped in before one that was applied is refused": [
     cut("a migration out of order", "if (m.number < last && ", "if (false && "),
@@ -283,18 +404,22 @@ const DEFENCES = {
 };
 
 const defences = async () => {
-  const files = ["db.mjs", "db-sqlite.mjs"];
+  const files = ["db.mjs", "db-sqlite.mjs", "db-engine.mjs"];
   const from = Object.fromEntries(files.map((f) => [f, fs.readFileSync(join(SOURCE, f), "utf8")]));
   const all = Object.entries(DEFENCES).flatMap(([by, list]) => list.map((d) => ({ ...d, by })));
   let kept = 0;
   // Every text is looked for first, so that a change to the code is known at once.
+  const lost = [];
   for (const { name, changes } of all) {
     for (const [a] of changes) {
       const places = files.reduce((k, f) => k + from[f].split(a).length - 1, 0);
-      if (places !== 1) throw new Error(`"${name}": its code is in ${places} places:\n${a}`);
+      if (places !== 1) lost.push(`"${name}": its code is in ${places} places:\n${a}`);
     }
   }
-  for (const { name, by, changes } of all.filter((d) => only === undefined || d.name.includes(only))) {
+  if (lost.length > 0) throw new Error(lost.join("\n"));
+  // A few at a time, and told in their order.
+  const left = all.filter((d) => only === undefined || d.name.includes(only) || d.by.includes(only)).map((d) => ({ ...d, told: undefined }));
+  const each = async ({ name, by, changes }) => {
     const now = { ...from };
     for (const [a, b] of changes) {
       for (const f of files) now[f] = now[f].replace(a, () => b);
@@ -302,14 +427,31 @@ const defences = async () => {
     const dir = folder();
     for (const f of files) fs.writeFileSync(join(dir, f), now[f]);
     // Its own folders go in this one, so that they are taken away even if it has to be stopped.
-    const child = spawn(process.execPath, [self, "--from", dir, "--first", "--only", by], { stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TMPDIR: dir } });
-    const slow = setTimeout(() => child.kill("SIGKILL"), 8_000);
+    const child = spawn(process.execPath, [self, "--from", dir, "--first", "--only", by], { stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TMPDIR: dir }, detached: true });
+    // With what it started, which may have lost what would have stopped it.
+    const end = () => {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {}
+    };
+    const slow = setTimeout(end, 8_000);
     const { code, out } = await said(child);
     clearTimeout(slow);
+    end();
     const why = /^not ok: (.*)$/m.exec(out)?.[1];
     if (code === 0) kept++;
-    console.log(code === 0 ? `STILL PASSES without: ${name}` : `ok: without "${name}", "${by}" ${why === undefined ? "hangs" : "fails"}`);
-  }
+    return (code === 0 ? `STILL PASSES without: ${name}` : `ok: without "${name}", "${by}" ${why === undefined ? "hangs" : "fails"}`);
+  };
+  let next = 0;
+  let told = 0;
+  const some = async () => {
+    while (next < left.length) {
+      const mine = left[next++];
+      mine.told = await each(mine);
+      while (left[told]?.told !== undefined) console.log(left[told++].told);
+    }
+  };
+  await Promise.all([some(), some(), some()]);
   console.log(kept === 0 ? `\nok: each of ${all.length} defences is needed by its test` : `\n${kept} can be taken out unseen.`);
   return kept === 0 ? 0 : 1;
 };
@@ -319,17 +461,18 @@ const measure = async () => {
   const root = await ready();
   raw(root, "with recursive c (x) as (select 1 union all select x + 1 from c where x < 10000) insert into pairs select x, x, null from c; insert into people (name) select 'n' || a from pairs");
   const slow = (k) => read(`select count(*) from pairs a, pairs b where a.a <= ${k} and b.a + 0 <= ${k} and a.b + 0 < b.b + 0`, "", "n:long");
+  const from = performance.now();
   const [db, h] = await opened([slow(1000), slow(3000), slow(10000), read("select id, name from people where id = ?1", "long", "id:long name:string"), read("select id, name from people", "", "id:long name:string"), write("update people set age = 1 where id = ?1", "long")], { root });
+  console.log(`opened in ${ms(from)}`);
   for (const [i, k] of [[0, "1,000"], [1, "3,000"], [2, "10,000"]]) {
     let ticks = 0;
     const timer = setInterval(() => ticks++, 1);
     await sleep(10);
     const before = ticks;
     const t = performance.now();
-    const running = db.query(h, i, "[]");
+    await db.query(h, i, "[]");
     console.log(`joining ${k} rows to ${k} with no index: ${ms(t)}, and a timer due every millisecond ran ${ticks - before} times`);
     clearInterval(timer);
-    await running;
   }
   let t = performance.now();
   for (let i = 0; i < 20_000; i++) await db.first(h, 3, `[${(i % 9999) + 1}]`);

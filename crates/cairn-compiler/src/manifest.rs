@@ -1857,7 +1857,11 @@ mod tests {
     fn a_database_and_models_are_read() {
         let of = |rest: &str| manifest(&format!("[package]\nname = \"shop\"\n{rest}"));
         let m = of("[database]\ndialect = \"sqlite\"\nfile = \"data/shop.db\"\n[llm.fast]\nmodel = \"anthropic/claude-haiku-5-5\"\nkey = \"ANTHROPIC_API_KEY\"\ntokens = 500_000\n[llm.home]\nmodel = \"openai/llama\"\nurl = \"http://localhost:11434/v1/\"\ncalls = 7\n").unwrap();
-        assert_eq!(m.database.unwrap().file, "data/shop.db");
+        let kept = m.database.unwrap();
+        assert_eq!((kept.file.as_str(), kept.seconds), ("data/shop.db", None));
+        let slow =
+            of("[database]\ndialect = \"sqlite\"\nfile = \"a.db\"\nseconds = 1_800\n").unwrap();
+        assert_eq!(slow.database.unwrap().seconds, Some(1800));
         let far =
             of("[database]\ndialect = \"sqlite\"\nfile = \"mes données/日本 (1).db\"\n").unwrap();
         assert_eq!(far.database.unwrap().file, "mes données/日本 (1).db");
@@ -1873,6 +1877,18 @@ mod tests {
         assert_eq!((home.key.as_deref(), home.calls), (None, 7));
         // Each is refused, with a word of why.
         for (bad, why) in [
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a.db\"\nseconds = 0\n",
+                "from 1 to 3600",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a.db\"\nseconds = 1.5\n",
+                "from 1 to 3600",
+            ),
+            (
+                "[database]\ndialect = \"sqlite\"\nfile = \"a.db\"\nseconds = 3601\n",
+                "not `3601`",
+            ),
             ("[database]\nfile = \"a.db\"\n", "dialect"),
             ("[database]\ndialect = \"sqlite\"\n", "no `file`"),
             (

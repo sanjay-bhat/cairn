@@ -5,6 +5,7 @@ error[C0222]: `?.` reads a member of an optional value, but this is `Result<Page
    |                         ^^ not optional
    = note: to pass the `Err` on and then read the member, give the `?` parentheses of its own
 help: pass the `Err` on first
+10 |     let n = (Fetch(query)?).Total;
 
 error[C0222]: `?.` reads a member of an optional value, but this is `Result<Page, string>`
   --> errors/C0222-result-member.crn:14:26
@@ -13,4 +14,5 @@ error[C0222]: `?.` reads a member of an optional value, but this is `Result<Page
    |                          ^^ not optional
    = note: to pass the `Err` on and then read the member, give the `?` parentheses of its own
 help: pass the `Err` on first
+14 | let items = (Fetch("open")?).Items;
 

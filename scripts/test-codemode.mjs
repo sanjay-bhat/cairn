@@ -1044,11 +1044,15 @@ await test("cost: what a person is shown is made where the program runs, and cou
 
 await test("a run's process is given nothing of its host's, and is gone when the run is", async () => {
   const children = () => process.getActiveResourcesInfo().filter((r) => r === "ProcessWrap").length;
-  const before = children();
+  const none = async () => {
+    for (let i = 0; i < 100 && children() > 0; i++) await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(children(), 0);
+  };
+  // Those of the tests before this one may still be going.
+  await none();
   const r = await runner.run("Console.Print(1);\n");
   assert.equal(r.output, "1\n");
-  for (let i = 0; i < 100 && children() > before; i++) await new Promise((ok) => setTimeout(ok, 20));
-  assert.equal(children(), before);
+  await none();
   assert.doesNotMatch(readFileSync(join(root, "npm/cairn-lang/codemode.mjs"), "utf8"), /\.\.\.process\.env/);
 });
 

@@ -1,0 +1,40 @@
+error[C0206]: `Some` has no parameter named `value`
+  --> errors/C0206-no-name-to-give.crn:3:14
+   |
+ 3 | let a = Some(value: 3);
+   |              ^^^^^ 
+help: leave the name out
+ 3 | let a = Some(3);
+
+error[C0206]: `Ok` has no parameter named `value`
+  --> errors/C0206-no-name-to-give.crn:4:33
+   |
+ 4 | let b: Result<int, string> = Ok(value: 3);
+   |                                 ^^^^^ 
+help: leave the name out
+ 4 | let b: Result<int, string> = Ok(3);
+
+error[C0206]: `Err` has no parameter named `error`
+  --> errors/C0206-no-name-to-give.crn:5:34
+   |
+ 5 | let c: Result<int, string> = Err(error: "no");
+   |                                  ^^^^^ 
+help: leave the name out
+ 5 | let c: Result<int, string> = Err("no");
+
+error[C0206]: `half` has no parameter named `n`
+  --> errors/C0206-no-name-to-give.crn:7:14
+   |
+ 7 | let d = half(n: 4);
+   |              ^ 
+help: leave the name out
+ 7 | let d = half(4);
+
+error[C0206]: `Where` has no parameter named `keep`
+  --> errors/C0206-no-name-to-give.crn:8:22
+   |
+ 8 | let e = [1, 2].Where(keep: n => n > 1);
+   |                      ^^^^ 
+help: leave the name out
+ 8 | let e = [1, 2].Where(n => n > 1);
+

@@ -9623,6 +9623,21 @@ impl Checker<'_> {
                 if let (Some(other), "CompareTo") = (comparable, name.name.as_str()) {
                     return self.compare_to(&other, args, span);
                 }
+                // A method of its bound is called as the interface's own is: its parameters
+                // have names there, which every type that implements it keeps.
+                let bound = self.ctx.bounds.iter().filter(|(n, _)| n == p);
+                let of = bound.flat_map(|(_, bs)| bs).find_map(|b| match b {
+                    Ty::Named(i, a) => Some((i.clone(), a.clone(), self.method_of(i, &name.name)?)),
+                    _ => None,
+                });
+                if let Some((iface, targs, sig)) = of {
+                    self.note_member(&iface, &name.name);
+                    let subst = self.type_subst(&iface, &targs);
+                    self.locals
+                        .names
+                        .push((name.span, Named::Member(iface, name.name.clone())));
+                    return self.call_sig(&sig, &subst, None, args, &name.name, span);
+                }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
             }
@@ -9857,6 +9872,10 @@ impl Checker<'_> {
                 return want.unwrap_or(Ty::Unknown);
             }
             let a = &args[0].value;
+            // What it holds has no name to give.
+            if let Some(n) = &args[0].name {
+                c.err(no_such_parameter(name, n, Some(a)));
+            }
             match &want {
                 Some(w) => c.part(a, w),
                 None => c.value(a, None),
@@ -10467,11 +10486,9 @@ impl Checker<'_> {
                             .filter(|(p, f)| !**f && !p.name.starts_with('#'))
                             .map(|(p, _)| p.name.as_str())
                             .collect();
-                        let mut d = Diagnostic::error(
-                            "C0206",
-                            format!("`{label}` has no parameter named `{}`", n.name),
-                            n.span,
-                        );
+                        let nameless = params.iter().all(|p| p.name.starts_with('#'));
+                        let one = nameless && args.len() == 1;
+                        let mut d = no_such_parameter(label, n, one.then_some(&a.value));
                         if let Some(s) = suggest(&n.name, open) {
                             d = d.with_fix(
                                 format!("change it to `{s}`"),
@@ -10534,7 +10551,13 @@ impl Checker<'_> {
             }
         }
         let required = params.iter().filter(|p| !p.has_default).count();
-        if too_many || filled.iter().zip(params).any(|(f, p)| !f && !p.has_default) {
+        // As many as it takes, and one was given a name where they have none: that is told.
+        let named = args.iter().any(|a| a.name.is_some());
+        let told = named
+            && (required..=params.len()).contains(&args.len())
+            && params.iter().all(|p| p.name.starts_with('#'));
+        let short = filled.iter().zip(params).any(|(f, p)| !f && !p.has_default);
+        if !told && (too_many || short) {
             let expected = if required == params.len() {
                 format!("{}", params.len())
             } else {
@@ -11567,6 +11590,29 @@ fn some_of(names: &[String]) -> String {
         out.push_str(&format!(" and {} more", names.len() - SHOWN));
     }
     out
+}
+
+/// An argument given by a name that none of the parameters has. `alone` is its value, where
+/// the parameter it is for has no name at all: then the name can only be left out.
+fn no_such_parameter(label: &str, name: &Ident, alone: Option<&Expr>) -> Diagnostic {
+    let d = Diagnostic::error(
+        "C0206",
+        format!("`{label}` has no parameter named `{}`", name.name),
+        name.span,
+    );
+    match alone {
+        Some(value) => d.with_fix(
+            "leave the name out".to_string(),
+            vec![Edit {
+                span: Span {
+                    end: value.span.start,
+                    ..name.span
+                },
+                replacement: String::new(),
+            }],
+        ),
+        None => d,
+    }
 }
 
 /// The members every value has, as the functions they are: `x.ToString`, `x.Equals`,

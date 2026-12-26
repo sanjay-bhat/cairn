@@ -292,7 +292,7 @@ pub fn test_paths(
         let n = match projects.iter().position(|(r, _)| *r == root) {
             Some(n) => n,
             None => {
-                let found = crate::project::load(&root);
+                let found = crate::project::load(&root).map_err(String::from);
                 projects.push((root, found));
                 projects.len() - 1
             }

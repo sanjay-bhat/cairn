@@ -1,0 +1,11 @@
+// Nothing is wrong here. The second migration is, so no file of the project is checked: told
+// of the tables without it, this one would be blamed for a column that isn't there.
+using Std.Db;
+uses Db.Read;
+
+record Thing(string Name, string? LentTo);
+
+let db = (await Db.Open())?;
+foreach (t in (await db.Query<Thing>("select name, lent_to from things order by id"))?) {
+    Console.Print($"{t.Name}: {t.LentTo ?? "here"}");
+}

@@ -15,6 +15,7 @@
 use crate::json::{self, obj, Value};
 use crate::stuck::{Seen, Tally, STUCK_AFTER};
 use crate::test_cmd;
+use cairn_compiler::broken::Broken;
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{apply_fix, Diagnostic, Fix, SourceFile, Span};
 use cairn_compiler::ide::Symbol;
@@ -1291,12 +1292,14 @@ impl Server {
     }
 
     /// Reads the file a tool was asked about: the `text` given, or what's on disk.
-    fn open(&mut self, args: &Value) -> Result<Asked, String> {
+    fn open(&mut self, args: &Value) -> Result<Asked, NotOpened> {
         let Some(path) = args.get("file").as_str() else {
-            return Err("`file` is needed: the path of a .crn file".into());
+            return Err("`file` is needed: the path of a .crn file"
+                .to_string()
+                .into());
         };
         if !path.ends_with(".crn") {
-            return Err(format!("`{path}` isn't a Cairn file: those end in `.crn`"));
+            return Err(format!("`{path}` isn't a Cairn file: those end in `.crn`").into());
         }
         let text = match args.get("text") {
             Value::Str(t) if t.len() > cairn_compiler::syntax::MAX_SOURCE_BYTES => {
@@ -1304,7 +1307,8 @@ impl Server {
                     "`text` is {} bytes, and the largest file the compiler reads is {} MB",
                     t.len(),
                     cairn_compiler::syntax::MAX_SOURCE_BYTES / (1024 * 1024)
-                ));
+                )
+                .into());
             }
             Value::Str(t) => t.clone(),
             Value::Null => {
@@ -1312,14 +1316,15 @@ impl Server {
                 let real =
                     std::fs::canonicalize(path).map_err(|e| format!("can't read {path}: {e}"))?;
                 if real.extension().is_none_or(|x| x != "crn") {
-                    return Err(format!(
-                        "`{path}` is a link to a file that isn't a Cairn file"
-                    ));
+                    return Err(
+                        format!("`{path}` is a link to a file that isn't a Cairn file").into(),
+                    );
                 }
                 if !inside(&self.root, &real) {
                     return Err(format!(
                         "`{path}` is outside the folder this server was started in, and it only reads files inside it (send the file's `text` to ask about one that isn't)"
-                    ));
+                    )
+                    .into());
                 }
                 match &self.root {
                     Some(root) => crate::inside::read(root, std::path::Path::new(path)),
@@ -1327,11 +1332,11 @@ impl Server {
                 }
                 .map_err(|e| format!("can't read {path}: {e}"))?
             }
-            _ => return Err("`text` must be a string".into()),
+            _ => return Err("`text` must be a string".to_string().into()),
         };
         // A file of a project is checked with the rest of it, each read from disk as it
         // now is: an agent changes files between one question and the next.
-        if let Some(key) = self.join_project(path) {
+        if let Some(key) = self.join_project(path)? {
             let found = self.project.as_ref().expect("just joined");
             for m in &found.layout.members {
                 if m.path != key {
@@ -1355,26 +1360,31 @@ impl Server {
 
     /// If `path` is a file of a project inside the server's folder, opens that project
     /// (the first one asked about; a file of another is checked on its own) and gives
-    /// the path the project knows the file by.
-    fn join_project(&mut self, path: &str) -> Option<String> {
-        let (root, key) = crate::project::root_of(std::path::Path::new(path))?;
+    /// the path the project knows the file by. A project that can't be read is an error, not
+    /// a file on its own, which would be told of mistakes it doesn't have (decision 0124).
+    fn join_project(&mut self, path: &str) -> Result<Option<String>, Broken> {
+        let Some((root, key)) = crate::project::root_of(std::path::Path::new(path)) else {
+            return Ok(None);
+        };
         if !inside(&self.root, &root) {
-            return None;
+            return Ok(None);
         }
         if self.project.as_ref().is_some_and(|p| p.root != root) {
-            return None;
+            return Ok(None);
         }
         // The project as it now is on disk: an agent adds and removes files between one
         // question and the next. Reading the folders again is cheap.
-        let found = crate::project::load(&root).ok()?;
-        found.layout.index(&key)?;
+        let found = crate::project::load(&root)?;
+        if found.layout.index(&key).is_none() {
+            return Ok(None);
+        }
         // Every file of it has to be inside the server's folder too.
         let all_inside =
             found.layout.members.iter().all(|m| {
                 std::fs::canonicalize(&m.path).is_ok_and(|real| inside(&self.root, &real))
             });
         if !all_inside {
-            return None;
+            return Ok(None);
         }
         if self
             .project
@@ -1395,7 +1405,7 @@ impl Server {
             self.db.set_project(found.layout.clone());
             self.project = Some(found);
         }
-        Some(key)
+        Ok(Some(key))
     }
 
     /// The `interface` tool: what a project's namespaces offer (decision 0040).
@@ -1692,7 +1702,13 @@ impl Server {
             "fill" => return self.fill(args),
             _ => {}
         }
-        let asked = self.open(args)?;
+        let asked = match self.open(args) {
+            Err(NotOpened::Project(broken)) if tool == "check" => {
+                let path = args.get("file").as_str().unwrap_or("");
+                return Ok(broken_json(path, &broken));
+            }
+            opened => opened?,
+        };
         let path = asked.path.as_str();
         if tool == "check" {
             let diags = checked(&self.db, path);
@@ -2512,6 +2528,56 @@ fn checked(db: &Database, path: &str) -> Vec<Diagnostic> {
     let refused = db.unbuildable(&[path.to_string()]);
     diags.extend(refused.into_values().flatten());
     diags
+}
+
+/// Why a file wasn't opened: what the tool was given, or the file's project can't be read.
+#[derive(Debug)]
+enum NotOpened {
+    Asked(String),
+    Project(Broken),
+}
+
+impl From<String> for NotOpened {
+    fn from(why: String) -> NotOpened {
+        NotOpened::Asked(why)
+    }
+}
+
+impl From<Broken> for NotOpened {
+    fn from(broken: Broken) -> NotOpened {
+        NotOpened::Project(broken)
+    }
+}
+
+impl From<NotOpened> for String {
+    fn from(why: NotOpened) -> String {
+        match why {
+            NotOpened::Asked(why) => why,
+            NotOpened::Project(broken) => {
+                format!("this file's project can't be read, which comes first:\n{broken}")
+            }
+        }
+    }
+}
+
+/// The `check` tool's answer for a file whose project can't be read: what is wrong with the
+/// project, and nothing about the file, which wasn't checked.
+fn broken_json(path: &str, broken: &Broken) -> Value {
+    let list: Vec<Value> = (broken.diagnostics().iter())
+        .map(|d| json::parse(d).unwrap_or(Value::Null))
+        .collect();
+    obj([
+        ("file", path.into()),
+        ("errors", broken.len().into()),
+        ("warnings", 0usize.into()),
+        ("holes", 0usize.into()),
+        ("stuck", 0usize.into()),
+        (
+            "unread",
+            "This file's project can't be read, so no file of it was checked. Each `file` below is the one to change; then check again.".into(),
+        ),
+        ("diagnostics", list.into()),
+    ])
 }
 
 fn check_json(asked: &Asked, diags: &[Diagnostic], survived: &[u32]) -> Value {
@@ -4549,9 +4615,78 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// The security audit of Phase 4, 4-3 and 4-9: a server started inside a project ran
-    /// the whole project's tests, reading files above its folder, under the project's
-    /// `[test] grant`. It refuses now, and grants nothing where it does run tests.
+    /// Decision 0124: a file of a project that can't be read was checked on its own, and an
+    /// agent was told of a database, types and functions it had.
+    #[test]
+    fn a_project_that_cant_be_read_is_what_check_says() {
+        let root = std::env::temp_dir().join(format!("cairn-mcp-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["src", "db"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let root = std::fs::canonicalize(&root).unwrap();
+        let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
+        let toml =
+            "[package]\nname = \"shop\"\n\n[database]\ndialect = \"sqlite\"\nfile = \"a.db\"\n";
+        write("cairn.toml", toml);
+        write(
+            "db/0001-a.sql",
+            "create table a (id integer primary key) strict;\n",
+        );
+        write("src/names.crn", "public string Greeting() => \"hello\";\n");
+        write(
+            "src/main.crn",
+            "using Std.Db;\nuses Db;\n\nrecord A(long Id);\n\nlet db = (await Db.Open())?;\nlet _ = await db.Query<A>(\"select id from a\");\nConsole.Print(Greeting());\n",
+        );
+        let main = root.join("src/main.crn").to_string_lossy().into_owned();
+        let args = obj([("file", main.as_str().into())]).to_json();
+        let mut s = Server::within(&root);
+        let fine = call(&mut s, "check", &args).unwrap();
+        assert_eq!(fine.get("errors").as_u32(), Some(0), "{}", fine.to_json());
+        assert!(fine.get("unread").is_null());
+
+        let broken = [
+            (
+                "db/0002-b.sql",
+                "alter table a add column n texxt;\n",
+                "0002-b.sql",
+                28,
+            ),
+            (
+                "cairn.toml",
+                &toml.replace("sqlite", "mysql"),
+                "cairn.toml",
+                1,
+            ),
+        ];
+        for (path, text, file, column) in broken {
+            let was = std::fs::read_to_string(root.join(path)).ok();
+            write(path, text);
+            // The server that knew the project, and one that never did.
+            let mut new = Server::within(&root);
+            for s in [&mut s, &mut new] {
+                let said = call(s, "check", &args).unwrap();
+                assert_eq!(said.get("errors").as_u32(), Some(1), "{}", said.to_json());
+                assert!(said.get("unread").as_str().is_some());
+                let d = &said.get("diagnostics").as_array()[0];
+                assert_eq!(d.get("code").as_str(), Some("C0315"));
+                assert!(d.get("file").as_str().unwrap().ends_with(file));
+                assert_eq!(d.get("span").get("column").as_u32(), Some(column));
+                // Another tool can't answer about a file it can't check, and says why.
+                let why = call(s, "outline", &args).unwrap_err();
+                assert!(why.contains("project can't be read"), "{why}");
+                assert!(why.contains(file), "{why}");
+            }
+            match was {
+                Some(text) => write(path, &text),
+                None => std::fs::remove_file(root.join(path)).unwrap(),
+            }
+            let again = call(&mut s, "check", &args).unwrap();
+            assert_eq!(again.get("errors").as_u32(), Some(0), "{}", again.to_json());
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A project with a mistake in its `cairn.toml` was said to reach outside the folder.
     #[test]
     fn a_mistake_in_the_manifest_is_said_as_one() {
@@ -4572,6 +4707,9 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// The security audit of Phase 4, 4-3 and 4-9: a server started inside a project ran
+    /// the whole project's tests, reading files above its folder, under the project's
+    /// `[test] grant`. It refuses now, and grants nothing where it does run tests.
     #[test]
     fn test_stays_inside_the_servers_folder_and_grants_nothing() {
         if std::process::Command::new("node")

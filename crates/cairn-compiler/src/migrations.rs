@@ -2,6 +2,7 @@
 //! its `db` folder, `0001-orders.sql` and on, and the schema they make. The commands read the
 //! files; what is here is pure, so the compiler built for npm does the same with them.
 
+use crate::broken::Broken;
 use crate::sql::{Migration, Schema};
 use std::sync::Arc;
 
@@ -73,23 +74,9 @@ pub fn is_sql(file: &str) -> bool {
     ending.is_some_and(|e| e.eq_ignore_ascii_case(".sql"))
 }
 
-/// A message with nothing in it that a terminal would obey, or that hides itself: it holds a
-/// file's name and its words, and the project may be someone else's.
-fn shown(message: &str) -> String {
-    let hidden = |c: char| c != '\n' && (c.is_control() || crate::syntax::lexer::invisible(c));
-    message
-        .chars()
-        .map(|c| if hidden(c) { '?' } else { c })
-        .collect()
-}
-
 /// The database the files of `db` make, each a path as a message shows it and its text. A
 /// file that isn't `.sql` is none of its business.
-pub fn database(files: Vec<(String, String)>) -> Result<Database, String> {
-    made(files).map_err(|why| shown(&why))
-}
-
-fn made(files: Vec<(String, String)>) -> Result<Database, String> {
+pub fn database(files: Vec<(String, String)>) -> Result<Database, Broken> {
     let mut migrations: Vec<(String, MigrationFile)> = Vec::new();
     for (path, text) in files {
         let file = path.rsplit(['/', '\\']).next().unwrap_or(&path);
@@ -97,14 +84,14 @@ fn made(files: Vec<(String, String)>) -> Result<Database, String> {
             continue;
         }
         let Some((number, name)) = named(file) else {
-            return Err(format!(
+            return Err(Broken::at(&path, &text, 0..0, format!(
                 "{path}: a migration's file is named by its number, from 0001, and what it does, like `0001-orders.sql`"
-            ));
+            )));
         };
         if text.starts_with('\u{feff}') {
-            return Err(format!(
+            return Err(Broken::at(&path, &text, 0..0, format!(
                 "{path}: it starts with a byte order mark, which nobody can see and SQL doesn't know: save it as UTF-8 without one"
-            ));
+            )));
         }
         let made = MigrationFile {
             number,
@@ -129,13 +116,14 @@ fn made(files: Vec<(String, String)>) -> Result<Database, String> {
             let source = crate::diag::SourceFile::new(path.clone(), m.text.clone());
             let (line, column) = source.line_col(e.at.range.start as u32);
             let help = e.help.as_ref().map(|h| format!("\n  help: {h}"));
-            format!(
+            let said = format!(
                 "{path}:{line}:{column}: {}{}",
                 e.message,
                 help.unwrap_or_default()
-            )
+            );
+            Broken::at(path, &m.text, e.at.range.clone(), said)
         });
-        said.collect::<Vec<_>>().join("\n")
+        Broken::all(said).expect("an error is a mistake")
     })?;
     Ok(Database {
         migrations: migrations.into_iter().map(|(_, m)| m).collect(),
@@ -165,7 +153,7 @@ mod tests {
 
     fn of(files: &[(&str, &str)]) -> Result<Database, String> {
         let own = |(a, b): &(&str, &str)| (a.to_string(), b.to_string());
-        database(files.iter().map(own).collect())
+        Ok(database(files.iter().map(own).collect())?)
     }
 
     #[test]

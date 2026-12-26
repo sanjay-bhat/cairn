@@ -7,6 +7,7 @@
 //! tests drive; [`serve`] is the loop around it that reads and writes the framed messages.
 
 use crate::json::{self, obj, Value};
+use cairn_compiler::broken::Broken;
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{Diagnostic, Severity, Span};
 use cairn_compiler::ide::Symbol;
@@ -271,6 +272,8 @@ pub struct Server {
     project: Option<Project>,
     /// The files the editor has open, by URI: their text is the editor's, not the disk's.
     open: HashMap<String, String>,
+    /// The open files whose project couldn't be read, and what is wrong with it (decision 0124).
+    unread: HashMap<String, Broken>,
     initialized: bool,
     /// The editor said which formats it shows hover text in, and Markdown isn't one.
     plain_hover: bool,
@@ -401,6 +404,7 @@ impl Server {
                     return Vec::new();
                 };
                 self.open.remove(uri);
+                self.unread.remove(uri);
                 let key = self.key(uri);
                 if self.db.in_project(&key) {
                     // Still a file of the project: what is on disk is its text again.
@@ -476,6 +480,7 @@ impl Server {
         {
             return;
         }
+        self.unread.remove(uri);
         let Some(path) = uri_path(uri) else { return };
         let Some((root, _)) = crate::project::root_of(&path) else {
             return;
@@ -484,8 +489,13 @@ impl Server {
         if self.project.as_ref().is_some_and(|p| p.root != root) {
             return;
         }
-        let Ok(found) = crate::project::load(&root) else {
-            return;
+        let found = match crate::project::load(&root) {
+            Ok(found) => found,
+            // Checked on its own, it would be told of mistakes it doesn't have.
+            Err(broken) => {
+                self.unread.insert(uri.to_string(), broken);
+                return;
+            }
         };
         let real = std::fs::canonicalize(&path).unwrap_or(path);
         let mut project = Project {
@@ -519,6 +529,7 @@ impl Server {
             project.by_uri.insert(its_uri.clone(), m.path.clone());
             project.uris.insert(m.path.clone(), its_uri);
         }
+        self.unread.retain(|u, _| !project.by_uri.contains_key(u));
         self.db.set_project(found.layout);
         self.project = Some(project);
     }
@@ -560,12 +571,11 @@ impl Server {
     /// The diagnostics of one open file, to publish.
     fn published(&self, uri: &str) -> Value {
         let lines = Text::new(self.open.get(uri).map_or("", String::as_str));
-        let diagnostics: Vec<Value> = self
-            .db
-            .diagnostics(&self.key(uri))
-            .iter()
-            .map(|d| diagnostic(d, &lines))
-            .collect();
+        let found = match self.unread.get(uri) {
+            Some(broken) => broken.elsewhere(),
+            None => self.db.diagnostics(&self.key(uri)).to_vec(),
+        };
+        let diagnostics: Vec<Value> = found.iter().map(|d| diagnostic(d, &lines)).collect();
         notification(
             "textDocument/publishDiagnostics",
             obj([("uri", uri.into()), ("diagnostics", diagnostics.into())]),
@@ -1310,6 +1320,37 @@ mod tests {
         write("db/0002-b.sql", "alter table users add colum nick;\n");
         assert!(said().contains("User.Nick"));
         write("db/0002-b.sql", "alter table users add column nick text;\n");
+        assert!(said().contains("\"diagnostics\":[]"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Decision 0124: a file opened while its project can't be read is told that, not of
+    /// mistakes it would have on its own, and is checked once the project can be.
+    #[test]
+    fn a_file_whose_project_cant_be_read_is_told_so() {
+        let root = std::env::temp_dir().join(format!("cairn-lsp-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
+        let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
+        write("cairn.toml", "[package]\nname = shop\n");
+        write("src/names.crn", "public string Greeting() => \"hello\";\n");
+        let main = "Console.Print(Greeting());\n";
+        write("src/main.crn", main);
+        let uri = path_uri(&root.join("src/main.crn"));
+        let mut server = Server::default();
+        let mut said = || {
+            let out = server.set_text(&uri, main.to_string());
+            out.iter().map(Value::to_json).collect::<String>()
+        };
+        let first = said();
+        assert_eq!(first.matches("\"code\"").count(), 1, "{first}");
+        assert!(
+            first.contains("C0315") && first.contains("cairn.toml"),
+            "{first}"
+        );
+        assert!(!first.contains("Greeting"), "{first}");
+        write("cairn.toml", "[package]\nname = \"shop\"\n");
         assert!(said().contains("\"diagnostics\":[]"));
         std::fs::remove_dir_all(&root).ok();
     }

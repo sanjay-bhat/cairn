@@ -1259,6 +1259,18 @@ Record: [0122](../decisions/0122-a-fix-shows-the-line-it-writes.md).
 
 Record: [0123](../decisions/0123-a-statement-can-be-stopped.md).
 
+### 0124: a mistake in the project is an error like any other
+
+**Problem.** A mistake in `cairn.toml` or a migration was a line of text on standard error. `cairn check --format json` printed nothing on standard output, and `cairn mcp` and the language server checked the file as if it belonged to no project: one misspelt type in a migration gave an agent 11 errors in a file that had none.
+
+**Options.** The same line as JSON; checking the files with as much of the project as could be read; or an error with a code and a place, and no file checked until it is gone.
+
+**Chosen.** The last, C0315, from one type that both commands and both servers use. The error's `file` is the one to change. A line of the manifest is never quoted, since it may hold a key.
+
+**Cost.** One mistake in a manifest hides every error in the programs until it is mended, and a manifest's reader stops at its first. `cairn test --format json` still says it as text.
+
+Record: [0124](../decisions/0124-a-mistake-in-the-project-is-an-error.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

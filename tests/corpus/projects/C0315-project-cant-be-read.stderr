@@ -1,0 +1,1 @@
+error[C0315]: db/0002-lent-to.sql:1:39: expected a type: `integer`, `real` or `text`, and found `texxt`

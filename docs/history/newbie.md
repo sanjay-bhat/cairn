@@ -906,6 +906,8 @@ Now the cooks have a kitchen of their own, four of them, and there is a clock on
 
 Here is the funny part. We built the kitchen, sent in two impossible orders and a hundred ordinary ones, and the ordinary ones *still* waited. Reading was fine. Saving wasn't, because the pantry has a rule that nobody may put anything on a shelf while somebody is reading the labels. SQLite has a better rule for that, and you have to ask for it. We ask now. If we had tried it with one customer, as one does, we would have gone home happy and wrong.
 
+Decision 124 is about a doctor who examined the wrong patient. A project can be ill in its paperwork: a typo in the settings file, or in the list that says how the database's tables are made. When that happened, Cairn shrugged, put the paperwork aside, and examined the nearest healthy program instead. An AI asking "what's wrong here?" was told of eleven illnesses in a file that had none, and one of the cures was to add a thing that was already there. Now it says what is wrong with the paperwork, on which page and which line, and examines nobody until that's fixed.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

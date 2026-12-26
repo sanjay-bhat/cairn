@@ -5,6 +5,7 @@
 //! compile to WebAssembly (milestone 3). Every command asks the compiler through its query
 //! database (milestone 4), which `cairn check --watch` keeps between checks.
 
+use cairn_compiler::broken::Broken;
 use cairn_compiler::codegen;
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{json_str, unbuilt, Diagnostic, SourceFile};
@@ -304,7 +305,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     // A folder, or no path at all, is the project there. A file under a project's `src/`
     // or `tests/` is checked as part of it (decision 0039).
     if let Err(why) = o.find_project() {
-        return Outcome::fail(format!("error: {why}"));
+        return why.checked(o.json);
     }
     if o.files.is_empty() {
         return Outcome::usage(
@@ -316,7 +317,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
         let found = project::root_above(Path::new(&o.files[0])).map(|root| project::load(&root));
         if let Some(Ok(found)) = found {
             if let Err(why) = project::pins(&found) {
-                return Outcome::fail(format!("error: {why}"));
+                return Unread::Project(why).checked(o.json);
             }
         }
     }
@@ -518,9 +519,11 @@ fn emit_interface(paths: &[String], public: bool) -> Outcome {
         ));
     };
     let under: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
-    let text = project::load(&root).and_then(|found| {
-        project::interface_text(&found, &under, public, true, &|p| found.read(p).ok())
-    });
+    let text = project::load(&root)
+        .map_err(String::from)
+        .and_then(|found| {
+            project::interface_text(&found, &under, public, true, &|p| found.read(p).ok())
+        });
     match text {
         Ok(stdout) => Outcome {
             stdout,
@@ -534,7 +537,7 @@ fn emit_interface(paths: &[String], public: bool) -> Outcome {
 impl CheckOptions {
     /// Turns the paths given into the files to report on, and finds the project they
     /// belong to: all of its files are read, since each is checked with the others in view.
-    fn find_project(&mut self) -> Result<(), String> {
+    fn find_project(&mut self) -> Result<(), Unread> {
         const EMPTY_PROJECT: &str = "this project has no `.crn` files under `src/` or `tests/`";
         let given = std::mem::take(&mut self.files);
         let mut roots: Vec<std::path::PathBuf> = Vec::new();
@@ -546,7 +549,7 @@ impl CheckOptions {
         let whole = |o: &mut CheckOptions, dir: &Path, roots: &mut Vec<_>| {
             let root = project::root_above(dir)
                 .ok_or_else(|| format!("there is no `cairn.toml` in or above {}", dir.display()))?;
-            let found = project::load(&root)?;
+            let found = project::load(&root).map_err(Unread::Project)?;
             for m in &found.layout.members {
                 if !o.files.contains(&m.path) {
                     o.files.push(m.path.clone());
@@ -556,7 +559,7 @@ impl CheckOptions {
                 roots.push(found.root.clone());
             }
             o.layout = Some(found.layout);
-            Ok::<(), String>(())
+            Ok::<(), Unread>(())
         };
         if given.is_empty() && project::root_above(Path::new(".")).is_some() {
             return whole(self, Path::new("."), &mut roots);
@@ -578,7 +581,7 @@ impl CheckOptions {
                 whole(self, Path::new(&path), &mut roots)?;
                 continue;
             }
-            match project::of_file(Path::new(&path))? {
+            match project::of_file(Path::new(&path)).map_err(Unread::Project)? {
                 Some((found, member)) => {
                     if !roots.contains(&found.root) {
                         roots.push(found.root.clone());
@@ -607,6 +610,42 @@ impl CheckOptions {
                 .collect();
         }
         Ok(())
+    }
+}
+
+/// Why there is nothing to check: what was asked for, or a project that can't be read, whose
+/// mistakes are errors like any other (decision 0124).
+enum Unread {
+    Asked(String),
+    Project(Broken),
+}
+
+impl<T: Into<String>> From<T> for Unread {
+    fn from(why: T) -> Unread {
+        Unread::Asked(why.into())
+    }
+}
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unread::Asked(why) => write!(f, "{why}"),
+            Unread::Project(broken) => write!(f, "{broken}"),
+        }
+    }
+}
+
+impl Unread {
+    /// What `cairn check` says of it.
+    fn checked(self, json: bool) -> Outcome {
+        match self {
+            Unread::Asked(why) => Outcome::fail(format!("error: {why}")),
+            Unread::Project(broken) if json => Outcome {
+                stdout: broken.report(),
+                ..Outcome::default()
+            },
+            Unread::Project(broken) => Outcome::fail(broken.text()),
+        }
     }
 }
 
@@ -924,7 +963,7 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
     if let Some(folder) = folder {
         let found = project::root_above(Path::new(&folder))
             .ok_or_else(|| format!("there is no `cairn.toml` in or above {folder}"))
-            .and_then(|root| project::load(&root));
+            .and_then(|root| Ok(project::load(&root)?));
         return match found {
             Ok(found) => {
                 let members = &found.layout.members;

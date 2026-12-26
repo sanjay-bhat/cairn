@@ -693,6 +693,23 @@ try {
   if (readFileSync(join(args, "good.crn"), "utf8") !== 'Console.Print("good");\n') bad.push("fmt --chek formatted the file");
   // The same report as JSON, and files formatted as the native command does, folders too.
   for (const line of [["good.crn"], ["bad.crn"], ["good.crn", "bad.crn"], ["shop"]]) same(`check --format json ${line.join(" ")}`, native(["check", "--format", "json", ...line], args), ours(["check", "--format", "json", ...line], args));
+  // A project that can't be read is an error like any other, in both forms (decision 0124).
+  for (const [what, toml, migration] of [
+    ["a manifest that is wrong", '[package]\nname = "wrong"\n\n[database]\ndialect = "mysql"\nfile = "a.db"\n', "create table a (id integer primary key) strict;\n"],
+    ["a manifest with no name", "[package]\n", "create table a (id integer primary key) strict;\n"],
+    ["a migration that is wrong", '[package]\nname = "wrong"\n\n[database]\ndialect = "sqlite"\nfile = "a.db"\n', "create table a (id integer primary key, n texxt) strict;\n"],
+  ]) {
+    const project = join(args, "wrong");
+    for (const folder of ["src", "db"]) mkdirSync(join(project, folder), { recursive: true });
+    writeFileSync(join(project, "cairn.toml"), toml);
+    writeFileSync(join(project, "db/0001-a.sql"), migration);
+    writeFileSync(join(project, "src/main.crn"), 'Console.Print("fine");\n');
+    for (const line of [["check", "wrong"], ["check", "--format", "json", "wrong"], ["check", "--format", "json", "wrong/src/main.crn"]]) {
+      const theirs = native(line, args);
+      same(`${line.join(" ")}, ${what}`, theirs, ours(line, args));
+      if (!(theirs.stdout + theirs.stderr).includes("C0315")) bad.push(`${line.join(" ")}, ${what}: no C0315`);
+    }
+  }
   mkdirSync(join(args, "messy/target"), { recursive: true });
   for (const f of ["messy/b.crn", "messy/a.crn", "messy/target/c.crn"]) writeFileSync(join(args, f), "let   a=1;\n");
   writeFileSync(join(args, "notes.txt"), "let   a=1;\n");

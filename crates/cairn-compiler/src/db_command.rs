@@ -1,6 +1,7 @@
 //! `cairn db migrate` (decision 0113): what was asked, and the text Node is given to do it.
 //! The native command and npm's both ask here, so they say and do the same.
 
+use crate::broken::Broken;
 use crate::diag::json_str;
 use crate::manifest::manifest;
 use crate::sql::Losses;
@@ -74,7 +75,7 @@ pub struct Project<'a> {
 pub fn script(
     asked: &Asked,
     project: &Project,
-    read: impl FnOnce() -> Result<Vec<(String, String)>, String>,
+    read: impl FnOnce() -> Result<Vec<(String, String)>, Broken>,
 ) -> Result<String, String> {
     let Project { shown, root, .. } = project;
     let m = manifest(project.manifest).map_err(|why| format!("error: {shown}: {why}\n"))?;

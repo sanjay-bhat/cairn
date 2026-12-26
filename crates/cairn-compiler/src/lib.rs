@@ -7,6 +7,7 @@ pub const VERSION: &str = match option_env!("CAIRN_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+pub mod broken;
 pub mod check;
 pub mod codegen;
 pub mod codemode;

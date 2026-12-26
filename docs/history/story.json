@@ -5034,6 +5034,33 @@
      "sources": [
       "decision:0123"
      ]
+    },
+    {
+     "id": "d0124-patient",
+     "title": "The wrong patient",
+     "scene": "fork",
+     "caption": "One typo in a migration, and an agent was told of eleven mistakes in a program that had none.",
+     "options": [
+      {
+       "label": "Name the file that is wrong, and check nothing until it is mended",
+       "chosen": true
+      },
+      {
+       "label": "Check the program anyway, and guess at the rest"
+      },
+      {
+       "label": "Whisper it where no tool is listening"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "An agent repairs what it is told."
+      }
+     ],
+     "sources": [
+      "decision:0124"
+     ]
     }
    ]
   },

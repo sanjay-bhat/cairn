@@ -67,9 +67,12 @@ node --max-semi-space-size=8 service.mjs --grant Serve,Net,Clock --listen 127.0.
   loader refuses to start on one that is behind the program's migrations: stop the old
   version, run `cairn db migrate --apply`, and start the new one. One statement may run for
   10 seconds; `--database-seconds 30` says otherwise, as `seconds` in `cairn.toml` does for
-  `cairn run`. The database is asked from up to four small processes the loader starts, about
-  38 MB each, so a service's limits on processes and memory have to leave room for them. Under
-  Node's `--permission` they need `--allow-child-process --allow-worker`.
+  `cairn run`. The database is asked from up to four small processes the loader starts, 50 to
+  60 MB each, so a service's limits on processes and memory have to leave room for them. Under
+  Node's `--permission` they need `--allow-child-process --allow-worker`. In a container, mount
+  the database's folder and not only its file: what was saved last is in a file beside it,
+  `shop.db-wal`, until the service stops, and whoever uses the database, if only to read, has
+  to be able to write in that folder.
 - **`--max-semi-space-size=8`** is the one below.
 
 ## 4. The flag that is easy to leave out

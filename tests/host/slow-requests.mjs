@@ -57,6 +57,13 @@ try {
     assert.ok(r.took > 2_900 && r.took < 6_000, `it was stopped after ${r.took} ms`);
   }
   assert.equal((await server.ask("/")).text, "2020");
+  // More requests that end in the middle of a transaction than there are processes to ask.
+  for (let i = 0; i < 6; i++) {
+    assert.equal((await server.ask("/breaks")).status, 500);
+    const next = await server.ask("/");
+    assert.equal(next.text, "2020");
+    assert.ok(next.took < 1_000, `after ${i + 1} that broke, the next took ${next.took} ms`);
+  }
   // Told to stop while one is asked, it waits for the answer and leaves nothing running. As a
   // terminal's Ctrl-C does, the signal goes to the processes that ask the database too.
   const last = server.ask("/slow");

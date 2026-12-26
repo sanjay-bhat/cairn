@@ -427,7 +427,9 @@ grant = ["Db", "Serve", "Clock"]
 
 For one question that has to be quicker than the rest, `await Lent(db).WithTimeout(Duration.Seconds(2))` stops it after two, and so does cancelling the task it is in. A visitor who closes the page stops nothing: a server finishes a request it has begun.
 
-This is a seat belt, not a better road. Up to four statements run at once, so four enormous ones make the fifth person wait, and after five seconds that person is told `Busy`. What a statement costs is mostly up to you. We measured a join with no index to help it, on a laptop:
+Be careful with that on something that saves. `WithTimeout` answers when its time is up, not when the database has made up its mind, and a save that was half way at that moment is finished. So "timed out" there means "perhaps". Look before you do it again. A `DbError.TimedOut`, from the limit in `cairn.toml`, does mean no.
+
+This is a seat belt, not a better road. Up to four statements run at once, so four enormous ones make the fifth person wait, and after five seconds that person is told `Busy`. A transaction keeps its place for as long as it is open, even when it is only waiting for something else, and nothing stops it. So don't ask a slow service, or a model, from inside one: ask first, then open it. What a statement costs is mostly up to you. We measured a join with no index to help it, on a laptop:
 
 | Rows on each side | It takes |
 |---|---|
@@ -442,11 +444,13 @@ Three times the rows, about ten times the wait. So:
 
 An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooLarge`. So is one that needs more than 512 MB to sort.
 
-People who read don't hold up people who save, either. That is how a database made since v0.1.2 is kept. One made by v0.1.1 still works, but there somebody's long question can make a save wait. To change it, stop the service and run this once:
+People who read don't hold up people who save, either. That is how a database made since v0.1.2 is kept: it writes to a file beside it, `lent.db-wal`, and tidies up later. One made by v0.1.1 still works, but change it. There, somebody's long question makes a save wait, and a save that was stopped half way can keep out a program that may only read. Stop the service and run this once:
 
 ```sh run
 node -e 'new (require("node:sqlite").DatabaseSync)("data/lent.db").exec("pragma journal_mode = wal")'
 ```
+
+That file beside it has two consequences. Everything that asks the database needs to write in its folder, even a program that only reads. And in a container, mount the folder and not the one file: if the container is killed, the last saves are in that file beside it, and go where the container goes.
 
 ## 12. Backups
 

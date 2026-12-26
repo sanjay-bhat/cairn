@@ -16,7 +16,7 @@ uses Db.Read;
 let db = (await Db.Open())?;
 ```
 
-- `Db.Open()` gives a `Result<Db, DbError>`. Asked again in the same run, it gives the same `Db`: a run has one connection.
+- `Db.Open()` gives a `Result<Db, DbError>`. Asked again in the same run, it gives the same `Db`.
 - A program never says where the database is, and never sees its path. The file has to be inside the project's folder, links followed.
 - `Db` is opaque, and only `Std.Db` makes one. It doesn't cross to JavaScript, nor become JSON.
 
@@ -99,9 +99,10 @@ No message holds a value the statement was given.
 A statement runs beside the program, which goes on meanwhile, and one that runs for too long is stopped ([decision 0123](../docs/decisions/0123-a-statement-can-be-stopped.md)):
 
 - **The limit is 10 seconds**, or `seconds` under `[database]` in `cairn.toml`, a whole number from 1 to 3600. A built program is told with `--database-seconds`. It is `TimedOut`, with the limit it passed.
-- **A cancelled task's statement is stopped with it.** So `await db.Query<Order>(sql).WithTimeout(Duration.Seconds(2))` is a shorter limit for one statement.
-- **Nothing a stopped statement did is saved.** If it was in a transaction, all of that is undone, and later statements on the `tx` are `Failed`. The limit is on statements, never on saving what a transaction did, so a `TimedOut` always means that nothing was.
-- **Up to four statements or transactions run at once** in a program, all its requests counted together. Another waits its turn, and is `Busy` after five seconds. On one `Db`, they are done one at a time and in the order they were asked.
+- **A cancelled task's statement is stopped with it.** So `await db.Query<Order>(sql).WithTimeout(Duration.Seconds(2))` is a shorter limit for one statement. A write that had run and wasn't saved yet is undone.
+- **Nothing a stopped statement did is saved.** If it was in a transaction, all of that is undone, and later statements on the `tx` are `Failed`. The limit is on statements, never on saving what they did, so a `DbError.TimedOut` always means that nothing was.
+- **The `TimedOut` of `WithTimeout` can't say that.** It comes when the time is up, whatever was happening then, and what was being saved at that moment is saved. So after one on a write or a whole transaction, look before writing it again, or write it so that a second time changes nothing.
+- **Up to four statements or transactions run at once** in a program, all its requests counted together. Another waits its turn, and is `Busy` after five seconds. A transaction counts for as long as it is open, and the limit is on its statements, not on it: one that waits for something else, a request to another service or a model's answer, keeps its place all the while. On one `Db`, they are done one at a time and in the order they were asked.
 
 This holds on Node, where the database is promised. In `cairn test`, a statement runs in the tests' own process and nothing stops it.
 
@@ -158,7 +159,7 @@ db/
 - A file in `db/` that ends in `.sql`, however that is spelled, and isn't named like `0001-orders.sql` is an error, and so is one that starts with a byte order mark.
 - A program can't change a schema, and `cairn run` never does. It refuses to start a program whose database is behind its migrations, or isn't what they make, and names the command that says more.
 
-**`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, not even by making a file. **`cairn db migrate --apply`** applies all that are waiting, or none:
+**`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, and makes no file. (SQLite makes one, its `-shm`, beside a `-wal` that was copied here without it.) **`cairn db migrate --apply`** applies all that are waiting, or none:
 
 - The database is copied first, beside itself, as `<file>.backup-` and the time, and the copy is named in the answer. It is the owner's to delete. A new database has nothing to copy.
 - One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole. It is in SQLite's WAL mode, so nobody who reads holds up one who saves; one made before v0.1.2 keeps the mode it has.
@@ -184,7 +185,7 @@ A destroying migration says so in a line of its own, `-- destroys: orders.note`,
 | Deno, Bun | Not promised: what lacks the authorizer or the limits is `Unavailable` |
 | `workerd`, a browser | `Unavailable`: there is no database there yet |
 
-**A server's instances each open their own connection.** `Http.Serve` runs each request in an instance of the program with nothing shared (chapter 7), and an instance's statements before `Serve` open its `Db`. Requests that read run beside each other; those that write take turns by the file's own lock, each waiting up to five seconds.
+**A server's requests share the database.** `Http.Serve` runs each request in an instance of the program with nothing shared (chapter 7), and an instance's statements before `Serve` open its `Db`. Up to four of them are asking at any moment. Those that read run beside each other; those that write take turns by the file's own lock, each waiting up to five seconds.
 
 ## Tests
 

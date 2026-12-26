@@ -5893,6 +5893,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **The database's tests had never run on Windows,** and the first time they did they found something in v0.1.1. When the very first migration fails, the folders made for the database are removed again, up to the outermost one. Windows spells that one in another way, so it was never recognised, and empty folders above it went too, until one had something in it. A project's own folder always has. It remembers now which folders weren't there.
 - **A program was over before its database was.** Its last writes were in the file beside the database for a few milliseconds more, until the other process had tidied up, and somebody who typed `cairn run && cp data/shop.db ...` could have copied a database without them. Windows was slow enough to show it: two files where a test wanted one. A program stays now until its database is closed.
 
+## 2026-12-26: the kitchen is inspected before it opens
+
+A fresh agent attacked decision 0123 for nine hours, before any release had it. Its first line was "do not release it as it is", and it was right.
+
+- **All 95 tests passed, and three faults would have ruined somebody's day.** Each needed a transaction inside another to give up, or a program to be quiet for a second. Our tests did neither, or did it in the program's own process, where there is no fault to find. Nobody's own `cairn test` would have shown it either: that uses no process.
+- **One statement got another's answer.** An inner transaction was being undone, the outer one began to be undone as well, and the process that asks the database heard two things at once. From then on every answer was one place off. Ask for Ana, Bo and Cy, and get nobody, Ana and Bo. A commit that was refused came back as "saved".
+- **A process we had closed was never counted as gone.** Node says "close" when a process ends, except when it was us who hung up, which it doesn't mention. Four of those and the database answered nobody, ever. A visitor who could make a request fail in the middle of a transaction could do it with four requests.
+- **"Timed out" could mean "saved".** Of sixty writes stopped after their time was up, twenty-eight were in the file. A write that is nearly done is given 50 ms to finish, and it used them to save. Now it asks first whether anybody still wants it: none of sixty. A save that is under way when the time is up is still finished, and the pages say so where they used to promise otherwise.
+- **For ten minutes the fix didn't work.** Still twenty-eight of sixty, exactly. They were the reviewer's twenty-eight, left in the file from the run before.
+- **Two processes, one door.** Told to close at the same moment, each sees that the other is still in the database and leaves the tidying to it. They go one at a time now. The new test for a server that breaks found that one, three runs in four.
+- **Tests:** thirteen more, some with a real server and the library's real `Transaction`. All 171 checks of the database are taken out in turn, and a test fails each time. The first try found five that could go unnoticed; one of them did nothing and is gone.
+
 ## 2026-12-26: the fuzzer finds an old one
 
 - **`Sub(b: 5, 10)` crashed the compiler,** and always had, in v0.1.0 too. The checker gave the argument without a name to the first parameter. The code generator gave it to the second, since it came second, found that one taken, and stopped without saying why. The fuzzer tries some 57,000 changed programs a seed, two seeds a push, and hadn't happened on it before.

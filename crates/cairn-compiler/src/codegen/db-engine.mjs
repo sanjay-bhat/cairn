@@ -25,8 +25,9 @@ const DB_MODULE = "node:sqlite";
  *   memory       for a test: the project's migrations, instead of `file`
  *   driver       gives `node:sqlite`, for a test of the host
  * Gives `{ ask, open, close }`. `watch`, if there is one, is told as a statement begins and
- * ends. What fails is an `Error` of `dbError`'s; one because the database is behind has
- * `behind`, the names of the migrations it is without.
+ * ends, and says whether what one wrote is still wanted. What fails is an `Error` of
+ * `dbError`'s; one because the database is behind has `behind`, the names of the migrations it
+ * is without.
  */
 const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memory, driver = () => import(DB_MODULE) }, watch = { begin() {}, end() {} }) => {
   let c = null;
@@ -181,7 +182,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
   // outcome nobody would know then. And one that writes and gives rows has written all of
   // them by the first it gives: if the answer is then too large, or a row isn't what it
   // should be, the writing is undone.
-  const run = (s, text, f) => {
+  const run = async (s, text, f) => {
     const values = dbValues(text, s.params);
     const watched = () => {
       watch.begin();
@@ -199,6 +200,9 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
     c.exec(alone ? "begin immediate" : "savepoint cairn_statement");
     try {
       const out = watched();
+      // Whoever asked may have given up meanwhile. The last moment to look: a saving that has
+      // begun is finished, whatever is said while it is.
+      if (alone && watch.wanted !== undefined && !(await watch.wanted())) throw dbError("Busy");
       c.exec(alone ? "commit" : "release cairn_statement");
       return out;
     } catch (e) {
@@ -215,9 +219,9 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
   // What may be asked of it. `depth` is how many transactions are open, with that one.
   const does = {
     __proto__: null,
-    query: (i, text) => `[${asked(i, text, Infinity).join(",")}]`,
+    query: async (i, text) => `[${(await asked(i, text, Infinity)).join(",")}]`,
     // The first row's JSON, or `undefined` where there is none.
-    first: (i, text) => asked(i, text, 1)[0],
+    first: async (i, text) => (await asked(i, text, 1))[0],
     execute: (i, text) => {
       const s = statement(i);
       if (!s.writes) throw dbRefused("that statement changes nothing");
@@ -244,9 +248,9 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
     return why;
   };
   return {
-    ask: (what, i, text) => {
+    ask: async (what, i, text) => {
       try {
-        return does[what](i, text);
+        return await does[what](i, text);
       } catch (e) {
         throw explain(e, text === undefined ? undefined : section.statements[i]?.table);
       }
@@ -263,12 +267,16 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
 // the process when a statement takes too long or too much memory, or when the program it
 // works for is gone, and says which first. While nothing runs it sleeps, and costs nothing.
 // It reads `bell`: how often a statement began or ended, odd while one runs; and whether it
-// must be woken. Its own text is run, so it can use nothing from outside.
+// must be woken. Whichever of the two adds the one that ends a statement decides how it ended,
+// so none is stopped once it is over, when it may be being saved. Its own text is run, so it can
+// use nothing from outside.
 const dbWatcher = () => {
   const { workerData, parentPort } = require("node:worker_threads");
   const { bell, limit, room, parent } = workerData;
   const { writeSync } = require("node:fs");
   const stop = (why) => {
+    // It was over just now, by itself.
+    if (Atomics.compareExchange(bell, 0, last, last + 1) !== last) return;
     try {
       writeSync(1, why);
     } catch {}
@@ -316,13 +324,15 @@ const dbWatcher = () => {
  * What the process does. Its first message is `dbEngine`'s `given`, with how long a statement
  * may run, `limit`, in milliseconds, and how far the process may grow meanwhile, `room`, in
  * bytes. It answers with nothing, or with what failed. Each after that is `[what, i, text]`,
- * and its answer `[open, value]`, or `[open, null, failure]`.
+ * and its answer `[open, value]`, or `[open, null, failure]`; or `"unwanted"`, which has no
+ * answer: nobody will hear how what it was asked last went.
  */
 const dbServe = () => {
   // A terminal's Ctrl-C reaches every process it started, and a service's manager stops all of
   // them. The program decides when it is over, and this one ends with it.
   for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(name, () => {});
   let engine = null;
+  let unwanted = false;
   const failed = (e) => {
     const { name, message, behind } = dbFailure(e);
     return { name, message, behind };
@@ -341,23 +351,36 @@ const dbServe = () => {
       const watcher = new Worker(`(${dbWatcher})()`, { eval: true, env: {}, execArgv: [], workerData: { bell, limit, room, parent: process.ppid } });
       watcher.on("error", () => process.exit(1));
       watcher.unref();
-      const ring = () => {
-        Atomics.add(bell, 0, 1);
+      let rung = 0;
+      const begin = () => {
+        rung = (Atomics.add(bell, 0, 1) + 1) | 0;
         if (Atomics.load(bell, 1) === 1) {
           Atomics.store(bell, 1, 0);
           Atomics.notify(bell, 1);
         }
       };
+      // If the watch has said that it is stopped, it goes no further.
+      const end = () => {
+        if (Atomics.compareExchange(bell, 0, rung, rung + 1) !== rung) Atomics.wait(bell, 2, 0);
+      };
+      // Twice round the loop, and what the program had said by now has been read.
+      const wanted = async () => {
+        for (let i = 0; i < 2; i++) await new Promise(setImmediate);
+        return !unwanted;
+      };
       // Nothing is run that isn't watched.
       await new Promise((resolve) => watcher.once("message", resolve));
-      engine = await dbEngine(given, { begin: ring, end: ring });
+      engine = await dbEngine(given, { begin, end, wanted });
     } catch (e) {
       return send([false, null, failed(e)]);
     }
-    process.on("message", ([what, i, text]) => {
+    process.on("message", async (message) => {
+      if (message === "unwanted") return void (unwanted = true);
+      unwanted = false;
+      const [what, i, text] = message;
       let answer;
       try {
-        const value = engine.ask(what, i, text);
+        const value = await engine.ask(what, i, text);
         answer = [engine.open(), value];
       } catch (e) {
         answer = [engine.open(), null, failed(e)];

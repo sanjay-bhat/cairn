@@ -4,14 +4,19 @@
 import * as childProcess from "node:child_process";
 import * as fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import * as sqlite from "node:sqlite";
 import { join } from "node:path";
-import { again, said, sleep, ready, raw, program, read, write, test, same, yes, fails, live, ADD, NAMES, COUNT, n } from "./test-db-kit.mjs";
+import { again, said, sleep, ready, raw, older, program, read, write, test, same, yes, fails, live, ADD, NAMES, COUNT, n, transaction, dbThere } from "./test-db-kit.mjs";
 
 // Every process a test starts, and what it was started with.
 const started = [];
 const { spawn } = childProcess.default;
+// What a test changes in the text a process is given, to try what is otherwise rare.
+let changed = (text) => text;
 childProcess.default.spawn = (...given) => {
   const child = spawn(...given);
+  const end = child.stdin?.end;
+  if (end) child.stdin.end = (text) => end.call(child.stdin, changed(text));
   if (given[1].includes("--input-type=module")) started.push({ child, given });
   return child;
 };
@@ -41,14 +46,18 @@ const GREEDY_WRITE = write("insert into people (name) select 'n' || a.a from pai
 const SHORT = read("select count(*) from pairs a, pairs b where a.a <= 50 and a.a + b.a < 0", "", "n:long");
 // Refers to nobody, which is looked at when the transaction is saved.
 const LATE = write("insert into late (person) values (99)");
-const ALL = [ADD, COUNT, SLOW, GREEDY, GREEDY_WRITE, NAMES, SHORT, LATE];
+// Writes one row once it has looked at 2,000 for each of ?2: a few milliseconds, or many.
+const LONG_ADD = write("insert into people (name) select ?1 from pairs a, pairs b where a.a <= ?2 and (a.a + b.a < 0 or (a.a = 1 and b.a = 1))", "string long");
+// Half a second or more, whatever else is asked.
+const LONG = read("select count(*) from pairs a, pairs b, pairs c where a.a <= 4 and a.a + b.a + c.a < 0", "", "n:long");
+const ALL = [ADD, COUNT, SLOW, GREEDY, GREEDY_WRITE, NAMES, SHORT, LATE, LONG_ADD, LONG];
 const full = async () => {
   const root = await ready();
   raw(root, "with recursive c (x) as (select 1 union all select x + 1 from c where x < 2000) insert into pairs select x, x, null from c");
   return root;
 };
-const run = async (options) => {
-  const db = program(ALL, { processes: true, seconds: 0.4, wait: 5_000, ...options });
+const run = async ({ statements = ALL, ...options }) => {
+  const db = program(statements, { processes: true, seconds: options.of === undefined ? 0.4 : 1, wait: 5_000, ...options });
   return [db, await db.open()];
 };
 const timed = async (f) => {
@@ -156,6 +165,122 @@ test("a cancelled task's statement is stopped, and one that is nearly done isn't
   }
   same(started.length, at + 1, "processes started for 20 quick ones");
 });
+test("a write that was cancelled before it was over is never saved, though it had the time to be", async () => {
+  const root = await full();
+  const [db, h] = await run({ root, seconds: 30 });
+  // As long as makes it some 20 milliseconds: less than it is given to end by itself.
+  let size = 50;
+  while ((await timed(() => db.execute(h, 8, `["warm",${size}]`))) < 20) size = Math.ceil(size * 1.5);
+  raw(root, "delete from people");
+  const at = started.length;
+  for (let i = 0; i < 15; i++) {
+    const stop = new AbortController();
+    const asked = fails(db.execute(h, 8, `["n${i}",${size}]`, stop.signal), "Busy");
+    await sleep(5);
+    stop.abort();
+    await asked;
+    // The next isn't taken for the one that was cancelled.
+    await adds(db, h, "kept");
+  }
+  same([await n(db, h, 1), kept(root), started.length], [15, 15, at]);
+});
+test("one cancelled as it gets a process is never asked", async () => {
+  const [db, h] = await run({ root: await full(), seconds: 2 });
+  for (let hops = 0; hops < 14; hops++) {
+    const stop = new AbortController();
+    const before = db.query(h, 1, "[]").then(async () => {
+      for (let i = 0; i < hops; i++) await null;
+      stop.abort();
+    });
+    const took = await timed(() => fails(db.query(h, 2, "[]", stop.signal), "Busy"));
+    yes(took < 1_000, `${hops} turns after the one before it, it ran for ${took} ms`);
+    await before;
+  }
+});
+test("a statement is stopped or saved, never both", async () => {
+  // The watch is slow to act on what it saw, as a thread is that lost its core. The statements
+  // here are over at about the moment they would be stopped.
+  changed = (text) => {
+    const kill = 'process.kill(process.pid, "SIGKILL");';
+    yes(text.includes(kill), "the watch doesn't stop a statement as this test thinks");
+    const decided = "const stop = (why) => {";
+    return text.replace(decided, `${decided}\n    Atomics.wait(bell, 2, 0, 2);`).replace(kill, `Atomics.wait(bell, 2, 0, 2); ${kill}`);
+  };
+  try {
+    const root = await full();
+    const [db, h] = await run({ root, seconds: 0.06 });
+    let size = 100;
+    const tally = { saved: 0, stopped: 0 };
+    for (let i = 0; i < 90; i++) {
+      const name = `n${i}`;
+      const how = await db.execute(h, 8, `["${name}",${size}]`).then(() => "saved", (e) => (e.name === "TimedOut" ? "stopped" : e.message));
+      const there = raw(root, `select count(*) c from people where name = '${name}'`)[0].c;
+      same([how, there], how === "saved" ? ["saved", 1] : ["stopped", 0]);
+      tally[how]++;
+      size = Math.max(10, Math.round(size * (how === "saved" ? 1.12 : 0.93)));
+    }
+    yes(tally.saved > 10 && tally.stopped > 10, `too few near the limit: ${JSON.stringify(tally)}`);
+  } finally {
+    changed = (text) => text;
+  }
+});
+test("two things asked of one process at once get neither's answer", async () => {
+  const root = await full();
+  const { db } = program(ALL, { root }).given;
+  const line = await dbThere({ file: "app.db", root, section: db.section, reads: false, wait: 250, seconds: 10, room: 512_000_000 });
+  const both = [["first", 1, "[]"], ["execute", 0, '["x",null,null]']].map((message) => line.ask(message));
+  await Promise.all([fails(both[0], "Failed", /ended before/), fails(both[1], "Failed", /two things at once/)]);
+  await line.ended;
+  same(kept(root), 0);
+});
+test("a transaction goes on after one inside it gave up, and each hears of its own", async () => {
+  // In a process, and in the program's own, as in `cairn test`: the two must do the same.
+  for (const driver of [undefined, () => sqlite]) {
+    const root = await full();
+    const [db, h] = await run({ root, driver });
+    // One inside it gives up, and so does one inside that.
+    const gaveUp = (on) =>
+      transaction(db, on, async (x) => {
+        await adds(db, x, "undone");
+        await transaction(db, x, async (y) => (await adds(db, y, "undone"), false));
+        return false;
+      });
+    const wanted = [];
+    for (let i = 0; i < 25; i++) {
+      // Saved at once after it, and after one thing more.
+      await transaction(db, h, async (t) => (await adds(db, t, `a${i}`), await gaveUp(t), true));
+      await transaction(db, h, async (t) => (await gaveUp(t), same(await adds(db, t, `b${i}`), 1n), true));
+      wanted.push(`a${i}`, `b${i}`);
+      // What can't be saved is said to be so, and never the answer before it.
+      await fails(transaction(db, h, async (t) => (await gaveUp(t), same(await db.execute(t, 7, "[]"), 1n), true)), "BrokenReference");
+      same(await n(db, h, 1), wanted.length);
+    }
+    same(raw(root, "select name from people order by id").map((r) => r.name), wanted);
+  }
+});
+test("one that is ending is waited for by the one it is in, whoever ends that", async () => {
+  const root = await full();
+  const at = started.length;
+  const [db, h] = await run({ root, seconds: 30 });
+  for (let i = 0; i < 20; i++) {
+    let asked;
+    await transaction(db, h, async (t, outer) => {
+      await adds(db, t, "undone");
+      await transaction(db, t, async (u) => {
+        // Both end while a statement of the inner one runs, one after the other.
+        asked = db.query(u, 6, "[]").catch(() => {});
+        await sleep(0);
+        if (i % 4 === 0) outer.abort();
+        return false;
+      });
+      return false;
+    });
+    await asked;
+    await adds(db, h, `n${i}`);
+    same([await n(db, h, 1), JSON.parse(await db.first(h, 5, "[]")).name], [i + 1, "n0"]);
+  }
+  same(started.length, at + 1, "processes");
+});
 test("a transaction whose holder ends while a statement of it runs is undone", async () => {
   const root = await full();
   const [db, h] = await run({ root, seconds: 30 });
@@ -213,6 +338,72 @@ test("runs of one program share their processes, and a slow statement of one is 
   await stuck;
   for (const [db] of runs) db.close();
   await until(() => started.slice(at).every(({ child }) => !alive(child.pid)), "a process is still there, with no run left");
+});
+test("a database is opened again after its processes were let go", async () => {
+  const root = await full();
+  const of = {};
+  for (let i = 0; i < 3; i++) {
+    const [db, h] = await run({ root, of });
+    await adds(db, h);
+    same(await n(db, h, 1), i + 1, `run ${i}`);
+    db.close();
+    // Longer than they are kept for.
+    if (i < 2) await sleep(1_200);
+  }
+});
+test("runs that end with a transaction open are undone, and cost nobody a process", async () => {
+  const root = await full();
+  const of = {};
+  const at = started.length;
+  const [last, h] = await run({ root, of });
+  for (let i = 0; i < 8; i++) {
+    const [db, on] = await run({ root, of });
+    const t = await db.begin(on);
+    await adds(db, t);
+    await adds(db, await db.begin(t));
+    db.close();
+    same(await n(last, h, 1), 0, `after ${i + 1}`);
+    await adds(last, h);
+    raw(root, "delete from people");
+  }
+  // One more, at most, if one was slow to be undone. Not one for each of them.
+  yes(started.length - at < 4, `${started.length - at} processes`);
+});
+test("opening a database waits for nobody who uses it", async () => {
+  const root = await full();
+  const of = {};
+  const reads = { root, of, grant: "Db.Read", statements: [NAMES, COUNT] };
+  const busy = await Promise.all(Array.from({ length: 4 }, () => run(reads)));
+  const held = await Promise.all(busy.map(([db, h]) => db.begin(h)));
+  let last;
+  const took = await timed(async () => (last = await run({ ...reads, wait: 400 })));
+  yes(took < 200, `it took ${took} ms to open`);
+  // What it asks waits as long as anything does, and is told so.
+  await fails(n(...last, 1), "Busy");
+  await Promise.all(busy.map(([db], i) => db.commit(held[i])));
+  same(await n(...last, 1), 0);
+});
+test("what a stopped write left is put right at once, for a program that may only read", async () => {
+  // Without a WAL: there a write that wasn't finished is in nobody's way.
+  const root = older(await full());
+  const of = {};
+  const runs = await Promise.all([run({ root, of, seconds: 1 }), run({ root, of, seconds: 1 })]);
+  // Two processes, of which one has nothing to do.
+  const at = started.length;
+  const [[db, h], [other, beside]] = runs;
+  const t = await db.begin(h);
+  await n(other, beside, 1);
+  await db.commit(t);
+  same(started.length, at + 1, "a second process");
+  const [reader, on] = await run({ root, grant: "Db.Read", statements: [NAMES, COUNT] });
+  await fails(db.execute(h, 4, "[]"), "TimedOut");
+  const from = performance.now();
+  for (;;) {
+    const got = await n(reader, on, 1).catch((e) => e.message);
+    if (got === 0) break;
+    yes(performance.now() - from < 4_000, `four seconds after, it gave: ${got}`);
+    await sleep(20);
+  }
 });
 test("four slow statements at once keep the next one waiting, and no longer than it waits for anything", async () => {
   const root = await full();
@@ -309,6 +500,11 @@ test("a program that has ended has all that it saved in the one file", async () 
     same([fs.readdirSync(root), code, out.trim()], [["app.db"], 0, "saved"], how);
     same(kept(root), 1);
   }
+  // Four of them at the end, and each may be the last.
+  const root = await full();
+  const { code, out } = await said(again(["--child", "saves by four", root]));
+  same([fs.readdirSync(root), code, out.trim()], [["app.db"], 0, "4 processes, ending 1 at a time"], "four at once");
+  same(kept(root), 4);
 });
 test("a program that may start no process is told what to add", async () => {
   const root = await full();
@@ -332,7 +528,7 @@ test("the watch covers a statement, and never the saving of what it wrote", asyn
   const { db } = program(ALL, { root }).given;
   const c = await dbEngine({ file: "app.db", root, section: structuredClone(db.section), reads: false, driver }, { begin: () => did.push("watched"), end: () => did.push("not watched") });
   did.length = 0;
-  c.ask("execute", 0, '["x",null,null]');
+  await c.ask("execute", 0, '["x",null,null]');
   same(did, ["begin immediate", "watched", "not watched", "commit"]);
   c.close();
 });
@@ -350,6 +546,25 @@ const CHILD = {
     if (how === "closes it") db.close();
     live.clear();
     console.log("saved");
+  },
+  "saves by four": async (root) => {
+    const runs = await Promise.all(Array.from({ length: 4 }, () => run({ root, of: CHILD, seconds: 30, wait: 30_000 })));
+    // Four who ask at once need four, and then none of them has anything to do.
+    await Promise.all(runs.map(([db, h]) => db.query(h, 9, "[]")));
+    await Promise.all(runs.map(([db, h]) => adds(db, h)));
+    live.clear();
+    // Two that close it at the same moment may leave files behind, and rarely do.
+    let ending = 0;
+    let most = 0;
+    for (const { child } of started) {
+      const { disconnect } = child;
+      child.disconnect = () => {
+        most = Math.max(most, ++ending);
+        child.once("exit", () => ending--);
+        disconnect.call(child);
+      };
+    }
+    process.on("exit", () => console.log(`${started.length} processes, ending ${most} at a time`));
   },
   opens: async (root) => {
     try {

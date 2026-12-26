@@ -1253,7 +1253,9 @@ Record: [0122](../decisions/0122-a-fix-shows-the-line-it-writes.md).
 
 **Chosen.** The last. Up to four processes for a program, each doing one statement or one transaction at a time. A second thread in each watches the first, and ends the process at 10 seconds (`seconds` in `cairn.toml`), at 512 MB of growth, or when the program is gone. Cancelling a task stops its statement. The code travels in the loader and goes to Node on its standard input, so there is no extra file to deploy. New databases use SQLite's WAL, without which one long read still kept everybody from saving.
 
-**Cost.** One row by its key takes 0.06 ms and not 0.03; 20,000 writes in one transaction 800 ms and not 116; opening 122 ms and not 10; about 38 MB for each process. Four slow statements at once still make a fifth wait.
+**Cost.** One row by its key takes 0.06 ms and not 0.03; 20,000 writes in one transaction 800 ms and not 116; opening 122 ms and not 10; 50 to 60 MB for each process. Four slow statements at once still make a fifth wait.
+
+**Review.** The first version could give one statement another's answer, and say "saved" of what wasn't, once a transaction inside another had given up; and it never noticed that a process it had told to close was gone, so after four of those the database answered nobody. SQLite's side had held. Both faults were in the program's half, in whose turn it is and in when a process is over, and `cairn test`, which uses no process, showed neither. All 95 tests had passed.
 
 Record: [0123](../decisions/0123-a-statement-can-be-stopped.md).
 

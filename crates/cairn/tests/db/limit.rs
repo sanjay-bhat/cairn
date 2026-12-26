@@ -89,6 +89,51 @@ Console.Print($"{await Users(db)}");
     }
 }
 
+/// What a program does with a real process and never sees in `cairn test`, which has none (the
+/// review of decision 0123).
+#[test]
+fn a_program_goes_on_after_what_gave_up() {
+    let main = r#"
+// The processes that looked at the database before this ran are let go after a second.
+await Time.Sleep(Duration.Milliseconds(1300L));
+let db = (await Db.Open())?;
+
+async Result<long, string> GivesUp(Db on, string name) uses Db {
+    let _ = await Add(on, name);
+    let _ = await on.Transaction(inside => Deeper(inside, name));
+    return Err("no");
+}
+async Result<long, string> Deeper(Db on, string name) uses Db {
+    let _ = await Add(on, $"{name} deeper");
+    return Err("no");
+}
+async Result<string, string> GoesOn(Db on, int i) uses Db {
+    let _ = await Add(on, $"kept {i}");
+    let _ = await on.Transaction(inside => GivesUp(inside, $"gone {i}"));
+    return Ok("saved");
+}
+// Another row has that already, which only the last of the three is told.
+async Result<long, DbError> Again(Db on) uses Db {
+    let _ = await on.Transaction(inside => GivesUp(inside, "gone"));
+    return await Add(on, "kept 1");
+}
+var right = 0;
+foreach (i in 1..=20) {
+    if (await db.Transaction(on => GoesOn(on, i)) is Ok(Ok("saved")) && await Users(db) == long(i)) { right += 1; }
+}
+Console.Print($"{right} {await db.Transaction(on => Again(on))} {await Users(db)}");
+"#;
+    let main = format!("using Std.Db;\nusing Std.Time;\n\nuses Db, Clock;\n{main}");
+    let Some(shop) = Shop::new("gave-up", &main) else {
+        return;
+    };
+    assert_eq!(
+        shop.run(),
+        "20 Ok(Err(Duplicate(Key: \"users.email\"))) 20\n"
+    );
+    assert_eq!(shop.beside(), ["shop.db"]);
+}
+
 #[test]
 fn one_visitors_slow_question_is_not_everyones() {
     if !cfg!(unix) {
@@ -96,7 +141,12 @@ fn one_visitors_slow_question_is_not_everyones() {
         return;
     }
     let main = r#"
+async Result<long, DbError> Breaks(Db on) uses Db {
+    let _ = (await Add(on, "undone"))?;
+    panic("a mistake in the middle of a transaction");
+}
 async Response Handle(Request request) uses Db, Clock => match request.Path {
+    "/breaks" => Response.Text($"{await db.Transaction(on => Breaks(on))}"),
     "/slow" => match await Slow(db) {
         Err(DbError.TimedOut(_)) => Response.Text("too slow").WithStatus(503),
         other => Response.Text($"{other}").WithStatus(500),

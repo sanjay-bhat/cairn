@@ -11,7 +11,7 @@ const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const SOURCE = resolve(import.meta.dirname, "../crates/cairn-compiler/src/codegen");
 const FROM = resolve(option("--from") ?? SOURCE);
-const { OWN_DB, makeDb, migrate, plan } = await import(pathToFileURL(join(FROM, "db.mjs")));
+const { OWN_DB, makeDb, dbThere, migrate, plan } = await import(pathToFileURL(join(FROM, "db.mjs")));
 const Raw = sqlite.Database ?? sqlite.DatabaseSync;
 const self = join(import.meta.dirname, "test-db.mjs");
 const again = (more, flags = []) => spawn(process.execPath, [...(typeof Deno === "undefined" ? flags : ["run", "-A"]), self, "--from", FROM, ...more], { stdio: ["ignore", "pipe", args.includes("--first") ? "ignore" : "inherit"] });
@@ -129,5 +129,19 @@ const ADD = write("insert into people (name, email, age) values (?1, ?2, ?3)", "
 const NAMES = read("select id, name from people order by id", "", "id:long name:string");
 const COUNT = read("select count(*) from people", "", "n:long");
 const n = async (db, h, i) => JSON.parse(await db.query(h, i, "[]"))[0].n;
+// `Db.Transaction`, as the standard library asks for one: `work` says whether it is to be saved.
+const transaction = async (db, on, work) => {
+  const holder = new AbortController();
+  const which = db.ticket();
+  db.hold(which, holder.signal);
+  try {
+    const t = await db.beginHeld(on, which, holder.signal);
+    const fine = await work(t, holder);
+    if (fine) await db.commit(t);
+    return fine;
+  } finally {
+    holder.abort();
+  }
+};
 
-export { args, option, SOURCE, FROM, Raw, self, again, said, sleep, FILES, sha, hashed, read, write, roots, folder, open, ready, raw, older, unlocked, live, COVERS, program, opened, tests, test, same, yes, fails, refuses, ADD, NAMES, COUNT, n, OWN_DB, makeDb, migrate, plan };
+export { args, option, SOURCE, FROM, Raw, self, again, said, sleep, FILES, sha, hashed, read, write, roots, folder, open, ready, raw, older, unlocked, live, COVERS, program, opened, tests, test, same, yes, fails, refuses, ADD, NAMES, COUNT, n, transaction, OWN_DB, makeDb, dbThere, migrate, plan };

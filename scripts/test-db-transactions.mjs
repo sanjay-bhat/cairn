@@ -2,7 +2,7 @@
 import * as fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { Raw, again, said, sleep, FILES, hashed, read, write, folder, open, ready, raw, older, unlocked, program, opened, test, same, yes, fails, ADD, NAMES, COUNT, n, migrate, plan } from "./test-db-kit.mjs";
+import { Raw, again, said, sleep, FILES, hashed, read, write, folder, open, ready, raw, older, unlocked, program, opened, test, same, yes, fails, ADD, NAMES, COUNT, n, transaction, migrate, plan } from "./test-db-kit.mjs";
 
 // ---- Transactions ----
 
@@ -94,6 +94,47 @@ test("what was begun on a ticket is undone when its holder ends, whatever is ope
   await fails(db.beginHeld(one, 9999), "Refused", /ticket/);
   await db.commit(one);
   yes(open1 !== one, "two transactions of one number");
+});
+test("a commit that waits for a reader is given up when nobody wants it", async () => {
+  const root = older(await ready());
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 10_000 });
+  const reader = raw(root);
+  reader.exec("begin");
+  reader.prepare("select count(*) from people").get();
+  let saved;
+  const from = performance.now();
+  await transaction(db, h, async (t, holder) => {
+    await db.execute(t, 0, '["x",null,null]');
+    saved = db.commit(t).then(() => "saved", (e) => e.name);
+    await sleep(60);
+    holder.abort();
+    return false;
+  });
+  same(await saved, "Busy");
+  yes(performance.now() - from < 2_000, "it was tried until its time was over");
+  reader.exec("commit");
+  reader.close();
+  same(await n(db, h, 1), 0);
+});
+test("one inside another is kept or undone as its commit said, whenever its holder ends", async () => {
+  const root = await ready();
+  const [db, h] = await opened([ADD, COUNT], { root });
+  const said = [];
+  for (let hops = 0; hops < 12; hops++) {
+    await transaction(db, h, async (t) => {
+      await transaction(db, t, async (u, holder) => {
+        await db.execute(u, 0, '["x",null,null]');
+        const saved = db.commit(u).then(() => 1, () => 0);
+        for (let i = 0; i < hops; i++) await null;
+        holder.abort();
+        said.push(await saved);
+        return false;
+      });
+      return true;
+    });
+    same(await n(db, h, 1), said.reduce((a, b) => a + b), `${hops} turns after it was asked to be saved`);
+  }
+  yes(said.includes(0) && said.includes(1), `it was never in time, or always: ${said}`);
 });
 test("a statement beside a transaction waits for it, and never joins it", async () => {
   const root = await ready();

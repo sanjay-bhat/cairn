@@ -60,3 +60,18 @@ Each process holds about 38 MB to begin with. The loader of a program with a dat
 - Somebody who starts a built program with Node's own `--permission` has to add `--allow-child-process --allow-worker`. The error says so.
 - A network drive that can't share memory between two processes keeps the old way of saving.
 - `with recursive` stays refused. It could come now, and nobody has asked.
+
+## After the review
+
+An independent agent attacked the first version on the same day, before any release had it. The decision stands. What changed, and what is said above that isn't so:
+
+- **"What was stopped wasn't saved" is true of the limit, and wasn't of cancelling.** A cancelled statement has 50 ms to end by itself, and one that writes saved what it wrote in that time. It asks now, just before it saves, whether anybody still wants it to, which costs a write by itself 0.08 ms. What is left is a write whose time is up while it is being saved: `WithTimeout` says `TimedOut` and it is saved. Cancelling a save half way leaves the same doubt in C#, Python and Rust. The spec, the guide and the threat model say so.
+- **The limit and the end of a statement could cross.** The watching thread looked, and then ended the process; a statement that was over in between was being saved. The two settle it with one atomic step now, so whichever comes first decides.
+- **Undoing a transaction takes its turn like everything else.** It hadn't, so once a transaction inside another gave up, two things could be asked of one process at once, and each could get the other's answer. A process that is ever asked two things at once is ended, and nothing of either is kept.
+- **A process that was told to close counts as gone from that moment.** Node doesn't say that one has gone when it was this end that closed the line. Four of those, and nobody was answered again.
+- **A transaction left open by a request that ended is undone,** and its process goes on to the next. It used to be ended, which cost everybody 120 ms.
+- **A stopped process is replaced at once,** even where others are idle. In a database made by v0.1.1, what a stopped write left keeps out a program that may only read until somebody who may write opens it. So "works as it did" is too kind to such a database: change it as [the guide](../database.md#11-one-slow-question) says.
+- **Opening a database waits for no process to be free.** It could wait for ever behind four open transactions, which no limit ends.
+- **Each process is 50 to 60 MB,** not 38, and the loader is 141 KB.
+- **They close the database one after another.** Two that did it at the same moment each found the other there, and could leave the files beside it.
+- **A database kept with a WAL can't be read from a folder that can't be written to.** One without can.

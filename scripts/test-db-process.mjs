@@ -301,6 +301,15 @@ test("a program that ends leaves no process, however it ends and whatever they w
     same(kept(root), 0, how);
   }
 });
+test("a program that has ended has all that it saved in the one file", async () => {
+  for (const how of ["closes it", "leaves it open"]) {
+    const root = await full();
+    const { code, out } = await said(again(["--child", "saves", root, how]));
+    // Looked at the moment it has ended, as `cairn run && cp data/shop.db ...` does.
+    same([fs.readdirSync(root), code, out.trim()], [["app.db"], 0, "saved"], how);
+    same(kept(root), 1);
+  }
+});
 test("a program that may start no process is told what to add", async () => {
   const root = await full();
   const may = ["--permission", "--allow-fs-read=*", "--allow-fs-write=*"];
@@ -329,6 +338,19 @@ test("the watch covers a statement, and never the saving of what it wrote", asyn
 });
 
 const CHILD = {
+  saves: async (root, how) => {
+    const db = program(ALL, { processes: true, root });
+    await adds(db, await db.open());
+    // On a busy machine it may be a while before the process gets round to closing the file.
+    const { pid } = started[0].child;
+    if (process.platform !== "win32") {
+      process.kill(pid, "SIGSTOP");
+      spawn("/bin/sh", ["-c", `sleep 0.5; kill -CONT ${pid}`], { detached: true, stdio: "ignore" }).unref();
+    }
+    if (how === "closes it") db.close();
+    live.clear();
+    console.log("saved");
+  },
   opens: async (root) => {
     try {
       await program(ALL, { processes: true, root }).open();

@@ -235,6 +235,10 @@ const DEFENCES = {
   "what a stopped statement wrote is undone, and the disk has its room back": [
     cut("the room beside the database is given back", 'c.exec("pragma journal_size_limit = 16777216");', ""),
   ],
+  "a program that has ended has all that it saved in the one file": [
+    cut("each is told when the program has nothing left to do", 'process.on("beforeExit", dbLast);', ";"),
+    cut("the program stays until it has closed", "child.disconnect();\n    holds(true);", "child.disconnect();"),
+  ],
   "a program that may start no process is told what to add": [
     cut("Node's own refusal is told apart", 'e?.code === "ERR_ACCESS_DENIED"', "false"),
   ],
@@ -265,7 +269,7 @@ const DEFENCES = {
     without("the most processes", ["starting > 0 || lines.size >= most) return;", "starting > 0) return;"], ["starting === 0 && lines.size < most) grow();", "starting === 0) grow();"]),
   ],
   "a process ended by someone else costs what it was asked, and no more": [
-    cut("another is started in place of the last", "if (users > 0 && lines.size === 0 && starting === 0) grow();\n      else crowd();", "crowd();"),
+    cut("another is started in place of the last", "if (users > 0 && lines.size === 0 && starting === 0 && !line.last) grow();\n      else crowd();", "crowd();"),
   ],
   "the processes are told nothing of the program's environment, and a signal to stop doesn't end them": [
     cut("an environment of its own", "env: { ELECTRON_RUN_AS_NODE", "env: { ...process.env, ELECTRON_RUN_AS_NODE"),

@@ -26,7 +26,7 @@ The fourth, on Node.
 - **What was stopped wasn't saved,** nor was anything of the transaction it was in. The limit is on statements and never on the `commit`, so nobody is left wondering which it was.
 - **A program has up to four such processes,** shared by all that it is doing. One serves one statement at a time, or one transaction, so stopping it takes nothing from anybody else. A second is started when somebody has waited 25 ms for the first.
 - **The process holds nothing it could leak.** It has an empty environment, is told the file's path in a message and not on its command line, and gets its code from the program's loader, so there is still no extra file to deploy. It ends when the program does, however that ends, and in the middle of a statement too.
-- **A new database keeps what is being saved in a file beside it (WAL),** which SQLite puts back when the last program closes it. Otherwise one long read would keep everybody from saving until it was over, and being able to run others beside it would be worth little. A database made before stays as it was, and works as it did.
+- **A new database keeps what is being saved in a file beside it (WAL),** which SQLite puts back when the last program closes it. A program waits for that before it ends, so whoever copies the file next has everything. Otherwise one long read would keep everybody from saving until it was over, and being able to run others beside it would be worth little. A database made before stays as it was, and works as it did.
 
 `cairn test` asks its databases in its own process, as before: they are in memory, and one process for each test would cost more than the tests do. So do Deno and Bun, where the database isn't promised. There a statement can't be stopped.
 

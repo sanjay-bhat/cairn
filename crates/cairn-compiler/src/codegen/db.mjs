@@ -149,6 +149,16 @@ const dbHere = async (given) => {
 
 // The engine in a process of its own. It is given an empty environment, so nothing the program
 // was started with is in it, and its text on its standard input, so there is no file to find.
+// Those that run. When the program has nothing left to do, each is told to close the database,
+// and the program stays until it has: only then is all that was saved in the one file, and
+// not some of it beside it, where someone who copies the file next would miss it.
+const dbRunning = new Set();
+const dbLast = () => {
+  for (const line of dbRunning) {
+    line.last = true;
+    line.end();
+  }
+};
 const dbThere = async (given) => {
   const { spawn } = await import("node:child_process");
   const { file, root, section, reads, wait, room } = given;
@@ -197,6 +207,7 @@ const dbThere = async (given) => {
     if (line.over) return;
     line.over = true;
     line.open = false;
+    dbRunning.delete(line);
     settle(({ reject }) => reject(failure()));
     told();
   };
@@ -241,9 +252,14 @@ const dbThere = async (given) => {
   // Closed as it should be, if nothing runs: what wasn't saved is undone either way.
   line.end = () => {
     if (line.over) return;
-    if (waits !== null) kill();
-    else if (child.connected) child.disconnect();
+    if (waits !== null) return kill();
+    if (!child.connected) return;
+    child.disconnect();
+    holds(true);
+    dbLater(kill, DB_TURN)?.unref?.();
   };
+  if (!process.listeners("beforeExit").includes(dbLast)) process.on("beforeExit", dbLast);
+  dbRunning.add(line);
   const slow = dbLater(kill, DB_START + wait);
   try {
     child.stdin.on("error", () => {});
@@ -294,7 +310,7 @@ const dbPool = (start, most, linger) => {
       if (at >= 0) free.splice(at, 1);
       // Another at once in place of the last: the next statement needn't wait for it, and if
       // this one was stopped as it wrote, that is put right as the database is opened.
-      if (users > 0 && lines.size === 0 && starting === 0) grow();
+      if (users > 0 && lines.size === 0 && starting === 0 && !line.last) grow();
       else crowd();
     });
     give(line);

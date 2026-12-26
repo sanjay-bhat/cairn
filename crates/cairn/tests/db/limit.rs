@@ -59,6 +59,8 @@ Console.Print($"{await Users(db)}");
     };
     let took = "tick 1\ntick 2\ntick 3\nErr(TimedOut(After: 1s))\nErr(TimedOut(After: 200ms))\nOk(Err(TimedOut(After: 1s)))\n2000\n";
     assert_eq!(shop.run(), took);
+    // It has ended, so all it saved is in the one file, for whoever copies that next.
+    assert_eq!(shop.beside(), ["shop.db"]);
 
     // Built, it is told on its command line, as it is where its database is.
     let (code, said) = shop.cairn(&["build"]);
@@ -116,4 +118,5 @@ await Http.Serve(Handle);
         .unwrap();
     let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success() && said.trim() == "ok", "{said}");
+    assert_eq!(shop.beside(), ["shop.db"]);
 }

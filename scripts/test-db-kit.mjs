@@ -14,7 +14,12 @@ const FROM = resolve(option("--from") ?? SOURCE);
 const { OWN_DB, makeDb, dbThere, migrate, plan } = await import(pathToFileURL(join(FROM, "db.mjs")));
 const Raw = sqlite.Database ?? sqlite.DatabaseSync;
 const self = join(import.meta.dirname, "test-db.mjs");
-const again = (more, flags = []) => spawn(process.execPath, [...(typeof Deno === "undefined" ? flags : ["run", "-A"]), self, "--from", FROM, ...more], { stdio: ["ignore", "pipe", args.includes("--first") ? "ignore" : "inherit"] });
+// `files` is how many it may have open.
+const again = (more, flags = [], files) => {
+  const command = [process.execPath, ...(typeof Deno === "undefined" ? flags : ["run", "-A"]), self, "--from", FROM, ...more];
+  if (files !== undefined) command.unshift("/bin/sh", "-c", `ulimit -n ${files}; exec "$@"`, "sh");
+  return spawn(command[0], command.slice(1), { stdio: ["ignore", "pipe", args.includes("--first") ? "ignore" : "inherit"] });
+};
 const said = (child) =>
   new Promise((done) => {
     let out = "";

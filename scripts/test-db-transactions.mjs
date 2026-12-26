@@ -285,9 +285,25 @@ test("a `begin` cancelled at any moment leaves nothing open", async () => {
     same(await n(db, h, 1), 0, `${ticks} ticks after a wait`);
   }
 });
+test("what is asked of one `Db` is done in the order it was asked, though somebody else is saving", async () => {
+  const root = await ready();
+  const [db, h] = await opened([ADD, COUNT, NAMES], { root, wait: 30_000 });
+  const wanted = [];
+  for (let i = 0; i < 10; i++) {
+    const other = new Raw(join(root, "app.db"));
+    other.exec("begin immediate");
+    const saved = sleep(5 + 5 * i).then(() => (other.exec("commit"), other.close()));
+    const names = ["a", "b", "c", "d", "e", "f"].map((name) => `${name}${i}`);
+    wanted.push(...names);
+    const all = names.map((name) => db.execute(h, 0, `["${name}",null,null]`));
+    same(await n(db, h, 1), wanted.length);
+    await Promise.all([saved, ...all]);
+  }
+  same(raw(root, "select name from people order by id").map((r) => r.name), wanted);
+});
 test("those that wait have their turns one after another, and none is forgotten", async () => {
   const root = await ready();
-  const [db, h] = await opened([ADD, COUNT], { root, wait: 5000 });
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 60_000 });
   const one = async (i) => {
     // Some begin a transaction, some ask, and some give up while they wait.
     if (i % 3 === 0) return db.execute(h, 0, `["s${i}",null,null]`);
@@ -303,13 +319,16 @@ test("those that wait have their turns one after another, and none is forgotten"
   };
   const first = performance.now();
   await Promise.all(Array.from({ length: 300 }, (_, i) => one(i)));
-  // One that nobody wakes runs when its patience is over, five seconds on.
-  yes(performance.now() - first < 4000, `${Math.round(performance.now() - first)} ms`);
+  // One that nobody wakes runs when its patience is over, a minute on.
+  yes(performance.now() - first < 40_000, `${Math.round(performance.now() - first)} ms`);
   same(await n(db, h, 1), 150);
-  // A tenth of a second. Waking all of them each time took over five.
+  // All at once they take no longer than one after another. Waking all of them each time took
+  // fifty times as long.
+  const alone = performance.now();
+  for (let i = 0; i < 4000; i++) await db.rollback(await db.begin(h));
   const from = performance.now();
   await Promise.all(Array.from({ length: 4000 }, () => db.begin(h).then((t) => db.rollback(t))));
-  yes(performance.now() - from < 2000, `${Math.round(performance.now() - from)} ms`);
+  yes(performance.now() - from < 500 + 3 * (from - alone), `${Math.round(performance.now() - from)} ms, and ${Math.round(from - alone)} one after another`);
   // Those who wait inside a transaction that is over are told at once.
   const t = await db.begin(h);
   const inner = await db.begin(t);

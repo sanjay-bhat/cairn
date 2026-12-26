@@ -108,9 +108,9 @@ const dbQueue = () => {
 // ---- One connection ----
 //
 // A line to a `dbEngine`, wherever it runs: `ask(message, signal)`, one at a time; `asked()`,
-// whether it is being; `open`, whether a transaction was, at the last answer; `over`, once it
-// can't be asked; `ended`, a promise of that; `broken`, if it was stopped as it worked; `stop()`,
-// which ends what it is asked now; and `end()`.
+// whether it is being; `open`, whether a transaction was, at the last answer; `lives()`, whether
+// it can be asked again; `ended`, a promise of when it was over; `broken`, if it was stopped as
+// it worked; `stop()`, which ends what it is asked now; and `end()`.
 
 // The engine as a module of this process, where nothing can stop a statement: for a test, whose
 // database is gone with it, and on a host that isn't Node.
@@ -124,12 +124,13 @@ const dbHere = async (given) => {
   }
   const engine = await dbEngine(given);
   let told;
+  let over = false;
   const line = {
     open: false,
-    over: false,
+    lives: () => !over,
     ended: new CorePromise((resolve) => (told = resolve)),
     ask: async ([what, i, text]) => {
-      if (line.over) throw dbOver();
+      if (over) throw dbOver();
       try {
         return await engine.ask(what, i, text);
       } finally {
@@ -139,8 +140,8 @@ const dbHere = async (given) => {
     asked: () => false,
     stop() {},
     end: () => {
-      if (line.over) return;
-      line.over = true;
+      if (over) return;
+      over = true;
       // Closing undoes what wasn't saved.
       engine.close();
       told();
@@ -182,11 +183,21 @@ const dbThere = async (given) => {
   } catch (e) {
     throw e?.code === "ERR_ACCESS_DENIED" ? dbFail("Unavailable", "Node was started with `--permission`, and asking the database takes a process of its own, with a thread that watches it: add `--allow-child-process --allow-worker`") : started();
   }
+  // With no file left to open there is nothing to speak to it through, and it says so later.
+  if (child.stdin === undefined) {
+    child.on("error", () => {});
+    throw started();
+  }
   let told;
   let waits = null;
   let why = "";
+  let over = false;
+  let killed = false;
   let cancelled = false;
-  const line = { open: false, over: false, broken: false, asked: () => waits !== null, ended: new CorePromise((resolve) => (told = resolve)) };
+  // One that was killed may still answer, if it had just done what it was asked. It is asked
+  // nothing more.
+  const lives = () => !over && !killed && child.connected;
+  const line = { open: false, broken: false, lives, asked: () => waits !== null, ended: new CorePromise((resolve) => (told = resolve)) };
   // The program stays for as long as it waits for an answer, or to hear that there will be none,
   // and no longer.
   const holds = (on) => {
@@ -202,9 +213,21 @@ const dbThere = async (given) => {
     if (was !== null) f(was);
   };
   const gone = new CorePromise((resolve) => child.on("exit", resolve));
+  // What the system can't end, stuck on a drive that went away, holds up nobody for ever.
+  const leaves = () =>
+    new CorePromise((resolve) => {
+      gone.then(resolve);
+      dbLater(() => {
+        closed();
+        holds(false);
+        resolve();
+      }, DB_TURN)?.unref?.();
+    });
   const kill = () => {
+    killed = true;
     child.kill("SIGKILL");
-    dbEnding = dbEnding.then(() => gone);
+    const left = leaves();
+    dbEnding = dbEnding.then(() => left);
   };
   const failure = () => {
     if (why.startsWith("time")) return dbFail("TimedOut", `${limit}`);
@@ -213,10 +236,10 @@ const dbThere = async (given) => {
     return dbFail("Failed", "the process that asks the database ended before it answered");
   };
   const closed = () => {
-    if (line.over) return;
-    line.over = true;
+    if (over) return;
+    over = true;
     line.open = false;
-    line.broken = waits !== null;
+    line.broken = killed || waits !== null;
     settle(({ reject }) => reject(failure()));
     told();
   };
@@ -232,7 +255,7 @@ const dbThere = async (given) => {
     closed();
   });
   child.on("message", ([open, value, failed]) => {
-    line.open = open;
+    line.open = open && !killed;
     settle(({ resolve, reject }) => {
       if (failed === undefined) return resolve(value);
       const e = dbFail(failed.name, failed.message);
@@ -242,7 +265,7 @@ const dbThere = async (given) => {
   });
   const send = (message) =>
     new CorePromise((resolve, reject) => {
-      if (line.over || !child.connected) return reject(failure());
+      if (over || !child.connected) return reject(failure());
       // An answer says nothing of what it is to, so two at once could get each other's. Whoever
       // asks waits for a turn. If that ever goes wrong, nothing of either is kept.
       if (waits !== null) {
@@ -278,14 +301,19 @@ const dbThere = async (given) => {
   // Closed as it should be, if nothing runs: what wasn't saved is undone either way. It can't be
   // asked from here on, though it is there for a moment more, and the program stays for that.
   line.end = () => {
-    if (line.over) return;
+    if (over) return;
     if (waits !== null) return kill();
     closed();
     holds(true);
     dbEnding = dbEnding.then(() => {
       if (child.connected) child.disconnect();
-      dbLater(() => child.kill("SIGKILL"), DB_TURN)?.unref?.();
-      return gone;
+      const late = new CorePromise((resolve) =>
+        dbLater(() => {
+          child.kill("SIGKILL");
+          leaves().then(resolve);
+        }, DB_TURN)?.unref?.(),
+      );
+      return new CorePromise((resolve) => (gone.then(resolve), late.then(resolve)));
     });
   };
   if (!process.listeners("beforeExit").includes(dbLast)) process.on("beforeExit", dbLast);
@@ -297,7 +325,7 @@ const dbThere = async (given) => {
     child.stdin.end(`${DB_ENGINE}\ndbServe();`);
     await send({ file, root, section, reads, wait, limit, room });
   } catch (e) {
-    const died = line.over;
+    const died = over;
     line.end();
     throw died ? started() : e;
   } finally {
@@ -343,8 +371,9 @@ const dbPool = (start, most, linger) => {
       if (at >= 0) free.splice(at, 1);
       // Another at once in place of the last, so the next statement needn't wait for it, and in
       // place of one that was stopped: what that had begun to write is put right as the
-      // database is opened, and until then a program that may only read it can't.
-      if (users > 0 && (lines.size === 0 || line.broken) && starting === 0 && !line.last) grow();
+      // database is opened, and until then a program that may only read it can't. Where the
+      // system ends each as it starts, there is no other until somebody asks for one.
+      if (users > 0 && line.used && (lines.size === 0 || line.broken) && starting === 0 && !line.last) grow();
       else crowd();
     });
     openers.end(true);
@@ -364,11 +393,15 @@ const dbPool = (start, most, linger) => {
   const take = async (ms, signal, among) => {
     while (free.length > 0) {
       const line = free.pop();
-      if (!line.over) return line;
+      if (line.lives()) return uses(line);
     }
     const waits = queue.wait(ms, signal, among);
     crowd();
-    return heard(await waits);
+    return uses(heard(await waits));
+  };
+  const uses = (line) => {
+    if (line !== undefined) line.used = true;
+    return line;
   };
   const heard = (got) => {
     if (got?.failed !== undefined) throw got.failed;
@@ -384,7 +417,7 @@ const dbPool = (start, most, linger) => {
     heard(await waits);
   };
   const give = (line) => {
-    if (line.over) return;
+    if (!line.lives()) return;
     // Nobody is handed another's transaction. Undoing it costs less than another process.
     if (line.open) {
       line.ask(["rollback", 1]).then(
@@ -478,44 +511,46 @@ const makeDb = (hooks) => {
   const asking = new Set();
 
   // Runs `job` on a `Db` when it is that one's turn, with the line to ask. While another process
-  // holds the lock, it is asked for again, and the turn is somebody else's meanwhile.
+  // holds the lock, it is asked for again: the line is somebody else's meanwhile, and the turn
+  // isn't, or what was asked after this would be done before it.
   const inTurn = async (id, signal, job) => {
     const until = dbClock() + wait;
-    for (let tries = 0; ; tries++) {
-      const n = find(id);
-      if (signal?.aborted) throw dbFail("Busy");
-      if (n.busy) {
-        const mine = await n.queue.wait(until - dbClock(), signal, waits);
-        if (mine === undefined) {
-          find(id);
-          throw dbFail("Busy");
-        }
-      } else n.busy = true;
-      // The turn is this one's from here until `pass`, or until the end of what it began.
-      let line = null;
-      try {
+    const n = find(id);
+    if (signal?.aborted) throw dbFail("Busy");
+    if (n.busy) {
+      const mine = await n.queue.wait(until - dbClock(), signal, waits);
+      if (mine === undefined) {
         find(id);
-        if (signal?.aborted) throw dbFail("Busy");
-        if (n.lost || (n.depth > 0 && !n.line.open)) throw lose(n);
-        line = n.line ?? (await pool.take(until - dbClock(), signal, waits));
-        if (line === undefined) throw dbFail("Busy");
-        if (over) throw dbOver();
-        if (n.line === null) asking.add(line);
-        return await job(n, line);
-      } catch (why) {
-        // Some failures end the whole transaction (a full disk, `insert or rollback`, a process
-        // that was stopped). What came next would then be saved by itself, with nothing to undo
-        // it.
-        if (n.depth > 0 && !n.line.open) lose(n);
-        if (why.name !== "Busy" || signal?.aborted || dbClock() >= until) throw why;
-      } finally {
-        if (line) asking.delete(line);
-        if (n.child === null) {
-          if (line && n.line === null) pool.give(line);
-          pass(n);
-        }
+        throw dbFail("Busy");
       }
-      await locks.wait(Math.min(DB_RETRY[tries] ?? 50, until - dbClock()), signal, waits);
+    } else n.busy = true;
+    // The turn is this one's from here until `pass`, or until the end of what it began.
+    try {
+      for (let tries = 0; ; tries++) {
+        let line = null;
+        try {
+          find(id);
+          if (signal?.aborted) throw dbFail("Busy");
+          if (n.lost || (n.depth > 0 && !n.line.open)) throw lose(n);
+          line = n.line ?? (await pool.take(until - dbClock(), signal, waits));
+          if (line === undefined) throw dbFail("Busy");
+          if (over) throw dbOver();
+          if (n.line === null) asking.add(line);
+          return await job(n, line);
+        } catch (why) {
+          // Some failures end the whole transaction (a full disk, `insert or rollback`, a process
+          // that was stopped). What came next would then be saved by itself, with nothing to undo
+          // it.
+          if (n.depth > 0 && !n.line.open) lose(n);
+          if (why.name !== "Busy" || signal?.aborted || dbClock() >= until) throw why;
+        } finally {
+          if (line) asking.delete(line);
+          if (line && n.line === null && n.child === null) pool.give(line);
+        }
+        await locks.wait(Math.min(DB_RETRY[tries] ?? 50, until - dbClock()), signal, waits);
+      }
+    } finally {
+      if (n.child === null) pass(n);
     }
   };
   const lose = (n) => {

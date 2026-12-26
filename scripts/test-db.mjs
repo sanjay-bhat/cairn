@@ -47,9 +47,12 @@ const DEFENCES = {
   "one connection for a run, and the same `Db` each time it is asked for": [cut("one connection", "(opening ??= connect())", "(opening = connect())")],
   "the loader is handed its functions, and closes them when the run ends": [cut("the loader's end closes it", "hooks.atEnd(close);")],
   "a `begin` cancelled at any moment leaves nothing open": [cut("a `begin` cancelled as it is made", "    if (signal?.aborted) {\n", "    if (false) {\n")],
+  "what is asked of one `Db` is done in the order it was asked, though somebody else is saving": [
+    cut("the turn is kept while the lock is waited for", "        await locks.wait(Math.min(DB_RETRY[tries]", "        pass(n);\n        if (n.busy) await n.queue.wait(Infinity);\n        n.busy = true;\n        await locks.wait(Math.min(DB_RETRY[tries]"),
+  ],
   "those that wait have their turns one after another, and none is forgotten": [
     cut("one is given its turn at a time", "for (const end of waiting) {\n        end(got);\n        return true;", "for (const end of [...waiting]) end(got);\n      if (waiting.size > 0) {\n        return true;"),
-    cut("the turn is the next one's when one has had its own", "          pass(n);\n        }\n      }\n      await locks", "        }\n      }\n      await locks"),
+    cut("the turn is the next one's when one has had its own", "    } finally {\n      if (n.child === null) pass(n);\n    }", "    } finally {\n    }"),
   ],
   "a copy has a backup's name only when it is whole": [cut("a copy half made is named so", "const part = `${to}.partial`;", "const part = to;")],
   "a migration's line endings may change, as git changes them on Windows": [cut("the hash is of `\\n`", 'text.replaceAll("\\r\\n", "\\n")', "text")],
@@ -199,7 +202,7 @@ const DEFENCES = {
     cut("a commit nobody wants isn't tried again", 'if (n.unwanted) throw dbFail("Busy");', ""),
   ],
   "a statement beside a transaction waits for it, and never joins it": [
-    cut("a statement beside a transaction waits", "if (n.child === null) {", "if (true) {"),
+    cut("a statement beside a transaction waits", "      if (n.child === null) pass(n);", "      pass(n);"),
   ],
   "a wait that is over is Busy, and the thread was free meanwhile": [
     cut("a wait ends", "ms === Infinity ? undefined", "true ? undefined"),
@@ -247,7 +250,7 @@ const DEFENCES = {
   "a program that has ended has all that it saved in the one file": [
     cut("each is told when the program has nothing left to do", 'process.on("beforeExit", dbLast);', ";"),
     cut("the program stays until it has closed", "    closed();\n    holds(true);\n", "    closed();\n"),
-    cut("they end one after another", "      return gone;\n", ""),
+    cut("they end one after another", "      return new CorePromise((resolve) => (gone.then(resolve), late.then(resolve)));\n", ""),
   ],
   "a program that may start no process is told what to add": [
     cut("Node's own refusal is told apart", 'e?.code === "ERR_ACCESS_DENIED"', "false"),
@@ -306,7 +309,32 @@ const DEFENCES = {
     without("the most processes", ["starting > 0 || lines.size >= most) return;", "starting > 0) return;"], ["starting === 0 && lines.size < most) grow();", "starting === 0) grow();"]),
   ],
   "a process ended by someone else costs what it was asked, and no more": [
-    cut("another is started in place of the last", "if (users > 0 && (lines.size === 0 || line.broken) && starting === 0 && !line.last) grow();\n      else crowd();", "crowd();"),
+    cut("another is started in place of the last", "if (users > 0 && line.used && (lines.size === 0 || line.broken) && starting === 0 && !line.last) grow();\n      else crowd();", "crowd();"),
+  ],
+  "one that is on its way out is handed to nobody": [
+    cut("one that was killed is asked nothing more", "!over && !killed && child.connected", "!over && child.connected"),
+  ],
+  "nor is one that was ended from outside, between the end of its channel and its own": [
+    cut("nor one whose channel has ended", "!over && !killed && child.connected", "!over && !killed"),
+  ],
+  "a transaction on one that was ended is over, whatever the last answer was": [
+    cut("nothing is open on one that was killed", "line.open = open && !killed;", "line.open = open;"),
+  ],
+  "a process that is ended as soon as it starts isn't started for ever": [
+    cut("one that did nothing isn't replaced", "line.used && ", ""),
+  ],
+  "one the system can't end holds up nobody for ever": [
+    cut("whoever asked it is told", "        closed();\n        holds(false);\n        resolve();", "        holds(false);\n        resolve();"),
+    cut("the program ends without it", "        closed();\n        holds(false);\n        resolve();", "        closed();\n        resolve();"),
+    cut("the others are closed after it", "          leaves().then(resolve);\n", "          leaves();\n"),
+    cut("one that doesn't close is ended", "          child.kill(\"SIGKILL\");\n          leaves()", "          leaves()"),
+  ],
+  "a program with no file left to open goes on, and asks again once it has": [
+    cut("nothing is asked of what never was", "if (child.stdin === undefined) {", "if (false) {"),
+  ],
+  "what was saved is in the one file, though a program that may only read goes on": [
+    cut("what was saved goes into the one file", '        c.exec("pragma wal_checkpoint(truncate)");\n', ""),
+    cut("what wasn't is out of the way first", '        if (c.made.isTransaction) c.exec("rollback");\n        c.exec("pragma wal', '        c.exec("pragma wal'),
   ],
   "the processes are told nothing of the program's environment, and a signal to stop doesn't end them": [
     cut("an environment of its own", "env: { ELECTRON_RUN_AS_NODE", "env: { ...process.env, ELECTRON_RUN_AS_NODE"),

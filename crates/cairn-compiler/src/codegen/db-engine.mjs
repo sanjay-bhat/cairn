@@ -257,7 +257,15 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
     },
     // Whether a transaction is open: some failures end the whole of one.
     open: () => c.made.isTransaction,
-    close: () => c.close(),
+    // What isn't saved is undone. What is goes into the one file first: SQLite does that for the
+    // last to close it, and not if that is a program that may only read it.
+    close: () => {
+      try {
+        if (c.made.isTransaction) c.exec("rollback");
+        c.exec("pragma wal_checkpoint(truncate)");
+      } catch {}
+      c.close();
+    },
   };
 };
 

@@ -75,3 +75,12 @@ An independent agent attacked the first version on the same day, before any rele
 - **Each process is 50 to 60 MB,** not 38, and the loader is 141 KB.
 - **They close the database one after another.** Two that did it at the same moment each found the other there, and could leave the files beside it.
 - **A database kept with a WAL can't be read from a folder that can't be written to.** One without can.
+
+A second agent attacked those changes. No answer went astray and nothing said to be saved was missing, but a process's start and end weren't right yet:
+
+- **A process that was ended is handed to nobody.** It may still answer, if it had just done what it was asked, and was then lent to the next request, which failed.
+- **What is asked of one `Db` is done in the order it was asked, also while another program is saving.** A statement that waited for the lock let those behind it go first, so an update could run before the insert of its row.
+- **What was saved goes into the one file as each process that may write closes,** and not only as the last does. SQLite leaves it beside the file when the last to close may only read. It still stays there if somebody is in the middle of reading at that moment.
+- **With no file left to open, `Db.Open` and statements give `Unavailable`,** and work again once there is one. It ended the whole service.
+- **A process that ends before anybody has asked it anything isn't replaced until somebody does.** On a machine short of memory they were started for ever.
+- **One the system can't end, stuck on a drive that went away, holds up nobody for more than some seconds.**

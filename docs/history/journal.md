@@ -5910,3 +5910,15 @@ A fresh agent attacked decision 0123 for nine hours, before any release had it. 
 
 - **`Sub(b: 5, 10)` crashed the compiler,** and always had, in v0.1.0 too. The checker gave the argument without a name to the first parameter. The code generator gave it to the second, since it came second, found that one taken, and stopped without saying why. The fuzzer tries some 57,000 changed programs a seed, two seeds a push, and hadn't happened on it before.
 - **Which of the two was right?** The checker: arguments without a name fill the parameters from the first, wherever they're written. The spec had never said, and does now.
+
+## 2026-12-26: a second inspection
+
+Another fresh agent, with nothing to go on but the code and the first one's report, attacked the fixes. Some 53,000 made-up operations and 2,400 real ones: no answer astray, no row that wasn't as it was told. Then it looked at how a process begins and ends.
+
+- **250 connections and one slow question ended a server.** Every program may have only so many files open, and a connection is one. With none left, Node gives back a process that never was, with nothing to speak to it through, and reports it a moment later to whoever listens. We fell over before we listened. The question gets `Unavailable` now, and the next one works once somebody has hung up.
+- **A dead process was lent out.** Stop one just as it answers, and its answer still arrives, so it looked free. In a real server, 193 requests that broke took 56 innocent ones with them.
+- **An update overtook its insert.** The spec says that what you ask of one database is done in order. While another program was saving, whoever had to wait stepped out of the queue: 41 times of 60, the update ran first and changed nothing, without a word.
+- **A reader closed the door, and the savings stayed on the mat.** SQLite moves what was saved into the one file when the last program closes it, unless that one may only read. Then a copy of the file had none of the five rows. Whoever can save does the moving now, as they leave.
+- **Three small ones in the compiler,** all from calls that name an argument: `Some(value: 3)` stopped the build with an internal error; a method reached through `where T : IAdd` "takes 2 arguments, found 2"; and a deprecated parameter wasn't noticed when it came after a named one.
+- **A test that closes its own subject.** One new check could be taken out unseen, because the test had nothing else to do meanwhile, so the program under it thought it was over and tidied up. It was right. All 183 checks are needed now.
+- **"Waiting takes under five seconds" isn't a fact about Cairn.** On GitHub's Windows machines 300 saves take longer than that, so a test failed there. It compares with the same machine's own speed now.

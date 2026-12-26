@@ -1255,7 +1255,7 @@ Record: [0122](../decisions/0122-a-fix-shows-the-line-it-writes.md).
 
 **Cost.** One row by its key takes 0.06 ms and not 0.03; 20,000 writes in one transaction 800 ms and not 116; opening 122 ms and not 10; 50 to 60 MB for each process. Four slow statements at once still make a fifth wait.
 
-**Review.** The first version could give one statement another's answer, and say "saved" of what wasn't, once a transaction inside another had given up; and it never noticed that a process it had told to close was gone, so after four of those the database answered nobody. SQLite's side had held. Both faults were in the program's half, in whose turn it is and in when a process is over, and `cairn test`, which uses no process, showed neither. All 95 tests had passed.
+**Review.** The first version could give one statement another's answer, and say "saved" of what wasn't, once a transaction inside another had given up; and it never noticed that a process it had told to close was gone, so after four of those the database answered nobody. SQLite's side had held. Both faults were in the program's half, in whose turn it is and in when a process is over, and `cairn test`, which uses no process, showed neither. All 95 tests had passed. A second review of the fixes found the answers right and a process's start and end still wrong: one that had been ended was lent to the next request, and a server with no file left to open ended when it needed another.
 
 Record: [0123](../decisions/0123-a-statement-can-be-stopped.md).
 

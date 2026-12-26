@@ -13,11 +13,16 @@ const started = [];
 const { spawn } = childProcess.default;
 // What a test changes in the text a process is given, to try what is otherwise rare.
 let changed = (text) => text;
+// What it does with one that is about to start.
+let born = () => {};
 childProcess.default.spawn = (...given) => {
   const child = spawn(...given);
   const end = child.stdin?.end;
   if (end) child.stdin.end = (text) => end.call(child.stdin, changed(text));
-  if (given[1].includes("--input-type=module")) started.push({ child, given });
+  if (given[1].includes("--input-type=module")) {
+    started.push({ child, given });
+    born(child);
+  }
   return child;
 };
 syncBuiltinESMExports();
@@ -179,6 +184,11 @@ const lasting = async (root, ms) => {
 const exactly = async (ms) => {
   const until = performance.now() + ms;
   while (performance.now() < until) await new Promise(setImmediate);
+};
+// The program works something out, and hears nothing meanwhile.
+const stall = (ms) => {
+  const until = performance.now() + ms;
+  while (performance.now() < until);
 };
 test("a write that was cancelled before it was over is never saved, though it had the time to be", async () => {
   const root = await full();
@@ -368,6 +378,12 @@ test("a database is opened again after its processes were let go", async () => {
     // Longer than they are kept for.
     if (i < 2) await sleep(1_200);
   }
+  // One that is told to close is over at once, and counts as one no more. Four that did would
+  // leave no room for another.
+  const { db } = program(ALL, { root }).given;
+  const line = await dbThere({ file: "app.db", root, section: db.section, reads: false, wait: 250, seconds: 10, room: 512_000_000 });
+  line.end();
+  same(await Promise.race([line.ended.then(() => "over"), sleep(1_000)]), "over");
 });
 test("runs that end with a transaction open are undone, and cost nobody a process", async () => {
   const root = await full();
@@ -472,6 +488,108 @@ test("a process ended by someone else costs what it was asked, and no more", asy
   await slow;
   await fails(db.commit(t), "Failed", /ended this transaction by itself/);
   same(await n(db, h, 1), 1);
+});
+test("one that is on its way out is handed to nobody", async () => {
+  const root = await full();
+  const size = await lasting(root, 20);
+  const of = {};
+  const [b, hb] = await run({ root, of, seconds: 30 });
+  for (let i = 0; i < 4; i++) {
+    // A run ends as the answer to its statement is on its way, which costs the next run nothing.
+    const [a, ha] = await run({ root, of, seconds: 30 });
+    a.execute(ha, 8, `["a",${size}]`).catch(() => {});
+    await exactly(5);
+    stall(120);
+    a.close();
+    same(await adds(b, hb, "b"), 1n);
+  }
+  same(raw(root, "select count(*) c from people where name = 'b'")[0].c, 4);
+});
+test("nor is one that was ended from outside, between the end of its channel and its own", async () => {
+  const at = started.length;
+  const [db, h] = await run({ root: await full(), seconds: 30 });
+  await adds(db, h);
+  const { child } = started[at];
+  const next = new Promise((resolve) => child.once("disconnect", () => resolve(n(db, h, 1))));
+  child.kill("SIGKILL");
+  // A program with nothing left to do would close it before that.
+  await sleep(200);
+  same(await next, 1);
+});
+test("a transaction on one that was ended is over, whatever the last answer was", async () => {
+  const root = await full();
+  const size = await lasting(root, 20);
+  const [db, h] = await run({ root, seconds: 30 });
+  const t = await db.begin(h);
+  // The answer has come when the time it was given to end by itself is over, and nobody has
+  // read it: the thread was busy.
+  const stop = new AbortController();
+  const asked = db.execute(t, 8, `["x",${size}]`, stop.signal);
+  await exactly(1);
+  stop.abort();
+  await exactly(5);
+  stall(150);
+  same(await asked, 1n);
+  yes((await timed(() => fails(db.commit(t), "Failed", /ended this transaction by itself/))) < 1_000, "it tried for a long while to save it");
+  same(kept(root), 0);
+});
+test("a process that is ended as soon as it starts isn't started for ever", async () => {
+  const [db, h] = await run({ root: await full(), seconds: 30 });
+  await adds(db, h);
+  const at = started.length;
+  // As a system does that is short of memory.
+  born = (child) => child.once("message", () => child.kill("SIGKILL"));
+  started.at(-1).child.kill("SIGKILL");
+  await sleep(1_500);
+  born = () => {};
+  same(started.length, at + 1, "processes");
+  same(await n(db, h, 1), 1);
+});
+test("one the system can't end holds up nobody for ever", async () => {
+  const root = await full();
+  const [db, h] = await run({ root, seconds: 30 });
+  const { child } = started.at(-1);
+  const { kill } = child;
+  child.kill = () => true;
+  try {
+    const stop = new AbortController();
+    const slow = fails(db.query(h, 2, "[]", stop.signal), "Busy");
+    await sleep(20);
+    stop.abort();
+    const took = await timed(() => slow);
+    yes(took < 8_000, `whoever asked was told after ${took} ms`);
+    same(await n(db, h, 1), 0);
+  } finally {
+    kill.call(child, "SIGKILL");
+  }
+  // Nor the end of the program, which has another to close.
+  const from = performance.now();
+  same((await said(again(["--child", "has one that hangs", await full()]))).out.trim(), "the other has closed it");
+  yes(performance.now() - from < 16_000, `the program ended after ${performance.now() - from} ms`);
+});
+test("a program with no file left to open goes on, and asks again once it has", async () => {
+  if (process.platform === "win32") return;
+  const { code, out } = await said(again(["--child", "opens all it may", await full()], [], 150));
+  same([code, out.trim().split("\n")], [0, ["Unavailable: the process that asks the database didn't start", "1"]]);
+});
+test("what was saved is in the one file, though a program that may only read goes on", async () => {
+  const { dbEngine } = await engine();
+  const root = await full();
+  const reader = new sqlite.DatabaseSync(join(root, "app.db"), { readOnly: true });
+  try {
+    same(reader.prepare("select count(*) c from people").get().c, 0);
+    const { db } = program(ALL, { root }).given;
+    const c = await dbEngine({ file: "app.db", root, section: structuredClone(db.section), reads: false, driver: () => sqlite });
+    await c.ask("execute", 0, '["x",null,null]');
+    await c.ask("begin", 1);
+    await c.ask("execute", 0, '["never saved",null,null]');
+    c.close();
+    fs.mkdirSync(join(root, "copy"));
+    fs.copyFileSync(join(root, "app.db"), join(root, "copy", "app.db"));
+    same(kept(join(root, "copy")), 1);
+  } finally {
+    reader.close();
+  }
 });
 test("the processes are told nothing of the program's environment, and a signal to stop doesn't end them", async () => {
   const at = started.length;
@@ -583,6 +701,31 @@ const CHILD = {
       };
     }
     process.on("exit", () => console.log(`${started.length} processes, ending ${most} at a time`));
+  },
+  "has one that hangs": async (root) => {
+    const closes = 'process.on("disconnect", () => {';
+    changed = (text) => (yes(text.includes(closes)), text.replace(closes, `${closes} Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20_000);`));
+    await run({ root });
+    changed = (text) => text;
+    started[0].child.kill = () => true;
+    await run({ root });
+    started[1].child.once("exit", () => console.log("the other has closed it"));
+    live.clear();
+  },
+  "opens all it may": async (root) => {
+    const [db, h] = await run({ root });
+    await adds(db, h);
+    const all = [];
+    try {
+      for (;;) all.push(fs.openSync("/dev/null"));
+    } catch {}
+    started[0].child.kill("SIGKILL");
+    await sleep(100);
+    await n(db, h, 1).catch((e) => console.log(`${e.name}: ${e.message}`));
+    for (const f of all) fs.closeSync(f);
+    console.log(await n(db, h, 1));
+    db.close();
+    live.clear();
   },
   opens: async (root) => {
     try {

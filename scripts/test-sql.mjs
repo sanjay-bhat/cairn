@@ -46,7 +46,7 @@ const ON_PURPOSE = [
   /differ from row to row|many a `/, /reads only the query around it/,
   // Names that would mean another thing than they seem to.
   /are called `/, /already a table/, /isn't known here yet/, /joined later/, /before it is defined/, /letters a to z/,
-  /could be a column of more than one/, /belong to the tools/, /set twice|given twice/,
+  /this column needs a name/, /could be a column of more than one/, /belong to the tools/, /set twice|given twice/,
   // What a change does to every row, and what does nothing at all.
   /every row of the table/, /for every row, so/, /so no row can be in conflict/, /this list is empty/,
   // Parts of SQL left out.
@@ -265,6 +265,9 @@ class Database {
         }
         return p.null && this.r.chance(0.4) ? null : this.value(p.type);
       });
+      // Past 64 bits SQLite goes on with a `real`, which a program is told of as `Failed`
+      // (chapter 8): that depends on the values, and no type could say it.
+      const vast = /\d{19}/.test(answer.sql + show(values));
       const before = db.prepare("select total_changes() as n").get().n;
       db.exec("savepoint test");
       let rows;
@@ -280,7 +283,10 @@ class Database {
         }
         ran++;
       } catch (e) {
-        if (!/constraint failed|cannot store REAL value in INTEGER|pattern too complex/.test(e.message)) return `run on ${show(values)}: ${e.message}`;
+        // By its number, as Cairn goes by, and not by its words: once they came out garbled.
+        const constraint = (e.errcode & 0xff) === 19;
+        const mismatch = (e.errcode & 0xff) === 20 && vast;
+        if (!constraint && !mismatch && !/pattern too complex/.test(e.message)) return `run on ${show(values)}: ${e.message}`;
         rows = [];
         stopped++;
       } finally {
@@ -292,7 +298,7 @@ class Database {
           const v = row[i];
           seenRows++;
           const is = v === null ? "null" : typeof v === "bigint" ? "integer" : typeof v === "number" ? "real" : "text";
-          const fits = v === null ? c.null : is === c.type || (c.type === "real" && is === "integer");
+          const fits = v === null ? c.null : is === c.type || (c.type === "real" && is === "integer") || (c.type === "integer" && is === "real" && vast);
           if (!fits) return `${c.name} is said to be ${c.type}${c.null ? " or null" : ""}, and on ${show(values)} it was ${is} (${v})`;
         }
       }
@@ -303,6 +309,12 @@ class Database {
 /** Whether a `with` is never read: SQLite then doesn't look at what is in it. */
 const unread = (sql) =>
   [...sql.matchAll(/(?:^with|,) (\w+)(?: ?\([\w, ]+\))? as ?\(/gi)].some(([, name]) => !new RegExp(`(from|join|,) ${name}\\b(?! ?(\\([\\w, ]+\\) ?)?as ?\\()`, "i").test(sql));
+/** The same query, with a value to come where one is false whatever the rows are. SQLite drops all
+    that such a thing is `and`ed to before it looks at it, a column that isn't there included. */
+const undecided = (sql) =>
+  sql
+    .replace(/(?<![\w.'{])(?:\d+(?:\.\d+)?|'[^']*')(?= is null\b)/gi, "{}")
+    .replace(/\band (?:0|false)\b(?!\.)|(?<![\w.])(?:0|false) and\b/gi, (m) => m.replace(/0|false/i, "{}"));
 const show = (values) => JSON.stringify(values, (_, v) => (typeof v === "bigint" ? Number(v) : v));
 
 const used = new Set();
@@ -380,7 +392,7 @@ for (const [n, database] of databases.entries()) {
     refused++;
     if (database.prepares(sql)) return;
     const why = ON_PURPOSE.find((w) => answer.errors.some((e) => w.test(e.message)));
-    if (!why && unread(sql)) return;
+    if (!why && (unread(sql) || database.prepares(undecided(sql)))) return;
     if (!why) fail(sql, `SQLite takes it, and Cairn says: ${first(answer)}`);
     else {
       tally.set(why, (tally.get(why) ?? 0) + 1);

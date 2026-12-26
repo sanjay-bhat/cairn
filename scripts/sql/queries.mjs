@@ -455,6 +455,8 @@ export const strict = [
   ["with t as materialized (select 1 as x) select x from t", "expected `(`"],
   ["with t as (select missing from users) select 1 as x", "no column"],
   ["with t as (select 1) select * from t", "needs a name"],
+  // SQLite takes it, reads the last `id` as the outer table's, and deletes every user.
+  ["with old as (select 100 from users where created < {}) delete from users where id in (select id from old)", "needs a name"],
   ["select id from users right join orders on orders.user_id = users.id", "right join"],
   ["select 1 as x from users full join orders on orders.user_id = users.id", "full join"],
   ["select 1 as x from users natural join orders", "natural join"],

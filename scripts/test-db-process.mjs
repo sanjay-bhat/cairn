@@ -51,8 +51,9 @@ const GREEDY_WRITE = write("insert into people (name) select 'n' || a.a from pai
 const SHORT = read("select count(*) from pairs a, pairs b where a.a <= 50 and a.a + b.a < 0", "", "n:long");
 // Refers to nobody, which is looked at when the transaction is saved.
 const LATE = write("insert into late (person) values (99)");
-// Writes one row once it has looked at 2,000 for each of ?2: a few milliseconds, or many.
-const LONG_ADD = write("insert into people (name) select ?1 from pairs a, pairs b where a.a <= ?2 and (a.a + b.a < 0 or (a.a = 1 and b.a = 1))", "string long");
+// Writes one row once it has looked at 2,000 for each of ?2: a few milliseconds, or as many as is
+// wanted, however fast the machine.
+const LONG_ADD = write("insert into people (name) select ?1 from pairs c cross join pairs a cross join pairs b where c.a <= 1 + (?2 - 1) / 2000 and (c.a - 1) * 2000 + a.a <= ?2 and (a.a + b.a < 0 or (c.a = 1 and a.a = 1 and b.a = 1))", "string long");
 // Half a second or more, whatever else is asked.
 const LONG = read("select count(*) from pairs a, pairs b, pairs c where a.a <= 4 and a.a + b.a + c.a < 0", "", "n:long");
 const ALL = [ADD, COUNT, SLOW, GREEDY, GREEDY_WRITE, NAMES, SHORT, LATE, LONG_ADD, LONG];

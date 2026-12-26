@@ -207,7 +207,7 @@ async function ask(command, target, pins = false, extra = {}) {
     if (paths.length === 0) throw new Error("this project has no `.crn` files under `src/` or `tests/`");
   }
   const c = await compile();
-  if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
+  if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
   return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
 }
 
@@ -315,7 +315,7 @@ const commands = {
     let reply;
     if (root !== null) {
       const request = { project: project(root, shown) };
-      Object.assign(request.project, await installed(root, request.project.manifest, c));
+      Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
       reply = await c.request({ command: "check", pins: true, ...request, only: members });
     } else reply = await c.request({ command: "check", files });
     return checked(reply);
@@ -1014,8 +1014,13 @@ if (command === undefined || command === "help" || command === "--help" || comma
     code = await commands[command](rest);
   } catch (e) {
     // What each code means: docs/commands.md.
-    err(e instanceof Usage ? e.message : `error: ${e.message}\n`);
     code = e instanceof Usage ? 2 : 1;
+    if (command === "check" && e.broken !== undefined) {
+      // What is wrong with the project is said as every other error is, in either form.
+      const { report, stderr } = await (await compile()).request({ command: "broken", file: e.broken, said: e.message });
+      if (read("check", rest, { valued: ["--format"] }).given.at(-1)?.[1] === "json") out(report);
+      else err(stderr);
+    } else err(e instanceof Usage ? e.message : `error: ${e.message}\n`);
   }
 } else if (Object.hasOwn(NATIVE, command)) {
   err(`error: ${NATIVE[command]}; the native cairn has it: ${RELEASES}\n`);

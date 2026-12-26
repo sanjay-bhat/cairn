@@ -57,13 +57,17 @@ export function readInside(folder, path) {
   }
 }
 
+// A project that can't be read, and the file to look in: an error like any other to `check`,
+// as the native command has it (decision 0124).
+const broken = (file, said) => Object.assign(new Error(said), { broken: file });
+
 // A project's manifest, read from inside its folder or not at all.
 export function readManifest(root, show) {
   const path = join(root, "cairn.toml");
   try {
     return readInside(root, path);
   } catch (e) {
-    if (e.leadsOut) throw new Error(`can't read ${show(path)}: ${e.message}`);
+    if (e.leadsOut) throw broken(show(path), `can't read ${show(path)}: ${e.message}`);
     throw e;
   }
 }
@@ -118,7 +122,8 @@ export function walk(dir, folders = [], found = []) {
 export function project(root, show) {
   for (const top of ["src", "tests"]) {
     if (existsSync(join(root, top)) && lstatSync(join(root, top)).isSymbolicLink()) {
-      throw new Error(`${show(join(root, "cairn.toml"))}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
+      const manifest = show(join(root, "cairn.toml"));
+      throw broken(manifest, `${manifest}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
     }
   }
   const files = [];
@@ -146,13 +151,14 @@ function migrations(root, manifest, show) {
   const isLink = (p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
   const outside = "and a project's files have to be inside its own folder";
   const folder = join(root, "db");
-  if (isLink(folder)) throw new Error(`${show(join(root, "cairn.toml"))}: \`db\` is a link, ${outside}`);
+  const toml = show(join(root, "cairn.toml"));
+  if (isLink(folder)) throw broken(toml, `${toml}: \`db\` is a link, ${outside}`);
   if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return [];
   const out = [];
   for (const name of readdirSync(folder).sort()) {
     if (name.startsWith(".") || !/\.sql$/i.test(name)) continue;
     const path = join(folder, name);
-    if (isLink(path)) throw new Error(`${show(path)} is a link, ${outside}`);
+    if (isLink(path)) throw broken(show(path), `${show(path)} is a link, ${outside}`);
     out.push({ path: show(path), text: readInside(root, path) });
   }
   return out;
@@ -161,7 +167,7 @@ function migrations(root, manifest, show) {
 // What npm installed of each package the project's `[modules]` pins (decision 0068): its
 // `package-lock.json` and each pinned package's `package.json` under `node_modules`, for the
 // compiler to hold to the pins. `compiler` names the packages pinned.
-export async function installed(root, manifest, compiler) {
+export async function installed(root, manifest, compiler, show = (path) => path) {
   const { npm } = await compiler.request({ command: "pins", project: { manifest } });
   if (!npm || npm.length === 0) return {};
   const read = (p) => (existsSync(p) ? readInside(root, p) : undefined);
@@ -170,7 +176,7 @@ export async function installed(root, manifest, compiler) {
   try {
     lock = read(join(root, "package-lock.json"));
   } catch (e) {
-    if (e.leadsOut) throw new Error(`can't read \`package-lock.json\`: ${e.message}`);
+    if (e.leadsOut) throw broken(show(join(root, "cairn.toml")), `can't read \`package-lock.json\`: ${e.message}`);
     throw e;
   }
   if (lock !== undefined) out.lock = lock;

@@ -575,11 +575,11 @@ try {
     drop("db/0004-more.sql");
     if (process.platform !== "win32") {
       for (const dir of dirs) symlinkSync(join(root, "README.md"), join(dir, "db/0004-more.sql"));
-      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a migration that is a link`, args, 1, "is a link");
+      for (const args of [["check"], ["check", "--format", "json"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a migration that is a link`, args, 1, "is a link");
       drop("db");
       mkdirSync(join(work, "elsewhere"));
       for (const dir of dirs) symlinkSync(join(work, "elsewhere"), join(dir, "db"));
-      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a folder of migrations that is a link`, args, 1, "`db` is a link");
+      for (const args of [["check"], ["check", "--format", "json"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a folder of migrations that is a link`, args, 1, "`db` is a link");
     }
   }
 
@@ -750,6 +750,7 @@ try {
       for (const [who, r] of [["native", a], ["npm", b]]) {
         if (r && (r.status === 0 || `${r.stdout}${r.stderr}`.includes("token") || !`${r.stdout}${r.stderr}`.includes("leads out of the folder"))) bad.push(`${args[0]}, a manifest that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
       }
+      if (args[0] === "check") same("check, a manifest that links out", a, b);
     }
     const lock = join(linked, "lock");
     mkdirSync(join(lock, "src"), { recursive: true });
@@ -758,6 +759,18 @@ try {
     symlinkSync("../outside/credentials", join(lock, "package-lock.json"));
     for (const [who, r] of [["native", native(["check"], lock)], ["npm", ours(["check"], lock)]]) {
       if (r.status === 0 || r.stderr.includes("token") || !r.stderr.includes("leads out of the folder")) bad.push(`check, a lock that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+    }
+    // And a `src` that is a link, in both forms (decision 0124).
+    const src = join(linked, "src");
+    mkdirSync(src);
+    writeFileSync(join(src, "cairn.toml"), '[package]\nname = "src"\n');
+    symlinkSync("../outside", join(src, "src"));
+    for (const [what, dir] of [["a lock that links out", lock], ["a `src` that is a link", src]]) {
+      for (const args of [["check"], ["check", "--format", "json"]]) {
+        const theirs = native(args, dir);
+        same(`${args.join(" ")}, ${what}`, theirs, ours(args, dir));
+        if (!`${theirs.stdout}${theirs.stderr}`.includes("C0315")) bad.push(`${args.join(" ")}, ${what}: no C0315`);
+      }
     }
   }
 

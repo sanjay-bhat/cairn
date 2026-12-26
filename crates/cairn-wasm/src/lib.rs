@@ -317,6 +317,14 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(why),
         };
     }
+    // What the JavaScript found wrong with a project as it read its files, as `check` says it.
+    if command == "broken" {
+        let text = |k: &str| req.get(k).as_str().unwrap_or("").to_string();
+        return Reply {
+            json: Broken::new(&text("file"), text("said")).reply(),
+            wasm: Vec::new(),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {

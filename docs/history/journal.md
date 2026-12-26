@@ -5935,3 +5935,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What not to print.** The obvious next step was to show the line, as every other error does. Under `[run.secrets]` the likeliest mistake is somebody's key, typed where its name belongs. So the place is given and the line isn't, and a test puts a key there and looks for it.
 - **And what else not to print.** A message about `cairn.toml` could carry a terminal's own commands, put there by whoever wrote the project. Messages about migrations were cleaned of those already. All of them go through one door now, so all of them are.
 - **Left:** `cairn test --format json` still says it as text.
+
+## 2026-12-26: the npm command left the code out for a link
+
+- **What happened.** GitHub's full check failed on 0124's push. For a project whose `db` folder or a migration is a link, the native `check` said `error[C0315]: ...` and npm's said `error: ...`, and with `--format json` npm's printed no report at all. A link is found by the JavaScript as it reads the files, before the compiler is asked, and 0124 had changed only what the compiler finds.
+- **Why it wasn't seen first.** The comparison of the two commands that holds them to each other takes minutes, and only the part written for 0124 was run on the laptop. The part that failed was an older one, about links.
+- **Fixed.** What npm's command finds wrong with a project it hands to the compiler to word (`broken`), so there is one place that writes C0315. A `src`, a `cairn.toml` and a `package-lock.json` that are links had the same gap, and are compared now too, in both forms.

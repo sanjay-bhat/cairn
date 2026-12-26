@@ -10026,14 +10026,12 @@ impl Checker<'_> {
     /// worked out while running is the host's to refuse.
     fn model_named(&mut self, args: &[Arg], label: &str, span: Span) {
         let Some(models) = self.models else { return };
-        let given = args
-            .iter()
-            .enumerate()
-            .find(|(i, a)| match &a.name {
-                Some(n) => n.name == "model",
-                None => *i == 2,
-            })
-            .map(|(_, a)| &a.value);
+        let named = args.iter().find(|a| match &a.name {
+            Some(n) => n.name == "model",
+            None => false,
+        });
+        let third = || args.iter().filter(|a| a.name.is_none()).nth(2);
+        let given = named.or_else(third).map(|a| &a.value);
         let (name, at) = match given.map(|e| (&e.kind, e.span)) {
             None => ("default", span),
             Some((ExprKind::Lit(Lit::Str(parts)), at)) => match &parts[..] {

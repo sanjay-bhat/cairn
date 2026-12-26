@@ -18,3 +18,21 @@ Console.Print(Greet("Ada"));
 Console.Print(Greet("Grace", times: 2));
 Console.Print(Greet(greeting: "Hi", name: "Alan"));
 Console.Print($"{Sub(b: Trace(1), a: Trace(10))}");
+
+// Those without a name fill the parameters from the first, wherever they're written.
+int Three(int a, int b = 1, int c = 2) => a * 100 + b * 10 + c;
+record Point(int X, int Y);
+enum Shape { Rect(int Width, int Height), Empty }
+class Counter {
+    int count = 0;
+    public Counter(int start, int step) { this.count = start * 10 + step; }
+    public int Plus(int a, int b = 5) => count + a * 10 + b;
+}
+interface IAdd { int Add(int a, int b); }
+record Adder(int Base) : IAdd { public int Add(int a, int b) => Base + a * 10 + b; }
+int Through(IAdd on) => on.Add(b: 1, 2);
+T Pick<T>(T first, T second, bool swap = false) => if (swap) second else first;
+Console.Print($"{Three(b: 5, 1)} {Three(c: 9, 1)} {Three(c: 9, 1, 4)} {Three(b: 5, c: 6, 1)}");
+Console.Print($"{Three(b: Trace(5), Trace(1))}");
+Console.Print($"{Point(Y: 2, 1)} {Shape.Rect(Height: 2, 1)} {Counter(step: 2, 1).Plus(b: 7, 3)}");
+Console.Print($"{Through(Adder(100))} {Pick(swap: true, "one", "two")}");

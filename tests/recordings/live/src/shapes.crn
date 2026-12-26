@@ -1,0 +1,116 @@
+using Std.Ai;
+
+// What a real provider makes of the types Cairn lets a program ask for. The answers beside this
+// are Claude Haiku 5.5's, of 25 December 2026. `cairn test` reads them and asks nobody. To ask
+// again, with a key in ANTHROPIC_API_KEY (it took 4,246 tokens): `cairn test --record=all`.
+
+enum Level { Low, Medium, High }
+
+enum Contact {
+    Nobody,
+    Email(string Address),
+    Phone(string Country, long Number),
+}
+
+record Line(string Item, int Count, double Price);
+
+record Order(
+    /// The order's number, all its digits.
+    long Id,
+    List<Line> Lines,
+    Contact Contact,
+    Level Urgency,
+    bool Paid,
+    /// Null when the customer said nothing more.
+    string? Note);
+
+record Box<T>(T Value, string Label);
+
+record When(
+    /// ISO 8601, in UTC, like 2026-01-31T09:00:00Z.
+    string At,
+    Level Certainty);
+
+record Wide(
+    string? F1,
+    string? F2,
+    string? F3,
+    string? F4,
+    string? F5,
+    string? F6,
+    string? F7,
+    string? F8,
+    string? F9,
+    string? F10,
+    string? F11,
+    string? F12,
+    string? F13,
+    string? F14,
+    string? F15,
+    string? F16);
+
+record D9(string Word);
+record D8(D9 Next);
+record D7(D8 Next);
+record D6(D7 Next);
+record D5(D6 Next);
+record D4(D5 Next);
+record D3(D4 Next);
+record D2(D3 Next);
+record D1(D2 Next);
+
+[Replay("recordings/shapes.jsonl")]
+test "an order, with a list, an enum with data and a long" {
+    let order = (await Llm.Ask<Order>("""
+        Order 9007199254740993, urgent, already paid: 2 lamps at 19.99 each and 1 ladder at 85.5.
+        Reach them by phone, country DE, number 4930123456. They said nothing more.
+        """, model: "fast", maxTokens: 2_000)).Unwrap();
+    Assert.Equal(order.Id, 9007199254740993L);
+    Assert.Equal(order.Lines.Count, 2);
+    Assert.Equal(order.Lines[0].Count, 2);
+    Assert.Equal(order.Lines[0].Price, 19.99);
+    Assert.Equal(order.Contact, Contact.Phone("DE", 4930123456L));
+    Assert.Equal(order.Urgency, Level.High);
+    Assert.Equal(order.Paid, true);
+    Assert.Equal(order.Note, None);
+}
+
+[Replay("recordings/shapes.jsonl")]
+test "a generic record" {
+    let box = (await Llm.Ask<Box<int>>("The value is 42 and its label is answer.", model: "fast", maxTokens: 2_000)).Unwrap();
+    Assert.Equal(box, Box(42, "answer"));
+}
+
+[Replay("recordings/shapes.jsonl")]
+test "a time, as text" {
+    let train = (await Llm.Ask<When>("The train leaves on 3 March 2027 at 14:30 UTC. That is certain: high.", model: "fast", maxTokens: 2_000)).Unwrap();
+    Assert.Equal(train.At, "2027-03-03T14:30:00Z");
+}
+
+[Replay("recordings/shapes.jsonl")]
+test "sixteen choices, the most there may be" {
+    let wide = (await Llm.Ask<Wide>("Set f1 to 'a' and f16 to 'z'. Everything else is null.", model: "fast", maxTokens: 2_000)).Unwrap();
+    Assert.Equal(wide.F1, Some("a"));
+    Assert.Equal(wide.F2, None);
+    Assert.Equal(wide.F16, Some("z"));
+}
+
+[Replay("recordings/shapes.jsonl")]
+test "nine records deep" {
+    let deep = (await Llm.Ask<D1>("The word, at the very bottom, is cairn.", model: "fast", maxTokens: 2_000)).Unwrap();
+    Assert.Equal(deep.Next.Next.Next.Next.Next.Next.Next.Next.Word, "cairn");
+}
+
+[Replay("recordings/shapes.jsonl")]
+test "a bare list, a bare enum and text" {
+    let colours = (await Llm.Ask<List<string>>("List exactly these: red, green.", model: "fast", maxTokens: 2_000)).Unwrap();
+    Assert.Equal(colours, ["red", "green"]);
+    Assert.Equal((await Llm.Ask<Level>("How tall is Everest? Low, medium or high?", model: "fast", maxTokens: 2_000)).Unwrap(), Level.High);
+    let said = (await Llm.Text("Reply with one word: cairn", model: "fast", system: "Lower case, no full stop.", maxTokens: 2_000)).Unwrap();
+    Assert.Equal(said.Trim(), "cairn");
+}
+
+[Replay("recordings/shapes.jsonl")]
+test "an answer that is cut short says so" {
+    Assert.Equal(await Llm.Text("Count from one to five hundred in words.", model: "fast", maxTokens: 30), Err(ModelError.CutOff(30)));
+}

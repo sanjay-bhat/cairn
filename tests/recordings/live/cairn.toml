@@ -1,0 +1,10 @@
+[package]
+name = "live"
+version = "0.1.0"
+
+[llm.fast]
+model = "anthropic/claude-haiku-5-5"
+key = "ANTHROPIC_API_KEY"
+calls = 14
+tokens = 40000
+

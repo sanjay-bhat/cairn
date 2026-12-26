@@ -17,7 +17,7 @@ The phase ends with a security audit and a readiness score, as every phase from 
 | Milestone | Status |
 |---|---|
 | M1. The database | Built (25 December 2026), on Node 24.20 or later. Reviewed by a fresh agent, and what it found is fixed ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)) |
-| M2. Asking a model | Built and reviewed (25 December 2026), against stand-ins for both providers. Not yet tried on a real one with a paid key |
+| M2. Asking a model | Built and reviewed, released as v0.1.1 and tried on Anthropic's own API with a paid key (25 December 2026): every kind of type, five failures, and tests replayed offline from what was recorded. The adapter for OpenAI-style providers has met only a stand-in |
 | M3. Tools, chats and agents | Not planned in detail yet |
 
 ## Known gaps
@@ -25,4 +25,5 @@ The phase ends with a security audit and a readiness score, as every phase from 
 - **A slow query holds up the whole program,** and nothing can stop one that is running ([the guide](database.md#11-one-slow-question-holds-up-everyone)). A process for each database would fix it.
 - **Deno, Bun, edge workers and browsers have no database.** Postgres isn't built.
 - **A program that asks a model has 5 KB left** of what it may be unpacked ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)).
+- **A model can't be asked for an `Instant`.** It is asked for a `string`, and `Instant.Parse` reads it.
 - **What a call cost in money isn't known,** only its tokens. A limit is in tokens for the same reason.

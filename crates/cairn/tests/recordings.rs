@@ -915,3 +915,24 @@ fn a_recording_of_version_1_is_read() {
         "{said}"
     );
 }
+
+/// What a real provider answered, and not a stand-in, for every kind of type a model can be
+/// asked for: a schema that changes makes these stale, and is then to be asked for again.
+#[test]
+fn what_a_real_model_answered_is_read() {
+    if node().is_none() {
+        return;
+    }
+    let live = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/recordings/live");
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .arg("test")
+        .current_dir(live)
+        .env_remove("ANTHROPIC_API_KEY")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("7 tests: all passed.\n"),
+        "{said}"
+    );
+}

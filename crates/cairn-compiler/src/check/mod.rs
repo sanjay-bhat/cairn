@@ -11474,7 +11474,7 @@ fn known(subst: Vec<(String, Ty)>) -> Vec<(String, Ty)> {
 }
 
 /// `a` or `an`, for the type named next.
-fn article(name: &str) -> &'static str {
+pub(crate) fn article(name: &str) -> &'static str {
     match name.chars().next() {
         Some('a' | 'e' | 'i' | 'o' | 'A' | 'E' | 'I' | 'O') => "an",
         _ => "a",

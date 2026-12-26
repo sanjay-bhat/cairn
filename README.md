@@ -90,7 +90,7 @@ That is the same package on macOS, Linux and Windows, on Intel and ARM: it is We
 **As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it. The downloads are for macOS 11 or later (Apple silicon and Intel), Linux on x64 with glibc, and Windows on x64; anywhere else, use npm or build it. Apple hasn't been asked to notarise the Mac one, so a Mac may refuse a copy that came through a browser: `xattr -d com.apple.quarantine cairn` lets it run, once you have checked it. `cairn run` and `cairn test` need Node too.
 
 ```bash
-cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.0 cairn
+cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.1 cairn
 ```
 
 The tag is the release to build (without one you get whatever `main` holds that minute), and `--locked` builds it with the dependencies it was tested with.

@@ -61,7 +61,7 @@ a model can't be asked for a `Timed`: `Timed.Took` is a `Duration`, and it is op
 a model can't be asked for a `Email`: it is opaque: what it is made of doesn't show outside its file
     ask for what it is made from, and make it from the answer
 
-a model can't be asked for a `Mailed`: `Mailed.To` is a `Email`, and it is opaque: what it is made of doesn't show outside its file
+a model can't be asked for a `Mailed`: `Mailed.To` is an `Email`, and it is opaque: what it is made of doesn't show outside its file
     ask for what it is made from, and make it from the answer
 
 a model can't be asked for a `Counted`: `Counted.By` is a `Counter`, and a class has no JSON form
@@ -73,7 +73,7 @@ a model can't be asked for a `Counter`: a class has no JSON form
 a model can't be asked for a `Shaped`: `Shaped.Shapes[]` is a `Shape`, and which type is behind an interface isn't known
     use an enum with a case for each type it may be
 
-a model can't be asked for a `Doubled`: `Doubled.Gaps[]` is a `int??`, and `None` and `Some(None)` would both be `null`
+a model can't be asked for a `Doubled`: `Doubled.Gaps[]` is an `int??`, and `None` and `Some(None)` would both be `null`
     use one `?`, or an enum with a case for each
 
 a model can't be asked for a `T1`: `T1.In.In.In.In.In.In.In.In.In.In` is more than 10 levels deep: that is the most every provider takes, counting each list and each record

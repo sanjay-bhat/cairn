@@ -2,7 +2,7 @@
 import * as fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { Raw, again, said, sleep, FILES, hashed, read, write, folder, open, ready, raw, program, opened, test, same, yes, fails, ADD, NAMES, COUNT, n, migrate, plan } from "./test-db-kit.mjs";
+import { Raw, again, said, sleep, FILES, hashed, read, write, folder, open, ready, raw, older, unlocked, program, opened, test, same, yes, fails, ADD, NAMES, COUNT, n, migrate, plan } from "./test-db-kit.mjs";
 
 // ---- Transactions ----
 
@@ -292,20 +292,45 @@ test("when the run ends everything is undone and closed, and nothing waits on", 
   await fails(waiting, "Refused");
   await fails(db.query(t, 1, "[]"), "Refused");
   await fails(db.open(), "Refused", /run is over/);
+  await unlocked(root);
   same(raw(root, "select name from people"), [{ name: "kept" }]);
-  raw(root, "begin exclusive; commit");
   // Closed while it was being opened.
   const early = program([NAMES], { root });
   const opening = early.open();
   early.close();
   await fails(opening, "Refused", /run is over/);
-  raw(root, "begin exclusive; commit");
+  await unlocked(root);
 });
 
 // ---- Locks ----
 
-test("a lock someone else holds is waited for, with the thread free, and then Busy", async () => {
+test("nobody who reads holds up one who saves, however long they read", async () => {
   const root = await ready();
+  same(raw(root, "select * from pragma_journal_mode"), [{ journal_mode: "wal" }]);
+  // Nobody has it open: it is one file.
+  same(fs.readdirSync(root), ["app.db"]);
+  const [db, h] = await opened([ADD, COUNT], { root, wait: 200 });
+  const reader = raw(root);
+  reader.exec("begin");
+  const seen = () => reader.prepare("select count(*) c from people").get().c;
+  same(seen(), 0);
+  same(await db.execute(h, 0, '["x",null,null]'), 1n);
+  const t = await db.begin(h);
+  await db.execute(t, 0, '["y",null,null]');
+  await db.commit(t);
+  // What they read is as it was when they began.
+  same([seen(), await n(db, h, 1)], [0, 2]);
+  reader.exec("commit");
+  same(seen(), 2);
+  reader.close();
+  // One made before is let be.
+  const old = older(await ready(FILES.slice(0, 1)));
+  await migrate({ file: "app.db", root: old, migrations: FILES, open });
+  same(raw(old, "select * from pragma_journal_mode"), [{ journal_mode: "delete" }]);
+});
+
+test("a lock someone else holds is waited for, with the thread free, and then Busy", async () => {
+  const root = older(await ready());
   const [db, h] = await opened([ADD, COUNT], { root, wait: 200 });
   const holder = raw(root);
   holder.exec("begin immediate");
@@ -394,7 +419,7 @@ test("a database in WAL mode is read under `Db.Read`, its last writes too", asyn
   }
 });
 test("a write cut short is put right by a run that may write, and said to one that may not", async () => {
-  const root = await ready();
+  const root = older(await ready());
   const writer = raw(root);
   writer.exec("insert into people (name) values ('kept'); pragma cache_size = 1; begin");
   const add = writer.prepare("insert into people (name) values (?)");
@@ -589,21 +614,25 @@ test("the first failure undoes them all", async () => {
   same(fs.readdirSync(root), ["app.db"]);
   same((await plan({ file: "app.db", root, migrations: FILES, open })).applied, 1);
 });
-test("a run of `migrate` killed half way leaves the database as it was", async () => {
+for (const kept of ["journal", "wal"]) test(`a run of \`migrate\` killed half way leaves the database as it was, with a ${kept}`, async () => {
   const root = await ready(FILES.slice(0, 1));
+  if (kept === "journal") older(root);
   raw(root, "insert into people (name, age) select 'x', 1 from json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]')");
   // The second is done and the third never ends by itself: too many rows to write.
   const slow = [FILES[0], { number: 2, name: "0002-ages", text: "update people set age = 2 where true;" }, { number: 3, name: "0003-slow", text: `create table t (a integer) strict; insert into t select 1 from ${"abcdefg".split("").map((t) => `people ${t}`).join(", ")};` }];
   fs.writeFileSync(join(root, "slow.json"), JSON.stringify(slow));
   const child = again(["--child", "migrate", root]);
   const ended = said(child);
-  // Killed once it writes to the file: its journal is there, and the file has grown.
-  const size = fs.statSync(join(root, "app.db")).size;
-  for (let i = 0; i < 1000 && fs.statSync(join(root, "app.db")).size === size; i++) await sleep(10);
+  // Killed once it writes: to the file, whose journal is there, or to the WAL.
+  const grows = join(root, kept === "wal" ? "app.db-wal" : "app.db");
+  const size = () => fs.statSync(grows, { throwIfNoEntry: false })?.size ?? 0;
+  const before = size();
+  for (let i = 0; i < 1000 && size() <= before + 100_000; i++) await sleep(10);
   child.kill("SIGKILL");
-  yes((await ended).out === "" && fs.existsSync(join(root, "app.db-journal")), "it wasn't stopped half way");
-  // Read or written next, the file is put back first.
-  await fails(plan({ file: "app.db", root, migrations: slow, open }), "Unavailable", /last write to the database didn't finish/);
+  yes((await ended).out === "" && size() > before && fs.existsSync(join(root, `app.db-${kept}`)), "it wasn't stopped half way");
+  // Read or written next, the file is put back first. What a WAL holds that wasn't saved is
+  // nobody's.
+  if (kept === "journal") await fails(plan({ file: "app.db", root, migrations: slow, open }), "Unavailable", /last write to the database didn't finish/);
   same((await migrate({ file: "app.db", root, migrations: slow.slice(0, 1), open })).applied, []);
   same(raw(root, "select distinct age from people"), [{ age: 1 }]);
   same((await plan({ file: "app.db", root, migrations: slow, open })).pending.length, 2);

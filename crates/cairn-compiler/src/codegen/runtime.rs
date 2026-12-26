@@ -669,8 +669,9 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
 
 /// The loader, with `llm.mjs` read into it where it says `@join llm` (decision 0114). That
 /// one is a file of its own, whose `export`s are for `scripts/test-llm.mjs`: joined, its names
-/// are the loader's. `db-sqlite.mjs` and `db.mjs` go in where it says `@join db` (decision
-/// 0113), without what they need only alone and what only `cairn db` uses.
+/// are the loader's. `db.mjs` goes in where it says `@join db` (decision 0113), without what it
+/// needs only alone and what only `cairn db` uses, and before it, between two `@text` lines, what
+/// a process of its own runs (decision 0123): `as_shipped` makes one string of that.
 fn whole_loader() -> &'static str {
     static WHOLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     WHOLE.get_or_init(|| {
@@ -688,13 +689,18 @@ fn whole_loader() -> &'static str {
         }
         let (before, after) = out.split_once("// @join db").expect("the loader joins it");
         let after = after.split_once('\n').map_or("", |(_, after)| after);
-        format!("{before}{}{}{after}", joined(DB_SQLITE), joined(DB))
+        let text = [DB_SQLITE, DB_ENGINE].map(joined).concat();
+        format!(
+            "{before}// @region db-text: left out with the db region (`loader_js_for`).\n// @text DB_ENGINE\n{text}// @end-text\n// @end db-text\n{}{after}",
+            joined(&without_region(DB, "db-alone", ""))
+        )
     })
 }
 
 const LOADER: &str = include_str!("loader.mjs");
 const LLM: &str = include_str!("llm.mjs");
 const DB_SQLITE: &str = include_str!("db-sqlite.mjs");
+const DB_ENGINE: &str = include_str!("db-engine.mjs");
 const DB: &str = include_str!("db.mjs");
 const DB_COMMAND: &str = include_str!("db-command.mjs");
 
@@ -715,11 +721,13 @@ pub fn db_command(given: &str) -> String {
     format!("const GIVEN = {given};\n{host}{own}{DB_COMMAND}")
 }
 
-/// One of the database's two files as it is in the loader.
+/// One of the database's files as it is in the loader.
 fn joined(src: &str) -> String {
-    let own = without_region(src, "db-alone", "");
-    without_region(&own, "db-migrate", "")
-        .lines()
+    let own = match src.contains("// @region db-migrate:") {
+        true => without_region(src, "db-migrate", ""),
+        false => src.to_string(),
+    };
+    own.lines()
         .filter(|l| !l.starts_with("import {") && !l.starts_with("export {"))
         .map(|l| format!("{l}\n"))
         .collect()
@@ -872,7 +880,7 @@ const LLM_REGIONS: [&str; 7] = [
 
 /// The regions of the loader only a module that has a database has.
 const DB_REGIONS: [&str; 9] = [
-    "db-sqlite",
+    "db-text",
     "db",
     "db-own",
     "db-options",
@@ -957,11 +965,29 @@ fn without_region(src: &str, name: &str, stub: &str) -> String {
 /// stays, and so does each line, so a place in an error is still one to look at. That is safe
 /// because no string or template literal in the loader spans lines, which
 /// `the_loader_has_no_string_that_spans_lines` holds it to.
+///
+/// What is between `// @text NAME` and `// @end-text` is JavaScript for another process: it
+/// ships as `const NAME = "...";`, stripped in the same way.
 fn as_shipped(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut in_block = false;
+    let mut text: Option<(&str, String)> = None;
     for (i, line) in src.lines().enumerate() {
         let t = line.trim();
+        if let Some(name) = t.strip_prefix("// @text ") {
+            text = Some((name, std::mem::take(&mut out)));
+            continue;
+        }
+        if t == "// @end-text" {
+            if let Some((name, before)) = text.take() {
+                let own = std::mem::replace(&mut out, before);
+                out.push_str(&format!(
+                    "const {name} = {};\n",
+                    crate::diag::json_str(&own)
+                ));
+            }
+            continue;
+        }
         if in_block {
             in_block = !t.ends_with("*/");
             continue;
@@ -1204,14 +1230,18 @@ mod loader_tests {
         let parts = [
             declared(LOADER),
             declared(LLM),
-            declared(&joined(DB_SQLITE)),
-            declared(&joined(DB)),
+            declared(&joined(&without_region(DB, "db-alone", ""))),
         ];
-        assert!(parts[0].len() > 100 && parts[1].len() > 20 && parts[2].len() > 20);
-        for (i, one) in parts.iter().enumerate() {
-            for other in &parts[i + 1..] {
-                let both: Vec<&String> = one.intersection(other).collect();
-                assert!(both.is_empty(), "{both:?}");
+        // The database's other two are a module of their own.
+        let engine = [declared(&joined(DB_SQLITE)), declared(&joined(DB_ENGINE))];
+        assert!(parts[0].len() > 100 && parts[1].len() > 20 && parts[2].len() > 10);
+        assert!(engine[0].len() > 20 && engine[1].len() > 2);
+        for parts in [&parts[..], &engine[..]] {
+            for (i, one) in parts.iter().enumerate() {
+                for other in &parts[i + 1..] {
+                    let both: Vec<&String> = one.intersection(other).collect();
+                    assert!(both.is_empty(), "{both:?}");
+                }
             }
         }
         // Read in whole, in its place, with none of its `export`s left.
@@ -1273,7 +1303,15 @@ mod loader_tests {
                 })
                 .count()
         };
-        assert_eq!(code(&shipped), code(whole_loader()));
+        // The text for another process is one line, which holds as many.
+        let own = shipped
+            .lines()
+            .find_map(|l| l.strip_prefix("const DB_ENGINE = ")?.strip_suffix(';'))
+            .expect("the engine's text");
+        let own = crate::json::parse(own).expect("it is JSON");
+        let own = own.as_str().unwrap();
+        assert!(code(own) > 500 && !own.contains("\nimport ") && !own.contains("\nexport "));
+        assert_eq!(code(&shipped) - 1 + code(own), code(whole_loader()));
         assert!(
             shipped.lines().all(|l| l == l.trim() && !l.is_empty()),
             "no line has space around it"

@@ -1245,6 +1245,18 @@ Record: [0121](../decisions/0121-what-the-database-keeps-of-its-tables.md).
 
 Record: [0122](../decisions/0122-a-fix-shows-the-line-it-writes.md).
 
+### 0123: a statement can be stopped
+
+**Problem.** SQLite ran on the program's own thread, so one slow statement stopped every request, timer and Ctrl-C until it was done, and one that sorted a join wrote 4.7 GB to a temporary file in 8 seconds. `node:sqlite` has no way to interrupt a statement.
+
+**Options.** Leave it and warn; a worker thread, which Node can't end while it is inside SQLite; another build of SQLite that can be interrupted; or a process, which the system can end at any moment.
+
+**Chosen.** The last. Up to four processes for a program, each doing one statement or one transaction at a time. A second thread in each watches the first, and ends the process at 10 seconds (`seconds` in `cairn.toml`), at 512 MB of growth, or when the program is gone. Cancelling a task stops its statement. The code travels in the loader and goes to Node on its standard input, so there is no extra file to deploy. New databases use SQLite's WAL, without which one long read still kept everybody from saving.
+
+**Cost.** One row by its key takes 0.06 ms and not 0.03; 20,000 writes in one transaction 800 ms and not 116; opening 122 ms and not 10; about 38 MB for each process. Four slow statements at once still make a fifth wait.
+
+Record: [0123](../decisions/0123-a-statement-can-be-stopped.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

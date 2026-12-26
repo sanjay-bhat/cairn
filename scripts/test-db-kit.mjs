@@ -14,7 +14,7 @@ const FROM = resolve(option("--from") ?? SOURCE);
 const { OWN_DB, makeDb, migrate, plan } = await import(pathToFileURL(join(FROM, "db.mjs")));
 const Raw = sqlite.Database ?? sqlite.DatabaseSync;
 const self = join(import.meta.dirname, "test-db.mjs");
-const again = (more) => spawn(process.execPath, [...(typeof Deno === "undefined" ? [] : ["run", "-A"]), self, "--from", FROM, ...more], { stdio: ["ignore", "pipe", args.includes("--first") ? "ignore" : "inherit"] });
+const again = (more, flags = []) => spawn(process.execPath, [...(typeof Deno === "undefined" ? flags : ["run", "-A"]), self, "--from", FROM, ...more], { stdio: ["ignore", "pipe", args.includes("--first") ? "ignore" : "inherit"] });
 const said = (child) =>
   new Promise((done) => {
     let out = "";
@@ -64,16 +64,35 @@ const raw = (root, sql, file = "app.db") => {
     if (sql !== undefined) db.close();
   }
 };
+// A database as `migrate` made one before decision 0123: it keeps a journal, and not a WAL.
+const older = (root) => {
+  const db = raw(root);
+  same(db.prepare("pragma journal_mode = delete").get().journal_mode, "delete");
+  db.close();
+  return root;
+};
+// Nobody has it locked: at once, or, where a process of its own had it, once that has ended.
+const unlocked = async (root) => {
+  for (let i = 0; ; i++) {
+    try {
+      return raw(root, "begin exclusive; commit");
+    } catch (e) {
+      if (!args.includes("--processes") || i === 100) throw e;
+    }
+    await sleep(10);
+  }
+};
 const live = new Set();
 const COVERS = { "Db.Read": ["Db.Read"], "Db.Write": ["Db.Read", "Db.Write"], Db: ["Db", "Db.Read", "Db.Write"], none: [] };
-const program = (statements, { grant = "Db.Write", root, file = "app.db", files = FILES, section, open: opens = open, ...rest } = {}) => {
-  const db = makeDb({
+const program = (statements, { grant = "Db.Write", root, file = "app.db", files = FILES, section, processes = args.includes("--processes"), driver = processes ? undefined : open, ...rest } = {}) => {
+  const given = {
     granted: (c) => COVERS[grant].includes(c),
     panic: (text) => {
       throw new Error(`panic: ${text}`);
     },
-    db: { file: root === undefined ? undefined : file, root, section: section ?? { v: 1, dialect: "sqlite", migrations: hashed(files), statements }, open: opens, memory: root === undefined ? files : null, wait: 250, ...rest },
-  });
+    db: { file: root === undefined ? undefined : file, root, section: section ?? { v: 1, dialect: "sqlite", migrations: hashed(files), statements }, driver, memory: root === undefined ? files : null, wait: 250, ...rest },
+  };
+  const db = Object.assign(makeDb(given), { given });
   live.add(db);
   return db;
 };
@@ -111,4 +130,4 @@ const NAMES = read("select id, name from people order by id", "", "id:long name:
 const COUNT = read("select count(*) from people", "", "n:long");
 const n = async (db, h, i) => JSON.parse(await db.query(h, i, "[]"))[0].n;
 
-export { args, option, SOURCE, FROM, Raw, self, again, said, sleep, FILES, sha, hashed, read, write, roots, folder, open, ready, raw, live, COVERS, program, opened, tests, test, same, yes, fails, refuses, ADD, NAMES, COUNT, n, OWN_DB, makeDb, migrate, plan };
+export { args, option, SOURCE, FROM, Raw, self, again, said, sleep, FILES, sha, hashed, read, write, roots, folder, open, ready, raw, older, unlocked, live, COVERS, program, opened, tests, test, same, yes, fails, refuses, ADD, NAMES, COUNT, n, OWN_DB, makeDb, migrate, plan };

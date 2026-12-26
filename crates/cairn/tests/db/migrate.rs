@@ -355,7 +355,7 @@ fn a_locked_database_and_a_missing_node_are_told() {
         "db/0002-ages.sql",
         "alter table users add column age integer;\n",
     );
-    let held = "const { DatabaseSync } = await import('node:sqlite'); const db = new DatabaseSync('data/shop.db'); db.exec('begin immediate'); console.log('held'); await new Promise((r) => process.stdin.once('data', r)); process.exit();";
+    let held = "const { DatabaseSync } = await import('node:sqlite'); const db = new DatabaseSync('data/shop.db'); db.exec('begin immediate'); console.log('held'); await new Promise((r) => process.stdin.once('data', r)); db.close(); process.exit();";
     let mut other = Command::new(&shop.node)
         .args(["--input-type=module", "-e", held])
         .current_dir(&shop.dir)

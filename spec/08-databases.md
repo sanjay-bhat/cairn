@@ -86,14 +86,24 @@ The compiler can't tell a time from a count, since both are `integer`: that is t
 | `Duplicate(Key)` | Another row has this already; `Key` is the columns, like `users.email` |
 | `BrokenReference` | A row refers to one that isn't there, or is referred to by one that is |
 | `CheckFailed(Why)` | A `check` of the table's, or a column that may not be null |
-| `Busy` | Something else had the database for as long as this waited, five seconds |
-| `TooLarge(Limit)` | An answer over 100,000 rows or 64 MB |
+| `Busy` | Something else had the database for as long as this waited, five seconds, or the task was cancelled |
+| `TimedOut(After)` | The statement ran for longer than it may, and was stopped |
+| `TooLarge(Limit)` | An answer over 100,000 rows or 64 MB, or a statement that needed more than 512 MB of memory, which was stopped |
 | `BudgetExceeded(Capability, Limit)` | A limit of the host's on this run; no host sets one yet |
 | `Failed(Why)` | Anything else |
 
 No message holds a value the statement was given.
 
-**A slow statement can't be stopped.** SQLite runs on the program's own thread, and until a statement is done nothing else in the program runs: not a timeout, nor another request a server has. A cancelled task stops at its next `await`.
+### How long a statement may run
+
+A statement runs beside the program, which goes on meanwhile, and one that runs for too long is stopped ([decision 0123](../docs/decisions/0123-a-statement-can-be-stopped.md)):
+
+- **The limit is 10 seconds**, or `seconds` under `[database]` in `cairn.toml`, a whole number from 1 to 3600. A built program is told with `--database-seconds`. It is `TimedOut`, with the limit it passed.
+- **A cancelled task's statement is stopped with it.** So `await db.Query<Order>(sql).WithTimeout(Duration.Seconds(2))` is a shorter limit for one statement.
+- **Nothing a stopped statement did is saved.** If it was in a transaction, all of that is undone, and later statements on the `tx` are `Failed`. The limit is on statements, never on saving what a transaction did, so a `TimedOut` always means that nothing was.
+- **Up to four statements or transactions run at once** in a program, all its requests counted together. Another waits its turn, and is `Busy` after five seconds. On one `Db`, they are done one at a time and in the order they were asked.
+
+This holds on Node, where the database is promised. In `cairn test`, a statement runs in the tests' own process and nothing stops it.
 
 ## Transactions
 
@@ -132,6 +142,7 @@ A project with a database says so in `cairn.toml` and keeps numbered SQL files i
 [database]
 dialect = "sqlite"
 file = "data/shop.db"
+seconds = 10            # how long one statement may run; 10 if it isn't said
 ```
 
 ```text
@@ -150,7 +161,7 @@ db/
 **`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, not even by making a file. **`cairn db migrate --apply`** applies all that are waiting, or none:
 
 - The database is copied first, beside itself, as `<file>.backup-` and the time, and the copy is named in the answer. It is the owner's to delete. A new database has nothing to copy.
-- One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole.
+- One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole. It is in SQLite's WAL mode, so nobody who reads holds up one who saves; one made before v0.1.2 keeps the mode it has.
 - A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand, and one that has tables and no migration of the project's: it is most likely another program's.
 - It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered, some get a `503`, and the log says why (`http.instance.failed`). Stop it first.
 - `--format json` gives the same as data. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).

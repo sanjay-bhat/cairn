@@ -92,12 +92,14 @@ What holds:
 - **One file.** It is the one the project or the command names, inside the project's folder, links followed. A journal beside it that names another file isn't handed to SQLite, which could delete that file.
 - **No program changes the tables.** Migrations are applied by `cairn db migrate --apply`, which a person types: all of them or none, after a copy is made. Without `--apply` it lists the tables whose rows they would delete or write over.
 - **Nothing acts behind a statement.** A database with a trigger in it isn't opened. Tables that another tool added can't be named by any program ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)).
+- **A statement ends.** On Node each runs in a process apart from the program, which is ended when the statement has run for 10 seconds (or what `cairn.toml` says), when it has made that process grow by 512 MB, when its task is cancelled, and when the program is gone. Nothing it did is saved. It writes no temporary file, so it can't fill the disk while it works. The process has an empty environment ([decision 0123](decisions/0123-a-statement-can-be-stopped.md)).
 - **A model's program in code mode has no database.** Give it a tool that asks one.
 
 What isn't claimed:
 
-- **That one question can't hold up the rest.** Nothing can interrupt a statement that is running, so a slow one stops the whole program until it is done, a server's other requests with it. Index what strangers can ask by, and put a `limit` on what they can list.
-- **That a statement can't fill the disk.** Sorting more than fits in memory goes to a temporary file, also under `Db.Read`. One that joins a table to itself with nothing to hold it wrote 4.7 GB in 8 seconds. Only the program's author can write such a statement; a value can't make one.
+- **That slow questions can't hold up the rest.** Four statements run at once, so four slow ones hold up everybody else until they are stopped, and those who waited for 5 seconds are told `Busy`. Index what strangers can ask by, put a `limit` on what they can list, and choose a lower limit if they can start the slow ones. Someone who starts one and goes away doesn't stop it.
+- **That a program can't fill the disk.** What it saves stays, one save at a time. A single statement that writes for its 10 seconds fills what it can, and gives it back when it is stopped.
+- **Any limit on time in `cairn test`, or on Deno and Bun,** where a statement runs in the program's own process.
 - **Which rows.** `Db.Read` reads every table. Who may see which row is the program's to check.
 - **Anything against somebody who can write the file.** It isn't encrypted or signed, and neither are the copies that `migrate` leaves beside it. They hold everything the database does, so keep them as carefully and out of git. A new database can be read by whoever your system lets read a new file, which on most is everyone with an account; a copy is as private as its original.
 

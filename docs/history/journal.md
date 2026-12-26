@@ -5880,3 +5880,13 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Quotes go before the `;`.** `Console.Print("Hello);` was told to close its string at the end of the line, after the bracket. Following that advice made it worse.
 - **A claim taken back.** The benchmark's page said that Cairn was 3 points behind TypeScript. 69 of 72 against 72 of 72 is a gap that chance alone gives one time in four. It says so now.
 - **Spent: $3.54 of the $9 agreed.** Every batch's worst case is written down before it is sent, and one that wouldn't fit isn't. It refused one of ours.
+
+## 2026-12-26: a kitchen for the database
+
+- **What other languages do about a query that never ends.** They stop it. Python's and Rust's SQLite can be interrupted from another thread; Node's can't, and a thread stuck inside SQLite can't be ended either. A process can (decision 0123).
+- **One process for each running copy of a program** was the first idea, and it lasted until we counted: a busy server has up to 256 copies. It is four for the whole program now, lent to whoever asks, and a second is started only when somebody has waited 25 ms.
+- **The limit on memory was going to be 256 MB.** The largest answer we allow, 64 MB, makes the process grow by 225 on its own. It is 512.
+- **It costs 0.03 ms a question,** which nobody will feel, and seven times as long for 20,000 writes in a row in one transaction, which somebody might: 800 ms and not 116.
+- **The whole thing worked, and people still waited.** A real server, two endless questions and a hundred ordinary requests, some of them saving: somebody waited 3.6 seconds. As SQLite comes, nothing can be saved while anybody reads. Its other way of saving, WAL, doesn't mind readers. New databases use it; one made by v0.1.1 is left as it is, and the guide says how to change it.
+- **A visitor who closes the page doesn't stop their question.** We wrote in the guide that they do. The test we had written for it had failed, and the server has always finished what it began, for good reason if it was saving something. The guide says that now.
+- **A safety check that no test missed when it was gone.** A program that is killed must leave no process behind, and the test for that passed with the check taken out: the program in the test had politely closed its database before we got to kill it. It waits to be killed now. All 152 checks of the database are taken out in turn, and a test fails each time.

@@ -900,6 +900,12 @@ Decision 122 started with an experiment, which is science-speak for "we broke 26
 
 Then we read the failures, which is the part everybody skips. The message said "write a field". Lovely. What does a field *look* like? The compiler knew, to the letter: it had the corrected line in its pocket and handed it only to editors. That is a waiter who tells you the soup is good and won't say what's in it. Now it shows you the line. Four in five come back working, and the same trick helps you, who are not a small model.
 
+Decision 123 is about a restaurant with one cook. The database used to live inside your program, on the same thread as everything else, so while it worked on one order nobody else got so much as a glass of water. Usually that took a millisecond. Then somebody orders "every customer matched with every other customer, sorted", and the kitchen is gone for the evening. Nothing could stop it. Not a timer, not Ctrl-C, not shouting.
+
+Now the cooks have a kitchen of their own, four of them, and there is a clock on the wall. Ten seconds, and the dish is taken away, half made, and you're told so. Nothing half made is ever served: whatever that order had begun to change is put back as it was.
+
+Here is the funny part. We built the kitchen, sent in two impossible orders and a hundred ordinary ones, and the ordinary ones *still* waited. Reading was fine. Saving wasn't, because the pantry has a rule that nobody may put anything on a shelf while somebody is reading the labels. SQLite has a better rule for that, and you have to ask for it. We ask now. If we had tried it with one customer, as one does, we would have gone home happy and wrong.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

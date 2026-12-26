@@ -1,0 +1,62 @@
+# 0123: The database is asked from processes of its own, so a statement can be stopped
+
+- Status: accepted (v0); it settles point 6 of [0113](0113-sqlite-first-and-smaller.md)
+- Date: 2026-12-26
+
+## Context
+
+SQLite did its work on the program's own thread. While a statement ran, nothing else did: no other request, no timer, no Ctrl-C, and nothing could stop it. On a laptop, a join of 10,000 rows to 10,000 with no index took 5 seconds of everybody's time, and one that sorts what it joined wrote 4.7 GB to a temporary file in 8 seconds. The guide and the threat model said so, and the maintainer asked what other languages do about it.
+
+Most can stop the statement. C#'s client for SQL Server gives every command 30 seconds unless told otherwise, though its SQLite one only waits that long for a lock. Python's `sqlite3` and Rust's `rusqlite` can interrupt a statement from another thread. Node's `node:sqlite`, which Cairn uses, can't, and has no setting that would.
+
+## Options
+
+1. **Leave it,** and warn where a join has no index. The warning is worth having, but it stops nothing.
+2. **A thread for the database.** The program would go on meanwhile. The statement still couldn't be stopped: Node can't end a thread that is inside SQLite.
+3. **Another SQLite,** compiled to WebAssembly or as a native addon, that can be interrupted. It adds a large dependency, or one that is compiled for each system, and the files are no longer opened by the SQLite that Node keeps up to date.
+4. **A process for the database.** The system can end one at any moment, and SQLite is made to survive that.
+
+## Decision
+
+The fourth, on Node.
+
+- **A statement may run for 10 seconds.** `seconds` under `[database]` in `cairn.toml` changes that, from 1 to 3600; a built program is told with `--database-seconds`. One that takes longer is stopped and gives `DbError.TimedOut(After)`.
+- **Cancelling a task stops its statement,** so `WithTimeout` on a query is a shorter limit for that one.
+- **A statement may make its process grow by 512 MB.** Sorting stays in memory (`temp_store`), where that limit sees it, and no temporary file is written. More is `TooLarge`.
+- **What was stopped wasn't saved,** nor was anything of the transaction it was in. The limit is on statements and never on the `commit`, so nobody is left wondering which it was.
+- **A program has up to four such processes,** shared by all that it is doing. One serves one statement at a time, or one transaction, so stopping it takes nothing from anybody else. A second is started when somebody has waited 25 ms for the first.
+- **The process holds nothing it could leak.** It has an empty environment, is told the file's path in a message and not on its command line, and gets its code from the program's loader, so there is still no extra file to deploy. It ends when the program does, however that ends, and in the middle of a statement too.
+- **A new database keeps what is being saved in a file beside it (WAL),** which SQLite puts back when the last program closes it. Otherwise one long read would keep everybody from saving until it was over, and being able to run others beside it would be worth little. A database made before stays as it was, and works as it did.
+
+`cairn test` asks its databases in its own process, as before: they are in memory, and one process for each test would cost more than the tests do. So do Deno and Bun, where the database isn't promised. There a statement can't be stopped.
+
+## Why
+
+Only a process can be ended from outside. Something has to do that even when the program's own thread is busy or the program is gone, so a second thread in the database's process watches the first, and it sleeps while nothing runs.
+
+Ten seconds, because a person has left by then and a report rarely needs more. It is shorter than the 30 of C#'s client for SQL Server, which is asked over a network.
+
+## Cost
+
+Measured on the maintainer's laptop, the old way and the new:
+
+| | In the program | In its own process |
+|---|---|---|
+| One row by its key | 0.03 ms | 0.06 ms |
+| 10,000 rows in one answer | 18 ms | 15 ms |
+| 300 writes, each saved by itself | 238 ms | 218 ms |
+| 20,000 writes in one transaction | 116 ms | 800 ms |
+| Opening the database | 10 ms | 122 ms |
+
+Each process holds about 38 MB to begin with. The loader of a program with a database is 138 KB unpacked.
+
+## Consequences
+
+- **Four slow statements at once still hold everybody up,** until one is stopped. A fifth waits, and is `Busy` after 5 seconds. This is a limit on the damage and not a cure: an index is.
+- **What is saved can still fill a disk,** one save at a time.
+- **512 MB is for one statement.** Four at once may take four times that.
+- An answer of 64 MB, the largest allowed, made the process grow by 225 MB, which is why the limit isn't lower.
+- `DbError` gains a case, as [0110](0110-the-librarys-errors-may-grow.md) lets it. `Busy` is also what a cancelled statement gives, and `TooLarge` also what one that needed too much memory does.
+- Somebody who starts a built program with Node's own `--permission` has to add `--allow-child-process --allow-worker`. The error says so.
+- A network drive that can't share memory between two processes keeps the old way of saving.
+- `with recursive` stays refused. It could come now, and nobody has asked.

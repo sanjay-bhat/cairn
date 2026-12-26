@@ -4,6 +4,7 @@
 //! tests say so and pass.
 
 mod example;
+mod limit;
 mod migrate;
 
 use std::path::{Path, PathBuf};

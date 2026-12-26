@@ -22,11 +22,11 @@ test("one connection for a run, and the same `Db` each time it is asked for", as
       made++;
     }
   };
-  const db = program([NAMES], { root: await ready(), open: () => ({ DatabaseSync: Counted }) });
+  const db = program([NAMES], { root: await ready(), driver: () => ({ DatabaseSync: Counted }) });
   const [a, b] = await Promise.all([db.open(), db.open()]);
   same([a, await db.open(), made], [b, a, 1]);
   // The class itself, or a module with it under either of the names Node has given it.
-  for (const given of [Raw, { Database: Raw }, { DatabaseSync: Raw }]) await opened([NAMES], { root: await ready(), open: () => given });
+  for (const given of [Raw, { Database: Raw }, { DatabaseSync: Raw }]) await opened([NAMES], { root: await ready(), driver: () => given });
 });
 test("a database that isn't there, or a host with none, is Unavailable", async () => {
   const root = folder();
@@ -34,7 +34,7 @@ test("a database that isn't there, or a host with none, is Unavailable", async (
   same(fs.readdirSync(root), [], "opening it");
   await fails(program([NAMES], { root, file: undefined }).open(), "Unavailable", /./);
   await fails(program([NAMES], { root: join(root, "no") }).open(), "Unavailable", /folder/);
-  for (const opens of [null, () => undefined, () => ({}), () => { throw new Error("no such module"); }]) await fails(program([NAMES], { root, open: opens }).open(), "Unavailable", /Node 24\.20/);
+  for (const opens of [null, () => undefined, () => ({}), () => { throw new Error("no such module"); }]) await fails(program([NAMES], { root, driver: opens }).open(), "Unavailable", /Node 24\.20/);
   const bare = makeDb({ granted: () => true, panic: () => {} });
   await fails(bare.open(), "Unavailable", /gives it no database/);
   fs.writeFileSync(join(root, "app.db"), "this isn't a database, whatever its name says it is. ".repeat(40));
@@ -104,7 +104,7 @@ test("under `Db.Read` the file is open for reading only, and so is one in memory
         made = this;
       }
     };
-    await opened([NAMES], { grant: "Db.Read", open: () => Kept, ...where });
+    await opened([NAMES], { grant: "Db.Read", driver: () => Kept, ...where });
     made.setAuthorizer(null);
     let code = 0;
     try {
@@ -181,7 +181,7 @@ test("extensions are off, attaching is limited to none, and the engine is on its
       made = this;
     }
   };
-  await opened([NAMES], { open: () => Kept, root: await ready() });
+  await opened([NAMES], { driver: () => Kept, root: await ready() });
   const attempt = (f) => {
     try {
       f();
@@ -209,19 +209,19 @@ test("a host that can't hold a program to its grant is refused", async () => {
         return Object.assign(as, typeof change === "function" ? change(real) : change);
       }
     };
-  await opened([NAMES], { root, open: without({}) });
+  await opened([NAMES], { root, driver: without({}) });
   const has = { root };
-  await fails(program([NAMES], { ...has, open: without({ setAuthorizer: undefined }) }).open(), "Unavailable", /to its grant/);
-  await fails(program([NAMES], { ...has, open: without({ setAuthorizer: () => {} }) }).open(), "Unavailable", /doesn't ask/);
+  await fails(program([NAMES], { ...has, driver: without({ setAuthorizer: undefined }) }).open(), "Unavailable", /to its grant/);
+  await fails(program([NAMES], { ...has, driver: without({ setAuthorizer: () => {} }) }).open(), "Unavailable", /doesn't ask/);
   const quiet = (d) => ({ prepare: (sql) => Object.assign(d.prepare(sql), { iterate: () => ({ next: () => ({ done: true }) }) }) });
-  await fails(program([NAMES], { ...has, open: without(quiet) }).open(), "Unavailable", /every failure/);
-  await fails(program([NAMES], { ...has, open: without((d) => ({ exec: (sql) => { try { return d.exec(sql); } catch { throw new Error("no"); } } })) }).open(), "Unavailable", /every failure/);
-  await fails(program([NAMES], { ...has, open: without({ limits: undefined }) }).open(), "Unavailable", /to its grant/);
-  await fails(program([NAMES], { ...has, open: without({ limits: { attach: 10 } }) }).open(), "Unavailable", /limits/);
+  await fails(program([NAMES], { ...has, driver: without(quiet) }).open(), "Unavailable", /every failure/);
+  await fails(program([NAMES], { ...has, driver: without((d) => ({ exec: (sql) => { try { return d.exec(sql); } catch { throw new Error("no"); } } })) }).open(), "Unavailable", /every failure/);
+  await fails(program([NAMES], { ...has, driver: without({ limits: undefined }) }).open(), "Unavailable", /to its grant/);
+  await fails(program([NAMES], { ...has, driver: without({ limits: { attach: 10 } }) }).open(), "Unavailable", /limits/);
   // For a test, whose limits are set again once its migrations are in.
-  await opened([NAMES], { open: without({}) });
+  await opened([NAMES], { driver: without({}) });
   const fixed = (d) => ({ limits: new Proxy(d.limits, { get: (l, k) => l[k], set: () => true }) });
-  await fails(program([NAMES], { open: without(fixed) }).open(), "Unavailable", /limits/);
+  await fails(program([NAMES], { driver: without(fixed) }).open(), "Unavailable", /limits/);
 });
 test("a section that isn't one is refused", async () => {
   const good = { v: 1, dialect: "sqlite", migrations: hashed(FILES), statements: [NAMES] };
@@ -407,7 +407,7 @@ test("too many rows, or too many bytes, is TooLarge, and reading stops there", a
     }
   };
   const many = "from pairs a join pairs b on b.a <= 4";
-  const [db, h] = await opened([read("select a from pairs", "", "a:long"), read("select a from pairs where a <= 100000", "", "a:long"), read("select name from people, pairs where people.id = 1 and pairs.a <= 9", "", "name:string"), read(`select a.a ${many}`, "", "a:long"), read("select name from people, pairs where people.id = 2 and pairs.a <= 9", "", "name:string"), NAMES], { root, open: () => Counted });
+  const [db, h] = await opened([read("select a from pairs", "", "a:long"), read("select a from pairs where a <= 100000", "", "a:long"), read("select name from people, pairs where people.id = 1 and pairs.a <= 9", "", "name:string"), read(`select a.a ${many}`, "", "a:long"), read("select name from people, pairs where people.id = 2 and pairs.a <= 9", "", "name:string"), NAMES], { root, driver: () => Counted });
   await fails(db.query(h, 0, "[]"), "TooLarge", "100000");
   same(JSON.parse(await db.query(h, 1, "[]")).length, 100_000);
   steps = 0;
@@ -527,7 +527,7 @@ test("a test's database is the program's once its migrations are in", async () =
         made = this;
       }
     };
-    const [db] = await opened([NAMES, COUNT], { grant, open: () => Kept });
+    const [db] = await opened([NAMES, COUNT], { grant, driver: () => Kept });
     const code = (sql) => {
       try {
         made.exec(sql);
@@ -547,22 +547,4 @@ test("a test's database is the program's once its migrations are in", async () =
     same(Number(made.prepare("pragma foreign_keys").get()[0]), 1, "references");
     db.close();
   }
-});
-test("a slow statement holds the thread until it is done", async () => {
-  // Not a defence: what decision 0113 says can't be helped, kept here so that the day a host
-  // can stop one, this fails and the documentation is changed.
-  const root = await ready();
-  raw(root, "with recursive c (x) as (select 1 union all select x + 1 from c where x < 2000) insert into pairs select x, x, null from c");
-  const [db, h] = await opened([read("select count(*) from pairs a, pairs b where a.a + 0 < b.b + 0", "", "n:long")], { root });
-  let ticks = 0;
-  const timer = setInterval(() => ticks++, 1);
-  await sleep(20);
-  const before = ticks;
-  const from = performance.now();
-  const running = db.query(h, 0, "[]");
-  const took = performance.now() - from;
-  same(ticks, before);
-  clearInterval(timer);
-  same(JSON.parse(await running)[0].n, 1999000);
-  yes(took > 10, `it took ${took} ms`);
 });

@@ -57,6 +57,8 @@ jobs:
           echo "seed ${{ github.run_number }}"
           node scripts/test-sql.mjs --seed "${{ github.run_number }}"
           node scripts/test-db.mjs
+          # Each of its defences taken out in turn, and a test has to notice.
+          node scripts/test-db.mjs --defences
       - name: Run the examples that compile, with and without --release
         run: |
           for f in examples/01-hello.crn examples/11-numbers.crn; do
@@ -129,6 +131,9 @@ jobs:
         run: node scripts/test-codemode.mjs
       - name: The quick start works as it is written
         run: node scripts/test-quick-start.mjs
+      # A process is ended another way here, and files that are open can't be removed.
+      - name: The database, asked through processes of its own
+        run: node scripts/test-db.mjs --processes
 
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The
@@ -246,6 +251,7 @@ jobs:
           node scripts/test-codemode.mjs
           cargo test --locked -p cairn --test http_serve --test http_client --test steps --test run_memory --test grants --test db
           node scripts/test-db.mjs
+          node scripts/test-db.mjs --processes
           node scripts/test-quick-start.mjs
           node scripts/test-database-guide.mjs
       # `node:sqlite` changes from release to release, and what the loader leans on in it has
@@ -256,6 +262,7 @@ jobs:
           node -e 'if (process.version !== "v24.20.0") throw new Error(`this is ${process.version}`)'
           cargo test --locked -p cairn --test db
           node scripts/test-db.mjs
+          node scripts/test-db.mjs --processes
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable

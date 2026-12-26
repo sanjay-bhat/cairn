@@ -1,17 +1,14 @@
-// SQLite for `Std.Db`, shut tight: how `db.mjs` opens it, what crosses to and from it, how its
-// failures read, and what `cairn db migrate` and a test do to it. See `db.mjs`, which is the
-// program's half and says how the two are joined to the loader.
+// SQLite for `Std.Db`, shut tight: how `db-engine.mjs` opens it, what crosses to and from it,
+// how its failures read, and what `cairn db migrate` and a test do to it. `db.mjs` is the
+// program's half, and says how the three are joined to the loader.
 //
 // No message made here holds a value, a path or a statement's text.
 
-// @region db-alone: what the loader has already, under the same names. Left out when joined.
 const apply = Reflect.apply;
 const isInteger = Number.isInteger;
 const asIntN = BigInt.asIntN;
 const CorePromise = Promise;
-// @end db-alone
 
-// @region db-sqlite: left out of a module that binds none of `cairn:db`.
 const dbParse = JSON.parse;
 const dbQuote = JSON.stringify;
 const dbTimer = globalThis.setTimeout;
@@ -661,7 +658,6 @@ const dbDriver = async (open) => {
     return undefined;
   }
 };
-// @end db-sqlite
 
 // @region db-test: how migrations are applied, by `cairn db migrate`, and for a test in a
 // database of its own. No program's loader has it.

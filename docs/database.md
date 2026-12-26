@@ -405,13 +405,24 @@ rm db/0003-forget.sql
 npx --no-install cairn check
 ```
 
-## 11. One slow question holds up everyone
+## 11. One slow question
 
-SQLite does its work inside your program, on the one thread that does everything else. While a statement runs, nothing else does: no other request, no timer, no Ctrl-C. Nothing can stop it half way, either.
+Somebody will ask your database something enormous one day, and it will probably be you. SQLite works in a process of its own, so the rest of your program goes on meanwhile: other requests are answered, timers fire, Ctrl-C works. And it doesn't go on for ever. After 10 seconds the statement is stopped, whoever asked gets a `DbError.TimedOut`, and nothing it had begun to write is kept.
 
-For a drill and a ladder that is about a millisecond. For a join that has to compare every row with every row, it is not. We measured one with no index to help it, on a laptop:
+To choose another limit, say so in `cairn.toml`, in whole seconds from 1 to 3600:
 
-| Rows on each side | Everyone waits |
+```toml
+[database]
+dialect = "sqlite"
+file = "data/lent.db"
+seconds = 30
+```
+
+For one question that has to be quicker than the rest, `await Lent(db).WithTimeout(Duration.Seconds(2))` stops it after two, and so does cancelling the task it is in. A visitor who closes the page stops nothing: a server finishes a request it has begun.
+
+This is a seat belt, not a better road. Up to four statements run at once, so four enormous ones make the fifth person wait, and after five seconds that person is told `Busy`. What a statement costs is mostly up to you. We measured a join with no index to help it, on a laptop:
+
+| Rows on each side | It takes |
 |---|---|
 | 3,000 | 0.45 s |
 | 10,000 | 5 s |
@@ -420,9 +431,15 @@ Three times the rows, about ten times the wait. So:
 
 - **Put an index on what you search and join by.** `create index loans_by_who on loans (who);`, in a migration. A primary key and a `unique` column have one already.
 - **Say `limit`** when a list is for a person to read.
-- **Do the heavy report somewhere else**: in another process, on a copy of the file.
+- **Do the heavy report somewhere else**: on a copy of the file, with a limit of its own.
 
-An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooLarge`.
+An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooLarge`. So is one that needs more than 512 MB to sort.
+
+People who read don't hold up people who save, either. That is how a database made since v0.1.2 is kept. One made by v0.1.1 still works, but there somebody's long question can make a save wait. To change it, stop the service and run this once:
+
+```sh
+node -e 'new (require("node:sqlite").DatabaseSync)("data/lent.db").exec("pragma journal_mode = wal")'
+```
 
 ## 12. Backups
 
@@ -471,9 +488,10 @@ Every call gives a `Result`, and a `DbError` says why it failed:
 | `Duplicate("loans.thing_id")` | Another row has that. Usually an answer for your user, as above |
 | `BrokenReference` | The row points at one that isn't there, or others point at the one you are deleting |
 | `CheckFailed(why)` | A `check` of the table's said no, or something that can't be null was |
-| `Busy` | Somebody else was writing for five seconds. Say so, and have them try again |
+| `Busy` | Somebody else had the database for five seconds. Say so, and have them try again. Also what a cancelled task gets |
+| `TimedOut(after)` | It ran for longer than it may, and was stopped ([above](#11-one-slow-question)). Nothing of it was saved |
 | `WrongSchema(why)` | The tables aren't the ones the program was checked against. `cairn db migrate` says how |
-| `TooLarge(limit)` | More rows, or bytes, than one answer may have. Ask for fewer |
+| `TooLarge(limit)` | More rows, or bytes, than one answer may have, or more memory than one may use. Ask for less |
 | `Unavailable(why)` | No database here, or not one that can be opened |
 | `Refused(why)` | This run isn't granted that, or the value can't be stored |
 | `Failed(why)` | Anything else |
@@ -491,14 +509,14 @@ npx --no-install cairn build
 node --max-semi-space-size=8 lent.mjs --grant Db,Serve,Clock --database data/lent.db --listen 127.0.0.1:8432
 ```
 
-It too refuses to start on a database that is behind. The order for a new version is: stop, `cairn db migrate --apply`, start.
+If `cairn.toml` says `seconds`, say that too, with `--database-seconds 30`: those two files don't know it. It too refuses to start on a database that is behind. The order for a new version is: stop, `cairn db migrate --apply`, start.
 
 An agent that works on your project can ask `cairn mcp` for the tables, with its `schema` tool ([coding agents](agents.md)). It is told what the migrations make, and never sees a row.
 
 ## Not there yet
 
 - **Postgres, or any database but SQLite.** The same `Db` is meant for it.
-- **Hosts other than Node.** Deno and Bun aren't promised, and an edge worker has no disk to keep a file on.
+- **Hosts other than Node.** Deno and Bun aren't promised, and nothing stops a slow statement there. An edge worker has no disk to keep a file on.
 - **A database for a program a model wrote.** [Code mode](quick-start.md) gives such a program tools, and nothing else.
 - **A way back.** There are no "down" migrations. To undo one, write the next one, or go back to the copy.
 - **Columns of bytes**, `with recursive`, and searching by likeness.

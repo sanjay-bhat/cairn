@@ -65,7 +65,11 @@ node --max-semi-space-size=8 service.mjs --grant Serve,Net,Clock --listen 127.0.
 - **`--database`** is the file of a program that uses [a database](database.md), such as
   `--database data/shop.db`, inside the folder it is started in (or `--project`'s). The
   loader refuses to start on one that is behind the program's migrations: stop the old
-  version, run `cairn db migrate --apply`, and start the new one.
+  version, run `cairn db migrate --apply`, and start the new one. One statement may run for
+  10 seconds; `--database-seconds 30` says otherwise, as `seconds` in `cairn.toml` does for
+  `cairn run`. The database is asked from up to four small processes the loader starts, about
+  38 MB each, so a service's limits on processes and memory have to leave room for them. Under
+  Node's `--permission` they need `--allow-child-process --allow-worker`.
 - **`--max-semi-space-size=8`** is the one below.
 
 ## 4. The flag that is easy to leave out

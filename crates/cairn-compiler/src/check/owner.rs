@@ -239,6 +239,12 @@ impl Checker<'_> {
                 format!("each row is {a} `{owner}`'s"),
                 format!("add `{is}` to its `where`"),
             ),
+            // In `where` it would take away the rows on the left that have none beside them.
+            Reach::Joins => (
+                format!("this reads `{table}`, and doesn't say whose"),
+                format!("each row is {a} `{owner}`'s"),
+                format!("add `and {is}` to the `on` of its `left join`"),
+            ),
             Reach::Changes => (
                 format!("this changes `{table}`, and doesn't say whose"),
                 format!("each row is {a} `{owner}`'s"),

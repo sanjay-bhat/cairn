@@ -57,6 +57,8 @@ pub type Mark = (Role, Vec<u32>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
     Reads,
+    /// Read on the right of a `left join`, which gives the rows on its left either way.
+    Joins,
     Changes,
     /// A new row, whose owner is what is written in the column.
     Adds,
@@ -625,12 +627,18 @@ impl Checker<'_> {
     /// Notes each owned table of the innermost level, once its ties are found.
     pub(super) fn owe_level(&mut self, reach: Reach) {
         let sources = self.levels.last().map_or(&[][..], |l| &l.sources);
-        let held: Vec<(Span, Held, Vec<u32>)> = sources
+        let held: Vec<(Span, Reach, Held, Vec<u32>)> = sources
             .iter()
             .filter(|s| !s.hidden)
-            .filter_map(|s| Some((s.at, s.held.clone()?, s.ties.clone())))
+            .filter_map(|s| {
+                let reach = match reach {
+                    Reach::Reads if s.null => Reach::Joins,
+                    _ => reach,
+                };
+                Some((s.at, reach, s.held.clone()?, s.ties.clone()))
+            })
             .collect();
-        for (at, held, ties) in held {
+        for (at, reach, held, ties) in held {
             self.owe(at, reach, &held, ties);
         }
     }

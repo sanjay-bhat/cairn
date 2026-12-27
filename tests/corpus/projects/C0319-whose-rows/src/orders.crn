@@ -15,6 +15,10 @@ public async Result<Order?, DbError> Find(Db db, long id) uses Db.Read
 public async Result<List<Line>, DbError> Lines(Db db, Customer me, long order) uses Db.Read
     => await db.Query<Line>($"select item from lines where order_id = {order}");
 
+// In `where` it would leave out the items nobody ordered, so it goes in the join.
+public async Result<List<Line>, DbError> Shelf(Db db, Customer me) uses Db.Read
+    => await db.Query<Line>("select items.name as item from items left join lines on item = items.name");
+
 public async Result<long, DbError> Cancel(Db db, Customer me, long id) uses Db.Write
     => await db.Execute($"delete from orders where id = {id} or customer = {me}");
 

@@ -158,6 +158,22 @@ fn a_left_join_ties_the_table_it_joins_and_no_other() {
         "select n.text from orders o left join lines l on l.order_id = o.id and l.id = 99 join notes n on n.line_id is l.id where o.customer = {me}",
         &["notes"],
     );
+    // The message says to put it in the join, since `where` would drop the items without one.
+    let of = |sql| {
+        untied(&shop(), sql)
+            .into_iter()
+            .map(|t| t.1)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        of("select i.name, l.id from items i left join lines l on l.item = i.name"),
+        [Reach::Joins]
+    );
+    assert_eq!(
+        of("select i.name, l.id from items i join lines l on l.item = i.name"),
+        [Reach::Reads]
+    );
+    kept("select i.name, l.id from items i left join lines l on l.item = i.name and l.order_id in (select id from orders where customer = {me})");
     // A `where` on the joined table drops the rows it has none for.
     kept("select o.id, c.name from orders o left join customers c on c.id = o.customer where c.id = {me} and o.customer = c.id");
 }

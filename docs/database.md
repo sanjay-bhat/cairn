@@ -517,15 +517,33 @@ Three small print items about values. An `Instant` is kept in whole milliseconds
 
 Everybody here sees every loan, which is how a shelf in the hall works. Most programs aren't one. In a shop, `where id = {id}` is a fine query that gives any customer any order, and nothing about it looks wrong.
 
-So a migration can say whose a table's rows are:
+So a migration can say whose a table's rows are. Try it on the loans. Save this as `db/0003-whose.sql`:
 
-```sql
--- owned: orders.customer_id by Customer
+```sql file=db/0003-whose.sql
+-- owned: loans.who by Friend
 ```
 
-`Customer` is a type of yours, `opaque record Customer(long Id);`, in a file with what makes one: a look at who is asking. No other file can make one, nor can JSON, JavaScript or a model. From then on a query that doesn't say whose orders it means doesn't compile, and the error says what to add: `customer_id = {me}`. A few functions do mean everybody's, and say so: `uses EveryOwner`, which `cairn why EveryOwner` lists.
+A `Friend` is a type of yours, `opaque`, so no other file can make one, and neither can JSON, JavaScript or a model. Save this as `src/friend.crn`:
 
-[A help desk](../examples/18-help-desk/) does all of this, with a model that answers the customers and can cancel their orders. We ran it with a model that had been taken over and wanted somebody else's. [The rules](../spec/08-databases.md#whose-rows) are short.
+```cairn file=src/friend.crn
+/// Somebody who borrows things. What finds out who is asking goes in this file too.
+opaque record Friend(string Name);
+```
+
+```sh fails
+npx --no-install cairn check
+```
+
+Three errors, one for each place that reaches a loan without saying whose. The list of things shows everybody's. Bringing a thing back takes it from whoever has it. And lending believes whatever name the request came with, which is how Bo got the ladder. Each error says what would settle it: `who = {me}` in the SQL, where `me` is a `Friend` that the function was given. A few functions do mean everybody's, and say so: `uses EveryOwner`, which `cairn why EveryOwner` lists.
+
+A shelf in the hall is for everybody, so take it back:
+
+```sh run
+rm db/0003-whose.sql src/friend.crn
+npx --no-install cairn check
+```
+
+[A help desk](../examples/18-help-desk/) keeps it, with a model that answers the customers and can cancel their orders. We ran it with a model that had been taken over and wanted somebody else's. [The rules](../spec/08-databases.md#whose-rows) are short.
 
 ## 15. Putting it somewhere real
 

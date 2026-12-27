@@ -6104,3 +6104,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** Both put the same thing among their first three: rows that belong to somebody. A tool can't be told whom it works for today, so a program either lets the model name the customer or asks for no customer at all, and both build without a word. The threat model says which rows may be seen is the program's to check. That is true, and it is the mistake people make.
 - **Checked.** Both of those programs do build. So does an agent with a database, which nobody had made before: it looked up an order and cancelled it, against a stand-in. It is 225 KB unpacked, and no size check covers such a program.
 - **Decided.** Nothing yet. The reports are [Q](../research/2026-12-26-database-next.md) and [R](../research/2026-12-26-ai-library-next.md).
+
+## 2026-12-26: fifty-nine, and six bugs
+
+- **What happened.** A fresh agent scored v0.1.3 for the end of Phase 6: [59 of 100](../audits/phase-6-readiness.md), up from 56. All of the gain is one part, building AI software, where there was nothing to run at the end of Phase 5 and are now typed questions, agents, conversations and a tool server.
+- **It found six bugs on the way,** and all six were real when we tried them. The worst: `let Point(x, y) = p;` was an error in every project of more than one file, and had been since projects were built. Every test of it was a file on its own.
+- **Also:** the database guide's restore could bring back what was saved after the backup, since it moved the database and left the file beside it; `cairn build` wrote over an `app.mjs` of your own; `cairn test` ended with 0 on a file it couldn't run; `cairn fix` took out a line the program needed; and `| head -1` ended in a stack trace.
+- **Learned.** Four of the six need something beside the program: a second file, a file already there, a reader that leaves, a process killed at a bad moment. Our tests mostly run one program that is alone in the world.
+- **Still low, by its own words:** no program anybody uses asks a model through Cairn, nobody outside has attacked it, and a run leaves no trace of what each model, tool and statement did.

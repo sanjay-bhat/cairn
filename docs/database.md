@@ -470,13 +470,15 @@ node backup.mjs data/lent.db.backup-monday
 
 Then put it on another machine. A backup beside the thing it backs up is company for it, not safety.
 
-To go back to one, stop the service, move everything named `data/lent.db`, `data/lent.db-journal` and `data/lent.db-wal` out of the way, and copy the backup to where the database was:
+To go back to one, stop the service, move the database and every file SQLite keeps beside it out of the way, and copy the backup to where the database was. Those files matter: `lent.db-wal` can hold the newest saves, and left where it is, it would add them to the backup:
 
 <!-- stop: the script that follows this page stops the service here -->
 
 ```sh run
 mkdir data/before
-mv data/lent.db data/before/
+for f in data/lent.db data/lent.db-wal data/lent.db-shm data/lent.db-journal; do
+  if [ -e $f ]; then mv $f data/before/; fi
+done
 cp data/lent.db.backup-monday data/lent.db
 npx --no-install cairn db migrate
 ```

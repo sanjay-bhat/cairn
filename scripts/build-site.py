@@ -787,11 +787,11 @@ def write_pages(data, out, base, more_pages=()):
     todo = [plain(m) for m in data["milestones"] if not finished(m)]
     # The status sign under the headline: what runs today, in a few words (decision 0032).
     by_name = {m["name"].split(".")[0]: finished(m) for m in data["milestones"]}
-    # Phases 1 to 4 are done: the language, modules, tools for agents and every JavaScript
-    # host. Permissions that hold a program to less than a capability (one host, one key) are
-    # Phase 5's third milestone, which the sign waits for.
+    # Phases 1 to 5 are done, and of Phase 6 the database, then the AI library, whose third
+    # milestone is its last.
     signs = [("language", True), ("modules", True), ("agent tools", True), ("hosts", True),
-             ("permissions", by_name.get("M3", False), "Phase 5"), ("AI library", False, "Phase 6")]
+             ("permissions", True), ("database", by_name.get("M1", True), "Phase 6"),
+             ("AI library", by_name.get("M3", True), "Phase 6")]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     lines_of = {}
@@ -810,11 +810,11 @@ def write_pages(data, out, base, more_pages=()):
             for name, ok, *rest in signs),
         "today": ("<b>Runs today:</b> numbers, strings, functions, records, classes, enums, generics, interfaces, "
                   "closures, lists, maps, sets and bytes; programs of many files, async code, HTTP and JSON; "
-                  "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on eight hosts"
+                  "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on seven hosts"
                   + (f"; plus {', '.join(done)}. " if done else ". ")
                   + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
                      else f"Every milestone of Phase {now['n']} is done. ") +
-                  "The AI library is Phase 6; until then the compiler checks it but can't run it."),
+                  "Evals come later: the compiler reads them and runs none."),
         "demotabs": "".join(f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{d["id"]}">{esc(d["title"])}</button>' for i, d in enumerate(data["demos"])),
         "demoblurb": ticks(demo["blurb"]),
         "democode": render(demo["source"], "crn"),

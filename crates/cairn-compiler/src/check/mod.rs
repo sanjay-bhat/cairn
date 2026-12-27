@@ -11343,6 +11343,18 @@ impl Checker<'_> {
             (["None"], t) if t.is_vague() => (option_ctors().1, vec![]),
             (["Ok"], t) if t.is_vague() => (result_ctors().0, vec![Ty::Unknown]),
             (["Err"], t) if t.is_vague() => (result_ctors().1, vec![Ty::Unknown]),
+            // `Point(x, y)`, or in full, `Acme.Shapes.Point(x, y)`: the record itself.
+            (_, Ty::Named(n, targs)) if self.is_record(&segs, n) => {
+                let def = self.def(n).cloned().expect("just looked");
+                let at = parts[segs.len() - 1].span;
+                self.locals.names.push((at, Named::Type(def.name.clone())));
+                let subst = self.type_subst(n, targs);
+                let fields = def.ctor.clone().unwrap_or_default();
+                (
+                    record_ctor(&def.name, fields.len()),
+                    fields.iter().map(|f| f.ty.subst(&subst)).collect(),
+                )
+            }
             // Only the case is copied: cloning a whole enum per arm made big matches quadratic.
             ([case], Ty::Named(n, targs)) => {
                 match self.def(n).map(|d| (d.kind, d.case(case).cloned())) {
@@ -11361,20 +11373,7 @@ impl Checker<'_> {
                         let def = self.def(n).cloned().expect("looked up above");
                         return self.unknown_case(&def, case, path.span, args);
                     }
-                    _ => match self.def(n).cloned() {
-                        Some(def) if def.kind == DefKind::Record && def.name == *case => {
-                            self.locals
-                                .names
-                                .push((parts[0].span, Named::Type(def.name.clone())));
-                            let subst = self.type_subst(n, targs);
-                            let fields = def.ctor.clone().unwrap_or_default();
-                            (
-                                record_ctor(&def.name, fields.len()),
-                                fields.iter().map(|f| f.ty.subst(&subst)).collect(),
-                            )
-                        }
-                        _ => return self.pattern_mismatch(p, ty, args),
-                    },
+                    _ => return self.pattern_mismatch(p, ty, args),
                 }
             }
             // `Kind.One`, or in full, `Acme.Shapes.Kind.One` (decision 0039).
@@ -11550,6 +11549,13 @@ impl Checker<'_> {
             self.pattern(a, &Ty::Unknown);
         }
         Pat::Ctor(ctor, sub)
+    }
+
+    /// Whether `segs`, as a pattern writes them, are the name of the record `n`.
+    fn is_record(&self, segs: &[&str], n: &str) -> bool {
+        let written = segs.join(".");
+        self.def(n).is_some_and(|d| d.kind == DefKind::Record)
+            && self.def(&written).is_some_and(|d| d.name == n)
     }
 
     fn unknown_case(

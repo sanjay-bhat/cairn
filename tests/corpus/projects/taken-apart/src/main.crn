@@ -1,0 +1,26 @@
+// A record taken apart in a project of several files: its own name there is
+// `Acme.Shapes.Point`, and a pattern writes the short one or the whole (chapter 2).
+using Acme.Shapes;
+
+record Order(string Id, Point At);
+
+let Point(x, y) = Point(3, 1.5);
+Console.Print($"{x} {y}");
+
+let Acme.Shapes.Pair(first, second) = Pair("a", 2);
+Console.Print($"{first} {second}");
+
+let found = match Order("o-1", Point(4, 0.0)) {
+    Order(id, Point(4, _)) => $"{id} at four",
+    Order(_, Acme.Shapes.Point(n, _)) => $"at {n}",
+};
+Console.Print(found);
+
+foreach (Pair(name, Point(across, _)) in [Pair("b", Point(5, 0.0)), Pair("c", Point(6, 0.0))]) {
+    Console.Print($"{name} {across}");
+}
+
+if (Point(7, 2.0) is Point(seven, 2.0)) {
+    Console.Print($"{seven}");
+}
+Console.Print(Across(Point(1, 0.0), Point(9, 0.0)));

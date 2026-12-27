@@ -1,0 +1,7 @@
+// The value of an interpolation is written on one line. One mistake, said once.
+let prices = [3, 5, 8];
+Console.Print($"dear: {prices.Where(p => {
+    let least = 4;
+    return p > least;
+}).Count} of {prices.Count}");
+Console.Print("and the rest is read as it is");

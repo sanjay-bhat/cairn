@@ -6036,3 +6036,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 
 - **What happened.** `private` keeps a member to the file it is written in. On what `extend int { ... }` adds to one of the language's own types it was read and not held: another file could call the method, use the property and take the static one. It was noticed while agents were being built and left for later, since nothing a program is allowed to do rests on it.
 - **Decided.** One check with two ways in, for a type the program declares and for one it doesn't, at each of the six places such a member is found. A program that did this built in every release up to 0.1.2 and is refused now (C0246), so the release's notes name it.
+
+## 2026-12-26: thirty errors for one mistake
+
+- **What happened.** A test program had a lambda of several lines inside `$"{...}"`, which Cairn doesn't take in a string of one line. It was told so 30 times: the string was never closed, neither was the `{`, and each line of the lambda was then read as code standing by itself. A person scrolls up. A model repairs thirty things.
+- **Decided.** When the `{` is closed on a later line and the string after it, the value is read to its end and the mistake is said once, with the way out: a `let` before the string. A `}` that was forgotten is still told as one.
+- **Not decided.** C# takes such a value since version 11. Whether Cairn should is a question for a record of its own.

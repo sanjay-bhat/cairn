@@ -13,7 +13,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0103 | Invalid number | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0104 | Block comment never closed | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0105 | Unknown escape in a string | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
-| C0106 | Interpolation `{` never closed | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
+| C0106 | Interpolation `{` never closed, or its value written over several lines: in a string of one line, the value is on that line too | Work the value out before the string, `let text = ...;`, and write `{text}` | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0110 | Expected something else here; and a `{` never closed, found by the indentation where its block ends, not at the end of the file; and a `;` after an arm of a `match` | Insert a missing `;`, `)` or `,`; `,` for the arm's `;`; close a lost `{` after its block's last line | [Grammar sketch](../spec/01-syntax.md#grammar-sketch) |
 | C0111 | Reserved word used as a name, or a function or type called `Some`, `None`, `Ok`, `Err` or `panic`, which are the language's own | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0112 | `new` (Cairn has none) | Remove it; `new int[] { 1, 2 }` → `[1, 2]`, `new P { X = 1 }` → `P(X: 1)` | [Differences from C#](../spec/01-syntax.md#differences-from-c) |

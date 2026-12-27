@@ -1,0 +1,7 @@
+error[C0106]: this interpolation's `{ }` goes on past its line
+  --> errors/C0106-interpolation-over-lines.crn:3:23
+   |
+ 3 | Console.Print($"dear: {prices.Where(p => {
+   |                       ^ its `}` is on a later line
+   = note: work the value out before the string, `let text = ...;`, and write `{text}` here
+

@@ -2733,15 +2733,43 @@ impl Checker<'_> {
             }
         }
         let Some(def) = self.def(tn) else { return };
-        let Some(&at) = def.private_members.get(name) else {
+        if let Some(&at) = def.private_members.get(name) {
+            let owner = crate::project::short(&def.name).to_string();
+            self.private_member(at, &owner, name, span);
+        }
+    }
+
+    /// The same for what an `extend` block added to `base`, a type the program didn't
+    /// declare: `extend int { private int Twice() => this * 2; }`.
+    fn reach_added(&mut self, base: &Ty, name: &Ident) {
+        let at = self
+            .syms
+            .ext(base)
+            .and_then(|d| d.private_members.get(&name.name));
+        if let Some(&at) = at {
+            self.private_member(at, &base.to_string(), &name.name, name.span);
+        }
+    }
+
+    /// And for a static one, on the type named before the dot: `int.Zero()`.
+    fn reach_added_static(&mut self, base: &Expr, name: &Ident) {
+        let ExprKind::Name(id) = &base.kind else {
             return;
         };
+        let added = self.syms.ext_named(&id.name);
+        if let Some(&at) = added.and_then(|(_, d)| d.private_members.get(&name.name)) {
+            self.private_member(at, &id.name, &name.name, name.span);
+        }
+    }
+
+    /// Reports a use, from another file, of `owner`'s member `name`, which is `private` and
+    /// declared at `at`.
+    fn private_member(&mut self, at: Span, owner: &str, name: &str, span: Span) {
         if at.file() == Span::at(self.base).file()
             || (std_ns::is_std(at) && std_ns::is_std(Span::at(self.base)))
         {
             return;
         }
-        let owner = crate::project::short(&def.name);
         let what = match name {
             symbols::PRIVATE_CTOR => format!("{owner}'s constructor"),
             name => format!("{owner}.{name}"),
@@ -5509,6 +5537,7 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 if let Some(sig) = self.ext_static(base, &name.name) {
+                    self.reach_added_static(base, name);
                     return self.as_value(&sig);
                 }
                 if self.built_type_member(base, name) {
@@ -6841,6 +6870,7 @@ impl Checker<'_> {
         }
         // What an `extend` block added to a type the program didn't declare.
         if self.syms.ext(base).is_some() {
+            self.reach_added(base, name);
             self.note_member(&base.to_string(), &name.name);
         }
         if let Some(def) = self.syms.ext(base) {
@@ -8677,6 +8707,7 @@ impl Checker<'_> {
                     }
                     // `int.Zero<T>()`, `3.As<T>()`: what an `extend` block added.
                     if let Some(sig) = self.ext_static(inner, &name.name) {
+                        self.reach_added_static(inner, name);
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
                     }
                     // `Buffer.Count<T>(n)`: a built-in type has no such member.
@@ -8689,6 +8720,7 @@ impl Checker<'_> {
                         return self.js_value_call(name, Some(&tys), args, span);
                     }
                     if let Some(sig) = self.ext_method(&bt, &name.name) {
+                        self.reach_added(&bt, name);
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
                     }
                     if self.memberless(&bt, &name.name) {
@@ -8856,6 +8888,7 @@ impl Checker<'_> {
                     }
                 }
                 if let Some(sig) = self.ext_static(base, &name.name) {
+                    self.reach_added_static(base, name);
                     return self.call_sig(&sig, &[], None, args, &name.name, span);
                 }
                 if self.built_type_member(base, name) {
@@ -9498,6 +9531,7 @@ impl Checker<'_> {
         }
         // What an `extend` block added to a type the program didn't declare.
         if let Some(sig) = self.ext_method(&bt, &name.name) {
+            self.reach_added(&bt, name);
             self.note_member(&bt.to_string(), &name.name);
             return self.call_sig(&sig, &[], None, args, &name.name, span);
         }

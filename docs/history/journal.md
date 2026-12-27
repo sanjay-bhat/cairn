@@ -6031,3 +6031,8 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What isn't asked.** The rule about a stranger's words needs to know what the model has read. This model's conversation is on somebody else's machine, and there is nobody here to ask. The server says which tools change something, and leaves the asking to whoever runs the agent. An agent *inside* an offered tool is ours, and starts as if strangers' words were in.
 - **Tried.** The protocol's own client library, over both ways in: listing, calling, an `Err`, a panic, a tool that isn't there, eight at once. Then Claude (Haiku, on the maintainer's subscription): it started a small shop's program itself, looked up two orders, and said that the second doesn't exist. It is the first real model that a `[Tool]` has met; an agent written in Cairn still hasn't met one.
 - **Not built:** signing in, cancelling, progress, resources and prompts. The record says why.
+
+## 2026-12-26: private, but not on an `int`
+
+- **What happened.** `private` keeps a member to the file it is written in. On what `extend int { ... }` adds to one of the language's own types it was read and not held: another file could call the method, use the property and take the static one. It was noticed while agents were being built and left for later, since nothing a program is allowed to do rests on it.
+- **Decided.** One check with two ways in, for a type the program declares and for one it doesn't, at each of the six places such a member is found. A program that did this built in every release up to 0.1.2 and is refused now (C0246), so the release's notes name it.

@@ -1,0 +1,2 @@
+Console.Print($"{3.Twice()} and {[1, 2].Total()}");
+Console.Print($"{3.Thrice()}, {int.Nine()}, {3.Or<string>("x")}, {3.Next}, {[1, 2].Doubled()}");

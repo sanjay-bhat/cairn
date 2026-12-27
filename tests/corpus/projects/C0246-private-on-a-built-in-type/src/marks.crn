@@ -1,0 +1,13 @@
+// What a file adds to a type of the language's is the file's own when it says `private`.
+extend int {
+    public int Twice() => this.Thrice() - this;
+    private int Thrice() => this * 3;
+    private static int Nine() => 9;
+    private T Or<T>(T other) => other;
+    private int Next => this + 1;
+}
+
+extend List<int> {
+    public int Total() => this.Doubled() / 2;
+    private int Doubled() => this.Sum() * 2;
+}

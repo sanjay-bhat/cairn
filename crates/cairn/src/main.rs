@@ -421,6 +421,12 @@ fn fix_command(args: &[String]) -> Outcome {
     let mut count = 0;
     for _ in 0..FIX_ROUNDS {
         let mut any = false;
+        // A function that doesn't say what it uses, in one file, makes what its callers in
+        // another declare look spare: C0266 waits until every C0261 is mended.
+        let unsaid = o.files.iter().any(|path| {
+            let said = db.diagnostics(path);
+            said.iter().any(|d| d.code == "C0261")
+        });
         for path in &o.files {
             let text = db.text(path).to_string();
             let source = SourceFile::new(path.clone(), text.clone());
@@ -429,6 +435,9 @@ fn fix_command(args: &[String]) -> Outcome {
                 let Some(fix) = d.fixes.iter().find(|f| f.certain) else {
                     continue;
                 };
+                if unsaid && d.code == "C0266" {
+                    continue;
+                }
                 // Two fixes that touch one place wait for the next round.
                 let overlaps = fix.edits.iter().any(|e| {
                     edits.iter().any(|f| {

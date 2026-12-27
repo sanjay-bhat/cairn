@@ -492,6 +492,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             lambdas: Vec::new(),
             tests_needed: Vec::new(),
             tests_unsure: false,
+            undeclared: Vec::new(),
+            spare: Vec::new(),
             borrowed_types: HashMap::new(),
             renames: Vec::new(),
             must_use: attrs::must_use(within.map_or(file, |w| w.decls)),
@@ -941,6 +943,10 @@ struct Checker<'a> {
     /// A test or an eval has a hole in it, or calls something nothing is known of: what
     /// the file's tests need isn't all known.
     tests_unsure: bool,
+    /// The capabilities that functions, or the file's statements, use and don't declare.
+    undeclared: Vec<String>,
+    /// Each warning about capabilities declared for nothing: where it is, and which.
+    spare: Vec<(Span, Vec<String>)>,
     /// Where each borrowed parameter's type ends, by where its name is declared, for the
     /// fix that writes `uses Nothing` there. A parameter leaves once the fix is offered.
     borrowed_types: HashMap<u32, u32>,
@@ -3334,6 +3340,7 @@ impl Checker<'_> {
         if self.role == Role::Entry {
             self.unused_line(file);
         }
+        self.spare_after_all();
     }
 
     /// A type of the program's own that doesn't say it is `Iterable`: nothing to loop over.

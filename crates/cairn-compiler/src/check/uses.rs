@@ -330,6 +330,7 @@ impl Checker<'_> {
         };
         let d = match kind {
             Kind::Function | Kind::Statements => {
+                self.undeclared.extend(missing);
                 let mut d = Diagnostic::error("C0261", format!("{what} {does}"), span)
                     .with_label(label);
                 if let Some((at, has_clause)) = add_at {
@@ -488,9 +489,32 @@ impl Checker<'_> {
         .with_note(
             "a function declares only what it uses, so that its callers aren't asked for more",
         );
+        self.spare.push((
+            dropped[0].span,
+            names.iter().map(|n| n.to_string()).collect(),
+        ));
         let d = with_nothing_yet(&dropped, d)
             .with_certain_fix(format!("remove {}", names.join(", ")), vec![edit]);
         self.err(d);
+    }
+
+    /// Takes back each warning about a capability that a function here was just told to
+    /// declare: once it does, whoever calls it needs theirs, and `cairn fix` had taken it
+    /// away for good (found by the readiness score of 26 December 2026).
+    pub(super) fn spare_after_all(&mut self) {
+        let declared = &self.syms.capabilities;
+        let wanted = |name: &String| {
+            let covers = |n: &String| declared.covers(name, n) || declared.covers(n, name);
+            self.undeclared.iter().any(covers)
+        };
+        let back: Vec<Span> = self
+            .spare
+            .iter()
+            .filter(|(_, names)| names.iter().any(wanted))
+            .map(|(at, _)| *at)
+            .collect();
+        self.diags
+            .retain(|d| d.code != "C0266" || !back.contains(&d.span));
     }
 
     /// The entry file's `uses` line: a capability on it that neither the statements nor
@@ -558,6 +582,10 @@ impl Checker<'_> {
         )
         .with_label("not used")
         .with_note("the `uses` line is for the file's own statements; a function declares what it uses in its own clause");
+        self.spare.push((
+            dropped[0].span,
+            names.iter().map(|n| n.to_string()).collect(),
+        ));
         let d = with_nothing_yet(&dropped, d)
             .with_certain_fix(format!("remove {}", names.join(", ")), vec![edit]);
         self.err(d);

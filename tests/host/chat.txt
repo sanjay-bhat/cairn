@@ -15,9 +15,9 @@ claude: ["Ok(\"\")", "Ok(\"there is none\")", "Ok(\"hi again\")"]; asked []
   4 questions
   and the same from the other
 typed, claude: Ok("hi"), Ok(Order(Id: 1, Item: "lid")), Err(Model(Why: Mismatch(Path: "$.id", Wanted: "an object with `value` alone", Found: "a property it doesn't have"))), Ok("hi again")
-  "hello"  -> hi  "order one, as a record"  -> {"id":1,"item":"lid"}  "hello again"
+  "hello"  -> hi  "order one, as a record"  -> it is a lid  "Give that as your answer, in the form asked for. If something it needs is missing, use the tools first."  -> {"id":1,"item":"lid"}  "order one, as a record"  -> it is a lid  "hello again"
 typed, openai: Ok("hi"), Ok(Order(Id: 1, Item: "lid")), Err(Model(Why: Mismatch(Path: "$.id", Wanted: "an object with `value` alone", Found: "a property it doesn't have"))), Ok("hi again")
-  "hello"  -> hi  "order one, as a record"  -> {"id":1,"item":"lid"}  "hello again"
+  "hello"  -> hi  "order one, as a record"  -> it is a lid  "Give that as your answer, in the form asked for. If something it needs is missing, use the tools first."  -> {"id":1,"item":"lid"}  "order one, as a record"  -> it is a lid  "hello again"
 
 --- Saved and opened
 claude: ["[\"Ok(\\\"hi\\\")\"]; asked []", "[\"Ok(\\\"on its way\\\")\"]; asked []", "[\"Ok(\\\"there is none\\\")\"]; asked []", "[\"Ok(\\\"they want it closed\\\")\"]; asked []", "[\"Ok(\\\"tried\\\")\"]; asked [\"Close\"]", "[\"Ok(\\\"hi again\\\")\"]; asked []"]

@@ -29,7 +29,7 @@ const SCENES = {
   "hello again": [says("hi again")],
   "where is order one": [calls(order(1)), says("on its way")],
   "and seven": [calls(order(7), order(2)), says("there is none")],
-  "order one, as a record": [ORDER],
+  "order one, as a record": [says("it is a lid"), ORDER],
   "read the letter": [calls(["Wrote", {}]), says("they want it closed")],
   "from outside: hello": [says("hi")],
   "close up": [calls(["Close", {}]), says("tried")],
@@ -54,7 +54,9 @@ const server = createServer(async (q, r) => {
   for await (const part of q) text += part;
   const body = JSON.parse(text);
   sent.push({ body, text });
-  const at = body.messages.findLastIndex(asks);
+  // With tools, a form is asked for after the model has said that it is done.
+  const form = (body.output_config ?? body.response_format) !== undefined && body.tools !== undefined;
+  const at = body.messages.findLastIndex((m, i) => asks(m) && !(form && i === body.messages.length - 1));
   const turn = body.messages.slice(at).filter((m) => m.role === "assistant").length;
   // As both providers have it: every call answered, right after the turn that made it.
   body.messages.forEach((m, i) => {

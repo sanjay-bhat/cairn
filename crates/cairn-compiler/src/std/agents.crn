@@ -81,7 +81,7 @@ record AgentStep(string? User, string Raw, List<AgentSaid> Said);
 /// A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
 public opaque record Agent() {
     /// Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions
-    /// to it. What a tool gives goes back to the model; so does its error, and arguments that
+    /// to it. When it is done, it is asked once more, for its answer as a `T`. What a tool gives goes back to the model; so does its error, and arguments that
     /// don't fit, which the tool never sees.
     ///
     /// A tool that could change something runs freely until text from outside has come into
@@ -215,9 +215,7 @@ public class Chat {
 
     private static AgentError Left() => Chat.No("another question was asked of this conversation before this one was answered");
 
-    /// The schema of an answer, or `null` for a `string`, which is asked for as text. Held to
-    /// a form, a model that begins with what it is about to do ("I'll read the letter first")
-    /// has filled the form in, and its answer is over before a tool ran: Claude Haiku did.
+    /// The schema of an answer, or `null` for a `string`, which is asked for as text.
     static string Form<T>() {
         let form = Host.JsonSchema<T>();
         return if (form == Host.JsonSchema<string>()) "null" else form;
@@ -259,8 +257,13 @@ public class Chat {
         steps.Add(AgentStep(Some(prompt), "", []));
         this.Steps = steps;
         let first = steps[0].User ?? "";
-        foreach (step in 0..maxSteps) {
-            let question = Llm.Question(first, this.System, this.Model, schema, maxTokens, timeout, $",\"tools\":{this.Told},\"steps\":{Host.JsonWrite(steps[1..])},\"keep\":{keep}").MapErr(e => AgentError.Model(e))?;
+        // With tools to use, a model isn't held to a form until it says it is done. A form is
+        // one of two things it may do at each step, and Claude Haiku filled one in before it
+        // had looked anything up: with what it was about to do, and once with nothing.
+        var form = this.Told == "[]";
+        var step = 0;
+        while (true) {
+            let question = Llm.Question(first, this.System, this.Model, if (form) schema else "null", maxTokens, timeout, $",\"tools\":{this.Told},\"steps\":{Host.JsonWrite(steps[1..])},\"keep\":{keep || !form && schema != "null"}").MapErr(e => AgentError.Model(e))?;
             let answer = (await HostAgentStep(question)).MapErr(e => AgentError.Model(Llm.Failure(e)))?;
             if (this.Asked != asked) {
                 return Err(Chat.Left());
@@ -271,12 +274,21 @@ public class Chat {
             let seen = HostAgentTalk("next");
             this.Outside = this.Outside || seen;
             if (turn.Calls.IsEmpty) {
-                return Ok(turn);
+                if (form || schema == "null") {
+                    return Ok(turn);
+                }
+                // These words are part of what a recording's answer is found by.
+                steps.Add(AgentStep(None, turn.Raw, []));
+                steps.Add(AgentStep(Some("Give that as your answer, in the form asked for. If something it needs is missing, use the tools first."), "", []));
+                form = true;
+                continue;
             }
             // Nobody would read what these gave, so they aren't made.
-            if (step + 1 == maxSteps) {
-                break;
+            step += 1;
+            if (step == maxSteps) {
+                return Err(AgentError.StepLimit(maxSteps));
             }
+            form = this.Told == "[]";
             // Kept before they are made, each as if it wasn't: this may be stopped at any of
             // them, and the conversation go on.
             let said = turn.Calls.Select(c => AgentSaid(c.Id, c.Name, Chat.Unbegun(), true));
@@ -319,7 +331,6 @@ public class Chat {
                 }
             }
         }
-        return Err(AgentError.StepLimit(maxSteps));
     }
 }
 

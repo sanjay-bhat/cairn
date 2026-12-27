@@ -450,7 +450,10 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         const q = how.asked(text);
         if (q === null) throw kit.failure("Rejected", { status: 0, message: "that isn't a request for a model" });
         const { model } = q;
-        const asked = { model, system: q.system, prompt: q.steps?.findLast((s) => s.user != null)?.user ?? q.prompt, schema: recSchema(q.schema), maxTokens: q.maxTokens };
+        // With tools, a form is asked for once the model says it is done, in words of the
+        // library's own: the question is still the one before them.
+        const said = q.schema !== null && q.tools?.length > 0 && q.steps.at(-1)?.user != null ? q.steps.slice(0, -1) : q.steps;
+        const asked = { model, system: q.system, prompt: said?.findLast((s) => s.user != null)?.user ?? q.prompt, schema: recSchema(q.schema), maxTokens: q.maxTokens };
         const gave = q.steps?.at(-1)?.user != null ? undefined : recGiven(q.steps?.at(-1)?.said);
         if (way === "step") Object.assign(asked, { step: q.steps.filter((s) => s.user == null).length, tools: recSchema(q.tools), given: recKey(gave), before: recBefore(q.steps, q.prompt), kept: q.keep });
         if (f.broken !== null) fail(f.broken);

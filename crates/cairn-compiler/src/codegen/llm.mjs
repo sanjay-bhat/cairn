@@ -465,8 +465,9 @@ const LLM_TURNS = {
       ...body,
       // Each step sends all that came before it again. Kept by the provider for a few
       // minutes, that costs a tenth of what it did
-      // (platform.claude.com/docs/en/build-with-claude/prompt-caching).
-      cache_control: { type: "ephemeral" },
+      // (platform.claude.com/docs/en/build-with-claude/prompt-caching). With another form it
+      // is kept for nobody, and keeping costs a quarter more.
+      ...(body.output_config !== undefined && tools.length > 0 ? {} : { cache_control: { type: "ephemeral" } }),
       ...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ...(about === "" ? {} : { description: about }), input_schema: schema })) }),
       messages: [
         ...body.messages,

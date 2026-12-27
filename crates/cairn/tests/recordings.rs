@@ -63,7 +63,7 @@ const server = require("node:http").createServer(async (q, r) => {
     if (messages.length === 3) return call("Closes", {});
     return say(JSON.parse(messages[2].content[0].content).item);
   }
-  if (tools) {
+  if (tools && !output_config) {
     const last = JSON.stringify(messages.at(-1).content);
     if (messages.length > 1) return say(last.includes("9007199254740993") ? "every digit" : last);
     const calls = [["GetOrder", { id: "LONG" }], ["Closes", {}]].map(([name, input], i) => ({ type: "tool_use", id: `toolu_${i}`, name, input }));
@@ -984,6 +984,41 @@ fn an_agents_run_is_replayed_and_its_tools_are_run() {
         assert!(!ok && said.contains(why), "{said}");
     }
     assert_eq!(p.read("asked.txt"), asked);
+}
+
+/// A typed answer is asked for once the model has said that it is done, in the library's own
+/// words: a question of its own, kept under what the person asked.
+#[test]
+fn an_agents_typed_answer_is_a_question_of_its_own() {
+    let Some(p) = Project::new("agent-typed") else {
+        return;
+    };
+    let typed = "\npublic record Seen(int Stars, long Id);\n\npublic async Result<Seen, AgentError> Judge(string prompt) uses Llm, Agent => await Agent.Run<Seen>(prompt, tools: [GetOrder, Closes], model: \"fast\");\n";
+    p.write("src/shop.crn", &format!("{SHOP}{typed}"));
+    let body = "    Assert.Equal((await Judge(\"agent\")).Unwrap(), Seen(4, 9007199254740993L));";
+    p.tests(&[("an order", body)]);
+    let (ok, said) = p.test(&["--record"]);
+    assert!(ok && said.contains("Recorded 3 answers"), "{said}");
+    let kept = p.read("recordings/a.jsonl");
+    let lines: Vec<&str> = kept.lines().collect();
+    assert!(
+        lines[2].contains(r#""answer":"every digit","#)
+            && lines[3].contains(r#""prompt":"agent""#)
+            && lines[3].contains(r#""step":2,"#)
+            && lines[3].ends_with(r#""answer":{"stars":4,"id":9007199254740993}}"#),
+        "{kept}"
+    );
+    let asked = p.read("asked.txt");
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
+    assert_eq!(p.read("asked.txt"), asked);
+    // By hand, the same two lines, with no more in them than a person would write.
+    p.write(
+        "recordings/a.jsonl",
+        "{\"cairn\":\"recording\",\"version\":2}\n{\"prompt\":\"agent\",\"answer\":\"four stars\"}\n{\"prompt\":\"agent\",\"answer\":{\"stars\":4,\"id\":9007199254740993}}\n",
+    );
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
 }
 
 /// How long a model took is no part of a test: of two agents that ask as often, the one that

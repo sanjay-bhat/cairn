@@ -345,6 +345,7 @@ pub fn test_paths(
                 },
                 root: crate::project::relative(&cwd, &found.root),
                 models: &found.models,
+                secrets: &found.run_secrets,
             }),
             Err(why) => Err(why.clone()),
         })

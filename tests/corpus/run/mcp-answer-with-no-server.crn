@@ -1,0 +1,17 @@
+//@ grant: Agent
+// A program that answers an agent and starts no server of its own: the host noted the call
+// with a function that only a program with a log had, and stopped (found by a test of
+// decision 0128).
+using Std.Agents;
+using Std.Http;
+using Std.Mcp;
+
+uses Agent;
+
+/// Say hello.
+[Tool]
+string Hello(string name) => $"hello {name}";
+
+let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"Hello\",\"arguments\":{\"name\":\"Ana\"}}}";
+let request = Request.Post("/", Body.Text(body, "application/json"), ["Content-Type": "application/json"]);
+Console.Print((await Mcp.Answer(request, [Hello])).Content);

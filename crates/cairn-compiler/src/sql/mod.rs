@@ -17,6 +17,7 @@ mod ddl;
 mod expr;
 mod functions;
 mod lexer;
+mod owner;
 mod parse_expr;
 mod parser;
 mod schema;
@@ -24,6 +25,7 @@ mod select;
 
 pub use ast::{OnChange, SqlType};
 pub use functions::names as functions;
+pub use owner::{Filter, Owner, Reach, Tie};
 pub use schema::{Column as TableColumn, ForeignKey, Index, Migration, Schema, Table};
 
 use ast::Span;
@@ -158,6 +160,8 @@ pub struct Checked {
     /// Each table the statement names, by name, with the most it does to it. A foreign key's
     /// `cascade` can change others.
     pub tables: Vec<(String, Kind)>,
+    /// Each table with an owner that it names, and the `{...}` that say whose rows are meant.
+    pub owned: Vec<Tie>,
 }
 
 /// What a migration that was accepted takes from the rows a database has, by the names its
@@ -344,6 +348,7 @@ pub fn check_query(schema: &Schema, parts: &[Part]) -> Result<Checked, Vec<SqlEr
                 param.null_safe.iter_mut().for_each(|(at, _)| place(at));
             }
             checked.columns.iter_mut().for_each(|c| place(&mut c.at));
+            checked.owned.iter_mut().for_each(|t| place(&mut t.at));
             Ok(checked)
         }
         Err(mut errors) => {
@@ -371,6 +376,7 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
         ast::Statement::Select(_) => Kind::Read,
         _ => Kind::Write,
     };
+    let owned = std::mem::take(&mut checker.owed);
     let (params, tables) = checker.finish()?;
     let write = |span: Span| {
         lx.write(span, |i| match params.get(i) {
@@ -394,6 +400,7 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
         kind,
         params,
         tables,
+        owned,
     })
 }
 

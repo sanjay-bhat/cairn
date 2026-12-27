@@ -14,6 +14,7 @@ pub mod fields;
 pub mod habits;
 pub mod log;
 mod members;
+mod owner;
 mod settle;
 mod state;
 pub(crate) mod state_report;
@@ -451,6 +452,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             database: within.and_then(|w| w.database),
             asks: None,
             no_database_said: false,
+            no_owner_said: false,
+            owners: None,
             syms,
             type_names,
             diags,
@@ -492,6 +495,9 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             lambdas: Vec::new(),
             tests_needed: Vec::new(),
             tests_unsure: false,
+            undeclared: Vec::new(),
+            schemas: crate::schema::Docs::default(),
+            spare: Vec::new(),
             borrowed_types: HashMap::new(),
             renames: Vec::new(),
             must_use: attrs::must_use(within.map_or(file, |w| w.decls)),
@@ -868,6 +874,10 @@ struct Checker<'a> {
     database: Option<&'a crate::migrations::Database>,
     asks: Option<db::Asked>,
     no_database_said: bool,
+    /// Whether this file was told of an owner's type that isn't there or can't be one.
+    no_owner_said: bool,
+    /// The types that own rows, once one is asked for (`owner.rs`).
+    owners: Option<std::rc::Rc<Vec<owner::Owner>>>,
     syms: Arc<Symbols>,
     type_names: Arc<HashMap<String, (DefKind, usize)>>,
     diags: Vec<Diagnostic>,
@@ -941,6 +951,12 @@ struct Checker<'a> {
     /// A test or an eval has a hole in it, or calls something nothing is known of: what
     /// the file's tests need isn't all known.
     tests_unsure: bool,
+    /// The schemas made for this file's questions and tools, without what comments say.
+    schemas: crate::schema::Docs,
+    /// The capabilities that functions, or the file's statements, use and don't declare.
+    undeclared: Vec<String>,
+    /// Each warning about capabilities declared for nothing: where it is, and which.
+    spare: Vec<(Span, Vec<String>)>,
     /// Where each borrowed parameter's type ends, by where its name is declared, for the
     /// fix that writes `uses Nothing` there. A parameter leaves once the fix is offered.
     borrowed_types: HashMap<u32, u32>,
@@ -3334,6 +3350,7 @@ impl Checker<'_> {
         if self.role == Role::Entry {
             self.unused_line(file);
         }
+        self.spare_after_all();
     }
 
     /// A type of the program's own that doesn't say it is `Iterable`: nothing to loop over.
@@ -6315,6 +6332,9 @@ impl Checker<'_> {
                 Ty::Bool
             }
             ExprKind::With { base, fields } => {
+                if let Some(tool) = self.tool_with(base, fields) {
+                    return tool;
+                }
                 let bt = self.value(base, None);
                 if let Ty::Named(n, _) = &bt {
                     if self.def(n).is_some_and(|d| d.kind != DefKind::Record) {
@@ -8164,8 +8184,7 @@ impl Checker<'_> {
         // What the lambda's body needs is collected, and is the lambda's type's: whoever
         // calls it, or lends it on, answers for it (chapter 3's second rule).
         self.lambdas.push((self.scopes.len(), None));
-        let mut inside = Under::lambda();
-        inside.in_test = self.ctx.uses.in_test;
+        let inside = self.ctx.uses.lambda(&self.syms.capabilities);
         let saved_uses = std::mem::replace(&mut self.ctx.uses, inside);
         // A task of something not known yet is wanted (`Task<U>`, as `Task.All` asks).
         let task_of_unknown = matches!(&exp_ret, Some(Ty::Task(t)) if t.has_unknown());
@@ -10346,7 +10365,7 @@ impl Checker<'_> {
                     format!("write the type of the answer, as in `{label}<Review>(...)`"),
                 )),
                 Some(t) => t.and_then(|t| {
-                    let no = crate::schema::of(t, &self.syms, &Default::default()).err()?;
+                    let no = crate::schema::of(t, &self.syms, &self.schemas).err()?;
                     let what = format!("a model can't be asked for a `{t}`: {}", no.what);
                     Some((what, "no schema for this", no.instead))
                 }),
@@ -11343,6 +11362,18 @@ impl Checker<'_> {
             (["None"], t) if t.is_vague() => (option_ctors().1, vec![]),
             (["Ok"], t) if t.is_vague() => (result_ctors().0, vec![Ty::Unknown]),
             (["Err"], t) if t.is_vague() => (result_ctors().1, vec![Ty::Unknown]),
+            // `Point(x, y)`, or in full, `Acme.Shapes.Point(x, y)`: the record itself.
+            (_, Ty::Named(n, targs)) if self.is_record(&segs, n) => {
+                let def = self.def(n).cloned().expect("just looked");
+                let at = parts[segs.len() - 1].span;
+                self.locals.names.push((at, Named::Type(def.name.clone())));
+                let subst = self.type_subst(n, targs);
+                let fields = def.ctor.clone().unwrap_or_default();
+                (
+                    record_ctor(&def.name, fields.len()),
+                    fields.iter().map(|f| f.ty.subst(&subst)).collect(),
+                )
+            }
             // Only the case is copied: cloning a whole enum per arm made big matches quadratic.
             ([case], Ty::Named(n, targs)) => {
                 match self.def(n).map(|d| (d.kind, d.case(case).cloned())) {
@@ -11361,20 +11392,7 @@ impl Checker<'_> {
                         let def = self.def(n).cloned().expect("looked up above");
                         return self.unknown_case(&def, case, path.span, args);
                     }
-                    _ => match self.def(n).cloned() {
-                        Some(def) if def.kind == DefKind::Record && def.name == *case => {
-                            self.locals
-                                .names
-                                .push((parts[0].span, Named::Type(def.name.clone())));
-                            let subst = self.type_subst(n, targs);
-                            let fields = def.ctor.clone().unwrap_or_default();
-                            (
-                                record_ctor(&def.name, fields.len()),
-                                fields.iter().map(|f| f.ty.subst(&subst)).collect(),
-                            )
-                        }
-                        _ => return self.pattern_mismatch(p, ty, args),
-                    },
+                    _ => return self.pattern_mismatch(p, ty, args),
                 }
             }
             // `Kind.One`, or in full, `Acme.Shapes.Kind.One` (decision 0039).
@@ -11550,6 +11568,13 @@ impl Checker<'_> {
             self.pattern(a, &Ty::Unknown);
         }
         Pat::Ctor(ctor, sub)
+    }
+
+    /// Whether `segs`, as a pattern writes them, are the name of the record `n`.
+    fn is_record(&self, segs: &[&str], n: &str) -> bool {
+        let written = segs.join(".");
+        self.def(n).is_some_and(|d| d.kind == DefKind::Record)
+            && self.def(&written).is_some_and(|d| d.name == n)
     }
 
     fn unknown_case(

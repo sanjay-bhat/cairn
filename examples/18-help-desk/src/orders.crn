@@ -1,0 +1,27 @@
+using Std.Agents;
+using Std.Db;
+
+record Order(long Id, string Item, string State);
+
+/// List the customer's orders, newest first.
+[Tool]
+async Result<List<Order>, DbError> ListOrders(Db db, Customer me) uses Db.Read
+    => await db.Query<Order>($"""
+        select id, item, state from orders
+        where customer_id = {me}
+        order by id desc limit 20
+        """);
+
+/// Cancel one of the customer's orders, if it hasn't shipped.
+[Tool]
+async Result<string, DbError> CancelOrder(
+    Db db,
+    Customer me,
+    /// The order's number.
+    long id) uses Db.Write {
+    let changed = (await db.Execute($"""
+        update orders set state = 'cancelled'
+        where id = {id} and customer_id = {me} and state = 'waiting'
+        """))?;
+    return Ok(if (changed == 1L) "cancelled" else "the customer has no order of that number that is still waiting");
+}

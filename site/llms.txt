@@ -29,7 +29,7 @@ Programs under "Not built yet" don't run today, and neither does what the text p
 - [Types](https://cairnlang.ing/spec/types.md)
 - [Permissions](https://cairnlang.ing/spec/permissions.md)
 - [Async and streams](https://cairnlang.ing/spec/async.md)
-- [AI building blocks](https://cairnlang.ing/spec/ai.md): mostly not built yet
+- [AI building blocks](https://cairnlang.ing/spec/ai.md): questions, tools, agents, chats and MCP are built; evals aren't
 - [Modules and packages](https://cairnlang.ing/spec/modules-and-packages.md)
 - [Runtime and hosts](https://cairnlang.ing/spec/runtime.md)
 - [Databases](https://cairnlang.ing/spec/databases.md): SQLite on Node; the rest is under "Later" there

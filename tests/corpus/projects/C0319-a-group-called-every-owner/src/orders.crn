@@ -1,0 +1,13 @@
+using Std.Db;
+
+// The project had this before the language had an `EveryOwner`, and its own names win. So the
+// name says nothing of whose rows are meant, and nor does `Tool`, which covers it.
+capability EveryOwner.Mine : Tool;
+
+public record Count(long Total);
+
+public async Result<Count?, DbError> Total(Db db) uses Db.Read, EveryOwner
+    => await db.First<Count>("select count(*) as total from orders");
+
+public async Result<Count?, DbError> Hidden(Db db) uses Db.Read, Tool
+    => await db.First<Count>("select count(*) as total from orders");

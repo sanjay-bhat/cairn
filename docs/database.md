@@ -470,13 +470,15 @@ node backup.mjs data/lent.db.backup-monday
 
 Then put it on another machine. A backup beside the thing it backs up is company for it, not safety.
 
-To go back to one, stop the service, move everything named `data/lent.db`, `data/lent.db-journal` and `data/lent.db-wal` out of the way, and copy the backup to where the database was:
+To go back to one, stop the service, move the database and every file SQLite keeps beside it out of the way, and copy the backup to where the database was. Those files matter: `lent.db-wal` can hold the newest saves, and left where it is, it would add them to the backup:
 
 <!-- stop: the script that follows this page stops the service here -->
 
 ```sh run
 mkdir data/before
-mv data/lent.db data/before/
+for f in data/lent.db data/lent.db-wal data/lent.db-shm data/lent.db-journal; do
+  if [ -e $f ]; then mv $f data/before/; fi
+done
 cp data/lent.db.backup-monday data/lent.db
 npx --no-install cairn db migrate
 ```
@@ -499,7 +501,7 @@ Every call gives a `Result`, and a `DbError` says why it failed:
 | `Duplicate("loans.thing_id")` | Another row has that. Usually an answer for your user, as above |
 | `BrokenReference` | The row points at one that isn't there, or others point at the one you are deleting |
 | `CheckFailed(why)` | A `check` of the table's said no, or something that can't be null was |
-| `Busy` | Somebody else had the database for five seconds. Say so, and have them try again. Also what a cancelled task gets |
+| `Busy` | It waited five seconds for the database and got no turn: something held it that long, or other programs saved to it without a pause. Say so, and have them try again. Also what a cancelled task gets |
 | `TimedOut(after)` | It ran for longer than it may, and was stopped ([above](#11-one-slow-question)). Nothing of it was saved |
 | `WrongSchema(why)` | The tables aren't the ones the program was checked against. `cairn db migrate` says how |
 | `TooLarge(limit)` | More rows, or bytes, than one answer may have, or more memory than one may use. Ask for less |
@@ -511,7 +513,41 @@ None of them holds a value you sent, so one can go in a log. A later `0.1.x` may
 
 Three small print items about values. An `Instant` is kept in whole milliseconds. JSON has no `Instant`, so a record you send to a browser has the time as a `long` or a `string`. And a string with a zero character in it (`\0`) is refused, since SQLite would take that for its end.
 
-## 14. Putting it somewhere real
+## 14. Whose is it?
+
+Everybody here sees every loan, which is how a shelf in the hall works. Most programs aren't one. In a shop, `where id = {id}` is a fine query that gives any customer any order, and nothing about it looks wrong.
+
+So a migration can say whose a table's rows are. Try it on the loans. Save this as `db/0003-whose.sql`:
+
+```sql file=db/0003-whose.sql
+-- owned: loans.who by Friend
+```
+
+A `Friend` is a type of yours, `opaque`, so no other file can make one, and neither can JSON, JavaScript or a model. Save this as `src/friend.crn`:
+
+```cairn file=src/friend.crn
+/// Somebody who borrows things. What finds out who is asking goes in this file too.
+opaque record Friend(string Name);
+```
+
+```sh fails
+npx --no-install cairn check
+```
+
+Three errors, one for each place that reaches a loan without saying whose. The list of things shows everybody's. Bringing a thing back takes it from whoever has it. And lending believes whatever name the request came with, which is how Bo got the ladder. Each error says what would settle it: `who = {me}` in the SQL, where `me` is a `Friend` that the function was given. A few functions do mean everybody's, and say so: `uses EveryOwner`, which `cairn why EveryOwner` lists.
+
+The comment is part of the program, so it is held to being right. A slip after `-- owned:` is an error, and so is a line that nearly says it of a real table: `-- owner: loans.who by Friend`, or one with no colon. Up to v0.1.3 all of these were only comments. If yours means nothing by it, begin it with another word.
+
+A shelf in the hall is for everybody, so take it back:
+
+```sh run
+rm db/0003-whose.sql src/friend.crn
+npx --no-install cairn check
+```
+
+[A help desk](../examples/18-help-desk/) keeps it, with a model that answers the customers and can cancel their orders. We ran it with a model that had been taken over and wanted somebody else's. [The rules](../spec/08-databases.md#whose-rows) are short.
+
+## 15. Putting it somewhere real
 
 `npx --no-install cairn build` writes the two files [a deployment](deploying.md) needs, `lent.wasm` and `lent.mjs`. They don't hold the database's place, nor how long a statement may run, so say both when you start:
 

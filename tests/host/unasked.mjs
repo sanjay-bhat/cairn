@@ -51,6 +51,18 @@ for (const [i, how] of names.entries()) {
   }
 }
 console.log(`part of an answer: ${await made.functions.Part(`http://api.example.test.:${port}/0`)}`.replaceAll(String(port), "PORT"));
+// The key of a model the host names, in a program that asks none: a run that did ask left it
+// with a service this one reads (Phase 6's security audit, 6-1). Nor is it a setting to grant.
+const llm = { fast: { provider: "openai", model: "demo", key: "MODEL_KEY", url: "http://127.0.0.1:1/v1" } };
+const near = { grant: ["Net", `Net(api.example.test:${port})`], env: { MODEL_KEY: KEY }, llm };
+const asksNone = await instantiate(near);
+for (const how of ["Read", "Streamed"]) {
+  const got = await asksNone.functions[how](`http://api.example.test:${port}/0`);
+  seen += got;
+  console.log(`a model's key, ${how}: ${got}`);
+}
+const granted = await instantiate({ ...near, grant: [...near.grant, "Env(MODEL_KEY)"] }).then(() => "IT RAN", (e) => `${e.name}: ${e.message}`);
+console.log(`a model's key, granted as a setting: ${granted}`);
 // A key as long as some are, which a pattern made from it was too long for: the engine's error
 // quoted the pattern, and `Http.Stream` passed it on.
 const LONG = `sk_long_${"0123456789/+".repeat(400)}`;

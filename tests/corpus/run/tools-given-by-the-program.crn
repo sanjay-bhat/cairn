@@ -1,0 +1,78 @@
+//@ grant: Agent
+// What a tool takes from the program and not from the model (decision 0128): a value whose
+// type no model could make. The model isn't told of it, and can't name one of its own.
+using Std.Agents;
+using Std.Http;
+using Std.Mcp;
+
+uses Agent;
+
+// Whoever is signed in. Only this file can make one.
+opaque record Customer(long Id);
+
+interface Shelf {
+    string? Find(string id);
+}
+
+record Two(string First, string Second) : Shelf {
+    public string? Find(string id) => if (id == "1") Some(this.First) else if (id == "2") Some(this.Second) else None;
+}
+
+/// Look up an order of the customer's.
+[Tool]
+string GetOrder(
+    Shelf shelf,
+    /// The order's number.
+    string id,
+    Customer me,
+    int copies) => $"customer {me.Id}: {shelf.Find(id) ?? "no such order"}, {copies} times";
+
+/// Who is asking?
+[Tool]
+async Result<string, string> WhoAmI(Customer me) => if (me.Id > 0L) Ok($"customer {me.Id}") else Err("nobody");
+
+/// Say hello.
+[Tool]
+string Hello(string name) => $"hello {name}";
+
+// What the program gives is worked out once, where the tool is named, in the order written.
+T Seen<T>(string what, T value) {
+    Console.Print($"giving {what}");
+    return value;
+}
+
+List<Tool> ToolsFor(Customer me, Shelf shelf) => [
+    GetOrder with { me = Seen("me", me), shelf = Seen("shelf", shelf) },
+    WhoAmI with { me = me },
+    Hello,
+];
+
+async string Say(List<Tool> tools, string method, string rest) uses Agent {
+    let body = $"{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"{method}\",\"params\":{{{rest}}}}}";
+    let request = Request.Post("/", Body.Text(body, "application/json"), ["Content-Type": "application/json"]);
+    return (await Mcp.Answer(request, tools)).Content;
+}
+
+async string Call(List<Tool> tools, string name, string arguments) uses Agent =>
+    await Say(tools, "tools/call", $"\"name\":\"{name}\",\"arguments\":{arguments}");
+
+let anas = ToolsFor(Customer(42L), Two("a pan", "a pot"));
+Console.Print(await Say(anas, "tools/list", ""));
+Console.Print(await Call(anas, "GetOrder", "{\"id\":\"1\",\"copies\":3}"));
+Console.Print(await Call(anas, "GetOrder", "{\"copies\":0,\"id\":\"9\"}"));
+Console.Print(await Call(anas, "WhoAmI", "{}"));
+
+// A model that has heard of the customer all the same can't say who it is.
+Console.Print(await Call(anas, "GetOrder", "{\"id\":\"2\",\"copies\":1,\"me\":{\"Id\":7}}"));
+
+// The same tools for somebody else, beside the first.
+let nobodys = ToolsFor(Customer(0L), Two("a cup", "a jug"));
+Console.Print(await Call(nobodys, "GetOrder", "{\"id\":\"2\",\"copies\":1}"));
+Console.Print(await Call(nobodys, "WhoAmI", "{}"));
+Console.Print(await Call(anas, "GetOrder", "{\"id\":\"2\",\"copies\":1}"));
+
+// One kept by itself is a `Tool`.
+let hers = WhoAmI with { me = Customer(1L) };
+let maybe: Tool? = Some(hers);
+Console.Print(await Call([hers], "WhoAmI", "{}"));
+Console.Print($"{maybe is Some(_)}");

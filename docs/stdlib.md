@@ -190,7 +190,7 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 | `Console.Print` | `void Print(T value)`: its text and a line break | — | built |
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
 | `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | built |
-| `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 7 |
+| `Log.With` | `void With(values)`: attributes on every record until the function returns | — | built |
 | `Assert.Equal`, `Near` | `void Equal(T value, T expected)`, `void Near(double value, double expected, double tolerance)`: what the code gave comes first, and a failed test shows the two as `got` and `expected` ([decision 0024](decisions/0024-tests.md)) | saying so | built |
 | `Assert.NotEqual`, `True`, `False`, `Fail` | `void NotEqual(T value, T other)`, `void True(bool condition)`, `void Fail(string message)` | saying so | built |
 | `panic`, `todo` | | saying so | built |
@@ -221,21 +221,23 @@ What is above needs no `using`. The rest of the standard library is in namespace
 
 | Namespace | What | Status |
 |---|---|---|
-| `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 ([below](#stdhttps-names)) |
+| `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | built ([below](#stdhttps-names)) |
 | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
 | `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
 | `Std.Dom` | A page kit, in a browser (`Dom`): finding and making elements, text, values, attributes, classes, and events as streams; text and never markup ([decision 0085](decisions/0085-bindings-fourth-cut.md), [below](#stddoms-names)). The canvas later | built |
 | `Std.Crypto` | Below | built (no key); after v0.1 (keys) |
 | `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
 | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments written as one JSON object, and its answer read as the type it promised ([decision 0093](decisions/0093-code-modes-runner.md)). A program has no need to open it; `ToolError`, which it may name, needs no `using` | built |
-| `Std.Ai` | A question to a language model, answered as text or as a type (`Llm`) ([decision 0114](decisions/0114-asking-a-model.md), [below](#stdais-names)). Tools, chats, agents and evals ([chapter 5](../spec/05-ai.md)), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)), later | built |
+| `Std.Ai` | A question to a language model, answered as text or as a type (`Llm`) ([decision 0114](decisions/0114-asking-a-model.md), [below](#stdais-names)). Evals ([chapter 5](../spec/05-ai.md)) later | built |
+| `Std.Agents` | A model that calls your functions: `Agent.Run<T>` for one job, `Chat` for a conversation, `Tool` for what each may call (`Agent`) ([chapter 5](../spec/05-ai.md#tools), [its names](standard-library.md#stdagents)). `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)), later | built |
+| `Std.Mcp` | The same tools offered to other people's agents: `Mcp.Answer` ([decision 0127](decisions/0127-a-programs-tools-for-other-agents.md), [its names](standard-library.md#stdmcp)) | built |
 | `Std.Db` | The project's database: SQLite, with SQL checked when compiling (`Db`) ([decision 0113](decisions/0113-sqlite-first-and-smaller.md), [chapter 8](../spec/08-databases.md), [below](#stddbs-names)). Postgres later | built, on Node |
 | `Std.Fs` | Files, and a program's arguments ([decision 0096](decisions/0096-v0-1-ends-at-phase-5.md)); [until then](your-own-program.md#what-a-program-cant-do-yet) | after v0.1 |
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | after v0.1 |
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. A `using` of a name under `Std` that isn't on this list is an error (C0240), and so is one of a namespace that is planned and not there yet, which says so (C0301).
 
-`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Ai` and `Std.Db` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Ai`, `Std.Agents`, `Std.Mcp` and `Std.Db` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 
 ### Std.Http's names
 

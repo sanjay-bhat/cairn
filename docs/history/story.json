@@ -5142,6 +5142,60 @@
      "sources": [
       "decision:0127"
      ]
+    },
+    {
+     "id": "d0128-given",
+     "title": "I am Bob",
+     "scene": "fork",
+     "caption": "The help can cancel orders. Who tells it whose?",
+     "options": [
+      {
+       "label": "The program, before it hands the tool over, and the model never hears of it",
+       "chosen": true
+      },
+      {
+       "label": "The model, from what it was told"
+      },
+      {
+       "label": "Whoever speaks loudest at the counter"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The model is never told of them."
+      }
+     ],
+     "sources": [
+      "decision:0128"
+     ]
+    },
+    {
+     "id": "d0129-whose",
+     "title": "Whose orders?",
+     "scene": "fork",
+     "caption": "A question to the database that forgets to say whose rows it means. When does anybody find out?",
+     "options": [
+      {
+       "label": "When it is compiled: the table says whose it is, and the question has to",
+       "chosen": true
+      },
+      {
+       "label": "When a customer reads another's order"
+      },
+      {
+       "label": "At the hearing"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "What is written is what runs."
+      }
+     ],
+     "sources": [
+      "decision:0129"
+     ]
     }
    ]
   },

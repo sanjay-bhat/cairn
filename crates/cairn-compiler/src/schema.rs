@@ -26,7 +26,9 @@ use crate::check::symbols::{self, DefKind, Symbols, TypeDef};
 use crate::check::ty::Ty;
 use crate::diag::{json_str, Span};
 use crate::syntax::ast::{File, ItemKind, Param, TopDecl};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -51,16 +53,56 @@ const DOC: usize = 1_000;
 
 /// Why a type has no schema: `what` finishes "a model can't be asked for a `T`: ", and names
 /// the field by its path; `instead` says what to write.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Refused {
     pub what: String,
     pub instead: String,
+    /// Whether it is something only the program has, which no model could make: an opaque
+    /// type, a class, an interface's value or a secret, or something holding one. A tool may
+    /// take one all the same, from the program (decision 0128).
+    pub ours: bool,
 }
 
 /// What `///` says of each record, enum, field and case, by its name: `Review`,
-/// `Review.Stars`, `Mood.Mixed`, `Mood.Mixed.Reason`.
+/// `Review.Stars`, `Mood.Mixed`, `Mood.Mixed.Reason`. With what has been made of them: a
+/// program may ask for one large type hundreds of times, or give it to as many tools, and
+/// making it each time held the compiler for minutes (Phase 6's security audit, 6-2).
 #[derive(Default)]
-pub struct Docs(HashMap<String, String>);
+pub struct Docs(HashMap<String, String>, RefCell<Made>);
+
+/// The records and enums written so far, and the types refused.
+#[derive(Default)]
+struct Made {
+    parts: HashMap<Ty, Rc<Part>>,
+    refused: HashMap<Ty, Refused>,
+    /// Bytes in both.
+    held: usize,
+}
+
+/// More than this, and what is made is let go of and begun again.
+const HELD: usize = 16_000_000;
+
+/// What stands for one record or enum, with nothing of the field that holds it.
+struct Part {
+    text: String,
+    described: usize,
+    choices: usize,
+    cases: usize,
+    /// How many levels of objects and arrays it has.
+    levels: usize,
+}
+
+impl Made {
+    fn room(&mut self, bytes: usize) {
+        self.held += bytes;
+        if self.held > HELD {
+            *self = Made {
+                held: bytes,
+                ..Made::default()
+            };
+        }
+    }
+}
 
 impl Docs {
     /// Those of a program, its declarations under the names its types have.
@@ -124,6 +166,23 @@ pub fn wrapped(t: &Ty, syms: &Symbols) -> bool {
 /// it has one doesn't depend on `docs`, so the checker, which has none, says what the code
 /// generator will find.
 pub fn of(t: &Ty, syms: &Symbols, docs: &Docs) -> Result<String, Refused> {
+    if let Some(no) = docs.1.borrow().refused.get(t) {
+        return Err(no.clone());
+    }
+    let made = write(t, syms, docs).map_err(|no| match no.ours {
+        true => no,
+        // Something else was wrong first, but no model could make it whatever that is.
+        false => ours_in(t, syms).unwrap_or(no),
+    });
+    if let Err(no) = &made {
+        let mut kept = docs.1.borrow_mut();
+        kept.room(no.what.len() + no.instead.len());
+        kept.refused.insert(t.clone(), no.clone());
+    }
+    made
+}
+
+fn write(t: &Ty, syms: &Symbols, docs: &Docs) -> Result<String, Refused> {
     let mut w = Writer {
         syms,
         docs,
@@ -131,6 +190,7 @@ pub fn of(t: &Ty, syms: &Symbols, docs: &Docs) -> Result<String, Refused> {
         described: 0,
         choices: 0,
         cases: 0,
+        deepest: 0,
         inside: Vec::new(),
         path: vec![t.to_string()],
     };
@@ -156,6 +216,8 @@ struct Writer<'a> {
     described: usize,
     choices: usize,
     cases: usize,
+    /// The most levels there have been anywhere since this was last set to 0.
+    deepest: usize,
     /// The records and enums being written, the outermost first.
     inside: Vec<Ty>,
     /// Where this is, in the names the program gave: `Review`, `.Items`, `[]`, `.Price`.
@@ -289,8 +351,9 @@ impl Writer<'_> {
                 "use a `T?`, or an enum of your own",
             );
         }
-        if name == symbols::SECRET && std_ns::is_std(d.span) {
-            return self.refuse(t, "a secret has no JSON form", "leave the field out");
+        if let Some((why, instead)) = only_ours(d) {
+            let no = self.refuse(t, why, instead);
+            return no.map_err(|no| Refused { ours: true, ..no });
         }
         if name == "Instant" && std_ns::is_std(d.span) {
             return self.refuse(
@@ -299,25 +362,8 @@ impl Writer<'_> {
                 "ask for a `string`, say in its doc comment that it is like `2026-01-31T09:00:00Z`, and read it with `Instant.Parse`",
             );
         }
-        if d.opaque {
-            return self.refuse(
-                t,
-                "it is opaque: what it is made of doesn't show outside its file",
-                "ask for what it is made from, and make it from the answer",
-            );
-        }
-        match d.kind {
-            DefKind::Record | DefKind::Enum => {}
-            DefKind::Class => {
-                return self.refuse(t, "a class has no JSON form", "use a record");
-            }
-            DefKind::Interface => {
-                return self.refuse(
-                    t,
-                    "which type is behind an interface isn't known",
-                    "use an enum with a case for each type it may be",
-                );
-            }
+        if self.again(t, above) {
+            return Ok(());
         }
         if self.inside.contains(t) {
             return self.too_much(
@@ -335,6 +381,8 @@ impl Writer<'_> {
             );
         }
         self.inside.push(t.clone());
+        let before = (self.out.len(), self.described, self.choices, self.cases);
+        let deepest = std::mem::replace(&mut self.deepest, above);
         let filled: Vec<(String, Ty)> = d
             .generics
             .iter()
@@ -352,7 +400,40 @@ impl Writer<'_> {
             self.enumeration(d, &filled, above)?;
         }
         self.inside.pop();
+        let part = Part {
+            text: self.out[before.0..].to_string(),
+            described: self.described - before.1,
+            choices: self.choices - before.2,
+            cases: self.cases - before.3,
+            levels: self.deepest - above,
+        };
+        self.deepest = self.deepest.max(deepest);
+        let mut made = self.docs.1.borrow_mut();
+        made.room(part.text.len());
+        made.parts.insert(t.clone(), Rc::new(part));
         Ok(())
+    }
+
+    /// Writes `t` as it was written before, if it was and there is room for it here. Where
+    /// there isn't, it is written part by part, which says what is too much.
+    fn again(&mut self, t: &Ty, above: usize) -> bool {
+        let Some(part) = self.docs.1.borrow().parts.get(t).cloned() else {
+            return false;
+        };
+        let size = self.out.len() - self.described + part.text.len() - part.described;
+        if above + part.levels > LEVELS
+            || self.choices + part.choices > CHOICES
+            || self.cases + part.cases > CASES
+            || size > SIZE
+        {
+            return false;
+        }
+        self.out.push_str(&part.text);
+        self.described += part.described;
+        self.choices += part.choices;
+        self.cases += part.cases;
+        self.deepest = self.deepest.max(above + part.levels);
+        true
     }
 
     fn enumeration(&mut self, d: &TypeDef, filled: &[(String, Ty)], above: usize) -> R {
@@ -406,9 +487,12 @@ impl Writer<'_> {
     ) -> R {
         self.level(above)?;
         let mut names: Vec<String> = Vec::new();
+        // Each as a client may take it, with the name it was written as.
+        let mut taken: HashMap<String, String> = HashMap::new();
         self.out.push_str("\"type\":\"object\",\"properties\":{");
         if let Some(case) = case {
             names.push("kind".into());
+            taken.insert("kind".into(), "kind".into());
             self.out.push_str(&format!(
                 "\"kind\":{{\"type\":\"string\",\"enum\":[{}]}}",
                 json_str(case)
@@ -418,8 +502,7 @@ impl Writer<'_> {
             let name = self.syms.wire_name(owner, field);
             // Two names a client would take for one are refused wherever JSON is read
             // (`Checker::carried_as_json`), so they are here.
-            let same = |x: &String| symbols::loose(x) == symbols::loose(&name);
-            if let Some(other) = names.iter().find(|x| same(x)) {
+            if let Some(other) = taken.insert(symbols::loose(&name), name.clone()) {
                 let what = format!("would be `{name}` in JSON, beside another `{other}`");
                 return self.at(format!(".{field}"), |w| {
                     w.too_much(&what, "", "give it a name of its own: `[Name(\"...\")]`")
@@ -444,6 +527,7 @@ impl Writer<'_> {
 
     /// One more object or array inside `above` of them.
     fn level(&mut self, above: usize) -> R {
+        self.deepest = self.deepest.max(above + 1);
         if above < LEVELS {
             return Ok(());
         }
@@ -474,6 +558,7 @@ impl Writer<'_> {
         Err(Refused {
             what,
             instead: instead.into(),
+            ours: false,
         })
     }
 
@@ -483,8 +568,70 @@ impl Writer<'_> {
         Err(Refused {
             what: format!("`{}` {what}{colon}{why}", self.path.concat()),
             instead: instead.into(),
+            ours: false,
         })
     }
+}
+
+/// The same refusal, of something only the program has.
+/// Why no model could make a value of the type `d`, whatever is asked for, and what to use:
+/// only the program has one.
+fn only_ours(d: &TypeDef) -> Option<(&'static str, &'static str)> {
+    let std = |name: &str| d.name == name && std_ns::is_std(d.span);
+    match d.kind {
+        _ if std(symbols::SECRET) => Some(("a secret has no JSON form", "leave the field out")),
+        _ if std("Instant") => None,
+        _ if d.opaque => Some((
+            "it is opaque: what it is made of doesn't show outside its file",
+            "ask for what it is made from, and make it from the answer",
+        )),
+        DefKind::Record | DefKind::Enum => None,
+        DefKind::Class => Some(("a class has no JSON form", "use a record")),
+        DefKind::Interface => Some((
+            "which type is behind an interface isn't known",
+            "use an enum with a case for each type it may be",
+        )),
+    }
+}
+
+/// The first thing in `t` that only the program has, as what is wrong with `t`. Each type is
+/// looked into once, by its name: a generic one's arguments are among the parts of `t`.
+fn ours_in(t: &Ty, syms: &Symbols) -> Option<Refused> {
+    let mut seen = HashSet::new();
+    let mut waiting = VecDeque::from([(t.to_string(), t)]);
+    while let Some((path, t)) = waiting.pop_front() {
+        // What a function takes and gives isn't in it.
+        if matches!(t, Ty::Func(..)) {
+            continue;
+        }
+        // As far as anybody reads: a record may be thousands of others deep.
+        let in_it = |part: String| match path.len() < 200 {
+            true => format!("{path}{part}"),
+            false => path.clone(),
+        };
+        waiting.extend(t.parts().into_iter().map(|x| (in_it("[]".into()), x)));
+        let Ty::Named(name, _) = t else { continue };
+        let Some(d) = syms.types.get(name).filter(|_| seen.insert(name)) else {
+            continue;
+        };
+        if let Some((why, instead)) = only_ours(d) {
+            let a = crate::check::article(name);
+            return Some(Refused {
+                what: format!("`{path}` is {a} `{t}`, and {why}"),
+                instead: instead.into(),
+                ours: true,
+            });
+        }
+        for f in &d.fields {
+            waiting.push_back((in_it(format!(".{}", f.name)), &f.ty));
+        }
+        for c in &d.cases {
+            for f in c.fields.iter().flatten() {
+                waiting.push_back((in_it(format!(".{}.{}", c.name, f.name)), &f.ty));
+            }
+        }
+    }
+    None
 }
 
 /// Why one of the language's own types has no schema, and what to use.

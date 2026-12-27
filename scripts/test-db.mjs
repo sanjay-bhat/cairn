@@ -21,9 +21,11 @@ const only = option("--only");
 const CHILD = {
   ...PROCESSES,
   // Adds rows, each in a transaction that reads how many there are first: two that both read
-  // before either wrote would write the same number.
-  write: async (root, w, each) => {
-    const [db, h] = await opened([ADD, COUNT], { root, wait: 20_000 });
+  // before either wrote would write the same number. Nothing says whose turn it is: one that
+  // asks every 50 ms can miss each moment the others leave, so it waits longer than they need
+  // for all of theirs (20 s was too short on a slow Windows disk).
+  write: async (root, w, each, wait = 300_000) => {
+    const [db, h] = await opened([ADD, COUNT], { root, wait: +wait });
     for (let i = 0; i < +each; i++) {
       const t = await db.begin(h);
       const age = await n(db, t, 1);

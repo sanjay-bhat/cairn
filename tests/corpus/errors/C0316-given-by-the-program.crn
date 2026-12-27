@@ -1,0 +1,42 @@
+// A parameter whose type no model could make is the program's to give, where it names the
+// tool (decision 0128). One it could make is the model's.
+using Std.Agents;
+
+opaque record Customer(long Id);
+
+class Basket {
+    public int Count = 0;
+}
+
+// Holds one, so it is the program's too.
+record Visit(Customer Who, string From);
+
+/// Cancel an order.
+[Tool]
+string Cancel(Customer me, Visit visit, string id) => $"{me.Id} {visit.From} {id}";
+
+/// Fill the basket.
+[Tool]
+int Fill(Basket basket, int more) => basket.Count + more;
+
+int Plain(int n) => n;
+
+let me = Customer(1L);
+let visit = Visit(me, "home");
+let basket = Basket();
+
+// Nothing given: what is here has the names and the types.
+let bare: List<Tool> = [Cancel, Fill];
+// One of the two.
+let half = Cancel with { me = me };
+// None, though there is a `with`.
+let none = Cancel with { };
+// Not the program's, not a parameter, twice, and of another type.
+let wrong = [
+    Cancel with { me = me, visit = visit, id = "A-1" },
+    Cancel with { me = me, visits = visit },
+    Fill with { basket = basket, basket = basket },
+    Fill with { basket = 3 },
+];
+// Not a tool.
+let not = Plain with { n = 1 };

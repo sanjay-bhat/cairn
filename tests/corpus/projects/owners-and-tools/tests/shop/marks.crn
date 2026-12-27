@@ -1,0 +1,17 @@
+using Std.Agents;
+using Std.Db;
+using Std.Http;
+using Std.Mcp;
+
+async bool Outside(Tool tool) uses Agent {
+    let body = Body.Text("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}", "application/json");
+    let answer = await Mcp.Answer(Request.Post("/", body, ["Content-Type": "application/json"]), [tool]);
+    return answer.Content.Contains("\"openWorldHint\":true");
+}
+
+test "an owner says who somebody is, and brings no text from outside" {
+    let db = (await Db.Open()).Unwrap();
+    let name = $"a{"na"}";
+    Assert.False(await Outside(Orders with { db = db, me = Customer.SignedInAs(name) }));
+    Assert.True(await Outside(Who with { guest = Guest.Called(name) }));
+}

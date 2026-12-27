@@ -3,6 +3,7 @@
 use super::ast::{Core, Expr, ExprKind, Item, Select, Span, SqlType, Un, With};
 use super::check::{Checker, Level, Mode, Out, Source};
 use super::expr::{Ty, Val, Want};
+use super::owner::{both, hole, Reach};
 use super::MAX_COLUMNS;
 
 impl Checker<'_> {
@@ -72,6 +73,8 @@ impl Checker<'_> {
             for (out, other) in outs.iter_mut().zip(more) {
                 out.val.ty = self.join(out.val.ty, other.val.ty, other.span);
                 out.val.null |= other.val.null;
+                out.mine = both(&out.mine, &other.mine);
+                out.hole = out.hole.filter(|h| other.hole == Some(*h));
             }
         }
         // `limit` sees no table, not even an outer one's.
@@ -109,6 +112,13 @@ impl Checker<'_> {
             self.levels.pop();
             return Vec::new();
         }
+        // An `on` of a `left join` says something of the table it joins alone: the rows of
+        // the others stay, whether it is true or not.
+        let ons = core.from.iter().enumerate();
+        let ons = ons.filter_map(|(i, f)| Some((f.left.then_some(i), f.on.as_ref()?)));
+        let filter = core.filter.iter().map(|e| (None, e));
+        let conditions: Vec<(Option<usize>, &Expr)> = ons.chain(filter).collect();
+        self.tie(&conditions);
         for (i, from) in core.from.iter().enumerate() {
             if let Some(on) = &from.on {
                 if let Some(level) = self.levels.last_mut() {
@@ -121,6 +131,8 @@ impl Checker<'_> {
             level.joined = usize::MAX;
         }
         core.filter.iter().for_each(|e| self.condition(e));
+        self.tie(&conditions);
+        self.owe_level(Reach::Reads, core.filter.as_ref());
         self.group(core);
 
         let aggregate = core.items.iter().any(|i| match i {
@@ -260,6 +272,8 @@ impl Checker<'_> {
                         span: *span,
                         val,
                         column,
+                        mine: self.marks_of(e),
+                        hole: hole(item),
                     });
                     continue;
                 }
@@ -293,6 +307,8 @@ impl Checker<'_> {
                     span,
                     val,
                     column: Some((s, c)),
+                    mine: self.marks_at(last, s, c),
+                    hole: None,
                 });
             }
         }

@@ -244,6 +244,51 @@ fn a_schema_has_a_largest_size() {
 
 /// In a project, a type and what is said of it come from another file, under its full name,
 /// and an edit to the comment alone changes the schema.
+/// A record of 1,000 fields that 500 questions ask for, 27 KB of source, held the compiler for
+/// more than a minute: each question made the schema again, comparing every two names (Phase
+/// 6's security audit, 6-2).
+#[test]
+fn a_large_type_asked_for_often_is_made_once() {
+    let fields: Vec<String> = (0..1000).map(|i| format!("int F{i}")).collect();
+    let mut src = format!("using Std.Ai;\nrecord R({});\n", fields.join(", "));
+    for i in 0..500 {
+        src += &format!("async void Q{i}() uses Llm {{ let r = await Llm.Ask<R>(\"\"); }}\n");
+    }
+    let start = std::time::Instant::now();
+    let (_, a) = checked(&src);
+    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+    assert!(errors(&a).is_empty(), "{:?}", errors(&a));
+}
+
+/// What was made is used again only where it fits: the limits count every place a type is
+/// written, and a refusal says the same however often it is asked for.
+#[test]
+fn a_type_made_once_counts_wherever_it_is_used() {
+    let types = "using Std.Ai;\nrecord In(int? A, int? B, int? C, int? D);\n\
+                 record Fits(In A, In B, In C, In D);\nrecord Over(In A, In B, In C, In D, In E);\n\
+                 record L1(List<List<List<int>>> A);\nrecord L2(List<List<L1>> A);\n\
+                 record L3(List<L2> A);\nrecord L4(List<L3> A);\nrecord L5(int N, L4 B);\n";
+    let ask = |t: &str, i: usize| {
+        format!("async void Q{i}() uses Llm {{ let r = await Llm.Ask<{t}>(\"\"); }}\n")
+    };
+    let said = |list: &[&str]| -> Vec<String> {
+        let asked: Vec<String> = list.iter().enumerate().map(|(i, t)| ask(t, i)).collect();
+        let (_, a) = checked(&(types.to_string() + &asked.concat()));
+        errors(&a).iter().map(|d| d.message.clone()).collect()
+    };
+    for (alone, after) in [
+        ("Over", ["In", "Fits"]),
+        ("L4", ["L2", "L3"]),
+        ("L5", ["L1", "L3"]),
+    ] {
+        assert!(said(&after).is_empty(), "{:?}", said(&after));
+        let once = said(&[alone]);
+        assert_eq!(once.len(), 1, "{alone}: {once:?}");
+        let [a, b] = after;
+        assert_eq!(said(&[a, b, alone, alone]), [once.clone(), once].concat());
+    }
+}
+
 #[test]
 fn a_projects_types_keep_their_comments() {
     use crate::db::Database;

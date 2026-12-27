@@ -541,8 +541,16 @@ const LLM_STEPS = {
     if (turn !== null) return { usage: read.usage, ...turn };
     return asked.keep && read.error === undefined ? { ...read, raw: JSON.stringify(LLM_TURNS[model.provider].whole(whole)) } : read;
   },
-  // A text is cleared of keys again, since it is joined from parts. A call isn't.
-  gives: ({ text = "", calls = [], raw = "" }, clear) => JSON.stringify({ text: clear(text), calls, raw }),
+  // A text is cleared of keys again, since it is joined from parts, and so are the parts of
+  // the turn that is kept: `Chat.Save` writes it out. A call isn't.
+  gives: ({ text = "", calls = [], raw = "" }, clear) => {
+    const turn = llmExact(raw);
+    const parts = [turn?.content ?? turn].flat();
+    const all = llmText(parts);
+    let plain = clear(all);
+    if (plain !== all) for (const p of parts) if (p?.type === "text") [p.text, plain] = [plain, "***"];
+    return JSON.stringify({ text: clear(text), calls, raw: raw && JSON.stringify(turn) });
+  },
 };
 
 // Whether text from outside is in a conversation. It is kept with the task (`contextNow`),
@@ -797,37 +805,6 @@ const llmKit = (hooks, over) => ({
   },
 });
 // @end llm-kit
-
-/**
- * The models a command names, `fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY`: what
- * `[llm.fast]` says on lines of its own, on one. The last of two by one name counts, so the
- * command's own comes after the project's.
- */
-const llmFlags = (given) => {
-  const llm = Object.create(null);
-  for (const text of given) {
-    const at = text.indexOf("=");
-    const [which = "", ...rest] = text.slice(at + 1).trim().split(/\s+/);
-    const slash = which.indexOf("/");
-    const model = { __proto__: null, provider: which.slice(0, Math.max(0, slash)), model: which.slice(slash + 1) };
-    for (let i = 0; i < rest.length; i += 2) {
-      if (!["key", "url", "calls", "tokens"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\` and \`tokens\`, each with what it is`);
-      model[rest[i]] = /^[ct]/.test(rest[i]) ? Number(rest[i + 1]?.replaceAll("_", "")) : (rest[i + 1] ?? "");
-    }
-    llm[text.slice(0, Math.max(0, at))] = model;
-  }
-  return llm;
-};
-
-/** A setting the program may read can't also be a model's key, which it never sees. */
-const llmKept = (llm, grants) => {
-  if (llm === "test" || !Array.isArray(grants)) return;
-  for (const { name, key } of llmModels(llm).values()) {
-    if (key !== undefined && grants.includes(`Env(${key})`)) {
-      throw new Error(`this run grants \`Env(${key})\`, and \`${key}\` is the key the model \`${name}\` is asked with, which a program never reads: leave out the grant`);
-    }
-  }
-};
 
 /**
  * What a command says instead of running a program that couldn't ask, or null: of the models

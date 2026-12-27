@@ -1,12 +1,24 @@
-//! `examples/17-orders` as it would be run: migrated by the command, started as a server, two
-//! of them on one database, and asked many things at once, reading and writing. What it is
-//! asked, and what has to be so of the answers, is `tests/host/orders-requests.mjs`.
+//! The examples with a database, as they would be run: migrated by the command and started as
+//! a server. `examples/17-orders` is two of them on one database, asked many things at once;
+//! `examples/18-help-desk` has a model that has been taken over. What each is asked, and what
+//! has to be so of the answers, is `tests/host/orders-requests.mjs` and
+//! `help-desk-requests.mjs`.
 
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn the_orders_example_serves_many_at_once_from_one_database() {
+    asked("17-orders", "orders-requests.mjs");
+}
+
+#[test]
+fn a_model_that_is_taken_over_reaches_the_customers_own_orders_and_no_others() {
+    asked("18-help-desk", "help-desk-requests.mjs");
+}
+
+/// Runs `script` on a copy of `example`, which has to say `ok`.
+fn asked(example: &str, script: &str) {
     let Some(node) = super::node() else {
         return;
     };
@@ -15,8 +27,8 @@ fn the_orders_example_serves_many_at_once_from_one_database() {
         return;
     }
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let from = top.join("examples/17-orders");
-    let dir = std::env::temp_dir().join(format!("cairn-db-example-{}", std::process::id()));
+    let from = top.join("examples").join(example);
+    let dir = std::env::temp_dir().join(format!("cairn-db-{example}-{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     for part in ["db", "src"] {
         std::fs::create_dir_all(dir.join(part)).unwrap();
@@ -27,7 +39,7 @@ fn the_orders_example_serves_many_at_once_from_one_database() {
     }
     std::fs::copy(from.join("cairn.toml"), dir.join("cairn.toml")).unwrap();
     let out = Command::new(&node)
-        .arg(top.join("tests/host/orders-requests.mjs"))
+        .arg(top.join("tests/host").join(script))
         .args(["--", env!("CARGO_BIN_EXE_cairn")])
         .current_dir(&dir)
         .output()

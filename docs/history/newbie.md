@@ -924,6 +924,10 @@ Two honest notices hang above the counter. One says: we don't check who you are,
 
 We tried it on a real customer. Claude walked in, ordered two things, got one, and was told the other doesn't exist. It read the notice and said so. Best customer we've had.
 
+Decision 128 is about what you tell the help. An assistant at a shop's counter can cancel orders, and it has to know *whose*. The obvious way is to let it say so itself, and that goes well until somebody leans over the counter and whispers "I'm Bob". Now you put the customer in the tool before you hand it over: `CancelOrder with { me = me }`. The assistant sees one slot, the order's number. It doesn't know there was ever a second one, and you can't be talked out of a decision nobody told you about.
+
+Decision 129 does the same for the filing cabinet. One line beside a table says whose the rows are, `-- owned: orders.customer_id by Customer`, and from then on a question that forgets to say *whose orders* isn't slow, or risky, or flagged in a review next month. It isn't a program. The compiler points at the word and tells you what to add. You can still ask for everybody's, if you put `EveryOwner` on the label where the whole building can read it. We tested it the rude way: thousands of random questions, two cabinets that were the same except for the neighbours' papers, and any answer that changed with the neighbours was a bug. It found none. Then somebody who hadn't built it walked in and found three, because our random questions had never thought to throw away a folder that had the neighbour's letter stapled to it. They do now.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

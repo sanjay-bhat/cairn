@@ -2654,6 +2654,13 @@ impl FnGen<'_, '_> {
     /// the order they're written.
     pub(super) fn with(&mut self, base: &Expr, fields: &[(Ident, Expr)], span: Span) -> R<Ty> {
         let t = self.ty(base);
+        // A tool, with what the program gives it (decision 0128).
+        if matches!(t, Ty::Func(..)) {
+            return match self.function_of(base) {
+                Some(i) => self.tool_value(i, fields, span),
+                None => Err(()),
+            };
+        }
         let Some(vt) = self.valtype(&t, base.span)? else {
             return Err(());
         };

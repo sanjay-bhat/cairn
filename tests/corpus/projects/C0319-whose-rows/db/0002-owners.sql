@@ -1,0 +1,4 @@
+-- Whose each table's rows are. A query on one has to say which customer it is for.
+-- owned: customers.id by Customer
+-- owned: orders.customer by Customer
+-- owned: lines.order_id through orders

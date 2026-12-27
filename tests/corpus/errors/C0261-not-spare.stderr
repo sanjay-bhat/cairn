@@ -1,0 +1,8 @@
+error[C0261]: `Hour` calls `Time.Now`, which uses Clock
+  --> errors/C0261-not-spare.crn:7:19
+   |
+ 7 | Instant Hour() => Time.Now();
+   |                   ^^^^^^^^^^ uses Clock
+help: declare it on `Hour`
+ 7 | Instant Hour() uses Clock => Time.Now();
+

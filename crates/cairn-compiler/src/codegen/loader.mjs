@@ -4397,6 +4397,37 @@ const secretText = ({ secrets, settings }, name) => {
   const value = typeof rule.value === "string" ? rule.value : settingOf(settings, name);
   return value === "" ? undefined : value;
 };
+// What each model's key is called, whether or not the program asks a model: another run may
+// have left one with a service this program reads (Phase 6's security audit, 6-1).
+const modelKeys = (llm) => (llm === null || typeof llm !== "object" ? [] : Object.values(llm).flatMap((m) => (typeof m?.key === "string" ? [m.key] : [])));
+// What every answer the program is given is cleared of: more than it may ask for or send.
+const hiddenKeys = (llm, given) => new Map([...modelKeys(llm).map((name) => [name, { hosts: [], header: "authorization", value: undefined }]), ...given]);
+// A setting the program may read can't also be a model's key, which it never sees.
+const keysKept = (llm, grants) => {
+  const key = modelKeys(llm).find((name) => grants.includes(`Env(${name})`));
+  if (key !== undefined) throw new CairnHostError(`this run grants \`Env(${key})\`, and \`${key}\` is the key a model is asked with, which a program never reads: leave out the grant`);
+};
+
+/**
+ * The models a command names, `fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY`: what
+ * `[llm.fast]` says on lines of its own, on one. The last of two by one name counts, so the
+ * command's own comes after the project's.
+ */
+const llmFlags = (given) => {
+  const llm = Object.create(null);
+  for (const text of given) {
+    const at = text.indexOf("=");
+    const [which = "", ...rest] = text.slice(at + 1).trim().split(/\s+/);
+    const slash = which.indexOf("/");
+    const model = { __proto__: null, provider: which.slice(0, Math.max(0, slash)), model: which.slice(slash + 1) };
+    for (let i = 0; i < rest.length; i += 2) {
+      if (!["key", "url", "calls", "tokens"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\` and \`tokens\`, each with what it is`);
+      model[rest[i]] = /^[ct]/.test(rest[i]) ? Number(rest[i + 1]?.replaceAll("_", "")) : (rest[i + 1] ?? "");
+    }
+    llm[text.slice(0, Math.max(0, at))] = model;
+  }
+  return llm;
+};
 // @end secrets
 
 // @region env: left out of a module that binds none of `cairn:env` (`loader_js_for`).
@@ -5875,15 +5906,13 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets", "llm", "hides"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // @region llm-options: left out with the llm region (`loader_js_for`).
-  // The models the host names, and what this run has spent on them, which every instance a
-  // server makes shares and no request starts again (decision 0114).
-  for (const key of ["llm", "spent"]) {
-    if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
-  }
+  // What this run has spent on the models the host names, which every instance a server makes
+  // shares and no request starts again (decision 0114).
+  if (given !== null && typeof given === "object" && Object.hasOwn(given, "spent")) options.spent = given.spent;
   try {
     // @region llm-asks: left out with the llm-test region.
     // What answers a test that names a recording (decision 0115).
@@ -5891,7 +5920,6 @@ export async function instantiate(given = {}) {
     // @end llm-asks
     // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.
     options.spent ??= llmLimits(options.llm === "test" ? undefined : options.llm);
-    llmKept(options.llm, options.grant);
   } catch (e) {
     throw new CairnHostError(e.message);
   }
@@ -5941,6 +5969,9 @@ export async function instantiate(given = {}) {
   // A secret the host names is one the program may ask for (decision 0100).
   const secrets = secretRules(options.secrets);
   for (const name of secrets.keys()) granted.push(`Env(${name})`);
+  // @region llm-kept: left out with the secrets region (`loader_js_for`).
+  keysKept(options.llm, Array.isArray(options.grant) ? options.grant : []);
+  // @end llm-kept
   const parents = parentsOf(module);
   const missing = ungranted(module, granted);
   if (missing.length > 0) {
@@ -6002,8 +6033,11 @@ export async function instantiate(given = {}) {
     asks: options.asks,
     // @end llm-asks-hook
     limits: [options.spent],
-    hides: options.llm === "test" ? secrets : llmHides(options.llm, secrets),
     // @end llm-hooks
+    // @region llm-hides: left out with the secrets region (`loader_js_for`).
+    // `cairn test` hands no program a key, and says here what the project's are called.
+    hides: hiddenKeys(options.hides ?? options.llm, secrets),
+    // @end llm-hides
     // @region db-hooks: left out with the db region (`loader_js_for`).
     db: dbGiven(options.database, module),
     // @end db-hooks
@@ -6961,6 +6995,16 @@ export function cairnFrames(error, module = error.module ?? compiled) {
  * code: `Main`'s result if it returns an `int`, 101 after a panic, otherwise 0.
  */
 export async function run() {
+  // Whoever read the output has gone, as `| head` does: the program ends quietly, with the
+  // number a shell gives for that.
+  if (isNode) {
+    const gone = (e) => {
+      if (e.code !== "EPIPE") throw e;
+      process.exit(141);
+    };
+    process.stdout.on("error", gone);
+    process.stderr.on("error", gone);
+  }
   // What to do about a key or a setting that stopped the program, which only whoever typed the
   // command can (decision 0102). Said of the names the command gave, and of no others.
   const endedHelp = (message, granted, secrets) => {
@@ -6984,7 +7028,7 @@ export async function run() {
   // `--secret STRIPE_KEY=api.stripe.com`: a secret of the environment's, and where it may
   // go (decision 0100). Its text is never an argument, which other programs can read.
   const secrets = Object.create(null);
-  // @region llm-given: left out with the llm region (`loader_js_for`).
+  // @region llm-given: left out with the secrets region (`loader_js_for`).
   const asked = [];
   // @end llm-given
   // @region db-given: left out with the db region (`loader_js_for`).
@@ -7012,7 +7056,7 @@ export async function run() {
       secrets[name] = to.join("=");
       continue;
     }
-    // @region llm-flag: left out with the llm region (`loader_js_for`).
+    // @region llm-flag: left out with the secrets region (`loader_js_for`).
     // `--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"`: a model, by the name
     // the program asks for it by (decision 0114).
     if (args[i] === "--model") {
@@ -7050,7 +7094,7 @@ export async function run() {
   let made;
   try {
     made = await instantiate({
-      // @region llm-give: left out with the llm region (`loader_js_for`).
+      // @region llm-give: left out with the secrets region (`loader_js_for`).
       llm: llmFlags(asked),
       // @end llm-give
       // @region db-give: left out with the db region (`loader_js_for`).

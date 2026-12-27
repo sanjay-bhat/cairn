@@ -56,6 +56,9 @@ javascript, from api.example.test: 200 *** [content-length None]
 javascript, from api.example.test.: 200 *** [content-length None]
 javascript, from API.example.test.: 200 *** [content-length None]
 part of an answer: Err(Refused(Why: "a secret goes to `api.example.test.:PORT`, and part of an answer from there could hold part of it: ask for the whole"))
+a model's key, Read: 200 *** [content-length None]
+a model's key, Streamed: Ok("***")
+a model's key, granted as a setting: CairnHostError: this run grants `Env(MODEL_KEY)`, and `MODEL_KEY` is the key a model is asked with, which a program never reads: leave out the grant
 a key of 4808 characters, Read: 200 *** [content-length None]
 a key of 4808 characters, Streamed: Ok("***")
 the program saw no key

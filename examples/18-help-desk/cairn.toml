@@ -1,0 +1,14 @@
+[package]
+name = "help-desk"
+version = "0.1.0"
+
+[database]
+dialect = "sqlite"
+file = "data/desk.db"
+
+[llm.default]
+model = "anthropic/claude-haiku-5-5"
+key = "ANTHROPIC_API_KEY"
+
+[run]
+grant = ["Db", "Serve", "Llm", "Agent", "EveryOwner"]

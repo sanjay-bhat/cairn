@@ -1,0 +1,38 @@
+using Std.Db;
+
+public record Line(long Number, string Item);
+public record Count(long Total);
+public record Seat(string Name);
+
+/// What a customer ordered, by a join.
+public async Result<List<Line>, DbError> Lines(Db db, Customer me) uses Db.Read
+    => await db.Query<Line>($"""
+        select o.number, l.item from orders o join lines l on l.order_id = o.id
+        where o.customer = {me} order by o.number, l.item
+        """);
+
+/// Adds to one of their own orders: how many lines were added.
+public async Result<long, DbError> Add(Db db, Customer me, long number, string item) uses Db.Write
+    => await db.Execute($"""
+        insert into lines (order_id, item)
+        select id, {item} from orders where customer = {me} and number = {number}
+        """);
+
+public async Result<long, DbError> Remove(Db db, Customer me, long line) uses Db.Write
+    => await db.Execute($"""
+        delete from lines where id = {line}
+        and order_id in (select id from orders where customer = {me})
+        """);
+
+public async Result<long, DbError> Note(Db db, Customer me, long number, string note) uses Db.Write
+    => await db.Execute($"""
+        insert into orders (customer, number, note) values ({me}, {number}, {note})
+        on conflict (customer, number) do update set note = excluded.note
+        """);
+
+public async Result<List<Seat>, DbError> Seats(Db db, Club club) uses Db.Read
+    => await db.Query<Seat>($"select name from seats where club = {club}");
+
+/// Everybody's orders, which the caller has to mean.
+public async Result<Count?, DbError> Total(Db db) uses Db.Read, EveryOwner
+    => await db.First<Count>("select count(*) as total from orders");

@@ -872,6 +872,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                     "secrets",
                     "const secretRules = () => new Map();",
                 );
+                for region in MODEL_KEY_REGIONS {
+                    src = without_region(&src, region, "");
+                }
             }
             if !crypto {
                 src = without_region(&src, "crypto", "const OWN_CRYPTO = null;");
@@ -930,15 +933,12 @@ const MCP_REGIONS: [&str; 6] = [
 const AGENT_REGIONS: [&str; 2] = ["llm-steps", "llm-step"];
 
 /// The regions of the loader only a module that asks a model has.
-const LLM_REGIONS: [&str; 7] = [
-    "llm",
-    "llm-options",
-    "llm-hooks",
-    "llm-given",
-    "llm-flag",
-    "llm-give",
-    "llm-keys",
-];
+const LLM_REGIONS: [&str; 4] = ["llm", "llm-options", "llm-hooks", "llm-keys"];
+
+/// How the loader learns what the models' keys are called, which goes with the `secrets`
+/// region and not with those: a program that asks no model may still read an answer that
+/// holds one, or ask for one as a setting (Phase 6's security audit, 6-1).
+const MODEL_KEY_REGIONS: [&str; 5] = ["llm-given", "llm-flag", "llm-give", "llm-kept", "llm-hides"];
 
 /// The regions of the loader only a module that has a database has.
 const DB_REGIONS: [&str; 9] = [
@@ -1217,12 +1217,24 @@ mod loader_tests {
         for part in [
             "llmLimits",
             "llmHides",
-            "llmFlags",
             "llmUnready",
-            "--model",
-            "anthropic",
+            "https://api.anthropic.com",
         ] {
             assert!(has(&asking, part) && !has(&silent, part), "{part}");
+        }
+        // But whatever can read an answer or a setting knows what the models' keys are called,
+        // to take them out of it, though it asks no model (Phase 6's security audit, 6-1).
+        let reading = with(&bare, &[get]);
+        for part in ["llmFlags", "--model", "keysKept(", "hides: hiddenKeys("] {
+            for (what, m) in [
+                ("requests", &requesting),
+                ("settings", &reading),
+                ("a model", &asking),
+                ("everything else", &silent),
+            ] {
+                assert!(has(m, part), "{part} with {what}");
+            }
+            assert!(!has(&serving, part) && !has(&slim, part), "{part}");
         }
         // An agent's part of it goes with a binding of `step` (decision 0125).
         let step = "{\"name\":\"Step\",\"module\":\"cairn:llm\",\"js\":\"step\",\"params\":[],\"ret\":\"void\"}";

@@ -344,6 +344,16 @@ const commands = {
     err(reply.stderr);
     // A project's module goes in its folder, under the package's name; a file's beside it.
     const base = root ? join(root, reply.name) : join(dirname(resolve(target)), basename(target, ".crn"));
+    // Nor over a file that no build wrote, as the native command doesn't. A small module that
+    // `wasm-opt` has been over may not say `cairn` anywhere: its loader beside it does.
+    const loader = existsSync(`${base}.mjs`) && statSync(`${base}.mjs`).size > 0;
+    for (const [end, mark] of [["mjs", "// Loader written by `cairn build`"], ...(loader ? [] : [["wasm", "cairn"]]), ["d.mts", "// Written by `cairn` from "]]) {
+      const there = existsSync(`${base}.${end}`) ? readFileSync(`${base}.${end}`) : "";
+      if (there.length > 0 && !there.includes(mark)) {
+        err(`error: ${shown(`${base}.${end}`)} is there already, and \`cairn build\` didn't write it: move it out of the way, or give the program another name\n`);
+        return 1;
+      }
+    }
     writeFileSync(`${base}.wasm`, reply.wasm);
     writeFileSync(`${base}.mjs`, reply.loader);
     writeFileSync(`${base}.d.mts`, reply.types);
@@ -457,6 +467,7 @@ const commands = {
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
       if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
       if (missing.includes("Agent")) said += "help: `Agent` lets a model pick which of the program's tools run. What each of them may use is granted by name, as it is for the rest of the program\n";
+      if (missing.includes("EveryOwner")) said += "help: `EveryOwner` lets the program reach rows of a table with an owner without saying whose. `cairn why EveryOwner` lists where it does\n";
       if (missing.includes("Reveal")) said += "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
       err(said);
       return 2;

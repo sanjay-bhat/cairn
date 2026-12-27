@@ -31,13 +31,14 @@ pub type Run<'a> = dyn FnMut(
     + 'a;
 
 /// A project as its tests need it: its name, its files, what its manifest grants tests, its
-/// folder from where the command runs, and its models.
+/// folder from where the command runs, its models, and what its secrets are called.
 pub struct Project<'a> {
     pub name: &'a str,
     pub layout: &'a Layout,
     pub test_grant: &'a [String],
     pub root: String,
     pub models: &'a [Model],
+    pub secrets: &'a [(String, String)],
 }
 
 /// Whether a grant covers a capability: `Db` covers `Db.Read`.
@@ -57,6 +58,9 @@ pub const ENV_HELP: &str = "help: NAME is a setting the program reads. A secret 
 pub const AGENT_HELP: &str = "help: `Agent` lets a model pick which of the program's tools run. What each of them may use is granted by name, as it is for the rest of the program\n";
 /// What granting `Reveal` gives away, said where the command is told how to (decision 0102).
 pub const REVEAL_HELP: &str = "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
+
+/// What granting `EveryOwner` allows (decision 0129).
+pub const EVERY_OWNER_HELP: &str = "help: `EveryOwner` lets the program reach rows of a table with an owner without saying whose. `cairn why EveryOwner` lists where it does\n";
 
 /// What granting `Llm` gives, and how to give less (decision 0114).
 pub const LLM_HELP: &str =
@@ -274,14 +278,22 @@ pub fn runner(
         all.push(json_str("Llm"));
     }
     all.push(json_str("Agent"));
+    all.push(json_str("EveryOwner"));
     if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
         all.push(json_str("Db"));
     }
     let (recordings, told) = recordings::in_runner(tests, asks);
+    // A test that reaches a service may be shown what a run left there (Phase 6's security
+    // audit, 6-1).
+    let hides: Vec<String> = asks
+        .keys()
+        .map(|k| format!("{{ key: {} }}", json_str(k)))
+        .collect();
     let given = format!(
-        "{{ tests: [{}], grant: [{}], memory: {}, answers: {told} }}",
+        "{{ tests: [{}], grant: [{}], hides: [{}], memory: {}, answers: {told} }}",
         exports.join(", "),
         all.join(", "),
+        hides.join(", "),
         database.map_or("undefined".into(), |d| d.for_tests()),
     );
     let [head, middle, tail] = runner_parts();
@@ -307,7 +319,10 @@ pub fn rows(results: &str) -> Vec<Vec<String>> {
 }
 
 /// The report of a run over `files` files, as text or as JSON, and whether it passed: no
-/// test failed and every file built.
+/// test failed, and every file built. A file whose tests can't be built yet hasn't passed
+/// either: with one in it, a run that said so ended with 0, and a CI that runs only the
+/// tests stayed green over an evaluation nobody had run (the readiness score of 26 December
+/// 2026).
 pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (String, bool) {
     let (mut out, passed, failed, broken) = if json {
         json_report(results)
@@ -378,7 +393,10 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
             ),
         });
     }
-    (out, failed == 0 && broken == 0)
+    let skipped = results
+        .iter()
+        .any(|(_, r)| matches!(r, FileResult::Skipped(_)));
+    (out, failed == 0 && broken == 0 && !skipped)
 }
 
 /// The runner. `__GIVEN__` becomes what it is told, and `__RECORDINGS__` `recordings.mjs`
@@ -417,7 +435,7 @@ if (isMainThread) {
 } else {
 // `memory` is the migrations of the project's database, and `answers` what answers a model's
 // questions, where a test names a recording (decision 0115).
-const { tests, grant, memory, answers } = __GIVEN__;
+const { tests, grant, hides, memory, answers } = __GIVEN__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
@@ -449,7 +467,7 @@ const runOne = async ([setup, name], asking) => {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -858,6 +876,11 @@ impl Finished {
     }
 }
 
+/// Whether a file has a `test` or an `eval`, from its outline.
+fn has_tests(outline: &str) -> bool {
+    outline.contains("test \"") || outline.contains("eval \"")
+}
+
 /// The gaps a later phase closes, in a few words each.
 fn gaps(errors: &[&Diagnostic]) -> String {
     let mut what: Vec<String> = Vec::new();
@@ -894,13 +917,13 @@ pub fn test_file(
         Ok(built) => built,
         Err(diags) => {
             let errors: Vec<&Diagnostic> = diags.iter().filter(|d| d.is_error()).collect();
-            // Nothing wrong with the program: it uses something a later phase compiles
-            // (`async`, the AI library). Its tests can't run, which isn't the same as
-            // failing. A gap in what this phase should compile is a failure: it would
-            // otherwise hide the file's other tests.
+            // The program uses something no phase has built yet, as an `eval` block. Its
+            // tests can't run, which is said as that and not as a failure of theirs; the
+            // run doesn't pass, since nothing was tested. A gap in what is built already is
+            // the file's failure: it would otherwise hide its other tests.
             let later = errors.iter().all(|d| codegen::later_phase_gap(d));
             if later {
-                if !db.outline(path).contains("test \"") {
+                if !has_tests(&db.outline(path)) {
                     return Ok(Vec::new());
                 }
                 return one(FileResult::Skipped(gaps(&errors)));
@@ -1003,7 +1026,7 @@ pub fn test_project(
                     .collect();
                 let what = what.join("; ");
                 for (i, m) in members.iter().enumerate() {
-                    if is_wanted(i) && db.outline(&m.path).contains("test \"") {
+                    if is_wanted(i) && has_tests(&db.outline(&m.path)) {
                         out.push((named(&m.path), FileResult::Skipped(what.clone())));
                     }
                 }
@@ -1040,6 +1063,7 @@ pub fn test_project(
     }
     let mut asks = Asks::new(&found.root, asking, found.models);
     asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
+    asks.secrets = found.secrets.iter().map(|(name, _)| name.clone()).collect();
     let finished = run(
         &wasm,
         &tests,
@@ -1343,6 +1367,7 @@ mod tests {
             }],
             record: None,
             partial: vec![said.into()],
+            secrets: vec![said.into()],
         };
         let migration = (
             "db/0001-a.sql".to_string(),
@@ -1360,15 +1385,16 @@ mod tests {
             .and_then(|o| o.strip_suffix(tail))
             .expect("the runner's own text is as it was");
         // The export, its setup, what it needs, its recording and its name; the project's
-        // folder and as it is shown; the model's five; and the recording left out.
+        // folder and as it is shown; the model's five; the recording left out; and what the
+        // model's key and the project's secret are called, to keep from what a test reads.
         let shown = json_str(&format!("{said}/"));
         assert_eq!(
             given.matches(&quoted).count() + given.matches(&shown).count(),
-            13
+            15
         );
         assert_eq!(
             given.matches("__GIVEN__").count(),
-            14,
+            16,
             "and the migration's"
         );
     }

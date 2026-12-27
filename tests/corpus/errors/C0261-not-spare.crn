@@ -1,0 +1,11 @@
+// `Hour` doesn't say it reads the clock, so nothing here seems to need the line above it.
+// Only `Hour` is wrong: with that line gone, mending `Hour` asked for it back.
+using Std.Time;
+
+uses Clock;
+
+Instant Hour() => Time.Now();
+
+Instant Later() uses Clock => Hour();
+
+Console.Print($"{Later() < Hour()}");

@@ -95,30 +95,58 @@ struct Known {
 /// Whether a value of `ty` may hold text. One that can't brings none from outside. What an
 /// interface or an object of JavaScript's holds isn't said, so it may.
 fn may_hold_text(c: &Checker, ty: &Ty) -> bool {
+    any_part(c, ty, &|t| holds_text(c, t))
+}
+
+/// The same of `t` alone, whatever its parts and its fields are.
+fn holds_text(c: &Checker, t: &Ty) -> bool {
     let unsaid = |n: &str| match c.syms.types.get(n) {
         Some(d) => d.kind == DefKind::Interface || c.syms.hosts.contains_key(n),
         None => true,
     };
-    any_part(c, ty, &|t| {
-        !matches!(
-            t,
-            Ty::Int
-                | Ty::Long
-                | Ty::Byte
-                | Ty::Float
-                | Ty::Double
-                | Ty::Bool
-                | Ty::Void
-                | Ty::Option(_)
-                | Ty::Result(..)
-                | Ty::Tuple(_)
-                | Ty::List(_)
-                | Ty::Map(..)
-                | Ty::Set(_)
-                | Ty::Deque(_)
-                | Ty::Named(..)
-        ) || matches!(t, Ty::Named(n, _) if unsaid(n))
-    })
+    !matches!(
+        t,
+        Ty::Int
+            | Ty::Long
+            | Ty::Byte
+            | Ty::Float
+            | Ty::Double
+            | Ty::Bool
+            | Ty::Void
+            | Ty::Option(_)
+            | Ty::Result(..)
+            | Ty::Tuple(_)
+            | Ty::List(_)
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_)
+            | Ty::Named(..)
+    ) || matches!(t, Ty::Named(n, _) if unsaid(n))
+}
+
+/// Whether a value of `ty` that a tool is given may bring it text from outside. An owner (a
+/// type a migration names, decision 0129) says who somebody is, and a secret never becomes
+/// text: neither does, by itself or in something that holds one.
+fn may_bring_text(c: &mut Checker, ty: &Ty) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![ty.clone()];
+    while let Some(t) = stack.pop() {
+        if c.is_secret(&t) || c.owner_type(&t).is_some() {
+            continue;
+        }
+        if holds_text(c, &t) {
+            return true;
+        }
+        if let Ty::Named(n, _) = &t {
+            if let Some(d) = c.syms.types.get(n).filter(|_| seen.insert(n.clone())) {
+                stack.extend(state_report::held(d).cloned());
+            }
+        }
+        if !matches!(t, Ty::Func(..)) {
+            stack.extend(t.parts().into_iter().cloned());
+        }
+    }
+    false
 }
 
 /// The keys under which the making of each type in `ty` is counted, each once.
@@ -322,6 +350,18 @@ impl Checker<'_> {
                 self.touch(holders, &id.name, id.span, change == Change::Unseen, unless);
             }
         }
+    }
+
+    /// Whether what a tool is given may hold text from outside, by its type.
+    pub(super) fn may_bring_text(&mut self, ty: &Ty) -> bool {
+        may_bring_text(self, ty)
+    }
+
+    /// `tool` is given such a value in the code being checked, the first named at `at`.
+    pub(super) fn note_given(&mut self, at: u32, tool: String) {
+        let by = self.holders(None);
+        let given = &mut self.state.kept.given;
+        given.insert(at, state_report::Given { tool, by });
     }
 
     /// `this`, or a member of it by its bare name, is mentioned: a lambda in a method that
@@ -569,9 +609,9 @@ impl Checker<'_> {
     }
 
     /// Whether `e` is a value written out in the program: a literal, a list, a map, a tuple,
-    /// a record or an enum's case made of such, or a name for one. Nothing in it was fetched
-    /// or worked out by a call. (A list something is added to later is no tool's to read:
-    /// C0295.)
+    /// a record or an enum's case made of such, or a name for one that can't be changed: what
+    /// a list was made of says nothing of what was added to it since. Nothing in it was
+    /// fetched or worked out by a call.
     pub(super) fn written_out(&self, e: &Expr) -> bool {
         let all = |parts: &[Expr]| parts.iter().all(|p| self.written_out(p));
         match &e.kind {
@@ -587,7 +627,10 @@ impl Checker<'_> {
             ExprKind::Unary { expr, .. } => self.written_out(expr),
             ExprKind::Binary { lhs, rhs, .. } => self.written_out(lhs) && self.written_out(rhs),
             ExprKind::Name(id) => match self.lookup_local(&id.name) {
-                Some(l) => !l.mutable() && self.state.plain.contains(&l.def.start),
+                Some(l) => {
+                    let kept = !l.mutable() && changes(self, &l.ty) == Change::No;
+                    kept && self.state.plain.contains(&l.def.start)
+                }
                 None => id.name == "None",
             },
             // An enum's case with nothing in it.
@@ -595,6 +638,8 @@ impl Checker<'_> {
             ExprKind::Call { callee, args } => {
                 // As many as it has: a field's first value could be anything.
                 let takes = match &callee.kind {
+                    // A lambda may have the name of a record.
+                    ExprKind::Name(id) if self.lookup_local(&id.name).is_some() => None,
                     ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()) => {
                         Some(1)
                     }
@@ -657,6 +702,13 @@ impl Checker<'_> {
                     && args.iter().all(|a| self.part_followed(&a.value, checked))
             }
             ExprKind::Tuple(parts) => parts.iter().all(|p| self.part_followed(p, checked)),
+            // A tool holds what the program gives it, and does what its function does.
+            ExprKind::With { base, fields } => {
+                let tool = Ty::Named(super::tool::TOOL.into(), Vec::new());
+                (!checked || self.types.at(e.span) == tool)
+                    && self.followed(base, checked)
+                    && fields.iter().all(|(_, v)| self.part_followed(v, checked))
+            }
             ExprKind::Field { base, name } => {
                 let owner = match &base.kind {
                     ExprKind::This => self.ctx.self_def.clone(),

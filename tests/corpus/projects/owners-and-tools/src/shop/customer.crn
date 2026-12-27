@@ -1,0 +1,9 @@
+/// Who is signed in. Made here alone.
+public opaque record Customer(string Id) {
+    public static Customer SignedInAs(string name) => Customer(name);
+}
+
+/// Somebody the database doesn't know of.
+public opaque record Guest(string Name) {
+    public static Guest Called(string name) => Guest(name);
+}

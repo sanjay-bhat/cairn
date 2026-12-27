@@ -1,0 +1,56 @@
+using Std.Db;
+
+public record Order(long Id, string? Note);
+public record Line(string Item);
+public record Count(long Total);
+
+// What a model, a form or a link gave is a string, whoever it names.
+public async Result<List<Order>, DbError> Named(Db db, string customer) uses Db.Read
+    => await db.Query<Order>($"select id, note from orders where customer = {customer}");
+
+// The mistake that shows one customer another's order.
+public async Result<Order?, DbError> Find(Db db, long id) uses Db.Read
+    => await db.First<Order>($"select id, note from orders where id = {id}");
+
+public async Result<List<Line>, DbError> Lines(Db db, Customer me, long order) uses Db.Read
+    => await db.Query<Line>($"select item from lines where order_id = {order}");
+
+// In `where` it would leave out the items nobody ordered, so it goes in the join.
+public async Result<List<Line>, DbError> Shelf(Db db, Customer me) uses Db.Read
+    => await db.Query<Line>("select items.name as item from items left join lines on item = items.name");
+
+public async Result<long, DbError> Cancel(Db db, Customer me, long id) uses Db.Write
+    => await db.Execute($"delete from orders where id = {id} or customer = {me}");
+
+public async Result<long, DbError> Add(Db db, Customer me, string item) uses Db.Write
+    => await db.Execute($"insert into lines (order_id, item) values (1, {item})");
+
+public async Result<long, DbError> Give(Db db, Customer me, string other) uses Db.Write
+    => await db.Execute($"update orders set customer = {other} where customer = {me}");
+
+public async Result<long, DbError> Save(Db db, Customer me, long id) uses Db.Write
+    => await db.Execute($"""
+        insert into orders (id, customer) values ({id}, {me})
+        on conflict (id) do update set note = 'again'
+        """);
+
+public async Result<List<Order>, DbError> Maybe(Db db, Customer? me) uses Db.Read
+    => await db.Query<Order>($"select id, note from orders where customer = {me}");
+
+// A lambda is held to what the function around it says.
+public async Result<long, DbError> Clear(Db db, Customer me) uses Db {
+    return (await db.Transaction(tx => tx.Execute("delete from lines where true")))?;
+}
+
+// Everybody's, and said to be. What calls it says so too, and no fix writes it.
+public async Result<Count?, DbError> Total(Db db) uses Db.Read, EveryOwner
+    => await db.First<Count>("select count(*) as total from orders");
+
+public async Result<Count?, DbError> Report(Db db) uses Db => await Total(db);
+
+// None of these needs it: the first says whose, and items are nobody's.
+public async Result<List<Order>, DbError> Mine(Db db, Customer me) uses Db.Read, EveryOwner
+    => await db.Query<Order>($"select id, note from orders where customer = {me}");
+
+public async Result<Count?, DbError> Items(Db db) uses Db.Read
+    => await db.First<Count>("select count(*) as total from items");

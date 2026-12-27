@@ -53,19 +53,22 @@ fn a_gap_no_phase_has_taken_on_fails_the_file() {
 }
 
 #[test]
-fn a_gap_a_later_phase_brings_skips_the_file() {
+fn a_gap_a_later_phase_brings_skips_the_file_and_the_run_does_not_pass() {
     if !node_ok() {
         eprintln!("skipped: no Node.js");
         return;
     }
-    // `Duration` comes with the standard library of a later phase: the tests can't run
-    // yet, which isn't failing.
+    // `Schema.Of` comes in a later phase, so the tests can't run yet. That is said as what it
+    // is and not as a failure of theirs, and the run ends with 1, since nothing was tested
+    // (docs/commands.md).
     let (code, printed) = test_file(
         "later",
         "void Later() {\n    Console.Print(Schema.Of(2));\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
         &[],
     );
-    assert_eq!(code, 0, "{printed}");
+    assert_eq!(code, 1, "{printed}");
+    assert!(printed.contains("skip  not compiled yet"), "{printed}");
+    assert!(!printed.contains("FAIL"), "{printed}");
 }
 
 #[test]

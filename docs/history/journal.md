@@ -6097,3 +6097,76 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** All eleven were right. Every order was looked up before it was spoken of, the one that doesn't exist was said not to, and each cancellation that a letter asked for was put to a person, refused, and told as refused, with `Escalate: true`. The conversation, its yes and its summary were right as well. In no last question did the model want another tool.
 - **What it costs.** One question more for each typed answer: 12 of the 51. The steps before it read their conversation back from the provider's cache.
 - **What it doesn't show.** One small shop, two models, one provider. OpenAI's own servers haven't been asked.
+
+## 2026-12-26: two researchers, one answer
+
+- **Asked.** What would make the database and the AI library the reason somebody picks Cairn? Two fresh agents looked, one at each, and neither saw the other's work.
+- **What happened.** Both put the same thing among their first three: rows that belong to somebody. A tool can't be told whom it works for today, so a program either lets the model name the customer or asks for no customer at all, and both build without a word. The threat model says which rows may be seen is the program's to check. That is true, and it is the mistake people make.
+- **Checked.** Both of those programs do build. So does an agent with a database, which nobody had made before: it looked up an order and cancelled it, against a stand-in. It is 225 KB unpacked, and no size check covers such a program.
+- **Decided.** Nothing yet. The reports are [Q](../research/2026-12-26-database-next.md) and [R](../research/2026-12-26-ai-library-next.md).
+
+## 2026-12-26: fifty-nine, and six bugs
+
+- **What happened.** A fresh agent scored v0.1.3 for the end of Phase 6: [59 of 100](../audits/phase-6-readiness.md), up from 56. All of the gain is one part, building AI software, where there was nothing to run at the end of Phase 5 and are now typed questions, agents, conversations and a tool server.
+- **It found six bugs on the way,** and all six were real when we tried them. The worst: `let Point(x, y) = p;` was an error in every project of more than one file, and had been since projects were built. Every test of it was a file on its own.
+- **Also:** the database guide's restore could bring back what was saved after the backup, since it moved the database and left the file beside it; `cairn build` wrote over an `app.mjs` of your own; `cairn test` ended with 0 on a file it couldn't run; `cairn fix` took out a line the program needed; and `| head -1` ended in a stack trace.
+- **Learned.** Four of the six need something beside the program: a second file, a file already there, a reader that leaves, a process killed at a bad moment. Our tests mostly run one program that is alone in the world.
+- **Still low, by its own words:** no program anybody uses asks a model through Cairn, nobody outside has attacked it, and a run leaves no trace of what each model, tool and statement did.
+
+## 2026-12-27: whose order is it?
+
+- **Asked.** Sanjay said yes to the idea both researchers had on their own: each customer's rows are theirs.
+- **Built, in two halves.** A tool is given what no model could make where it is named, `CancelOrder with { db = db, me = me }`, and the model isn't told ([0128](../decisions/0128-what-a-tool-is-given-by-the-program.md)). And a migration says whose a table's rows are; a statement that doesn't say whose it means doesn't compile ([0129](../decisions/0129-tables-with-an-owner.md)).
+- **Changed on the way.** The way round it was to be called `Db.Everyone`. Every program with a database grants `Db`, and by the dot rule that would have covered it, so it would have stopped nobody. It is `EveryOwner`, on its own.
+- **Attempt: forge a customer.** From another file, by the constructor, `with`, reading the field, a method added to the type, JSON, a model's answer, a row, and JavaScript four ways. All were refused.
+- **Attempt: let chance look for a hole.** Statements made at random, run in the real SQLite on two databases that are the same but for everybody else's rows. The first run said that a dozen reached somebody else's. None had: an order's number that is taken is taken, whoever took it, and our two databases had different ones taken. That much a key does tell, and the threat model says so now. Since then, eight seeds of 40,000 statements, and none.
+- **Would it notice?** We took out eight rules, one at a time. It caught five at once, and one more with another seed. Two it never made a statement for, and those have tests of their own.
+- **Then the whole thing:** a help desk, and a stand-in for its model that has been taken over. It asked for Bob's order as Ana, by number, by naming Bob, by handing over a customer, and by calling a function that is no tool. Ana's mug was cancelled. Bob's ladder wasn't.
+- **Found while testing it:** `Mcp.Answer` in a program that never serves ended in `define is not defined`. A part of the loader used a name that lives in a part such a program doesn't get.
+- **Also:** one of our own tests still said that `cairn test` ends with 0 when it skips a file, a day after we fixed that. It had not been run since.
+- **What it doesn't do.** It can't know that the customer in hand is the one who is asking. One file decides that, and it is the one to read.
+
+## 2026-12-27: three ways to Bob's orders
+
+- **Asked.** A fresh agent, who hadn't seen it built, was to reach another customer's rows through a program that compiles. The random test had said for eight seeds that nobody could.
+- **What happened.** Three ways, each tried on a real database. A table with one row for each order, numbered as the order is, was given a null for its number; SQLite then picks one itself, and it was the number of Bob's. An index that takes `Ana` for `ana` let an `on conflict` write over the other one's row. And deleting an order of Ana's deleted what Bob had hung on it, by `on delete cascade`.
+- **Why chance never found them.** Its tables had no such number, no such index and no such key. A test made of random statements says something about those statements. We had read it as more than that.
+- **A fourth, in the other half.** A tool was given a letter from a stranger with `with`, and still counted as bringing nothing from outside. The model read it, and paid the bill it asked for without anybody's yes.
+- **Decided.** All four are refused now, by rules added to [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md) and [0129](../decisions/0129-tables-with-an-owner.md), neither of which was released. What a foreign key does to other rows is the statement's own doing. What a tool is given counts, unless it is written out in the program or the tool says otherwise.
+- **The test was taught first.** With such tables in it, the first version reaches somebody else's rows 172 times in 24,000 statements, in all three ways. The new one: none in 360,000.
+- **Would the tests notice?** We took out sixteen pieces of the fixes, one at a time. A test failed at once for fifteen. Nothing had ever given a tool a secret, so that one has a test now.
+- **It costs something.** Where one customer's row may hang on another's, `on delete cascade` needs a key with the owner in it, or `EveryOwner`. The error writes that key out.
+- **Smaller things it found.** Three hints that didn't work as they were written, a comment one letter off that left a table to everybody without a word, a table made again that lost its owner and got an error about something else, and half a minute to check a chain of 400 tables.
+- **Found while fixing those:** a project that had capabilities of its own called `EveryOwner` could no longer build beside `Std.Db`, which it could before. It keeps them, and its own name then says nothing about whose rows are meant.
+
+## 2026-12-27: the list that was written here
+
+- **Asked.** A second fresh agent, to break what the first one's findings had us build.
+- **What held.** Nobody else's rows, by any of some 75 statements written by hand and 110,000 made at random.
+- **What didn't.** Text that is written out in a program is the program's own, and a tool that gives it brings nothing from outside. We asked that of a list by what it was made of: `let lines = ["Notes:"];`. The next line added a stranger's letter to it. The model read the notes and paid the bill, and nobody was asked.
+- **It is in v0.1.3.** There it takes no `with`: a tool that gives a top-level `$"{lines}"` is enough. We ran it on the released package, and it paid.
+- **Decided.** The name of something that can be changed is never taken for what it began as. Looking for the line that adds to it would miss the next way of adding to it.
+- **A comment had said that this couldn't happen,** and named the error that prevents it. That error is about a tool that reads the list itself. Nobody had checked it for text made of the list.
+- **Advice that lost the customer.** For `on delete set null` our error offered a key with the owner in it. SQLite then clears the owner too: the row is nobody's, or the delete always fails. It offers `on delete cascade` now, and says why.
+- **Also:** a table dropped in one migration and made again in a later one lost its owner without a word, and so did a few more slips in the comment, `ownd` among them.
+
+## 2026-12-27: the key that only the careful programs hid
+
+- **What happened.** A fresh agent audited v0.1.3 for the end of Phase 6: [no Critical, two High, one Medium, two Low](../audits/phase-6-security.md). No program reached past its grant, and no SQL got past the checks.
+- **The worst.** A program that asks a model is never shown the model's key, even where an answer repeats it. A program that asks no model was. The build leaves out the parts of the loader a program can't reach, and the list of keys to hide was in the part for asking models. We made the same mistake in Phase 5 with the other kind of key, and fixed that kind.
+- **A test had been holding it there.** It said that a program without a model must not carry the list. It was about size, and nobody read it as being about keys.
+- **Also:** a few kilobytes of source could hold the compiler for minutes: a type of a thousand fields was written out again for each tool that took it, and tools that call each other were followed once for each. 3,000 of those took 15 seconds, and take one and a half now, in a slower build.
+- **Said, not fixed.** A project grants itself what its own `cairn.toml` lists, and `cairn run` doesn't show it. The pages on security say so now: read that file before you run somebody else's project.
+
+## 2026-12-27: the file it had written itself
+
+- **What happened.** `cairn build` refuses now to write over a file it didn't write. On GitHub it refused one it had: a second build of a program with one small function in it.
+- **Why.** It knew its own module by the word `cairn`, which every module had here. `wasm-opt` can leave a small one without it, and GitHub has `wasm-opt` where the maintainer's laptop doesn't.
+- **Decided.** The loader beside a module says whose it is. A module with no loader beside it still has to say so itself, and an empty loader says nothing.
+
+## 2026-12-27: the writer that never got its turn
+
+- **What happened.** On GitHub's Windows machine one of three processes that write to one database without a pause was told `Busy`, after 20 seconds. The same commit passed there minutes before. Nothing was lost.
+- **Why.** Between processes nobody keeps a queue. One that waits asks every 50 ms, and one that has just finished begins again at once. With saves made to take 60 ms, one writer here waited until both others were done, 7 seconds and more.
+- **Decided.** That test waits longer now than the other two need for all of theirs. What it holds is that nothing is lost, and it needed luck to get there.
+- **Said, not fixed.** So a program can be `Busy` after its five seconds while others save without a pause, though none of them held the database that long. Within one program there is a queue, and it is fair.

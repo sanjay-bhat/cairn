@@ -421,6 +421,12 @@ fn fix_command(args: &[String]) -> Outcome {
     let mut count = 0;
     for _ in 0..FIX_ROUNDS {
         let mut any = false;
+        // A function that doesn't say what it uses, in one file, makes what its callers in
+        // another declare look spare: C0266 waits until every C0261 is mended.
+        let unsaid = o.files.iter().any(|path| {
+            let said = db.diagnostics(path);
+            said.iter().any(|d| d.code == "C0261")
+        });
         for path in &o.files {
             let text = db.text(path).to_string();
             let source = SourceFile::new(path.clone(), text.clone());
@@ -429,6 +435,9 @@ fn fix_command(args: &[String]) -> Outcome {
                 let Some(fix) = d.fixes.iter().find(|f| f.certain) else {
                     continue;
                 };
+                if unsaid && d.code == "C0266" {
+                    continue;
+                }
                 // Two fixes that touch one place wait for the next round.
                 let overlaps = fix.edits.iter().any(|e| {
                     edits.iter().any(|f| {
@@ -1140,6 +1149,27 @@ fn docs_of(path: &str, text: &str) -> dts::Docs {
     dts::Docs::of(&db)
 }
 
+/// The first of the three files a build writes that is there already and that no build
+/// wrote. An `app.mjs` of somebody's own, beside their `app.crn`, was replaced without a
+/// word (found by the readiness score of 26 December 2026).
+fn not_ours(wasm: &Path) -> Option<PathBuf> {
+    let unmarked = |path: PathBuf, mark: &str| {
+        let there = std::fs::read(&path).unwrap_or_default();
+        let marked = there.windows(mark.len()).any(|w| w == mark.as_bytes());
+        (!there.is_empty() && !marked).then_some(path)
+    };
+    let loader = wasm.with_extension("mjs");
+    // A small module may say `cairn` nowhere once `wasm-opt` has been over it: the loader
+    // beside it says whose it is. (An empty file says nothing.)
+    let with_loader = std::fs::metadata(&loader).is_ok_and(|m| m.len() > 0);
+    if let Some(theirs) = unmarked(loader, "// Loader written by `cairn build`") {
+        return Some(theirs);
+    }
+    unmarked(wasm.to_path_buf(), "cairn")
+        .filter(|_| !with_loader)
+        .or_else(|| unmarked(wasm.with_extension("d.mts"), "// Written by `cairn` from "))
+}
+
 /// Writes `<name>.wasm` and its loader `<name>.mjs`, optimising with `wasm-opt` if it's
 /// installed. Returns the path of the loader.
 fn write_program(
@@ -1158,6 +1188,12 @@ fn write_program(
     } else {
         wasm
     };
+    if let Some(theirs) = not_ours(wasm_path) {
+        return Err(format!(
+            "error: {} is there already, and `cairn build` didn't write it: move it out of the way, or give the program another name",
+            theirs.display()
+        ));
+    }
     std::fs::write(wasm_path, wasm).map_err(|e| fail(e, wasm_path))?;
     if !o.no_opt {
         let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
@@ -1590,6 +1626,9 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
     }
     if missing.iter().any(|m| m == "Agent") {
         out.push_str(cairn_compiler::testing::AGENT_HELP);
+    }
+    if missing.iter().any(|m| m == "EveryOwner") {
+        out.push_str(cairn_compiler::testing::EVERY_OWNER_HELP);
     }
     if missing.iter().any(|m| m == "Reveal") {
         out.push_str(cairn_compiler::testing::REVEAL_HELP);
@@ -2658,13 +2697,25 @@ mod tests {
             "test \"later\" { let d = Schema.Of(4); Assert.Equal(d.Count, 4); }\n",
         );
         let out = run(&args(&["test", &later.to_string_lossy()]));
-        assert!(out.success, "{}", out.stdout);
+        assert!(!out.success, "{}", out.stdout);
         assert!(
             out.stdout.contains("  skip  not compiled yet"),
             "{}",
             out.stdout
         );
         assert!(out.stdout.contains("1 file skipped."), "{}", out.stdout);
+        // An evaluation is never run, and a run that has one hasn't passed.
+        let eval = temp_program(
+            "eval.crn",
+            "eval \"x\" foreach (r in [1]) { Assert.Equal(r, 2); }\n",
+        );
+        let out = run(&args(&["test", &eval.to_string_lossy()]));
+        assert!(!out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("not compiled yet: an `eval` block"),
+            "{}",
+            out.stdout
+        );
         let wrong = temp_program("wrong.crn", "test \"typo\" { Assert.Equal(1, \"one\"); }\n");
         let out = run(&args(&["test", &wrong.to_string_lossy()]));
         assert!(!out.success, "{}", out.stdout);
@@ -4044,6 +4095,73 @@ mod tests {
             "{}",
             none.stderr
         );
+    }
+
+    #[test]
+    fn a_build_never_writes_over_a_file_that_no_build_wrote() {
+        let path = temp_program("mine.crn", "Console.Print(1);\n");
+        let build = || run(&args(&["build", "--no-opt", &path.to_string_lossy()]));
+        for (end, theirs) in [
+            ("mjs", "// mine\n"),
+            ("d.mts", "export {};\n"),
+            ("wasm", "\0asm\x01\0\0\0"),
+        ] {
+            let there = path.with_extension(end);
+            std::fs::write(&there, theirs).unwrap();
+            let out = build();
+            assert!(!out.success, "{end}: {}", out.stderr);
+            assert!(out.stderr.contains("didn't write it"), "{}", out.stderr);
+            assert_eq!(std::fs::read_to_string(&there).unwrap(), theirs);
+            std::fs::remove_file(&there).unwrap();
+        }
+        // An empty loader says nothing of the module beside it.
+        std::fs::write(path.with_extension("mjs"), "").unwrap();
+        std::fs::write(path.with_extension("wasm"), "\0asm\x01\0\0\0").unwrap();
+        assert!(build().stderr.contains("mine.wasm is there already"));
+        std::fs::remove_file(path.with_extension("wasm")).unwrap();
+        // Its own files it writes again, and one that is empty.
+        std::fs::write(path.with_extension("mjs"), "").unwrap();
+        for _ in 0..2 {
+            let out = build();
+            assert!(out.success, "{}", out.stderr);
+        }
+        // Though its module says `cairn` nowhere, as a small one may after `wasm-opt`.
+        std::fs::write(path.with_extension("wasm"), "\0asm\x01\0\0\0").unwrap();
+        let out = build();
+        assert!(out.success, "{}", out.stderr);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn fix_keeps_a_capability_that_a_function_was_just_told_to_declare() {
+        let declared = "using Std.Time;\n\nuses Clock;\n\nInstant F() => Time.Now();\n\nConsole.Print($\"{F()}\");\n";
+        let path = temp_program("kept.crn", declared);
+        let out = run(&args(&["fix", &path.to_string_lossy()]));
+        assert!(out.stdout.contains("Nothing to fix"), "{}", out.stdout);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), declared);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        // In a project, the function may be in another file.
+        let root = std::env::temp_dir().join(format!("cairn-fix-kept-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        for (file, text) in [
+            (
+                "cairn.toml",
+                "[package]\nname = \"kept\"\nversion = \"0.1.0\"\n",
+            ),
+            (
+                "src/a.crn",
+                "using Std.Time;\n\npublic Instant F() => Time.Now();\n",
+            ),
+            (
+                "src/main.crn",
+                "uses Clock;\n\nConsole.Print($\"{F()}\");\n",
+            ),
+        ] {
+            std::fs::write(root.join(file), text).unwrap();
+        }
+        let out = run(&args(&["fix", &root.to_string_lossy()]));
+        assert!(out.stdout.contains("Nothing to fix"), "{}", out.stdout);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

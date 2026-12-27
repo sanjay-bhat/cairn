@@ -11,6 +11,7 @@ use super::ast::{
 };
 use super::expr::{Ty, Val, Want};
 use super::lexer::Lexed;
+use super::owner::{Held, Mark, Reach, Tie};
 use super::schema::{Schema, Table};
 use super::{Fault, Kind, Param, SqlError, MAX_ERRORS};
 use crate::check::symbols::suggest;
@@ -21,6 +22,8 @@ use std::rc::Rc;
 #[derive(Default)]
 pub struct Columns {
     pub list: Vec<(String, SqlType, bool)>,
+    /// What each is known to hold of an owner's, for a `select` that stands for a table.
+    pub mine: Vec<Vec<Mark>>,
     /// By name in small letters.
     index: HashMap<String, usize>,
     /// Which make up a table's primary key.
@@ -61,6 +64,11 @@ pub struct Source {
     pub null: bool,
     /// `excluded`, whose columns are only reached with its name before them.
     pub hidden: bool,
+    /// Where the `select` names it.
+    pub at: Span,
+    /// For a table with an owner, and the `{...}` that say whose rows are meant.
+    pub held: Option<Held>,
+    pub ties: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +137,9 @@ pub struct Out {
     pub val: Val,
     /// The column it is, if it is one of this `select`'s tables' own.
     pub column: Option<(usize, usize)>,
+    /// What it is known to hold of an owner's, and the `{...}` it is, if it is one.
+    pub mine: Vec<Mark>,
+    pub hole: Option<u32>,
 }
 
 /// A column of the rows a whole statement gives.
@@ -154,6 +165,10 @@ pub struct Checker<'a> {
     pub withs: Vec<(String, Option<Rc<Columns>>)>,
     /// Names of the `with` being read that have no columns yet.
     pub unready: Vec<String>,
+    /// What each subquery that gives one value is known to give, by its place.
+    pub single: HashMap<(u32, u32), Vec<Mark>>,
+    /// The tables with an owner named so far.
+    pub owed: Vec<Tie>,
     tables: BTreeMap<String, (String, Kind)>,
     errors: Vec<SqlError>,
 }
@@ -170,6 +185,8 @@ impl<'a> Checker<'a> {
             named: Vec::new(),
             withs: Vec::new(),
             unready: Vec::new(),
+            single: HashMap::new(),
+            owed: Vec::new(),
             tables: BTreeMap::new(),
             errors: Vec::new(),
         }
@@ -255,6 +272,7 @@ impl<'a> Checker<'a> {
     }
 
     pub fn source(&mut self, from: &From) -> Option<Source> {
+        let mut held = None;
         let (name, columns) = match &from.source {
             super::ast::Source::Table(name) => {
                 let lower = name.text.to_ascii_lowercase();
@@ -272,7 +290,11 @@ impl<'a> Checker<'a> {
                 let with = self.withs.iter().find(|w| w.0 == lower);
                 let columns = match with {
                     Some(w) => w.1.clone()?,
-                    None => Rc::new(Columns::of(self.table(name, Kind::Read)?)),
+                    None => {
+                        let table = self.table(name, Kind::Read)?;
+                        held = self.schema.held(table);
+                        Rc::new(Columns::of(table))
+                    }
                 };
                 (lower, columns)
             }
@@ -289,6 +311,12 @@ impl<'a> Checker<'a> {
             columns,
             null: from.left,
             hidden: false,
+            at: match &from.source {
+                super::ast::Source::Table(name) => name.span,
+                super::ast::Source::Select(_) => from.span,
+            },
+            held,
+            ties: Vec::new(),
         })
     }
 
@@ -329,6 +357,7 @@ impl<'a> Checker<'a> {
             if !columns.push(name.clone(), ty, out.val.null) {
                 self.twice(out.span, &name);
             }
+            columns.mine.push(out.mine.clone());
         }
         whole.then(|| Rc::new(columns))
     }
@@ -375,6 +404,7 @@ impl<'a> Checker<'a> {
                 let Some(table) = self.table(&delete.target.table, Kind::Write) else {
                     return Vec::new();
                 };
+                self.owe_falls(table, delete.target.table.span, None);
                 self.changed(
                     table,
                     &delete.target,
@@ -416,13 +446,16 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn target(table: &Table, target: &Target) -> Source {
+    fn target(&self, table: &Table, target: &Target, ties: Vec<u32>) -> Source {
         let name = target.alias.as_ref().unwrap_or(&target.table);
         Source {
             name: name.text.to_ascii_lowercase(),
             columns: Rc::new(Columns::of(table)),
             null: false,
             hidden: false,
+            at: target.table.span,
+            held: self.schema.held(table),
+            ties,
         }
     }
 
@@ -448,13 +481,27 @@ impl<'a> Checker<'a> {
         set: &[(Name, Expr)],
         returning: &[Item],
     ) -> Vec<Out> {
-        let level = Level::new(vec![Self::target(table, target)]);
+        let level = Level::new(vec![self.target(table, target, Vec::new())]);
         self.levels.push(level);
+        let conditions: Vec<_> = filter.iter().map(|e| (None, e)).collect();
+        self.tie(&conditions);
         self.set(table, set);
         filter.iter().for_each(|e| self.condition(e));
+        self.tie(&conditions);
+        self.owe_level(Reach::Changes, filter.as_ref());
+        self.owe_set(table, set);
+        self.set_falls(table, target.table.span, set);
         let outs = self.returning(returning);
         self.levels.pop();
         outs
+    }
+
+    fn set_falls(&mut self, table: &Table, at: Span, set: &[(Name, Expr)]) {
+        let set = set.iter().filter_map(|(name, _)| table.column(&name.text));
+        let set: Vec<usize> = set.collect();
+        if !set.is_empty() {
+            self.owe_falls(table, at, Some(set));
+        }
     }
 
     fn returning(&mut self, items: &[Item]) -> Vec<Out> {
@@ -491,10 +538,11 @@ impl<'a> Checker<'a> {
         found
     }
 
-    /// A value going into a column.
-    fn assign(&mut self, column: &str, ty: SqlType, null: bool, e: &Expr) {
+    /// A value going into a column. Gives whether it can be null.
+    fn assign(&mut self, column: &str, ty: SqlType, null: bool, e: &Expr) -> bool {
         let val = self.expr(e, Want { ty: Some(ty), null });
         self.stored(column, ty, null, val, e.span);
+        val.null
     }
 
     pub fn stored(&mut self, column: &str, ty: SqlType, null: bool, val: Val, span: Span) {
@@ -574,16 +622,42 @@ impl<'a> Checker<'a> {
             }
             right
         };
+        let held = self.schema.held(table);
+        let at = insert.target.table.span;
+        // The column that says whose a new row is, among those given.
+        let link = held
+            .as_ref()
+            .and_then(|h| into.iter().position(|i| *i == h.link));
+        let mut ties: Vec<u32> = Vec::new();
+        let mut tied = |holes: Vec<u32>| {
+            ties.extend(
+                holes
+                    .into_iter()
+                    .filter(|h| !ties.contains(h))
+                    .collect::<Vec<_>>(),
+            );
+        };
         match &insert.rows {
-            Rows::Defaults => {}
+            Rows::Defaults => {
+                if let Some(held) = &held {
+                    self.owe_row(held, at, None);
+                }
+            }
             Rows::Values(rows) => {
                 for (row, span) in rows {
                     if !count(self, row.len(), *span) {
                         continue;
                     }
-                    for ((e, i), want) in row.iter().zip(&into).zip(&wants) {
+                    let mut owner = None;
+                    for (n, ((e, i), want)) in row.iter().zip(&into).zip(&wants).enumerate() {
                         let c = &table.columns[*i];
-                        self.assign(&c.name, c.ty, want.null, e);
+                        let null = self.assign(&c.name, c.ty, want.null, e);
+                        if link == Some(n) {
+                            owner = Some((e, null));
+                        }
+                    }
+                    if let Some(held) = &held {
+                        tied(self.owe_row(held, at, owner));
                     }
                 }
             }
@@ -595,23 +669,27 @@ impl<'a> Checker<'a> {
                         let c = &table.columns[*i];
                         self.stored(&c.name, c.ty, want.null, out.val, out.span);
                     }
+                    if let Some(held) = &held {
+                        tied(self.owe_rows(held, at, link.and_then(|i| outs.get(i))));
+                    }
                 }
             }
         }
         if let Some(conflict) = &insert.conflict {
-            self.conflict(table, &insert.target, conflict);
+            self.conflict(table, &insert.target, conflict, &ties);
         }
         if insert.returning.is_empty() {
             return Vec::new();
         }
-        let level = Level::new(vec![Self::target(table, &insert.target)]);
+        let level = Level::new(vec![self.target(table, &insert.target, ties)]);
         self.levels.push(level);
         let outs = self.returning(&insert.returning);
         self.levels.pop();
         outs
     }
 
-    fn conflict(&mut self, table: &Table, target: &Target, conflict: &Conflict) {
+    /// `ties` are the `{...}` that say whose the new rows are.
+    fn conflict(&mut self, table: &Table, target: &Target, conflict: &Conflict, ties: &[u32]) {
         // SQLite drops the whole clause then, whatever is in it.
         if !self.schema.has_key(table) {
             let what = format!(
@@ -645,13 +723,31 @@ impl<'a> Checker<'a> {
         if conflict.set.is_empty() {
             return;
         }
-        let mut excluded = Self::target(table, target);
+        // The row in the way is the same owner's where the key says whose it is. Any other
+        // key may be another's: an order's number, taken by somebody else's order. And SQLite
+        // goes by any index of these columns, one that doesn't tell `Bob` from `bob` too.
+        let held = self.schema.held(table);
+        let by_key = held.is_some_and(|h| {
+            let link = &table.columns[h.link].name;
+            key.contains(link) && !self.schema.folds(table, &key, link)
+        });
+        let there = match by_key {
+            true => ties.to_vec(),
+            false => Vec::new(),
+        };
+        let mut excluded = self.target(table, target, ties.to_vec());
         excluded.name = "excluded".to_string();
         excluded.hidden = true;
-        let level = Level::new(vec![Self::target(table, target), excluded]);
+        let level = Level::new(vec![self.target(table, target, there), excluded]);
         self.levels.push(level);
+        let conditions: Vec<_> = conflict.filter.iter().map(|e| (None, e)).collect();
+        self.tie(&conditions);
         self.set(table, &conflict.set);
         conflict.filter.iter().for_each(|e| self.condition(e));
+        self.tie(&conditions);
+        self.owe_level(Reach::Meets, conflict.filter.as_ref());
+        self.owe_set(table, &conflict.set);
+        self.set_falls(table, target.table.span, &conflict.set);
         self.levels.pop();
     }
 
@@ -671,6 +767,9 @@ impl<'a> Checker<'a> {
             columns: Rc::new(Columns::of(table)),
             null: false,
             hidden: false,
+            at: e.span,
+            held: None,
+            ties: Vec::new(),
         }]));
         match yes_or_no {
             true => self.condition(e),

@@ -91,7 +91,7 @@ That is the same package on macOS, Linux and Windows, on Intel and ARM: it is We
 **As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it. The downloads are for macOS 11 or later (Apple silicon and Intel), Linux on x64 with glibc, and Windows on x64; anywhere else, use npm or build it. Apple hasn't been asked to notarise the Mac one, so a Mac may refuse a copy that came through a browser: `xattr -d com.apple.quarantine cairn` lets it run, once you have checked it. `cairn run` and `cairn test` need Node too.
 
 ```bash
-cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.2 cairn
+cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.3 cairn
 ```
 
 The tag is the release to build (without one you get whatever `main` holds that minute), and `--locked` builds it with the dependencies it was tested with.
@@ -141,7 +141,7 @@ async Result<Review, ModelError> Triage(string text) uses Llm =>
     await Llm.Ask<Review>($"Classify this product review.\n\n{text}", model: "fast");
 ```
 
-No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Tests answer from a recording, so they run offline and cost nothing. Still to come: tools, agents and evals.
+No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Tests answer from a recording, so they run offline and cost nothing. [An agent](examples/09-ai-agent-tools.crn) that calls your functions, and asks a person before it changes anything once it has read a stranger's words, is under 50 lines. Still to come: evals.
 
 </details>
 
@@ -151,9 +151,10 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | Next: tools, chats and agents (Phase 6) |
-| **Asking a model:** a typed answer from Claude or anything that speaks OpenAI's format, a cap on what a run may spend, and tests that answer from a recording ([how](spec/05-ai.md)) | Not tried on a paid key yet: it is tested against stand-ins |
-| **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)) | Later: Postgres |
+| **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | |
+| **Asking a model:** a typed answer from Claude or anything that speaks OpenAI's format, a cap on what a run may spend, and tests that answer from a recording ([how](spec/05-ai.md)). Tried on Claude's own API | OpenAI's own API hasn't been tried: that half is tested against stand-ins |
+| **Tools, agents and conversations:** a model calls the functions you mark `[Tool]`, a chat remembers and can be saved, and the same functions can be offered to other people's agents over MCP ([how](spec/05-ai.md#tools)) | Later: a reply that arrives as it is written, and a limit on how long a conversation gets |
+| **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)). A table can say whose its rows are, and a query that forgets to say whose it means doesn't compile ([how](spec/08-databases.md#whose-rows)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
 | Tests, in the file with the code or beside it | Later: evals, and replay of every call (Phase 7) |

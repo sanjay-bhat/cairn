@@ -27,6 +27,12 @@ pub(crate) struct Kept {
     /// The functions that read a top-level value that may hold text and isn't written out
     /// where it is declared: what is in it may have come from outside (decision 0125).
     pub(super) reads: HashSet<String>,
+    /// Each `Tool with { ... }` that is given something that may hold text from outside
+    /// (decision 0128), by where the first of what it is given is named.
+    pub(super) given: HashMap<u32, Given>,
+    /// The tools that are given something that can be changed in place, or whose type doesn't
+    /// say: what they do to it is there after the call.
+    pub(super) given_open: HashSet<String>,
     /// The keys that the bodies of the file's declarations are checked under, by the two keys
     /// a mention may have (`decl_key`). What has no body in Cairn (an `extern`) has one with
     /// nothing in it.
@@ -41,6 +47,12 @@ pub(crate) struct Kept {
     /// Where the code checked under each key is, and whether its types are its callers': what
     /// `unfollowed.rs` holds the compiled program against. Kept in debug builds only.
     pub(crate) places: Vec<(Span, String, bool)>,
+}
+
+/// A tool given text that may be from outside, and the functions it is written in.
+pub(super) struct Given {
+    pub(super) tool: String,
+    pub(super) by: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -100,6 +112,12 @@ impl Kept {
     pub(super) fn unsure(&self) -> HashSet<Unless> {
         let all = self.touches.values().flatten();
         all.filter_map(|t| t.unless.clone()).collect()
+    }
+
+    /// Whether what a tool is given there may hold text from outside: `at` is the place of
+    /// the first name in its `with { ... }`.
+    pub(crate) fn brings_text(&self, at: u32) -> bool {
+        self.given.contains_key(&at)
     }
 
     pub(crate) fn number(&self) -> usize {
@@ -233,15 +251,21 @@ impl<'a> Joined<'a> {
             .any(|k| self.touches.contains_key(k))
     }
 
-    /// How many calls each function that keeps state is from a value that changes. Worked
-    /// out once, from the values back, for all who ask.
-    fn steps_to_state(&self) -> HashMap<&'a str, usize> {
+    /// Who calls each.
+    fn callers(&self) -> HashMap<&'a str, Vec<&'a str>> {
         let mut callers: HashMap<&str, Vec<&str>> = HashMap::new();
         for (from, to) in &self.calls {
             for t in to {
                 callers.entry(t).or_default().push(from);
             }
         }
+        callers
+    }
+
+    /// How many calls each function that keeps state is from a value that changes. Worked
+    /// out once, from the values back, for all who ask.
+    fn steps_to_state(&self) -> HashMap<&'a str, usize> {
+        let callers = self.callers();
         let mut steps: HashMap<&str, usize> = HashMap::new();
         let mut queue: VecDeque<&str> = VecDeque::new();
         for key in self.touches.keys() {
@@ -293,35 +317,44 @@ pub(crate) fn tools_count_as(
     let own = super::tool::declared(file);
     let made = made_edges(syms, files);
     let joined = Joined::new(files, &made);
-    let reads = |key: &str| files.iter().any(|f| f.reads.contains(key));
-    let comes_to = |tool: &str,
-                    written: fn(&Declared) -> Option<bool>,
-                    uses: fn(&Declared) -> bool,
-                    more: &dyn Fn(&str) -> bool| {
-        let mut seen = HashSet::from([tool]);
-        let mut stack = vec![tool];
-        while let Some(at) = stack.pop() {
-            let says = own.get(at);
+    let callers = joined.callers();
+    // All that comes to something that counts, found from there back to its callers, once for
+    // every tool: tools that call each other, asked one by one, took time by the square of
+    // their number (Phase 6's security audit, 6-3).
+    let comes_to =
+        |written: fn(&Declared) -> Option<bool>, uses: fn(&Declared) -> bool, more: Vec<&str>| {
             // Another tool's own word is taken for it, and for what it comes to.
-            match says.and_then(written) {
-                Some(true) => return true,
-                Some(false) => continue,
-                None if says.is_some_and(uses) || more(at) => return true,
-                None => {}
-            }
-            for to in joined.calls.get(at).into_iter().flatten() {
-                if seen.insert(to) {
-                    stack.push(to);
+            let unsaid = |key: &str| own.get(key).and_then(written).is_none();
+            let says = |d: &Declared| written(d).unwrap_or_else(|| uses(d));
+            let counts = own.iter().filter(|(_, d)| says(d)).map(|(k, _)| k.as_str());
+            let mut found: HashSet<String> = HashSet::new();
+            let mut stack: Vec<&str> = counts
+                .chain(more.into_iter().filter(|k| unsaid(k)))
+                .collect();
+            while let Some(at) = stack.pop() {
+                if found.insert(at.to_string()) {
+                    let from = callers.get(at).into_iter().flatten();
+                    stack.extend(from.copied().filter(|k| unsaid(k)));
                 }
             }
-        }
-        false
-    };
-    own.keys()
-        .map(|tool| {
-            let changes = comes_to(tool, |d| d.changes, |d| d.uses_change, &|_| false);
-            let outside = comes_to(tool, |d| d.outside, |d| d.uses_outside, &reads);
-            (tool.clone(), Said { changes, outside })
+            found
+        };
+    let read = files.iter().flat_map(|f| &f.reads).map(String::as_str);
+    // Whoever makes a tool of what may be from outside may hand on what it gives.
+    let given = files.iter().flat_map(|f| f.given.values());
+    let given = given.filter(|g| own.get(&g.tool).is_none_or(|d| d.outside.is_none()));
+    let read = read.chain(given.flat_map(|g| &g.by).map(String::as_str));
+    let open = files.iter().flat_map(|f| &f.given_open).map(String::as_str);
+    let changes = comes_to(|d| d.changes, |d| d.uses_change, open.collect());
+    let outside = comes_to(|d| d.outside, |d| d.uses_outside, read.collect());
+    own.iter()
+        .map(|(tool, declared)| {
+            let said = Said {
+                changes: changes.contains(tool),
+                outside: outside.contains(tool),
+                settled: declared.outside.is_some(),
+            };
+            (tool.clone(), said)
         })
         .collect()
 }

@@ -1,0 +1,14 @@
+/// A place.
+public record Point(int X, double Y);
+
+/// Two of anything.
+public record Pair<A, B>(A First, B Second);
+
+/// A record of a file's own is taken apart in that file.
+private record Edge(Point From, Point To);
+
+/// How far apart two places are across.
+public int Across(Point a, Point b) {
+    let Edge(Point(from, _), Point(to, _)) = Edge(a, b);
+    return to - from;
+}

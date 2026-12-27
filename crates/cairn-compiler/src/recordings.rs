@@ -44,6 +44,8 @@ pub struct Asks {
     /// The recordings that tests left out of this run name too: what no test of this run
     /// asked in them, one of those may.
     pub partial: Vec<String>,
+    /// What the project's secrets are called.
+    pub secrets: Vec<String>,
 }
 
 impl Asks {
@@ -59,7 +61,14 @@ impl Asks {
             models: all,
             record: asking.record,
             partial: Vec::new(),
+            secrets: Vec::new(),
         }
+    }
+
+    /// What every key the project has is called: its models' and its secrets'.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        let models = self.models.iter().filter_map(|m| m.key.as_deref());
+        models.chain(self.secrets.iter().map(String::as_str))
     }
 
     /// `null`, or what `recordings.mjs` is given.

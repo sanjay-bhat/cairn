@@ -78,6 +78,8 @@ COMPILER_BUDGET = (3 * 1024 * 1024, 10 * 1024 * 1024)
 HELLO_BUDGET = (20 * 1024, 50 * 1024)
 # And a program that asks a model, whose ceiling decision 0120 raised.
 AI_BUDGET = (60 * 1024, 160 * 1024)
+# And a service that has a model and a database (decision 0129).
+SERVICE_BUDGET = (85 * 1024, 300 * 1024)
 
 
 def packed_size(paths):
@@ -405,6 +407,7 @@ def write_playground(data, out, cairn):
     check_program_budget(cairn, "examples/08-ai-triage.crn", "a program that asks a model", AI_BUDGET)
     check_program_budget(cairn, "tests/host/agent-small.crn", "the smallest agent", AI_BUDGET)
     check_program_budget(cairn, "tests/host/chat-small.crn", "the smallest conversation", AI_BUDGET)
+    check_program_budget(cairn, "examples/18-help-desk", "a service with a model and a database", SERVICE_BUDGET)
     for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
         shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
     # The loader every compiled program runs with: the one `cairn build` writes.
@@ -787,11 +790,11 @@ def write_pages(data, out, base, more_pages=()):
     todo = [plain(m) for m in data["milestones"] if not finished(m)]
     # The status sign under the headline: what runs today, in a few words (decision 0032).
     by_name = {m["name"].split(".")[0]: finished(m) for m in data["milestones"]}
-    # Phases 1 to 4 are done: the language, modules, tools for agents and every JavaScript
-    # host. Permissions that hold a program to less than a capability (one host, one key) are
-    # Phase 5's third milestone, which the sign waits for.
+    # Phases 1 to 5 are done, and of Phase 6 the database, then the AI library, whose third
+    # milestone is its last.
     signs = [("language", True), ("modules", True), ("agent tools", True), ("hosts", True),
-             ("permissions", by_name.get("M3", False), "Phase 5"), ("AI library", False, "Phase 6")]
+             ("permissions", True), ("database", by_name.get("M1", True), "Phase 6"),
+             ("AI library", by_name.get("M3", True), "Phase 6")]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     lines_of = {}
@@ -810,11 +813,11 @@ def write_pages(data, out, base, more_pages=()):
             for name, ok, *rest in signs),
         "today": ("<b>Runs today:</b> numbers, strings, functions, records, classes, enums, generics, interfaces, "
                   "closures, lists, maps, sets and bytes; programs of many files, async code, HTTP and JSON; "
-                  "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on eight hosts"
+                  "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on seven hosts"
                   + (f"; plus {', '.join(done)}. " if done else ". ")
                   + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
                      else f"Every milestone of Phase {now['n']} is done. ") +
-                  "The AI library is Phase 6; until then the compiler checks it but can't run it."),
+                  "Evals come later: the compiler reads them and runs none."),
         "demotabs": "".join(f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{d["id"]}">{esc(d["title"])}</button>' for i, d in enumerate(data["demos"])),
         "demoblurb": ticks(demo["blurb"]),
         "democode": render(demo["source"], "crn"),
@@ -835,8 +838,8 @@ def write_pages(data, out, base, more_pages=()):
             for e in data["editors"]),
         "agentout": esc(data["agents"]["check"]),
         "twosum_head": f"Two Sum: {lines_of['cs']} lines of C#, {lines_of['rs']} of Rust, {lines_of['crn']} of Cairn.",
-        # v0.1 ends at Phase 5 (decision 0096).
-        "progress_head": f"Phase {now['n']} of 5, to v0.1.",
+        # v0.1 ended Phase 5 (decision 0096), and each phase since adds to it.
+        "progress_head": f"Phase {now['n']}, on top of v0.1.",
         "numbers": numbers(data),
         "pebbles": "".join(f'<button class="pebble" data-id="{pid}" aria-expanded="false"><span>{label}</span></button>'
                            for pid, label in pebble_labels(data)),

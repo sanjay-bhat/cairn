@@ -53,6 +53,9 @@ pub struct Statement {
 
 #[derive(Debug, PartialEq)]
 pub struct Value {
+    /// The type of the hole itself, for one that owns rows: its one field, of type `ty`, is
+    /// what goes to the database (decision 0129).
+    pub whose: Option<Ty>,
     pub ty: Ty,
     pub stored: &'static str,
     pub list: bool,
@@ -113,7 +116,7 @@ impl Checker<'_> {
     }
 
     /// What one value of `t` is stored as: the host's word, and SQLite's type.
-    fn stored(&self, t: &Ty) -> Option<(&'static str, SqlType)> {
+    pub(super) fn stored(&self, t: &Ty) -> Option<(&'static str, SqlType)> {
         Some(match t {
             Ty::Long => ("long", SqlType::Integer),
             Ty::Int => ("int", SqlType::Integer),
@@ -186,11 +189,21 @@ impl Checker<'_> {
         let place = Placed::new(self, e, parts);
         let mut whole = true;
         let mut params = Vec::new();
+        let mut given = Vec::new();
         for (hole, param) in holes.into_iter().zip(&checked.params) {
             match self.sql_value(hole, param, &place) {
-                Some(v) => params.push(v),
+                Some(v) => {
+                    // A value it never gets to is of whatever type is wanted.
+                    let t = Some(&v.ty).filter(|t| **t != Ty::Never);
+                    given.push((v.whose.as_ref().or(t).cloned(), hole.span));
+                    params.push(v);
+                }
                 None => whole = false,
             }
+        }
+        if whole {
+            let at = |tie: &sql::Tie| place.span(&tie.at);
+            self.owned(&checked.owned, &given, &asked.label, at);
         }
         let columns = self.sql_rows(e, &checked, asked, &place);
         if let (true, Some(columns)) = (whole, columns) {
@@ -272,6 +285,7 @@ impl Checker<'_> {
         if t == Ty::Never {
             let stored = self.stored(&hint).map_or("long", |(word, _)| word);
             return Some(Value {
+                whose: None,
                 ty: t,
                 stored,
                 list: param.list,
@@ -283,10 +297,35 @@ impl Checker<'_> {
             Ty::Option(x) => ((**x).clone(), true),
             _ => (t.clone(), false),
         };
+        let owner = self.owner_type(&inner);
+        if owner.is_none() && self.meant_as_owner(&inner, hole.span) {
+            return None;
+        }
+        if let (Some(of), false) = (&owner, param.list) {
+            if of.stored.1 == param.ty && !optional {
+                return Some(Value {
+                    whose: Some(t),
+                    ty: of.field.clone(),
+                    stored: of.stored.0,
+                    list: false,
+                });
+            }
+            if of.stored.1 == param.ty {
+                self.err(
+                    wrong(format!(
+                        "this is `{t}`, and rows are asked for by who owns them"
+                    ))
+                    .with_label("may be `None`")
+                    .with_note("take the value out first, as in `if (x is Some(value)) { ... }`"),
+                );
+                return None;
+            }
+        }
         let d = match (&inner, param.list) {
             (Ty::List(x), true) if !optional => match self.stored(x) {
                 Some((stored, ty)) if ty == param.ty => {
                     return Some(Value {
+                        whose: None,
                         ty: t.clone(),
                         stored,
                         list: true,
@@ -301,9 +340,10 @@ impl Checker<'_> {
             (Ty::List(_), false) => wrong(format!("a `{t}` can't stand here"))
                 .with_label("one value goes here")
                 .with_note("a list goes straight after `in`, with no brackets of its own: `where id in {ids}`"),
-            _ => match self.stored(&inner) {
+            _ => match owner.map(|of| of.stored).or_else(|| self.stored(&inner)) {
                 Some((stored, ty)) if ty == param.ty && (!optional || param.nullable) => {
                     return Some(Value {
+                        whose: None,
                         ty: t.clone(),
                         stored,
                         list: false,

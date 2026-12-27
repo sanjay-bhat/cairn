@@ -7,10 +7,11 @@ use super::ast::{
 };
 use super::check::{no_column, Checker};
 use super::lexer::{lex, Lexed, HOLE};
+use super::owner::{Links, Owner};
 use super::parser::Parser;
 use super::{At, SqlError, MAX_COLUMNS, MAX_INDEXES, MAX_MIGRATION, MAX_TABLES};
 use crate::check::symbols::suggest;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// One file of `db/`.
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +30,8 @@ pub struct Column {
     pub default: bool,
     /// The table's `integer primary key`, which SQLite numbers when it is left out.
     pub numbered: bool,
+    /// Whether it has a `collate` by which two texts may be equal and not the same.
+    pub(super) collated: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -40,7 +43,7 @@ pub struct ForeignKey {
     pub on_delete: OnChange,
     pub on_update: OnChange,
     /// Where it was written: which migration, and where in it.
-    place: (usize, At),
+    pub(super) place: (usize, At),
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +54,8 @@ pub struct Table {
     /// Each set of columns with `unique` in the table itself. An index can add others.
     pub unique: Vec<Vec<String>>,
     pub foreign_keys: Vec<ForeignKey>,
+    /// Whose its rows are, once a migration has said (`owner.rs`).
+    pub owner: Option<Owner>,
     checks: Vec<Check>,
 }
 
@@ -71,6 +76,8 @@ pub struct Index {
     /// Whether it is on columns alone, and all rows: only then can `on conflict` or a
     /// foreign key name it.
     whole: bool,
+    /// The columns it has with a `collate`, by which two texts may be equal and not the same.
+    folded: Vec<String>,
     /// Every column it reads, in small letters.
     reads: Vec<String>,
 }
@@ -80,9 +87,14 @@ pub struct Schema {
     /// By name in small letters: SQLite's names don't tell `Users` from `users`.
     tables: BTreeMap<String, Table>,
     indexes: BTreeMap<String, Index>,
+    /// Whose each owned table's rows are, once a migration has been read to its end.
+    pub(super) links: Option<Links>,
+    /// What was said of each table that had an owner in some migration, by its name then. One
+    /// made anew by that name, however much later, says it again.
+    once: HashMap<String, String>,
 }
 
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
@@ -151,6 +163,10 @@ impl Schema {
         self.tables.get(&name.to_ascii_lowercase())
     }
 
+    pub(super) fn table_mut(&mut self, name: &str) -> Option<&mut Table> {
+        self.tables.get_mut(&name.to_ascii_lowercase())
+    }
+
     /// Whether no two rows of `table` can share all these columns.
     pub fn unique(&self, table: &Table, columns: &[String]) -> bool {
         same_columns(&table.primary_key, columns)
@@ -161,6 +177,17 @@ impl Schema {
                     && same(&i.table, &table.name)
                     && same_columns(&i.columns, columns)
             })
+    }
+
+    /// Whether an index that `on conflict (key)` may go by has `column`, one of them, with a
+    /// `collate`.
+    pub(super) fn folds(&self, table: &Table, key: &[String], column: &str) -> bool {
+        self.indexes.values().any(|i| {
+            i.unique
+                && same(&i.table, &table.name)
+                && i.folded.iter().any(|c| same(c, column))
+                && same_columns(&i.columns, key)
+        })
     }
 
     /// Whether two rows of `table` can be in each other's way at all.
@@ -180,6 +207,10 @@ impl Schema {
             return one(At::new(at, at + 1), "SQL can't hold a zero byte");
         }
         let lx = lex(text).map_err(|e| vec![*e])?;
+        let now = self.owned();
+        self.once.extend(now);
+        let before = self.once.clone();
+        self.links = None;
         let mut parser = Parser::new(&lx);
         let mut last = Span::default();
         loop {
@@ -196,7 +227,8 @@ impl Schema {
             }
             .step(&step)?;
         }
-        self.references(file, lx.at(last))
+        self.references(file, lx.at(last))?;
+        self.say_owners(&lx, &before, file, lx.at(last))
     }
 
     /// Whether every foreign key has something to refer to. A table may be dropped and
@@ -397,6 +429,7 @@ impl Applying<'_> {
             primary_key: Vec::new(),
             unique: Vec::new(),
             foreign_keys: Vec::new(),
+            owner: None,
             checks: Vec::new(),
         };
         let mut primary = None;
@@ -506,6 +539,7 @@ impl Applying<'_> {
                 .as_ref()
                 .is_some_and(|e| !matches!(e.kind, ExprKind::Null)),
             numbered: false,
+            collated: c.collate.as_deref().is_some_and(|c| !same(c, "binary")),
         });
         let name = vec![c.name.text.clone()];
         if c.unique.is_some() {
@@ -582,6 +616,7 @@ impl Applying<'_> {
             columns: Vec::new(),
             unique: i.unique,
             whole: i.filter.is_none(),
+            folded: Vec::new(),
             reads: Vec::new(),
         };
         let mut checker = Checker::new(self.schema, self.lx, 0);
@@ -597,7 +632,11 @@ impl Applying<'_> {
             match &inner.kind {
                 ExprKind::Column(None, name) => {
                     if let Some(c) = table.column(&name.text) {
-                        index.columns.push(table.columns[c].name.clone());
+                        let name = &table.columns[c].name;
+                        index.columns.push(name.clone());
+                        if !std::ptr::eq(inner, e) {
+                            index.folded.push(name.clone());
+                        }
                     }
                 }
                 ExprKind::Column(..) | ExprKind::Text(_) | ExprKind::Integer(_) => {
@@ -645,7 +684,7 @@ impl Applying<'_> {
 
     /// The table to change. `table()` has already said there is one.
     fn table_mut(&mut self, name: &str) -> Option<&mut Table> {
-        self.schema.tables.get_mut(&name.to_ascii_lowercase())
+        self.schema.table_mut(name)
     }
 
     fn add_column(&mut self, name: &Name, c: &ColumnDef) -> Done {
@@ -745,6 +784,12 @@ impl Applying<'_> {
             }
             if this {
                 table.columns[i].name.clone_from(&to.text);
+                if let Some(Owner::By { column, .. } | Owner::Through { column }) = &mut table.owner
+                {
+                    if same(column, &old) {
+                        column.clone_from(&to.text);
+                    }
+                }
                 rename(&mut table.primary_key);
                 table.unique.iter_mut().for_each(rename);
                 for check in &mut table.checks {
@@ -760,6 +805,7 @@ impl Applying<'_> {
         let indexes = self.schema.indexes.values_mut();
         for index in indexes.filter(|i| same(&i.table, &table_name)) {
             rename(&mut index.columns);
+            rename(&mut index.folded);
             rename_read(&mut index.reads);
         }
         Ok(())
@@ -804,6 +850,12 @@ impl Applying<'_> {
         self.destroys(&format!("{table_name}.{old}"))?;
         if let Some(table) = self.table_mut(&table_name) {
             table.columns.remove(i);
+            // Whoever's the rows were, nothing in them says it now.
+            if let Some(Owner::By { column, .. } | Owner::Through { column }) = &table.owner {
+                if same(column, &old) {
+                    table.owner = None;
+                }
+            }
             table
                 .checks
                 .retain(|c| !c.owner.as_ref().is_some_and(|o| same(o, &old)));

@@ -36,6 +36,18 @@ pub struct Lexed<'a> {
     pub tokens: Vec<Token>,
     /// What each `-- destroys: ...` comment names, in small letters.
     pub destroys: Vec<String>,
+    /// Each `-- owned: ...` comment, whose rows a table's are (`owner.rs`).
+    pub owned: Vec<OwnerNote<'a>>,
+}
+
+/// `-- owned: orders.customer by Customer`, or something so like it that who wrote it may
+/// believe it does the same: `-- owner: ...`, `-- owned ...` or `/* owned: ... */`.
+pub struct OwnerNote<'a> {
+    pub at: At,
+    pub said: &'a str,
+    pub right: bool,
+    /// Whether it is a comment by itself, from `--` to the line's end.
+    pub alone: bool,
 }
 
 impl Lexed<'_> {
@@ -104,6 +116,7 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
     let peek = |i: usize| bytes.get(i).copied();
     let mut tokens = Vec::new();
     let mut destroys = Vec::new();
+    let mut owned = Vec::new();
     let mut i = 0;
     let mut gap = false;
     while let Some(b) = peek(i) {
@@ -121,6 +134,7 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
                 }
                 no_hole(bytes, i, "a comment")?;
                 note(&text[start + 2..i], &mut destroys);
+                owned.extend(owner_note(&text[start + 2..i], At::new(start, i), true));
                 gap = true;
                 continue;
             }
@@ -130,6 +144,10 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
                     i += 1;
                 }
                 no_hole(bytes, i, "a comment")?;
+                for line in text[start + 2..i].lines() {
+                    let line = line.trim_start().trim_start_matches('*');
+                    owned.extend(owner_note(line, At::new(start, i), false));
+                }
                 if i >= bytes.len() {
                     return Err(SqlError::new(
                         At::new(start, start + 2),
@@ -204,6 +222,7 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
         text,
         tokens,
         destroys,
+        owned,
     })
 }
 
@@ -325,5 +344,32 @@ fn symbol(text: &str, i: usize) -> Result<usize, Fault> {
         '?' | ':' | '@' | '$' => error.help("Write a value as `{value}`, right in the query."),
         '`' | '[' | ']' => error.help("A name that needs quotes takes double ones: `\"order\"`."),
         _ => error,
+    })
+}
+
+/// What a comment says of whose a table's rows are, `alone` being one that `--` begins.
+fn owner_note(comment: &str, at: At, alone: bool) -> Option<OwnerNote<'_>> {
+    let whole = comment.trim();
+    let comment = whole.trim_start_matches(['-', '*', ' ', '\t']);
+    let end = comment.find(|c: char| !c.is_ascii_alphabetic())?;
+    let (word, rest) = comment.split_at(end);
+    let small = word.to_ascii_lowercase();
+    // `owned`, `owner`, `owns`, and slips of the hand like `ownd`.
+    let near = small.starts_with("ow") && small.len() <= 7;
+    if !near && !["onwed", "onwer"].contains(&small.as_str()) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    // `owned by: orders.customer by Customer`.
+    let by = rest.get(..2).filter(|w| w.eq_ignore_ascii_case("by"));
+    let by = by.and_then(|_| rest[2..].trim_start().strip_prefix(':'));
+    let odd = by.is_some() || comment.len() != whole.len();
+    let rest = by.unwrap_or(rest).trim_start();
+    let said = rest.strip_prefix(':');
+    Some(OwnerNote {
+        at,
+        said: said.unwrap_or(rest).trim(),
+        right: alone && !odd && said.is_some() && small == "owned",
+        alone,
     })
 }

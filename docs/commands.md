@@ -16,6 +16,7 @@ Until the program starts, the table holds. From then on, the code is the program
 
 - **0** when it ends by itself.
 - **1** when `?` stops it with an `Err` or a `None`, or when it is out of the steps `--steps` allows.
+- **141** when whoever read its output has gone, as `| head` does: the number a shell gives for that. It says nothing about it.
 - **101** when it panics, which is a bug in the program and not an answer from it. Rust ends a panic with the same number.
 - **What `Main` returns**, when it returns an `int`. A `Main` that returns 2 looks like a grant refused, so pick another number for a mistake a script should tell apart.
 - **130 or 143** when Ctrl-C or a request to stop ends it before it could finish cleanly. A service that computes without pausing can't hear either, so `cairn run` ends it ten seconds after the first, or a second after the second, and says so.
@@ -27,6 +28,10 @@ Until the program starts, the table holds. From then on, the code is the program
 - **2** when it was asked wrongly: an option there isn't, two folders, not saying `migrate`.
 
 A script that wants to know whether anything is waiting asks for `--format json` and reads `pending`. `cairn run` ends with 2 on a database that is behind.
+
+## `cairn test`
+
+Every test it could run has to pass, and every file has to build. A file whose tests can't be built yet, as one with an `eval` block, is said to be skipped, and the run ends with 1: nothing in it was tested. A test that allows itself what this run doesn't grant is counted as not run, and is no failure.
 
 ## `cairn test --record`
 

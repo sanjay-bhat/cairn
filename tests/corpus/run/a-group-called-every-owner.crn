@@ -1,0 +1,27 @@
+// `EveryOwner` came with decision 0129, and `Std.Db` was there before it. A project that had a
+// group of that name keeps it, beside `Std.Db` too: its own names win over new ones.
+//@ grant: EveryOwner.Mine
+using Std.Db;
+
+capability EveryOwner.Mine : Tool;
+
+uses EveryOwner.Mine;
+
+interface Finder {
+    int Search(string what) uses EveryOwner.Mine;
+}
+
+record Canned(int Found) : Finder {
+    public int Search(string what) => Found;
+}
+
+string Why(DbError e) => match e {
+    DbError.Busy => "busy",
+    _ => "something else",
+};
+
+int Twice(Finder f) uses EveryOwner => f.Search("a") + f.Search("b");
+
+int Once(Finder f) uses EveryOwner.Mine => f.Search("a");
+
+Console.Print($"{Once(Canned(3))}, {Why(DbError.Busy)}");

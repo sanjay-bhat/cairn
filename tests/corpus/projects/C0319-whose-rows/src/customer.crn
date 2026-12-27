@@ -1,0 +1,13 @@
+using Std.Db;
+
+/// Somebody signed in. Made in this file and nowhere else.
+public opaque record Customer(string Id) {
+    /// Who a request's session is of.
+    public static Customer Of(string session) => Customer(session);
+}
+
+public record Name(string Text);
+
+// Anything in this file can be made into a `Customer`, so nothing in it is taken for one.
+public async Result<Name?, DbError> NameOf(Db db, string id) uses Db.Read
+    => await db.First<Name>($"select name as text from customers where id = {Customer(id)}");

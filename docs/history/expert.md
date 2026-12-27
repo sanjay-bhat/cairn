@@ -1315,6 +1315,36 @@ Record: [0126](../decisions/0126-a-conversation-that-remembers.md).
 
 Record: [0127](../decisions/0127-a-programs-tools-for-other-agents.md).
 
+### 0128: what a tool is given by the program
+
+**Problem.** Every parameter of a `[Tool]` was the model's. A tool that works for one customer either let the model say which, or got it from nowhere, and a `Db` couldn't be handed to one at all.
+
+**Options.** A `context:` on the agent, as 0072 planned; an attribute on the parameter; or `with`, where the tool is named.
+
+**Chosen.** `with`. `tools: [CancelOrder with { db = db, me = me }]` gives the parameters that no model could make, which their types say: opaque types, classes, interfaces, secrets, and records that hold one. The model's schema doesn't mention them, an argument by such a name is refused, and a missing one is C0316, when compiling. `Agent.Run`, `Chat` and `Mcp.Answer` take the same thing.
+
+**The trap.** A `long customerId` can be made by a model, so it stays the model's. What the model mustn't choose needs an opaque type.
+
+**What the first version missed.** A tool given a stranger's letter with `with` still counted as bringing nothing from outside, so a model that read it could pay a bill with no yes asked for. What a tool is given counts now, unless it is written out in the program.
+
+Record: [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md).
+
+### 0129: tables with an owner
+
+**Problem.** `where id = {id}` compiles, runs, and gives any customer any order. No type said otherwise, and the threat model said it was the program's to check.
+
+**Options.** Checks in the database, which SQLite has none of; a library of scoped queries, which one statement beside it goes round; or a line in the migration that the compiler holds every statement to.
+
+**Chosen.** The line: `-- owned: orders.customer_id by Customer`, or `through` a table that has one, or `by everyone`. A statement has to compare the owner's column with a `Customer`, an opaque record that only one file can make, or C0319 says what to add. Joins, subqueries, `with`, `union`, new rows and `on conflict` are all held to it. `EveryOwner` lifts it for a function, shows in every caller, and has to be granted; it isn't called `Db.Everyone`, because every grant of `Db` would then have covered it.
+
+**How we know.** Statements made at random are run in the real SQLite on two databases that differ only in other people's rows: one the compiler takes as Ana's has to read and change the same on both.
+
+**What that missed.** A fresh reviewer reached another customer's rows in three ways the random statements never tried: a null where SQLite numbers the row itself, an index with a `collate` that takes `Ana` for `ana`, and `on delete cascade`. All three are refused now, and the test's tables have all three in them.
+
+**Cost.** What the compiler can't follow is refused, though it may be right. A key can still tell that a row exists, and a table nobody gives an owner is as open as before, unless it refers to one that has.
+
+Record: [0129](../decisions/0129-tables-with-an-owner.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

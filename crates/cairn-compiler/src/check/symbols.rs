@@ -1716,7 +1716,10 @@ fn members(
     diags: &mut Vec<Diagnostic>,
 ) {
     for m in items {
-        if m.private {
+        // What the standard library doesn't call public is its own, though it can't say
+        // `private` of what another of its files uses: a program that used it would break
+        // when it went.
+        if m.private || (!m.public && super::std_ns::is_std(m.span)) {
             let at = match &m.kind {
                 ItemKind::Function(f) | ItemKind::Extern(f) => {
                     Some((f.name.name.as_str(), f.name.span))

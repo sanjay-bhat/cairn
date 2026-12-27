@@ -1,0 +1,7 @@
+// What the standard library uses inside and doesn't call public is its own, however it is
+// called: a program that used it would break when it went.
+using Std.Agents;
+using Std.Time;
+
+Console.Print($"{Agent.Refused<int>("x")}");
+Console.Print(Instant.Pad(3, 2));

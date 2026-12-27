@@ -2738,7 +2738,9 @@ impl Checker<'_> {
         let Some(&at) = def.private_members.get(name) else {
             return;
         };
-        if at.file() == Span::at(self.base).file() {
+        if at.file() == Span::at(self.base).file()
+            || (std_ns::is_std(at) && std_ns::is_std(Span::at(self.base)))
+        {
             return;
         }
         let owner = crate::project::short(&def.name);
@@ -8642,6 +8644,10 @@ impl Checker<'_> {
                         self.no_members(&bt, name);
                         self.args_unknown(args);
                         return Ty::Unknown;
+                    }
+                    if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
+                        self.reach(tn, &name.name, name.span);
+                        self.note_member(tn, &name.name);
                     }
                     if let Ty::Named(tn, targs2) = &bt {
                         if let Some(sig) = self.method_of(tn, &name.name) {

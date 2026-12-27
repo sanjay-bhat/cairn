@@ -1,0 +1,2 @@
+// Writing the type out doesn't open what is private to box.crn.
+string Theirs(Box box) => $"{Box.Own<int>(4)} {box.Same<int>(5)} {Box.Own(6)}";

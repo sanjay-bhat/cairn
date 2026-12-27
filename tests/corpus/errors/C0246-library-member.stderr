@@ -1,0 +1,14 @@
+error[C0246]: `Agent.Refused` is private to the standard library's `Std.Agents`
+  --> errors/C0246-library-member.crn:6:24
+   |
+ 6 | Console.Print($"{Agent.Refused<int>("x")}");
+   |                        ^^^^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `Instant.Pad` is private to the standard library's `Std.Time`
+  --> errors/C0246-library-member.crn:7:23
+   |
+ 7 | Console.Print(Instant.Pad(3, 2));
+   |                       ^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+

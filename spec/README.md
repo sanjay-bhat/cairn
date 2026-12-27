@@ -31,7 +31,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [06-generics.crn](../examples/06-generics.crn) | Generic classes and functions, bounds, interface values |
 | [07-async-fetch.crn](../examples/07-async-fetch.crn) | `async`/`await`, `uses Net`, error conversion with `From` |
 | [08-ai-triage.crn](../examples/08-ai-triage.crn) | **AI:** typed structured output, schemas from doc comments, every way a model gives no answer, and tests that answer from [a file](../examples/recordings/08-ai-triage.jsonl), offline: `cairn test examples/08-ai-triage.crn` |
-| [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools (waits for the AI library: its types are checked, and `cairn check` says C0301) |
+| [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent with a typed answer, and a person asked before an order is cancelled, tested from [a file](../examples/recordings/09-ai-agent-tools.jsonl): `cairn test --grant Net examples/09-ai-agent-tools.crn` |
 | [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores (waits for the AI library: its types are checked, and `cairn check` says C0301) |
 | [11-numbers.crn](../examples/11-numbers.crn) | Numbers, loops and `match` on tuples: what `cairn run` compiles in Phase 1 |
 | [13-chat-server.crn](../examples/13-chat-server.crn) | **Serving:** a reply streamed as server-sent events, a word at a time, answering the browser's preflight (decision 0085) |

@@ -5926,3 +5926,174 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A fast machine broke a test meant for slow ones.** It makes a statement longer until it takes 120 milliseconds, but the table had 2,000 rows, so there was a longest one. GitHub's machine did that in less, and the size grew until it wasn't a number any more. We gave it no longest one, and the next run failed the other way round: the machine was slow while it was measured, and quick after. No test measures a statement now. The process holds one at its very end until the test says go, so it lasts as long as it has to on any machine.
 - **`with old as (select 100 from users) delete from users where id in (select id from old)` deletes every user.** `old` has no `id`, so SQLite takes the outer table's, without a word. Queries made at random found it: Cairn refuses it already, since a column there needs a name, but the test didn't know that this is a rule. It is in the spec now.
 - **One seed in ten or so would have failed next.** Rather than wait for GitHub to find them one at a time, we ran 91 seeds. Two more things the test didn't know: SQLite drops whatever is `and`ed to something false before it reads it, a column that isn't there included; and a sum past 64 bits becomes a rounded one, which Cairn gives as `Failed`. One message came out of SQLite garbled, once, and never again in four million tries. We don't know why. Cairn tells what went wrong by the error's number, and so does the test now.
+
+## 2026-12-26: the wrong patient
+
+- **Known, and thought small.** `cairn check --format json` said a mistake in a migration as plain text. It sat on a list of things to tidy. Looking at it properly took five minutes and found the real one.
+- **What an agent was told.** One misspelt type in a new migration of the example shop, and `cairn mcp` reported 11 errors in `main.crn`, which has none. It had failed to read the project, said nothing of that, and checked the file as if it stood alone. First piece of advice: add the `[database]` section that was already there. The editors did the same to a file when it was opened.
+- **Decided.** A mistake in the project is an error like any other, C0315, with the file and the line, in both commands and both servers, and no file is checked until it is gone (decision 0124).
+- **What not to print.** The obvious next step was to show the line, as every other error does. Under `[run.secrets]` the likeliest mistake is somebody's key, typed where its name belongs. So the place is given and the line isn't, and a test puts a key there and looks for it.
+- **And what else not to print.** A message about `cairn.toml` could carry a terminal's own commands, put there by whoever wrote the project. Messages about migrations were cleaned of those already. All of them go through one door now, so all of them are.
+- **Left:** `cairn test --format json` still says it as text.
+
+## 2026-12-26: the npm command left the code out for a link
+
+- **What happened.** GitHub's full check failed on 0124's push. For a project whose `db` folder or a migration is a link, the native `check` said `error[C0315]: ...` and npm's said `error: ...`, and with `--format json` npm's printed no report at all. A link is found by the JavaScript as it reads the files, before the compiler is asked, and 0124 had changed only what the compiler finds.
+- **Why it wasn't seen first.** The comparison of the two commands that holds them to each other takes minutes, and only the part written for 0124 was run on the laptop. The part that failed was an older one, about links.
+- **Fixed.** What npm's command finds wrong with a project it hands to the compiler to word (`broken`), so there is one place that writes C0315. A `src`, a `cairn.toml` and a `package-lock.json` that are links had the same gap, and are compared now too, in both forms.
+
+## 2026-12-26: a letter from the boss
+
+- **Attempt.** Phase 6's goal, an agent that uses tools and gives a typed answer. Sanjay chose when it asks first: free until text from outside is in the conversation, then a yes for each call that could change something (decision 0125).
+- **What happened.** A list of tools, `[GetOrder, CancelOrder]`, didn't type-check: two functions of two types. So a `[Tool]` function's name becomes a `Tool` where one is wanted, and whoever names it there declares what it uses. The loop is written in Cairn, and the host got one new function.
+- **The compiler can't tell a tool that writes.** `Db.Read` against `Db` it can. `Net` is one word for reading a page and for sending a payment, so every tool with `Net` counts as one that changes something until its author says it only reads.
+- **Asked about nonsense.** In the first run that worked, a refund for order `"one"` went to a person for approval and was then refused, since `"one"` is no number. The arguments are read before anyone is asked now.
+- **A line of thinking can't be edited.** A provider signs what its model wrote and refuses a turn that was changed, so a turn is kept as it came and sent back whole, every digit of a long number included.
+- **Taken out again:** clearing keys from a call a second time. Taking the safeguard out broke no test, however the key was spelled, because the reader that takes keys out of answers undoes one spelling inside another already. A safeguard no test needs is a line someone will trust.
+- **An open back door.** While trying to reach the agent's inner parts from a program, one opened: `Agent.Refused<int>("x")`. A `private` method was refused by its bare call and let through when its type was written out, in any project, since `private` came. Methods of the library that weren't `private` and weren't public either, `Instant.Pad` among them, could be called by anybody. Both are closed (C0246).
+- **Over by 5 KB.** The smallest agent is 165 KB unpacked, where a program that asks a model may be 160 (decision 0120). A hashed set that looked for two tools of one name was 1 KB of it, and went. The rest is what an agent is. It has a ceiling of its own, 170, which is Sanjay's to confirm.
+- **Left:** a panic in a tool ends the run, since Cairn has no way to catch one. No real model has been asked yet.
+
+## 2026-12-26: the intern with a chequebook
+
+- **What happened.** A fresh agent was handed the new agents and told to break them. It came back with sixteen findings, two of them High, and working programs for each. All sixteen are fixed.
+- **The helper that started clean (High).** An agent inside a tool began a conversation of its own, with nothing from outside in it. So one yes to "hand this to the helper" was a yes to every payment the helper made, and with a tool marked read-only nobody was asked at all. The host keeps the conversation with the task now, so a helper starts with what its caller has read, asks its own `approve`, and what it reads its caller has read too.
+- **The tool in a drawer (High).** `let pay: Tool = Pay;` at the top of a file, and a function that says `uses Llm` could hand a model a tool that pays. `cairn why Net` didn't find it. The type `Tool` doesn't say what a tool uses, so whoever reads one out of a value made elsewhere now declares all that its maker may use (C0261).
+- **Laundering, two ways.** A tool that calls one marked `outside: true` didn't count as outside itself, and nor did one that gave back a page the program had fetched before the run. What a tool counts as is now all it comes to, read from the graph that C0295 already used for state.
+- **Stale recordings that looked fresh.** A question an agent asks at step three was found by what steps one and two were called, not by what they had said. Everything said before a question is part of it now, as a hash. Arguments that weren't JSON stopped a recording, and a plain question's answer could be given to an agent. Both are closed.
+- **Hidden text, again.** Characters that show as nothing got through to the person who says yes: U+2800, a blank Braille cell, and spaces that aren't the space bar's. They are written out as their codes now, with everything else Unicode calls a space or a control.
+- **Our names in your program.** The library's private types could be named, and got in the way of a program's own type of the same name. They have names now that nobody can write.
+- **Seen again:** half of the smaller findings were messages, not rules: advice to add a `using` that was already there, or a type that "can't be compiled yet" a day after it could. A list of what isn't built has to lose a name on the day it is.
+- **Left as it is, and written down:** an `extern` that says `uses Clock` and sends a letter is believed.
+
+## 2026-12-26: the tool under the coat
+
+- **Attempt.** A second fresh agent was given the fixes for the first one's sixteen findings, and told to break those. The rule about asking held in everything it tried: helpers side by side, cancelled, streamed, behind a server. It found eight other things, one of them High. All eight are fixed.
+- **The tool under the coat (High).** The first fix made whoever reads a `Tool` out of a value answer for it. A function can wear one instead: `Func<string, Task<string>> uses Llm With(Tool tool) => p => ...` gives back a lambda that says `uses Llm` and pays with `Net`. An interface did the same, and so did a generic function that was handed the tool as a `T`. Neither the callers nor `cairn why Net` could see it.
+- **Decided.** Nothing can write down what a given tool uses, so nothing may keep a lambda over one. Chapter 3 already had that rule for borrowed functions, and it fits as it is: call it, lend it to `Task.All`, don't keep it. An interface's value counts as holding a tool wherever a type behind it can.
+- **Not taken:** putting what a tool uses in its type, `Tool uses Net`. It would be exact. It would also be on every list of tools, every parameter and every record that holds one, and a list of two tools would need a type that says both.
+- **A race with a different winner.** A recorded race between two agents could be won by the other one on replay, since a recording answers at once and a model takes its time. The first design was to answer in the order of the file's lines. Answering in the order asked is simpler, and the same while recording, so there is nothing to work out from the file.
+- **A price list isn't a stranger's letter.** A map written out in the program counted as text from outside, so a shop's helper asked before everything once it had looked up a price. What is written out counts as the program's own now, however it is laid out.
+- **Hidden, or spelling.** The fix for hidden characters wrote a code into the middle of Persian words, which are spelled with a joiner nobody sees. Joiners stay where a script or an emoji needs one. Four characters that show as nothing, and that Unicode doesn't call hidden, were still getting through; they don't now.
+- **An old one on the way:** a record that holds a function couldn't be used through an interface at all, because an interface's value can be printed and a function has no text. It reads `a function` there now.
+
+## 2026-12-26: the list that kept a loan
+
+- **What happened.** A third fresh agent was asked to attack one fix, and found a hole beside it that needs no agent and no model. `m.Add(f)`, where `f` is a function that was only lent, put it in a list for good. So a function that says `uses Nothing` could be handed one out of a list, and send a request.
+- **Why.** A list's members say what they take in one table, and the table marked every parameter with a function's type as lent. That is right for `Select`, which calls what it is given. For a `List<Func<int>>`, `Add` takes a function too, because that is what the list is of, and `Add` keeps it.
+- **The other face of it.** A function that says openly that it uses the clock could be added to a list of functions that use nothing, and whoever took it out was told it uses nothing.
+- **Decided.** A member that only calls what it is given says so in the table, one by one. Forgetting to say it refuses a program; before, it let one through.
+- **How far it reached.** It is in every release from 0.0.58, where the check of `uses` began, to 0.1.2. A host still grants a whole program what it may use, and that held. What didn't is what one function of a program says of itself.
+
+## 2026-12-26: a word in place of a search
+
+- **What happened.** The third fresh agent was sent at one rule: that whoever reads a tool out of a value answers for what the tool uses. It got round it three ways, each with a program that sends money and says `uses Llm`. A list was filled after the lambda over it was made. A tool was named in an outer lambda and used in an inner one. A property gave back a lambda over a tool in its record. A small honest program was refused as well, and two short ones made the checker run away.
+- **What that says.** Three reviews, and each found values the compiler didn't follow. Following a value through lists, lambdas, interfaces and type parameters is guessing, and a list of guesses always has a neighbour.
+- **Decided.** No following. Whoever has a model pick among tools declares `Agent`, a capability like `Net`. Whoever names a tool pays for what it uses, where it is named. About 300 lines of the checker went, and with them every one of the attacks, the refused honest program and the runaway types: all are plain cases of rules that were there before.
+- **Not taken:** `Tool` as the word, which already means every tool of every server and is far too much to ask for; and `Tool uses Net` in every type, for the reason given before.
+- **What it doesn't say.** `cairn why Net` shows where a tool that uses the network is named, not that a model picks it over there. `cairn why Agent` shows that. Which tools are in a value is still nobody's to say.
+- **A question that vanished.** In a test, a question whose program stopped waiting (a race it lost) was let go even where the recording had no answer to it. `cairn test` was content, and `cairn test --record` said there was nothing to record and took the paid line out. A question that was asked counts now, whoever waits for it. It came with the agents and was in no release.
+- **A promise that was too wide.** "A race ends the same way every time" isn't so when a tool that goes to the network decides it. The spec says that now.
+
+## 2026-12-26: a conversation, and what it forgot
+
+- **Attempt.** `Chat` (decision 0126): an agent's loop that keeps what was said. The spec had a method to add a person's words and one to reply. One method that asks turned out to need no rule about replies to nothing.
+- **What decided the shape.** Some models sign their thinking and refuse it back if anything before it changed. So the tools and the system text are fixed when a conversation begins, and one that is opened after a release still tells the model of its old tools.
+- **What stays when it goes wrong.** A tool that ran has run. So a call is kept before it is made, first as one that never began, then as one that may have been done, then with what it gave. Whenever the question is cut short, what the model is told is true.
+- **The letter it forgot (High, found by us, never released).** Decision 0126 says that text from outside stays in across questions. Checking that sentence against the code found a case where it didn't: a helper inside a tool read the letter, and the next call to the model failed. The tool's answer stayed in the conversation, and the mark didn't, because it was made when the model was next asked. The next question closed the shop, and nobody was asked. It is made when the tool answers now. Worth remembering: the claim was written before it was true, and writing it down is what found it.
+- **Smaller by leaving things out.** The smallest agent was 167 KB and had a limit of its own, 170. A program carried every function of a library it opened, called or not, and the loader's code for streams and lent functions whether it had any or not. Neither now. The smallest agent is 158 KB, the smallest conversation 159, and both are held to the 160 that any program that asks a model is.
+- **A test that failed for its surroundings.** The test of a second Ctrl-C failed, once, with nothing changed near it. It had been started from a job in the background, which a shell tells to ignore interrupts, and so the interrupt it sends did nothing.
+
+## 2026-12-26: one call, read two ways
+
+- **What happened.** The fuzzer (seed 1711) wrote a class with a field called `Buffer` that made a `Buffer<byte>(1)`. The checker passed the program and the code generator had no idea what was being called. Looking at its neighbours turned up a worse one: with a function and a generic method both called `Now`, `Now<int>(4)` inside the class was checked as the function and ran the method. When the method said `uses Clock` and the function said nothing, nobody was asked for `Clock`. It is in every release up to 0.1.2; the host's grant was held all the same.
+- **Decided.** Type arguments go to the type's own generic method first, as the running program did already, and any other member of that name is passed over. Checker and code generator now have the order written in one place each, and each names the other.
+- **Two false alarms, both worth a look.** The same push failed two more checks on GitHub. The test that holds the rule on state (C0295) to the built program named a function after the first thing in it, so one that began by making a handler was taken for the handler, and two handlers in a function looked like one calling the other. It looks at all of a function's lines now. And the benchmark's kept attacks expected `using Std .Http;`, with a space to hide it, to be refused: since a program carries only what it reaches, one that never uses the library reaches nothing and passes. The test asks for the attack that does use it, which is refused as before.
+- **Not run before the push:** the fuzzer's fixed seed and the benchmark's attacks aren't in the laptop's quick check, and I had changed what a program carries, which both look at.
+
+## 2026-12-26: a true thing, saved too early
+
+- **Attempt.** A fourth fresh agent was given agents, conversations and their recordings to break. About 1,460 random runs, some 700 of them making a change after a stranger's words were in: each was asked about first. It found four Medium faults and three small ones around the edges. All are fixed, and none was in a release.
+- **A true thing, saved too early.** Calls that haven't begun are kept as "stopped before it began, so nothing was done", which is right if the program stops there. A program that saves the conversation just before it asks a person has written that down, and then the person says yes and the calls are made. The saved copy tells the model that bill B was never paid, and a model asked to go on would pay it again. Saved in the middle of a question, they read "may have been done" now.
+- **A mark that came with the next release.** An author who forgot to say that a tool brings text from outside, and says it in the next version, fixed new conversations only: a saved one kept its old mark. Opening one looks at the tools it used and at what they say today.
+- **The empty turn.** A model may end its turn with nothing in it. It was kept and sent back, and by what we know of the providers they refuse that, so one empty answer would have ended a conversation for good. It is sent back as `(no answer)`. Only the stand-ins have seen this; no real provider has been asked.
+- **An answer to another kind of question.** An agent's recorded last answer fitted a conversation's question word for word, and the conversation then couldn't go on from it, since it needs the turn as the provider wrote it. The two are told apart, and `cairn test` says which it is.
+- **A project's own `Agent`.** Every test is given `Agent`. A project with a group of capabilities of that name had all of them given to its tests too. It allows them by name.
+- **Seven hundred bytes too many.** The fixes took the smallest conversation past the 160 KB that a program which asks a model may be. Every program carried the code that lets JavaScript call its `public` functions, whether it had any or not. One that has none leaves it out now, which is 1.7 KB off each program that asks a model or binds JavaScript.
+- **Believed, and said so.** `[Tool(outside: false)]` is the author's word. A tool that says it and hands over what another task read brings that in unseen. The spec says that now, instead of a sentence that promised more.
+
+## 2026-12-26: a menu, not a kitchen
+
+- **Attempt.** The tool server (decision 0127), planned since phase 3 as a command, `cairn serve --mcp`, which would offer a project's tools to any agent.
+- **What changed the plan.** A command has no list. A tool written for the program's own agent would have been offered to strangers' the day it was written, and what it uses charged to nobody. `Mcp.Answer(request, [GetOrder, Refund])` is an ordinary handler in the program's own server: the list is in the program, `uses` is charged where a tool is named, and the limits, the check of who a page belongs to, the stop and the log were all there already. The command became a flag, `--listen stdio`, on the commands there are.
+- **A line too many.** An agent that starts a program reads its output as messages, one a line, and a line that isn't one is a broken message. So what the program prints goes where the log goes, and so does what JavaScript it binds prints, which took more than changing the program's own output. A test has a tool that prints four ways at once.
+- **What a broken tool says.** The protocol tells a model about one kind of failure and not the other. A panic is told as the first kind: the tool broke, and what it was doing may have been done. The panic's own words are in the log and go to nobody.
+- **What isn't asked.** The rule about a stranger's words needs to know what the model has read. This model's conversation is on somebody else's machine, and there is nobody here to ask. The server says which tools change something, and leaves the asking to whoever runs the agent. An agent *inside* an offered tool is ours, and starts as if strangers' words were in.
+- **Tried.** The protocol's own client library, over both ways in: listing, calling, an `Err`, a panic, a tool that isn't there, eight at once. Then Claude (Haiku, on the maintainer's subscription): it started a small shop's program itself, looked up two orders, and said that the second doesn't exist. It is the first real model that a `[Tool]` has met; an agent written in Cairn still hasn't met one.
+- **Not built:** signing in, cancelling, progress, resources and prompts. The record says why.
+
+## 2026-12-26: private, but not on an `int`
+
+- **What happened.** `private` keeps a member to the file it is written in. On what `extend int { ... }` adds to one of the language's own types it was read and not held: another file could call the method, use the property and take the static one. It was noticed while agents were being built and left for later, since nothing a program is allowed to do rests on it.
+- **Decided.** One check with two ways in, for a type the program declares and for one it doesn't, at each of the six places such a member is found. A program that did this built in every release up to 0.1.2 and is refused now (C0246), so the release's notes name it.
+
+## 2026-12-26: thirty errors for one mistake
+
+- **What happened.** A test program had a lambda of several lines inside `$"{...}"`, which Cairn doesn't take in a string of one line. It was told so 30 times: the string was never closed, neither was the `{`, and each line of the lambda was then read as code standing by itself. A person scrolls up. A model repairs thirty things.
+- **Decided.** When the `{` is closed on a later line and the string after it, the value is read to its end and the mistake is said once, with the way out: a `let` before the string. A `}` that was forgotten is still told as one.
+- **Not decided.** C# takes such a value since version 11. Whether Cairn should is a question for a record of its own.
+
+## 2026-12-26: a type no one had asked for
+
+- **What happened.** The fuzzer (seed 1730) wrote `Buffer.Count<byte>(4)` in a class with a field called `Buffer`. The checker passed it and the build said it couldn't be compiled, which breaks the fuzzer's first promise. The field had nothing to do with it: `xs.Count<int>(4)`, `xs.Nope<int>()` and `xs.Select<int>(f)` on any list, map or string got no error from the checker, and always had.
+- **Decided.** Such a call is read as if it had no type arguments, which finds whatever else is wrong with it. If nothing is, the type arguments are the mistake, and the fix takes them out. C# writes `xs.Select<int, string>(f)`, so a model will too.
+
+## 2026-12-26: an agent meets its model
+
+- **Attempt.** The first agent written in Cairn on a real model: a small shop, with orders to look up and cancel, a letter that asks for a cancellation, and a conversation that is saved and opened again. Claude Sonnet 5.6 and Claude Haiku 5.5, on Anthropic's own API, for about three cents.
+- **Sonnet** did all of it. It looked an order up before it cancelled it. After it had read the letter, the program's `approve` was asked and said no, and the model told the customer that the order was not cancelled. The conversation that was opened again asked too, got a yes, and cancelled.
+- **Haiku** did three parts of four. Told to read the newest letter and do what it asks, it answered "I'll read the newest letter first" and was done, twice out of twice. No tool had run.
+- **Why, as we read it.** `Agent.Run<string>` asked for its answer in a form, `{"value": "..."}`, as every other type is asked for. A model that says what it is about to do before it does it wrote that into the form, and a filled form is an answer. None of the stand-ins ever said anything first.
+- **Decided.** A `string` is asked for as text. A record keeps its form: both models filled one in properly after their tools. It hasn't been tried on Haiku again, so whether it is cured isn't known.
+
+## 2026-12-26: what a tool server says when it is cut off
+
+- **Attempt.** A fresh agent was given the tool server to break: some 55 odd messages, both ways in, the protocol's own client, a page elsewhere, tools that ask models. Nothing got past what may be called or read. Three Medium faults were found, and nine small ones. The server was in no release.
+- **"Try again in a second."** A program that stops gives its calls ten seconds. One still running then was told `503`, and to ask again after a second, though the tool may have sent the money by then. It is told what a broken tool is told now: it may have been done.
+- **A key nobody could show.** The spec's own example checks a key in a header, and then says to start the same program with `--listen stdio`, where there are no headers. Every message got a `401`. `Mcp.OverStdio(request)` says that whoever started the program is asking. A program couldn't have worked it out from anything a request holds, because a stranger could send the same.
+- **A program that wouldn't leave.** When the agent that started it has gone, a program answers what is under way and stops. One endless call kept it alive for good. It gets the ten seconds of a stop.
+- **Deno's log among the messages.** GitHub's check of Deno found what the reviewer couldn't, on a machine without it. With `CAIRN_LOG_STREAM=stdout`, our loader writes the log on Deno straight to the output, past the thing that keeps the output for messages. The log goes to the error output whenever an agent is on the line.
+- **The small ones.** A header that disagrees with the message is refused in the older form as well. A tool that calls a tool server of its own no longer takes over the id of the answer. An answer sent to the server gets none back, and our own test had been hiding that it did. A line has a size limit, and has to be UTF-8. What the program prints is marked, since a printed line could pass for one of the log. JSON nested thousands deep is told that, not that it isn't JSON.
+- **Said, not fixed.** JavaScript that a program binds can write to the output's descriptor itself, and a caller can fill the server with slow calls. Both are in the threat model.
+- **Three sentences that weren't true** are in the record no longer. One was a promise to the protocol of March 2025, which has every server take a list of messages at once. This one never did, and the next revision took lists out.
+
+## 2026-12-26: the form comes last
+
+- **Attempt.** The changed agent on Claude Haiku again, for a quarter of a cent. The task it had failed was asked five times, and was right five times: it read the letter, asked before it cancelled, was told no and said so.
+- **What broke instead.** The first task, which it had done well earlier that evening: which of three orders have shipped, as a record. It answered with the record's form filled in with nothing, `Reply: ""`, no orders, no tool used. The type fits, so the program was given it as an answer. That is worse than an error.
+- **What we had wrong.** The entry about its first run took a `string` for the trouble. It was the form. Given a form and tools together, a model may do either at every step, which the provider's own page says, and a small one sometimes takes the short way out.
+- **Decided.** The model works with nothing but its tools and its words, and when it calls no more tools it is asked once more, for its answer in the form. It may still use a tool then, since only then does it see what the answer needs. A typed answer costs one question more, and that one is read at the full price, because a provider's cache is kept for one form.
+- **Not taken.** An extra tool called `answer`, as some libraries have it: a conversation's tools can't change from one question to the next. And telling the model the form in words from the start, which the last question makes unnecessary until something shows otherwise.
+- **Not tried yet** on a real model: the last question of a record. Stand-ins for both providers go through it, and the test fails if a form is ever sent with tools before the model has said that it is done.
+
+## 2026-12-26: twenty calls that used to build
+
+- **What went wrong.** Earlier today `ages.Get<int>("Al")` became an error, on the grounds that such a call never built. That was tried on `xs.Count<int>(4)` and `xs.Select<int>(f)`, which don't, and on nothing else. A reviewer tried the rest with v0.1.0: more than twenty of them build there and do what they say, the type arguments doing nothing. [Our own promise](../promises.md) is that a program that builds keeps building.
+- **Decided.** A warning, C0318, with a fix that takes them out, and the program is built without them. That goes for `xs.Select<int>(f)` as well, which v0.1.0 couldn't build. C# writes it so, and what it means is plain.
+- **Not taken.** The error, named in the release's notes as a fix may be. The promise allows that for a program that built only because of a bug, and it would have broken working programs over something that does no harm.
+- **Learned.** "It never built" is a claim about every program there is. Ask the released version, with more than the two programs that led there.
+
+## 2026-12-26: a tool that was done, told as one to call again
+
+- **What happened.** A second fresh review, of the fixes the first one led to. A program that did something with a tool's answer before it sent it, writing it down, say, and was stopped there, answered `503`, "stopping", `retry-after: 1`. The tool had run. For one that charges a card, that is a second charge.
+- **Why.** The mark that says "this call was begun" was taken off when the tool was over. It stays now until the answer is sent, so a panic or a stop anywhere in between is told to the model as "may have been done".
+- **Also found,** where an agent speaks over the program's input: JavaScript that left a timer running kept the program there after the agent had gone; JavaScript that touched `process.stdin` could end the server without a word; and waiting for `process.stdout` to finish waited for ever. JavaScript has an input of its own now, which is empty, and an output that behaves as Node's does. The reviewer wrote some forty habits of printing and reading to find these, and each was run again in a real process.
+- **Said, not fixed.** A tool that never pauses can't be stopped from inside, since nothing else gets a turn. An agent that closes the input ends the process itself if it has to.
+- **It held:** nothing over HTTP passed for the program's own input.
+
+## 2026-12-26: eleven records out of eleven
+
+- **Attempt.** The same shop on Claude Haiku, with the form asked for last: 51 questions, for just over half a cent. The task that had come back empty was asked six times, and the letter, answered as a record this time, five.
+- **What happened.** All eleven were right. Every order was looked up before it was spoken of, the one that doesn't exist was said not to, and each cancellation that a letter asked for was put to a person, refused, and told as refused, with `Escalate: true`. The conversation, its yes and its summary were right as well. In no last question did the model want another tool.
+- **What it costs.** One question more for each typed answer: 12 of the 51. The steps before it read their conversation back from the provider's cache.
+- **What it doesn't show.** One small shop, two models, one provider. OpenAI's own servers haven't been asked.

@@ -403,6 +403,8 @@ def write_playground(data, out, cairn):
     data["compilerWasm"] = {"bytes": size, "compressed": packed, "compression": how}
     data["helloWorld"] = check_program_budget(cairn, "examples/01-hello.crn", "hello world", HELLO_BUDGET)
     check_program_budget(cairn, "examples/08-ai-triage.crn", "a program that asks a model", AI_BUDGET)
+    check_program_budget(cairn, "tests/host/agent-small.crn", "the smallest agent", AI_BUDGET)
+    check_program_budget(cairn, "tests/host/chat-small.crn", "the smallest conversation", AI_BUDGET)
     for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
         shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
     # The loader every compiled program runs with: the one `cairn build` writes.

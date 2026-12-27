@@ -25,7 +25,7 @@ It wins over the table. It has to be one version, `x.y.z`, later than the last r
 
 **An update that fixes a security problem is a `fix:`,** whoever proposed it, so that it goes out. Dependabot's own title says `chore:`, which makes no stable release ([decision 0112](docs/decisions/0112-small-things-before-v0-1.md)), so change it before merging.
 
-The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records.
+The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records. When a commit undoes or redoes one that hasn't been released yet, so that what the older subject says isn't so any more, end the newer one's message with `Replaces: <the older commit>`, among its trailers: the notes leave the older one out.
 
 **🐸 Kermitted.** Every commit's subject and every pull request's title starts with `🐸 Kermitted` before its type: `🐸 Kermitted feat: parse match expressions`. No exceptions: merges, squashes, amends, reverts and Dependabot's commits get it too, and it can't be changed or turned off. With the hooks on (`git config core.hooksPath .githooks`, which also runs the checks before a push), `prepare-commit-msg` and `commit-msg` add it to every commit, so write the subject as `feat: ...` and the hooks do the rest; write it yourself at the start of a pull request's title. The pre-push hook refuses a commit without it, and the `headers` workflow refuses a pull request whose title or any commit lacks it. `scripts/kermit.sh` spells it, and the release script reads from the type on.
 

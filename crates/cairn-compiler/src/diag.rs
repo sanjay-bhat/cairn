@@ -77,6 +77,7 @@ impl Span {
 }
 
 /// A source file with a line index for turning byte offsets into line and column.
+#[derive(Clone, Debug)]
 pub struct SourceFile {
     pub name: String,
     pub text: String,

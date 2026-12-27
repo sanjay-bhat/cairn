@@ -1,0 +1,12 @@
+// With `Std.Agents` open, `Agent` is the language's: running what a model picks. A grant of it
+// can't cover a tool of the project's own as well (decision 0125).
+using Std.Agents;
+
+capability Agent.Search : Tool;
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+let tools: List<Tool> = [Closes];
+Console.Print($"{tools.Count}");

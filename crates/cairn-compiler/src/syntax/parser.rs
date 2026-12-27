@@ -39,6 +39,15 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
 /// Parses a file of a project: every span is moved up by `base`, the start of the file's
 /// own range of offsets (`diag::file_base`), so that no two files' spans are equal.
 pub fn parse_file_at(src: &str, base: u32) -> (File, Vec<Diagnostic>) {
+    parse_file_with(src, base, &|_| None)
+}
+
+/// The same, with each name `other` gives another for read as that one.
+pub fn parse_file_with(
+    src: &str,
+    base: u32,
+    other: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> (File, Vec<Diagnostic>) {
     // Checking takes a few hundred bytes of memory for each byte of source. A file far
     // larger than any program is refused before it costs anything: the editor, the agent
     // server and the playground all take text from whoever is on the other end.
@@ -48,7 +57,14 @@ pub fn parse_file_at(src: &str, base: u32) -> (File, Vec<Diagnostic>) {
         return (file, vec![diag]);
     }
     crate::with_big_stack(|| {
-        let (toks, mut diags) = lex_range(src, 0, src.len(), base);
+        let (mut toks, mut diags) = lex_range(src, 0, src.len(), base);
+        for t in &mut toks {
+            if let TokenKind::Ident(name) = &mut t.kind {
+                if let Some(read) = other(name) {
+                    *name = read;
+                }
+            }
+        }
         // WebAssembly holds a program's text as names, and a name has a largest size.
         for t in &toks {
             let TokenKind::Str { parts, .. } = &t.kind else {

@@ -1,0 +1,22 @@
+error[C0246]: `Box.Own` is private to src/orders/box.crn
+  --> src/orders/other.crn:2:34
+   |
+ 2 | string Theirs(Box box) => $"{Box.Own<int>(4)} {box.Same<int>(5)} {Box.Own(6)}";
+   |                                  ^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `Box.Same` is private to src/orders/box.crn
+  --> src/orders/other.crn:2:52
+   |
+ 2 | string Theirs(Box box) => $"{Box.Own<int>(4)} {box.Same<int>(5)} {Box.Own(6)}";
+   |                                                    ^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `Box.Own` is private to src/orders/box.crn
+  --> src/orders/other.crn:2:71
+   |
+ 2 | string Theirs(Box box) => $"{Box.Own<int>(4)} {box.Same<int>(5)} {Box.Own(6)}";
+   |                                                                       ^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+Checked 3 files: 3 errors.

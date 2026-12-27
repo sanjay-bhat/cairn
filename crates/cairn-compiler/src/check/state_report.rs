@@ -7,8 +7,10 @@
 
 use super::std_ns;
 use super::symbols::{Symbols, TypeDef};
+use super::tool::{Declared, Said};
 use super::ty::Ty;
 use crate::diag::{Diagnostic, Span};
+use crate::syntax::ast::File;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// What one file's functions touch and call.
@@ -22,6 +24,9 @@ pub(crate) struct Kept {
     /// What each function or method mentions: `Answer`, `Cache#Get`, or a declaration by its
     /// place (`place_key`).
     pub(super) calls: HashMap<String, Mentions>,
+    /// The functions that read a top-level value that may hold text and isn't written out
+    /// where it is declared: what is in it may have come from outside (decision 0125).
+    pub(super) reads: HashSet<String>,
     /// The keys that the bodies of the file's declarations are checked under, by the two keys
     /// a mention may have (`decl_key`). What has no body in Cairn (an `extern`) has one with
     /// nothing in it.
@@ -274,6 +279,51 @@ impl<'a> Joined<'a> {
         }
         Some((path, self.touches.get(at)?))
     }
+}
+
+/// What each `[Tool]` of `file`, a whole program, counts as when an agent decides whether to
+/// ask (decision 0125): what its declaration says, and where that says nothing, what its
+/// `uses` says and what everything it comes to does. A tool that calls one marked
+/// `outside: true`, or hands it to an agent of its own, gives what that one gave.
+pub(crate) fn tools_count_as(
+    files: &[&Kept],
+    syms: &Symbols,
+    file: &File,
+) -> HashMap<String, Said> {
+    let own = super::tool::declared(file);
+    let made = made_edges(syms, files);
+    let joined = Joined::new(files, &made);
+    let reads = |key: &str| files.iter().any(|f| f.reads.contains(key));
+    let comes_to = |tool: &str,
+                    written: fn(&Declared) -> Option<bool>,
+                    uses: fn(&Declared) -> bool,
+                    more: &dyn Fn(&str) -> bool| {
+        let mut seen = HashSet::from([tool]);
+        let mut stack = vec![tool];
+        while let Some(at) = stack.pop() {
+            let says = own.get(at);
+            // Another tool's own word is taken for it, and for what it comes to.
+            match says.and_then(written) {
+                Some(true) => return true,
+                Some(false) => continue,
+                None if says.is_some_and(uses) || more(at) => return true,
+                None => {}
+            }
+            for to in joined.calls.get(at).into_iter().flatten() {
+                if seen.insert(to) {
+                    stack.push(to);
+                }
+            }
+        }
+        false
+    };
+    own.keys()
+        .map(|tool| {
+            let changes = comes_to(tool, |d| d.changes, |d| d.uses_change, &|_| false);
+            let outside = comes_to(tool, |d| d.outside, |d| d.uses_outside, &reads);
+            (tool.clone(), Said { changes, outside })
+        })
+        .collect()
 }
 
 /// What having a value of each type lets happen without its being written: its `ToString`

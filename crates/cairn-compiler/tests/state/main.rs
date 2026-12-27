@@ -292,7 +292,7 @@ fn every_other_way_to_run_code_is_followed() {
             "using Std.Http;\nuses Serve;\n{bump}{beside}\nawait Http.Serve(r => Response.Text({used}));\n"
         );
         let tool = format!(
-            "{bump}{beside}\n/// Shows what it keeps.\n[Tool(\"Shows\")]\npublic string Show(string s) => {in_tool};\n"
+            "{bump}{beside}\n/// Shows what it keeps.\n[Tool]\npublic string Show(string s) => {in_tool};\n"
         );
         for (kind, text) in [("handler", handler), ("tool", tool)] {
             let p = Program {
@@ -338,6 +338,25 @@ fn a_handler_in_a_test_file_is_followed() {
         said.len() == 1 && said[0].starts_with("tests/money.crn: C0295 "),
         "{said:?}"
     );
+}
+
+/// Two handlers made in one function, one of which reaches what the other doesn't: the built
+/// program's functions are told apart by all of their lines, not by the first.
+#[test]
+fn two_handlers_in_one_function_are_told_apart() {
+    let text = r##"using Std.Http;
+let seen: List<int> = [];
+int Bump() { return seen.Count; }
+record Ordered(int A) : Comparable<Ordered> { public int CompareTo(Ordered other) => Bump(); }
+interface Counts { int Next(); }
+record Behind(int A) : Counts { public int Next() => Bump(); }
+int Use<T>(T value) where T : Counts => value.Next();
+async void F() uses Serve { await Http.Serve(request => Response.Text($"{Use(Behind(1))}")); await Http.Serve(request => Response.Text(if (Ordered(1) < Ordered(2)) "a" else "b")); }
+"##;
+    let mut db = Database::new();
+    db.set_file("f.crn", text);
+    let built = db.unfollowed("f.crn").expect("the program builds");
+    assert!(built.missed.is_empty(), "{:?}", built.missed);
 }
 
 fn corpus(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -1,0 +1,36 @@
+error[C0246]: `int.Thrice` is private to src/marks.crn
+  --> src/main.crn:2:20
+   |
+ 2 | Console.Print($"{3.Thrice()}, {int.Nine()}, {3.Or<string>("x")}, {3.Next}, {[1, 2].Doubled()}");
+   |                    ^^^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `int.Nine` is private to src/marks.crn
+  --> src/main.crn:2:36
+   |
+ 2 | Console.Print($"{3.Thrice()}, {int.Nine()}, {3.Or<string>("x")}, {3.Next}, {[1, 2].Doubled()}");
+   |                                    ^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `int.Or` is private to src/marks.crn
+  --> src/main.crn:2:48
+   |
+ 2 | Console.Print($"{3.Thrice()}, {int.Nine()}, {3.Or<string>("x")}, {3.Next}, {[1, 2].Doubled()}");
+   |                                                ^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `int.Next` is private to src/marks.crn
+  --> src/main.crn:2:69
+   |
+ 2 | Console.Print($"{3.Thrice()}, {int.Nine()}, {3.Or<string>("x")}, {3.Next}, {[1, 2].Doubled()}");
+   |                                                                     ^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `List<int>.Doubled` is private to src/marks.crn
+  --> src/main.crn:2:84
+   |
+ 2 | Console.Print($"{3.Thrice()}, {int.Nine()}, {3.Or<string>("x")}, {3.Next}, {[1, 2].Doubled()}");
+   |                                                                                    ^^^^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+Checked 2 files: 5 errors.

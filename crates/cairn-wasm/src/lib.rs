@@ -5,6 +5,7 @@
 //! writes into memory from `cairn_alloc`; what comes back waits in two slots, a JSON
 //! report and (after a build) the program's WebAssembly, until the next request.
 
+use cairn_compiler::broken::Broken;
 use cairn_compiler::codegen;
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{json_str, unbuilt, Diagnostic, Severity, SourceFile};
@@ -316,6 +317,14 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(why),
         };
     }
+    // What the JavaScript found wrong with a project as it read its files, as `check` says it.
+    if command == "broken" {
+        let text = |k: &str| req.get(k).as_str().unwrap_or("").to_string();
+        return Reply {
+            json: Broken::new(&text("file"), text("said")).reply(),
+            wasm: Vec::new(),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {
@@ -394,11 +403,19 @@ pub fn request(input: &str) -> Reply {
     let (paths, name) = if req.has("project") {
         let p = req.get("project");
         let shown = p.get("shown").as_str().unwrap_or("cairn.toml").to_string();
-        let manifest =
-            match cairn_compiler::manifest::manifest(p.get("manifest").as_str().unwrap_or("")) {
-                Ok(m) => m,
-                Err(why) => return fail(format!("error: {shown}: {why}\n")),
-            };
+        // What is wrong with the project is an error like any other to `check` (decision 0124).
+        let broken = |why: Broken| match command {
+            "check" => Reply {
+                json: why.reply(),
+                wasm: Vec::new(),
+            },
+            _ => fail(format!("error: {why}\n")),
+        };
+        let text = p.get("manifest").as_str().unwrap_or("");
+        let manifest = match cairn_compiler::manifest::read(text, &shown) {
+            Ok(m) => m,
+            Err(why) => return broken(why),
+        };
         let mut found = Vec::new();
         for f in p.get("files").as_array() {
             let path = f.get("path").as_str().unwrap_or("").to_string();
@@ -423,7 +440,7 @@ pub fn request(input: &str) -> Reply {
                 })
             }) {
                 Ok(l) => l,
-                Err(why) => return fail(format!("error: {why}\n")),
+                Err(why) => return broken(why),
             };
         let paths: Vec<String> = layout.members.iter().map(|m| m.path.clone()).collect();
         db.set_project(layout);
@@ -435,7 +452,7 @@ pub fn request(input: &str) -> Reply {
             if let Err(why) =
                 cairn_compiler::manifest::check_pins(&manifest.modules, lock, &installed, elsewhere)
             {
-                return fail(format!("error: {why}\n"));
+                return broken(Broken::new(&shown, why));
             }
         }
         let list = |l: &[String]| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
@@ -885,14 +902,14 @@ pub fn test_request(input: &str) -> Reply {
             })
             .collect();
         laid.push(
-            cairn_compiler::manifest::manifest(p.get("manifest").as_str().unwrap_or(""))
-                .map_err(|why| format!("{shown}: {why}"))
+            cairn_compiler::manifest::read(p.get("manifest").as_str().unwrap_or(""), &shown)
                 .and_then(|m| {
                     let l = cairn_compiler::manifest::layout(&m, found, &shown)?;
                     let given = || migrations(p.get("migrations"));
                     let l = cairn_compiler::manifest::with_database(l, &m, given)?;
                     Ok((m, l))
-                }),
+                })
+                .map_err(String::from),
         );
     }
     let roots: Vec<String> = req
@@ -1141,7 +1158,7 @@ pub extern "C" fn cairn_out_len(slot: u32) -> usize {
 
 /// The strings of a request's list, or none.
 /// The files of a project's `db` folder, as the npm command read them (`project.mjs`).
-fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String)>, String> {
+fn migrations(given: &cairn_compiler::json::Value) -> Result<Vec<(String, String)>, Broken> {
     let text =
         |f: &cairn_compiler::json::Value, k: &str| f.get(k).as_str().unwrap_or("").to_string();
     Ok(given

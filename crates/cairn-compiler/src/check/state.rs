@@ -45,7 +45,7 @@ use super::symbols::{DefKind, FnSig};
 use super::ty::Ty;
 use super::{std_ns, Checker};
 use crate::diag::Span;
-use crate::syntax::ast::{Expr, ExprKind, File, Ident};
+use crate::syntax::ast::{Expr, ExprKind, File, Ident, Lit, StrSegment};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -73,17 +73,52 @@ pub(super) struct StateGraph {
     pub(super) assigned: HashSet<String>,
     /// Where a member's name is written and is one of the language's own that only read.
     pub(super) reading: HashSet<u32>,
+    /// The top-level `let`s whose value is written out there, by where the name is.
+    pub(super) plain: HashSet<u32>,
+    /// The `let`s of a function whose own mentions are followed (`values`), so that what it
+    /// reads is counted there.
+    told: HashSet<u32>,
     /// Where a value's name is written only to read what the value holds.
     pub(super) read: HashSet<u32>,
     /// Where a value's name is written to assign to a part of it.
     pub(super) changed: HashSet<u32>,
 }
 
-/// What a value's type says of it: whether it can change, and the types in it, each once, as
-/// the keys their making is counted under.
+/// What a value's type says of it: whether it can change, the types in it, each once, as the
+/// keys their making is counted under, and whether it may hold text.
 struct Known {
     change: Change,
     made: Vec<String>,
+    text: bool,
+}
+
+/// Whether a value of `ty` may hold text. One that can't brings none from outside. What an
+/// interface or an object of JavaScript's holds isn't said, so it may.
+fn may_hold_text(c: &Checker, ty: &Ty) -> bool {
+    let unsaid = |n: &str| match c.syms.types.get(n) {
+        Some(d) => d.kind == DefKind::Interface || c.syms.hosts.contains_key(n),
+        None => true,
+    };
+    any_part(c, ty, &|t| {
+        !matches!(
+            t,
+            Ty::Int
+                | Ty::Long
+                | Ty::Byte
+                | Ty::Float
+                | Ty::Double
+                | Ty::Bool
+                | Ty::Void
+                | Ty::Option(_)
+                | Ty::Result(..)
+                | Ty::Tuple(_)
+                | Ty::List(_)
+                | Ty::Map(..)
+                | Ty::Set(_)
+                | Ty::Deque(_)
+                | Ty::Named(..)
+        ) || matches!(t, Ty::Named(n, _) if unsaid(n))
+    })
 }
 
 /// The keys under which the making of each type in `ty` is counted, each once.
@@ -136,9 +171,7 @@ fn changes_in(c: &Checker, t: &Ty, inside: bool, seen: &mut HashSet<String>) -> 
         Ty::Func(..) => Change::Unseen,
         Ty::Param(_) if !inside => Change::Unseen,
         // The language's own interfaces (`Comparable<T>`) say no more than a program's.
-        Ty::Opaque(n, _) if !matches!(n.as_str(), "AgentError" | "ModelError" | "Schema") => {
-            Change::Unseen
-        }
+        Ty::Opaque(n, _) if !matches!(n.as_str(), "Schema") => Change::Unseen,
         // A finished task gives every caller the same value.
         Ty::Option(x) | Ty::Task(x) => changes_in(c, x, inside, seen),
         Ty::Result(a, b) => changes_in(c, a, inside, seen).max(changes_in(c, b, inside, seen)),
@@ -169,6 +202,27 @@ fn changes_in(c: &Checker, t: &Ty, inside: bool, seen: &mut HashSet<String>) -> 
         }
         _ => Change::No,
     }
+}
+
+/// Whether `is` holds of `ty` or of anything a value of it holds: its parts, and the fields
+/// of the types named in it. What a function takes and gives isn't held.
+pub(super) fn any_part(c: &Checker, ty: &Ty, is: &dyn Fn(&Ty) -> bool) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![ty.clone()];
+    while let Some(t) = stack.pop() {
+        if is(&t) {
+            return true;
+        }
+        if let Ty::Named(n, _) = &t {
+            if let Some(d) = c.syms.types.get(n).filter(|_| seen.insert(n.clone())) {
+                stack.extend(state_report::held(d).cloned());
+            }
+        }
+        if !matches!(t, Ty::Func(..)) {
+            stack.extend(t.parts().into_iter().cloned());
+        }
+    }
+    false
 }
 
 /// The most any of them says, asking no further once one says yes.
@@ -233,6 +287,7 @@ impl Checker<'_> {
                 let known = Rc::new(Known {
                     change: changes(self, &local.ty),
                     made: made_keys(&local.ty),
+                    text: may_hold_text(self, &local.ty),
                 });
                 // A type not all known yet may still turn out to change.
                 if !place.is_empty() && !local.ty.has_unknown() {
@@ -243,6 +298,11 @@ impl Checker<'_> {
         };
         for key in &known.made {
             self.count_call(holders.clone(), key.clone());
+        }
+        let top = at.is_none() || self.ctx.state_key.is_none();
+        let said = self.state.plain.contains(&def) || self.state.told.contains(&def);
+        if top && !said && known.text {
+            self.state.kept.reads.extend(holders.iter().cloned());
         }
         let change = known.change;
         if write && var {
@@ -499,9 +559,68 @@ impl Checker<'_> {
         }
         if seen {
             self.state.values.insert(at, key);
+            // A record of functions may hold more than them.
+            if matches!(ty, Ty::Func(..)) && self.followed(init, true) {
+                self.state.told.insert(at);
+            }
         } else {
             self.state.kept.forget(&key);
         }
+    }
+
+    /// Whether `e` is a value written out in the program: a literal, a list, a map, a tuple,
+    /// a record or an enum's case made of such, or a name for one. Nothing in it was fetched
+    /// or worked out by a call. (A list something is added to later is no tool's to read:
+    /// C0295.)
+    pub(super) fn written_out(&self, e: &Expr) -> bool {
+        let all = |parts: &[Expr]| parts.iter().all(|p| self.written_out(p));
+        match &e.kind {
+            ExprKind::Lit(Lit::Str(parts)) => parts.iter().all(|p| match p {
+                StrSegment::Expr { expr, .. } => self.written_out(expr),
+                _ => true,
+            }),
+            ExprKind::Lit(_) => true,
+            ExprKind::Tuple(parts) | ExprKind::List(parts) => all(parts),
+            ExprKind::Map(pairs) => pairs
+                .iter()
+                .all(|(k, v)| self.written_out(k) && self.written_out(v)),
+            ExprKind::Unary { expr, .. } => self.written_out(expr),
+            ExprKind::Binary { lhs, rhs, .. } => self.written_out(lhs) && self.written_out(rhs),
+            ExprKind::Name(id) => match self.lookup_local(&id.name) {
+                Some(l) => !l.mutable() && self.state.plain.contains(&l.def.start),
+                None => id.name == "None",
+            },
+            // An enum's case with nothing in it.
+            ExprKind::Field { base, name } => self.case_of(base, name) == Some(0),
+            ExprKind::Call { callee, args } => {
+                // As many as it has: a field's first value could be anything.
+                let takes = match &callee.kind {
+                    ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()) => {
+                        Some(1)
+                    }
+                    ExprKind::Name(id) => self
+                        .def(&id.name)
+                        .filter(|d| d.kind == DefKind::Record && self.func(&id.name).is_none())
+                        .map(|d| d.fields.len()),
+                    ExprKind::Field { base, name } => self.case_of(base, name),
+                    _ => None,
+                };
+                takes == Some(args.len()) && args.iter().all(|a| self.written_out(&a.value))
+            }
+            _ => false,
+        }
+    }
+
+    /// How many fields the case `name` of the enum `base` has, where they are that.
+    fn case_of(&self, base: &Expr, name: &Ident) -> Option<usize> {
+        let ExprKind::Name(id) = &base.kind else {
+            return None;
+        };
+        if self.lookup_local(&id.name).is_some() {
+            return None;
+        }
+        let d = self.def(&id.name).filter(|d| d.kind == DefKind::Enum)?;
+        Some(d.case(&name.name)?.fields.as_ref().map_or(0, Vec::len))
     }
 
     /// A local function is followed as a lambda is: the key its body is kept under.

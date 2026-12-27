@@ -1,0 +1,14 @@
+error[C0201]: unknown type `Tool`
+  --> errors/C0202-own-type-keeps-it-out.crn:13:17
+   |
+13 | let tools: List<Tool> = [Closes];
+   |                 ^^^^ `Tool` is in `Std.Agents`
+   = note: `Std.Agents` has a type `ToolCall` too, and a program that declares one of its own can't open it: call yours something else
+
+error[C0202]: unknown name `Agent`
+  --> errors/C0202-own-type-keeps-it-out.crn:14:18
+   |
+14 | let said = await Agent.Run<string>("when?", tools: tools, model: "fast");
+   |                  ^^^^^ `Agent` is in `Std.Agents`
+   = note: `Std.Agents` has a type `ToolCall` too, and a program that declares one of its own can't open it: call yours something else
+

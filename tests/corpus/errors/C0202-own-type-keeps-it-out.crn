@@ -1,0 +1,15 @@
+// A program with a type of its own that a namespace has too can't open that namespace. Told to
+// add the `using` it has, nobody could go on.
+uses Llm;
+
+using Std.Agents;
+
+record ToolCall(int Code);
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+let tools: List<Tool> = [Closes];
+let said = await Agent.Run<string>("when?", tools: tools, model: "fast");
+Console.Print($"{ToolCall(1)} {said}");

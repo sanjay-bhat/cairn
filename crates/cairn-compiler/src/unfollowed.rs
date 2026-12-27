@@ -199,17 +199,22 @@ impl<'a> Places<'a> {
     }
 
     /// The key of the code that the function at these offsets was made from: the smallest
-    /// piece that has the first place it names. The first and no other: the program's own
-    /// statements are in no piece, and a handler written among them isn't what they are.
+    /// piece that has the first place it names, and every other that is in some piece. A
+    /// function may begin by making a handler, and its first place is then in the handler
+    /// and others aren't. The program's own statements are in no piece, so they aren't what
+    /// a handler written after another of them is.
     fn key_in(&self, from: u32, to: u32) -> Option<String> {
-        let first = self.lines.partition_point(|l| l.0 < from);
-        let &(_, at) = self.lines.get(first).filter(|l| l.0 < to)?;
-        let at = at?;
-        let around = self
-            .kept
+        let own = &self.lines[self.lines.partition_point(|l| l.0 < from)..];
+        let own = &own[..own.partition_point(|l| l.0 < to)];
+        let first = own.first()?.1?;
+        let has = |s: &Span, at: u32| s.start <= at && at < s.end;
+        let placed = |at: &u32| self.kept.iter().any(|(s, _)| has(s, *at));
+        let mut places: Vec<u32> = own.iter().filter_map(|l| l.1).collect();
+        places.dedup();
+        places.retain(placed);
+        self.kept
             .iter()
-            .filter(|(s, _)| s.start <= at && at < s.end);
-        around
+            .filter(|(s, _)| has(s, first) && places.iter().all(|at| has(s, *at)))
             .min_by_key(|(s, _)| s.end - s.start)
             .map(|(_, key)| key.to_string())
     }

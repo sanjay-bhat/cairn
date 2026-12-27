@@ -2,8 +2,10 @@
 //! the native command line reads the files from disk and the compiler built for npm is handed
 //! them by its JavaScript, and both make the same project from them.
 
+use crate::broken::Broken;
 use crate::project::{pascal, Layout, Member, Role};
 use crate::services::{self, Database, Model};
+use std::ops::Range;
 
 /// What Phase 4 reads of `cairn.toml`: two keys under `[package]`, and what a run and a
 /// test run are granted (decision 0063).
@@ -459,7 +461,7 @@ pub fn check_pins(
 /// program that doesn't declare it. A near miss of the language's own (`Nett`) is refused.
 pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
     use crate::check::symbols::{capability, suggest};
-    use crate::check::ty::{Declared, CAPABILITIES};
+    use crate::check::ty::{Declared, CAPABILITIES, NEWER};
     let mut out = Vec::new();
     for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
         if let Some((what, inside)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
@@ -502,7 +504,8 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         let first = name.split('.').next().unwrap_or("");
         let the_languages = CAPABILITIES
             .iter()
-            .any(|l| l.split('.').next() == Some(first));
+            .any(|l| l.split('.').next() == Some(first))
+            && !(name.contains('.') && NEWER.iter().any(|&(l, _)| l == first));
         let declarable = parts_ok
             && !the_languages
             && (name.contains('.') || suggest(name, CAPABILITIES.iter().copied()).is_none());
@@ -701,7 +704,28 @@ fn known(table: &str, key: Option<&str>) -> Result<(), String> {
 
 /// Reads a manifest, and refuses one with anything in it that isn't read.
 pub fn manifest(text: &str) -> Result<Manifest, String> {
-    manifest_for(text, crate::VERSION)
+    manifest_for(text, crate::VERSION, &mut (0..0))
+}
+
+/// [`manifest`], with the mistake as an error of the file, which `shown` names, at the line
+/// it is on where it is on one (decision 0124).
+pub fn read(text: &str, shown: &str) -> Result<Manifest, Broken> {
+    let mut line = 0..0;
+    manifest_for(text, crate::VERSION, &mut line)
+        .map_err(|why| Broken::at(shown, text, line, format!("{shown}: {why}")))
+}
+
+/// Each line of `text` without its comment and the space around it, and where that is.
+fn lines_of(text: &str) -> impl Iterator<Item = (&str, Range<usize>)> {
+    let mut next = 0;
+    text.split_inclusive('\n').map(move |raw| {
+        let start = next;
+        next += raw.len();
+        let said = raw.split('#').next().unwrap_or("");
+        let line = said.trim();
+        let from = start + said.len() - said.trim_start().len();
+        (line, from..from + line.len())
+    })
 }
 
 /// `cairn = "0.1"` or `"0.1.2"` as numbers: at most three, and none missing before the end.
@@ -721,10 +745,14 @@ fn cairn_version(v: &str) -> Option<[u32; 3]> {
 
 /// The Cairn `[package]` names, read before the rest of the file: a project for a later one
 /// may have lines this one can't read, and what is wrong is the version, not the line.
-fn written_for(text: &str, this: &str) -> Result<Option<String>, String> {
+fn written_for(
+    text: &str,
+    this: &str,
+    reading: &mut Range<usize>,
+) -> Result<Option<String>, String> {
     let mut table = "";
-    for raw in text.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+    for (line, at) in lines_of(text) {
+        *reading = at;
         if let Some(rest) = line.strip_prefix('[') {
             table = rest.trim_end_matches(']').trim();
             continue;
@@ -754,12 +782,17 @@ fn written_for(text: &str, this: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// [`manifest`], for the Cairn called `this`.
-fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
-    // Some Windows editors start a file with this mark, which nobody can see.
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+/// [`manifest`], for the Cairn called `this`. `reading` is the line being read, and none
+/// (`0..0`) for what is wrong with the file as a whole, so on a mistake it says where.
+fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Manifest, String> {
+    // Some Windows editors start a file with this mark, which nobody can see. It is a space
+    // here, so every place in the file stays where it is.
+    let unmarked = text
+        .strip_prefix('\u{feff}')
+        .map(|rest| format!("   {rest}"));
+    let text = unmarked.as_deref().unwrap_or(text);
     let mut m = Manifest {
-        cairn: written_for(text, this)?,
+        cairn: written_for(text, this, reading)?,
         ..Manifest::default()
     };
     let mut table = String::new();
@@ -768,8 +801,8 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
     // plainly the one that counts.
     let mut said: Vec<String> = Vec::new();
     let mut models: Vec<(String, services::Said)> = Vec::new();
-    for raw in text.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+    for (line, at) in lines_of(text) {
+        *reading = at;
         if line.is_empty() {
             continue;
         }
@@ -903,6 +936,7 @@ fn manifest_for(text: &str, this: &str) -> Result<Manifest, String> {
             _ => {}
         }
     }
+    *reading = 0..0;
     if m.database.as_ref().is_some_and(|d| d.file.is_empty()) {
         return Err("`[database]` has no `file`, like `file = \"data/shop.db\"`".into());
     }
@@ -978,7 +1012,7 @@ pub struct Found {
 /// folders, the entry `src/main.crn`, the files under `tests/` tests, in the order given,
 /// which numbers them. `shown` names the manifest in a message. Pure, so the compiler built
 /// for npm makes a project from what its JavaScript read, as the native one does from disk.
-pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, String> {
+pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, Broken> {
     let root_space = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
     let mut members = Vec::new();
     // Which folder gave each namespace, to catch two that give the same one.
@@ -988,10 +1022,10 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
         for folder in &f.folders {
             let part = pascal(folder);
             if !is_name(&part) {
-                return Err(format!(
+                return Err(Broken::new(shown, format!(
                     "the folder `{}` can't be a namespace: name it with letters, digits, `_` or `-`, not starting with a digit",
                     f.folder
-                ));
+                )));
             }
             namespace.push('.');
             namespace.push_str(&part);
@@ -1018,16 +1052,22 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
     if let Some((namespace, folders)) = gave.iter().find(|(_, f)| f.len() > 1) {
         let mut folders = folders.clone();
         folders.sort();
-        return Err(format!(
-            "{shown}: the folders `src/{}` both give the namespace `{namespace}`: rename one",
-            folders.join("` and `src/")
+        return Err(Broken::new(
+            shown,
+            format!(
+                "{shown}: the folders `src/{}` both give the namespace `{namespace}`: rename one",
+                folders.join("` and `src/")
+            ),
         ));
     }
     if members.len() > crate::diag::MAX_USER_FILES {
-        return Err(format!(
-            "{shown}: this project has {} files, and the most a project can have is {}",
-            members.len(),
-            crate::diag::MAX_USER_FILES
+        return Err(Broken::new(
+            shown,
+            format!(
+                "{shown}: this project has {} files, and the most a project can have is {}",
+                members.len(),
+                crate::diag::MAX_USER_FILES
+            ),
         ));
     }
     Ok(Layout {
@@ -1051,8 +1091,8 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
 pub fn with_database(
     mut layout: Layout,
     m: &Manifest,
-    read: impl FnOnce() -> Result<Vec<(String, String)>, String>,
-) -> Result<Layout, String> {
+    read: impl FnOnce() -> Result<Vec<(String, String)>, Broken>,
+) -> Result<Layout, Broken> {
     if m.database.is_some() {
         layout.database = Some(crate::migrations::database(read()?)?);
     }
@@ -1397,7 +1437,7 @@ mod tests {
     #[test]
     fn an_older_cairn_refuses_a_project_for_a_later_one() {
         let project = |cairn: &str| format!("[package]\nname = \"shop\"\ncairn = {cairn}\n");
-        let read = |cairn: &str, this: &str| manifest_for(&project(cairn), this);
+        let read = |cairn: &str, this: &str| manifest_for(&project(cairn), this, &mut (0..0));
         for (cairn, this) in [
             ("\"0.1\"", "0.1.0"),
             ("\"0.1\"", "0.1.7"),
@@ -1436,11 +1476,14 @@ mod tests {
         // The version is what is wrong, whatever else this Cairn can't read; and the key
         // means nothing in another table.
         let later = "[modules]\nnew = [syntax]\n[package]\nname = \"shop\"\ncairn = \"0.2\"\n";
-        assert!(manifest_for(later, "0.1.0")
+        assert!(manifest_for(later, "0.1.0", &mut (0..0))
             .unwrap_err()
             .contains("Cairn 0.2 or later"));
         let other = "[package]\nname = \"shop\"\n[modules]\ncairn = \"./9.9\"\n";
-        assert_eq!(manifest_for(other, "0.1.0").unwrap().cairn, None);
+        assert_eq!(
+            manifest_for(other, "0.1.0", &mut (0..0)).unwrap().cairn,
+            None
+        );
     }
 
     #[test]

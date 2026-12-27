@@ -1,0 +1,14 @@
+// Two `[Tool]`s, whose options could say opposite things, and an error with no text for the
+// model to read (decision 0125).
+using Std.Agents;
+
+/// Close the shop.
+[Tool(readOnly: true)]
+[Tool(readOnly: false)]
+string Close() => "closed";
+
+/// Look up a price.
+[Tool]
+Result<int, Func<int>> Price(string item) => Ok(item.Length);
+
+let tools: List<Tool> = [Close, Price];

@@ -1,0 +1,7 @@
+error[C0204]: expected `Tool?`, found `Tool`
+  --> errors/C0204-tool-or-none.crn:8:20
+   |
+ 8 | let maybe: Tool? = Closes;
+   |                    ^^^^^^ this is `Tool`
+help: wrap it in `Some(...)`
+

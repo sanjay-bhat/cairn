@@ -1,0 +1,344 @@
+// Std.Agents (decision 0125): a model that calls the program's own functions until it can
+// answer, under `Llm`, `Agent` and whatever those functions use. No type says what a tool uses:
+// who names one pays for it there, and who has a model pick among them says so with `Agent`.
+//
+// The loop is here, in Cairn, so a tool runs as any function does. The host's half
+// (`cairn:llm`) puts the conversation and the tools as each provider takes them, and gives
+// back what the model said: text, or calls. A model's own turn is kept as the host gave it
+// and sent back as it was, since a provider refuses one that was changed.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Agents;`. `Host.X(...)` and the `extern` below reach the
+// loader's own functions, which only a file of the standard library may.
+using Std.Ai;
+using Std.Json;
+using Std.Time;
+
+/// Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a
+/// catch-all.
+public enum AgentError {
+    /// It was still calling tools at the last of this many steps, each a question to the model.
+    /// What it asked for last wasn't done.
+    StepLimit(int Steps),
+    /// The model gave no answer, or one that can't be used.
+    Model(ModelError Why),
+}
+
+/// A call a model asks for: the tool by its name, and the arguments it gave, as JSON. What
+/// can't be seen in them is written as its escape.
+public record ToolCall(string Tool, string Arguments);
+
+/// What a tool gave, as the model is told it.
+record ToolSaid(string Text, bool Failed);
+
+/// A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it.
+public opaque record Tool(string Name, string About, string Schema, bool Changes, bool Outside, Func<string, ToolSaid?> Unfit, Func<string, Task<ToolSaid>> uses Nothing Run) {
+    // The compiler calls these two. `A` is the record of the tool's parameters.
+    private static Tool Made<A, R>(string name, string about, string schema, bool changes, bool outside, Func<A, Task<R>> uses Nothing run)
+        => Tool(name, about, schema, changes, outside, given => Tool.Fits<A>(given), given => match Host.JsonRead<A>(given, true) {
+            Ok(arguments) => ToolSaid(Host.JsonWrite(await run(arguments)), false),
+            Err(why) => Tool.Wrong(why),
+        });
+
+    private static Tool MadeOfResult<A, R, E>(string name, string about, string schema, bool changes, bool outside, Func<A, Task<Result<R, E>>> uses Nothing run)
+        => Tool(name, about, schema, changes, outside, given => Tool.Fits<A>(given), given => match Host.JsonRead<A>(given, true) {
+            Ok(arguments) => match await run(arguments) {
+                Ok(made) => ToolSaid(Host.JsonWrite(made), false),
+                Err(why) => Tool.Failed($"{why}"),
+            },
+            Err(why) => Tool.Wrong(why),
+        });
+
+    /// A tool's own `Err`. A provider refuses an error that says nothing.
+    private static ToolSaid Failed(string why) => ToolSaid(if (why == "") "it failed, and didn't say why" else why, true);
+
+    /// What to say of arguments that don't fit, so that nobody is asked about them.
+    private static ToolSaid? Fits<A>(string given) => match Host.JsonRead<A>(given, true) {
+        Ok(_) => None,
+        Err(why) => Some(Tool.Wrong(why)),
+    };
+
+    /// Arguments that don't fit: the tool didn't run.
+    private static ToolSaid Wrong(JsonError why) => ToolSaid($"the arguments don't fit, so nothing was done: {why.Path} should be {why.Wanted}, and is {why.Found}", true);
+}
+
+/// A tool as the host is told of it.
+record AgentTool(string Name, string About, string Schema);
+
+/// A call as the host gives it.
+record AgentCall(string Id, string Name, string Input);
+
+/// A model's turn: its text, its calls, and the whole of it as its provider wrote it.
+record AgentTurn(string Text, List<AgentCall> Calls, string Raw);
+
+/// What came of one call.
+record AgentSaid(string Id, string Tool, string Text, bool Failed);
+
+/// One thing in a conversation so far. Either what the program asked, `User`, or a turn of the
+/// model's, `Raw`, then what its calls came to.
+record AgentStep(string? User, string Raw, List<AgentSaid> Said);
+
+/// A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
+public opaque record Agent() {
+    /// Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions
+    /// to it. When it is done, it is asked once more, for its answer as a `T`. What a tool gives goes back to the model; so does its error, and arguments that
+    /// don't fit, which the tool never sees.
+    ///
+    /// A tool that could change something runs freely until text from outside has come into
+    /// the conversation: from a tool that uses more than the program's own database, or in
+    /// `prompt`, where `outside: true` says so. From then on each such call is given to
+    /// `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't
+    /// made.
+    ///
+    /// An agent that a tool runs is part of the conversation the tool was called from: it
+    /// begins with what that one has read, asks its own `approve`, and what it reads counts
+    /// in both.
+    public static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+        let chat = Chat(tools, system, model);
+        let turn = (await chat.Reply(prompt, Chat.Form<T>(), false, maxSteps, outside, approve, maxTokens, timeout))?;
+        return Chat.Read<T>(turn.Text);
+    }
+}
+
+/// A conversation as `Chat.Save` writes it. Every later `0.1.x` reads version 1.
+record ChatSaved(string Cairn, int Version, string Model, string System, string Told, bool Outside, List<AgentStep> Steps);
+
+/// What says which version a saved conversation is.
+record ChatHead(string? Cairn, int? Version);
+
+/// A conversation that remembers what was said:
+/// `let chat = Chat(tools: [GetOrder], system: "You help at a shop.");`, then
+/// `await chat.Text("Where is order 12?", outside: true)`, as many times as there is something
+/// to say.
+///
+/// Its tools, its system text and its model are what they were when it began. Its tools are
+/// run, and asked about first, as an agent's are.
+///
+/// When a question ends in an error, what the model had done by then stays in the
+/// conversation, so that asking again doesn't do it twice. A question that came to nothing is
+/// forgotten.
+public class Chat {
+    private string System;
+    private string Model;
+    private List<Tool> Tools;
+    // The tools as the model was told of them, which can't change while it goes on: a provider
+    // refuses a model's own thinking beside anything it didn't see when it thought it.
+    private string Told;
+    private List<AgentStep> Steps = [];
+    private bool Outside = false;
+    // How many questions there were: one that finds another was asked since has been left.
+    private int Asked = 0;
+    // Which of them ended last. Another number says that one is under way, or was stopped.
+    private int Ended = 0;
+
+    public Chat(List<Tool> tools = [], string system = "", string model = "default") {
+        this.System = system;
+        this.Model = model;
+        // The list as it is now: a tool can't add one the model wasn't told of.
+        this.Tools = tools.Select(t => t);
+        this.Told = Host.JsonWrite(tools.Select(t => AgentTool(t.Name, t.About, t.Schema)));
+    }
+
+    /// Asks for a `T`, as `Agent.Run` does, with all that was said before.
+    ///
+    /// One question at a time: asked before the last was answered, it takes that one's place,
+    /// which ends in an error.
+    public async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+        let turn = (await this.Reply(prompt, Chat.Form<T>(), true, maxSteps, outside, approve, maxTokens, timeout))?;
+        let answer = Chat.Read<T>(turn.Text)?;
+        this.Steps.Add(AgentStep(None, turn.Raw, []));
+        return Ok(answer);
+    }
+
+    /// Asks for text, and gives it as the model wrote it.
+    public async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+        let turn = (await this.Reply(prompt, "null", true, maxSteps, outside, approve, maxTokens, timeout))?;
+        this.Steps.Add(AgentStep(None, turn.Raw, []));
+        return Ok(turn.Text);
+    }
+
+    /// The conversation as text, for `Chat.Open` to go on with. Keep it where only the program
+    /// can write, its database, and never in a page: it says what the model has read, and
+    /// whoever can change it can change that.
+    ///
+    /// Saved while a question is under way, it says of each call that hasn't been answered
+    /// that it may have been made: this conversation may go on to make it.
+    public string Save() {
+        let steps = Chat.Whole(this.Steps);
+        if (this.Asked != this.Ended && steps.Last() is Some(AgentStep(user, raw, said))) {
+            steps[steps.Count - 1] = AgentStep(user, raw, said.Select(s => if (s.Text == Chat.Unbegun()) s with { Text = Chat.Unsure() } else s));
+        }
+        return Host.JsonWrite(ChatSaved("chat", 1, this.Model, this.System, this.Told, this.Outside, steps));
+    }
+
+    /// A saved conversation, to go on with. `tools` are the program's tools today: the model
+    /// goes on with those it was told of when it began, and one that is gone gives it an error.
+    ///
+    /// Text from outside is in it if it was when it was saved, or if a tool it used brings some
+    /// today, or is gone.
+    public static Result<Chat, AgentError> Open(string saved, List<Tool> tools = []) {
+        let head = Host.JsonRead<ChatHead>(saved, false).MapErr(_ => Chat.No("this isn't a saved conversation"))?;
+        let version = head.Version ?? 0;
+        if (head.Cairn != Some("chat") || version < 1) {
+            return Err(Chat.No("this isn't a saved conversation"));
+        }
+        if (version > 1) {
+            return Err(Chat.No($"a later Cairn saved this conversation (version {version}, and this one reads 1): update Cairn"));
+        }
+        let all = Host.JsonRead<ChatSaved>(saved, false).MapErr(e => Chat.No($"this saved conversation is damaged, at {e.Path}"))?;
+        let told = Host.JsonRead<List<AgentTool>>(all.Told, false).MapErr(_ => Chat.No("this saved conversation is damaged: its tools can't be read"))?;
+        let chat = Chat(tools.Where(t => told.Any(o => o.Name == t.Name)), all.System, all.Model);
+        chat.Told = all.Told;
+        let brings = (string name) => match (tools.Find(t => t.Name == name)) {
+            Some(tool) => tool.Outside,
+            None => true,
+        };
+        chat.Outside = all.Outside || all.Steps.Any(step => step.Said.Any(s => brings(s.Tool)));
+        chat.Steps = all.Steps;
+        return Ok(chat);
+    }
+
+    /// `steps` in a list of its own, without a question at the end that nothing came of.
+    private static List<AgentStep> Whole(List<AgentStep> steps) {
+        let whole = steps.Select(s => s);
+        if (whole.Last() is Some(AgentStep(Some(_), _, _))) {
+            whole.RemoveLast();
+        }
+        return whole;
+    }
+
+    // What the model is told of a call that wasn't made, and of one that nobody can say of.
+    private static string Unbegun() => "this was stopped before it began, so nothing was done";
+    private static string Unsure() => "this was stopped part way, so it may have been done";
+
+    private static AgentError No(string why) => AgentError.Model(ModelError.Rejected(0, why));
+
+    private static AgentError Left() => Chat.No("another question was asked of this conversation before this one was answered");
+
+    /// The schema of an answer, or `null` for a `string`, which is asked for as text.
+    static string Form<T>() {
+        let form = Host.JsonSchema<T>();
+        return if (form == Host.JsonSchema<string>()) "null" else form;
+    }
+
+    /// The `T` in an answer that was asked for so.
+    static Result<T, AgentError> Read<T>(string text)
+        => Llm.Answer<T>(if (Chat.Form<T>() == "null") "{\"value\":" + Host.JsonWrite(text) + "}" else text).MapErr(e => AgentError.Model(e));
+
+    /// Asks, and lets the model call tools until it answers. Its last turn is given, not kept:
+    /// whoever asked knows whether it can be used. With `keep`, that turn is whole.
+    async Result<AgentTurn, AgentError> Reply(string prompt, string schema, bool keep, int maxSteps, bool outside, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout) uses Llm, Agent {
+        if (maxSteps < 1) {
+            return Err(Chat.No($"`maxSteps` is 1 or more, not {maxSteps}"));
+        }
+        foreach (tool in this.Tools) {
+            if (this.Tools.Where(t => t.Name == tool.Name).Count > 1) {
+                return Err(Chat.No($"two tools are called `{tool.Name}`, and a model couldn't say which it means"));
+            }
+        }
+        HostAgentTalk("open");
+        if (outside || this.Outside) {
+            HostAgentTalk("outside");
+        }
+        let mine = this.Asked + 1;
+        let came = await this.Turns(prompt, schema, keep, maxSteps, approve, maxTokens, timeout);
+        if (this.Asked == mine) {
+            this.Ended = mine;
+        }
+        HostAgentTalk("close");
+        return came;
+    }
+
+    private async Result<AgentTurn, AgentError> Turns(string prompt, string schema, bool keep, int maxSteps, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout) uses Llm, Agent {
+        this.Asked += 1;
+        let asked = this.Asked;
+        // Its own list: a question that was left behind has the old one.
+        let steps = Chat.Whole(this.Steps);
+        steps.Add(AgentStep(Some(prompt), "", []));
+        this.Steps = steps;
+        let first = steps[0].User ?? "";
+        // With tools to use, a model isn't held to a form until it says it is done. A form is
+        // one of two things it may do at each step, and Claude Haiku filled one in before it
+        // had looked anything up: with what it was about to do, and once with nothing.
+        var form = this.Told == "[]";
+        var step = 0;
+        while (true) {
+            let question = Llm.Question(first, this.System, this.Model, if (form) schema else "null", maxTokens, timeout, $",\"tools\":{this.Told},\"steps\":{Host.JsonWrite(steps[1..])},\"keep\":{keep || !form && schema != "null"}").MapErr(e => AgentError.Model(e))?;
+            let answer = (await HostAgentStep(question)).MapErr(e => AgentError.Model(Llm.Failure(e)))?;
+            if (this.Asked != asked) {
+                return Err(Chat.Left());
+            }
+            let turn = Host.JsonRead<AgentTurn>(answer, true).MapErr(e => AgentError.Model(ModelError.Unreachable("the host's answer can't be read")))?;
+            // What the model had read when it asked for these: all of them, before it has
+            // what any of them gives.
+            let seen = HostAgentTalk("next");
+            this.Outside = this.Outside || seen;
+            if (turn.Calls.IsEmpty) {
+                if (form || schema == "null") {
+                    return Ok(turn);
+                }
+                // These words are part of what a recording's answer is found by.
+                steps.Add(AgentStep(None, turn.Raw, []));
+                steps.Add(AgentStep(Some("Give that as your answer, in the form asked for. If something it needs is missing, use the tools first."), "", []));
+                form = true;
+                continue;
+            }
+            // Nobody would read what these gave, so they aren't made.
+            step += 1;
+            if (step == maxSteps) {
+                return Err(AgentError.StepLimit(maxSteps));
+            }
+            form = this.Told == "[]";
+            // Kept before they are made, each as if it wasn't: this may be stopped at any of
+            // them, and the conversation go on.
+            let said = turn.Calls.Select(c => AgentSaid(c.Id, c.Name, Chat.Unbegun(), true));
+            steps.Add(AgentStep(None, turn.Raw, said));
+            foreach (i in 0..said.Count) {
+                let call = turn.Calls[i];
+                let known = this.Tools.Find(t => t.Name == call.Name);
+                if (known is Some(tool)) {
+                    if (tool.Changes && seen) {
+                        if (tool.Unfit(call.Input) is Some(unfit)) {
+                            said[i] = AgentSaid(call.Id, call.Name, unfit.Text, true);
+                            continue;
+                        }
+                        let yes = await approve(ToolCall(call.Name, call.Input));
+                        if (this.Asked != asked) {
+                            return Err(Chat.Left());
+                        }
+                        if (!yes) {
+                            said[i] = AgentSaid(call.Id, call.Name, "this wasn't allowed, so nothing was done", true);
+                            continue;
+                        }
+                    }
+                    // Before it runs: an agent it runs may be asked with what it fetched.
+                    if (tool.Outside) {
+                        HostAgentTalk("outside");
+                        this.Outside = true;
+                    }
+                    said[i] = AgentSaid(call.Id, call.Name, Chat.Unsure(), true);
+                    let came = await tool.Run(call.Input);
+                    // What it gave comes too late: the model was told it may have been done.
+                    if (this.Asked != asked) {
+                        return Err(Chat.Left());
+                    }
+                    said[i] = AgentSaid(call.Id, call.Name, came.Text, came.Failed);
+                    // An agent inside it may have read some, which this conversation has now,
+                    // whether or not the model is asked again.
+                    this.Outside = this.Outside || HostAgentTalk("any");
+                } else {
+                    said[i] = AgentSaid(call.Id, call.Name, "there is no tool of that name", true);
+                }
+            }
+        }
+    }
+}
+
+[Js("step", module: "cairn:llm", signal: true)]
+async extern Result<string, JsError> HostAgentStep(string request) uses Llm, Agent;
+
+/// The conversation this task is in, as to text from outside: "open" one, "close" it, some
+/// "outside" text comes in, the model is asked "next" and reads what has, or whether there is
+/// "any" yet.
+[Js("talk", module: "cairn:llm")]
+extern bool HostAgentTalk(string what) uses Llm;

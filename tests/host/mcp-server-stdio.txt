@@ -1,0 +1,51 @@
+--- The older form
+initialize: {"jsonrpc":"2.0","id":100,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"shop","version":"2.0.1"},"instructions":"A small shop."}}
+a revision it doesn't know: {"jsonrpc":"2.0","id":101,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"shop","version":"2.0.1"},"instructions":"A small shop."}}
+initialized: nothing
+ping: {"jsonrpc":"2.0","id":102,"result":{}}
+tools: {"jsonrpc":"2.0","id":103,"result":{"tools":[{"name":"GetOrder","description":"Look up an order by its number.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},{"name":"Post","description":"Send a parcel.","inputSchema":{"type":"object","properties":{"to":{"type":"string"}},"required":["to"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"openWorldHint":false}},{"name":"Break","description":"Break half way.","inputSchema":{"type":"object","properties":{"how":{"type":"string"}},"required":["how"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},{"name":"Chatter","description":"Print where the answers go.","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},"annotations":{"readOnlyHint":false,"openWorldHint":true}},{"name":"Slow","description":"Take a while.","inputSchema":{"type":"object","properties":{"ms":{"type":"integer"}},"required":["ms"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},{"name":"Helper","description":"Have a helper post a parcel, as nobody is there to say yes.","inputSchema":{"type":"object","properties":{"job":{"type":"string"}},"required":["job"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"openWorldHint":false}}]}}
+a call: {"jsonrpc":"2.0","id":104,"result":{"content":[{"type":"text","text":"{\"id\":1,\"item\":\"a \\\"lid\\\"\\nin two lines\"}"}],"isError":false}}
+resources: {"jsonrpc":"2.0","id":105,"error":{"code":-32601,"message":"`resources/list` isn't something this server does: it has tools only"}}
+
+--- The newer form
+discover: {"jsonrpc":"2.0","id":106,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"instructions":"A small shop.","ttlMs":60000,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"2.0.1"}}}}
+tools: GetOrder,Post,Break,Chatter,Slow,Helper
+for how long: 60000 ms, private
+what one is: {"name":"Post","description":"Send a parcel.","inputSchema":{"type":"object","properties":{"to":{"type":"string"}},"required":["to"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"openWorldHint":false}}
+a call: {"jsonrpc":"2.0","id":108,"result":{"resultType":"complete","content":[{"type":"text","text":"{\"id\":1,\"item\":\"a \\\"lid\\\"\\nin two lines\"}"}],"isError":false}}
+its error: {"jsonrpc":"2.0","id":109,"result":{"resultType":"complete","content":[{"type":"text","text":"NoOrder(Id: 7)"}],"isError":true}}
+arguments that don't fit: {"jsonrpc":"2.0","id":110,"result":{"resultType":"complete","content":[{"type":"text","text":"the arguments don't fit, so nothing was done: $.id should be long, and is a string"}],"isError":true}}
+one too many: {"jsonrpc":"2.0","id":111,"result":{"resultType":"complete","content":[{"type":"text","text":"the arguments don't fit, so nothing was done: $.pin should be a property of GetOrder's arguments, and is a property it doesn't have"}],"isError":true}}
+none: {"jsonrpc":"2.0","id":112,"result":{"resultType":"complete","content":[{"type":"text","text":"the arguments don't fit, so nothing was done: $.id should be long, and is nothing"}],"isError":true}}
+arguments that aren't an object: {"jsonrpc":"2.0","id":113,"error":{"code":-32602,"message":"`arguments` has to be an object"}}
+a tool there isn't: {"jsonrpc":"2.0","id":114,"error":{"code":-32602,"message":"Unknown tool: GetMoney"}}
+a name in no letters: {"jsonrpc":"2.0","id":115,"error":{"code":-32602,"message":"Unknown tool: überweisen\n"}}
+no name: {"jsonrpc":"2.0","id":116,"error":{"code":-32602,"message":"`tools/call` needs the tool's `name`"}}
+a method there isn't: {"jsonrpc":"2.0","id":117,"error":{"code":-32601,"message":"`prompts/list` isn't something this server does: it has tools only"}}
+another revision: {"jsonrpc":"2.0","id":118,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2031-01-01"}}}
+a tool that breaks: {"jsonrpc":"2.0","id":119,"result":{"resultType":"complete","content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}
+and one after it: {"jsonrpc":"2.0","id":120,"result":{"resultType":"complete","content":[{"type":"text","text":"{\"id\":2,\"item\":\"a \\\"lid\\\"\\nin two lines\"}"}],"isError":false}}
+one that prints: {"jsonrpc":"2.0","id":121,"result":{"resultType":"complete","content":[{"type":"text","text":"\"said\""}],"isError":false}}
+a helper nobody can say yes to: {"jsonrpc":"2.0","id":122,"result":{"resultType":"complete","content":[{"type":"text","text":"\"Ok(\\\"the tool said: this wasn't allowed, so nothing was done\\\")\""}],"isError":false}}
+
+--- What isn't a call
+not JSON: {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message isn't JSON"}}
+a list of them: {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"one message at a time: this server takes no batches"}}
+not JSON-RPC: {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"the message isn't JSON-RPC 2.0"}}
+an id that is a list: {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"a request's `id` is text or a whole number"}}
+every digit: {"jsonrpc":"2.0","id":9007199254740993,"result":{"content":[{"type":"text","text":"{\"id\":9007199254740993,\"item\":\"a \\\"lid\\\"\\nin two lines\"}"}],"isError":false}}
+an answer to nothing: nothing
+
+--- At once
+three: slow,slow too,quick
+side by side: true
+
+--- The end
+ended with: 0
+answered first: last,very last
+a line that isn't a message: false
+in the log, a call by its tool: true
+a line of it that the program printed: false
+the panic: FATAL panic
+what was printed: true,true,true,true,true,true
+the key, in anything said: false

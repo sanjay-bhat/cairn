@@ -433,6 +433,9 @@ impl<'a> Gen<'a> {
             if self.is_host(&ty) {
                 continue;
             }
+            if !self.seeds(def.span) {
+                continue;
+            }
             if matches!(def.kind, DefKind::Record | DefKind::Class) {
                 let key = self.member_key(Member::Ctor(ty.clone()));
                 self.func(key);
@@ -453,9 +456,11 @@ impl<'a> Gen<'a> {
         for (ty, members) in self.ext_asts.clone() {
             for m in members.items {
                 let member = match &m.kind {
+                    ItemKind::Function(f) if !self.seeds(f.name.span) => continue,
                     ItemKind::Function(f) if f.generics.is_empty() && f.body.is_some() => {
                         Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
                     }
+                    ItemKind::Property(p) if !self.seeds(p.name.span) => continue,
                     ItemKind::Property(p) if !m.is_static => {
                         Member::Prop(ty.clone(), p.name.name.clone())
                     }

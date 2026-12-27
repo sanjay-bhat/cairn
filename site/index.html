@@ -1388,7 +1388,7 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
 // Each tab: one line, at most 25 words (the home page's word budget), then the code.
 const WHY = {
   "08-ai-triage": "Ask for a <code>Review</code>, get a <code>Review</code>: the schema sent to the model comes from the type, and a bad reply is a typed error.",
-  "09-ai-agent-tools": "Mark a function <code>[Tool]</code> and it is a tool. <code>uses</code> says what it may touch, so an agent can't reach further.",
+  "09-ai-agent-tools": "A model may call what you mark <code>[Tool]</code>. Once a stranger's words are in, nothing changes without a yes.",
   "10-ai-eval": "An <code>eval</code> scores a prompt over a dataset and fails CI when quality drops, replayed with no network or key.",
   holes: `Write <code>todo()</code> anywhere: the compiler says what fits each hole, and agents ask it the same through <code>cairn mcp</code>. <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/agents.md">Connect one →</a>`,
 };

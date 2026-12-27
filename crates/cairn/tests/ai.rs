@@ -86,12 +86,12 @@ impl Drop for Provider {
     }
 }
 
-#[test]
-fn a_program_is_given_an_answer_or_why_there_is_none() {
+/// `tests/host/<name>.crn`, built, driven by the `.mjs` beside it and held to the `.txt`.
+fn driven(name: &str) {
     let Some(node) = node() else { return };
     let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/host");
-    let dir = folder("host");
-    let program = host.join("ai.crn");
+    let dir = folder(name);
+    let program = host.join(format!("{name}.crn"));
     let (code, said) = cairn(
         &dir,
         &[
@@ -99,15 +99,18 @@ fn a_program_is_given_an_answer_or_why_there_is_none() {
             "--no-opt",
             &program.to_string_lossy(),
             "-o",
-            "ai.wasm",
+            &format!("{name}.wasm"),
         ],
         false,
     );
     assert_eq!(code, Some(0), "{said}");
-    std::fs::rename(dir.join("ai.mjs"), dir.join("ai.mjs.loader.mjs")).unwrap();
-    std::fs::copy(host.join("ai.mjs"), dir.join("ai.mjs")).unwrap();
+    let driver = format!("{name}.mjs");
+    std::fs::rename(dir.join(&driver), dir.join(format!("{driver}.loader.mjs"))).unwrap();
+    std::fs::copy(host.join(&driver), dir.join(&driver)).unwrap();
     let out = Command::new(node)
-        .arg("ai.mjs")
+        .arg(&driver)
+        // Never edited: whoever saved a conversation then goes on with it now.
+        .env("CHAT_V1", host.join("chat-v1.jsonl"))
         .current_dir(&dir)
         .output()
         .unwrap();
@@ -115,13 +118,46 @@ fn a_program_is_given_an_answer_or_why_there_is_none() {
     std::fs::remove_dir_all(&dir).ok();
     assert!(out.status.success(), "{got}");
     assert!(!got.contains("not_a_real_key"), "{got}");
-    let path = host.join("ai.txt");
+    let path = host.join(format!("{name}.txt"));
     if std::env::var_os("CAIRN_BLESS").is_some() {
         std::fs::write(&path, &*got).unwrap();
         return;
     }
     let want = std::fs::read_to_string(&path).unwrap_or_default();
-    assert_eq!(got, want, "ai.txt (CAIRN_BLESS=1 records it)");
+    assert_eq!(got, want, "{name}.txt (CAIRN_BLESS=1 records it)");
+}
+
+#[test]
+fn a_program_is_given_an_answer_or_why_there_is_none() {
+    driven("ai");
+}
+
+/// An agent (decision 0125): what each provider is sent, what a model is told of each call,
+/// and which calls a person is asked about.
+#[test]
+fn an_agent_runs_its_tools_and_asks_before_some() {
+    driven("agents");
+}
+
+/// A conversation (decision 0126): what each question sends again, what stays when one fails,
+/// and that one saved and opened goes on as if it never had been.
+#[test]
+fn a_conversation_goes_on_where_it_was() {
+    driven("chat");
+}
+
+/// The agent of the examples, whose test allows itself `Net` and never uses it: nobody said
+/// yes. `cairn test examples` grants nothing, so it is run here.
+#[test]
+fn the_agent_example_asks_before_it_cancels() {
+    let Some(_) = node() else { return };
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let args = ["test", "--grant", "Net", "09-ai-agent-tools.crn"];
+    let (code, said) = cairn(&examples, &args, false);
+    assert!(
+        code == Some(0) && said.contains("1 test: all passed"),
+        "{said}"
+    );
 }
 
 /// The adapters, the limits and what is asked again, each against a server that plays a

@@ -1,0 +1,14 @@
+// A model is told what a tool does by its `///` comment and nothing else (decision 0125).
+using Std.Agents;
+
+uses Llm, Agent;
+
+// This is for people who read the code, and no model sees it.
+[Tool]
+string Closes(string day) => "six";
+
+/// When the shop opens.
+[Tool]
+string Opens(string day) => "nine";
+
+Console.Print($"{await Agent.Run<string>("When does the shop open?", tools: [Closes, Opens])}");

@@ -1,8 +1,14 @@
 // A model is asked by the name the project's `cairn.toml` gives it (decision 0114).
+using Std.Agents;
 using Std.Ai;
-uses Llm;
+uses Llm, Agent;
 
 Console.Print($"{await Llm.Text("Hello.", model: "fats")}");
 Console.Print($"{await Llm.Text("Hello.", "Be brief.", "smart")}");
 Console.Print($"{await Llm.Text("Hello.")}");
 Console.Print($"{await Llm.Ask<int>("How many?", model: "gpt")}");
+
+// An agent and a conversation name one too.
+Console.Print($"{await Agent.Run<int>("How many?", tools: [], model: "smrt")}");
+let chat = Chat(system: "Be brief.", model: "slow");
+Console.Print($"{await chat.Text("Hello.")}, {await Chat([], "Be brief.").Text("Hello.")}");

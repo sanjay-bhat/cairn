@@ -575,11 +575,11 @@ try {
     drop("db/0004-more.sql");
     if (process.platform !== "win32") {
       for (const dir of dirs) symlinkSync(join(root, "README.md"), join(dir, "db/0004-more.sql"));
-      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a migration that is a link`, args, 1, "is a link");
+      for (const args of [["check"], ["check", "--format", "json"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a migration that is a link`, args, 1, "is a link");
       drop("db");
       mkdirSync(join(work, "elsewhere"));
       for (const dir of dirs) symlinkSync(join(work, "elsewhere"), join(dir, "db"));
-      for (const args of [["check"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a folder of migrations that is a link`, args, 1, "`db` is a link");
+      for (const args of [["check"], ["check", "--format", "json"], ["db", "migrate"], ["db", "migrate", "--apply"]]) compared(`${args.join(" ")}, a folder of migrations that is a link`, args, 1, "`db` is a link");
     }
   }
 
@@ -693,6 +693,23 @@ try {
   if (readFileSync(join(args, "good.crn"), "utf8") !== 'Console.Print("good");\n') bad.push("fmt --chek formatted the file");
   // The same report as JSON, and files formatted as the native command does, folders too.
   for (const line of [["good.crn"], ["bad.crn"], ["good.crn", "bad.crn"], ["shop"]]) same(`check --format json ${line.join(" ")}`, native(["check", "--format", "json", ...line], args), ours(["check", "--format", "json", ...line], args));
+  // A project that can't be read is an error like any other, in both forms (decision 0124).
+  for (const [what, toml, migration] of [
+    ["a manifest that is wrong", '[package]\nname = "wrong"\n\n[database]\ndialect = "mysql"\nfile = "a.db"\n', "create table a (id integer primary key) strict;\n"],
+    ["a manifest with no name", "[package]\n", "create table a (id integer primary key) strict;\n"],
+    ["a migration that is wrong", '[package]\nname = "wrong"\n\n[database]\ndialect = "sqlite"\nfile = "a.db"\n', "create table a (id integer primary key, n texxt) strict;\n"],
+  ]) {
+    const project = join(args, "wrong");
+    for (const folder of ["src", "db"]) mkdirSync(join(project, folder), { recursive: true });
+    writeFileSync(join(project, "cairn.toml"), toml);
+    writeFileSync(join(project, "db/0001-a.sql"), migration);
+    writeFileSync(join(project, "src/main.crn"), 'Console.Print("fine");\n');
+    for (const line of [["check", "wrong"], ["check", "--format", "json", "wrong"], ["check", "--format", "json", "wrong/src/main.crn"]]) {
+      const theirs = native(line, args);
+      same(`${line.join(" ")}, ${what}`, theirs, ours(line, args));
+      if (!(theirs.stdout + theirs.stderr).includes("C0315")) bad.push(`${line.join(" ")}, ${what}: no C0315`);
+    }
+  }
   mkdirSync(join(args, "messy/target"), { recursive: true });
   for (const f of ["messy/b.crn", "messy/a.crn", "messy/target/c.crn"]) writeFileSync(join(args, f), "let   a=1;\n");
   writeFileSync(join(args, "notes.txt"), "let   a=1;\n");
@@ -733,6 +750,7 @@ try {
       for (const [who, r] of [["native", a], ["npm", b]]) {
         if (r && (r.status === 0 || `${r.stdout}${r.stderr}`.includes("token") || !`${r.stdout}${r.stderr}`.includes("leads out of the folder"))) bad.push(`${args[0]}, a manifest that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
       }
+      if (args[0] === "check") same("check, a manifest that links out", a, b);
     }
     const lock = join(linked, "lock");
     mkdirSync(join(lock, "src"), { recursive: true });
@@ -741,6 +759,18 @@ try {
     symlinkSync("../outside/credentials", join(lock, "package-lock.json"));
     for (const [who, r] of [["native", native(["check"], lock)], ["npm", ours(["check"], lock)]]) {
       if (r.status === 0 || r.stderr.includes("token") || !r.stderr.includes("leads out of the folder")) bad.push(`check, a lock that links out, ${who}: exit ${r.status} ${r.stdout}${r.stderr}`);
+    }
+    // And a `src` that is a link, in both forms (decision 0124).
+    const src = join(linked, "src");
+    mkdirSync(src);
+    writeFileSync(join(src, "cairn.toml"), '[package]\nname = "src"\n');
+    symlinkSync("../outside", join(src, "src"));
+    for (const [what, dir] of [["a lock that links out", lock], ["a `src` that is a link", src]]) {
+      for (const args of [["check"], ["check", "--format", "json"]]) {
+        const theirs = native(args, dir);
+        same(`${args.join(" ")}, ${what}`, theirs, ours(args, dir));
+        if (!`${theirs.stdout}${theirs.stderr}`.includes("C0315")) bad.push(`${args.join(" ")}, ${what}: no C0315`);
+      }
     }
   }
 
@@ -753,6 +783,10 @@ try {
     // And Ctrl-C, which reaches the program twice, ends a server that stops with 0.
     const twice = spawnSync(process.execPath, ["serve-twice.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve.crn"], { cwd: host, encoding: "utf8" });
     if (twice.stdout !== "answered 200, ended 0: 24\n") bad.push(`two interrupts at once: ${twice.stdout}${twice.stderr}`);
+    // An agent that starts a program for its tools (decision 0127): nothing but messages may
+    // come out of this command either.
+    const tools = spawnSync(process.execPath, ["mcp-server.mjs", "stdio", "--", process.execPath, npm, "run"], { cwd: host, encoding: "utf8", env: { ...process.env, NOISE: join(host, "mcp-noise.mjs"), THEN: join(host, "mcp-server.crn") } });
+    if (tools.stdout !== readFileSync(join(host, "mcp-server-stdio.txt"), "utf8")) bad.push(`a program's tools, over its input and output: ${tools.stdout}${tools.stderr}`);
   }
 
   // What the package leaves to the native command says where to get it.

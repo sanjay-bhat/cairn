@@ -5034,6 +5034,114 @@
      "sources": [
       "decision:0123"
      ]
+    },
+    {
+     "id": "d0124-patient",
+     "title": "The wrong patient",
+     "scene": "fork",
+     "caption": "One typo in a migration, and an agent was told of eleven mistakes in a program that had none.",
+     "options": [
+      {
+       "label": "Name the file that is wrong, and check nothing until it is mended",
+       "chosen": true
+      },
+      {
+       "label": "Check the program anyway, and guess at the rest"
+      },
+      {
+       "label": "Whisper it where no tool is listening"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "An agent repairs what it is told."
+      }
+     ],
+     "sources": [
+      "decision:0124"
+     ]
+    },
+    {
+     "id": "d0125-letter",
+     "title": "A letter from the boss",
+     "scene": "fork",
+     "caption": "An agent gets on with its work until a stranger's words are in the room. Then somebody is asked.",
+     "options": [
+      {
+       "label": "Free until text from outside is in, then a yes for each call that could change something",
+       "chosen": true
+      },
+      {
+       "label": "A yes for everything, until nobody reads the question"
+      },
+      {
+       "label": "It was allowed to, so it did"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A page can hold instructions written for the model."
+      }
+     ],
+     "sources": [
+      "decision:0125"
+     ]
+    },
+    {
+     "id": "d0126-memory",
+     "title": "Where were we?",
+     "scene": "fork",
+     "caption": "A person writes again the next morning. The conversation goes on from where it was, and still knows it has read a stranger's letter.",
+     "options": [
+      {
+       "label": "A conversation that remembers, saved as text and opened again",
+       "chosen": true
+      },
+      {
+       "label": "A list of turns that every program keeps for itself"
+      },
+      {
+       "label": "Have we met?"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A question that fails leaves what was done."
+      }
+     ],
+     "sources": [
+      "decision:0126"
+     ]
+    },
+    {
+     "id": "d0127-counter",
+     "title": "A counter onto the street",
+     "scene": "fork",
+     "caption": "Other people's agents want to use the tools too. Who writes the menu?",
+     "options": [
+      {
+       "label": "The program does: a list, written where the tools are offered",
+       "chosen": true
+      },
+      {
+       "label": "Nobody: a command offers every tool there is"
+      },
+      {
+       "label": "Help yourself, the kitchen's through there"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Who may call is the program's to check."
+      }
+     ],
+     "sources": [
+      "decision:0127"
+     ]
     }
    ]
   },

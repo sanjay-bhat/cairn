@@ -12,6 +12,7 @@
 
 use super::objects::{is_concrete, ref_to, GcDef, GcKey, Member};
 use super::{Body, FnGen, FuncKey, Gen, Var, R};
+use crate::check::tool;
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
@@ -491,6 +492,102 @@ impl FnGen<'_, '_> {
         }
         self.emit(I::StructNew(base));
         Ok(fty)
+    }
+
+    /// A top-level function's name where it isn't called: a function value, or the tool it
+    /// is where the checker found a `Tool` wanted (decision 0125).
+    pub(super) fn named_fn(&mut self, i: usize, span: Span) -> R<Ty> {
+        match self.m.types.at(span) {
+            Ty::Named(n, _) if n == tool::TOOL => self.tool_value(i, span),
+            _ => self.fn_value(i, span),
+        }
+    }
+
+    /// The `[Tool]` function `i` as a `Tool` (decision 0125): what `Std.Agents`' `Tool.Made`
+    /// makes of its name, its comment, the schema of its arguments, and a function from the
+    /// record of those to what it gives, which is written here.
+    fn tool_value(&mut self, i: usize, span: Span) -> R<Ty> {
+        let f = &self.m.fns[i];
+        let (decl, params, ret) = (f.decl, f.params.clone(), f.ret.clone());
+        let name = decl.name.name.clone();
+        let given = Ty::Named(tool::arguments(&name), Vec::new());
+        let file = self.m.file;
+        let said = *self.m.tools_count_as().get(&name).ok_or(())?;
+        let docs = self
+            .m
+            .docs
+            .get_or_insert_with(|| crate::schema::Docs::of(file));
+        let about = docs.get(&name).unwrap_or_default().to_string();
+        let Ok(schema) = crate::schema::of(&given, self.m.syms, docs) else {
+            // The checker refuses this first (C0316): a program that gets here is a bug.
+            return self.unsupported("a tool with no schema", 4, span);
+        };
+        self.string_const(crate::project::short(&name));
+        self.string_const(&about);
+        self.string_const(&schema);
+        self.emit(I::I32Const(i32::from(said.changes)));
+        self.emit(I::I32Const(i32::from(said.outside)));
+
+        let fty = Ty::Func(
+            vec![given.clone()],
+            Box::new(Ty::Task(Box::new(ret.clone()))),
+            Default::default(),
+        );
+        self.valtype(&fty, span)?;
+        let base = self.m.closure_type(&fty).map_err(|_| ())?;
+        let Some((sig_params, sig_results)) = self.m.gc[base as usize + 1].func.clone() else {
+            return Err(());
+        };
+        let ways = [0, 1].map(|_| {
+            let id = self.m.lambdas;
+            self.m.lambdas += 1;
+            let key = self.m.member_key(Member::Lambda(id));
+            (key, self.m.func(key))
+        });
+        let [(start, _), (plain, _)] = ways;
+        // The plain way in: the function, called with the record's fields.
+        {
+            let results = self.valtype(&ret, span)?.into_iter().collect();
+            let mut g = FnGen::new(&mut *self.m, ret.clone(), false);
+            g.nparams = sig_params.len() as u32;
+            for (at, _) in params.iter().enumerate() {
+                g.emit(I::LocalGet(1));
+                g.field_get(&given, at as u32);
+            }
+            g.call(FuncKey::User(i));
+            g.emit(I::End);
+            let mut b = g.finish((sig_params.clone(), results), format!("cairn.tool.{name}"));
+            b.type_index = Some(base + 2);
+            self.m.bodies.insert(plain, b);
+        }
+        // The other starts that as a task.
+        {
+            let mut g = FnGen::new(&mut *self.m, Ty::Void, false);
+            g.nparams = sig_params.len() as u32;
+            for k in 0..sig_params.len() {
+                g.emit(I::LocalGet(k as u32));
+            }
+            g.start_task(plain, &sig_params, &ret, span)?;
+            g.emit(I::End);
+            let mut b = g.finish((sig_params, sig_results), "lambda.start".into());
+            b.type_index = Some(base + 1);
+            self.m.bodies.insert(start, b);
+        }
+        for (_, func) in ways {
+            self.emit(I::RefFunc(func));
+        }
+        self.emit(I::StructNew(base));
+
+        let owner = Ty::Named(tool::TOOL.into(), Vec::new());
+        let (made, targs) = match ret {
+            Ty::Result(r, e) => ("MadeOfResult", vec![given, *r, *e]),
+            r => ("Made", vec![given, r]),
+        };
+        let key = self
+            .m
+            .member_key(Member::Method(owner.clone(), made.into(), targs));
+        self.call(key);
+        Ok(owner)
     }
 
     /// The plain way into a function value whose code, `code`, gives a task it didn't wait

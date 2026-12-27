@@ -162,7 +162,7 @@ pub fn test_command(args: &[String]) -> Outcome {
     while i < args.len() {
         match args[i].as_str() {
             // What this run grants the tests that allow themselves a capability (decision
-            // 0063). Every test has its four stand-ins whatever this says.
+            // 0063). Every test has its four stand-ins and `Agent` whatever this says.
             "--grant" => {
                 i += 1;
                 match args.get(i).map(|list| crate::project::capabilities(list)) {
@@ -292,7 +292,7 @@ pub fn test_paths(
         let n = match projects.iter().position(|(r, _)| *r == root) {
             Some(n) => n,
             None => {
-                let found = crate::project::load(&root);
+                let found = crate::project::load(&root).map_err(String::from);
                 projects.push((root, found));
                 projects.len() - 1
             }

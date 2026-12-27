@@ -39,7 +39,6 @@ pub const KNOWN: &[&str] = &[
 /// isn't held is worse than none: `[Range(1, 5)]` let 99 through and said nothing
 /// (decision 0109). One leaves this list when it works.
 const WAITING: &[&str] = &[
-    "Tool",
     "Pass",
     "Range",
     "MaxLength",

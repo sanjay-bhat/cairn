@@ -30,7 +30,7 @@ const times = new Map();
 const server = require("node:http").createServer(async (q, r) => {
   let text = "";
   for await (const part of q) text += part;
-  const { messages, output_config } = JSON.parse(text);
+  const { messages, output_config, tools } = JSON.parse(text);
   const asked = messages[0].content;
   appendFileSync(process.argv[1], asked + "\n");
   times.set(asked, (times.get(asked) ?? 0) + 1);
@@ -43,6 +43,32 @@ const server = require("node:http").createServer(async (q, r) => {
   if (asked === "bad") return fail(401, `no such key: ${q.headers.authorization}`);
   if (asked === "key") return say(`you sent ${q.headers.authorization}`);
   if (asked.startsWith("slow")) await new Promise((ok) => setTimeout(ok, asked === "slower" ? 60000 : 300));
+  if (q.url.endsWith("/chat/completions")) {
+    const told = messages.find((m) => m.role === "tool")?.content;
+    const call = { id: "call_0", type: "function", function: { name: "Closes", arguments: "{at: now" } };
+    const message = told === undefined ? { role: "assistant", content: null, tool_calls: [call] } : { role: "assistant", content: told };
+    return r.end(JSON.stringify({ choices: [{ message, finish_reason: told === undefined ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }));
+  }
+  if (asked.startsWith("chat")) {
+    // It says how much it was sent, and what was asked last; and it wants its own turns back.
+    const bad = messages.some((m, i) => m.role === "assistant" && m.content[0].signature !== `sig-${i}`);
+    if (bad) return fail(400, "this thinking isn't mine");
+    const last = messages.findLast((m) => typeof m.content === "string").content;
+    const block = last.endsWith("order?") && Array.isArray(messages.at(-1).content) === false ? { type: "tool_use", id: `toolu_${messages.length}`, name: "GetOrder", input: { id: 1 } } : { type: "text", text: `${last} (${messages.length})` };
+    return r.end(JSON.stringify({ content: [{ type: "thinking", thinking: "hm", signature: `sig-${messages.length}` }, block], stop_reason: block.type === "text" ? "end_turn" : "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }));
+  }
+  if (asked === "three steps") {
+    const call = (name, input) => r.end(JSON.stringify({ content: [{ type: "tool_use", id: `toolu_${messages.length}`, name, input }], stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }));
+    if (messages.length === 1) return call("GetOrder", { id: 1 });
+    if (messages.length === 3) return call("Closes", {});
+    return say(JSON.parse(messages[2].content[0].content).item);
+  }
+  if (tools && !output_config) {
+    const last = JSON.stringify(messages.at(-1).content);
+    if (messages.length > 1) return say(last.includes("9007199254740993") ? "every digit" : last);
+    const calls = [["GetOrder", { id: "LONG" }], ["Closes", {}]].map(([name, input], i) => ({ type: "tool_use", id: `toolu_${i}`, name, input }));
+    return r.end(JSON.stringify({ content: [{ type: "thinking", thinking: "hm", signature: "abc" }, ...calls], stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }).replace('"LONG"', "9007199254740993"));
+  }
   if (output_config) return say('{ "stars": 4, "id": 9007199254740993 }');
   return say(`${asked}, ${times.get(asked)}`);
 });
@@ -652,11 +678,11 @@ fn a_file_that_cant_be_read_says_where_and_is_left_alone() {
     }
     p.write(
         "recordings/a.jsonl",
-        "{\"cairn\":\"recording\",\"version\":2}\n",
+        "{\"cairn\":\"recording\",\"version\":3}\n",
     );
     p.fails(
         &["--record"],
-        &["recordings/a.jsonl:1: a later Cairn wrote this (version 2"],
+        &["recordings/a.jsonl:1: a later Cairn wrote this (version 3"],
     );
     assert!(p.asked().is_empty());
 }
@@ -897,6 +923,381 @@ fn a_file_on_its_own_keeps_its_recording_beside_it() {
 /// The file an older Cairn wrote, and a person added to, is read for as long as 0.1 lasts
 /// (docs/promises.md). What it was recorded from is beside it: a compiler that asks for the
 /// same type in other words would make it stale.
+const SHOP: &str = r#"using Std.Ai;
+using Std.Agents;
+
+public record Order(long Id, string Item);
+
+/// Look up an order.
+[Tool]
+Result<Order, string> GetOrder(long id) => if (id == 7L) Err("no such order") else Ok(Order(id, "lid"));
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+public async Result<string, AgentError> Handle(string prompt) uses Llm, Agent => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast");
+"#;
+
+/// An agent's run (decision 0125): the model's half is in the file, and the tools are run.
+#[test]
+fn an_agents_run_is_replayed_and_its_tools_are_run() {
+    let Some(p) = Project::new("agent") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = "    Assert.Equal((await Handle(\"agent\")).Unwrap(), \"every digit\");";
+    p.tests(&[("an order", body)]);
+    let (ok, said) = p.test(&["--record"]);
+    assert!(ok && said.contains("Recorded 2 answers"), "{said}");
+    let kept = p.read("tests/recordings/a.jsonl") + &p.read("recordings/a.jsonl");
+    let lines: Vec<&str> = kept.lines().collect();
+    assert_eq!(lines[0], r#"{"cairn":"recording","version":2}"#);
+    assert!(
+        lines[1].contains(r#""step":0,"tools":"sha256:"#)
+            && lines[1].contains(r#""calls":[{"id":"toolu_0","tool":"GetOrder","input":{"id":9007199254740993}},{"id":"toolu_1","tool":"Closes","input":{}}],"turn":[{"type":"thinking","thinking":"hm","signature":"abc"},"#),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].contains(r#""given":[{"tool":"GetOrder","gave":{"id":9007199254740993,"item":"lid"}},{"tool":"Closes","gave":"six"}],"before":"sha256:"#)
+            && lines[2].ends_with(r#""answer":"every digit"}"#),
+        "{}",
+        lines[2]
+    );
+    let asked = p.read("asked.txt");
+    assert_eq!(asked, "agent\nagent\n");
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
+
+    // What a tool gives now, and what the model is told of the tools, are part of a question.
+    for (from, to, why) in [
+        ("\"lid\"", "\"pot\"", "what the tools gave changed since"),
+        (
+            "Look up an order.",
+            "Look one up.",
+            "the tools changed since",
+        ),
+    ] {
+        p.write("src/shop.crn", &SHOP.replace(from, to));
+        let (ok, said) = p.test(&[]);
+        assert!(!ok && said.contains(why), "{said}");
+    }
+    assert_eq!(p.read("asked.txt"), asked);
+}
+
+/// A typed answer is asked for once the model has said that it is done, in the library's own
+/// words: a question of its own, kept under what the person asked.
+#[test]
+fn an_agents_typed_answer_is_a_question_of_its_own() {
+    let Some(p) = Project::new("agent-typed") else {
+        return;
+    };
+    let typed = "\npublic record Seen(int Stars, long Id);\n\npublic async Result<Seen, AgentError> Judge(string prompt) uses Llm, Agent => await Agent.Run<Seen>(prompt, tools: [GetOrder, Closes], model: \"fast\");\n";
+    p.write("src/shop.crn", &format!("{SHOP}{typed}"));
+    let body = "    Assert.Equal((await Judge(\"agent\")).Unwrap(), Seen(4, 9007199254740993L));";
+    p.tests(&[("an order", body)]);
+    let (ok, said) = p.test(&["--record"]);
+    assert!(ok && said.contains("Recorded 3 answers"), "{said}");
+    let kept = p.read("recordings/a.jsonl");
+    let lines: Vec<&str> = kept.lines().collect();
+    assert!(
+        lines[2].contains(r#""answer":"every digit","#)
+            && lines[3].contains(r#""prompt":"agent""#)
+            && lines[3].contains(r#""step":2,"#)
+            && lines[3].ends_with(r#""answer":{"stars":4,"id":9007199254740993}}"#),
+        "{kept}"
+    );
+    let asked = p.read("asked.txt");
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
+    assert_eq!(p.read("asked.txt"), asked);
+    // By hand, the same two lines, with no more in them than a person would write.
+    p.write(
+        "recordings/a.jsonl",
+        "{\"cairn\":\"recording\",\"version\":2}\n{\"prompt\":\"agent\",\"answer\":\"four stars\"}\n{\"prompt\":\"agent\",\"answer\":{\"stars\":4,\"id\":9007199254740993}}\n",
+    );
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
+}
+
+/// How long a model took is no part of a test: of two agents that ask as often, the one that
+/// asked first wins, whichever was answered first, when it is recorded and ever after.
+#[test]
+fn agents_in_a_race_end_as_they_were_recorded() {
+    let Some(p) = Project::new("agents-race") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = "    let first = await Task.Race([Handle(\"slow agent\"), Handle(\"agent\")]);\n    Assert.Equal(first.Unwrap(), \"every digit\");\n    Console.Print(await Say(\"after\"));";
+    p.tests(&[("a race", body)]);
+    p.passes(&["--record"]);
+    let kept = p.recording();
+    let of = |prompt: &str| kept.matches(&format!("\"prompt\":\"{prompt}\"")).count();
+    assert_eq!((of("slow agent"), of("after")), (2, 1), "{kept}");
+    p.asked();
+    for _ in 0..3 {
+        p.passes(&[]);
+    }
+    // What the loser asked last was a question too: with no answer in the file the test fails,
+    // though it passed without one, and a recording asks for it and for nothing else.
+    let lines: Vec<&str> = kept.lines().collect();
+    let last = lines
+        .iter()
+        .rposition(|l| l.contains("\"prompt\":\"agent\""))
+        .unwrap();
+    let less: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| *i != last || !l.contains("\"step\":1"))
+        .map(|(_, l)| *l)
+        .collect();
+    p.write("recordings/a.jsonl", &(less.join("\n") + "\n"));
+    p.fails(&[], &["recordings/a.jsonl"]);
+    let said = p.passes(&["--record"]);
+    assert!(said.contains("Recorded 1 answer"), "{said}");
+    assert_eq!(p.asked().len(), 1);
+    assert_eq!(p.recording().lines().count(), lines.len());
+    p.passes(&[]);
+    // And what the winner asks is still missed.
+    let gone = kept.replace("slow agent", "another");
+    p.write("recordings/a.jsonl", &gone);
+    p.fails(&[], &["slow agent"]);
+    assert!(p.asked().is_empty());
+}
+
+/// A conversation (decision 0126): each question is found by itself and all that came before
+/// it, and a recording can go on where the file ends.
+#[test]
+fn a_conversation_is_recorded_a_question_at_a_time() {
+    let Some(p) = Project::new("chat") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = |second: &str, more: &str| {
+        format!("    let chat = Chat(tools: [GetOrder], model: \"fast\");\n    Assert.Equal(await chat.Text(\"chat\"), Ok(\"chat (1)\"));\n    Assert.Equal(await chat.Text(\"{second}\"), Ok(\"{second} (5)\"));\n{more}")
+    };
+    let tests = |body: &str| {
+        p.tests(&[("talks", body)]);
+        let text = p.read("tests/a.crn");
+        p.write("tests/a.crn", &format!("using Std.Agents;\n{text}"));
+    };
+    tests(&body("my order?", ""));
+    p.passes(&["--record"]);
+    let kept = p.recording();
+    let lines: Vec<&str> = kept.lines().collect();
+    assert_eq!(lines.len(), 4, "{kept}");
+    assert!(
+        lines[1].contains(r#""prompt":"chat""#)
+            && lines[1].contains(r#""answer":"chat (1)","turn":[{"type":"thinking""#)
+            && !lines[1].contains("before"),
+        "{kept}"
+    );
+    assert!(
+        lines[2].contains(r#""prompt":"my order?""#)
+            && lines[2].contains(r#""step":1"#)
+            && !lines[2].contains("given"),
+        "{kept}"
+    );
+    p.asked();
+    p.passes(&[]);
+
+    // One more question goes on from what is there: only it is asked, with the turns before
+    // it as their provider wrote them.
+    let more = "    Assert.Equal(await chat.Text(\"and now?\"), Ok(\"and now? (7)\"));";
+    tests(&body("my order?", more));
+    let said = p.passes(&["--record"]);
+    assert!(said.contains("Recorded 1 answer"), "{said}");
+    assert_eq!(p.asked().len(), 1);
+    p.passes(&[]);
+
+    // What was said earlier is part of a question.
+    let other = p
+        .recording()
+        .replace("\"text\":\"chat (1)\"", "\"text\":\"chat\"");
+    p.write("recordings/a.jsonl", &other);
+    p.fails(&[], &["what came before that changed since"]);
+
+    // By hand, a question is its own words, and a model can't go on from it.
+    p.write(
+        "recordings/a.jsonl",
+        concat!(
+            "{\"prompt\":\"chat\",\"answer\":\"chat (1)\"}\n",
+            "{\"prompt\":\"my order?\",\"calls\":[{\"tool\":\"GetOrder\",\"input\":{\"id\":1}}]}\n",
+            "{\"prompt\":\"my order?\",\"given\":[{\"tool\":\"GetOrder\",\"gave\":{\"id\":1,\"item\":\"lid\"}}],\"answer\":\"my order? (5)\"}\n",
+        ),
+    );
+    tests(&body("my order?", ""));
+    p.passes(&[]);
+    tests(&body("my order?", more));
+    p.fails(&["--record"], &["can't go on from what a person wrote"]);
+}
+
+/// What a tool gave two steps ago is part of a question, whose own `given` is of the last.
+#[test]
+fn an_answer_goes_with_all_that_came_before_it() {
+    let Some(p) = Project::new("agent-before") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let says = |item: &str| {
+        let body =
+            format!("    Assert.Equal((await Handle(\"three steps\")).Unwrap(), \"{item}\");");
+        p.tests(&[("three steps", &body)]);
+    };
+    says("lid");
+    p.passes(&["--record"]);
+    assert_eq!(p.read("asked.txt").lines().count(), 3);
+    p.passes(&[]);
+    p.write("src/shop.crn", &SHOP.replace("\"lid\"", "\"pot\""));
+    says("pot");
+    p.fails(&[], &["what the tools gave changed since"]);
+    // The first question is as it was. The other two aren't, though what the last call gave is.
+    p.passes(&["--record"]);
+    assert_eq!(p.read("asked.txt").lines().count(), 5);
+    p.passes(&[]);
+}
+
+/// An answer to a plain question is none to an agent's with the same prompt.
+#[test]
+fn a_plain_answer_isnt_an_agents() {
+    let Some(p) = Project::new("agent-plain") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = "    Assert.Equal((await Handle(\"agent\")).Unwrap(), \"every digit\");";
+    p.tests(&[("an order", body)]);
+    let plain = r#"{"prompt":"agent","answer":"every digit"}"#;
+    let recorded = plain.replacen('{', r#"{"test":"other","from":"anthropic/demo","#, 1);
+    p.write("recordings/a.jsonl", &recorded);
+    p.fails(&[], &["the step changed since"]);
+    // A person's line leaves out what it doesn't ask about.
+    p.write("recordings/a.jsonl", plain);
+    p.passes(&[]);
+}
+
+/// An agent's last answer is kept without the turn it came in, so it is none to a
+/// conversation's question, which goes on from that turn.
+#[test]
+fn an_agents_answer_isnt_a_conversations() {
+    let Some(p) = Project::new("agent-chat") else {
+        return;
+    };
+    let stars = "\npublic record Stars(int Stars, long Id);\n";
+    p.write("src/shop.crn", &format!("{SHOP}{stars}"));
+    let agent = "    Assert.True(await Agent.Run<Stars>(\"rate it\", tools: [], model: \"fast\") is Ok(_));";
+    let chat = "    let chat = Chat(model: \"fast\");\n    Assert.True(await chat.Ask<Stars>(\"rate it\") is Ok(_));\n    Assert.True(await chat.Text(\"again\") is Ok(_));";
+    let write = |tests: &[(&str, &str)]| {
+        p.tests(tests);
+        let path = "tests/a.crn";
+        let text = p.read(path);
+        p.write(path, &format!("using Std.Agents;\n{text}"));
+    };
+    write(&[("one", agent)]);
+    p.passes(&["--record"]);
+    // The test asks in a conversation now.
+    write(&[("one", chat)]);
+    p.fails(&[], &["whether it is in a conversation changed since"]);
+    p.passes(&["--record"]);
+    p.passes(&[]);
+    // Both, in one file.
+    write(&[("one", agent), ("two", chat)]);
+    p.passes(&["--record=all"]);
+    p.passes(&[]);
+    p.passes(&["--record"]);
+}
+
+/// A model may write arguments that aren't JSON: the tool isn't run, and the line keeps them.
+#[test]
+fn arguments_that_arent_json_are_kept() {
+    let Some(p) = Project::new("agent-wrote") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let toml = p.read("cairn.toml").replace("anthropic/", "openai/");
+    p.write("cairn.toml", &toml);
+    let body = "    let said = (await Handle(\"agent\")).Unwrap();\n    Assert.True(said.Contains(\"the arguments don't fit, so nothing was done\"));";
+    p.tests(&[("not JSON", body)]);
+    p.passes(&["--record"]);
+    let kept = p.read("recordings/a.jsonl");
+    assert!(
+        kept.contains(r#""calls":[{"id":"call_0","tool":"Closes","wrote":"{at: now"}]"#),
+        "{kept}"
+    );
+    p.passes(&[]);
+    assert_eq!(p.read("asked.txt").lines().count(), 2);
+}
+
+/// A person writes what a model would ask for, and what it says then.
+#[test]
+fn an_agents_run_can_be_written_by_hand() {
+    let Some(p) = Project::new("agent-hand") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let good = [
+        r#"{"cairn":"recording","version":2}"#,
+        r#"{"prompt":"agent","calls":[{"tool":"GetOrder","input":{"id":7}},{"tool":"Closes","input":{}}]}"#,
+        r#"{"prompt":"agent","given":[{"tool":"GetOrder","failed":"no such order"},{"tool":"Closes","gave":"six"}],"answer":"sorry"}"#,
+    ];
+    let test =
+        |said: &str| format!("    Assert.Equal($\"{{await Handle(\"agent\")}}\", \"{said}\");");
+    p.tests(&[("by hand", &test("Ok(\\\"sorry\\\")"))]);
+    p.write("recordings/a.jsonl", &good.join("\n"));
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
+    assert_eq!(p.read("asked.txt"), "", "nobody was asked");
+
+    let broken = [
+        // The model can't take over from words it didn't write.
+        (
+            vec!["--record"],
+            good[..2].join("\n"),
+            "can't go on from what a person wrote",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","calls":[]}"#,
+            "`calls` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","calls":[{"tool":"Closes"}]}"#,
+            "`calls` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string()
+                + "\n"
+                + r#"{"prompt":"agent","calls":[{"tool":"Closes","input":{},"wrote":"{"}]}"#,
+            "`calls` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string()
+                + "\n"
+                + r#"{"prompt":"agent","answer":"x","calls":[{"tool":"Closes","input":{}}]}"#,
+            "one of them only",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","given":"six","answer":"x"}"#,
+            "`given` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","step":"1","answer":"x"}"#,
+            "`step` is a whole number",
+        ),
+    ];
+    for (args, text, why) in broken {
+        p.write("recordings/a.jsonl", &text);
+        let (ok, said) = p.test(&args);
+        assert!(!ok && said.contains(why), "{text}\n{said}");
+    }
+    assert_eq!(p.read("asked.txt"), "");
+}
+
 #[test]
 fn a_recording_of_version_1_is_read() {
     if node().is_none() {

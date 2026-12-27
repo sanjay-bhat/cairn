@@ -1,0 +1,25 @@
+// A call with type arguments is a generic method of the type the code is in, or else a
+// function or a type: a field of that name takes none, and is passed over.
+T Same<T>(T x) => x;
+int Global<T>(T x) => 1;
+interface Shape { string Name<T>(T x); }
+class P {
+    string Same<T>(T x) => "mine";
+    int Global = 5;
+    static string Kind<T>(T x) => "static";
+    string Go() => $"{Same<int>(1)} {Same(1)} {Global<int>(3)} {Global} {Kind<int>(1)} {this.Same<int>(2)}";
+    List<string> Many() => [1, 2].Select(n => $"{Same<int>(n)}{Global<int>(n)}");
+}
+extend P { string More() => $"{Same<int>(1)} {Global<int>(2)}"; }
+Console.Print(P().Go());
+Console.Print($"{P().Many()} {P().More()}");
+
+// The language's own names too (fuzz seed 1711).
+class Pad {
+    Buffer<byte> Buffer = Buffer<byte>(3);
+    int Set = 1;
+    int Deque() => 2;
+    Buffer<byte> Another() => Buffer<byte>(4);
+    int Sum() => Set<int>().Count + Set + Deque<int>().Count + Deque();
+}
+Console.Print($"{Pad().Buffer.Count} {Pad().Another().Count} {Pad().Sum()}");

@@ -1052,9 +1052,27 @@ impl<'a> Lexer<'a> {
         let mut depth = 0usize;
         let mut expr_end = None;
         let mut format = None;
+        // Whether it goes on past its line, which has been said.
+        let mut long = raw;
         while let Some(c) = self.peek() {
-            if c == '\n' && !raw {
-                break;
+            if c == '\n' && !long {
+                // One mistake, said once: read to its `}`, so that what is on its other lines
+                // isn't taken for code that was meant to stand by itself.
+                if expr_end.is_some() || !self.closes_below(depth) {
+                    break;
+                }
+                long = true;
+                self.diags.push(
+                    Diagnostic::error(
+                        "C0106",
+                        "this interpolation's `{ }` goes on past its line",
+                        self.span(open, open + 1),
+                    )
+                    .with_label("its `}` is on a later line")
+                    .with_note(
+                        "work the value out before the string, `let text = ...;`, and write `{text}` here",
+                    ),
+                );
             }
             match c {
                 '(' | '[' | '{' => depth += 1,
@@ -1107,6 +1125,41 @@ impl<'a> Lexer<'a> {
             "this interpolation `{` is never closed",
             self.span(open, open + 1),
         );
+    }
+
+    /// Whether the hole that is open here, at the end of a line and `depth` brackets in, is
+    /// closed on one of the next lines, with its string closed after it: a value written over
+    /// several lines, and not a `}` that was forgotten. Reads ahead, and moves nothing.
+    fn closes_below(&mut self, mut depth: usize) -> bool {
+        const LINES: usize = 60;
+        let from = self.pos;
+        let mut lines = 0;
+        let mut found = false;
+        while let Some(c) = self.peek() {
+            match c {
+                '\n' if lines == LINES => break,
+                '\n' => lines += 1,
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' => depth = depth.saturating_sub(1),
+                '}' if depth > 0 => depth -= 1,
+                '}' => {
+                    let rest = self.rest().lines().next().unwrap_or("");
+                    found = rest.contains('"');
+                    break;
+                }
+                '"' => {
+                    self.skip_nested_string();
+                    if !self.src[..self.pos].ends_with('"') {
+                        break;
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            self.bump();
+        }
+        self.pos = from;
+        found
     }
 
     /// Skips a string literal inside an interpolation hole.

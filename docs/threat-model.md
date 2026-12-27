@@ -80,6 +80,30 @@ What it can't promise:
 - **The host's own JavaScript,** a binding's included, has everything the process has.
 - **A key kept as a `string`,** by a program that has it from somewhere else, is protected by none of this.
 
+## An agent
+
+A program that lets a model call its functions ([decision 0125](decisions/0125-an-agent-and-when-it-asks.md)). The adversary is whoever wrote any text the model reads: a page, a ticket, a row. The model is taken to do what that text says.
+
+What holds:
+
+- **A model calls the tools it was given, and nothing else.** Their `uses` is the whole of what it can reach, inside the run's grant.
+- **Arguments are read strictly.** A tool never runs with ones that don't fit its parameters.
+- **Once text from outside is in the conversation, a tool that could change something isn't run without a yes** from the program's `approve`, which sees the call with the characters that Unicode calls hidden, blank or unassigned written out, but for joiners where a script or an emoji needs one. No `approve` is a no.
+- **An agent that a tool runs is held to the same.** It begins with what its caller has read, what it reads counts for its caller, and a yes to the tool isn't a yes to what its helper calls.
+- **What counts as that is read from a tool's `uses`,** on the safe side: `Net` both changes and brings. So is what it comes to: a tool that calls one that brings text from outside brings it too, and so does one that gives a top-level value whose text the program fetched or worked out. An author can say otherwise in `[Tool(...)]`, and is then trusted, for that tool and all it calls.
+- **Nothing runs what a model picks without saying so.** Whoever does declares `Agent`, and no function type without it can hold such a function, wherever its tools came from. What a tool uses is declared by whoever names it, so `cairn why Net` finds that place and `cairn why Agent` the places where a model picks. The host grants each by name.
+- **A conversation doesn't forget that outside text is in,** from one question to the next or when it is saved and opened ([decision 0126](decisions/0126-a-conversation-that-remembers.md)).
+- **Each step counts** against the model's limit in calls and tokens, before it is sent.
+
+What isn't claimed:
+
+- **That a tool which only reads tells nobody.** One that takes an address sends that address to its owner. A page can ask the model to read `https://example.net/?q=` with what it knows after it, and no yes is asked for. Grant `Net` for the hosts a tool needs, by name, or have it take an id and not an address.
+- **That a saved conversation is safe in a stranger's hands.** Whoever can change its text can change what the model has read, and take out that outside text is in. It belongs in the program's own store, and never in a page.
+- **That a person's yes is right.** The rule asks for every such call after the first outside text, and people stop reading what is asked too often. Tags that follow a value to where it is used are to replace it ([decision 0045](decisions/0045-ten-features-from-two-researches.md)); they aren't built.
+- **That the first turn is safe where the prompt isn't.** Text a stranger wrote and the program put in the prompt counts only if it says `outside: true`. So does a database's row, only if its tool says so.
+- **That calls made in one turn see each other.** They are judged by what the model had read when it wrote them.
+- **What an `extern` does beyond what it declares.** One that says `uses Clock` and writes a file is a tool that only reads. JavaScript a program binds is its author's word, here as in a grant.
+
 ## A program with a database
 
 What `Std.Db` holds a program to is in [chapter 8](../spec/08-databases.md#permissions) and [decision 0113](decisions/0113-sqlite-first-and-smaller.md). The adversary is whoever sends the program its values, a model included, and the program itself where its grant is `Db.Read`.
@@ -109,6 +133,14 @@ What isn't claimed:
 What `Http.Serve` holds a request to is in [chapter 7](../spec/07-runtime.md) and [the guide to deploying](deploying.md). One thing it expects of whoever runs it:
 
 - **A proxy in front that reads whole bodies, if strangers can reach the server.** The server limits a body's size, the time a request may take to arrive, and the bytes all the bodies still arriving may hold between them. It doesn't know one caller from another, so somebody who sends many bodies slowly can take all that room, and everyone else who sends a body is told to come back (`503`). A proxy that waits for the whole body, and limits how many each caller sends, is what stops that. The server listens on its own machine only, so a proxy is there already in any deployment.
+
+A program that offers its tools to agents ([decision 0127](decisions/0127-a-programs-tools-for-other-agents.md)) is one of these, and five more things are up to it:
+
+- **Who may call.** `Mcp.Answer` runs any tool in its list for whoever sent the message. The program checks who that is before it answers. Over input and output it is whoever started the program, and `Mcp.OverStdio(request)` says so; no request over HTTP can.
+- **What the calling model has read.** Nobody here can see it, so nothing is asked before a tool that changes something. Offer strangers' agents only what may be done by anyone who can call.
+- **What a tool's error says.** It goes to the caller as it is written.
+- **How long a tool takes.** The server runs 256 requests at once and lets as many wait. A caller who fills them with calls of a slow tool leaves no room for anybody else, and a small request is enough for each. Limit what one caller may have under way, in the proxy or in the program, and give a slow tool a limit of its own with `WithTimeout`.
+- **What JavaScript it binds does with the output,** where an agent speaks over it. What JavaScript prints is kept out of the messages. JavaScript that writes to descriptor 1 itself, or starts a program that does, can put a message of its own among them, and JavaScript that reads descriptor 0 can take some. What it writes to the error output isn't marked, so it can look like a line of the log, as it can wherever the program runs.
 
 ## How it has been tested
 

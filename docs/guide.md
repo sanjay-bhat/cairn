@@ -570,12 +570,12 @@ Everything below comes after the first release, in the order people ask for it. 
 |---|---|---|
 | 6.1 | JSON Schema from any record or enum | The compiler describes your type to the model automatically |
 | 6.2 | `Llm.Ask<T>` | Ask a model a question and get back a `T`, or a typed `ModelError` |
-| 6.3 | `[Tool]` functions | Mark a function as a tool the model may call; it runs with that function's permissions |
+| 6.3 | `[Tool]` functions (built) | Mark a function as a tool the model may call; it runs with that function's permissions |
 | 6.4 | Streaming as async streams | Show an answer as it arrives |
-| 6.5 | An agent-loop helper | The common "model calls tools until it's done" pattern, ready-made |
+| 6.5 | An agent-loop helper, `Agent.Run<T>` (built) | The common "model calls tools until it's done" pattern, ready-made |
 | 6.6 | Adapters for several model providers | Switch providers without changing your code |
 | 6.7 | Token and money budgets for `Llm` | Cap what a program may spend on model calls, so a runaway agent stops |
-| 6.8 | Cairn programs as MCP servers | `cairn serve --mcp` offers a program's tools to any AI agent: typed, sandboxed, permissions declared ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
+| 6.8 | Cairn programs as MCP servers (built) | `Mcp.Answer` offers a program's tools to any AI agent, over HTTP or, with `cairn run --listen stdio`, to one that starts it: typed, sandboxed, permissions declared ([decision 0127](decisions/0127-a-programs-tools-for-other-agents.md)) |
 | 6.9 | Tools that fail safely | A crash inside a tool is an error the model sees, not the end of the run; a tool that can write asks first once outside content is in the conversation |
 | 6.10 | MCP servers as typed tools | Point Cairn at any MCP server and get typed functions with their permissions |
 

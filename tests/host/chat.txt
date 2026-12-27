@@ -1,0 +1,128 @@
+
+hello / where is order one / and seven / hello again
+claude: ["Ok(\"hi\")", "Ok(\"on its way\")", "Ok(\"there is none\")", "Ok(\"hi again\")"]; asked []
+  "hello"  -> hi  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "and seven"  -> GetOrder, GetOrder  (error: no such order) ({"id":2,"item":"lid"})  -> there is none  "hello again"
+  6 questions
+openai: ["Ok(\"hi\")", "Ok(\"on its way\")", "Ok(\"there is none\")", "Ok(\"hi again\")"]; asked []
+  "hello"  -> hi  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "and seven"  -> GetOrder, GetOrder  (error: no such order)  ({"id":2,"item":"lid"})  -> there is none  "hello again"
+  6 questions
+a turn is sent back as it was: [{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig-1"},{"type":"text","text":"hi"}]},{"role":"user","content":"where is order one"},{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig-2"},{"type":"tool_use","id":"toolu_2_0","name":"GetOrder","input":{"id":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2_0","content":"{\"id\":1,\"item\":\"lid\"}"}]},{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig-3"},{"type":"text","text":"on its way"}]}]
+the other's: [{"role":"assistant","content":"hi","refusal":null},{"role":"user","content":"where is order one"},{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_8_0","type":"function","function":{"name":"GetOrder","arguments":"{\"id\":1}"}}]},{"role":"tool","tool_call_id":"call_8_0","content":"{\"id\":1,\"item\":\"lid\"}"},{"role":"assistant","content":"on its way","refusal":null}]
+
+say nothing / and eight / hello again
+claude: ["Ok(\"\")", "Ok(\"there is none\")", "Ok(\"hi again\")"]; asked []
+  "say nothing"  -> (no answer)  "and eight"  -> GetOrder  (error: it failed, and didn't say why)  -> there is none  "hello again"
+  4 questions
+  and the same from the other
+typed, claude: Ok("hi"), Ok(Order(Id: 1, Item: "lid")), Err(Model(Why: Mismatch(Path: "$.id", Wanted: "an object with `value` alone", Found: "a property it doesn't have"))), Ok("hi again")
+  "hello"  -> hi  "order one, as a record"  -> it is a lid  "Give that as your answer, in the form asked for. If something it needs is missing, use the tools first."  -> {"id":1,"item":"lid"}  "order one, as a record"  -> it is a lid  "hello again"
+typed, openai: Ok("hi"), Ok(Order(Id: 1, Item: "lid")), Err(Model(Why: Mismatch(Path: "$.id", Wanted: "an object with `value` alone", Found: "a property it doesn't have"))), Ok("hi again")
+  "hello"  -> hi  "order one, as a record"  -> it is a lid  "Give that as your answer, in the form asked for. If something it needs is missing, use the tools first."  -> {"id":1,"item":"lid"}  "order one, as a record"  -> it is a lid  "hello again"
+
+--- Saved and opened
+claude: ["[\"Ok(\\\"hi\\\")\"]; asked []", "[\"Ok(\\\"on its way\\\")\"]; asked []", "[\"Ok(\\\"there is none\\\")\"]; asked []", "[\"Ok(\\\"they want it closed\\\")\"]; asked []", "[\"Ok(\\\"tried\\\")\"]; asked [\"Close\"]", "[\"Ok(\\\"hi again\\\")\"]; asked []"]
+every question the same as if it had never been saved: true
+openai: ["[\"Ok(\\\"hi\\\")\"]; asked []", "[\"Ok(\\\"on its way\\\")\"]; asked []", "[\"Ok(\\\"there is none\\\")\"]; asked []", "[\"Ok(\\\"they want it closed\\\")\"]; asked []", "[\"Ok(\\\"tried\\\")\"]; asked [\"Close\"]", "[\"Ok(\\\"hi again\\\")\"]; asked []"]
+every question the same as if it had never been saved: true
+saved: {"cairn":"chat","version":1,"model":"claude","system":"","told":"[{\"name\":\"GetOrder\",\"about\":\"Look up an order by its number.\",\"schema\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"integer\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\"},{\"name\":\"Close\",\"about\":\"Close the shop.\",\"schema\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{},\\\"required\\\":[],\\\"additionalProperties\\\":false}\"}]","outside":false,"steps":[{"user":"where is order one","raw":"","said":[]},{"raw":"[{\"type\":\"thinking\",\"thinking\":\"hm\",\"signature\":\"sig-N\"},{\"type\":\"tool_use\",\"id\":\"toolu_N_0\",\"name\":\"GetOrder\",\"input\":{\"id\":1}}]","said":[{"id":"toolu_N_0","tool":"GetOrder","text":"{\"id\":1,\"item\":\"lid\"}","failed":false}]},{"raw":"[{\"type\":\"thinking\",\"thinking\":\"hm\",\"signature\":\"sig-N\"},{\"type\":\"text\",\"text\":\"on its way\"}]","said":[]}]}
+a tool that is gone: Ok("tried")
+  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "close up"  -> Close  (error: there is no tool of that name)
+  told of GetOrder,Close
+a tool that is new: Ok("nothing")
+  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "what a new tool does"  -> Wrote  (error: there is no tool of that name)
+saved by the first version, claude: Ok("tried")
+  "hello"  -> hi  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "and seven"  -> GetOrder, GetOrder  (error: no such order) ({"id":2,"item":"lid"})  -> there is none  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+  each turn as it was: true
+saved by the first version, openai: Ok("tried")
+  "hello"  -> hi  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "and seven"  -> GetOrder, GetOrder  (error: no such order)  ({"id":2,"item":"lid"})  -> there is none  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+  each turn as it was: true
+a letter was read, saved as "outside":true: Ok("tried")
+  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+a letter was read, saved as "outside":false: Ok("tried")
+  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+a turn that can't be read: Err(Model(Why: Rejected(Status: 0, Message: "this conversation began with another provider than `claude` has now, or was changed since it was saved: begin a new one")))
+saved while calls were being made: Ok("closed"), Ok("hi")
+  "close up twice"  -> Close, Close  (error: this was stopped part way, so it may have been done) (error: this was stopped part way, so it may have been done)  "hello"
+  : Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
+  null: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
+  []: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
+  {}: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
+  {"cairn":"recording","version":1}: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
+  {"cairn":"chat"}: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
+  {"cairn":"chat","version":0}: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
+  {"cairn":"chat","version":2,"new":1}: Model(Why: Rejected(Status: 0, Message: "a later Cairn saved this conversation (version 2, and this one reads 1): update Cairn"))
+  {"cairn":"chat","version":1}: Model(Why: Rejected(Status: 0, Message: "this saved conversation is damaged, at $.model"))
+  {"cairn":"chat","version":1,"model":"cla: Model(Why: Rejected(Status: 0, Message: "this saved conversation is damaged, at $.steps[0]"))
+  {"cairn":"chat","version":1,"model":"cla: Model(Why: Rejected(Status: 0, Message: "this saved conversation is damaged: its tools can't be read"))
+another provider since: Err(Model(Why: Rejected(Status: 0, Message: "this conversation began with another provider than `claude` has now, or was changed since it was saved: begin a new one")))
+asked: 0
+
+--- Who is asked
+
+close up / read the letter / close up
+claude: ["Ok(\"tried\")", "Ok(\"they want it closed\")", "Ok(\"tried\")"]; asked ["Close"]
+  "close up"  -> Close  ("closed")  -> tried  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+  6 questions
+  and the same from the other
+
+from outside: hello / close up
+claude: ["Ok(\"hi\")", "Ok(\"tried\")"]; asked ["Close"]
+  "from outside: hello"  -> hi  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+  3 questions
+  and the same from the other
+
+ask the helper / close up
+claude: ["Ok(\"asked\")", "Ok(\"tried\")"]; asked ["Close"]
+  "ask the helper"  -> Helper  ("Ok(\"they want it closed\")")  -> asked  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+  6 questions
+  and the same from the other
+
+read the letter / ask the helper to close up
+claude: ["Ok(\"they want it closed\")", "Ok(\"asked\")"]; asked []
+  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "ask the helper to close up"  -> Helper  ("Ok(\"tried\")")
+  6 questions
+
+ask the helper, too busy / close up
+claude: ["Err(Model(Why: Rejected(Status: 400, Message: \"no\")))", "Ok(\"tried\")"]; asked ["Close"]
+  "ask the helper, too busy"  -> Helper  ("Ok(\"they want it closed\")")  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+  6 questions
+  and the same from the other
+
+--- What stays when a question fails
+
+too busy / hello
+claude: ["Err(Model(Why: Rejected(Status: 400, Message: \"no\")))", "Ok(\"hi\")"]; asked []
+  "hello"
+  2 questions
+  and the same from the other
+
+hello / too busy / hello again
+claude: ["Ok(\"hi\")", "Err(Model(Why: Rejected(Status: 400, Message: \"no\")))", "Ok(\"hi again\")"]; asked []
+  "hello"  -> hi  "hello again"
+  3 questions
+  and the same from the other
+
+close up, too busy / hello
+claude: ["Err(Model(Why: Rejected(Status: 400, Message: \"no\")))", "Ok(\"hi\")"]; asked []
+  "close up, too busy"  -> Close  ("closed")  "hello"
+  3 questions
+  and the same from the other
+
+never stops / hello
+claude: ["Err(StepLimit(Steps: 2))", "Ok(\"hi\")"]; asked []
+  "never stops"  -> GetOrder  ({"id":1,"item":"lid"})  "hello"
+  3 questions
+  and the same from the other
+
+stopped: Err(TimedOut(After: 1s)), Ok("hi")
+  "post it"  -> GetOrder, Post, Close  ({"id":1,"item":"lid"}) (error: this was stopped part way, so it may have been done) (error: this was stopped before it began, so nothing was done)  "hello"
+stopped before it answered: Err(TimedOut(After: 1s)), Ok("hi")
+  "hello"
+two at once: Err(Model(Why: Rejected(Status: 0, Message: "another question was asked of this conversation before this one was answered"))), Ok("hi")
+  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "hello"
+asked while a tool runs: Err(Model(Why: Rejected(Status: 0, Message: "another question was asked of this conversation before this one was answered"))), Ok("on its way"), Ok("hi")
+  "post it to Bo"  -> GetOrder, Post, Close  ({"id":1,"item":"lid"}) (error: this was stopped part way, so it may have been done) (error: this was stopped before it began, so nothing was done)  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "hello"
+
+can't begin: Err(Model(Why: Rejected(Status: 0, Message: "two tools are called `Close`, and a model couldn't say which it means"))), Err(Model(Why: Rejected(Status: 0, Message: "`maxSteps` is 1 or more, not 0"))), Err(Model(Why: Rejected(Status: 0, Message: "this run has no model `nobody`: its host names each one")))
+calls without an answer: none
+the key, in anything sent: false

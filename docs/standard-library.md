@@ -211,6 +211,63 @@ Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`, `
 - `static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for a `T`, whose shape and `///` comments go with the question as a JSON Schema. An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be false.
 - `static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for text, and gives it as the model wrote it.
 
+## Std.Agents
+
+A model that calls the program's own functions. Needs `Llm`, `Agent` and what those use.
+
+### AgentError
+
+Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+
+```text
+enum AgentError {
+    /// It was still calling tools at the last of this many steps, each a question to the model.
+    /// What it asked for last wasn't done.
+    StepLimit(int Steps),
+    /// The model gave no answer, or one that can't be used.
+    Model(ModelError Why),
+}
+```
+
+### ToolCall
+
+A call a model asks for: the tool by its name, and the arguments it gave, as JSON. What can't be seen in them is written as its escape.
+
+```text
+record ToolCall(string Tool, string Arguments)
+```
+
+### Tool
+
+A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it.
+
+### Agent
+
+A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
+
+- `static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions to it. When it is done, it is asked once more, for its answer as a `T`. What a tool gives goes back to the model; so does its error, and arguments that don't fit, which the tool never sees. A tool that could change something runs freely until text from outside has come into the conversation: from a tool that uses more than the program's own database, or in `prompt`, where `outside: true` says so. From then on each such call is given to `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't made. An agent that a tool runs is part of the conversation the tool was called from: it begins with what that one has read, asks its own `approve`, and what it reads counts in both.
+
+### Chat
+
+A conversation that remembers what was said: `let chat = Chat(tools: [GetOrder], system: "You help at a shop.");`, then `await chat.Text("Where is order 12?", outside: true)`, as many times as there is something to say. Its tools, its system text and its model are what they were when it began. Its tools are run, and asked about first, as an agent's are. When a question ends in an error, what the model had done by then stays in the conversation, so that asking again doesn't do it twice. A question that came to nothing is forgotten.
+
+- `Chat(List<Tool> tools = [], string system = "", string model = "default")`
+- `async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for a `T`, as `Agent.Run` does, with all that was said before. One question at a time: asked before the last was answered, it takes that one's place, which ends in an error.
+- `async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, and gives it as the model wrote it.
+- `string Save()`: The conversation as text, for `Chat.Open` to go on with. Keep it where only the program can write, its database, and never in a page: it says what the model has read, and whoever can change it can change that. Saved while a question is under way, it says of each call that hasn't been answered that it may have been made: this conversation may go on to make it.
+- `static Result<Chat, AgentError> Open(string saved, List<Tool> tools = [])`: A saved conversation, to go on with. `tools` are the program's tools today: the model goes on with those it was told of when it began, and one that is gone gives it an error. Text from outside is in it if it was when it was saved, or if a tool it used brings some today, or is gone.
+
+## Std.Mcp
+
+The program's own tools, offered to other people's agents. Needs `Agent` and what those use.
+
+### Mcp
+
+The program's tools, for other people's agents: `await Http.Serve(request => Mcp.Answer(request, [FindOrder, Refund]));`.
+
+- `static bool OverStdio(Request request) uses Agent`: Whether a request came over the program's own input (`--listen stdio`), and so from whoever started the program, who has no header to put a key in. Ask before looking for one: `if (!Mcp.OverStdio(request) && !await Known(request))`.
+- `static async Response Answer(Request request, List<Tool> tools, string name = "cairn", string version = "1.0.0", string about = "") uses Agent`: Answers one message of the Model Context Protocol: which tools there are, or what one gave. A tool's `Err`, and arguments that don't fit, go back for the model to read, and arguments that don't fit never reach the tool. Whoever can send the program a request can call every one of `tools`. Which text the agent has read isn't known here, so nothing is asked before a tool that changes something: the agent is told which do, and asking is up to it. An agent that a tool runs starts as if text from outside had been read. A tool that panics, or that the program's stop cuts off, is told to the agent as one that may have done its work. A panic is in the log.
+
 ## Std.Db
 
 The project's database, its SQL checked when compiling. Needs `Db`.

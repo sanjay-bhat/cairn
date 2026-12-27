@@ -1,0 +1,8 @@
+record Box(int Size) {
+    private static T Own<T>(T given) => given;
+
+    private T Same<T>(T given) => given;
+}
+
+// Its own file may call both, with the type written or not.
+string Mine() => $"{Box.Own<int>(1)} {Box(2).Same<int>(2)} {Box.Own(3)}";

@@ -53,6 +53,8 @@ pub fn covers(granted: &str, capability: &str) -> bool {
 /// What a refusal for want of `Env` adds (decision 0100).
 pub const ENV_HELP: &str = "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
 
+/// What granting `Agent` allows, said where the command is told how to (decision 0125).
+pub const AGENT_HELP: &str = "help: `Agent` lets a model pick which of the program's tools run. What each of them may use is granted by name, as it is for the rest of the program\n";
 /// What granting `Reveal` gives away, said where the command is told how to (decision 0102).
 pub const REVEAL_HELP: &str = "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
 
@@ -266,10 +268,12 @@ pub fn runner(
         all.extend(given);
     }
     // Every test may reach a question to a model, and it is answered from the test's
-    // recording, or the loader says that it has none (decision 0115).
+    // recording, or the loader says that it has none (decision 0115). An agent there runs the
+    // tools the test was granted what they use for.
     if !all.iter().any(|c| c == "\"Llm\"") {
         all.push(json_str("Llm"));
     }
+    all.push(json_str("Agent"));
     if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
         all.push(json_str("Db"));
     }

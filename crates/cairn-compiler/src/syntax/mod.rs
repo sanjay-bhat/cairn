@@ -8,4 +8,4 @@ pub mod outline;
 pub mod parser;
 pub mod walk;
 
-pub use parser::{larger_than, parse_file, parse_file_at, MAX_SOURCE_BYTES};
+pub use parser::{larger_than, parse_file, parse_file_at, parse_file_with, MAX_SOURCE_BYTES};

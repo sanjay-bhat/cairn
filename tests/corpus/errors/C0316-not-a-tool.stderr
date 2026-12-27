@@ -1,0 +1,139 @@
+error[C0316]: a model can't give `Many` a `Map<string, int>`: not every provider takes an object of any keys
+  --> errors/C0316-not-a-tool.crn:12:13
+   |
+12 | string Many(Map<string, int> counts, Node first, Func<int> run, Bytes raw) => "";
+   |             ^^^^^^^^^^^^^^^^^^^^^^^ no schema for this
+   = note: use a list of records, each with a key and a value
+
+error[C0316]: a model can't give `Many` a `Node`: `Node.Next` is a `Node` inside a `Node`: not every provider takes a type that holds itself
+  --> errors/C0316-not-a-tool.crn:12:38
+   |
+12 | string Many(Map<string, int> counts, Node first, Func<int> run, Bytes raw) => "";
+   |                                      ^^^^^^^^^^ no schema for this
+   = note: use a list of records that each name their parent, by an id
+
+error[C0316]: a model can't give `Many` a `Func<int>`: a function has no JSON form
+  --> errors/C0316-not-a-tool.crn:12:50
+   |
+12 | string Many(Map<string, int> counts, Node first, Func<int> run, Bytes raw) => "";
+   |                                                  ^^^^^^^^^^^^^ no schema for this
+   = note: use an enum of what may be done
+
+error[C0316]: a model can't give `Many` a `Bytes`: a buffer has no JSON form
+  --> errors/C0316-not-a-tool.crn:12:65
+   |
+12 | string Many(Map<string, int> counts, Node first, Func<int> run, Bytes raw) => "";
+   |                                                                 ^^^^^^^^^ no schema for this
+   = note: use a `string`, or a list of numbers
+
+error[C0316]: a model can't be given `Runs`'s `List<Func<int>>`: a function has no JSON form
+  --> errors/C0316-not-a-tool.crn:16:1
+   |
+16 | List<Func<int>> Runs() => [];
+   | ^^^^^^^^^^^^^^^ no JSON for this
+   = note: give a record of what the model needs to know, or a `string`
+
+error[C0316]: `Quiet` gives nothing back, so a model can't tell whether it worked
+  --> errors/C0316-not-a-tool.crn:20:1
+   |
+20 | void Quiet(int n) { }
+   | ^^^^ nothing to tell the model
+   = note: give a `string` that says what was done, or a record of it
+
+error[C0316]: `Of` is generic, and a model can't say which types it means
+  --> errors/C0316-not-a-tool.crn:24:8
+   |
+24 | string Of<T>(string id) => id;
+   |        ^^ not one function but many
+   = note: write a function for the type the model needs, and mark that
+
+error[C0316]: a tool's name is at most 64 letters without accents, digits and `_`, which every provider takes
+  --> errors/C0316-not-a-tool.crn:28:8
+   |
+28 | string Größe() => "9";
+   |        ^^^^^ not a name a provider takes
+   = note: give the function a shorter or plainer name
+
+error[C0316]: a tool's name is at most 64 letters without accents, digits and `_`, which every provider takes
+  --> errors/C0316-not-a-tool.crn:32:8
+   |
+32 | string AToolWithANameThatGoesOnAndOnForLongerThanAnyProviderIsReadyToAccept() => "";
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a name a provider takes
+   = note: give the function a shorter or plainer name
+
+error[C0316]: `[Tool]` takes `readOnly:` and `outside:`, and nothing else
+  --> errors/C0316-not-a-tool.crn:35:17
+   |
+35 | [Tool(readonly: true)]
+   |                 ^^^^ not this
+   = note: `readOnly: true` says that a call changes nothing and tells nobody anything, and `outside: true` that what it gives may hold text from strangers; `false` says the opposite, and where neither is written its `uses` decides
+
+error[C0316]: `[Tool]` takes `readOnly:` and `outside:`, and nothing else
+  --> errors/C0316-not-a-tool.crn:39:7
+   |
+39 | [Tool("What it does")]
+   |       ^^^^^^^^^^^^^^ not this
+   = note: a tool is called what its function is, and what it does goes in a comment above it: `/// Look up an order by its id.`
+
+error[C0316]: what `[Tool]` says is `true` or `false`, written there
+  --> errors/C0316-not-a-tool.crn:43:17
+   |
+43 | [Tool(readOnly: 1, outside: true, outside: false)]
+   |                 ^ not this
+   = note: `readOnly: true` says that a call changes nothing and tells nobody anything, and `outside: true` that what it gives may hold text from strangers; `false` says the opposite, and where neither is written its `uses` decides
+
+error[C0316]: `[Tool]` says this twice
+  --> errors/C0316-not-a-tool.crn:43:44
+   |
+43 | [Tool(readOnly: 1, outside: true, outside: false)]
+   |                                            ^^^^^ not this
+   = note: `readOnly: true` says that a call changes nothing and tells nobody anything, and `outside: true` that what it gives may hold text from strangers; `false` says the opposite, and where neither is written its `uses` decides
+
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:47:2
+   |
+47 | [Tool]
+   |  ^^^^ a model can't call this
+   = note: write a function that does what the model may ask for, and mark that
+
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:50:6
+   |
+50 |     [Tool]
+   |      ^^^^ a model can't call this
+   = note: write a function that does what the model may ask for, and mark that
+
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:55:2
+   |
+55 | [Tool]
+   |  ^^^^ a model can't call this
+   = note: an `extern` is JavaScript's: write a function that calls it, and mark that
+
+error[C0316]: `Plain` isn't a tool
+  --> errors/C0316-not-a-tool.crn:66:31
+   |
+66 | let tools: List<Tool> = [Now, Plain, () => "six", Order("a").Read];
+   |                               ^^^^^ not marked `[Tool]`
+   = note: write `[Tool]` above the function, with a `///` comment that says what it does: that is what makes it something a model may call
+
+error[C0316]: a tool is a function marked `[Tool]`, by its name
+  --> errors/C0316-not-a-tool.crn:66:38
+   |
+66 | let tools: List<Tool> = [Now, Plain, () => "six", Order("a").Read];
+   |                                      ^^^^^^^^^^^ not one
+   = note: a model is told a tool's name, its comment and its parameters, which this hasn't got: write a function with `[Tool]` above it, and name it here
+
+error[C0316]: a tool is a function marked `[Tool]`, by its name
+  --> errors/C0316-not-a-tool.crn:66:51
+   |
+66 | let tools: List<Tool> = [Now, Plain, () => "six", Order("a").Read];
+   |                                                   ^^^^^^^^^^^^^^^ not one
+   = note: a model is told a tool's name, its comment and its parameters, which this hasn't got: write a function with `[Tool]` above it, and name it here
+
+error[C0204]: expected `Tool`, found `int`
+  --> errors/C0316-not-a-tool.crn:67:108
+   |
+67 | Console.Print($"{await Agent.Run<string>("hi", tools: tools)}, {await Agent.Run<string>("hi", tools: [Now, 3])}");
+   |                                                                                                            ^ this is `int`
+

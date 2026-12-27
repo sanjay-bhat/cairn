@@ -1,0 +1,41 @@
+// A `[Tool]` function's name is a `Tool` where one is wanted, and a function anywhere else
+// (decision 0125). No model is asked: this is what an agent is given.
+using Std.Agents;
+
+enum Kind { Refund, Exchange(string Size) }
+
+record Line(int Id, double? Part);
+
+record Order(long Id, List<Line> Lines, (string, bool) Mark);
+
+/// Look up an order.
+[Tool]
+Result<Order, string> GetOrder(long id, bool withLines = true)
+    => if (id > 0L) Ok(Order(id, if (withLines) [Line(1, Some(0.5)), Line(2, None)] else [], ("new", true))) else Err($"no order {id}");
+
+/// Take something back.
+[Tool(readOnly: false, outside: true)]
+async string TakeBack(List<Line> lines, Kind kind, Kind? other) {
+    await Later();
+    return $"{lines.Count} {kind} {other}";
+}
+
+async void Later() { }
+
+int Take(Tool a, List<Tool> more, Tool? last = None) => more.Count + if (last is Some(_)) 2 else 1;
+
+/// The time.
+[Tool]
+string Now() => "six";
+
+let both: List<Tool> = [GetOrder, TakeBack];
+let one: Tool = Now;
+let maybe: Tool? = if (both.Count == 2) Some(Now) else None;
+both.Add(one);
+both.Add(Now);
+Console.Print($"{both.Count}, {maybe is Some(_)}, {Take(Now, [one, GetOrder], last: Some(TakeBack))}");
+
+// As functions they are what they were.
+let f = GetOrder;
+Console.Print($"{f(3L, false)}, {GetOrder(0L)}, {Now()}");
+Console.Print(await TakeBack([Line(1, None)], Kind.Exchange("L"), None));

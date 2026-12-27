@@ -2,7 +2,9 @@
 //! `src/` and `tests/`, and the namespace each folder gives.
 
 use crate::inside;
-pub use cairn_compiler::manifest::{capabilities, manifest};
+use cairn_compiler::broken::Broken;
+pub use cairn_compiler::manifest::capabilities;
+use cairn_compiler::manifest::read as read_manifest;
 use cairn_compiler::project::{Layout, Role};
 use std::path::{Component, Path, PathBuf};
 
@@ -38,10 +40,12 @@ impl Found {
 
 /// Holds what npm installed to the npm packages the project's `[modules]` pins (decision
 /// 0068, item 10), from `package-lock.json` and `node_modules` beside its `cairn.toml`.
-pub fn pins(found: &Found) -> Result<(), String> {
+pub fn pins(found: &Found) -> Result<(), Broken> {
+    let toml = found.root.join("cairn.toml");
+    let broken = |why: String| Broken::new(&relative(&here(&found.root), &toml), why);
     let lock = match inside::read(&found.root, &found.root.join("package-lock.json")) {
         Err(e) if inside::leads_out(&e) => {
-            return Err(format!("can't read `package-lock.json`: {e}"));
+            return Err(broken(format!("can't read `package-lock.json`: {e}")));
         }
         read => read.ok(),
     };
@@ -64,6 +68,14 @@ pub fn pins(found: &Found) -> Result<(), String> {
         &installed,
         lock_above(&found.root).as_deref(),
     )
+    .map_err(broken)
+}
+
+/// The folder paths are shown from, or `otherwise`.
+fn here(otherwise: &Path) -> PathBuf {
+    std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_else(|_| otherwise.to_path_buf())
 }
 
 /// The lock files another package manager or an npm workspace keeps.
@@ -178,12 +190,13 @@ pub fn migrations_now(root: &Path) -> Vec<(String, String)> {
 
 /// The files of the project's `db` folder (decision 0113), each by its path from `cwd` and
 /// its text. A migration that can't be read is an error: the tables would be others.
-fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, String)>, String> {
+fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, String)>, Broken> {
     let link = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
     let folder = root.join("db");
     if link(&folder) {
-        return Err(format!(
-            "{manifest}: `db` is a link, and a project's files have to be inside its own folder"
+        return Err(Broken::new(
+            manifest,
+            format!("{manifest}: `db` is a link, and a project's files have to be inside its own folder"),
         ));
     }
     let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -199,15 +212,16 @@ fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, St
         }
         let shown = relative(cwd, &path);
         if link(&path) {
-            return Err(format!(
-                "{shown} is a link, and a project's files have to be inside its own folder"
+            return Err(Broken::new(
+                &shown,
+                format!(
+                    "{shown} is a link, and a project's files have to be inside its own folder"
+                ),
             ));
         }
-        let text = inside::read(root, &path);
-        out.push((
-            shown.clone(),
-            text.map_err(|e| format!("can't read {shown}: {e}"))?,
-        ));
+        let text = inside::read(root, &path)
+            .map_err(|e| Broken::new(&shown, format!("can't read {shown}: {e}")))?;
+        out.push((shown, text));
     }
     Ok(out)
 }
@@ -215,17 +229,17 @@ fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, St
 /// The database that the migrations of the project whose `cairn.toml` is in `root` make. Only
 /// that file and the migrations are read, and never the database.
 pub fn database_of(root: &Path) -> Result<cairn_compiler::migrations::Database, String> {
-    let cwd = std::env::current_dir()
-        .and_then(std::fs::canonicalize)
-        .unwrap_or_else(|_| root.to_path_buf());
+    let cwd = here(root);
     let toml = root.join("cairn.toml");
     let shown = relative(&cwd, &toml);
     let text = inside::read(root, &toml).map_err(|e| format!("can't read {shown}: {e}"))?;
-    let m = manifest(&text).map_err(|why| format!("{shown}: {why}"))?;
+    let m = read_manifest(&text, &shown)?;
     if m.database.is_none() {
         return Err(format!("{shown} has no `[database]`"));
     }
-    cairn_compiler::migrations::database(migrations(root, &cwd, &shown)?)
+    Ok(cairn_compiler::migrations::database(migrations(
+        root, &cwd, &shown,
+    )?)?)
 }
 
 /// What Node is given to do `cairn db migrate` for the project whose `cairn.toml` is in `root`.
@@ -234,9 +248,7 @@ pub fn database_script(
     root: &Path,
     asked: &cairn_compiler::db_command::Asked,
 ) -> Result<String, String> {
-    let cwd = std::env::current_dir()
-        .and_then(std::fs::canonicalize)
-        .unwrap_or_else(|_| root.to_path_buf());
+    let cwd = here(root);
     let toml = root.join("cairn.toml");
     let shown = relative(&cwd, &toml);
     let manifest =
@@ -252,16 +264,17 @@ pub fn database_script(
 
 /// The project whose `cairn.toml` is in `root`: its manifest, and its files in the order
 /// that numbers them.
-pub fn load(root: &Path) -> Result<Found, String> {
-    let root =
-        std::fs::canonicalize(root).map_err(|e| format!("can't read {}: {e}", root.display()))?;
-    let cwd = std::env::current_dir()
-        .and_then(std::fs::canonicalize)
-        .unwrap_or_else(|_| root.clone());
+pub fn load(root: &Path) -> Result<Found, Broken> {
+    let root = std::fs::canonicalize(root).map_err(|e| {
+        let shown = root.display().to_string();
+        Broken::new(&shown, format!("can't read {shown}: {e}"))
+    })?;
+    let cwd = here(&root);
     let toml = root.join("cairn.toml");
     let shown = relative(&cwd, &toml);
-    let text = inside::read(&root, &toml).map_err(|e| format!("can't read {shown}: {e}"))?;
-    let m = manifest(&text).map_err(|why| format!("{shown}: {why}"))?;
+    let text = inside::read(&root, &toml)
+        .map_err(|e| Broken::new(&shown, format!("can't read {shown}: {e}")))?;
+    let m = read_manifest(&text, &shown)?;
     let mut found = Vec::new();
     for (top, test) in [("src", false), ("tests", true)] {
         // A project's files are inside its folder: a `src` that is a link to somewhere
@@ -269,8 +282,9 @@ pub fn load(root: &Path) -> Result<Found, String> {
         let linked =
             std::fs::symlink_metadata(root.join(top)).is_ok_and(|m| m.file_type().is_symlink());
         if linked {
-            return Err(format!(
-                "{shown}: `{top}` is a link, and a project's files have to be inside its own folder"
+            return Err(Broken::new(
+                &shown,
+                format!("{shown}: `{top}` is a link, and a project's files have to be inside its own folder"),
             ));
         }
         let mut files = Vec::new();
@@ -395,15 +409,13 @@ pub fn root_of(file: &Path) -> Option<(PathBuf, String)> {
     if !inside {
         return None;
     }
-    let cwd = std::env::current_dir()
-        .and_then(std::fs::canonicalize)
-        .unwrap_or_else(|_| root.clone());
+    let cwd = here(&root);
     Some((root, relative(&cwd, &real)))
 }
 
 /// The project a file belongs to: the nearest one above it, if the file is under that
 /// project's `src/` or `tests/`. Any other file is a program of one file.
-pub fn of_file(file: &Path) -> Result<Option<(Found, String)>, String> {
+pub fn of_file(file: &Path) -> Result<Option<(Found, String)>, Broken> {
     let Some((root, path)) = root_of(file) else {
         return Ok(None);
     };
@@ -414,7 +426,7 @@ pub fn of_file(file: &Path) -> Result<Option<(Found, String)>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cairn_compiler::manifest::Manifest;
+    use cairn_compiler::manifest::{manifest, Manifest};
 
     #[test]
     fn a_manifest_gives_a_name_and_a_namespace() {
@@ -531,7 +543,7 @@ mod tests {
 
         // Two folders that give one namespace.
         write("app/src/order-lines/more.crn", "");
-        let why = load(&base.join("app")).unwrap_err();
+        let why = load(&base.join("app")).unwrap_err().to_string();
         assert!(
             why.contains("both give the namespace `Acme.OrderLines`"),
             "{why}"

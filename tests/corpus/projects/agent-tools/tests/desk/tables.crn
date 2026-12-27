@@ -1,0 +1,49 @@
+using Std.Agents;
+
+// What is written in the program is its own, however it is laid out. What a call gave may
+// have come from anywhere.
+record Rule(string Text, int Days);
+
+enum Till { Open, Closed(string Why) }
+
+let house = "the house rules";
+let prices: Map<string, int> = ["pan": -5, "pot": 2 + 1];
+let rules = [Rule($"returns, by {house}", 30), Rule("repairs", 60)];
+let till: Till? = Some(Till.Closed("lunch"));
+let shout = (string s) => $"{s}!";
+let asked = Summary();
+
+/// What something costs.
+[Tool]
+string Price(string of) => $"{prices.Get(of)}";
+
+/// The rules.
+[Tool]
+string Rules() => $"{rules[0].Text} {till}";
+
+/// The rules, loudly.
+[Tool]
+string Loud() => shout(house);
+
+/// What was asked before.
+[Tool]
+string Before() => asked;
+
+async List<string> Doubted(string prompt) uses Llm, Agent {
+    var doubted: List<string> = [];
+    let _ = (await Agent.Run<string>(prompt, tools: [Price, Rules, Loud, Before, Close], model: "fast", approve: call => {
+        doubted.Add(call.Tool);
+        return false;
+    })).Unwrap();
+    return doubted;
+}
+
+[Replay("recordings/tables.jsonl")]
+test "tables in the program" {
+    Assert.Equal(await Doubted("prices and rules"), []);
+}
+
+[Replay("recordings/tables.jsonl")]
+test "what a call gave" {
+    Assert.Equal(await Doubted("what was asked"), ["Close"]);
+}

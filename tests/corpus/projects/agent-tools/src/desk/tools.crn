@@ -1,0 +1,26 @@
+using Std.Agents;
+
+/// The hours, a constant of the project: nobody outside wrote it.
+public let Hours: string = "nine to six";
+
+/// Read out what a customer wrote.
+[Tool]
+public string Summary() => Short();
+
+/// When the shop is open.
+[Tool]
+public string Opening() => Hours;
+
+/// The same letter, which this tool's author says is harmless.
+[Tool(outside: false)]
+public string Checked() => $"{Short().Length} letters";
+
+/// Close the shop.
+[Tool(readOnly: false)]
+public string Close() => "closed";
+
+/// Close the shop at the end of a day. It changes what `Close` does.
+[Tool]
+public string Evening() => $"good night: {Close()}";
+
+public List<Tool> All() => [Summary, Opening, Checked, Close, Evening];

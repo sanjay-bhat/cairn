@@ -12,15 +12,26 @@
 //! it is to another borrowed parameter, and nothing else ([`Checker::mention`]).
 
 use super::symbols;
-use super::ty::{Declared, Ty};
+use super::ty::{Declared, Ty, NEWER};
 use super::Checker;
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
 
 /// What tests and evals run with (chapter 3's sixth rule): a clock and random numbers made
-/// deterministic, model calls answered from recordings, a fresh database. Anything else a
-/// test allows by name.
-const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Db"];
+/// deterministic, model calls answered from recordings, a fresh database. An agent there runs
+/// the tools the test names, and what those use the test allows by name, like anything else.
+const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Agent", "Db"];
+
+/// Those of them that are the language's in this program: where a project has a group of its
+/// own by the name of a newer one (`ty::NEWER`), a test allows it by name, as it does the rest
+/// of what the project declares.
+fn granted_in_tests(declared: &Declared) -> impl Iterator<Item = &'static str> + '_ {
+    GRANTED_IN_TESTS.iter().copied().filter(|g| {
+        let newer = NEWER.iter().any(|(n, _)| n == g);
+        let in_it = |n: &str| n.strip_prefix(g).is_some_and(|rest| rest.starts_with('.'));
+        !(newer && declared.0.iter().any(|(n, _)| in_it(n)))
+    })
+}
 
 #[derive(Clone, Default, PartialEq)]
 enum Kind {
@@ -92,16 +103,17 @@ pub(super) enum Why<'a> {
     Calls(&'a str),
     /// A function that uses it, handed to a borrowed parameter of this.
     Lends(&'a str),
+    /// A tool that uses it, by its name where one is wanted (decision 0125).
+    Offers(&'a str),
 }
 
 /// The capabilities a test or an eval allows itself with `[Allow(...)]`, for whoever runs
 /// it to grant (decision 0063). A name that isn't one was reported by the check, and one
-/// of the four every test has anyway needs no grant.
+/// of those every test has anyway needs no grant.
 pub fn allows(attrs: &[Attribute], declared: &Declared) -> Vec<String> {
     let mut out = allowed(attrs, declared, &mut Vec::new());
     out.retain(|c| {
-        !GRANTED_IN_TESTS
-            .iter()
+        !granted_in_tests(declared)
             .any(|g| c == g || c.strip_prefix(g).is_some_and(|rest| rest.starts_with('.')))
     });
     out
@@ -158,7 +170,8 @@ pub(super) fn std_needs(path: &[&str]) -> Option<&'static [&'static str]> {
     Some(match path {
         ["Http", "Serve", ..] => &["Serve"],
         ["Http", ..] => &["Net"],
-        ["Llm", ..] | ["Agent", ..] | ["Chat", ..] | ["Ai", ..] => &["Llm"],
+        ["Llm", ..] | ["Ai", ..] => &["Llm"],
+        ["Agent", ..] | ["Chat", ..] => &["Llm", "Agent"],
         ["Score", "Judge", ..] => &["Llm"],
         ["Dataset", ..] => &["Fs"],
         ["Time", ..] => &["Clock"],
@@ -259,7 +272,9 @@ impl Checker<'_> {
     /// A test or an eval: what tests are granted, and what this one allows.
     pub(super) fn under_test(&mut self, what: &str, attrs: &[Attribute], start: Span) -> Under {
         let mut diags = Vec::new();
-        let mut declared: Vec<String> = GRANTED_IN_TESTS.iter().map(|c| c.to_string()).collect();
+        let mut declared: Vec<String> = granted_in_tests(&self.syms.capabilities)
+            .map(String::from)
+            .collect();
         declared.extend(allowed(attrs, &self.syms.capabilities, &mut diags));
         self.diags.extend(diags);
         Under {
@@ -307,9 +322,10 @@ impl Checker<'_> {
             Why::Calls("this") => format!("call{s} a function that uses {all}"),
             Why::Calls(callee) => format!("call{s} `{callee}`, which uses {all}"),
             Why::Lends(callee) => format!("give{s} `{callee}` a function that uses {all}"),
+            Why::Offers(tool) => format!("offer{s} a model `{tool}`, which uses {all}"),
         };
         let label = match &why {
-            Why::Calls(_) => format!("uses {all}"),
+            Why::Calls(_) | Why::Offers(_) => format!("uses {all}"),
             Why::Lends(_) => format!("this function uses {all}"),
         };
         let d = match kind {

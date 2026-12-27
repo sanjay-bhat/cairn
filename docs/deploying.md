@@ -54,7 +54,9 @@ node --max-semi-space-size=8 service.mjs --grant Serve,Net,Clock --listen 127.0.
   nothing more; `cairn why <Capability>` says what code can reach a capability, before you
   grant it. More than one `--grant` is fine, as is `--grant Net,Clock`.
 - **`--listen`** is where it listens. `CAIRN_LISTEN` says the same thing, and `PORT` alone
-  sets the port; with none of them it is `127.0.0.1:8080`.
+  sets the port; with none of them it is `127.0.0.1:8080`. `--listen stdio` is for an agent
+  that starts the program itself for its tools
+  ([chapter 5](../spec/05-ai.md#your-tools-for-other-agents)): no port is opened.
 - **`CAIRN_HOSTS`** lists the names a proxy in front sends as `Host`
   (`CAIRN_HOSTS=app.example.com,api.example.com`). The server answers only to this
   machine's own names at its own port (`127.0.0.1:8080`, `localhost:8080`, `[::1]:8080`,

@@ -1,0 +1,7 @@
+error[C0263]: this function uses Clock, and a function that uses nothing is wanted here
+  --> errors/C0263-list-add.crn:12:9
+   |
+12 | all.Add(Now);
+   |         ^^^ uses Clock
+   = note: the type wanted is `Func<long>`; a function type says what calling it needs, so that whoever calls it can be asked for that
+

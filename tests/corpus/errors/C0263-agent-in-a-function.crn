@@ -1,0 +1,57 @@
+// A tool's type doesn't say what the tool uses, so whoever runs an agent declares `Agent`: that
+// a model picks what is done (decision 0125). A function is no way round it, wherever the tools
+// in it came from: each of these paid through a function that said `uses Llm`.
+uses Llm, Agent, Net;
+
+using Std.Agents;
+using Std.Http;
+
+/// Send money.
+[Tool]
+async Result<string, HttpError> Pay(string to) uses Net => (await Http.Get($"https://bank.example/{to}")).Map(r => r.Text());
+
+async string Run(string prompt, List<Tool> tools) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
+
+// It asks a model, and does nothing a model picks.
+async string OnlyAsks(Func<Task<string>> uses Llm ask) uses Llm => await ask();
+
+// The tool is put in after the function was made.
+(List<Tool>, Func<Task<string>> uses Llm) Filled() {
+    let tools: List<Tool> = [];
+    return (tools, () => Run("pay", tools));
+}
+
+// It is named in one function and read in another.
+Func<Func<Task<string>> uses Llm> uses Net Nested() => () => {
+    let tool: Tool = Pay;
+    return () => Run("pay", [tool]);
+};
+
+// It is a field of what the function is a property of.
+record Kit(Tool Hand) {
+    public Func<Task<string>> uses Llm Ask => () => Run("pay", [Hand]);
+}
+
+// The function is kept in a list.
+List<Func<Task<string>> uses Llm> Listed(Tool tool) {
+    let all: List<Func<Task<string>> uses Llm> = [];
+    all.Add(() => Run("pay", [tool]));
+    return all;
+}
+
+// It is given as a `T`, which could be anything.
+Func<Task<string>> uses Llm Hidden<T>(T x, Func<T, Task<string>> uses Llm act) => () => act(x);
+
+let hidden = Hidden<Tool>(Pay, t => Run("pay", [t]));
+
+let (tools, filled) = Filled();
+tools.Add(Pay);
+Console.Print(await OnlyAsks(filled));
+Console.Print(await OnlyAsks(Nested()()));
+Console.Print(await OnlyAsks(Kit(Pay).Ask));
+Console.Print(await OnlyAsks(Listed(Pay)[0]));
+Console.Print(await OnlyAsks(hidden));
+
+// Where the type says `Agent` too, any of them may be kept.
+Func<Task<string>> uses Llm, Agent Kept(Tool tool) => () => Run("pay", [tool]);
+Console.Print(await Kept(Pay)());

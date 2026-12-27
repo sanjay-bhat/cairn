@@ -64,7 +64,7 @@ fn load(paths: &[String]) -> Result<Loaded, String> {
         files: paths.to_vec(),
         ..CheckOptions::default()
     };
-    o.find_project()?;
+    o.find_project().map_err(|why| why.to_string())?;
     if o.files.is_empty() {
         return Err(NOTHING_NAMED.into());
     }

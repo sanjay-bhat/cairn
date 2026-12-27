@@ -1259,6 +1259,62 @@ Record: [0122](../decisions/0122-a-fix-shows-the-line-it-writes.md).
 
 Record: [0123](../decisions/0123-a-statement-can-be-stopped.md).
 
+### 0124: a mistake in the project is an error like any other
+
+**Problem.** A mistake in `cairn.toml` or a migration was a line of text on standard error. `cairn check --format json` printed nothing on standard output, and `cairn mcp` and the language server checked the file as if it belonged to no project: one misspelt type in a migration gave an agent 11 errors in a file that had none.
+
+**Options.** The same line as JSON; checking the files with as much of the project as could be read; or an error with a code and a place, and no file checked until it is gone.
+
+**Chosen.** The last, C0315, from one type that both commands and both servers use. The error's `file` is the one to change. A line of the manifest is never quoted, since it may hold a key.
+
+**Cost.** One mistake in a manifest hides every error in the programs until it is mended, and a manifest's reader stops at its first. `cairn test --format json` still says it as text.
+
+Record: [0124](../decisions/0124-a-mistake-in-the-project-is-an-error.md).
+
+### 0125: an agent, and when it asks first
+
+**Problem.** An agent needs three answers: what makes a function a tool, who runs the loop, and when somebody is asked before a tool does what can't be undone. A tool's answer may hold a stranger's words, and a model can't be relied on to tell them from its instructions.
+
+**Options for asking.** The grant is enough, as in code mode; a yes for every call that changes something; or free until text from outside has come in, and a yes for each such call from then on.
+
+**Chosen.** The last, by the maintainer. `[Tool]` functions, whose names are `Tool` values where one is wanted and charge their `uses` there; `Agent.Run<T>`, a loop written in Cairn over one new host function; arguments read strictly before anyone is asked. What a tool can do is read from its `uses`, on the safe side, since `Net` is one word for reading a page and for paying.
+
+**The first review broke it twice.** A tool kept in a top-level `let` hid what it used from `uses` and from `cairn why`. And an agent run inside a tool began a conversation of its own, so one yes to "hand this to the helper" was a yes to whatever the helper then did. Now a helper's conversation is its caller's, and a tool counts as all it comes to through what it calls.
+
+**The other half was solved by asking for less.** To say what a tool in a value uses, the compiler first followed each value that might hold one. The second review found some it didn't follow, and so did the third. So it stopped following. Whoever has a model pick among tools declares a capability of its own, `Agent`, held by the rules every capability is held by, and whoever names a tool pays for what it uses, where it is named. `cairn why Net` finds the one and `cairn why Agent` the other.
+
+**Cost.** After the first page, every changing call asks, which 0045 called blunt: its tags on values are to replace the rule. A tool that only reads can still tell, by the address it asks for. And the compiler doesn't say which tools are in a value.
+
+Record: [0125](../decisions/0125-an-agent-and-when-it-asks.md).
+
+### 0126: a conversation that remembers
+
+**Problem.** An agent begins with nothing said. A person who asks "and the other order?" needs what came before, tomorrow too, and after a question that failed half way.
+
+**Options.** The spec's sketch, a method that adds a person's words and one that replies; a list of turns the program keeps itself; or a class with one method that asks.
+
+**Chosen.** The class. `chat.Text(...)` and `chat.Ask<T>(...)`, with the tools, the system text and the model fixed for its life, because some models sign their own thinking and refuse it back when anything before it has changed. What a tool did stays when a question fails, so asking again doesn't do it twice. `Save` gives text and `Chat.Open` goes on from it, with whether outside text is in, and every later `0.1.x` reads it.
+
+**Found while writing it down.** Checking the record against the code turned up a way round the rule: a helper that read a letter, in a question that then failed, left its words in the conversation and no mark. The next question could close the shop and nobody was asked. The mark is made when the tool gives its answer now, not when the model is next asked.
+
+**Cost.** A saved conversation has to stay in the program's own store, since whoever can change it can take the mark out. It only grows, until [0054](../decisions/0054-context-is-a-budget.md) is built.
+
+Record: [0126](../decisions/0126-a-conversation-that-remembers.md).
+
+### 0127: a program's tools, for other people's agents
+
+**Problem.** A `[Tool]` could be called by the program's own agent only. Most agents are somebody else's, and speak the Model Context Protocol.
+
+**Options.** A command that offers every tool a project has, `cairn serve --mcp`, as planned since 0033; a function that answers one message, called from the program's own server; or input and output only.
+
+**Chosen.** The function. `Mcp.Answer(request, [GetOrder, Refund])` is a handler for `Http.Serve`, so its limits, its checks, its stop and its log are the server's, and the list of what is offered is written in the program, where naming a tool costs what the tool uses. An agent on the same machine starts the same program with `--listen stdio`. A call that was begun and not answered, by a panic or a stop, is told to the model as one that may have done its work.
+
+**Not asked here.** The rule of [0125](../decisions/0125-an-agent-and-when-it-asks.md) goes by what the model has read, and this model is somewhere else. It is told which tools change something, and asking is up to whoever runs it. An agent that an offered tool runs starts as if a stranger's words had been read.
+
+**Cost.** Whoever can reach the program can call every tool in the list, so the program checks who is calling. No signing in is built.
+
+Record: [0127](../decisions/0127-a-programs-tools-for-other-agents.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

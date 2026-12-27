@@ -1,0 +1,48 @@
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-lent-in-a-list.crn:5:13
+   |
+ 5 |     all.Add(f);
+   |             ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `f` uses nothing, so it can be kept
+ 3 | List<Func<int>> Kept(Func<int> uses Nothing f) {
+
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-lent-in-a-list.crn:6:21
+   |
+ 6 |     all.InsertAt(0, f);
+   |                     ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-lent-in-a-list.crn:12:18
+   |
+12 |     all.PushBack(f);
+   |                  ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `f` uses nothing, so it can be kept
+10 | Deque<Func<int>> Queued(Func<int> uses Nothing f) {
+
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-lent-in-a-list.crn:13:19
+   |
+13 |     all.PushFront(f);
+   |                   ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-lent-in-a-list.crn:17:43
+   |
+17 | Func<int> Folded(Func<int> f) => [1].Fold(f, (a, _) => a);
+   |                                           ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `f` uses nothing, so it can be kept
+17 | Func<int> Folded(Func<int> uses Nothing f) => [1].Fold(f, (a, _) => a);
+
+error[C0264]: `a` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-lent-in-a-list.crn:17:56
+   |
+17 | Func<int> Folded(Func<int> f) => [1].Fold(f, (a, _) => a);
+   |                                                        ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `a`, say what it may use on its type: `uses Nothing`, or the capabilities
+

@@ -254,6 +254,9 @@ impl Database {
         for ns in crate::check::std_ns::opened(files.iter().copied()) {
             decls.extend(crate::check::std_ns::parsed(ns).decls.iter().cloned());
         }
+        decls.extend(crate::check::tool::records(
+            st.seen.iter().flatten().flat_map(|s| &s.renamed.decls),
+        ));
         st.decls = Arc::new(File { decls });
         st.generation += 1;
         if interfaces_changed {
@@ -549,6 +552,8 @@ impl Database {
         // without that file being checked again.
         let collected = self.collected(&mut st);
         let syms = &collected.syms;
+        let tools = crate::check::tool::records(decls.iter());
+        decls.extend(tools);
         let file = File { decls };
         // Each file's text, for the module's table of lines.
         let sources: Vec<crate::diag::SourceFile> = layout
@@ -564,6 +569,7 @@ impl Database {
             file: &file,
             types: &types,
             syms,
+            kept: analyses.iter().map(|a| &a.state).collect(),
             names: &st.names,
             entry: layout.members.iter().position(|m| m.role == Role::Entry),
             root: &layout.root,

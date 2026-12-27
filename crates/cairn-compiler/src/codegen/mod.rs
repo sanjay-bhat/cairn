@@ -112,6 +112,8 @@ pub struct Whole<'a> {
     /// The types the checker gave every file's expressions, together.
     pub types: &'a Types,
     pub syms: &'a Symbols,
+    /// What each file's functions touch and call.
+    pub(crate) kept: Vec<&'a crate::check::state_report::Kept>,
     pub names: &'a crate::project::Names,
     /// The number of the entry file, if the project has one.
     pub entry: Option<usize>,
@@ -144,6 +146,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.steps = whole.steps;
         m.memory_pages = whole.memory_pages;
         m.names = Some(whole.names);
+        m.kept = whole.kept.clone();
         m.consts = Some(whole.consts);
         m.sources = whole.sources;
         m.root = whole.root.to_string();
@@ -198,7 +201,29 @@ fn compile_options(
         m.test_mode = tests;
         m.steps = steps;
         m.sources = source.map(std::slice::from_ref).unwrap_or(&[]);
+        m.kept = vec![&analysis.state];
         finish_program(m)
+    })
+}
+
+/// The module of a program with all of each standard library file it opens, called or not.
+#[cfg(test)]
+pub(crate) fn compile_whole_library(
+    file: &File,
+    analysis: &Analysis,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    crate::with_big_stack(|| {
+        let opened = crate::check::std_ns::opened(std::iter::once(file));
+        let joined = crate::check::std_ns::joined(file, &opened);
+        let mut types = crate::check::Types::default();
+        types.absorb(&analysis.types);
+        for ns in &opened {
+            types.absorb(&crate::check::std_ns::analysis(ns).types);
+        }
+        let mut m = Gen::new(&joined, &types, &analysis.syms);
+        m.whole_library = true;
+        m.kept = vec![&analysis.state];
+        finish_program(m).map(|(bytes, _)| bytes)
     })
 }
 
@@ -762,6 +787,10 @@ struct Gen<'a> {
     json_types: std::collections::BTreeMap<String, String>,
     /// What the program's doc comments say of its types, read when a schema first needs it.
     docs: Option<crate::schema::Docs>,
+    /// What each file's functions touch and call, and what each tool counts as by it
+    /// (decision 0125), worked out when a tool is first made a value.
+    kept: Vec<&'a crate::check::state_report::Kept>,
+    tools: Option<HashMap<String, crate::check::tool::Said>>,
     globals: Vec<UserGlobal>,
     /// Which each top-level `let` is, from 1 in the order they run, by where it is written.
     lets: HashMap<u32, u32>,
@@ -795,6 +824,9 @@ struct Gen<'a> {
     /// Whether to count the program's steps (decision 0093): one at each entry to a
     /// function or lambda the program wrote, and one at each turn of a loop it wrote.
     steps: bool,
+    /// Whether the standard library's functions are compiled though nothing calls them, as
+    /// the program's own are: only its own tests want them all.
+    whole_library: bool,
     tests: Vec<TestInfo>,
     test_decls: Vec<&'a TestDecl>,
     /// The function the entry export points at: `Main` for top-level statements, or the
@@ -803,6 +835,13 @@ struct Gen<'a> {
 }
 
 impl<'a> Gen<'a> {
+    /// What each tool of the program counts as when an agent decides whether to ask.
+    fn tools_count_as(&mut self) -> &HashMap<String, crate::check::tool::Said> {
+        let (kept, syms, file) = (&self.kept, self.syms, self.file);
+        self.tools
+            .get_or_insert_with(|| crate::check::state_report::tools_count_as(kept, syms, file))
+    }
+
     /// The full name of what `name`, written at `at`, means: itself in a program of one
     /// file (decision 0039).
     fn full(&self, name: &str, at: Span) -> String {
@@ -981,6 +1020,8 @@ impl<'a> Gen<'a> {
             json_descs: Vec::new(),
             json_types: std::collections::BTreeMap::new(),
             docs: None,
+            kept: Vec::new(),
+            tools: None,
             globals: Vec::new(),
             lets: HashMap::new(),
             global_names: HashMap::new(),
@@ -999,6 +1040,7 @@ impl<'a> Gen<'a> {
             left: Vec::new(),
             test_mode: false,
             steps: false,
+            whole_library: false,
             tests: Vec::new(),
             test_decls: Vec::new(),
             entry: None,
@@ -1159,6 +1201,9 @@ impl<'a> Gen<'a> {
             if !f.decl.generics.is_empty() || (f.decl.body.is_none() && !bound) {
                 continue; // reported where they're called
             }
+            if !self.seeds(f.decl.name.span) {
+                continue;
+            }
             let key = FuncKey::User(i);
             self.func(key);
             self.user_body(i);
@@ -1316,10 +1361,19 @@ impl<'a> Gen<'a> {
                     self.bodies.insert(key, body);
                 }
                 FuncKey::Member(id) => self.member_body(id),
+                // One of the standard library's, which something called.
+                FuncKey::User(i) => self.user_body(i),
                 _ => {}
             }
         }
         self.say_what_is_read();
+    }
+
+    /// Whether what is declared at `span` is compiled though nothing calls it, so that its
+    /// errors are reported: what the program wrote. The standard library's functions have no
+    /// errors (`std_ns`'s tests compile them all), and one nothing calls would only be carried.
+    fn seeds(&self, span: Span) -> bool {
+        self.whole_library || !crate::check::std_ns::is_std(span)
     }
 
     /// Adds to each offered function's line the last of the top-level values it needs, itself
@@ -3208,24 +3262,38 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// program has no local, function, type, or method of the type it is written in, by
     /// that name. The call and `makes_buffer` both ask this, so that a buffer a program's
     /// own `Bytes` gave is never freed as a temporary of the language's.
-    pub(super) fn language_s_own(&self, name: &str) -> bool {
+    ///
+    /// `typed` says that the call has type arguments (`Buffer<int>(n)`).
+    pub(super) fn language_s_own(&self, name: &str, typed: bool) -> bool {
         let method = match (&self.owner, self.not_the_interfaces(name)) {
-            (Some(owner), false) => self.m.method_sig(owner, name).is_some(),
+            (Some(owner), false) => self
+                .m
+                .method_sig(owner, name)
+                .is_some_and(|sig| !typed || !sig.generics.is_empty()),
             _ => false,
         };
-        self.lookup(name).is_none()
+        self.called(name, typed).is_none()
             && self.fn_index(name).is_none()
             && !self.has_type(name)
             && !method
     }
 
+    /// The variable a call by the bare `name` calls, if it calls one. With type arguments,
+    /// `typed`, a field of the type the code is in is passed over, as the checker does: what
+    /// takes them is a generic method, a function or a type.
+    fn called(&self, name: &str, typed: bool) -> Option<Var> {
+        self.lookup(name)
+            .filter(|v| !(typed && matches!(v, Var::Field { .. })))
+    }
+
     fn makes_buffer_inner(&self, e: &Expr) -> bool {
-        let builtin = |name: &str| self.language_s_own(name);
         match &e.kind {
             ExprKind::Call { callee, args } => match &callee.kind {
-                ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1 && builtin("Bytes"),
+                ExprKind::Name(id) => {
+                    id.name == "Bytes" && args.len() == 1 && self.language_s_own("Bytes", false)
+                }
                 ExprKind::Generic { base, .. } => {
-                    matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && builtin("Buffer"))
+                    matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && self.language_s_own("Buffer", true))
                 }
                 ExprKind::Field { base, name } => matches!(
                     (self.ty(base), name.name.as_str()),
@@ -3883,7 +3951,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Field { base, name } => {
                 if let Some(full) = self.written_in_full(e) {
                     if let Some(&i) = self.m.fn_names.get(&full) {
-                        return self.fn_value(i, e.span);
+                        return self.named_fn(i, e.span);
                     }
                     if let Some(written) = self.constant(&full, e.span) {
                         return written;
@@ -4030,7 +4098,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             None if self.fn_index(&id.name).is_some() => {
                 let i = self.fn_index(&id.name).expect("just looked up");
-                self.fn_value(i, span)
+                self.named_fn(i, span)
             }
             None => {
                 if let Some(written) = self.constant(&id.name, span) {
@@ -4416,6 +4484,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
             | Ty::Set(_)
             | Ty::Deque(_)
             | Ty::Buffer(_) => return Err(()),
+            // The checker refuses to print one it can see (C0204). In generic code, and behind
+            // an interface, it can't.
+            Ty::Func(..) | Ty::Task(_) | Ty::Stream(_) => {
+                self.emit(Instruction::Drop);
+                self.string_const(match t {
+                    Ty::Task(_) => "a task",
+                    Ty::Stream(_) => "a stream",
+                    _ => "a function",
+                });
+            }
             other => {
                 let (what, phase) = type_feature(other);
                 return self.unsupported(&format!("converting {what} to a string"), phase, span);
@@ -5034,6 +5112,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         // `Id<int>(1)` and `Box<int>(1)`: the checker recorded the types with the call.
+        let typed = matches!(&callee.kind, ExprKind::Generic { base, .. }
+            if matches!(base.kind, ExprKind::Name(_)));
         let callee = match &callee.kind {
             ExprKind::Generic { base, .. }
                 if matches!(base.kind, ExprKind::Name(_) | ExprKind::Field { .. }) =>
@@ -5049,13 +5129,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             // The language's own, unless the program has declared the name: a function
             // called `Bytes` that gave a buffer was passed over for this, without a word.
             // (`makes_buffer` asks the same, and the two change together.)
-            if ["Bytes", "Buffer"].contains(&id.name.as_str()) && self.language_s_own(&id.name) {
+            if ["Bytes", "Buffer"].contains(&id.name.as_str())
+                && self.language_s_own(&id.name, typed)
+            {
                 return self.new_buffer(&here, &length.value, span);
             }
         }
         // `Set<int>()`, `Deque<Job>()`, `Map<string, int>()`, `List<int>()`: an empty one.
         if let (ExprKind::Name(id), true) = (&callee.kind, args.is_empty()) {
-            if self.lookup(&id.name).is_none() {
+            if self.called(&id.name, typed).is_none() {
                 match (id.name.as_str(), &here) {
                     ("Map", Ty::Map(..)) | ("Set", Ty::Set(_)) => return self.new_map(&here, span),
                     ("Deque", Ty::Deque(_)) => return self.new_deque(&here, span),
@@ -5065,7 +5147,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         match &callee.kind {
-            ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
+            ExprKind::Name(id) if self.called(&id.name, typed).is_none() => {
                 // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases before anything
                 // a type declares, as the checker has it (`builtin_ctor`): a method named
                 // `Err` is reached as `this.Err(...)`.
@@ -5084,7 +5166,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 // Inside a method, the type's own methods come next, as in the checker.
                 let mine = !self.not_the_interfaces(&id.name);
                 if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
-                    if let Some(sig) = self.m.method_sig(&owner, &id.name) {
+                    let sig = self.m.method_sig(&owner, &id.name);
+                    if let Some(sig) = sig.filter(|s| !typed || !s.generics.is_empty()) {
                         if !sig.is_static {
                             self.emit(Instruction::LocalGet(this));
                         }

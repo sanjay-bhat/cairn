@@ -21,6 +21,7 @@ pub mod std_ns;
 pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
+pub mod tool;
 pub mod ty;
 mod unchanged;
 pub mod uses;
@@ -524,6 +525,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         c.unread_tasks();
         c.diags.extend(early::early_reads(file));
         c.diags.extend(attrs::unknown(file));
+        c.diags.extend(tool::misplaced(file));
         c.param_name_fixes();
         if let Some(names) = names {
             for d in &mut c.diags {
@@ -1351,7 +1353,7 @@ impl Checker<'_> {
     /// "a function" or "a task", if one is somewhere inside `t`: in its type arguments, or
     /// in a field of a record or an enum's case, whose text shows its fields. A class
     /// prints as its name, and a type with its own `ToString` chooses its text.
-    fn holds_unprintable(
+    pub(in crate::check) fn holds_unprintable(
         &self,
         t: &Ty,
         own_text: bool,
@@ -2643,17 +2645,15 @@ impl Checker<'_> {
     /// A standard namespace's type named by a file that hasn't opened it: the line to
     /// add is the certain fix (decisions 0077 and 0081).
     fn needs_using(&mut self, ns: &std_ns::Namespace, name: &str, span: Span) {
-        self.err(
-            Diagnostic::error("C0202", format!("unknown name `{name}`"), span)
-                .with_label(format!("`{name}` is in `{}`", ns.path))
-                .with_certain_fix(
-                    format!("add `using {};` at the top of the file", ns.path),
-                    vec![Edit {
-                        span: Span::at(self.base),
-                        replacement: format!("using {};\n", ns.path),
-                    }],
-                ),
-        );
+        let d = Diagnostic::error("C0202", format!("unknown name `{name}`"), span);
+        let types = Arc::clone(&self.type_names);
+        self.err(std_ns::not_opened(
+            d,
+            ns,
+            name,
+            Span::at(self.base),
+            types.keys(),
+        ));
     }
 
     /// `Std.Json.Json`, a standard namespace's type written in full: the name it means,
@@ -2733,13 +2733,43 @@ impl Checker<'_> {
             }
         }
         let Some(def) = self.def(tn) else { return };
-        let Some(&at) = def.private_members.get(name) else {
+        if let Some(&at) = def.private_members.get(name) {
+            let owner = crate::project::short(&def.name).to_string();
+            self.private_member(at, &owner, name, span);
+        }
+    }
+
+    /// The same for what an `extend` block added to `base`, a type the program didn't
+    /// declare: `extend int { private int Twice() => this * 2; }`.
+    fn reach_added(&mut self, base: &Ty, name: &Ident) {
+        let at = self
+            .syms
+            .ext(base)
+            .and_then(|d| d.private_members.get(&name.name));
+        if let Some(&at) = at {
+            self.private_member(at, &base.to_string(), &name.name, name.span);
+        }
+    }
+
+    /// And for a static one, on the type named before the dot: `int.Zero()`.
+    fn reach_added_static(&mut self, base: &Expr, name: &Ident) {
+        let ExprKind::Name(id) = &base.kind else {
             return;
         };
-        if at.file() == Span::at(self.base).file() {
+        let added = self.syms.ext_named(&id.name);
+        if let Some(&at) = added.and_then(|(_, d)| d.private_members.get(&name.name)) {
+            self.private_member(at, &id.name, &name.name, name.span);
+        }
+    }
+
+    /// Reports a use, from another file, of `owner`'s member `name`, which is `private` and
+    /// declared at `at`.
+    fn private_member(&mut self, at: Span, owner: &str, name: &str, span: Span) {
+        if at.file() == Span::at(self.base).file()
+            || (std_ns::is_std(at) && std_ns::is_std(Span::at(self.base)))
+        {
             return;
         }
-        let owner = crate::project::short(&def.name);
         let what = match name {
             symbols::PRIVATE_CTOR => format!("{owner}'s constructor"),
             name => format!("{owner}.{name}"),
@@ -3383,6 +3413,7 @@ impl Checker<'_> {
                     if owner.is_none() && item.attrs.iter().any(|a| a.path.to_string() == "Tool") {
                         let key = self.full(&sig.name);
                         self.note_tool(key, f.name.span);
+                        self.tool_declared(item, f, &sig);
                     }
                     self.function(f, &sig, owner, item.is_static);
                 }
@@ -4985,6 +5016,11 @@ impl Checker<'_> {
                     }
                 }
                 // Its value may be followed (`state.rs`).
+                if let (PatternKind::Name(id), Some(e), false) = (&pat.kind, init, *mutable) {
+                    if self.written_out(e) {
+                        self.state.plain.insert(id.span.start);
+                    }
+                }
                 let followed = match (&pat.kind, init) {
                     (PatternKind::Name(id), Some(e)) => self.follow_let(id, e, declared.is_some()),
                     _ => None,
@@ -5288,6 +5324,9 @@ impl Checker<'_> {
         let mut t = self.expr_inner(e, expected);
         self.depth -= 1;
         self.mention(e, &t, lent);
+        if let (Ty::Func(..), Some(wanted)) = (&t, expected) {
+            t = self.as_tool(e, t, wanted);
+        }
         // A type is copied wherever it is used, and `(a, a)` doubles one: thirty lines of
         // that would be a type of a billion parts. Stop long before it costs anything.
         let parts = t.parts_up_to(MAX_TYPE_PARTS);
@@ -5498,6 +5537,7 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 if let Some(sig) = self.ext_static(base, &name.name) {
+                    self.reach_added_static(base, name);
                     return self.as_value(&sig);
                 }
                 if self.built_type_member(base, name) {
@@ -6613,7 +6653,9 @@ impl Checker<'_> {
         match self.names {
             Some(names) => candidates.extend(names.visible(Span::at(self.base))),
             None => {
-                candidates.extend(self.syms.funcs.keys().map(String::as_str));
+                // The library's own functions are no program's to call.
+                let own = self.syms.funcs.iter().filter(|f| !std_ns::is_std(f.1.span));
+                candidates.extend(own.map(|f| f.0.as_str()));
                 candidates.extend(self.syms.types.keys().map(String::as_str));
             }
         }
@@ -6631,6 +6673,11 @@ impl Checker<'_> {
     /// member of the type the code is in, a top-level function or a type, in the order
     /// the checker itself looks. Every path that resolves a bare name calls this once.
     fn note_name(&mut self, id: &Ident) {
+        self.note_name_as(id, true);
+    }
+
+    /// The same, where `members` says whether it may be a member of the type the code is in.
+    fn note_name_as(&mut self, id: &Ident, members: bool) {
         if let Some(l) = self.lookup_local(&id.name) {
             let def = l.def;
             if !def.is_empty() {
@@ -6639,7 +6686,7 @@ impl Checker<'_> {
             self.touch_value(id, false);
             return;
         }
-        let named = if self.self_member(&id.name).is_some() {
+        let named = if members && self.self_member(&id.name).is_some() {
             // In an `extend` block of another file than the member's, say.
             if let Some(owner) = self.ctx.self_def.clone() {
                 self.reach(&owner, &id.name, id.span);
@@ -6678,6 +6725,30 @@ impl Checker<'_> {
         if self.ctx.self_def.is_some() {
             self.resolved.insert((span.start, span.end), r);
         }
+    }
+
+    /// The method `name` of the type the code is in, and that type.
+    fn own_method(&self, name: &str) -> Option<(String, FnSig)> {
+        let owner = self.ctx.self_def.clone()?;
+        let sig = self.method_of(&owner, name)?;
+        Some((owner, sig))
+    }
+
+    /// A call of it by its bare name with type arguments: `Same<int>(2)`.
+    fn own_call(
+        &mut self,
+        owner: &str,
+        sig: &FnSig,
+        tys: Vec<Ty>,
+        args: &[Arg],
+        id: &Ident,
+        span: Span,
+    ) -> Ty {
+        let subst = match &self.ctx.self_ty {
+            Some(Ty::Named(n, targs)) if n == owner => self.type_subst(n, targs),
+            _ => Vec::new(),
+        };
+        self.call_sig(sig, &subst, Some(&tys), args, &id.name, span)
     }
 
     /// What kind of member of the current type `name` is, if it is one.
@@ -6790,9 +6861,16 @@ impl Checker<'_> {
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
             self.reach(tn, &name.name, name.span);
             self.note_member(tn, &name.name);
+            // What doesn't exist here has no type here: the library's own may be of a type
+            // no program can write.
+            let field = self.def(tn).is_some_and(|d| d.field(&name.name).is_some());
+            if field && self.walled(tn).is_some() {
+                return Ty::Unknown;
+            }
         }
         // What an `extend` block added to a type the program didn't declare.
         if self.syms.ext(base).is_some() {
+            self.reach_added(base, name);
             self.note_member(&base.to_string(), &name.name);
         }
         if let Some(def) = self.syms.ext(base) {
@@ -8541,8 +8619,19 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 if let ExprKind::Name(id) = &base.kind {
-                    self.note_name(id);
+                    // Type arguments are for what takes some. A generic method of the type
+                    // the code is in comes first, as it does without them, and any other
+                    // member of that name is passed over. The code generator has the same
+                    // order (`FnGen::called`): where the two differed, a call was checked as
+                    // a function's and ran the method's code, whatever that used.
+                    let own = self.own_method(&id.name);
+                    let own = own.filter(|(_, sig)| !sig.generics.is_empty());
+                    self.note_name_as(id, own.is_some());
                     if self.lookup_local(&id.name).is_none() {
+                        if let Some((owner, sig)) = own {
+                            self.value(base, None);
+                            return self.own_call(&owner, &sig, tys, args, id, span);
+                        }
                         if self.def(&id.name).is_some() {
                             let full = self.full(&id.name);
                             return self.construct(&full, Some(tys), args, expected, span, id.span);
@@ -8618,6 +8707,7 @@ impl Checker<'_> {
                     }
                     // `int.Zero<T>()`, `3.As<T>()`: what an `extend` block added.
                     if let Some(sig) = self.ext_static(inner, &name.name) {
+                        self.reach_added_static(inner, name);
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
                     }
                     // `Buffer.Count<T>(n)`: a built-in type has no such member.
@@ -8630,12 +8720,18 @@ impl Checker<'_> {
                         return self.js_value_call(name, Some(&tys), args, span);
                     }
                     if let Some(sig) = self.ext_method(&bt, &name.name) {
+                        self.reach_added(&bt, name);
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
                     }
-                    if self.memberless(&bt, &name.name) {
+                    let timed = matches!(bt, Ty::Task(_)) && name.name == "WithTimeout";
+                    if !timed && self.memberless(&bt, &name.name) {
                         self.no_members(&bt, name);
                         self.args_unknown(args);
                         return Ty::Unknown;
+                    }
+                    if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
+                        self.reach(tn, &name.name, name.span);
+                        self.note_member(tn, &name.name);
                     }
                     if let Ty::Named(tn, targs2) = &bt {
                         if let Some(sig) = self.method_of(tn, &name.name) {
@@ -8668,23 +8764,59 @@ impl Checker<'_> {
                             );
                         }
                     }
+                    // `xs.Count<int>(4)`, `xs.Get<int>("a")`: nothing the language's own types
+                    // have takes type arguments. Read as the call without them, which is what
+                    // is built, and which says what else is wrong with it (fuzz seed 1730:
+                    // the first checked clean, and couldn't be built). A warning, since the
+                    // second always ran.
+                    let language_s = !bt.is_vague()
+                        && !matches!(
+                            bt,
+                            Ty::Named(..) | Ty::TypeName(_) | Ty::Param(_) | Ty::Never
+                        );
+                    if language_s {
+                        let before = self.errors;
+                        let t = if timed {
+                            self.with_timeout(inner, name, args, span)
+                        } else {
+                            self.receiver = members::receiver(inner);
+                            self.call_member(bt, name, args, expected, span)
+                        };
+                        if self.errors == before {
+                            let given = Span::new(name.span.end as usize, callee.span.end as usize);
+                            let mut d = Diagnostic::warning(
+                                "C0318",
+                                format!("`{}` takes no type arguments", name.name),
+                                given,
+                            )
+                            .with_label("these do nothing: the values say what the types are");
+                            // Not what somebody wrote about them, in a comment.
+                            let from = given.start as usize - self.base as usize;
+                            let text = &self.src[from..given.end as usize - self.base as usize];
+                            if !text.contains("/*") && !text.contains("//") {
+                                d = d.with_certain_fix(
+                                    "leave them out",
+                                    vec![Edit {
+                                        span: given,
+                                        replacement: String::new(),
+                                    }],
+                                );
+                            }
+                            self.err(d);
+                        }
+                        return t;
+                    }
                     self.args_unknown(args);
                     return Ty::Unknown;
                 }
-                // A method of the type the code is in, called by its bare name with type
-                // arguments (`Same<int>(2)`): checked like any call, their number included.
+                // A method of the type the code is in that takes no type arguments, and is
+                // given some: checked like any call, their number included.
                 if let ExprKind::Name(id) = &base.kind {
-                    let own = self.ctx.self_def.clone().and_then(|n| {
-                        let sig = self.method_of(&n, &id.name)?;
-                        Some((n, sig))
-                    });
-                    if let (Some((owner, sig)), None) = (own, self.lookup_local(&id.name)) {
-                        let subst = match &self.ctx.self_ty {
-                            Some(Ty::Named(n, targs)) if *n == owner => self.type_subst(n, targs),
-                            _ => Vec::new(),
-                        };
+                    if let (Some((owner, sig)), None) =
+                        (self.own_method(&id.name), self.lookup_local(&id.name))
+                    {
                         self.value(base, None);
-                        return self.call_sig(&sig, &subst, Some(&tys), args, &id.name, span);
+                        return self.own_call(&owner, &sig, tys, args, id, span);
                     }
                 }
                 // Type arguments on something that takes none: `None<T>(n)`, `x<int>()`.
@@ -8799,6 +8931,7 @@ impl Checker<'_> {
                     }
                 }
                 if let Some(sig) = self.ext_static(base, &name.name) {
+                    self.reach_added_static(base, name);
                     return self.call_sig(&sig, &[], None, args, &name.name, span);
                 }
                 if self.built_type_member(base, name) {
@@ -9441,6 +9574,7 @@ impl Checker<'_> {
         }
         // What an `extend` block added to a type the program didn't declare.
         if let Some(sig) = self.ext_method(&bt, &name.name) {
+            self.reach_added(&bt, name);
             self.note_member(&bt.to_string(), &name.name);
             return self.call_sig(&sig, &[], None, args, &name.name, span);
         }
@@ -10019,6 +10153,9 @@ impl Checker<'_> {
         };
         let params = def.ctor.clone().unwrap_or_default();
         let inferred = self.check_args(&params, &subst, args, tn, span, &def.generics);
+        if std_ns::names_a_model(def.span, &def.name) {
+            self.model_named(&params, args, tn, span);
+        }
         for (n, t) in inferred {
             if !subst.iter().any(|(m, _)| *m == n) {
                 subst.push((n, t));
@@ -10043,14 +10180,17 @@ impl Checker<'_> {
     /// `Llm.Ask<Review>(text, model: "fast")` in a project: the model it names has to be one
     /// `cairn.toml` does (decision 0114), or nobody would know until a customer asked. One
     /// worked out while running is the host's to refuse.
-    fn model_named(&mut self, args: &[Arg], label: &str, span: Span) {
+    fn model_named(&mut self, params: &[ParamSig], args: &[Arg], label: &str, span: Span) {
         let Some(models) = self.models else { return };
         let named = args.iter().find(|a| match &a.name {
             Some(n) => n.name == "model",
             None => false,
         });
-        let third = || args.iter().filter(|a| a.name.is_none()).nth(2);
-        let given = named.or_else(third).map(|a| &a.value);
+        let unnamed = || {
+            let at = params.iter().position(|p| p.name == "model")?;
+            args.iter().filter(|a| a.name.is_none()).nth(at)
+        };
+        let given = named.or_else(unnamed).map(|a| &a.value);
         let (name, at) = match given.map(|e| (&e.kind, e.span)) {
             None => ("default", span),
             Some((ExprKind::Lit(Lit::Str(parts)), at)) => match &parts[..] {
@@ -10220,7 +10360,7 @@ impl Checker<'_> {
             }
         }
         if std_ns::names_a_model(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
-            self.model_named(args, label, span);
+            self.model_named(&sig.params, args, label, span);
         }
         if !sig.generics.is_empty() {
             let args = sig

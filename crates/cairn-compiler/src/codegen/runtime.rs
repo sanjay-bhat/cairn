@@ -669,20 +669,24 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
 
 /// The loader, with `llm.mjs` read into it where it says `@join llm` (decision 0114). That
 /// one is a file of its own, whose `export`s are for `scripts/test-llm.mjs`: joined, its names
-/// are the loader's. `db.mjs` goes in where it says `@join db` (decision 0113), without what it
+/// are the loader's. So is `mcp.mjs` (decision 0127, `tests/host/mcp-server.mjs`). `db.mjs` goes in where it says `@join db` (decision 0113), without what it
 /// needs only alone and what only `cairn db` uses, and before it, between two `@text` lines, what
 /// a process of its own runs (decision 0123): `as_shipped` makes one string of that.
 fn whole_loader() -> &'static str {
     static WHOLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     WHOLE.get_or_init(|| {
-        let mut out = String::with_capacity(LOADER.len() + LLM.len());
+        let mut out = String::with_capacity(LOADER.len() + LLM.len() + MCP.len());
         for line in LOADER.lines() {
-            if !line.starts_with("// @join llm") {
+            let part = if line.starts_with("// @join llm") {
+                LLM
+            } else if line.starts_with("// @join mcp") {
+                MCP
+            } else {
                 out.push_str(line);
                 out.push('\n');
                 continue;
-            }
-            for line in LLM.lines() {
+            };
+            for line in part.lines() {
                 out.push_str(line.strip_prefix("export ").unwrap_or(line));
                 out.push('\n');
             }
@@ -699,6 +703,7 @@ fn whole_loader() -> &'static str {
 
 const LOADER: &str = include_str!("loader.mjs");
 const LLM: &str = include_str!("llm.mjs");
+const MCP: &str = include_str!("mcp.mjs");
 const DB_SQLITE: &str = include_str!("db-sqlite.mjs");
 const DB_ENGINE: &str = include_str!("db-engine.mjs");
 const DB: &str = include_str!("db.mjs");
@@ -751,7 +756,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 12], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 17], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -763,6 +768,10 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // `Std.Ai`'s questions to a model (decision 0114), which go out as `Std.Http`'s requests
     // do, so that part comes along.
     let llm = own.iter().any(|m| m == "cairn:llm");
+    // An agent's part of it (decision 0125).
+    let steps = super::externs_lines(wasm)
+        .iter()
+        .any(|l| l.contains("\"module\":\"cairn:llm\",\"js\":\"step\""));
     // The loader's own request function, for a module `Std.Http` is joined to.
     let requests = own.iter().any(|m| m == "cairn:http");
     let http = llm || requests;
@@ -770,6 +779,8 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let crypto = own.iter().any(|m| m == "cairn:crypto");
     // `Std.Dom`'s page kit (decision 0085).
     let dom = own.iter().any(|m| m == "cairn:dom");
+    // `Std.Mcp`'s half of the protocol (decision 0127).
+    let mcp = own.iter().any(|m| m == "cairn:mcp");
     // `Std.Env`'s settings and secrets (decision 0100).
     let env = own.iter().any(|m| m == "cairn:env");
     // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
@@ -777,6 +788,13 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
+    // A stream from JavaScript, and a function lent to it (decision 0085).
+    let bound = |what: &str| super::externs_lines(wasm).iter().any(|l| l.contains(what));
+    let (streams, lends) = (bound("\"stream\":\""), bound("\"fn\":"));
+    // The program's `public` functions, for JavaScript to call (decision 0049).
+    let offers = super::exports_lines(wasm)
+        .iter()
+        .any(|l| l.contains("\"export\":"));
     // `Std.Db`'s database (decision 0113).
     let db = own.iter().any(|m| m == "cairn:db");
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -784,7 +802,8 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .entry([
-            logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, db,
+            logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
+            db, streams, lends, mcp, offers,
         ])
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
@@ -796,6 +815,16 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                 // The part itself, and what it needs of the rest.
                 for region in LLM_REGIONS {
                     src = without_region(&src, region, "");
+                }
+            }
+            if llm && !steps {
+                for region in AGENT_REGIONS {
+                    src = without_region(&src, region, "");
+                }
+            }
+            if !mcp {
+                for name in MCP_REGIONS {
+                    src = without_region(&src, name, "");
                 }
             }
             if !db {
@@ -854,6 +883,20 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                     "const OWN_SERVE = null;\nconst makeServer = null;\nconst commandServes = null;",
                 );
             }
+            // Inside the bindings' part, so before it.
+            if !streams {
+                for name in STREAM_REGIONS {
+                    src = without_region(&src, name, "");
+                }
+            }
+            if !lends {
+                src = without_region(&src, "bind-lent", "");
+            }
+            if !offers {
+                for name in OFFER_REGIONS {
+                    src = without_region(&src, name, "");
+                }
+            }
             if !bindings {
                 src = without_region(
                     &src,
@@ -866,6 +909,25 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let quoted = crate::diag::json_str(wasm_file_name);
     shipped.replace("\"__CAIRN_WASM__\"", &quoted)
 }
+
+/// What only a program with a stream from JavaScript has of the bindings.
+const STREAM_REGIONS: [&str; 2] = ["bind-streams", "bind-next"];
+
+/// What only a program with a `public` function that JavaScript may call has of them.
+const OFFER_REGIONS: [&str; 2] = ["bind-offers", "bind-offered"];
+
+/// What only a program that offers its tools to agents has (decision 0127).
+const MCP_REGIONS: [&str; 6] = [
+    "mcp",
+    "mcp-log",
+    "mcp-open",
+    "mcp-alone",
+    "mcp-given",
+    "mcp-over",
+];
+
+/// Those only a program with an agent has (decision 0125).
+const AGENT_REGIONS: [&str; 2] = ["llm-steps", "llm-step"];
 
 /// The regions of the loader only a module that asks a model has.
 const LLM_REGIONS: [&str; 7] = [
@@ -1068,6 +1130,20 @@ mod loader_tests {
             loader_js_for("p.wasm", &m)
         };
         assert!(has(&binding, "function fromShape") && !has(&binding, "log_record"));
+        // What makes a program's `public` functions JavaScript's to call goes with a program
+        // that has one.
+        let offering = {
+            let mut m = bare.clone();
+            m.extend(super::super::lines_of(super::super::EXPORTS, &[
+                "{\"name\":\"F\",\"export\":\"cairn.x.0\",\"params\":[],\"names\":[],\"ret\":\"void\"}"
+                    .to_string(),
+                "{\"types\":{}}".to_string(),
+            ]));
+            loader_js_for("p.wasm", &m)
+        };
+        for part in ["function offeredFunctions", "defineProperty(out, OFFERED"] {
+            assert!(has(&offering, part) && !has(&binding, part), "{part}");
+        }
         assert!(
             has(&timing, "host_sleep"),
             "the host-wait region went with the host's"
@@ -1148,6 +1224,12 @@ mod loader_tests {
         ] {
             assert!(has(&asking, part) && !has(&silent, part), "{part}");
         }
+        // An agent's part of it goes with a binding of `step` (decision 0125).
+        let step = "{\"name\":\"Step\",\"module\":\"cairn:llm\",\"js\":\"step\",\"params\":[],\"ret\":\"void\"}";
+        let agent = with(&bare, &[ask, step]);
+        for part in ["LLM_STEPS", "LLM_TURNS", "cache_control", "tool_result"] {
+            assert!(has(&agent, part) && !has(&asking, part), "{part}");
+        }
         // `Std.Db`'s goes with a binding of `cairn:db`.
         let open = "{\"name\":\"Open\",\"module\":\"cairn:db\",\"js\":\"open\",\"params\":[],\"ret\":\"void\"}";
         let keeping = with(&bare, &[open]);
@@ -1161,8 +1243,39 @@ mod loader_tests {
             assert!(has(&keeping, part) && !has(&silent, part), "{part}");
             assert!(!has(&asking, part), "{part}");
         }
+        // `Std.Mcp`'s goes with a binding of `cairn:mcp`.
+        let read = "{\"name\":\"Read\",\"module\":\"cairn:mcp\",\"js\":\"read\",\"params\":[],\"ret\":\"void\"}";
+        let offering = with(&bare, &[read]);
+        for part in [
+            "mcpRead",
+            "mcpGave",
+            "OWN_MODULES[\"cairn:mcp\"]",
+            "await mcpAlone()",
+        ] {
+            assert!(has(&offering, part) && !has(&silent, part), "{part}");
+            assert!(!has(&agent, part), "{part}");
+        }
+        // A stream from JavaScript, and a function lent to it, each go with a binding that has
+        // one (decision 0085).
+        let ticks = "{\"name\":\"Ticks\",\"module\":\"./a.mjs\",\"js\":\"ticks\",\"params\":[],\"ret\":\"void\",\"stream\":\"open\"}";
+        let each = "{\"name\":\"Each\",\"module\":\"./a.mjs\",\"js\":\"each\",\"params\":[{\"fn\":\"0\",\"params\":[],\"ret\":\"void\"}],\"ret\":\"void\"}";
+        let (flowing, lending) = (with(&bare, &[ticks]), with(&bare, &[each]));
+        for part in ["const closeIt =", "x.stream === \"next\""] {
+            assert!(
+                has(&flowing, part) && !has(&lending, part) && !has(&asking, part),
+                "{part}"
+            );
+        }
+        for part in ["const lend =", "hooks.lent(d.fn)"] {
+            assert!(has(&lending, part) && !has(&asking, part), "{part}");
+        }
         // A program that uses every part has the whole loader, but for what is a test's.
-        let every = with(&all, &[send, next, digest, find, get, ask, open]);
+        let every = with(
+            &all,
+            &[
+                send, next, digest, find, get, ask, step, open, read, ticks, each,
+            ],
+        );
         for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
             assert!(!has(&every, part), "{part}");
         }
@@ -1185,6 +1298,9 @@ mod loader_tests {
             "host-wait",
             "secrets",
             "bindings",
+            "bind-lent",
+            "bind-offers",
+            "bind-offered",
             "json",
             "http",
             "workerd",
@@ -1192,9 +1308,15 @@ mod loader_tests {
             "crypto",
             "dom",
             "env",
+            "mcp",
+            "mcp-open",
+            "mcp-alone",
+            "mcp-given",
         ]
         .iter()
         .chain(&LLM_REGIONS)
+        .chain(&AGENT_REGIONS)
+        .chain(&STREAM_REGIONS)
         .chain(&DB_REGIONS)
         .chain(&TEST_REGIONS)
         .chain(HTTP_REGIONS.iter().map(|(name, _)| name))

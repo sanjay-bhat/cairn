@@ -207,7 +207,7 @@ async function ask(command, target, pins = false, extra = {}) {
     if (paths.length === 0) throw new Error("this project has no `.crn` files under `src/` or `tests/`");
   }
   const c = await compile();
-  if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
+  if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
   return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
 }
 
@@ -224,7 +224,7 @@ Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch a
 
 cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
-cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
+cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder]
 cairn db migrate [--apply] [--format text|json] [project folder]
 cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
@@ -265,7 +265,9 @@ const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, 
                            spend on it (50 and 200000 unless you say), and \`url\` is another
                            address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`
   --module <name>=<file>   The JavaScript module the program binds by that name
-  --listen <address:port>  Where a program that serves listens
+  --listen <address:port>  Where a program that serves listens. \`--listen stdio\` is for an agent
+                           that starts the program for its tools (\`Mcp.Answer\`): messages
+                           come over its input and output
   --steps <n>              Stop it after that many steps
 
 In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for
@@ -315,7 +317,7 @@ const commands = {
     let reply;
     if (root !== null) {
       const request = { project: project(root, shown) };
-      Object.assign(request.project, await installed(root, request.project.manifest, c));
+      Object.assign(request.project, await installed(root, request.project.manifest, c, shown));
       reply = await c.request({ command: "check", pins: true, ...request, only: members });
     } else reply = await c.request({ command: "check", files });
     return checked(reply);
@@ -454,6 +456,7 @@ const commands = {
       }
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
       if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
+      if (missing.includes("Agent")) said += "help: `Agent` lets a model pick which of the program's tools run. What each of them may use is granted by name, as it is for the rest of the program\n";
       if (missing.includes("Reveal")) said += "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
       err(said);
       return 2;
@@ -1014,8 +1017,13 @@ if (command === undefined || command === "help" || command === "--help" || comma
     code = await commands[command](rest);
   } catch (e) {
     // What each code means: docs/commands.md.
-    err(e instanceof Usage ? e.message : `error: ${e.message}\n`);
     code = e instanceof Usage ? 2 : 1;
+    if (command === "check" && e.broken !== undefined) {
+      // What is wrong with the project is said as every other error is, in either form.
+      const { report, stderr } = await (await compile()).request({ command: "broken", file: e.broken, said: e.message });
+      if (read("check", rest, { valued: ["--format"] }).given.at(-1)?.[1] === "json") out(report);
+      else err(stderr);
+    } else err(e instanceof Usage ? e.message : `error: ${e.message}\n`);
   }
 } else if (Object.hasOwn(NATIVE, command)) {
   err(`error: ${NATIVE[command]}; the native cairn has it: ${RELEASES}\n`);

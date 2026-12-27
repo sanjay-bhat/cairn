@@ -1,0 +1,29 @@
+// A list or a deque keeps what is added to it, a function too, so one that was only lent
+// can't be added: whoever finds it there would be told it uses nothing.
+List<Func<int>> Kept(Func<int> f) {
+    let all: List<Func<int>> = [];
+    all.Add(f);
+    all.InsertAt(0, f);
+    return all;
+}
+
+Deque<Func<int>> Queued(Func<int> f) {
+    let all = Deque<Func<int>>();
+    all.PushBack(f);
+    all.PushFront(f);
+    return all;
+}
+
+Func<int> Folded(Func<int> f) => [1].Fold(f, (a, _) => a);
+
+// Called where it is, or passed to what only calls it: these are fine, and so is adding a
+// function that says what it uses.
+int Sum(List<int> xs, Func<int, int> f) => xs.Select(f).Fold(0, (a, b) => a + b);
+
+List<Func<int>> Pure(Func<int> uses Nothing f) {
+    let all: List<Func<int>> = [() => 1];
+    all.Add(f);
+    return all;
+}
+
+Console.Print($"{Kept(() => 1).Count}{Queued(() => 1).Count}{Folded(() => 1)()}{Sum([1], x => x)}{Pure(() => 2).Count}");

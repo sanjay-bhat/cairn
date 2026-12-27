@@ -1,0 +1,25 @@
+// Printing a function where it can be seen is an error (C0204). Behind an interface, and in
+// generic code, it can't be seen, and says what it is.
+interface Worker { int Count(); }
+
+record Desk(Func<int> Hand) : Worker {
+    public int Count() => this.Hand();
+}
+
+string Show<T>(T x) => $"{x}";
+
+let worker: Worker = Desk(() => 3);
+Console.Print($"{worker.Count()} {worker}");
+Console.Print(Show(Some(() => 1)));
+
+record Feed(Stream<int> Items, Task<int> Last) : Worker {
+    public int Count() => 0;
+}
+
+async Stream<int> One() { yield 1; }
+
+async int Two() => 2;
+
+let last = Two();
+let feed: Worker = Feed(One(), last);
+Console.Print($"{feed} {await last}");

@@ -1,7 +1,7 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
-use super::ty::{Caps, Declared, Ty, CAPABILITIES, PRIMITIVE_NAMES, STD_TYPES};
+use super::ty::{Caps, Declared, Ty, CAPABILITIES, NEWER, PRIMITIVE_NAMES, STD_TYPES};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
 use std::collections::{HashMap, HashSet};
@@ -678,15 +678,9 @@ impl Resolver<'_> {
                         if let Some(ns) = super::std_ns::declaring(&written) {
                             // The standard library's, in a file that hasn't opened it: as
                             // `needs_using` says of one used as a value.
-                            d = d
-                                .with_label(format!("`{written}` is in `{}`", ns.path))
-                                .with_certain_fix(
-                                    format!("add `using {};` at the top of the file", ns.path),
-                                    vec![Edit {
-                                        span: Span::at(crate::diag::file_base(path.span.file())),
-                                        replacement: format!("using {};\n", ns.path),
-                                    }],
-                                );
+                            let file = Span::at(crate::diag::file_base(path.span.file()));
+                            let types = self.type_names.keys();
+                            d = super::std_ns::not_opened(d, ns, &written, file, types);
                         } else if let Some(s) = suggest(&written, candidates) {
                             d = d.with_fix(
                                 format!("change it to `{s}`"),
@@ -886,9 +880,13 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             ));
             continue;
         }
-        if CAPABILITIES
+        let keeps = NEWER
             .iter()
-            .any(|l| l.split('.').next() == Some(first))
+            .any(|&(l, from)| l == first && !super::std_ns::brings(file, from));
+        if !keeps
+            && CAPABILITIES
+                .iter()
+                .any(|l| l.split('.').next() == Some(first))
         {
             diags.push(wrong(
                 format!("`{name}` would be a narrower capability of the language's `{first}`"),
@@ -1108,6 +1106,23 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
 /// full name (`project::rename`), and `names` says what the short names in their
 /// signatures mean.
 pub fn collect_in(
+    file: &ast::File,
+    names: Option<&crate::project::Names>,
+    diags: &mut Vec<Diagnostic>,
+) -> Symbols {
+    let mut said = Vec::new();
+    let symbols = collect_all(file, names, &mut said);
+    // A tool's parameters are read twice, as the function's and as the record a model fills
+    // in (`tool::records`): what is wrong with them is said once, and of the function.
+    let mut seen = HashSet::new();
+    said.retain(|d| {
+        !super::tool::of_arguments(&d.message) && seen.insert((d.code, d.span, d.message.clone()))
+    });
+    diags.extend(said);
+    symbols
+}
+
+fn collect_all(
     file: &ast::File,
     names: Option<&crate::project::Names>,
     diags: &mut Vec<Diagnostic>,
@@ -1699,7 +1714,10 @@ fn members(
     diags: &mut Vec<Diagnostic>,
 ) {
     for m in items {
-        if m.private {
+        // What the standard library doesn't call public is its own, though it can't say
+        // `private` of what another of its files uses: a program that used it would break
+        // when it went.
+        if m.private || (!m.public && super::std_ns::is_std(m.span)) {
             let at = match &m.kind {
                 ItemKind::Function(f) | ItemKind::Extern(f) => {
                     Some((f.name.name.as_str(), f.name.span))

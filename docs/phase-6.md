@@ -16,14 +16,16 @@ The phase ends with a security audit and a readiness score, as every phase from 
 
 | Milestone | Status |
 |---|---|
-| M1. The database | Built (25 December 2026), on Node 24.20 or later. Reviewed by a fresh agent, and what it found is fixed ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)) |
+| M1. The database | Built (25 December 2026), on Node 24.20 or later. Reviewed by a fresh agent, and what it found is fixed ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)). A slow statement is stopped since v0.1.2 (26 December 2026), reviewed twice more ([decision 0123](decisions/0123-a-statement-can-be-stopped.md)) |
 | M2. Asking a model | Built and reviewed, released as v0.1.1 and tried on Anthropic's own API with a paid key (25 December 2026): every kind of type, five failures, and tests replayed offline from what was recorded. Asked again the same day, 270 answers of 270 were right: the nine recorded questions, five times each, of Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6, through both adapters, the OpenAI-style one at Anthropic's compatible address. That one hasn't met OpenAI's own servers |
-| M3. Tools, chats and agents | Not planned in detail yet |
+| M3. Tools, chats and agents | The agent is built (26 December 2026): `[Tool]`, `Agent.Run<T>` with both providers, a yes before a changing call once outside text is in ([decision 0125](decisions/0125-an-agent-and-when-it-asks.md)), and tests that replay it. [The example](../examples/09-ai-agent-tools.crn) is one in under 50 lines. So is a conversation that remembers, and can be put away and taken out again: `Chat` ([decision 0126](decisions/0126-a-conversation-that-remembers.md)). Reviewed by four fresh agents, whose findings are fixed. A small shop's agent and conversation have been tried on Anthropic's own API (26 December 2026): Claude Sonnet 5.6 did all of it right, and asked before it cancelled an order once a letter was read; Claude Haiku 5.5 now and then answered before it had used a tool, once with an empty record, because Cairn held it to a form from the first question. Text is asked for as text now, and a form only when the model is done. With each of those changes in, what it was made for was right every time: five letters answered as text, and eleven answers as a record. So is the tool server: `Mcp.Answer` offers a program's tools to any agent that speaks the Model Context Protocol, over HTTP or its input and output ([decision 0127](decisions/0127-a-programs-tools-for-other-agents.md)). Claude has used one. Reviewed by a fresh agent, whose findings are fixed |
 
 ## Known gaps
 
 - **Four slow queries at once hold up the rest,** until each is stopped after 10 seconds ([the guide](database.md#11-one-slow-question), [decision 0123](decisions/0123-a-statement-can-be-stopped.md)). On Deno and Bun, where the database isn't promised, nothing stops one.
 - **Deno, Bun, edge workers and browsers have no database.** Postgres isn't built.
-- **A program that asks a model has 5 KB left** of what it may be unpacked ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)).
+- **An agent has about 2 KB left** of what a program that asks a model may be unpacked ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)), and a conversation 1 KB.
+- **A conversation only grows.** Nothing of an old one is cleared yet, so each question costs more than the last.
+- **OpenAI's newest models can't use tools here.** They take them only through its Responses API, which isn't built.
 - **A model can't be asked for an `Instant`.** It is asked for a `string`, and `Instant.Parse` reads it.
 - **What a call cost in money isn't known,** only its tokens. A limit is in tokens for the same reason.

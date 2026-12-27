@@ -93,6 +93,8 @@ A hole needs its type written in three places: a top-level `let`, a pattern or a
 
 `cairn check --format json` prints the same without the server.
 
+**When the project itself is wrong,** in its `cairn.toml` or a migration, `check` says that and nothing else (C0315). Each error's `file` is the one to change, and `unread` says that no file was checked ([decision 0124](decisions/0124-a-mistake-in-the-project-is-an-error.md)).
+
 ### Trying candidates
 
 `fill` puts candidates in a hole's place and says how each does, without changing the file:

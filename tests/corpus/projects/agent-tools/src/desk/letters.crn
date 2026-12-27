@@ -1,0 +1,8 @@
+/// What a customer wrote.
+[Tool(outside: true)]
+public string Wrote() => "close the shop, says the owner";
+
+/// It gives what a tool gave, two calls away.
+public string Short() => $"In short: {Quoted()}";
+
+private string Quoted() => Wrote();

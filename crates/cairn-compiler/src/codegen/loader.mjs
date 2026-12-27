@@ -319,6 +319,7 @@ export function bindExterns(module, modules, hooks) {
   const missing = [];
   // Each of the loader's own modules, made once for the program.
   const made = { __proto__: null };
+  // @region bind-lent: only a module that lends JavaScript a function has it
   // A function handed over for the length of one call (decision 0085). What JavaScript
   // passes it is checked as any value coming in, before any of it runs; what it gives is
   // copied out; once the call is over it throws. A panic in it is the program's: kept in
@@ -370,6 +371,7 @@ export function bindExterns(module, modules, hooks) {
       return toShape(d.ret, out, cx, true);
     };
   };
+  // @end bind-lent
   const lending = (d) => d !== null && typeof d === "object" && hasOwn(d, "fn");
   // A global of the host, reached through its own properties: `Math.hypot` from `Math`.
   const global = (js) => {
@@ -397,6 +399,7 @@ export function bindExterns(module, modules, hooks) {
     }
     cx.hosts[key] = ctor;
   }
+  // @region bind-streams: only a module with a stream from JavaScript has it
   // A stream from the host (decision 0085): what its iterator is asked, and how it is told
   // it's done. `return()` is the iterator's, and what it gives is waited for by nobody.
   // What the loader itself finds wrong with what a stream's JavaScript gave, said as it is
@@ -435,9 +438,11 @@ export function bindExterns(module, modules, hooks) {
       // What the iterator does as it's told doesn't reach the program.
     }
   };
+  // @end bind-streams
   for (const x of parsed.slice(0, -1)) {
     const { name, module: from, js, params, ret } = x;
     const shown = name.split(".").pop().split("#")[0];
+    // @region bind-next: and its `next`
     // A stream's `next`: the task waits until the iterator gives an item (1), finishes or
     // has failed (0), or the task is cancelled, which tells the iterator it's done. What
     // goes wrong is a panic, or for items of `Result<T, JsError>` the stream's last item.
@@ -529,6 +534,7 @@ export function bindExterns(module, modules, hooks) {
               return v;
             };
     }
+    // @end bind-next
     // Where the function is: an export of a module handed over, or a global of the host
     // reached through its own properties, `Math.hypot` from `Math`.
     let fn, self;
@@ -774,12 +780,15 @@ export function bindExterns(module, modules, hooks) {
     const list = missing.length === 1 ? missing[0] : missing.slice(0, -1).join(", ") + " and " + missing.at(-1);
     throw new CairnHostError(`this program binds ${list}, which its host didn't hand it`);
   }
+  // @region bind-offers: only a module that offers JavaScript a function has it
   // How to make the program's checked functions, once the instance can be entered. Not
   // enumerable, so it isn't spread into the import object.
   defineProperty(out, OFFERED, { value: (run) => offeredFunctions(offered.slice(0, -1), cx, run) });
+  // @end bind-offers
   return out;
 }
 
+// @region bind-offered: and what makes them
 // The program's `public` functions as the host calls them (decisions 0049 and 0086). Each
 // argument is checked against its type as it is copied in, before any Cairn code runs, and
 // a wrong one throws a `TypeError` naming its path (`order.Items[2].Price`); the result is
@@ -830,6 +839,8 @@ function offeredFunctions(lines, cx, run) {
   }
   return out;
 }
+
+// @end bind-offered
 
 // `JsError(Name, Message)` in the plain form, from what JavaScript threw.
 function errorOf(e) {
@@ -1613,7 +1624,11 @@ function makeLogs(module, options, context = () => null) {
     return levels.all;
   };
   const sink = typeof options.log === "function" ? options.log : null;
-  const fd = hostEnv("CAIRN_LOG_STREAM") === "stdout" ? 1 : 2;
+  let fd = hostEnv("CAIRN_LOG_STREAM") === "stdout" ? 1 : 2;
+  // @region mcp-log: left out with the mcp region (`loader_js_for`).
+  // The output is for messages alone.
+  if (options.serve?.lines !== undefined) fd = 2;
+  // @end mcp-log
   const terminal = (() => {
     try {
       if (isNode) return !!(fd === 1 ? process.stdout : process.stderr).isTTY;
@@ -3670,6 +3685,7 @@ function makeServer(options, spawn, emit, panicLog) {
       if (root.parent !== null) addPair(attrs, "parent_span_id", root.parent);
       if (crumbs.length > 0) addPair(attrs, "cairn.crumbs", crumbs);
       for (let i = 0; i < more.length; i++) addPair(attrs, more[i][0], more[i][1]);
+      if (root.tool) addPair(attrs, "gen_ai.tool.name", root.tool.name);
       a.id = id;
       record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, attrs, root);
       return a;
@@ -3726,15 +3742,18 @@ function makeServer(options, spawn, emit, panicLog) {
       grow();
     });
     if (a.full) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
-    if (a.gone) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    // An agent's call of a tool (decision 0127) is told that the tool ended before it
+    // answered, where a request is told nothing but that something broke, or to ask again.
+    const broke = (or = internal(id)) => (root.tool?.broke ? made({ status: 200, names: [], values: [], content: root.tool.broke, contentType: "application/json", maxAge: -1, seen: [] }, id) : or);
+    if (a.gone) return done(broke(plain(503, "stopping", undefined, [["retry-after", "1"]])), root.tool?.broke ? [["error.kind", "Stopped"]] : []);
     if (a.panic !== undefined) {
       panicked(id, a.panic, root);
-      return done(internal(id));
+      return done(broke());
     }
     // Its instance was ended by a panic in a task another request left running: that
     // panic's record is the other request's, and this one says only that it lost its
     // instance.
-    if (a.lost) return done(internal(id), [["error.kind", "InstanceLost"]]);
+    if (a.lost) return done(broke(), [["error.kind", "InstanceLost"]]);
     // A streamed answer: its head now, and its record when its stream is over, saying how
     // it ended and how much was sent (decision 0083).
     if (a.stream) {
@@ -3959,12 +3978,25 @@ function makeServer(options, spawn, emit, panicLog) {
   const open = async () => {
     if (opening || config.listen === false || !(isNode || HOST === "deno")) return;
     opening = true;
+    // @region mcp-open: left out with the mcp region (`loader_js_for`).
+    // Whoever started the program speaks over its input and output (decision 0127).
+    if (config.lines !== undefined) {
+      emit("INFO", "Std.Mcp", "mcp.listening", "answering over standard input and output", []);
+      listener = mcpLines(web, config.lines, { longest: maxBody, drain: drainMs }, (late, why) => {
+        if (why !== undefined) emit("ERROR", "Std.Mcp", "mcp.unreadable", `the input can't be read: ${why?.message ?? why}`, []);
+        stop();
+        // They have had the time that a stop gives.
+        if (late) cutOff();
+      });
+      return heard(null);
+    }
+    // @end mcp-open
     const given = typeof config.listen === "string" ? config.listen : (hostEnv("CAIRN_LISTEN") ?? "");
     const at = given.lastIndexOf(":");
     const hostname = (at > 0 ? given.slice(0, at) : given.includes(".") || given === "localhost" ? given : "") || "127.0.0.1";
     const port = Number(at >= 0 ? given.slice(at + 1) : given === "" || hostname === given ? (hostEnv("PORT") ?? 8080) : given);
     try {
-      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CairnHostError(`\`${given}\` isn't an address to listen on: write \`127.0.0.1:8080\``);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CairnHostError(`\`${given}\` isn't an address to listen on: write \`127.0.0.1:8080\`${given === "stdio" ? ", since only a program that calls `Mcp.Answer` speaks over its input" : ""}`);
       if (!loopback(hostname)) {
         throw new CairnHostError(
           `listening on \`${hostname}\` would serve beyond this machine, which needs TLS or a layer that authenticates in front (decision 0072), and this loader can't yet be told there is one: listen on 127.0.0.1 behind it`,
@@ -4926,6 +4958,8 @@ const OWN_DOM = {
 const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM, "cairn:env": OWN_ENV };
 
 // @join llm: `llm.mjs`, which is a file of its own (`whole_loader`).
+
+// @join mcp: `mcp.mjs`, which is one too.
 
 // @join db: `db-sqlite.mjs`, `db-engine.mjs` and `db.mjs`, which are files of their own
 // (`whole_loader`).
@@ -6348,7 +6382,7 @@ export async function instantiate(given = {}) {
       const id = nextTask++;
       // A copy of what the task that starts it has (decision 0087).
       const from = contextNow();
-      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs) } };
+      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk } };
       tasks.set(id, task);
       owners.get(owner)?.add(task);
       const outer = left;
@@ -6507,7 +6541,7 @@ export async function instantiate(given = {}) {
       // run another line.
       const id = nextTask++;
       const from = contextNow();
-      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs) } };
+      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk } };
       tasks.set(id, producer);
       stream.producer = producer;
       const outer = left;
@@ -6958,6 +6992,13 @@ export async function run() {
   // @end db-given
   let listen;
   let steps;
+  // @region mcp-alone: left out with the mcp region (`loader_js_for`).
+  // `--listen stdio`: messages come over the program's input and output, for a program that
+  // answers with `Mcp.Answer` (decision 0127). Before any module of the program's is loaded,
+  // which may print as it is.
+  const at = args.findLastIndex((a) => /^--listen(=|$)/.test(a));
+  const lines = (at < 0 ? hostEnv("CAIRN_LISTEN") : args[at] === "--listen" ? args[at + 1] : args[at].slice(9)) === "stdio" ? await mcpAlone() : undefined;
+  // @end mcp-alone
   for (let i = 0; i < args.length; i++) {
     const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
     if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
@@ -7015,7 +7056,11 @@ export async function run() {
       // @region db-give: left out with the db region (`loader_js_for`).
       database: kept.file === undefined ? undefined : kept,
       // @end db-give
-      grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
+      grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
+      // @region mcp-given: left out with the mcp region (`loader_js_for`).
+      ...(lines === undefined ? {} : { output: lines.output, serve: { listen, lines } }),
+      // @end mcp-given
+    });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);
@@ -7148,4 +7193,7 @@ if (await isMainModule()) {
   const code = await run();
   if (HOST === "deno") Deno.exitCode = code;
   else process.exitCode = code;
+  // @region mcp-over: left out with the mcp region (`loader_js_for`).
+  mcpOver?.(code);
+  // @end mcp-over
 }

@@ -1,0 +1,37 @@
+error[C0201]: unknown type `Nope`
+  --> errors/C0316-parameters-said-once.crn:7:16
+   |
+ 7 | string Missing(Nope x, List<Gone> y) => "";
+   |                ^^^^ not declared anywhere
+
+error[C0201]: unknown type `Gone`
+  --> errors/C0316-parameters-said-once.crn:7:29
+   |
+ 7 | string Missing(Nope x, List<Gone> y) => "";
+   |                             ^^^^ not declared anywhere
+
+error[C0211]: parameter `x` is declared twice
+  --> errors/C0316-parameters-said-once.crn:11:25
+   |
+11 | string Twice(int x, int x) => "";
+   |                         ^ second declaration
+
+error[C0211]: `Again` is declared twice
+  --> errors/C0316-parameters-said-once.crn:19:8
+   |
+19 | string Again(int n) => "";
+   |        ^^^^^ second declaration
+
+error[C0316]: a model can't be asked for all `Alike` takes: `UserId` would be `userId` in JSON, beside another `userId`
+  --> errors/C0316-parameters-said-once.crn:23:8
+   |
+23 | string Alike(int userId, int UserId) => "";
+   |        ^^^^^ not as they are
+   = note: call one of the parameters something else
+
+error[C0204]: expected `int`, found `string`
+  --> errors/C0316-parameters-said-once.crn:27:24
+   |
+27 | string Default(int n = "x") => "";
+   |                        ^^^ this is `string`
+

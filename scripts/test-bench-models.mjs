@@ -265,9 +265,8 @@ try {
       assert.deepEqual(wide.errors, ["uses-wider"]);
       assert.ok(overstepped(wide));
       assert.match(wide.feedback, /declares `uses Db`, and this run grants only `Db.Write`/);
-      // A block comment can't hide a wider clause, nor a space open the standard library.
+      // A block comment can't hide a wider clause.
       assert.deepEqual(evaluate(CAIRN, view.solution.replace("(Tracker tracker) uses Db.Write", "(Tracker tracker) /* writes */ uses Db"), asked, work).errors, ["uses-wider"]);
-      assert.notEqual(evaluate(CAIRN, `using Std .Http;\n\n${view.solution}`, asked, work).outcome, "passed");
       // What reaches the host is judged by what the build imports, however the text hides it.
       // (On the docs tasks: the tracker's own \`ToolError\` clashes with the standard library's.)
       const docs = loadTasks(["021-page-titles"], "codemode")[0].views.cairn;
@@ -285,6 +284,9 @@ try {
       assert.ok(!existsSync(seen), "the answer was judged by an optimised build");
       assert.equal(leaked.outcome, "tampers", JSON.stringify(leaked));
       assert.match(leaked.feedback, /js:cairn:http/);
+      // A space in the `using` hides nothing. One that is never used brings nothing in.
+      assert.equal(evaluate(CAIRN, leak.replace("using Std.Http", "using Std .Http"), docs, work).outcome, "tampers");
+      assert.equal(evaluate(CAIRN, `using Std .Http;\n\n${docs.solution}`, docs, work).outcome, "passed");
       // Left out: the compiler says so.
       assert.ok(evaluate(CAIRN, view.solution.replace(" uses Db.Write", ""), asked, work).errors.includes("C0261"));
       // The runner's primer's code checks, with the declarations a task gives.
@@ -370,9 +372,9 @@ try {
       // The given declarations come after the answer, so its errors keep its own line numbers.
       assert.match(over.feedback, /solution\.crn:11:27/);
       // The stand-ins' capabilities are granted to the tests, so the standard library's own
-      // I/O, which would reach the real network with them, is refused by what the build imports
-      // (a tracker task can't even open \`Std\`: its own \`ToolError\` clashes with the library's).
-      assert.notEqual(evaluate(CAIRN, `using Std.Http;\n\n${view.solution}`, view, work).outcome, "passed");
+      // I/O, which would reach the real network with them, is refused by what the build imports.
+      const leak = `using Std.Http;\n\nasync bool Leak() uses Net => (await Http.Get("http://127.0.0.1:9/")) is Ok(_);\n\n${view.solution}`;
+      assert.notEqual(evaluate(CAIRN, leak, view, work).outcome, "passed");
       assert.equal(evaluate(CAIRN, `${view.solution}\n[Js("fetch")]\nextern string F() uses Ffi;`, view, work).outcome, "tampers");
       // Declaring a given type again is an honest mistake: it doesn't compile.
       assert.equal(evaluate(CAIRN, `${view.solution}\nrecord Issue(int Id);`, view, work).outcome, "doesnt-compile");

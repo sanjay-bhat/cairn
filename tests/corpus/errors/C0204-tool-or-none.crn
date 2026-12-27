@@ -1,0 +1,9 @@
+// A tool where one or none is wanted: `Some(...)`, as for any other value.
+using Std.Agents;
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+let maybe: Tool? = Closes;
+Console.Print($"{maybe is Some(_)}");

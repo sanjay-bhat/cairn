@@ -1,0 +1,6 @@
+[package]
+name = "shop"
+
+[llm.fast]
+model = "anthropic/claude-haiku-5-5"
+key = "ANTHROPIC_API_KEY"

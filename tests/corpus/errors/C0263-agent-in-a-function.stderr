@@ -1,0 +1,35 @@
+error[C0263]: this function uses Agent, and a function that uses no more than Llm is wanted here
+  --> errors/C0263-agent-in-a-function.crn:21:20
+   |
+21 |     return (tools, () => Run("pay", tools));
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^ uses Agent
+   = note: the type wanted is `Func<Task<string>> uses Llm`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0263]: this function uses Agent, and a function that uses no more than Llm is wanted here
+  --> errors/C0263-agent-in-a-function.crn:27:12
+   |
+27 |     return () => Run("pay", [tool]);
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ uses Agent
+   = note: the type wanted is `Func<Task<string>> uses Llm`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0263]: this function uses Agent, and a function that uses no more than Llm is wanted here
+  --> errors/C0263-agent-in-a-function.crn:32:47
+   |
+32 |     public Func<Task<string>> uses Llm Ask => () => Run("pay", [Hand]);
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^ uses Agent
+   = note: the type wanted is `Func<Task<string>> uses Llm`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0263]: this function uses Agent, and a function that uses no more than Llm is wanted here
+  --> errors/C0263-agent-in-a-function.crn:38:13
+   |
+38 |     all.Add(() => Run("pay", [tool]));
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^ uses Agent
+   = note: the type wanted is `Func<Task<string>> uses Llm`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0263]: this function uses Agent, and a function that uses no more than Llm is wanted here
+  --> errors/C0263-agent-in-a-function.crn:45:32
+   |
+45 | let hidden = Hidden<Tool>(Pay, t => Run("pay", [t]));
+   |                                ^^^^^^^^^^^^^^^^^^^^ uses Agent
+   = note: the type wanted is `Func<Tool, Task<string>> uses Llm`; a function type says what calling it needs, so that whoever calls it can be asked for that
+

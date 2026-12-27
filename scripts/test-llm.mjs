@@ -89,11 +89,19 @@ async function cases(made, first = false) {
     const llm = { fast: { provider, model, url: provider === "openai" ? `${HERE}/v1` : HERE, key: "KEY", ...cfg } };
     const given = { llm, secrets, settings, granted: (c) => c === "Llm(fast)", ...quick, ...hooks };
     const limits = hooks.limits ?? [llmLimits(llm)];
-    const { ask } = OWN_LLM.exports({ ...given, ...llmWire(made, given), limits, ...hooks });
+    const { ask, step } = OWN_LLM.exports({ ...given, ...llmWire(made, given), limits, ...hooks });
     const asks = (over = {}, signal) => ask(JSON.stringify({ model: "fast", prompt: "Say hello", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, ...over }), signal);
+    const steps = async (over = {}) => {
+      try {
+        return JSON.parse(await step(JSON.stringify({ model: "fast", prompt: "Say hello", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, tools: [{ name: "Look", about: "Looks.", schema: '{"type":"object"}' }], steps: [], ...over })));
+      } catch (e) {
+        return [e.name, e.message.startsWith("{") ? JSON.parse(e.message) : e.message];
+      }
+    };
     return {
       ask: asks,
       raw: ask,
+      step: steps,
       model,
       tries: () => (seen.get(model) ?? []).length,
       sent: () => (seen.get(model) ?? []).at(-1),
@@ -114,6 +122,135 @@ async function cases(made, first = false) {
   };
   const both = [["anthropic", claude], ["openai", chat]];
   const schema = { type: "object", properties: { mood: { type: "string" } }, required: ["mood"], additionalProperties: false };
+
+  // A step of an agent's (decision 0125). `tests/host/agents.mjs` has whole runs.
+  {
+    const use = (over = {}) => ({ type: "tool_use", id: "t1", name: "Look", input: { at: "x" }, ...over });
+    const fn = (over = {}, id = "t1") => ({ id, type: "function", function: { name: "Look", arguments: '{"at": "x"}', ...over } });
+    const turn = (blocks, stop = "tool_use") => says(claude({ content: blocks, stop_reason: stop }));
+    const ai = (calls, stop = "tool_calls", more = {}) => says(chat({ content: null, tool_calls: calls, ...more }, {}, { finish_reason: stop }));
+    const one = [{ id: "t1", name: "Look", input: '{"at":"x"}' }];
+    const calls = async (what, r, want, over) => {
+      const got = await r.step(over);
+      same(what, got.calls ?? got, want);
+    };
+    await calls("a call", run("anthropic", turn([use()])), one);
+    await calls("a call, openai", run("openai", ai([fn()])), one);
+    await calls("a call where the server says it stopped", run("openai", ai([fn()], "stop")), one);
+    // Only a turn that ended to call something has whole calls in it.
+    await calls("a call in a turn that was cut off", run("anthropic", turn([use()], "max_tokens")), ["CutOff", { maxTokens: 100 }]);
+    await calls("a call in a turn that was cut off, openai", run("openai", ai([fn()], "length")), ["CutOff", { maxTokens: 100 }]);
+    for (const stop of ["schema_enforcement_failed", "refusal"]) {
+      const got = await run("anthropic", turn([{ type: "text", text: "x" }, use()], stop)).step();
+      ok(`a call in a turn that ended in ${stop}`, Array.isArray(got), got);
+    }
+    ok("a call beside a refusal, openai", (await run("openai", ai([fn()], "stop", { refusal: "No." })).step())[0] === "Refused");
+    const kept = await run("anthropic", turn([{ type: "text", text: "hello" }, use()], "end_turn")).step();
+    same("a call in a turn that is over", kept, { text: "hello", calls: [], raw: "" });
+    // One that says it calls something and doesn't, or not so that it can be answered.
+    for (const [what, r] of [
+      ["no call", run("anthropic", turn([{ type: "text", text: "x" }]))],
+      ["no call, openai", run("openai", ai([]))],
+      ["no list of calls, openai", run("openai", ai(undefined))],
+      ["no id", run("anthropic", turn([use({ id: undefined })]))],
+      ["no name", run("anthropic", turn([use({ name: 3 })]))],
+      ["no id, openai", run("openai", ai([fn({}, null)]))],
+      ["one good and one without a name, openai", run("openai", ai([fn(), fn({ name: undefined })]))],
+    ]) same(what, (await r.step())[0], "Unreachable");
+    // What a model wrote as arguments, whatever it is, is text the program reads strictly.
+    for (const [given, want] of [["", "{}"], [" ", "{}"], [undefined, "{}"], [{ at: 1 }, '{"at":1}'], ["{", "{"], ["null", "null"], ['{"n": 9007199254740993, "e": 1e400, "z": 1.0}', '{"n":9007199254740993,"e":1e400,"z":1.0}']]) {
+      await calls(`arguments ${JSON.stringify(given)}`, run("openai", ai([fn({ arguments: given })])), [{ ...one[0], input: want }]);
+    }
+    await calls("no input", run("anthropic", turn([use({ input: undefined })])), [{ ...one[0], input: "{}" }]);
+    // What can't be seen is written out, and reads the same.
+    const hidden = "a\u200b\u202e\u{E0041}\u2028\u0085\ufeffé\u{1F438}";
+    for (const r of [run("anthropic", turn([use({ input: { at: hidden } })])), run("openai", ai([fn({ arguments: JSON.stringify({ at: hidden }) })]))]) {
+      const [{ input }] = (await r.step()).calls;
+      ok("hidden characters show", input === '{"at":"a\\u200b\\u202e\\udb40\\udc41\\u2028\\u0085\\ufeffé\u{1F438}"}' && JSON.parse(input).at === hidden, input);
+    }
+    // Blank to whoever is asked, though Unicode calls none of them hidden: an empty Braille
+    // cell, a null notehead, wide and thin spaces, one that doesn't break, and half a pair.
+    for (const blank of ["\u2800", "\u{1D159}", "\u{16FE4}", "\u{13441}", "\u{13442}", "\u{1107F}", "\u200c", "\u200d", "\ufe0f", "\u3000", "\u2009", "\u00a0", "\ud800", "\ue000"]) {
+      const [{ input }] = (await run("anthropic", turn([use({ input: { at: `to${blank}me and you` } })])).step()).calls;
+      const units = blank.split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
+      same("a blank character shows", input, `{"at":"to${units}me and you"}`);
+    }
+    // Joiners that a script spells with, or that make one picture of several, are writing.
+    for (const [said, want] of [
+      ["\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0915\u094d\u200d\u0937 \u2764\ufe0f \u{1F468}\u{1F3FD}\u200d\u{1F469}\u200d\u{1F467} \u{1F3F3}\ufe0f\u200d\u{1F308}"],
+      ["\u0645\u200c\u200c\u062e", "\u0645\\u200c\\u200c\u062e"],
+      ["\u2764\ufe0f\ufe0f", "\u2764\ufe0f\\ufe0f"],
+      ["\u0645\u200d.", "\u0645\\u200d."],
+    ]) {
+      const [{ input }] = (await run("anthropic", turn([use({ input: { at: said } })])).step()).calls;
+      same("a joiner in its place", input, `{"at":"${want ?? said}"}`);
+    }
+    // Arguments too deep to read twice are no mistake of the program's.
+    for (const r of [run("anthropic", turn([use({ input: DEEP })])), run("openai", ai([fn({ arguments: "[".repeat(5000) + "]".repeat(5000) })]))]) {
+      const got = await r.step();
+      ok("a call that is too deep", got[0] === "Unreachable" ? got[1].why === "a call in the answer can't be read" : got.calls?.[0].input.startsWith("[["), got[1] ?? got);
+    }
+    // The key, wherever a turn repeats it.
+    const spills = await run("anthropic", turn([{ type: "text", text: KEY }, use({ input: { at: KEY } })])).step();
+    ok("the key in a turn", !JSON.stringify(spills).includes(KEY), spills);
+    // Spelled so that only what is read out of the arguments holds it: the loader undoes that.
+    const [{ input: spelled }] = (await run("openai", ai([fn({ arguments: JSON.stringify({ at: KEY }).replace("sk_", "\\u0073k_") })])).step()).calls;
+    same("the key spelled another way in a call", spelled, '{"at":"***"}');
+    // What came before is sent as it was, and counted before it is sent.
+    const steps = [{ raw: '[{"type":"thinking","n":9007199254740993},{"type":"tool_use","id":"t1"}]', said: [{ id: "t1", tool: "Look", text: "x".repeat(400), failed: false }] }];
+    const again = run("anthropic", says(claude()));
+    same("text after a step", await again.step({ steps }), { text: "hello", calls: [], raw: "" });
+    same("a step is counted", again.spent(), { calls: 1, tokens: 15 });
+    same("the roles", again.sent().body.messages.map((m) => m.role), ["user", "assistant", "user"]);
+    for (const over of [{ steps }, { tools: [{ name: "Look", about: "x".repeat(400), schema: "{}" }] }]) {
+      const poor = run("anthropic", says(claude()), { cfg: { tokens: 1500 } });
+      same("more than there are tokens for", [(await poor.step({ ...over, prompt: "x".repeat(150) }))[0], poor.tries()], ["Spent", 0]);
+    }
+    const bare = run("anthropic", says(claude()));
+    await bare.step({ tools: [] });
+    ok("no tools", !("tools" in bare.sent().body), bare.sent().body);
+    same("a question that isn't one", (await bare.step({ tools: "x" }))[0], (await bare.fails({ prompt: 3 }))[0]);
+    // A conversation (decision 0126): what was asked next goes between the turns, and one
+    // another kind of provider wrote is turned down with nothing sent.
+    const claudes = { raw: '[{"type":"text","text":"hi"}]', said: [] };
+    const openais = { raw: '{"content":"hi","refusal":null}', said: [] };
+    const next = { user: "and now?", raw: "", said: [] };
+    for (const [provider, own, others, turn] of [
+      ["anthropic", claudes, openais, { role: "assistant", content: [{ type: "text", text: "hi" }] }],
+      ["openai", openais, claudes, { content: "hi", refusal: null, role: "assistant" }],
+    ]) {
+      const on = run(provider, says(provider === "anthropic" ? claude() : chat()));
+      await on.step({ steps: [own, next] });
+      same(`a conversation, ${provider}`, on.sent().body.messages.map(({ cache_control, ...m }) => m).slice(-2), [turn, { role: "user", content: "and now?" }]);
+      const no = run(provider, says(claude()));
+      const why = await no.step({ steps: [others, next] });
+      same(`another provider's, ${provider}`, [why[0], await no.tries()], ["Rejected", 0]);
+    }
+  }
+
+  // Which conversations have read text from outside (`std/agents.crn`).
+  {
+    const ctx = {};
+    const talk = OWN_LLM.exports({ ...quick, context: () => ctx, llm: {}, limits: [], secrets: new Map(), settings: {}, granted: () => true }).talk;
+    const said = (what, want) => same(`talk: ${what}`, talk(what.split(",")[0]), want);
+    said("open", false);
+    said("next, with nothing read", false);
+    said("open, a helper's", false);
+    said("next, in the helper", false);
+    said("outside, in the helper", true);
+    said("next, in the helper that read it", true);
+    said("close, the helper's", true);
+    said("any, before the one that asked for it is asked again", true);
+    said("next, in the one that asked for it", true);
+    said("open, a second helper's", true);
+    said("next, in one that read nothing itself", true);
+    said("close, the second's", true);
+    said("close", true);
+    said("any, in no conversation", false);
+    said("open, another", false);
+    said("any, in another conversation", false);
+    said("next, in another conversation", false);
+  }
 
   // What is sent.
   {
@@ -527,7 +664,7 @@ const DEFENCES = [
   ["what was never sent given back", "if (e instanceof Error && e.unsent === true) taken.settle(0);", ""],
   ["words that are words", 'typeof value === "string" ? value : undefined', "value ?? undefined"],
   ["a refusal in a part of the content", 'text === "" && parts.length > 0', "false"],
-  ["the key cleared from an answer", "return hooks.clear(read.text);", "return read.text;"],
+  ["the key cleared from an answer", "gives: ({ text }, clear) => clear(text),", "gives: ({ text }) => text,"],
   ["a key cleared in every spelling once an answer is read", "hideText(text, new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)])))", '[...secrets.keys()].reduce((t, name) => t.replaceAll(secretText(policy, name) ?? "\\0", "***"), text)'],
   ["the key cleared from an error", "const plain = clear(text.replace(", "const plain = ((t) => t)(text.replace("],
   ["the key cleared before the cut", "const plain = clear(text.replace(", "const plain = clear(text.slice(0, 295).replace("],
@@ -550,6 +687,22 @@ const DEFENCES = [
   ["`store: false`", "      store: false,\n", ""],
   ["the call cancelled at the provider", "[], body, undefined, \"\", timeoutMs, maxBytes, 0, signal ?? new AbortController().signal", "[], body, undefined, \"\", timeoutMs, maxBytes, 0, new AbortController().signal"],
   ["a wait ended by cancelling", 'else signal?.addEventListener("abort", done, { once: true });', ""],
+  ["only a turn that ended to call something calls", 'llmGet(answer, "stop_reason") !== "tool_use" || ', ""],
+  ["only such a turn, openai", 'if (!(stop === "tool_calls" || (stop === "stop" && Array.isArray(calls) && calls.length > 0 && !llmGet(message, "refusal")))) return null;', "if (!Array.isArray(calls)) return null;"],
+  ["no call beside a refusal, openai", ' && !llmGet(message, "refusal")', ""],
+  ["every call one that can be answered", "calls.every(({ id, name }) =>", "calls.some(({ id, name }) =>"],
+  ["a call there to be made", "calls.length > 0 && calls.every", "calls.every"],
+  ["every digit of a number", "? JSON.rawJSON(at.source) : value", "? value : value"],
+  ["what is hidden in a call shown", "input: llmSeen(input) }", "input }"],
+  ["a blank character in a call shown", "\\p{C}\\p{Z}\\u2800\\u{1D159}", "\\p{C}"],
+  ["a joiner out of its place shown", "[\\u200c\\u200d](?=[\\u0620-\\u0dff\\u1000-\\u109f\\u1780-\\u17ff])", "[\\u200c\\u200d]"],
+  ["what a helper reads known before the next question", "any ||= t.seen || t.brought;", "any ||= t.seen;"],
+  ["what a helper reads known to who asked it", "t !== undefined; t = t.above) t.brought = true;", "t !== undefined; t = undefined) t.brought = true;"],
+  ["what was read before known to a helper", "t !== undefined; t = t.above) any ||=", "t !== undefined; t = undefined) any ||="],
+  ["what came before counted", " + llmBytes(JSON.stringify(asked.steps))", ""],
+  ["a conversation kept to its kind of provider", "asked.steps.some(({ user, raw }) => user == null && Array.isArray(raw) !== (model.provider === \"anthropic\"))", "false"],
+  ["the tools counted", "1024 + 2 * llmBytes(JSON.stringify(asked.tools))", "1024"],
+  ["no list of tools where there are none", "...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ", "...({ tools: tools.map(({ name, about, schema }) => ({ name, "],
   ["nothing sent once cancelled", "if (signal?.aborted) throw cancelled();\n      const left", "const left"],
 ];
 

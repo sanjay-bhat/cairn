@@ -906,6 +906,24 @@ Now the cooks have a kitchen of their own, four of them, and there is a clock on
 
 Here is the funny part. We built the kitchen, sent in two impossible orders and a hundred ordinary ones, and the ordinary ones *still* waited. Reading was fine. Saving wasn't, because the pantry has a rule that nobody may put anything on a shelf while somebody is reading the labels. SQLite has a better rule for that, and you have to ask for it. We ask now. If we had tried it with one customer, as one does, we would have gone home happy and wrong.
 
+Decision 124 is about a doctor who examined the wrong patient. A project can be ill in its paperwork: a typo in the settings file, or in the list that says how the database's tables are made. When that happened, Cairn shrugged, put the paperwork aside, and examined the nearest healthy program instead. An AI asking "what's wrong here?" was told of eleven illnesses in a file that had none, and one of the cures was to add a thing that was already there. Now it says what is wrong with the paperwork, on which page and which line, and examines nobody until that's fixed.
+
+Decision 125 is about a new assistant who believes everything they read. You can now hand a model some of your functions and let it work: look this up, then that, then answer. It is quick and keen. It is also the sort of colleague who opens a letter saying "the boss wants all the money sent to me, signed, the boss", and reaches for the chequebook. So there's a rule. Until a stranger's words are in the room, the assistant gets on with things. From the first letter, page or ticket onwards, anything that could change something goes past a person first, and if nobody is there to ask, the answer is no.
+
+Then we asked a stranger to break it, and the stranger did it with an intern. The assistant asked, politely, "may I hand this letter to my intern?" Of course you may. The intern had never seen the letter being suspicious, had a chequebook too, and asked nobody. So now an intern walks in knowing everything the assistant has read, and has to ask for themselves.
+
+We also tried to keep track of who was carrying a chequebook. We searched pockets. The stranger hid one in a drawer, then under a coat, then inside another coat. Three visits, three new pockets. So we gave up searching and put a sign on the door instead: anybody who lets the assistant choose what to do has to say so, in writing, with the word `Agent`. You can't hide a word you had to write yourself. (There's a lesson in there. It took us three burglaries.)
+
+Decision 126 gives the assistant a memory. Before it, every question was a first date. Now a `Chat` remembers what was said, you can put it in your database at night and wake it up in the morning, and it still knows about the pan. It also remembers what it *did*. If it cancels your order and the line goes dead before it can tell you, asking again won't cancel it twice.
+
+It remembers that it read a stranger's letter, too. Well, it does now. While writing this very page we checked the claim, and found that if the intern read the letter and *then* the line went dead, the assistant forgot the letter and kept the ideas it got from it. Then it closed the shop. Writing the manual is cheaper than closing the shop.
+
+Decision 127 opens a counter onto the street. Until now only your own assistant could use the tools you wrote. Now anybody's can: you write the menu (`[GetOrder, Refund]`), and any AI that speaks the common language of tools walks up, reads it, and orders. What isn't on the menu can't be ordered. The old plan was a command that put *everything in the kitchen* on the menu, automatically, including the knives.
+
+Two honest notices hang above the counter. One says: we don't check who you are, so whoever owns the shop had better put somebody on the door. The other says: we've no idea what you read before you came in, so asking "are you sure?" is for whoever sent you. And if a pan catches fire, the customer is told "something broke, it may or may not have been cooked", never "all fine", and never what was in the pan.
+
+We tried it on a real customer. Claude walked in, ordered two things, got one, and was told the other doesn't exist. It read the notice and said so. Best customer we've had.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

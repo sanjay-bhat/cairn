@@ -154,7 +154,7 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | |
 | **Asking a model:** a typed answer from Claude or anything that speaks OpenAI's format, a cap on what a run may spend, and tests that answer from a recording ([how](spec/05-ai.md)). Tried on Claude's own API | OpenAI's own API hasn't been tried: that half is tested against stand-ins |
 | **Tools, agents and conversations:** a model calls the functions you mark `[Tool]`, a chat remembers and can be saved, and the same functions can be offered to other people's agents over MCP ([how](spec/05-ai.md#tools)) | Later: a reply that arrives as it is written, and a limit on how long a conversation gets |
-| **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)) | Later: Postgres |
+| **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)). A table can say whose its rows are, and a query that forgets to say whose it means doesn't compile ([how](spec/08-databases.md#whose-rows)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
 | Tests, in the file with the code or beside it | Later: evals, and replay of every call (Phase 7) |

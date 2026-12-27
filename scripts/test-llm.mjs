@@ -193,6 +193,20 @@ async function cases(made, first = false) {
     // The key, wherever a turn repeats it.
     const spills = await run("anthropic", turn([{ type: "text", text: KEY }, use({ input: { at: KEY } })])).step();
     ok("the key in a turn", !JSON.stringify(spills).includes(KEY), spills);
+    // Over two parts of a turn that is kept, one that ends in a call and one that doesn't:
+    // `Chat.Save` writes both out (Phase 6's security audit, 6-4). The rest stays as it came.
+    const halved = [{ type: "text", text: `it is ${KEY.slice(0, 9)}` }, { type: "thinking", thinking: "x", signature: "s" }, { type: "text", text: KEY.slice(9) }];
+    const cleared = [{ type: "text", text: "it is ***" }, halved[1], { type: "text", text: "***" }];
+    for (const [what, provider, answer, want] of [
+      ["with a call", "anthropic", turn([...halved, use()]), [...cleared, use()]],
+      ["with none", "anthropic", turn(halved, "end_turn"), cleared],
+      ["openai", "openai", says(chat({ role: "assistant", content: halved })), cleared],
+      ["with no key in it", "anthropic", turn([halved[1], { type: "text", text: "it" }], "end_turn"), [halved[1], { type: "text", text: "it" }]],
+    ]) {
+      const { raw } = await run(provider, answer).step({ keep: true });
+      const got = JSON.parse(raw);
+      same(`a key over two parts of a turn, ${what}`, got.content ?? got, want);
+    }
     // Spelled so that only what is read out of the arguments holds it: the loader undoes that.
     const [{ input: spelled }] = (await run("openai", ai([fn({ arguments: JSON.stringify({ at: KEY }).replace("sk_", "\\u0073k_") })])).step()).calls;
     same("the key spelled another way in a call", spelled, '{"at":"***"}');
@@ -688,6 +702,7 @@ const DEFENCES = [
   ["the call cancelled at the provider", "[], body, undefined, \"\", timeoutMs, maxBytes, 0, signal ?? new AbortController().signal", "[], body, undefined, \"\", timeoutMs, maxBytes, 0, new AbortController().signal"],
   ["a wait ended by cancelling", 'else signal?.addEventListener("abort", done, { once: true });', ""],
   ["only a turn that ended to call something calls", 'llmGet(answer, "stop_reason") !== "tool_use" || ', ""],
+  ["a key over two parts of a turn that is kept", "[p.text, plain] = [plain, \"***\"]", "plain = \"\""],
   ["only such a turn, openai", 'if (!(stop === "tool_calls" || (stop === "stop" && Array.isArray(calls) && calls.length > 0 && !llmGet(message, "refusal")))) return null;', "if (!Array.isArray(calls)) return null;"],
   ["no call beside a refusal, openai", ' && !llmGet(message, "refusal")', ""],
   ["every call one that can be answered", "calls.every(({ id, name }) =>", "calls.some(({ id, name }) =>"],

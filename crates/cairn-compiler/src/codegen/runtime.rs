@@ -1217,12 +1217,24 @@ mod loader_tests {
         for part in [
             "llmLimits",
             "llmHides",
-            "llmFlags",
             "llmUnready",
-            "--model",
-            "anthropic",
+            "https://api.anthropic.com",
         ] {
             assert!(has(&asking, part) && !has(&silent, part), "{part}");
+        }
+        // But whatever can read an answer or a setting knows what the models' keys are called,
+        // to take them out of it, though it asks no model (Phase 6's security audit, 6-1).
+        let reading = with(&bare, &[get]);
+        for part in ["llmFlags", "--model", "keysKept(", "hides: hiddenKeys("] {
+            for (what, m) in [
+                ("requests", &requesting),
+                ("settings", &reading),
+                ("a model", &asking),
+                ("everything else", &silent),
+            ] {
+                assert!(has(m, part), "{part} with {what}");
+            }
+            assert!(!has(&serving, part) && !has(&slim, part), "{part}");
         }
         // An agent's part of it goes with a binding of `step` (decision 0125).
         let step = "{\"name\":\"Step\",\"module\":\"cairn:llm\",\"js\":\"step\",\"params\":[],\"ret\":\"void\"}";

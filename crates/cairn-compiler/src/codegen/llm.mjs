@@ -541,8 +541,16 @@ const LLM_STEPS = {
     if (turn !== null) return { usage: read.usage, ...turn };
     return asked.keep && read.error === undefined ? { ...read, raw: JSON.stringify(LLM_TURNS[model.provider].whole(whole)) } : read;
   },
-  // A text is cleared of keys again, since it is joined from parts. A call isn't.
-  gives: ({ text = "", calls = [], raw = "" }, clear) => JSON.stringify({ text: clear(text), calls, raw }),
+  // A text is cleared of keys again, since it is joined from parts, and so are the parts of
+  // the turn that is kept: `Chat.Save` writes it out. A call isn't.
+  gives: ({ text = "", calls = [], raw = "" }, clear) => {
+    const turn = llmExact(raw);
+    const parts = [turn?.content ?? turn].flat();
+    const all = llmText(parts);
+    let plain = clear(all);
+    if (plain !== all) for (const p of parts) if (p?.type === "text") [p.text, plain] = [plain, "***"];
+    return JSON.stringify({ text: clear(text), calls, raw: raw && JSON.stringify(turn) });
+  },
 };
 
 // Whether text from outside is in a conversation. It is kept with the task (`contextNow`),

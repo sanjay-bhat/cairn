@@ -5061,6 +5061,33 @@
      "sources": [
       "decision:0124"
      ]
+    },
+    {
+     "id": "d0125-letter",
+     "title": "A letter from the boss",
+     "scene": "fork",
+     "caption": "An agent gets on with its work until a stranger's words are in the room. Then somebody is asked.",
+     "options": [
+      {
+       "label": "Free until text from outside is in, then a yes for each call that could change something",
+       "chosen": true
+      },
+      {
+       "label": "A yes for everything, until nobody reads the question"
+      },
+      {
+       "label": "It was allowed to, so it did"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A page can hold instructions written for the model."
+      }
+     ],
+     "sources": [
+      "decision:0125"
+     ]
     }
    ]
   },

@@ -21,6 +21,7 @@ NAMESPACES = [
     ("Std.Env", "env.crn", "The settings and secrets the host names. Needs `Env`."),
     (None, "secret.crn", "`Secret<T>`, which every program sees without a `using`."),
     ("Std.Ai", "ai.crn", "Questions to a language model. Needs `Llm`."),
+    ("Std.Agents", "agents.crn", "A model that calls the program's own functions. Needs `Llm` and what those use."),
     ("Std.Db", "db.crn", "The project's database, its SQL checked when compiling. Needs `Db`."),
     ("Std.Json", "json.crn", "Values as JSON and back."),
     ("Std.Time", "time.crn", "The time, waiting and timeouts. Most of it needs `Clock`."),
@@ -76,7 +77,7 @@ def declarations(name):
             # What an opaque record is made of is its own business.
             if sig.startswith("opaque record"):
                 sig = re.sub(r"\(.*\)$", "", sig)
-            found.append((depth, sig, " ".join(doc), "\n".join(cases).rstrip()))
+            found.append((depth, sig, " ".join(d for d in doc if d), "\n".join(cases).rstrip()))
         doc = []
     return found
 

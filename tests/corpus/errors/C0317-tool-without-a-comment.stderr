@@ -1,0 +1,7 @@
+warning[C0317]: `Closes` has no `///` comment, and that is all a model is told of what a tool does
+  --> errors/C0317-tool-without-a-comment.crn:8:8
+   |
+ 8 | string Closes(string day) => "six";
+   |        ^^^^^^ when should a model call this?
+   = note: say above it what it does and when to use it, and above a parameter what goes there: `/// Look up an order by its id.`
+

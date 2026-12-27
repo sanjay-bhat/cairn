@@ -1,77 +1,76 @@
-// AI 2 of 3: an agent with tools and permissions.
-// Each [Tool] function becomes a tool definition: its doc comment is the description,
-// its parameters are the schema. The agent can only do what the tools' `uses` clauses allow,
-// and the host can ask a human before running a tool that uses Net.
+// AI 2 of 3: an agent with tools, a typed answer, and a person who is asked.
+// Each [Tool] function is something the model may call: its `///` comment is the description,
+// its parameters are the schema, and its `uses` is all it can touch.
+//
+//   cairn run --grant "Llm(smart),Net(orders.example.com)" --model "smart=anthropic/claude-sonnet-5-6 key ANTHROPIC_API_KEY" examples/09-ai-agent-tools.crn
 
 uses Llm, Net;
 
-using Std.Ai;
+using Std.Agents;
 using Std.Http;
 
-record Order(string Id, string Status, string Item, double Total);
-
-enum OrderError {
-    NotFound(string Id),
-    AlreadyShipped(string Id),
-    Http(HttpError Error),
-}
-
-extend OrderError : From<HttpError> {
-    public static OrderError From(HttpError e) => OrderError.Http(e);
-}
+record Order(string Id, string Item, bool Shipped);
 
 /// Look up an order by its id.
 [Tool]
-async Result<Order, OrderError> GetOrder(
+Result<Order, string> GetOrder(
     /// The order id, like "A-1042".
-    [Pattern("^A-[0-9]+$")] string id) uses Net {
-    let response = await Http.Get($"https://orders.example.com/v1/orders/{id}")?;
-    if (response.Status == 404) return Err(OrderError.NotFound(id));
-    return Ok(response.Json<Order>()?);
-}
+    string id) => match id {
+    // Stands in for the shop's database.
+    "A-1042" => Ok(Order(id, "a pan, size L", false)),
+    _ => Err($"there is no order {id}"),
+};
 
-/// Cancel an order that hasn't shipped yet.
+/// Cancel an order that hasn't shipped yet. This can't be undone.
 [Tool]
-async Result<Order, OrderError> CancelOrder(string id) uses Net {
-    let order = await GetOrder(id)?;
-    if (order.Status == "shipped") return Err(OrderError.AlreadyShipped(id));
-    let response = await Http.Post($"https://orders.example.com/v1/orders/{id}/cancel")?;
-    return Ok(response.Json<Order>()?);
+async Result<string, HttpError> CancelOrder(string id) uses Net {
+    let sent = (await Http.Post($"https://orders.example.com/v1/orders/{id}/cancel", Body.Text("")))?;
+    return Ok(if (sent.Status == 200) $"{id} is cancelled" else $"it wasn't: the shop answered {sent.Status}");
 }
 
-/// What the agent returns when it's done.
+/// What was done about a ticket.
 record Resolution(
     /// What was done, in one sentence for the customer.
     string Reply,
     /// The orders that were looked at.
     List<string> OrderIds,
-    /// True if a human should follow up.
+    /// Whether a person should follow up.
     bool Escalate);
 
-async Result<Resolution, AgentError> Handle(string ticket) uses Llm, Net {
-    let agent = Agent(
-        instructions: """
-            You are a support agent for Acme. Resolve the customer's request with the tools.
-            Only cancel an order if the customer clearly asked for it.
-            """,
+// The ticket is a stranger's words (`outside: true`), so a call that could change something
+// is given to `approve` first: looking an order up isn't asked about, cancelling one is.
+async Result<Resolution, AgentError> Handle(string ticket, Func<ToolCall, Task<bool>> approve) uses Llm, Net
+    => await Agent.Run<Resolution>(
+        ticket,
         tools: [GetOrder, CancelOrder],
-        maxSteps: 6);
-    return await agent.Run<Resolution>(ticket);
+        system: "You answer customers of a kitchen shop. Cancel an order only where its owner clearly asks for it.",
+        model: "smart",
+        maxSteps: 6,
+        outside: true,
+        approve: approve);
+
+// A real one would ask somebody. This one lets nothing through, and says what it was asked.
+bool Refuse(ToolCall call) {
+    Console.Print($"Not allowed: {call.Tool} {call.Arguments}");
+    return false;
 }
 
-match await Handle("Hi, please cancel A-1042, I ordered the wrong size.") {
-    Ok(r) => {
-        Console.Print(r.Reply);
-        if (r.Escalate) Console.Print("(flagged for a human)");
-    },
-    Err(AgentError.StepLimit) => Console.Print("the agent ran out of steps"),
-    Err(e) => Console.Print($"failed: {e}"),
+match await Handle("Hi, please cancel A-1042, I ordered the wrong size.", call => Refuse(call)) {
+    Ok(done) => Console.Print(if (done.Escalate) $"{done.Reply} (for a person to follow up)" else done.Reply),
+    Err(AgentError.StepLimit(steps)) => Console.Print($"no answer after {steps} steps"),
+    Err(e) => Console.Print($"no answer: {e}"),
 }
 
-// Replays the model's turns and the tools' HTTP calls from one recording.
-[Replay("cassettes/09-cancel.jsonl"), Allow(Net)]
-test "cancels when asked" {
-    let r = (await Handle("Please cancel A-1042.")).Unwrap();
-    Assert.Equal(r.OrderIds, ["A-1042"]);
-    Assert.True(!r.Escalate);
+// A test answers for the model from a file, written by hand here, and runs the tools for
+// real: `CancelOrder` would reach for the network, which a test hasn't got.
+[Replay("recordings/09-ai-agent-tools.jsonl"), Allow(Net)]
+test "an order is cancelled only when a person says so" {
+    let asked: List<string> = [];
+    let done = (await Handle("Please cancel A-1042.", call => {
+        asked.Add($"{call.Tool} {call.Arguments}");
+        return false;
+    })).Unwrap();
+    Assert.Equal(asked, ["CancelOrder {\"id\":\"A-1042\"}"]);
+    Assert.Equal(done.OrderIds, ["A-1042"]);
+    Assert.True(done.Escalate);
 }

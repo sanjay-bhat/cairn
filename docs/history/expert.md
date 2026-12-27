@@ -1271,6 +1271,18 @@ Record: [0123](../decisions/0123-a-statement-can-be-stopped.md).
 
 Record: [0124](../decisions/0124-a-mistake-in-the-project-is-an-error.md).
 
+### 0125: an agent, and when it asks first
+
+**Problem.** An agent needs three answers: what makes a function a tool, who runs the loop, and when somebody is asked before a tool does what can't be undone. A tool's answer may hold a stranger's words, and a model can't be relied on to tell them from its instructions.
+
+**Options for asking.** The grant is enough, as in code mode; a yes for every call that changes something; or free until text from outside has come in, and a yes for each such call from then on.
+
+**Chosen.** The last, by the maintainer. `[Tool]` functions, whose names are `Tool` values where one is wanted and charge their `uses` there; `Agent.Run<T>`, a loop written in Cairn over one new host function; arguments read strictly before anyone is asked. What a tool can do is read from its `uses`, on the safe side, since `Net` is one word for reading a page and for paying.
+
+**Cost.** After the first page, every changing call asks, which 0045 called blunt: its tags on values are to replace the rule. A tool that only reads can still tell, by the address it asks for. The smallest agent is 165 KB unpacked, past what 0120 allows a program that only asks, so it has a ceiling of its own.
+
+Record: [0125](../decisions/0125-an-agent-and-when-it-asks.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -1,0 +1,4 @@
+{"cairn":"recording","version":2}
+{"prompt":"Please cancel A-1042.","calls":[{"tool":"GetOrder","input":{"id":"A-1042"}}]}
+{"prompt":"Please cancel A-1042.","given":[{"tool":"GetOrder","gave":{"id":"A-1042","item":"a pan, size L","shipped":false}}],"calls":[{"tool":"CancelOrder","input":{"id":"A-1042"}}]}
+{"prompt":"Please cancel A-1042.","given":[{"tool":"CancelOrder","failed":"this wasn't allowed, so nothing was done"}],"answer":{"reply":"I've asked a colleague to cancel A-1042 for you.","orderIds":["A-1042"],"escalate":true}}

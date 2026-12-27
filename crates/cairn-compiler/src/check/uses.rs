@@ -92,6 +92,8 @@ pub(super) enum Why<'a> {
     Calls(&'a str),
     /// A function that uses it, handed to a borrowed parameter of this.
     Lends(&'a str),
+    /// A tool that uses it, by its name where one is wanted (decision 0125).
+    Offers(&'a str),
 }
 
 /// The capabilities a test or an eval allows itself with `[Allow(...)]`, for whoever runs
@@ -307,9 +309,10 @@ impl Checker<'_> {
             Why::Calls("this") => format!("call{s} a function that uses {all}"),
             Why::Calls(callee) => format!("call{s} `{callee}`, which uses {all}"),
             Why::Lends(callee) => format!("give{s} `{callee}` a function that uses {all}"),
+            Why::Offers(tool) => format!("offer{s} a model `{tool}`, which uses {all}"),
         };
         let label = match &why {
-            Why::Calls(_) => format!("uses {all}"),
+            Why::Calls(_) | Why::Offers(_) => format!("uses {all}"),
             Why::Lends(_) => format!("this function uses {all}"),
         };
         let d = match kind {

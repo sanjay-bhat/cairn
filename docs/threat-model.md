@@ -80,6 +80,25 @@ What it can't promise:
 - **The host's own JavaScript,** a binding's included, has everything the process has.
 - **A key kept as a `string`,** by a program that has it from somewhere else, is protected by none of this.
 
+## An agent
+
+A program that lets a model call its functions ([decision 0125](decisions/0125-an-agent-and-when-it-asks.md)). The adversary is whoever wrote any text the model reads: a page, a ticket, a row. The model is taken to do what that text says.
+
+What holds:
+
+- **A model calls the tools it was given, and nothing else.** Their `uses` is the whole of what it can reach, inside the run's grant.
+- **Arguments are read strictly.** A tool never runs with ones that don't fit its parameters.
+- **Once text from outside is in the conversation, a tool that could change something isn't run without a yes** from the program's `approve`, which sees the call with every hidden character written out. No `approve` is a no.
+- **What counts as that is read from a tool's `uses`,** on the safe side: `Net` both changes and brings. Its author can say otherwise in `[Tool(...)]`, and is then trusted.
+- **Each step counts** against the model's limit in calls and tokens, before it is sent.
+
+What isn't claimed:
+
+- **That a tool which only reads tells nobody.** One that takes an address sends that address to its owner. A page can ask the model to read `https://example.net/?q=` with what it knows after it, and no yes is asked for. Grant `Net` for the hosts a tool needs, by name, or have it take an id and not an address.
+- **That a person's yes is right.** The rule asks for every such call after the first outside text, and people stop reading what is asked too often. Tags that follow a value to where it is used are to replace it ([decision 0045](decisions/0045-ten-features-from-two-researches.md)); they aren't built.
+- **That the first turn is safe where the prompt isn't.** Text a stranger wrote and the program put in the prompt counts only if it says `outside: true`. So does a database's row, only if its tool says so.
+- **That calls made in one turn see each other.** They are judged by what the model had read when it wrote them.
+
 ## A program with a database
 
 What `Std.Db` holds a program to is in [chapter 8](../spec/08-databases.md#permissions) and [decision 0113](decisions/0113-sqlite-first-and-smaller.md). The adversary is whoever sends the program its values, a model included, and the program itself where its grant is `Db.Read`.

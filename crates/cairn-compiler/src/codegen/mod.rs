@@ -3883,7 +3883,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Field { base, name } => {
                 if let Some(full) = self.written_in_full(e) {
                     if let Some(&i) = self.m.fn_names.get(&full) {
-                        return self.fn_value(i, e.span);
+                        return self.named_fn(i, e.span);
                     }
                     if let Some(written) = self.constant(&full, e.span) {
                         return written;
@@ -4030,7 +4030,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             None if self.fn_index(&id.name).is_some() => {
                 let i = self.fn_index(&id.name).expect("just looked up");
-                self.fn_value(i, span)
+                self.named_fn(i, span)
             }
             None => {
                 if let Some(written) = self.constant(&id.name, span) {

@@ -21,6 +21,7 @@ pub mod std_ns;
 pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
+pub mod tool;
 pub mod ty;
 mod unchanged;
 pub mod uses;
@@ -524,6 +525,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         c.unread_tasks();
         c.diags.extend(early::early_reads(file));
         c.diags.extend(attrs::unknown(file));
+        c.diags.extend(tool::misplaced(file));
         c.param_name_fixes();
         if let Some(names) = names {
             for d in &mut c.diags {
@@ -3383,6 +3385,7 @@ impl Checker<'_> {
                     if owner.is_none() && item.attrs.iter().any(|a| a.path.to_string() == "Tool") {
                         let key = self.full(&sig.name);
                         self.note_tool(key, f.name.span);
+                        self.tool_declared(item, f, &sig);
                     }
                     self.function(f, &sig, owner, item.is_static);
                 }
@@ -5288,6 +5291,9 @@ impl Checker<'_> {
         let mut t = self.expr_inner(e, expected);
         self.depth -= 1;
         self.mention(e, &t, lent);
+        if let (Ty::Func(..), Some(wanted)) = (&t, expected) {
+            t = self.as_tool(e, t, wanted);
+        }
         // A type is copied wherever it is used, and `(a, a)` doubles one: thirty lines of
         // that would be a type of a billion parts. Stop long before it costs anything.
         let parts = t.parts_up_to(MAX_TYPE_PARTS);

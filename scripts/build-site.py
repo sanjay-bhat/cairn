@@ -78,6 +78,8 @@ COMPILER_BUDGET = (3 * 1024 * 1024, 10 * 1024 * 1024)
 HELLO_BUDGET = (20 * 1024, 50 * 1024)
 # And a program that asks a model, whose ceiling decision 0120 raised.
 AI_BUDGET = (60 * 1024, 160 * 1024)
+# And the smallest agent (decision 0125).
+AGENT_BUDGET = (60 * 1024, 170 * 1024)
 
 
 def packed_size(paths):
@@ -403,6 +405,7 @@ def write_playground(data, out, cairn):
     data["compilerWasm"] = {"bytes": size, "compressed": packed, "compression": how}
     data["helloWorld"] = check_program_budget(cairn, "examples/01-hello.crn", "hello world", HELLO_BUDGET)
     check_program_budget(cairn, "examples/08-ai-triage.crn", "a program that asks a model", AI_BUDGET)
+    check_program_budget(cairn, "tests/host/agent-small.crn", "the smallest agent", AGENT_BUDGET)
     for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
         shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
     # The loader every compiled program runs with: the one `cairn build` writes.

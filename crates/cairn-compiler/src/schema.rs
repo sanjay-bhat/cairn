@@ -81,6 +81,9 @@ impl Docs {
                         docs.fields(&case, c.params.as_deref().unwrap_or_default());
                     }
                 }
+                // What a model is told of a tool (decision 0125); its parameters' comments
+                // are those of the record of its arguments.
+                ItemKind::Function(f) => docs.add(f.name.name.clone(), &item.doc),
                 _ => {}
             }
         }
@@ -106,7 +109,7 @@ impl Docs {
         self.0.entry(name).or_insert(kept);
     }
 
-    fn get(&self, name: &str) -> Option<&str> {
+    pub fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)
     }
 }

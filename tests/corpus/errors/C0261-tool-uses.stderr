@@ -1,0 +1,24 @@
+error[C0261]: `Research` offers a model `ReadPage`, which uses Net
+  --> errors/C0261-tool-uses.crn:12:50
+   |
+12 |     => await Agent.Run<string>(question, tools: [ReadPage]);
+   |                                                  ^^^^^^^^ uses Net
+help: declare it on `Research`
+11 | async Result<string, AgentError> Research(string question) uses Llm, Net
+
+error[C0261]: `All` offers a model `ReadPage`, which uses Net
+  --> errors/C0261-tool-uses.crn:15:22
+   |
+15 | List<Tool> All() => [ReadPage];
+   |                      ^^^^^^^^ uses Net
+help: declare it on `All`
+15 | List<Tool> All() uses Net => [ReadPage];
+
+error[C0261]: `One` offers a model `ReadPage`, which uses Net
+  --> errors/C0261-tool-uses.crn:18:21
+   |
+18 |     let one: Tool = ReadPage;
+   |                     ^^^^^^^^ uses Net
+help: declare it on `One`
+17 | Tool One() uses Net {
+

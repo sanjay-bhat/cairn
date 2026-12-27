@@ -1,0 +1,67 @@
+// What a model can't be given to call (decision 0125): a function whose parameters it
+// couldn't fill in, whose answer it couldn't be told, or which isn't one function of its own.
+using Std.Agents;
+using Std.Http;
+
+uses Llm;
+
+record Node(string Name, Node? Next);
+
+/// Each parameter needs a schema.
+[Tool]
+string Many(Map<string, int> counts, Node first, Func<int> run, Bytes raw) => "";
+
+/// So does what it gives.
+[Tool]
+List<Func<int>> Runs() => [];
+
+/// There has to be something to say.
+[Tool]
+void Quiet(int n) { }
+
+/// A model can't choose the types.
+[Tool]
+string Of<T>(string id) => id;
+
+/// Not a name every provider takes.
+[Tool]
+string Größe() => "9";
+
+/// Nor this one.
+[Tool]
+string AToolWithANameThatGoesOnAndOnForLongerThanAnyProviderIsReadyToAccept() => "";
+
+/// Only two things can be said of one.
+[Tool(readonly: true)]
+string Spelled() => "";
+
+/// What it does goes here, above it.
+[Tool("What it does")]
+string Told() => "";
+
+/// Twice, or not a `bool`.
+[Tool(readOnly: 1, outside: true, outside: false)]
+string Said() => "";
+
+/// Not on a type, nor inside one.
+[Tool]
+record Order(string Id) {
+    /// Its id.
+    [Tool]
+    public string Read() => this.Id;
+}
+
+/// Nor JavaScript's own.
+[Tool]
+[Js("outside", module: "./outside.mjs")]
+extern string Outside() uses Net;
+
+string Plain() => "x";
+
+/// The time.
+[Tool]
+string Now() => "six";
+
+// The name of one, where one is wanted, and nothing else.
+let tools: List<Tool> = [Now, Plain, () => "six", Order("a").Read];
+Console.Print($"{await Agent.Run<string>("hi", tools: tools)}, {await Agent.Run<string>("hi", tools: [Now, 3])}");

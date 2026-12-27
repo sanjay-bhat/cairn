@@ -1112,6 +1112,23 @@ pub fn collect_in(
     names: Option<&crate::project::Names>,
     diags: &mut Vec<Diagnostic>,
 ) -> Symbols {
+    let mut said = Vec::new();
+    let symbols = collect_all(file, names, &mut said);
+    // A tool's parameters are read twice, as the function's and as the record a model fills
+    // in (`tool::records`): what is wrong with them is said once, and of the function.
+    let mut seen = HashSet::new();
+    said.retain(|d| {
+        !super::tool::of_arguments(&d.message) && seen.insert((d.code, d.span, d.message.clone()))
+    });
+    diags.extend(said);
+    symbols
+}
+
+fn collect_all(
+    file: &ast::File,
+    names: Option<&crate::project::Names>,
+    diags: &mut Vec<Diagnostic>,
+) -> Symbols {
     start_suggestions();
     // Pass 1: type names, so signatures can refer to types declared later.
     let mut type_names: HashMap<String, (DefKind, usize)> = HashMap::new();

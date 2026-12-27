@@ -197,10 +197,8 @@ const llmTake = (limits, name, tokens) => {
 // text that costs most, so each byte counts as one: a token is at least a byte. The rest is
 // for the roles, and for the text a provider adds itself to explain a schema, which it
 // counts as input (platform.claude.com/docs/en/build-with-claude/structured-outputs).
-const llmMost = ({ prompt, system, schema, maxTokens }) => {
-  const bytes = (text) => new TextEncoder().encode(text).length;
-  return maxTokens + bytes(prompt) + bytes(system) + 64 + (schema === null ? 0 : 2 * bytes(JSON.stringify(schema)) + 512);
-};
+const llmBytes = (text) => new TextEncoder().encode(text).length;
+const llmMost = ({ prompt, system, schema, maxTokens }) => maxTokens + llmBytes(prompt) + llmBytes(system) + 64 + (schema === null ? 0 : 2 * llmBytes(JSON.stringify(schema)) + 512);
 // What a report adds up to, or null for one that is missing or can't be true: there is
 // always some input, and text costs output.
 const llmUsage = (counts, text) => {
@@ -403,12 +401,137 @@ const llmAsked = (text) => {
   return { model, prompt, system: system ?? "", schema, maxTokens, timeoutMs: Math.min(timeoutMs, LLM_LONGEST) };
 };
 
+// One question and its answer: how it is read, what it could cost, what is sent, and what
+// the program is given of what came back.
+const LLM_ONCE = {
+  __proto__: null,
+  asked: llmAsked,
+  most: llmMost,
+  body: (model, asked) => LLM_SPEAKS[model.provider].body(model, asked),
+  read: (model, text, asked) => LLM_SPEAKS[model.provider].read(llmParse(text), asked),
+  gives: ({ text }, clear) => clear(text),
+};
+
+// @region llm-steps: only in a program that has an agent (decision 0125).
+//
+// A step of an agent's: the same question with `tools`, each `{ name, about, schema }`, and
+// `steps`, what has happened since it was asked: each a turn of the model's, `raw`, and
+// `said`, what its calls came to, `{ id, tool, text, failed }`. A provider refuses a turn
+// that isn't as it wrote it (its thinking is signed), so `raw` is kept and sent back whole.
+//
+// What a step gives is `{ text, calls, raw }` as JSON: text, or calls of
+// `{ id, name, input }`, whose `input` is JSON.
+
+// JSON whose numbers keep every digit, as `recordings.mjs` reads it.
+const llmExact = (text) => {
+  try {
+    return JSON.parse(text, (_, value, at) => (typeof value === "number" && at?.source !== undefined && String(value) !== at.source && JSON.rawJSON !== undefined ? JSON.rawJSON(at.source) : value));
+  } catch {
+    return undefined;
+  }
+};
+// JSON with what can't be seen in it written as its escape, which reads the same: somebody
+// may be shown it and asked whether to go on.
+const llmSeen = (json) =>
+  json.replace(/[\p{DI}\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu, (c) => c.split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+// A turn that ends in calls. Ids and names are the provider's to say, and `input` is JSON.
+const llmTurn = (raw, calls) =>
+  calls.length > 0 && calls.every(({ id, name }) => typeof id === "string" && typeof name === "string")
+    ? { raw: JSON.stringify(raw), calls: calls.map(({ id, name, input }) => ({ id, name, input: llmSeen(input) })) }
+    : { error: llmUnread("a call in the answer can't be read") };
+
+const LLM_TURNS = {
+  __proto__: null,
+  // platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls
+  anthropic: {
+    body: (body, { tools, steps }) => ({
+      ...body,
+      // Each step sends all that came before it again. Kept by the provider for a few
+      // minutes, that costs a tenth of what it did
+      // (platform.claude.com/docs/en/build-with-claude/prompt-caching).
+      cache_control: { type: "ephemeral" },
+      ...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ...(about === "" ? {} : { description: about }), input_schema: schema })) }),
+      messages: [
+        ...body.messages,
+        ...steps.flatMap(({ raw, said }) => [
+          { role: "assistant", content: raw },
+          { role: "user", content: said.map(({ id, text, failed }) => ({ type: "tool_result", tool_use_id: id, content: text, ...(failed ? { is_error: true } : {}) })) },
+        ]),
+      ],
+    }),
+    // Only `tool_use` says the calls are whole: a turn that was cut off, or whose answer
+    // didn't fit, may hold some too.
+    turn: (answer) => {
+      const content = llmGet(answer, "content");
+      if (llmGet(answer, "stop_reason") !== "tool_use" || !Array.isArray(content)) return null;
+      const calls = content.filter((block) => llmGet(block, "type") === "tool_use");
+      return llmTurn(content, calls.map((c) => ({ id: llmGet(c, "id"), name: llmGet(c, "name"), input: JSON.stringify(llmGet(c, "input") ?? {}) })));
+    },
+  },
+  // developers.openai.com/api/docs/guides/function-calling
+  openai: {
+    body: (body, { tools, steps }) => ({
+      ...body,
+      ...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ type: "function", function: { name, ...(about === "" ? {} : { description: about }), parameters: schema } })) }),
+      messages: [
+        ...body.messages,
+        ...steps.flatMap(({ raw, said }) => [
+          { ...raw, role: "assistant" },
+          // There is no mark for one that failed, so its text says it.
+          ...said.map(({ id, text, failed }) => ({ role: "tool", tool_call_id: id, content: failed ? `error: ${text}` : text })),
+        ]),
+      ],
+    }),
+    turn: (answer) => {
+      const choices = llmGet(answer, "choices");
+      const choice = Array.isArray(choices) ? choices[0] : undefined;
+      const message = llmGet(choice, "message");
+      const calls = llmGet(message, "tool_calls");
+      const stop = llmGet(choice, "finish_reason");
+      // Some servers say `stop` where they ask for a call.
+      if (!(stop === "tool_calls" || (stop === "stop" && Array.isArray(calls) && calls.length > 0 && !llmGet(message, "refusal")))) return null;
+      return llmTurn(message, (Array.isArray(calls) ? calls : []).map((c) => {
+        const given = llmGet(c, "function", "arguments");
+        // JSON in a string, which a model may write any way it likes: the same value, written
+        // one way. What isn't JSON goes on as it is, for the tool's reader to refuse.
+        const value = typeof given === "string" ? llmExact(given.trim() || "{}") : (given ?? {});
+        return { id: llmGet(c, "id"), name: llmGet(c, "function", "name"), input: value === undefined ? given : JSON.stringify(value) };
+      }));
+    },
+  },
+};
+
+const LLM_STEPS = {
+  ...LLM_ONCE,
+  asked: (text) => {
+    const asked = llmAsked(text);
+    const given = llmParse(text);
+    const [tools, steps] = [llmGet(given, "tools"), llmGet(given, "steps")];
+    if (asked === null || !Array.isArray(tools) || !Array.isArray(steps)) return null;
+    return { ...asked, tools: tools.map((t) => ({ ...t, schema: llmParse(t.schema) })), steps: steps.map((s) => ({ ...s, raw: llmExact(s.raw) })) };
+  },
+  // A provider adds words of its own that say how to call a tool.
+  most: (asked) => llmMost(asked) + 1024 + 2 * llmBytes(JSON.stringify(asked.tools)) + llmBytes(JSON.stringify(asked.steps)),
+  body: (model, asked) => LLM_TURNS[model.provider].body(LLM_ONCE.body(model, asked), asked),
+  read: (model, text, asked) => {
+    const read = LLM_ONCE.read(model, text, asked);
+    const turn = LLM_TURNS[model.provider].turn(llmExact(text));
+    return turn === null ? read : { usage: read.usage, ...turn };
+  },
+  // A text is cleared of keys again, since it is joined from parts. A call isn't.
+  gives: ({ text = "", calls = [], raw = "" }, clear) => JSON.stringify({ text: clear(text), calls, raw }),
+};
+// @end llm-steps
+
 // A page, or a worker one started: whoever opens it can read what it holds.
 const llmInPage = () =>
   typeof document !== "undefined" ||
   (typeof WorkerGlobalScope !== "undefined" && typeof Deno === "undefined" && typeof location === "object" && /^(?:https?|blob):$/.test(location?.protocol));
 
-/** `cairn:llm`'s one function, `ask(request, signal)`, over the hooks above. */
+/**
+ * `cairn:llm`'s functions over the hooks above, each `(request, signal)`: `ask`, and `step`
+ * where the program has an agent.
+ */
 export const makeLlm = (hooks) => {
   const models = llmModels(hooks.llm);
   const limits = hooks.limits ?? [llmLimits(models)];
@@ -416,9 +539,9 @@ export const makeLlm = (hooks) => {
   const sleep = hooks.sleep ?? llmSleep;
   const random = hooks.random ?? Math.random;
 
-  const ask = async (requestText, signal) => {
+  const asking = (how) => async (requestText, signal) => {
     if (llmInPage()) throw llmTurnedDown("a page can't ask a model: whoever opens it could read the key");
-    const asked = llmAsked(requestText);
+    const asked = how.asked(requestText);
     if (asked === null) throw llmTurnedDown("that isn't a request for a model");
     const name = asked.model;
     if (!hooks.granted(`Llm(${name})`)) throw llmTurnedDown(`this run isn't granted \`Llm(${name})\``);
@@ -436,8 +559,8 @@ export const makeLlm = (hooks) => {
       // the two (platform.claude.com/docs/en/api/overview, "Authentication").
       headers.push(["authorization", `Bearer ${key}`]);
     }
-    const body = JSON.stringify(speaks.body(model, asked));
-    const most = llmMost(asked);
+    const body = JSON.stringify(how.body(model, asked));
+    const most = how.most(asked);
     const ends = now() + asked.timeoutMs;
     const ctx = hooks.context?.() ?? null;
     const late = () => llmFail("Unreachable", { why: `no answer came in ${asked.timeoutMs} ms` });
@@ -479,11 +602,11 @@ export const makeLlm = (hooks) => {
         outcome = { error: llmUnread(unsent ? "no connection could be made" : "the connection ended before the answer did"), again: unsent, waitMs: null };
       }
       if (got?.status === 200) {
-        const read = speaks.read(llmParse(got.text), asked);
+        const read = how.read(model, got.text, asked);
         // With no report that can be believed, what was set aside stays spent.
         if (read.usage !== null) taken.settle(read.usage);
         if (read.error !== undefined) throw fail(read.error);
-        return hooks.clear(read.text);
+        return how.gives(read, hooks.clear);
       }
       if (got !== null) {
         outcome = llmStatus(speaks, got);
@@ -500,7 +623,13 @@ export const makeLlm = (hooks) => {
       await sleep(wait, signal);
     }
   };
-  return { __proto__: null, ask };
+  return {
+    __proto__: null,
+    ask: asking(LLM_ONCE),
+    // @region llm-step: left out with the llm-steps region.
+    step: asking(LLM_STEPS),
+    // @end llm-step
+  };
 };
 
 /**
@@ -583,7 +712,7 @@ OWN_MODULES["cairn:llm"] = {
     // @region llm-test: in no program's loader, only where `cairn test` runs.
     // A test with a recording is answered from it (decision 0115, `recordings.mjs`), and one
     // without never asks: it stops, and nothing is spent.
-    if (typeof hooks.asks === "function") return { __proto__: null, ask: hooks.asks(llmKit(hooks, over)) };
+    if (typeof hooks.asks === "function") return { __proto__: null, ...hooks.asks(llmKit(hooks, over)) };
     if (hooks.llm === "test") {
       throw new CairnHostError("a test never asks a model, and this one names no recording to answer from: put `[Replay(\"recordings/name.jsonl\")]` before the test, then run `cairn test --record` once, or write the answer in that file by hand");
     }
@@ -594,8 +723,9 @@ OWN_MODULES["cairn:llm"] = {
 // @region llm-kit: what `recordings.mjs` is written over, left out with `llm-test`.
 const llmKit = (hooks, over) => ({
   __proto__: null,
-  asked: llmAsked,
-  most: llmMost,
+  once: LLM_ONCE,
+  steps: LLM_STEPS,
+  seen: llmSeen,
   limits: llmLimits,
   failure: llmFail,
   // Why a model can't be asked from here, if it can't: it isn't named, or its key isn't set.
@@ -605,7 +735,7 @@ const llmKit = (hooks, over) => ({
     return llmUnready(one, ["Llm"], ["Llm"]);
   },
   // A real question, counted by these limits.
-  real: (limits) => over({ limits }).ask,
+  real: (limits) => over({ limits }),
   // Whether a text holds one of the run's keys.
   holds: (text) => {
     const secrets = llmHides(hooks.llm, hooks.secrets);

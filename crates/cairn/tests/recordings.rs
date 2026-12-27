@@ -30,7 +30,7 @@ const times = new Map();
 const server = require("node:http").createServer(async (q, r) => {
   let text = "";
   for await (const part of q) text += part;
-  const { messages, output_config } = JSON.parse(text);
+  const { messages, output_config, tools } = JSON.parse(text);
   const asked = messages[0].content;
   appendFileSync(process.argv[1], asked + "\n");
   times.set(asked, (times.get(asked) ?? 0) + 1);
@@ -43,6 +43,12 @@ const server = require("node:http").createServer(async (q, r) => {
   if (asked === "bad") return fail(401, `no such key: ${q.headers.authorization}`);
   if (asked === "key") return say(`you sent ${q.headers.authorization}`);
   if (asked.startsWith("slow")) await new Promise((ok) => setTimeout(ok, asked === "slower" ? 60000 : 300));
+  if (tools) {
+    const last = JSON.stringify(messages.at(-1).content);
+    if (messages.length > 1) return say(JSON.stringify({ value: last.includes("9007199254740993") ? "every digit" : last }));
+    const calls = [["GetOrder", { id: "LONG" }], ["Closes", {}]].map(([name, input], i) => ({ type: "tool_use", id: `toolu_${i}`, name, input }));
+    return r.end(JSON.stringify({ content: [{ type: "thinking", thinking: "hm", signature: "abc" }, ...calls], stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }).replace('"LONG"', "9007199254740993"));
+  }
   if (output_config) return say('{ "stars": 4, "id": 9007199254740993 }');
   return say(`${asked}, ${times.get(asked)}`);
 });
@@ -652,11 +658,11 @@ fn a_file_that_cant_be_read_says_where_and_is_left_alone() {
     }
     p.write(
         "recordings/a.jsonl",
-        "{\"cairn\":\"recording\",\"version\":2}\n",
+        "{\"cairn\":\"recording\",\"version\":3}\n",
     );
     p.fails(
         &["--record"],
-        &["recordings/a.jsonl:1: a later Cairn wrote this (version 2"],
+        &["recordings/a.jsonl:1: a later Cairn wrote this (version 3"],
     );
     assert!(p.asked().is_empty());
 }
@@ -897,6 +903,131 @@ fn a_file_on_its_own_keeps_its_recording_beside_it() {
 /// The file an older Cairn wrote, and a person added to, is read for as long as 0.1 lasts
 /// (docs/promises.md). What it was recorded from is beside it: a compiler that asks for the
 /// same type in other words would make it stale.
+const SHOP: &str = r#"using Std.Ai;
+using Std.Agents;
+
+public record Order(long Id, string Item);
+
+/// Look up an order.
+[Tool]
+Result<Order, string> GetOrder(long id) => if (id == 7L) Err("no such order") else Ok(Order(id, "lid"));
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+public async Result<string, AgentError> Handle(string prompt) uses Llm => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast");
+"#;
+
+/// An agent's run (decision 0125): the model's half is in the file, and the tools are run.
+#[test]
+fn an_agents_run_is_replayed_and_its_tools_are_run() {
+    let Some(p) = Project::new("agent") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = "    Assert.Equal((await Handle(\"agent\")).Unwrap(), \"every digit\");";
+    p.tests(&[("an order", body)]);
+    let (ok, said) = p.test(&["--record"]);
+    assert!(ok && said.contains("Recorded 2 answers"), "{said}");
+    let kept = p.read("tests/recordings/a.jsonl") + &p.read("recordings/a.jsonl");
+    let lines: Vec<&str> = kept.lines().collect();
+    assert_eq!(lines[0], r#"{"cairn":"recording","version":2}"#);
+    assert!(
+        lines[1].contains(r#""step":0,"tools":"sha256:"#)
+            && lines[1].contains(r#""calls":[{"id":"toolu_0","tool":"GetOrder","input":{"id":9007199254740993}},{"id":"toolu_1","tool":"Closes","input":{}}],"turn":[{"type":"thinking","thinking":"hm","signature":"abc"},"#),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].contains(r#""given":[{"tool":"GetOrder","gave":{"id":9007199254740993,"item":"lid"}},{"tool":"Closes","gave":"six"}],"answer":{"value":"every digit"}"#),
+        "{}",
+        lines[2]
+    );
+    let asked = p.read("asked.txt");
+    assert_eq!(asked, "agent\nagent\n");
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
+
+    // What a tool gives now, and what the model is told of the tools, are part of a question.
+    for (from, to, why) in [
+        ("\"lid\"", "\"pot\"", "what the tools gave changed since"),
+        (
+            "Look up an order.",
+            "Look one up.",
+            "the tools changed since",
+        ),
+    ] {
+        p.write("src/shop.crn", &SHOP.replace(from, to));
+        let (ok, said) = p.test(&[]);
+        assert!(!ok && said.contains(why), "{said}");
+    }
+    assert_eq!(p.read("asked.txt"), asked);
+}
+
+/// A person writes what a model would ask for, and what it says then.
+#[test]
+fn an_agents_run_can_be_written_by_hand() {
+    let Some(p) = Project::new("agent-hand") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let good = [
+        r#"{"cairn":"recording","version":2}"#,
+        r#"{"prompt":"agent","calls":[{"tool":"GetOrder","input":{"id":7}},{"tool":"Closes","input":{}}]}"#,
+        r#"{"prompt":"agent","given":[{"tool":"GetOrder","failed":"no such order"},{"tool":"Closes","gave":"six"}],"answer":{"value":"sorry"}}"#,
+    ];
+    let test =
+        |said: &str| format!("    Assert.Equal($\"{{await Handle(\"agent\")}}\", \"{said}\");");
+    p.tests(&[("by hand", &test("Ok(\\\"sorry\\\")"))]);
+    p.write("recordings/a.jsonl", &good.join("\n"));
+    let (ok, said) = p.test(&[]);
+    assert!(ok, "{said}");
+    assert_eq!(p.read("asked.txt"), "", "nobody was asked");
+
+    let broken = [
+        // The model can't take over from words it didn't write.
+        (
+            vec!["--record"],
+            good[..2].join("\n"),
+            "can't go on from calls a person wrote",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","calls":[]}"#,
+            "`calls` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","calls":[{"tool":"Closes"}]}"#,
+            "`calls` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string()
+                + "\n"
+                + r#"{"prompt":"agent","answer":"x","calls":[{"tool":"Closes","input":{}}]}"#,
+            "one of them only",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","given":"six","answer":"x"}"#,
+            "`given` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string() + "\n" + r#"{"prompt":"agent","step":"1","answer":"x"}"#,
+            "`step` is a whole number",
+        ),
+    ];
+    for (args, text, why) in broken {
+        p.write("recordings/a.jsonl", &text);
+        let (ok, said) = p.test(&args);
+        assert!(!ok && said.contains(why), "{text}\n{said}");
+    }
+    assert_eq!(p.read("asked.txt"), "");
+}
+
 #[test]
 fn a_recording_of_version_1_is_read() {
     if node().is_none() {

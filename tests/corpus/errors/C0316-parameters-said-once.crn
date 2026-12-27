@@ -1,0 +1,27 @@
+// A tool's parameters are read as the function's and as what a model fills in. What is wrong
+// with one is said once, and of the function (decision 0125).
+using Std.Agents;
+
+/// A type that isn't there.
+[Tool]
+string Missing(Nope x, List<Gone> y) => "";
+
+/// Two of one name.
+[Tool]
+string Twice(int x, int x) => "";
+
+/// Declared twice.
+[Tool]
+string Again() => "";
+
+/// Declared twice.
+[Tool]
+string Again(int n) => "";
+
+/// One name in JSON.
+[Tool]
+string Alike(int userId, int UserId) => "";
+
+/// A default of another type.
+[Tool]
+string Default(int n = "x") => "";

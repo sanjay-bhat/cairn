@@ -292,7 +292,7 @@ fn every_other_way_to_run_code_is_followed() {
             "using Std.Http;\nuses Serve;\n{bump}{beside}\nawait Http.Serve(r => Response.Text({used}));\n"
         );
         let tool = format!(
-            "{bump}{beside}\n/// Shows what it keeps.\n[Tool(\"Shows\")]\npublic string Show(string s) => {in_tool};\n"
+            "{bump}{beside}\n/// Shows what it keeps.\n[Tool]\npublic string Show(string s) => {in_tool};\n"
         );
         for (kind, text) in [("handler", handler), ("tool", tool)] {
             let p = Program {

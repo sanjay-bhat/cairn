@@ -49,7 +49,11 @@ public opaque record Llm() {
     /// An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be
     /// false.
     public static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm {
-        let answer = (await Llm.Asked(prompt, system, model, Host.JsonSchema<T>(), maxTokens, timeout))?;
+        return Llm.Answer<T>((await Llm.Asked(prompt, system, model, Host.JsonSchema<T>(), maxTokens, timeout))?);
+    }
+
+    /// The `T` in the text of an answer (`Std.Agents` reads its last one here too).
+    static Result<T, ModelError> Answer<T>(string answer) {
         if (!Host.JsonWrapped<T>()) {
             return Host.JsonRead<T>(answer, true).MapErr(why => ModelError.Mismatch(why.Path, why.Wanted, why.Found));
         }
@@ -63,9 +67,15 @@ public opaque record Llm() {
     public static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm
         => await Llm.Asked(prompt, system, model, "null", maxTokens, timeout);
 
-    /// The question as the host takes it, and the text of its answer. `schema` is JSON
-    /// already.
+    /// Puts the question to the host, and gives the text of its answer.
     private static async Result<string, ModelError> Asked(string prompt, string system, string model, string schema, int maxTokens, Duration timeout) uses Llm {
+        let request = Llm.Question(prompt, system, model, schema, maxTokens, timeout, "")?;
+        return (await HostLlmAsk(request)).MapErr(e => Llm.Failure(e));
+    }
+
+    /// The question as the host takes it. `schema` is JSON already, and so is `more`: what
+    /// `Std.Agents` adds to one.
+    static Result<string, ModelError> Question(string prompt, string system, string model, string schema, int maxTokens, Duration timeout, string more) {
         if (maxTokens < 1) {
             return Err(ModelError.Rejected(0, $"`maxTokens` is 1 or more, not {maxTokens}"));
         }
@@ -73,8 +83,7 @@ public opaque record Llm() {
         if (ms < 1L) {
             return Err(ModelError.Rejected(0, $"`timeout` is a millisecond or more, not {timeout}"));
         }
-        let request = "{\"model\":" + Host.JsonWrite(model) + ",\"prompt\":" + Host.JsonWrite(prompt) + ",\"system\":" + Host.JsonWrite(system) + ",\"schema\":" + schema + $",\"maxTokens\":{maxTokens},\"timeoutMs\":{ms}}}";
-        return (await HostLlmAsk(request)).MapErr(e => Llm.Failure(e));
+        return Ok("{\"model\":" + Host.JsonWrite(model) + ",\"prompt\":" + Host.JsonWrite(prompt) + ",\"system\":" + Host.JsonWrite(system) + ",\"schema\":" + schema + $",\"maxTokens\":{maxTokens},\"timeoutMs\":{ms}" + more + "}");
     }
 
     /// A place in the answer that was asked for, from its place in `{"value": ...}`.
@@ -84,7 +93,7 @@ public opaque record Llm() {
     private static Duration Wait(long ms) => Duration.Milliseconds(if (ms < 0L) 0L else if (ms > 9_000_000_000_000L) 9_000_000_000_000L else ms);
 
     /// Why there is no answer, from the host's word for it.
-    private static ModelError Failure(JsError e) {
+    static ModelError Failure(JsError e) {
         let read = Host.JsonRead<LlmFailure>(e.Message, false);
         if (read is Err(_)) {
             return ModelError.Unreachable(e.Message);

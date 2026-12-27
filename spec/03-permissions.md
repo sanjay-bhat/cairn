@@ -236,7 +236,7 @@ Decision 0045 adds to this, each built in the phase named:
 
 ## Tools and agents
 
-A function marked `[Tool]` exposes its capabilities to the agent loop (chapter 5). A host can require human approval before a model triggers any tool that uses `Net`, `Fs` or `Ffi`.
+A function marked `[Tool]` is something a model may be given to call ([chapter 5](05-ai.md#tools)). Whoever hands it over declares all it uses, as if they had called it. Once text from outside is in an agent's conversation, each call of a tool that could change something needs a yes from the program ([chapter 5](05-ai.md#when-it-asks-first), [decision 0125](../docs/decisions/0125-an-agent-and-when-it-asks.md)).
 
 A tool a host hands a program is the other direction: a function the program calls, under a capability of its own that is a narrower one of `Tool` ([above](#capabilities-a-file-declares)).
 

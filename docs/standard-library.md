@@ -211,6 +211,42 @@ Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`, `
 - `static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for a `T`, whose shape and `///` comments go with the question as a JSON Schema. An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be false.
 - `static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for text, and gives it as the model wrote it.
 
+## Std.Agents
+
+A model that calls the program's own functions. Needs `Llm` and what those use.
+
+### AgentError
+
+Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+
+```text
+enum AgentError {
+    /// It was still calling tools at the last of this many steps, each a question to the model.
+    /// What it asked for last wasn't done.
+    StepLimit(int Steps),
+    /// The model gave no answer, or one that can't be used.
+    Model(ModelError Why),
+}
+```
+
+### ToolCall
+
+A call a model asks for: the tool by its name, and the arguments it gave, as JSON. What can't be seen in them is written as its escape.
+
+```text
+record ToolCall(string Tool, string Arguments)
+```
+
+### Tool
+
+A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it.
+
+### Agent
+
+A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
+
+- `static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions to it. What a tool gives goes back to the model; so does its error, and arguments that don't fit, which the tool never sees. A tool that could change something runs freely until text from outside has come into the conversation: from a tool that uses more than the program's own database, or in `prompt`, where `outside: true` says so. From then on each such call is given to `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't made.
+
 ## Std.Db
 
 The project's database, its SQL checked when compiling. Needs `Db`.

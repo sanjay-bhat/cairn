@@ -1,0 +1,144 @@
+// Std.Agents (decision 0125): a model that calls the program's own functions until it can
+// answer, under `Llm` and whatever those functions use.
+//
+// The loop is here, in Cairn, so a tool runs as any function does. The host's half
+// (`cairn:llm`) puts the conversation and the tools as each provider takes them, and gives
+// back what the model said: text, or calls. A model's own turn is kept as the host gave it
+// and sent back as it was, since a provider refuses one that was changed.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Agents;`. `Host.X(...)` and the `extern` below reach the
+// loader's own functions, which only a file of the standard library may.
+using Std.Ai;
+using Std.Json;
+using Std.Time;
+
+/// Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a
+/// catch-all.
+public enum AgentError {
+    /// It was still calling tools at the last of this many steps, each a question to the model.
+    /// What it asked for last wasn't done.
+    StepLimit(int Steps),
+    /// The model gave no answer, or one that can't be used.
+    Model(ModelError Why),
+}
+
+/// A call a model asks for: the tool by its name, and the arguments it gave, as JSON. What
+/// can't be seen in them is written as its escape.
+public record ToolCall(string Tool, string Arguments);
+
+/// What a tool gave, as the model is told it.
+record ToolSaid(string Text, bool Failed);
+
+/// A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it.
+public opaque record Tool(string Name, string About, string Schema, bool Changes, bool Outside, Func<string, ToolSaid?> Unfit, Func<string, Task<ToolSaid>> uses Nothing Run) {
+    // The compiler calls these two. `A` is the record of the tool's parameters.
+    private static Tool Made<A, R>(string name, string about, string schema, bool changes, bool outside, Func<A, Task<R>> uses Nothing run)
+        => Tool(name, about, schema, changes, outside, given => Tool.Fits<A>(given), given => match Host.JsonRead<A>(given, true) {
+            Ok(arguments) => ToolSaid(Host.JsonWrite(await run(arguments)), false),
+            Err(why) => Tool.Wrong(why),
+        });
+
+    private static Tool MadeOfResult<A, R, E>(string name, string about, string schema, bool changes, bool outside, Func<A, Task<Result<R, E>>> uses Nothing run)
+        => Tool(name, about, schema, changes, outside, given => Tool.Fits<A>(given), given => match Host.JsonRead<A>(given, true) {
+            Ok(arguments) => match await run(arguments) {
+                Ok(made) => ToolSaid(Host.JsonWrite(made), false),
+                Err(why) => ToolSaid($"{why}", true),
+            },
+            Err(why) => Tool.Wrong(why),
+        });
+
+    /// What to say of arguments that don't fit, so that nobody is asked about them.
+    private static ToolSaid? Fits<A>(string given) => match Host.JsonRead<A>(given, true) {
+        Ok(_) => None,
+        Err(why) => Some(Tool.Wrong(why)),
+    };
+
+    /// Arguments that don't fit: the tool didn't run.
+    private static ToolSaid Wrong(JsonError why) => ToolSaid($"the arguments don't fit, so nothing was done: {why.Path} should be {why.Wanted}, and is {why.Found}", true);
+}
+
+/// A tool as the host is told of it.
+record AgentTool(string Name, string About, string Schema);
+
+/// A call as the host gives it.
+record AgentCall(string Id, string Name, string Input);
+
+/// A model's turn: its text, its calls, and the whole of it as its provider wrote it.
+record AgentTurn(string Text, List<AgentCall> Calls, string Raw);
+
+/// What came of one call.
+record AgentSaid(string Id, string Tool, string Text, bool Failed);
+
+/// One step so far: the model's turn, then what its calls came to.
+record AgentStep(string Raw, List<AgentSaid> Said);
+
+/// A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
+public opaque record Agent() {
+    /// Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions
+    /// to it. What a tool gives goes back to the model; so does its error, and arguments that
+    /// don't fit, which the tool never sees.
+    ///
+    /// A tool that could change something runs freely until text from outside has come into
+    /// the conversation: from a tool that uses more than the program's own database, or in
+    /// `prompt`, where `outside: true` says so. From then on each such call is given to
+    /// `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't
+    /// made.
+    public static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm {
+        if (maxSteps < 1) {
+            return Agent.Refused<T>($"`maxSteps` is 1 or more, not {maxSteps}");
+        }
+        foreach (tool in tools) {
+            if (tools.Where(t => t.Name == tool.Name).Count > 1) {
+                return Agent.Refused<T>($"two tools are called `{tool.Name}`, and a model couldn't say which it means");
+            }
+        }
+        let told = Host.JsonWrite(tools.Select(t => AgentTool(t.Name, t.About, t.Schema)));
+        let steps: List<AgentStep> = [];
+        var seen = outside;
+        foreach (step in 0..maxSteps) {
+            let question = Llm.Question(prompt, system, model, Host.JsonSchema<T>(), maxTokens, timeout, $",\"tools\":{told},\"steps\":{Host.JsonWrite(steps)}").MapErr(e => AgentError.Model(e))?;
+            let answer = (await HostAgentStep(question)).MapErr(e => AgentError.Model(Llm.Failure(e)))?;
+            let turn = Host.JsonRead<AgentTurn>(answer, true).MapErr(e => AgentError.Model(ModelError.Unreachable("the host's answer can't be read")))?;
+            if (turn.Calls.IsEmpty) {
+                return Llm.Answer<T>(turn.Text).MapErr(e => AgentError.Model(e));
+            }
+            // Nobody would read what these gave, so they aren't made.
+            if (step + 1 == maxSteps) {
+                break;
+            }
+            let said: List<AgentSaid> = [];
+            var brought = false;
+            foreach (call in turn.Calls) {
+                let known = tools.Find(t => t.Name == call.Name);
+                if (known is Some(tool)) {
+                    if (tool.Changes && seen) {
+                        if (tool.Unfit(call.Input) is Some(unfit)) {
+                            said.Add(AgentSaid(call.Id, call.Name, unfit.Text, true));
+                            continue;
+                        }
+                        if (!await approve(ToolCall(call.Name, call.Input))) {
+                            said.Add(AgentSaid(call.Id, call.Name, "this wasn't allowed, so nothing was done", true));
+                            continue;
+                        }
+                    }
+                    let came = await tool.Run(call.Input);
+                    brought = brought || tool.Outside;
+                    said.Add(AgentSaid(call.Id, call.Name, came.Text, came.Failed));
+                } else {
+                    said.Add(AgentSaid(call.Id, call.Name, "there is no tool of that name", true));
+                }
+            }
+            // The model asked for all of them before it had read what any of them gave.
+            seen = seen || brought;
+            steps.Add(AgentStep(turn.Raw, said));
+        }
+        return Err(AgentError.StepLimit(maxSteps));
+    }
+
+    /// What was asked can't be: nothing was sent.
+    private static Result<T, AgentError> Refused<T>(string why) => Err(AgentError.Model(ModelError.Rejected(0, why)));
+}
+
+[Js("step", module: "cairn:llm", signal: true)]
+async extern Result<string, JsError> HostAgentStep(string request) uses Llm;

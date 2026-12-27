@@ -103,6 +103,8 @@ const HERE_AS: &[(&str, &str)] = &[
     ("Data", "Std.Db"),
     ("Llm", "Std.Ai"),
     ("Models", "Std.Ai"),
+    ("Agent", "Std.Agents"),
+    ("Tool", "Std.Agents"),
 ];
 
 /// Whether `path` is one of the standard library's, there or not.
@@ -188,7 +190,7 @@ pub const FIRST_FILE: usize = MAX_USER_FILES;
 
 /// How many there are. The compiler's own tests have one more, which gives them a schema
 /// and reads an answer as `Std.Ai` does.
-const COUNT: usize = if cfg!(test) { 13 } else { 12 };
+const COUNT: usize = if cfg!(test) { 14 } else { 13 };
 
 pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
@@ -290,10 +292,29 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         names: &["Db", "DbError", "Sql"],
         always: false,
     },
+    // A model that calls the program's own functions (decision 0125).
+    Namespace {
+        path: "Std.Agents",
+        file: FIRST_FILE + 12,
+        src: include_str!("../std/agents.crn"),
+        names: &[
+            "Agent",
+            "AgentCall",
+            "AgentError",
+            "AgentSaid",
+            "AgentStep",
+            "AgentTool",
+            "AgentTurn",
+            "Tool",
+            "ToolCall",
+            "ToolSaid",
+        ],
+        always: false,
+    },
     #[cfg(test)]
     Namespace {
         path: "Std.SchemaTest",
-        file: FIRST_FILE + 12,
+        file: FIRST_FILE + 13,
         src: crate::schema::tests::LIBRARY,
         names: &["Answered", "SchemaTest"],
         always: false,
@@ -327,6 +348,7 @@ pub fn carries_json(at: Span, name: &str) -> bool {
 /// one is held to a type that has a schema (`schema::of`), which is always one JSON carries.
 pub const ASKS_FOR: &[(&str, &str)] = &[
     ("Std.Ai", "Ask"),
+    ("Std.Agents", "Run"),
     #[cfg(test)]
     ("Std.SchemaTest", "Of"),
     #[cfg(test)]
@@ -341,7 +363,17 @@ pub fn asks_for(at: Span, name: &str) -> bool {
 /// The library's types that may gain members in a `0.1.x` (decision 0114), so a program may
 /// not add its own to them: `extend` on one is C0307. A type of the program's own that has
 /// one of these names is its own to extend.
-pub const MAY_GROW: &[&str] = &["Llm", "ModelError", "Db", "DbError", "Sql"];
+pub const MAY_GROW: &[&str] = &[
+    "Llm",
+    "ModelError",
+    "Db",
+    "DbError",
+    "Sql",
+    "Agent",
+    "AgentError",
+    "Tool",
+    "ToolCall",
+];
 
 /// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
 pub fn may_grow(at: Span, name: &str) -> bool {
@@ -350,7 +382,8 @@ pub fn may_grow(at: Span, name: &str) -> bool {
 
 /// The methods whose `model` is a name the host gives one (decision 0114): in a project, one
 /// written at the call has to be in its `cairn.toml` (C0308).
-pub const NAMES_A_MODEL: &[(&str, &str)] = &[("Std.Ai", "Ask"), ("Std.Ai", "Text")];
+pub const NAMES_A_MODEL: &[(&str, &str)] =
+    &[("Std.Ai", "Ask"), ("Std.Ai", "Text"), ("Std.Agents", "Run")];
 
 /// Whether the method declared at `at` and called `name` is one of `NAMES_A_MODEL`.
 pub fn names_a_model(at: Span, name: &str) -> bool {
@@ -617,6 +650,7 @@ pub fn joined(file: &File, used: &[&Namespace]) -> File {
         .flat_map(|ns| parsed(ns).decls.iter().cloned())
         .collect();
     decls.extend(file.decls.iter().cloned());
+    decls.extend(super::tool::records(file.decls.iter()));
     File { decls }
 }
 

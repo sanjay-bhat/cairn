@@ -1,0 +1,3 @@
+4, true, 4
+Ok(Order(Id: 3, Lines: [], Mark: ("new", true))), Err("no order 0"), six
+1 Exchange(Size: "L") None

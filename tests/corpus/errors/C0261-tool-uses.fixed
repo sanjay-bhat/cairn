@@ -1,0 +1,22 @@
+// Whoever gives a model a tool declares what the tool uses, as if they had called it
+// (decision 0125): the model may call it at any step.
+using Std.Agents;
+using Std.Http;
+uses Llm;
+
+/// Read a page.
+[Tool]
+async Result<string, HttpError> ReadPage(string url) uses Net => (await Http.Get(url)).Map(r => r.Text());
+
+async Result<string, AgentError> Research(string question) uses Llm, Net
+    => await Agent.Run<string>(question, tools: [ReadPage]);
+
+// A list of them is no way round it, nor a name for one.
+List<Tool> All() uses Net => [ReadPage];
+
+Tool One() uses Net {
+    let one: Tool = ReadPage;
+    return one;
+}
+
+Console.Print($"{await Research("hi")}, {All().Count}, {[One()].Count}");

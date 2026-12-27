@@ -82,6 +82,34 @@ try v0.1.9 "0.1.10" $'docs: a\n\nBREAKING CHANGE: is a line that says so.\n\nIt 
 try v0.1.9 "0.2.0" $'feat(std): a\n\nWhy.\n\nBREAKING CHANGE: b\nCo-Authored-By: Someone <s@example.test>' "docs: c"
 for wrong in v0.1.0 0.1 0.1.0-rc.1 01.1.0 '0.1.0; echo x' '$(id)' ''; do try v0.0.67 stop $'fix: b\n\nRelease-As: '"$wrong"; done
 
+# notes <the notes' lines, joined by "; "> <commit message>... `OLD` in a message is the commit two before it.
+notes() {
+  count=$((count + 1))
+  noted "$work/$count" "$@" &
+}
+noted() {
+  local repo=$1 wanted=$2 got
+  shift 2
+  git init -q "$repo"
+  git -C "$repo" commit -q --allow-empty -m "fix: before"
+  git -C "$repo" commit -q --allow-empty -m "first"
+  git -C "$repo" tag v0.1.0
+  for message in "$@"; do
+    git -C "$repo" commit -q --allow-empty -m "${message//OLD/$(git -C "$repo" rev-parse --short=9 HEAD~1)}"
+  done
+  (cd "$repo" && env -u GITHUB_OUTPUT bash "$script" > /dev/null 2>&1) || true
+  got=$(sed -n 's/^- //p' "$repo/release-notes.md" 2>/dev/null | paste -sd ';' - | sed 's/;/; /g')
+  if [ "$got" != "$wanted" ]; then echo "the notes of \`$*\` say \`$got\`, not \`$wanted\`" > "$repo.bad"; fi
+}
+notes "b; a" "fix: a" "🐸 Kermitted fix: b"
+# What was replaced before it was ever released isn't told of.
+notes "c; b" "🐸 Kermitted fix: a is an error" "fix: b" $'fix: c\n\nWhy.\n\nReplaces: OLD\nCo-Authored-By: Someone <s@example.test>'
+notes "c; b; a" "fix: a" "fix: b" $'fix: c\n\nReplaces: OLD\n\nis only written about.'
+# Released already, no commit, or no commit's name: nothing is left out, and the release goes on.
+notes "a" $'fix: a\n\nReplaces: OLD'
+notes "b; a" "fix: a" $'fix: b\n\nReplaces: 0123456789'
+notes "b; a" "fix: a" $'fix: b\n\nReplaces: .*'
+
 wait
 if compgen -G "$work/*.bad" > /dev/null; then
   cat "$work"/*.bad

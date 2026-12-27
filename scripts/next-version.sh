@@ -14,8 +14,8 @@ if [ -n "$last" ]; then range="$last..HEAD"; base=${last#v}; else range="HEAD"; 
 
 # A subject may start with a header before its type ("🐸 Kermitted feat: ..."; see
 # .githooks/prepare-commit-msg): it is read from the type on.
-subjects=$(git log "$range" --no-merges --format='%s' \
-  | sed -E 's/^[^:]* ((feat|fix|spec|docs|chore|perf|test|refactor|style|ci|build)(\([^)]*\))?!?:)/\1/')
+plain() { sed -E 's/^[^:]* ((feat|fix|spec|docs|chore|perf|test|refactor|style|ci|build)(\([^)]*\))?!?:)/\1/'; }
+subjects=$(git log "$range" --no-merges --format='%s' | plain)
 # `BREAKING CHANGE:` counts in a message's last paragraph, where a footer goes, and not where one is only written about.
 breaking=$(git log "$range" --no-merges -z --format='%b' | perl -0 -ne 's/\0//; s/\s+\z//; my $last = (split /\n[ \t]*\n/)[-1] // ""; print "yes\n" if $last =~ /^BREAKING CHANGE: /m')
 out=${GITHUB_OUTPUT:-/dev/stdout}
@@ -64,13 +64,27 @@ if [ -n "$named" ]; then
   version=$named
   IFS=. read -r major minor patch <<< "$version"
 fi
+# `Replaces: <commit>` among a commit's trailers: that one was never released, and what its subject says isn't so any
+# more, so the notes leave it out. The version is worked out from all of them. One that names nothing since the last
+# release is said here and passed over: a commit can't be changed once it is on main.
+gone=""
+while read -r _ named; do
+  [ -n "$named" ] || continue
+  full=""
+  if [[ "$named" =~ ^[0-9a-f]{7,40}$ ]]; then full=$(git log "$range" --no-merges --format='%H' | grep "^$named" || true); fi
+  if [[ "$full" =~ ^[0-9a-f]{40}$ ]]; then gone="$gone $full"
+  else echo "warning: \`Replaces: $named\` is no commit since the last release" >&2; fi
+done < <(git log "$range" --no-merges --format='%(trailers:key=Replaces,separator=%x0A)')
+listed=$(git log "$range" --no-merges --format='%H %s' | while read -r commit subject; do
+  [[ " $gone " == *" $commit "* ]] || printf '%s\n' "$subject"
+done | plain)
 prerelease=false
 if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then prerelease=true; fi
 
 {
   section() {  # title, pattern
     local lines
-    lines=$(grep -E "$2" <<< "$subjects" | sed -E 's/^[a-z]+(\([^)]*\))?!?: */- /' || true)
+    lines=$(grep -E "$2" <<< "$listed" | sed -E 's/^[a-z]+(\([^)]*\))?!?: */- /' || true)
     if [ -n "$lines" ]; then printf '### %s\n\n%s\n\n' "$1" "$lines"; fi
   }
   section "Breaking changes" '^[a-z]+(\([^)]*\))?!:'
@@ -78,7 +92,7 @@ if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then prerelease=true; fi
   section "Spec" '^spec(\([^)]*\))?:'
   section "Fixed" '^fix(\([^)]*\))?:'
   section "Faster" '^perf(\([^)]*\))?:'
-  other=$(grep -vE '^(feat|spec|fix|perf)(\([^)]*\))?!?:' <<< "$subjects" | sed -E 's/^[a-z]+(\([^)]*\))?: *//; s/^/- /' || true)
+  other=$(grep -vE '^(feat|spec|fix|perf)(\([^)]*\))?!?:' <<< "$listed" | sed -E 's/^[a-z]+(\([^)]*\))?: *//; s/^/- /' || true)
   if [ -n "$other" ]; then printf '### Other\n\n%s\n\n' "$other"; fi
 } > release-notes.md
 

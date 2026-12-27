@@ -6157,3 +6157,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A test had been holding it there.** It said that a program without a model must not carry the list. It was about size, and nobody read it as being about keys.
 - **Also:** a few kilobytes of source could hold the compiler for minutes: a type of a thousand fields was written out again for each tool that took it, and tools that call each other were followed once for each. 3,000 of those took 15 seconds, and take one and a half now, in a slower build.
 - **Said, not fixed.** A project grants itself what its own `cairn.toml` lists, and `cairn run` doesn't show it. The pages on security say so now: read that file before you run somebody else's project.
+
+## 2026-12-27: the file it had written itself
+
+- **What happened.** `cairn build` refuses now to write over a file it didn't write. On GitHub it refused one it had: a second build of a program with one small function in it.
+- **Why.** It knew its own module by the word `cairn`, which every module had here. `wasm-opt` can leave a small one without it, and GitHub has `wasm-opt` where the maintainer's laptop doesn't.
+- **Decided.** The loader beside a module says whose it is. A module with no loader beside it still has to say so itself, and an empty loader says nothing.

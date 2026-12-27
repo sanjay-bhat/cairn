@@ -344,8 +344,10 @@ const commands = {
     err(reply.stderr);
     // A project's module goes in its folder, under the package's name; a file's beside it.
     const base = root ? join(root, reply.name) : join(dirname(resolve(target)), basename(target, ".crn"));
-    // Nor over a file that no build wrote, as the native command doesn't.
-    for (const [end, mark] of [["wasm", "cairn"], ["mjs", "// Loader written by `cairn build`"], ["d.mts", "// Written by `cairn` from "]]) {
+    // Nor over a file that no build wrote, as the native command doesn't. A small module that
+    // `wasm-opt` has been over may not say `cairn` anywhere: its loader beside it does.
+    const loader = existsSync(`${base}.mjs`) && statSync(`${base}.mjs`).size > 0;
+    for (const [end, mark] of [["mjs", "// Loader written by `cairn build`"], ...(loader ? [] : [["wasm", "cairn"]]), ["d.mts", "// Written by `cairn` from "]]) {
       const there = existsSync(`${base}.${end}`) ? readFileSync(`${base}.${end}`) : "";
       if (there.length > 0 && !there.includes(mark)) {
         err(`error: ${shown(`${base}.${end}`)} is there already, and \`cairn build\` didn't write it: move it out of the way, or give the program another name\n`);

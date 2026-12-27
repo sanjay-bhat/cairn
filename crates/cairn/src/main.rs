@@ -1153,19 +1153,21 @@ fn docs_of(path: &str, text: &str) -> dts::Docs {
 /// wrote. An `app.mjs` of somebody's own, beside their `app.crn`, was replaced without a
 /// word (found by the readiness score of 26 December 2026).
 fn not_ours(wasm: &Path) -> Option<PathBuf> {
-    let ours = [
-        (wasm.to_path_buf(), "cairn"),
-        (
-            wasm.with_extension("mjs"),
-            "// Loader written by `cairn build`",
-        ),
-        (wasm.with_extension("d.mts"), "// Written by `cairn` from "),
-    ];
-    ours.into_iter().find_map(|(path, mark)| {
+    let unmarked = |path: PathBuf, mark: &str| {
         let there = std::fs::read(&path).unwrap_or_default();
         let marked = there.windows(mark.len()).any(|w| w == mark.as_bytes());
         (!there.is_empty() && !marked).then_some(path)
-    })
+    };
+    let loader = wasm.with_extension("mjs");
+    // A small module may say `cairn` nowhere once `wasm-opt` has been over it: the loader
+    // beside it says whose it is. (An empty file says nothing.)
+    let with_loader = std::fs::metadata(&loader).is_ok_and(|m| m.len() > 0);
+    if let Some(theirs) = unmarked(loader, "// Loader written by `cairn build`") {
+        return Some(theirs);
+    }
+    unmarked(wasm.to_path_buf(), "cairn")
+        .filter(|_| !with_loader)
+        .or_else(|| unmarked(wasm.with_extension("d.mts"), "// Written by `cairn` from "))
 }
 
 /// Writes `<name>.wasm` and its loader `<name>.mjs`, optimising with `wasm-opt` if it's
@@ -4112,12 +4114,21 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&there).unwrap(), theirs);
             std::fs::remove_file(&there).unwrap();
         }
+        // An empty loader says nothing of the module beside it.
+        std::fs::write(path.with_extension("mjs"), "").unwrap();
+        std::fs::write(path.with_extension("wasm"), "\0asm\x01\0\0\0").unwrap();
+        assert!(build().stderr.contains("mine.wasm is there already"));
+        std::fs::remove_file(path.with_extension("wasm")).unwrap();
         // Its own files it writes again, and one that is empty.
         std::fs::write(path.with_extension("mjs"), "").unwrap();
         for _ in 0..2 {
             let out = build();
             assert!(out.success, "{}", out.stderr);
         }
+        // Though its module says `cairn` nowhere, as a small one may after `wasm-opt`.
+        std::fs::write(path.with_extension("wasm"), "\0asm\x01\0\0\0").unwrap();
+        let out = build();
+        assert!(out.success, "{}", out.stderr);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

@@ -14,11 +14,13 @@
 // `0.1.x` may write one, and every `0.1.x` reads what an older one wrote.
 //
 // An agent's question has more (decision 0125): `step`, how many it asked before this one,
-// `tools`, a hash of what it may call, and `given`, what its last calls came to, each
-// `{"tool","gave"}` or `{"tool","failed"}`. What came of it can be calls instead:
+// `tools`, a hash of what it may call, `given`, what its last calls came to, each
+// `{"tool","gave"}` or `{"tool","failed"}`, and `before`, a hash of all that was said before
+// those. What came of it can be calls instead:
 //
 //   "calls": [{"tool":"GetOrder","input":{"id":"A-1"}}]
 //
+// Arguments that aren't JSON, which a model can write, are `wrote`, a text, and no `input`.
 // A model's own have an `id` too, and `turn` beside them, the whole of what it wrote, which
 // its provider wants back as it was. The tools themselves are run, not read from here.
 import * as recFs from "node:fs";
@@ -44,7 +46,7 @@ const REC_ERRORS = {
 // What a model itself said, which it would say again. The rest is about the day it was
 // asked, and a test that kept one would fail for good.
 const REC_KEPT = ["Refused", "CutOff", "Mismatch", "TooLong"];
-const REC_ASKED = { __proto__: null, model: "the model's name", system: "the system text", prompt: "the prompt", schema: "the type asked for", maxTokens: "`maxTokens`", step: "the step", tools: "the tools", given: "what the tools gave" };
+const REC_ASKED = { __proto__: null, model: "the model's name", system: "the system text", prompt: "the prompt", schema: "the type asked for", maxTokens: "`maxTokens`", step: "the step", tools: "the tools", given: "what the tools gave", before: "what came before that" };
 
 // JSON whose numbers keep every digit: a `long` is more than JavaScript's numbers hold.
 const recParse = (text) =>
@@ -70,6 +72,20 @@ const recGiven = (said) =>
     }
   });
 const recKey = (given) => (given === undefined ? undefined : JSON.stringify(recSorted(given)));
+// All an agent's question says of the steps before it but what the last calls gave, which is
+// `given`: with that alone, an answer would outlive a tool that gave something else earlier.
+const recBefore = (steps) =>
+  steps.length === 0 ? undefined : recSchema(steps.map(({ raw, said }, i) => [raw ?? null, i + 1 < steps.length ? recGiven(said) : null]));
+// A call's arguments as its line holds them.
+const recInput = (input) => {
+  try {
+    const value = recParse(input);
+    JSON.stringify(value);
+    return { input: value };
+  } catch {
+    return { wrote: input };
+  }
+};
 
 // An answer as its line holds it: JSON as JSON, for a person to read, where reading it back
 // gives the same, and otherwise its text.
@@ -95,7 +111,7 @@ const recLine = (raw) => {
   if (!recIsObject(from)) throw new Error("each line is one object, like `{\"prompt\": \"...\", \"answer\": \"...\"}`");
   const own = (key) => (Object.hasOwn(from, key) ? from[key] : undefined);
   const line = { raw, asked: {}, test: own("test"), from: own("from"), tokens: own("tokens") ?? 0, used: false, fresh: false };
-  for (const key of ["test", "from", "model", "system", "prompt", "tools"]) {
+  for (const key of ["test", "from", "model", "system", "prompt", "tools", "before"]) {
     if (own(key) !== undefined && typeof own(key) !== "string") throw new Error(`\`${key}\` is text`);
   }
   if (own("schema") !== undefined && own("schema") !== null && typeof own("schema") !== "string") throw new Error("`schema` is the text a recording wrote there, or null; a line of your own can leave it out");
@@ -107,9 +123,10 @@ const recLine = (raw) => {
   const [answer, error, calls] = [own("answer"), own("error"), own("calls")];
   if ([answer, error, calls].filter((v) => v !== undefined).length !== 1) throw new Error("a line has an `answer` or an `error`, or an agent's `calls`, and one of them only");
   if (calls !== undefined) {
-    const fits = (c) => recIsObject(c) && Object.hasOwn(c, "tool") && typeof c.tool === "string" && Object.hasOwn(c, "input") && (!Object.hasOwn(c, "id") || typeof c.id === "string");
+    const has = (c, key) => Object.hasOwn(c, key);
+    const fits = (c) => recIsObject(c) && has(c, "tool") && typeof c.tool === "string" && has(c, "input") !== has(c, "wrote") && ["id", "wrote"].every((key) => !has(c, key) || typeof c[key] === "string");
     if (!Array.isArray(calls) || calls.length === 0 || !calls.every(fits)) throw new Error("`calls` is a list of what the model asks to be called: `[{\"tool\": \"GetOrder\", \"input\": {\"id\": \"A-1\"}}]`");
-    line.calls = calls.map((c, i) => ({ id: Object.hasOwn(c, "id") ? c.id : `call-${i + 1}`, name: c.tool, input: JSON.stringify(c.input) }));
+    line.calls = calls.map((c, i) => ({ id: Object.hasOwn(c, "id") ? c.id : `call-${i + 1}`, name: c.tool, input: Object.hasOwn(c, "wrote") ? c.wrote : JSON.stringify(c.input) }));
     line.turn = own("turn") === undefined ? "" : JSON.stringify(own("turn"));
     return line;
   }
@@ -160,7 +177,13 @@ const recRead = (shown, text) => {
   return lines;
 };
 
-const recFits = (line, asked) => (line.calls === undefined || asked.step !== undefined) && Object.keys(line.asked).every((key) => line.asked[key] === asked[key]);
+// What a line asks that `asked` doesn't. A line a model answered says whether an agent asked,
+// by its `step`; a person's may leave that out, as it may the rest.
+const recChanged = (line, asked) => {
+  const said = Object.keys(line.asked).filter((key) => line.asked[key] !== asked[key]);
+  return line.from !== undefined && line.asked.step === undefined && asked.step !== undefined ? [...said, "step"] : said;
+};
+const recFits = (line, asked) => (line.calls === undefined || asked.step !== undefined) && recChanged(line, asked).length === 0;
 const recSame = (a, b) => Object.keys(REC_ASKED).every((key) => a.asked[key] === b.asked[key]);
 const recList = (parts) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 const recCount = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -323,7 +346,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
     const again = f.lines.filter((l) => recFits(l, asked)).length;
     if (again > 0) return `this question was asked ${again + 1} times, and ${f.shown} has ${recCount(again, "answer")} to it: ${model}`;
     if (!f.exists) return `${f.shown} isn't there yet, and the test asks a model: ${model}`;
-    const changed = (l) => Object.keys(l.asked).filter((key) => l.asked[key] !== asked[key]);
+    const changed = (l) => recChanged(l, asked);
     const near = f.lines
       .filter((l) => !used.has(l) && (l.asked.prompt === asked.prompt || (l.test === test && l.from !== undefined)))
       .sort((a, b) => changed(a).length - changed(b).length)[0];
@@ -383,10 +406,10 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
       }
       const line = { test, model, from: `${models[model].provider}/${models[model].model}`, system: asked.system, prompt: asked.prompt, schema: asked.schema, maxTokens: asked.maxTokens, tokens };
       const turn = way === "step" && error === undefined ? JSON.parse(answer) : { text: answer, calls: [] };
-      if (way === "step") Object.assign(line, { step: asked.step, tools: asked.tools, given: recGiven(q.steps.at(-1)?.said) });
+      if (way === "step") Object.assign(line, { step: asked.step, tools: asked.tools, given: recGiven(q.steps.at(-1)?.said), before: asked.before });
       if (error !== undefined) line.error = error;
       else if (turn.calls.length > 0) {
-        line.calls = turn.calls.map(({ id, name, input }) => ({ id, tool: name, input: recParse(input) }));
+        line.calls = turn.calls.map(({ id, name, input }) => ({ id, tool: name, ...recInput(input) }));
         line.turn = recParse(turn.raw);
       } else line.answer = recAnswer(turn.text, asked.schema);
       const raw = JSON.stringify(line);
@@ -414,7 +437,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         if (q === null) throw kit.failure("Rejected", { status: 0, message: "that isn't a request for a model" });
         const { model } = q;
         const asked = { model, system: q.system, prompt: q.prompt, schema: recSchema(q.schema), maxTokens: q.maxTokens };
-        if (way === "step") Object.assign(asked, { step: q.steps.length, tools: recSchema(q.tools), given: recKey(recGiven(q.steps.at(-1)?.said)) });
+        if (way === "step") Object.assign(asked, { step: q.steps.length, tools: recSchema(q.tools), given: recKey(recGiven(q.steps.at(-1)?.said)), before: recBefore(q.steps) });
         if (f.broken !== null) fail(f.broken);
         if (named.length > 0 && !named.includes(model)) throw kit.failure("Rejected", { status: 0, message: `this run has no model \`${model}\`: its host names each one` });
         const most = how.most(q);
@@ -444,8 +467,13 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         const answered = answer(way, how, text).then(gives);
         own.waiting.push(answered.then(() => {}, () => {}));
         return answered.catch((e) => {
-          if (!(e instanceof RecStop)) throw e;
-          return own.over ? new Promise(() => {}) : kit.stop(e.message);
+          if (!(e instanceof RecStop)) {
+            if (Object.hasOwn(REC_ERRORS, e?.name)) throw e;
+            // Neither a model's error nor `fail`'s: a mistake here. The program would take it
+            // for the first, and the recording be lost without a word.
+            own.failed ??= `this question couldn't be kept: ${e?.message}`;
+          }
+          return own.over ? new Promise(() => {}) : kit.stop(own.failed ?? e.message);
         });
       };
       return {

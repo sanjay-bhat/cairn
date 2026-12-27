@@ -436,7 +436,6 @@ impl fmt::Display for Ty {
 
 /// Standard-library types: known names without signatures yet. Using one is never an error.
 pub const STD_TYPES: &[&str] = &[
-    "AgentError",
     "Buffer",
     "Bytes",
     "Comparable",
@@ -451,8 +450,8 @@ pub const STD_TYPES: &[&str] = &[
 
 /// Standard-library values: namespaces and functions with no signatures yet.
 pub const STD_VALUES: &[&str] = &[
-    "Agent", "Assert", "Chat", "Console", "Dataset", "Log", "Math", "Schema", "Score", "Std",
-    "Task", "panic",
+    "Assert", "Chat", "Console", "Dataset", "Log", "Math", "Schema", "Score", "Std", "Task",
+    "panic",
 ];
 
 /// Built-in type names that can also be used as values, as in `double.Parse(text)`.

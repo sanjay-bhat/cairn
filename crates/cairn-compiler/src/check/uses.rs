@@ -59,9 +59,40 @@ pub(super) struct Under {
     /// In a test or an eval, a lambda in one included: the runner reads a dataset there,
     /// so `Dataset` needs nothing (chapter 5).
     pub(super) in_test: bool,
+    /// How many scopes there were where this code began, and the same of each function,
+    /// the statements or the test it is written in, outermost first, with what that one
+    /// declares.
+    from: usize,
+    around: Vec<(usize, Vec<String>)>,
 }
 
 impl Under {
+    /// What the function declares that a value belongs to, where the value is in the scope
+    /// numbered `at`: the innermost one that had begun by then.
+    pub(super) fn owner(&self, at: usize) -> Vec<String> {
+        let mut layers = self.layers();
+        layers.retain(|l| l.0 <= at);
+        layers.pop().map(|l| l.1).unwrap_or_default()
+    }
+
+    /// This code and what it is written in; a lambda declares nothing, so it isn't one.
+    fn layers(&self) -> Vec<(usize, Vec<String>)> {
+        let mut layers = self.around.clone();
+        if self.kind != Kind::Lambda {
+            layers.push((self.from, self.declared.clone()));
+        }
+        layers
+    }
+
+    /// The same, of a function declared where there are `scopes` scopes, inside `within`.
+    pub(super) fn inside(self, within: &Under, scopes: usize) -> Under {
+        Under {
+            from: scopes,
+            around: within.layers(),
+            ..self
+        }
+    }
+
     pub(super) fn pure(what: &str) -> Under {
         Under {
             what: what.to_string(),
@@ -69,9 +100,11 @@ impl Under {
         }
     }
 
-    pub(super) fn lambda() -> Under {
+    pub(super) fn lambda(within: &Under) -> Under {
         Under {
             kind: Kind::Lambda,
+            in_test: within.in_test,
+            around: within.layers(),
             ..Under::default()
         }
     }
@@ -94,6 +127,8 @@ pub(super) enum Why<'a> {
     Lends(&'a str),
     /// A tool that uses it, by its name where one is wanted (decision 0125).
     Offers(&'a str),
+    /// A value written outside the code that holds a tool, whose type doesn't say what it uses.
+    Holds(&'a str),
 }
 
 /// The capabilities a test or an eval allows itself with `[Allow(...)]`, for whoever runs
@@ -310,10 +345,14 @@ impl Checker<'_> {
             Why::Calls(callee) => format!("call{s} `{callee}`, which uses {all}"),
             Why::Lends(callee) => format!("give{s} `{callee}` a function that uses {all}"),
             Why::Offers(tool) => format!("offer{s} a model `{tool}`, which uses {all}"),
+            Why::Holds(value) => format!(
+                "read{s} `{value}`, which holds a tool, and the code that made it may use {all}"
+            ),
         };
         let label = match &why {
             Why::Calls(_) | Why::Offers(_) => format!("uses {all}"),
             Why::Lends(_) => format!("this function uses {all}"),
+            Why::Holds(_) => "named here itself, a tool needs only what it uses".to_string(),
         };
         let d = match kind {
             Kind::Function | Kind::Statements => {

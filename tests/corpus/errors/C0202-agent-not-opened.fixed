@@ -1,0 +1,6 @@
+using Std.Agents;
+// `Agent` with no `using Std.Agents;`: the line that is missing, and not "can't be compiled yet".
+uses Llm;
+
+let said = await Agent.Run<string>("when?", tools: [], model: "fast");
+Console.Print($"{said}");

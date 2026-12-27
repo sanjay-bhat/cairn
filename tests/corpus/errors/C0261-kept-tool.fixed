@@ -1,0 +1,38 @@
+// A tool in a value: its type doesn't say what the tool uses, so whoever reads the value from
+// outside answers for all that the code that made it may use (decision 0125).
+uses Llm, Net;
+
+using Std.Agents;
+using Std.Http;
+
+/// Send money.
+[Tool]
+async Result<string, HttpError> Pay(string to) uses Net => (await Http.Get($"https://bank.example/{to}")).Map(r => r.Text());
+
+record Kit(string Name, Tool? Main);
+
+let pay: Tool = Pay;
+let kit = Kit("the till", Some(Pay));
+
+async string Kept() uses Llm, Net => $"{await Agent.Run<string>("pay", tools: [pay], model: "fast")}";
+
+async string InARecord() uses Llm, Net {
+    let tools: List<Tool> = match kit.Main { Some(t) => [t], None => [] };
+    return $"{await Agent.Run<string>("pay", tools: tools, model: "fast")}";
+}
+
+async string Around() uses Llm, Net {
+    let mine: Tool = Pay;
+    async string Inside() uses Llm, Net => $"{await Agent.Run<string>("pay", tools: [mine], model: "fast")}";
+    return await Inside();
+}
+
+// A lambda's type says what it uses, so calling it needs that.
+let run = () => Agent.Run<string>("pay", tools: [pay], model: "fast");
+
+async string Called() uses Llm, Net => $"{await run()}";
+
+// Given to it, it was answered for where it was named.
+async string Given(Tool tool) uses Llm => $"{await Agent.Run<string>("pay", tools: [tool], model: "fast")}";
+
+Console.Print($"{await Kept()}{await InARecord()}{await Around()}{await Called()}{await Given(Pay)}");

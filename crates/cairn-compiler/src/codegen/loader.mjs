@@ -6348,7 +6348,7 @@ export async function instantiate(given = {}) {
       const id = nextTask++;
       // A copy of what the task that starts it has (decision 0087).
       const from = contextNow();
-      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs) } };
+      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk } };
       tasks.set(id, task);
       owners.get(owner)?.add(task);
       const outer = left;
@@ -6507,7 +6507,7 @@ export async function instantiate(given = {}) {
       // run another line.
       const id = nextTask++;
       const from = contextNow();
-      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs) } };
+      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk } };
       tasks.set(id, producer);
       stream.producer = producer;
       const outer = left;

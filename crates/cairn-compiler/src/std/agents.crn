@@ -84,18 +84,33 @@ public opaque record Agent() {
     /// `prompt`, where `outside: true` says so. From then on each such call is given to
     /// `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't
     /// made.
+    ///
+    /// An agent that a tool runs is part of the conversation the tool was called from: it
+    /// begins with what that one has read, asks its own `approve`, and what it reads counts
+    /// in both.
     public static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm {
         if (maxSteps < 1) {
             return Agent.Refused<T>($"`maxSteps` is 1 or more, not {maxSteps}");
         }
-        foreach (tool in tools) {
-            if (tools.Where(t => t.Name == tool.Name).Count > 1) {
+        // The list as it is now: a tool can't add one the model wasn't told of.
+        let offered = tools.Select(t => t);
+        foreach (tool in offered) {
+            if (offered.Where(t => t.Name == tool.Name).Count > 1) {
                 return Agent.Refused<T>($"two tools are called `{tool.Name}`, and a model couldn't say which it means");
             }
         }
+        HostAgentTalk("open");
+        if (outside) {
+            HostAgentTalk("outside");
+        }
+        let came = await Agent.Talk<T>(prompt, offered, system, model, maxSteps, approve, maxTokens, timeout);
+        HostAgentTalk("close");
+        return came;
+    }
+
+    private static async Result<T, AgentError> Talk<T>(string prompt, List<Tool> tools, string system, string model, int maxSteps, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout) uses Llm {
         let told = Host.JsonWrite(tools.Select(t => AgentTool(t.Name, t.About, t.Schema)));
         let steps: List<AgentStep> = [];
-        var seen = outside;
         foreach (step in 0..maxSteps) {
             let question = Llm.Question(prompt, system, model, Host.JsonSchema<T>(), maxTokens, timeout, $",\"tools\":{told},\"steps\":{Host.JsonWrite(steps)}").MapErr(e => AgentError.Model(e))?;
             let answer = (await HostAgentStep(question)).MapErr(e => AgentError.Model(Llm.Failure(e)))?;
@@ -107,8 +122,10 @@ public opaque record Agent() {
             if (step + 1 == maxSteps) {
                 break;
             }
+            // What the model had read when it asked for these: all of them, before it has
+            // what any of them gives.
+            let seen = HostAgentTalk("next");
             let said: List<AgentSaid> = [];
-            var brought = false;
             foreach (call in turn.Calls) {
                 let known = tools.Find(t => t.Name == call.Name);
                 if (known is Some(tool)) {
@@ -122,15 +139,16 @@ public opaque record Agent() {
                             continue;
                         }
                     }
+                    // Before it runs: an agent it runs may be asked with what it fetched.
+                    if (tool.Outside) {
+                        HostAgentTalk("outside");
+                    }
                     let came = await tool.Run(call.Input);
-                    brought = brought || tool.Outside;
                     said.Add(AgentSaid(call.Id, call.Name, came.Text, came.Failed));
                 } else {
                     said.Add(AgentSaid(call.Id, call.Name, "there is no tool of that name", true));
                 }
             }
-            // The model asked for all of them before it had read what any of them gave.
-            seen = seen || brought;
             steps.Add(AgentStep(turn.Raw, said));
         }
         return Err(AgentError.StepLimit(maxSteps));
@@ -142,3 +160,8 @@ public opaque record Agent() {
 
 [Js("step", module: "cairn:llm", signal: true)]
 async extern Result<string, JsError> HostAgentStep(string request) uses Llm;
+
+/// The conversation this task is in, as to text from outside: "open" one, "close" it, some
+/// "outside" text comes in, or, "next", whether the model has read any by now.
+[Js("talk", module: "cairn:llm")]
+extern bool HostAgentTalk(string what) uses Llm;

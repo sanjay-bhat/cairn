@@ -1,0 +1,14 @@
+error[C0316]: `[Tool]` is here twice
+  --> errors/C0316-marked-twice.crn:7:2
+   |
+ 7 | [Tool(readOnly: false)]
+   |  ^^^^^^^^^^^^^^^^^^^^^ say it once
+   = note: both options go in one: `[Tool(readOnly: true, outside: true)]`
+
+error[C0316]: a model can't be told `Price`'s error `Func<int>`: a function has no text
+  --> errors/C0316-marked-twice.crn:12:1
+   |
+12 | Result<int, Func<int>> Price(string item) => Ok(item.Length);
+   | ^^^^^^^^^^^^^^^^^^^^^^ no text for this
+   = note: give an error that says what went wrong: a `string`, or a record or an enum of what the model needs to know
+

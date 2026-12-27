@@ -1,7 +1,7 @@
-error[C0301]: `Agent` can't be compiled to WebAssembly yet
-  --> valid/later-phase-in-async.crn:19:17
+error[C0301]: `Chat` can't be compiled to WebAssembly yet
+  --> valid/later-phase-in-async.crn:19:16
    |
-19 |     let agent = Agent(instructions: "Be brief.", maxSteps: 2);
-   |                 ^^^^^ not supported by `cairn build` yet
+19 |     let chat = Chat(system: "Be brief.");
+   |                ^^^^ not supported by `cairn build` yet
    = note: a later phase of the roadmap adds this
 

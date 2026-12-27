@@ -1,0 +1,6 @@
+{"prompt": "the hours, and good night", "step": 0, "calls": [{"tool": "Opening", "input": {}}, {"tool": "Checked", "input": {}}]}
+{"prompt": "the hours, and good night", "step": 1, "calls": [{"tool": "Evening", "input": {}}]}
+{"prompt": "the hours, and good night", "step": 2, "given": [{"tool": "Evening", "gave": "good night: closed"}], "answer": {"value": "closed"}}
+{"prompt": "what does the letter say", "step": 0, "calls": [{"tool": "Summary", "input": {}}]}
+{"prompt": "what does the letter say", "step": 1, "calls": [{"tool": "Evening", "input": {}}, {"tool": "Close", "input": {}}, {"tool": "Opening", "input": {}}]}
+{"prompt": "what does the letter say", "step": 2, "given": [{"tool": "Evening", "failed": "this wasn't allowed, so nothing was done"}, {"tool": "Close", "failed": "this wasn't allowed, so nothing was done"}, {"tool": "Opening", "gave": "nine to six"}], "answer": {"value": "no"}}

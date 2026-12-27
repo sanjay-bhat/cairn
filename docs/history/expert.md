@@ -1279,7 +1279,9 @@ Record: [0124](../decisions/0124-a-mistake-in-the-project-is-an-error.md).
 
 **Chosen.** The last, by the maintainer. `[Tool]` functions, whose names are `Tool` values where one is wanted and charge their `uses` there; `Agent.Run<T>`, a loop written in Cairn over one new host function; arguments read strictly before anyone is asked. What a tool can do is read from its `uses`, on the safe side, since `Net` is one word for reading a page and for paying.
 
-**Cost.** After the first page, every changing call asks, which 0045 called blunt: its tags on values are to replace the rule. A tool that only reads can still tell, by the address it asks for. The smallest agent is 165 KB unpacked, past what 0120 allows a program that only asks, so it has a ceiling of its own.
+**The first review broke it twice.** A tool kept in a top-level `let` hid what it used from `uses` and from `cairn why`. And an agent run inside a tool began a conversation of its own, so one yes to "hand this to the helper" was a yes to whatever the helper then did. Now a helper's conversation is its caller's, a tool counts as all it comes to through what it calls, and whoever reads a tool out of a value declares what its maker may use.
+
+**Cost.** After the first page, every changing call asks, which 0045 called blunt: its tags on values are to replace the rule. A tool that only reads can still tell, by the address it asks for. The smallest agent is 167 KB unpacked, past what 0120 allows a program that only asks, so it has a ceiling of its own.
 
 Record: [0125](../decisions/0125-an-agent-and-when-it-asks.md).
 

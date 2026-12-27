@@ -168,6 +168,18 @@ async function cases(made, first = false) {
       const [{ input }] = (await r.step()).calls;
       ok("hidden characters show", input === '{"at":"a\\u200b\\u202e\\udb40\\udc41\\u2028\\u0085\\ufeffé\u{1F438}"}' && JSON.parse(input).at === hidden, input);
     }
+    // Blank to whoever is asked, though Unicode calls none of them hidden: an empty Braille
+    // cell, a null notehead, wide and thin spaces, one that doesn't break, and half a pair.
+    for (const blank of ["\u2800", "\u{1D159}", "\u3000", "\u2009", "\u00a0", "\ud800", "\ue000"]) {
+      const [{ input }] = (await run("anthropic", turn([use({ input: { at: `to${blank}me and you` } })])).step()).calls;
+      const units = blank.split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
+      same("a blank character shows", input, `{"at":"to${units}me and you"}`);
+    }
+    // Arguments too deep to read twice are no mistake of the program's.
+    for (const r of [run("anthropic", turn([use({ input: DEEP })])), run("openai", ai([fn({ arguments: "[".repeat(5000) + "]".repeat(5000) })]))]) {
+      const got = await r.step();
+      ok("a call that is too deep", got[0] === "Unreachable" ? got[1].why === "a call in the answer can't be read" : got.calls?.[0].input.startsWith("[["), got[1] ?? got);
+    }
     // The key, wherever a turn repeats it.
     const spills = await run("anthropic", turn([{ type: "text", text: KEY }, use({ input: { at: KEY } })])).step();
     ok("the key in a turn", !JSON.stringify(spills).includes(KEY), spills);
@@ -188,6 +200,27 @@ async function cases(made, first = false) {
     await bare.step({ tools: [] });
     ok("no tools", !("tools" in bare.sent().body), bare.sent().body);
     same("a question that isn't one", (await bare.step({ tools: "x" }))[0], (await bare.fails({ prompt: 3 }))[0]);
+  }
+
+  // Which conversations have read text from outside (`std/agents.crn`).
+  {
+    const ctx = {};
+    const talk = OWN_LLM.exports({ ...quick, context: () => ctx, llm: {}, limits: [], secrets: new Map(), settings: {}, granted: () => true }).talk;
+    const said = (what, want) => same(`talk: ${what}`, talk(what.split(",")[0]), want);
+    said("open", false);
+    said("next, with nothing read", false);
+    said("open, a helper's", false);
+    said("next, in the helper", false);
+    said("outside, in the helper", false);
+    said("next, in the helper that read it", true);
+    said("close, the helper's", false);
+    said("next, in the one that asked for it", true);
+    said("open, a second helper's", false);
+    said("next, in one that read nothing itself", true);
+    said("close, the second's", false);
+    said("close", false);
+    said("open, another", false);
+    said("next, in another conversation", false);
   }
 
   // What is sent.
@@ -632,6 +665,9 @@ const DEFENCES = [
   ["a call there to be made", "calls.length > 0 && calls.every", "calls.every"],
   ["every digit of a number", "? JSON.rawJSON(at.source) : value", "? value : value"],
   ["what is hidden in a call shown", "input: llmSeen(input) }", "input }"],
+  ["a blank character in a call shown", "\\p{C}\\p{Z}\\u2800\\u{1D159}]", "\\p{C}]"],
+  ["what a helper reads known to who asked it", "t !== undefined; t = t.above) t.brought = true;", "t !== undefined; t = undefined) t.brought = true;"],
+  ["what was read before known to a helper", "t !== undefined; t = t.above) at.seen ||=", "t !== undefined; t = undefined) at.seen ||="],
   ["what came before counted", " + llmBytes(JSON.stringify(asked.steps))", ""],
   ["the tools counted", "1024 + 2 * llmBytes(JSON.stringify(asked.tools))", "1024"],
   ["no list of tools where there are none", "...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ", "...({ tools: tools.map(({ name, about, schema }) => ({ name, "],

@@ -1,0 +1,7 @@
+error[C0202]: unknown name `Agent`
+  --> errors/C0202-agent-not-opened.crn:4:18
+   |
+ 4 | let said = await Agent.Run<string>("when?", tools: [], model: "fast");
+   |                  ^^^^^ `Agent` is in `Std.Agents`
+help: add `using Std.Agents;` at the top of the file
+

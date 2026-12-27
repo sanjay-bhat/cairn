@@ -43,6 +43,18 @@ const server = require("node:http").createServer(async (q, r) => {
   if (asked === "bad") return fail(401, `no such key: ${q.headers.authorization}`);
   if (asked === "key") return say(`you sent ${q.headers.authorization}`);
   if (asked.startsWith("slow")) await new Promise((ok) => setTimeout(ok, asked === "slower" ? 60000 : 300));
+  if (q.url.endsWith("/chat/completions")) {
+    const told = messages.find((m) => m.role === "tool")?.content;
+    const call = { id: "call_0", type: "function", function: { name: "Closes", arguments: "{at: now" } };
+    const message = told === undefined ? { role: "assistant", content: null, tool_calls: [call] } : { role: "assistant", content: JSON.stringify({ value: told }) };
+    return r.end(JSON.stringify({ choices: [{ message, finish_reason: told === undefined ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }));
+  }
+  if (asked === "three steps") {
+    const call = (name, input) => r.end(JSON.stringify({ content: [{ type: "tool_use", id: `toolu_${messages.length}`, name, input }], stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }));
+    if (messages.length === 1) return call("GetOrder", { id: 1 });
+    if (messages.length === 3) return call("Closes", {});
+    return say(JSON.stringify({ value: JSON.parse(messages[2].content[0].content).item }));
+  }
   if (tools) {
     const last = JSON.stringify(messages.at(-1).content);
     if (messages.length > 1) return say(JSON.stringify({ value: last.includes("9007199254740993") ? "every digit" : last }));
@@ -940,7 +952,8 @@ fn an_agents_run_is_replayed_and_its_tools_are_run() {
         lines[1]
     );
     assert!(
-        lines[2].contains(r#""given":[{"tool":"GetOrder","gave":{"id":9007199254740993,"item":"lid"}},{"tool":"Closes","gave":"six"}],"answer":{"value":"every digit"}"#),
+        lines[2].contains(r#""given":[{"tool":"GetOrder","gave":{"id":9007199254740993,"item":"lid"}},{"tool":"Closes","gave":"six"}],"before":"sha256:"#)
+            && lines[2].ends_with(r#""answer":{"value":"every digit"}}"#),
         "{}",
         lines[2]
     );
@@ -963,6 +976,70 @@ fn an_agents_run_is_replayed_and_its_tools_are_run() {
         assert!(!ok && said.contains(why), "{said}");
     }
     assert_eq!(p.read("asked.txt"), asked);
+}
+
+/// What a tool gave two steps ago is part of a question, whose own `given` is of the last.
+#[test]
+fn an_answer_goes_with_all_that_came_before_it() {
+    let Some(p) = Project::new("agent-before") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let says = |item: &str| {
+        let body =
+            format!("    Assert.Equal((await Handle(\"three steps\")).Unwrap(), \"{item}\");");
+        p.tests(&[("three steps", &body)]);
+    };
+    says("lid");
+    p.passes(&["--record"]);
+    assert_eq!(p.read("asked.txt").lines().count(), 3);
+    p.passes(&[]);
+    p.write("src/shop.crn", &SHOP.replace("\"lid\"", "\"pot\""));
+    says("pot");
+    p.fails(&[], &["what the tools gave changed since"]);
+    // The first question is as it was. The other two aren't, though what the last call gave is.
+    p.passes(&["--record"]);
+    assert_eq!(p.read("asked.txt").lines().count(), 5);
+    p.passes(&[]);
+}
+
+/// An answer to a plain question is none to an agent's with the same prompt.
+#[test]
+fn a_plain_answer_isnt_an_agents() {
+    let Some(p) = Project::new("agent-plain") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = "    Assert.Equal((await Handle(\"agent\")).Unwrap(), \"every digit\");";
+    p.tests(&[("an order", body)]);
+    let plain = r#"{"prompt":"agent","answer":{"value":"every digit"}}"#;
+    let recorded = plain.replacen('{', r#"{"test":"other","from":"anthropic/demo","#, 1);
+    p.write("recordings/a.jsonl", &recorded);
+    p.fails(&[], &["the step changed since"]);
+    // A person's line leaves out what it doesn't ask about.
+    p.write("recordings/a.jsonl", plain);
+    p.passes(&[]);
+}
+
+/// A model may write arguments that aren't JSON: the tool isn't run, and the line keeps them.
+#[test]
+fn arguments_that_arent_json_are_kept() {
+    let Some(p) = Project::new("agent-wrote") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let toml = p.read("cairn.toml").replace("anthropic/", "openai/");
+    p.write("cairn.toml", &toml);
+    let body = "    let said = (await Handle(\"agent\")).Unwrap();\n    Assert.True(said.Contains(\"the arguments don't fit, so nothing was done\"));";
+    p.tests(&[("not JSON", body)]);
+    p.passes(&["--record"]);
+    let kept = p.read("recordings/a.jsonl");
+    assert!(
+        kept.contains(r#""calls":[{"id":"call_0","tool":"Closes","wrote":"{at: now"}]"#),
+        "{kept}"
+    );
+    p.passes(&[]);
+    assert_eq!(p.read("asked.txt").lines().count(), 2);
 }
 
 /// A person writes what a model would ask for, and what it says then.
@@ -1000,6 +1077,13 @@ fn an_agents_run_can_be_written_by_hand() {
         (
             vec![],
             good[0].to_string() + "\n" + r#"{"prompt":"agent","calls":[{"tool":"Closes"}]}"#,
+            "`calls` is a list",
+        ),
+        (
+            vec![],
+            good[0].to_string()
+                + "\n"
+                + r#"{"prompt":"agent","calls":[{"tool":"Closes","input":{},"wrote":"{"}]}"#,
             "`calls` is a list",
         ),
         (

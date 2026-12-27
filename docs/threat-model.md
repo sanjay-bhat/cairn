@@ -89,7 +89,9 @@ What holds:
 - **A model calls the tools it was given, and nothing else.** Their `uses` is the whole of what it can reach, inside the run's grant.
 - **Arguments are read strictly.** A tool never runs with ones that don't fit its parameters.
 - **Once text from outside is in the conversation, a tool that could change something isn't run without a yes** from the program's `approve`, which sees the call with every hidden character written out. No `approve` is a no.
-- **What counts as that is read from a tool's `uses`,** on the safe side: `Net` both changes and brings. Its author can say otherwise in `[Tool(...)]`, and is then trusted.
+- **An agent that a tool runs is held to the same.** It begins with what its caller has read, what it reads counts for its caller, and a yes to the tool isn't a yes to what its helper calls.
+- **What counts as that is read from a tool's `uses`,** on the safe side: `Net` both changes and brings. So is what it comes to: a tool that calls one that brings text from outside brings it too, and so does one that gives a top-level value whose text the program fetched or worked out. An author can say otherwise in `[Tool(...)]`, and is then trusted, for that tool and all it calls.
+- **A tool can't hide what it uses in a value.** Code that reads a tool out of a value made elsewhere declares all that the code which made it may use, so `cairn why Net` finds it.
 - **Each step counts** against the model's limit in calls and tokens, before it is sent.
 
 What isn't claimed:
@@ -98,6 +100,7 @@ What isn't claimed:
 - **That a person's yes is right.** The rule asks for every such call after the first outside text, and people stop reading what is asked too often. Tags that follow a value to where it is used are to replace it ([decision 0045](decisions/0045-ten-features-from-two-researches.md)); they aren't built.
 - **That the first turn is safe where the prompt isn't.** Text a stranger wrote and the program put in the prompt counts only if it says `outside: true`. So does a database's row, only if its tool says so.
 - **That calls made in one turn see each other.** They are judged by what the model had read when it wrote them.
+- **What an `extern` does beyond what it declares.** One that says `uses Clock` and writes a file is a tool that only reads. JavaScript a program binds is its author's word, here as in a grant.
 
 ## A program with a database
 

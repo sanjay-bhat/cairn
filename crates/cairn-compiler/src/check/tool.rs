@@ -9,12 +9,17 @@
 //! What a tool uses is needed of whoever makes the value, since an agent calls it with no
 //! more to declare.
 
+use super::state::any_part;
 use super::symbols::FnSig;
 use super::ty::Ty;
 use super::uses::Why;
 use super::{std_ns, Checker};
 use crate::diag::{Diagnostic, Span};
-use crate::syntax::ast::{Expr, ExprKind, File, FnDecl, Item, ItemKind, Lit, RecordDecl, TopDecl};
+use std::collections::HashMap;
+
+use crate::syntax::ast::{
+    Expr, ExprKind, File, FnDecl, Ident, Item, ItemKind, Lit, RecordDecl, TopDecl,
+};
 
 /// `Std.Agents`' type for one.
 pub const TOOL: &str = "Tool";
@@ -82,7 +87,8 @@ pub fn records<'a>(decls: impl Iterator<Item = &'a TopDecl>) -> Vec<TopDecl> {
     out
 }
 
-/// What a tool's declaration says of it, for the value made of it.
+/// What a tool counts as (`state_report::tools_count_as`), for the value made of it.
+#[derive(Clone, Copy)]
 pub struct Said {
     /// Whether a call of it may change something, and whether what it gives may hold text
     /// from outside the program: what decides when an agent asks (`Agent.Run`).
@@ -90,22 +96,36 @@ pub struct Said {
     pub outside: bool,
 }
 
-/// What the tool `name` of `file` says of itself.
-pub fn said(file: &File, name: &str) -> Option<Said> {
-    file.decls.iter().find_map(|d| {
-        let TopDecl::Item(item) = d else { return None };
-        let ItemKind::Function(f) = &item.kind else {
-            return None;
-        };
-        if f.name.name != name || !marked(item) {
-            return None;
-        }
-        let only = |known: &[&str]| f.uses.iter().all(|u| known.contains(&u.name.as_str()));
-        Some(Said {
-            changes: option(item, "readOnly").map_or(!only(ONLY_READS), |reads| !reads),
-            outside: option(item, "outside").unwrap_or(!only(OWN)),
+/// What a tool's declaration says of it: what is written in `[Tool(...)]`, and what its
+/// `uses` alone would say.
+pub(crate) struct Declared {
+    pub changes: Option<bool>,
+    pub outside: Option<bool>,
+    pub uses_change: bool,
+    pub uses_outside: bool,
+}
+
+/// What each tool of `file` says of itself, by its name there.
+pub(crate) fn declared(file: &File) -> HashMap<String, Declared> {
+    let tools = file.decls.iter().filter_map(|d| match d {
+        TopDecl::Item(item) if marked(item) => match &item.kind {
+            ItemKind::Function(f) => Some((item, f)),
+            _ => None,
+        },
+        _ => None,
+    });
+    tools
+        .map(|(item, f)| {
+            let only = |known: &[&str]| f.uses.iter().all(|u| known.contains(&u.name.as_str()));
+            let says = Declared {
+                changes: option(item, "readOnly").map(|reads| !reads),
+                outside: option(item, "outside"),
+                uses_change: !only(ONLY_READS),
+                uses_outside: !only(OWN),
+            };
+            (f.name.name.clone(), says)
         })
-    })
+        .collect()
 }
 
 /// `[Tool(readOnly: true)]`: what is written for `name`, if anything is.
@@ -236,6 +256,18 @@ impl Checker<'_> {
                 "give a record of what the model needs to know, or a `string`",
             ));
         }
+        // An error is written as text, as `$"{e}"` would write it.
+        if let Ty::Result(_, error) = &sig.ret {
+            let held = Ty::List(error.clone());
+            if let Some(what) = self.holds_unprintable(&held, true, &mut Vec::new()) {
+                self.err(wrong(
+                    format!("a model can't be told `{name}`'s error `{error}`: {what} has no text"),
+                    f.ret.span,
+                    "no text for this",
+                    "give an error that says what went wrong: a `string`, or a record or an enum of what the model needs to know",
+                ));
+            }
+        }
         if item.doc.as_deref().is_none_or(|d| d.trim().is_empty()) {
             self.err(
                 Diagnostic::warning(
@@ -249,9 +281,48 @@ impl Checker<'_> {
         }
     }
 
+    /// `id` is a value written outside the code being checked. Where it holds a tool, what
+    /// that uses goes with it, and its type doesn't say what that is: whoever made it had to
+    /// declare it, so the code needs all that they did. A function or a test needs what the
+    /// file's statements declare for one of their values, and a lambda or a function in
+    /// another what the one the value is in declares. Without this a tool in a top-level
+    /// `let` lent what it uses to every function of the file, unsaid.
+    pub(super) fn tool_from_outside(&mut self, id: &Ident) {
+        if !self
+            .syms
+            .types
+            .get(TOOL)
+            .is_some_and(|d| std_ns::is_std(d.span))
+        {
+            return;
+        }
+        let Some(ty) = self.lookup_local(&id.name).map(|l| l.ty.clone()) else {
+            return;
+        };
+        let at = self.scopes.iter().rposition(|s| s.contains_key(&id.name));
+        let caps = match at {
+            None => self.statements_use.clone(),
+            Some(at) if self.lambdas.iter().any(|m| m.0 > at) => self.ctx.uses.owner(at),
+            Some(_) => return,
+        };
+        if caps.is_empty() || !any_part(self, &ty, &|t| matches!(t, Ty::Named(n, _) if n == TOOL)) {
+            return;
+        }
+        self.need(&caps, id.span, Why::Holds(&id.name));
+    }
+
     /// `[Tool]`, `[Tool(readOnly: true)]`, `[Tool(outside: false)]`, and nothing else.
     fn tool_options(&mut self, item: &Item) {
         const NOTE: &str = "`readOnly: true` says that a call changes nothing and tells nobody anything, and `outside: true` that what it gives may hold text from strangers; `false` says the opposite, and where neither is written its `uses` decides";
+        let mut marks = item.attrs.iter().filter(|a| a.path.to_string() == TOOL);
+        if let Some(again) = marks.nth(1) {
+            self.err(wrong(
+                "`[Tool]` is here twice".into(),
+                again.span,
+                "say it once",
+                "both options go in one: `[Tool(readOnly: true, outside: true)]`",
+            ));
+        }
         for a in item.attrs.iter().filter(|a| a.path.to_string() == TOOL) {
             let mut seen: Vec<&str> = Vec::new();
             for arg in &a.args {
@@ -283,7 +354,12 @@ impl Checker<'_> {
     /// part of an expression, and its frame stays small.
     #[inline(never)]
     pub(super) fn as_tool(&mut self, e: &Expr, t: Ty, wanted: &Ty) -> Ty {
-        if !self.wants_tool(wanted) {
+        // `let t: Tool? = Pay;`: a tool where one or none is wanted, which `Some(...)` makes.
+        let maybe = match wanted {
+            Ty::Option(inner) if self.wants_tool(inner) => Some(&**inner),
+            _ => None,
+        };
+        if maybe.is_none() && !self.wants_tool(wanted) {
             return t;
         }
         let sig = match &e.kind {
@@ -295,6 +371,16 @@ impl Checker<'_> {
                 .and_then(|full| self.syms.funcs.get(&full).cloned()),
             _ => None,
         };
+        let is_tool = |sig: &FnSig| {
+            let all = arguments(&self.full(&sig.name));
+            self.syms.types.contains_key(&all)
+        };
+        if let Some(inner) = maybe {
+            return match sig {
+                Some(sig) if is_tool(&sig) => inner.clone(),
+                _ => t,
+            };
+        }
         let Some(sig) = sig else {
             self.err(wrong(
                 "a tool is a function marked `[Tool]`, by its name".into(),
@@ -305,11 +391,7 @@ impl Checker<'_> {
             return Ty::Unknown;
         };
         let name = crate::project::short(&sig.name).to_string();
-        if !self
-            .syms
-            .types
-            .contains_key(&arguments(&self.full(&sig.name)))
-        {
+        if !is_tool(&sig) {
             self.err(wrong(
                 format!("`{name}` isn't a tool"),
                 e.span,

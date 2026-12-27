@@ -4,6 +4,6 @@ void Main() uses Llm {
     let pair = (1, Chat.Ask("why"));
     let waits = [Schema.Of(5)];
     let maybe = Some(Chat.Ask("why"));
-    let reply = AgentError(status: 429, body: "slow down");
+    let reply = Schema(status: 429, body: "slow down");
     Console.Print("made");
 }

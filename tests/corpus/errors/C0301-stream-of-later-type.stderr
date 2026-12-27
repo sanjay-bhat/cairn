@@ -5,7 +5,7 @@ error[C0301]: `Chat.Stream` can't be compiled to WebAssembly yet
    |                            ^^^^^^^^^^^ not supported by `cairn build` yet
    = note: a later phase of the roadmap adds this
 
-error[C0301]: this standard-library type (here `AgentError`) can't be compiled to WebAssembly yet
+error[C0301]: this standard-library type (here `Schema`) can't be compiled to WebAssembly yet
   --> errors/C0301-stream-of-later-type.crn:11:25
    |
 11 |     await foreach (_ in errors) { }

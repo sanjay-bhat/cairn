@@ -739,7 +739,7 @@ fn no_cascades() {
 
 #[test]
 fn standard_library_enum_cases_are_lenient() {
-    let src = "string F(Result<int, AgentError> r) => match r {\n    Ok(n) => \"ok\",\n    Err(AgentError.StepLimit) => \"slow\",\n    Err(AgentError.Model(c)) => \"bad\",\n};";
+    let src = "string F(Result<int, Schema> r) => match r {\n    Ok(n) => \"ok\",\n    Err(Schema.StepLimit) => \"slow\",\n    Err(Schema.Model(c)) => \"bad\",\n};";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
 

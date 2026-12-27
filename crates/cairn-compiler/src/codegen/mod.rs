@@ -112,6 +112,8 @@ pub struct Whole<'a> {
     /// The types the checker gave every file's expressions, together.
     pub types: &'a Types,
     pub syms: &'a Symbols,
+    /// What each file's functions touch and call.
+    pub(crate) kept: Vec<&'a crate::check::state_report::Kept>,
     pub names: &'a crate::project::Names,
     /// The number of the entry file, if the project has one.
     pub entry: Option<usize>,
@@ -144,6 +146,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.steps = whole.steps;
         m.memory_pages = whole.memory_pages;
         m.names = Some(whole.names);
+        m.kept = whole.kept.clone();
         m.consts = Some(whole.consts);
         m.sources = whole.sources;
         m.root = whole.root.to_string();
@@ -198,6 +201,7 @@ fn compile_options(
         m.test_mode = tests;
         m.steps = steps;
         m.sources = source.map(std::slice::from_ref).unwrap_or(&[]);
+        m.kept = vec![&analysis.state];
         finish_program(m)
     })
 }
@@ -762,6 +766,10 @@ struct Gen<'a> {
     json_types: std::collections::BTreeMap<String, String>,
     /// What the program's doc comments say of its types, read when a schema first needs it.
     docs: Option<crate::schema::Docs>,
+    /// What each file's functions touch and call, and what each tool counts as by it
+    /// (decision 0125), worked out when a tool is first made a value.
+    kept: Vec<&'a crate::check::state_report::Kept>,
+    tools: Option<HashMap<String, crate::check::tool::Said>>,
     globals: Vec<UserGlobal>,
     /// Which each top-level `let` is, from 1 in the order they run, by where it is written.
     lets: HashMap<u32, u32>,
@@ -803,6 +811,13 @@ struct Gen<'a> {
 }
 
 impl<'a> Gen<'a> {
+    /// What each tool of the program counts as when an agent decides whether to ask.
+    fn tools_count_as(&mut self) -> &HashMap<String, crate::check::tool::Said> {
+        let (kept, syms, file) = (&self.kept, self.syms, self.file);
+        self.tools
+            .get_or_insert_with(|| crate::check::state_report::tools_count_as(kept, syms, file))
+    }
+
     /// The full name of what `name`, written at `at`, means: itself in a program of one
     /// file (decision 0039).
     fn full(&self, name: &str, at: Span) -> String {
@@ -981,6 +996,8 @@ impl<'a> Gen<'a> {
             json_descs: Vec::new(),
             json_types: std::collections::BTreeMap::new(),
             docs: None,
+            kept: Vec::new(),
+            tools: None,
             globals: Vec::new(),
             lets: HashMap::new(),
             global_names: HashMap::new(),

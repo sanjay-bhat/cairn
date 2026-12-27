@@ -569,6 +569,7 @@ impl Database {
             file: &file,
             types: &types,
             syms,
+            kept: analyses.iter().map(|a| &a.state).collect(),
             names: &st.names,
             entry: layout.members.iter().position(|m| m.role == Role::Entry),
             root: &layout.root,

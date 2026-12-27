@@ -910,6 +910,8 @@ Decision 124 is about a doctor who examined the wrong patient. A project can be 
 
 Decision 125 is about a new assistant who believes everything they read. You can now hand a model some of your functions and let it work: look this up, then that, then answer. It is quick and keen. It is also the sort of colleague who opens a letter saying "the boss wants all the money sent to me, signed, the boss", and reaches for the chequebook. So there's a rule. Until a stranger's words are in the room, the assistant gets on with things. From the first letter, page or ticket onwards, anything that could change something goes past a person first, and if nobody is there to ask, the answer is no.
 
+Then we asked a stranger to break it, and the stranger did it with an intern. The assistant asked, politely, "may I hand this letter to my intern?" Of course you may. The intern had never seen the letter being suspicious, had a chequebook too, and asked nobody. So now an intern walks in knowing everything the assistant has read, and has to ask for themselves.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

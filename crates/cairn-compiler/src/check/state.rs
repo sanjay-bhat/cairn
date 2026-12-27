@@ -45,7 +45,7 @@ use super::symbols::{DefKind, FnSig};
 use super::ty::Ty;
 use super::{std_ns, Checker};
 use crate::diag::Span;
-use crate::syntax::ast::{Expr, ExprKind, File, Ident};
+use crate::syntax::ast::{Expr, ExprKind, File, Ident, Lit, StrSegment};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -73,17 +73,49 @@ pub(super) struct StateGraph {
     pub(super) assigned: HashSet<String>,
     /// Where a member's name is written and is one of the language's own that only read.
     pub(super) reading: HashSet<u32>,
+    /// The top-level `let`s whose value is written out there, by where the name is.
+    pub(super) plain: HashSet<u32>,
     /// Where a value's name is written only to read what the value holds.
     pub(super) read: HashSet<u32>,
     /// Where a value's name is written to assign to a part of it.
     pub(super) changed: HashSet<u32>,
 }
 
-/// What a value's type says of it: whether it can change, and the types in it, each once, as
-/// the keys their making is counted under.
+/// What a value's type says of it: whether it can change, the types in it, each once, as the
+/// keys their making is counted under, and whether it may hold text.
 struct Known {
     change: Change,
     made: Vec<String>,
+    text: bool,
+}
+
+/// Whether a value of `ty` may hold text. One that can't brings none from outside. What an
+/// interface or an object of JavaScript's holds isn't said, so it may.
+fn may_hold_text(c: &Checker, ty: &Ty) -> bool {
+    let unsaid = |n: &str| match c.syms.types.get(n) {
+        Some(d) => d.kind == DefKind::Interface || c.syms.hosts.contains_key(n),
+        None => true,
+    };
+    any_part(c, ty, &|t| {
+        !matches!(
+            t,
+            Ty::Int
+                | Ty::Long
+                | Ty::Byte
+                | Ty::Float
+                | Ty::Double
+                | Ty::Bool
+                | Ty::Void
+                | Ty::Option(_)
+                | Ty::Result(..)
+                | Ty::Tuple(_)
+                | Ty::List(_)
+                | Ty::Map(..)
+                | Ty::Set(_)
+                | Ty::Deque(_)
+                | Ty::Named(..)
+        ) || matches!(t, Ty::Named(n, _) if unsaid(n))
+    })
 }
 
 /// The keys under which the making of each type in `ty` is counted, each once.
@@ -136,9 +168,7 @@ fn changes_in(c: &Checker, t: &Ty, inside: bool, seen: &mut HashSet<String>) -> 
         Ty::Func(..) => Change::Unseen,
         Ty::Param(_) if !inside => Change::Unseen,
         // The language's own interfaces (`Comparable<T>`) say no more than a program's.
-        Ty::Opaque(n, _) if !matches!(n.as_str(), "AgentError" | "ModelError" | "Schema") => {
-            Change::Unseen
-        }
+        Ty::Opaque(n, _) if !matches!(n.as_str(), "Schema") => Change::Unseen,
         // A finished task gives every caller the same value.
         Ty::Option(x) | Ty::Task(x) => changes_in(c, x, inside, seen),
         Ty::Result(a, b) => changes_in(c, a, inside, seen).max(changes_in(c, b, inside, seen)),
@@ -168,6 +198,40 @@ fn changes_in(c: &Checker, t: &Ty, inside: bool, seen: &mut HashSet<String>) -> 
             })
         }
         _ => Change::No,
+    }
+}
+
+/// Whether `is` holds of `ty` or of anything a value of it holds: its parts, and the fields
+/// of the types named in it. What a function takes and gives isn't held.
+pub(super) fn any_part(c: &Checker, ty: &Ty, is: &dyn Fn(&Ty) -> bool) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![ty.clone()];
+    while let Some(t) = stack.pop() {
+        if is(&t) {
+            return true;
+        }
+        if let Ty::Named(n, _) = &t {
+            if let Some(d) = c.syms.types.get(n).filter(|_| seen.insert(n.clone())) {
+                stack.extend(state_report::held(d).cloned());
+            }
+        }
+        if !matches!(t, Ty::Func(..)) {
+            stack.extend(t.parts().into_iter().cloned());
+        }
+    }
+    false
+}
+
+/// Whether `e` is a value written out: nothing in it was worked out or read. A list isn't,
+/// since something can be added to it later.
+pub(super) fn written_out(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Lit(Lit::Str(parts)) => {
+            !parts.iter().any(|p| matches!(p, StrSegment::Expr { .. }))
+        }
+        ExprKind::Lit(_) => true,
+        ExprKind::Tuple(parts) => parts.iter().all(written_out),
+        _ => false,
     }
 }
 
@@ -233,6 +297,7 @@ impl Checker<'_> {
                 let known = Rc::new(Known {
                     change: changes(self, &local.ty),
                     made: made_keys(&local.ty),
+                    text: may_hold_text(self, &local.ty),
                 });
                 // A type not all known yet may still turn out to change.
                 if !place.is_empty() && !local.ty.has_unknown() {
@@ -243,6 +308,10 @@ impl Checker<'_> {
         };
         for key in &known.made {
             self.count_call(holders.clone(), key.clone());
+        }
+        let top = at.is_none() || self.ctx.state_key.is_none();
+        if top && !self.state.plain.contains(&def) && known.text {
+            self.state.kept.reads.extend(holders.iter().cloned());
         }
         let change = known.change;
         if write && var {

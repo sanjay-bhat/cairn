@@ -512,7 +512,7 @@ impl FnGen<'_, '_> {
         let name = decl.name.name.clone();
         let given = Ty::Named(tool::arguments(&name), Vec::new());
         let file = self.m.file;
-        let said = tool::said(file, &name).ok_or(())?;
+        let said = *self.m.tools_count_as().get(&name).ok_or(())?;
         let docs = self
             .m
             .docs

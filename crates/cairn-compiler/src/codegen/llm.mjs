@@ -433,7 +433,7 @@ const llmExact = (text) => {
 // JSON with what can't be seen in it written as its escape, which reads the same: somebody
 // may be shown it and asked whether to go on.
 const llmSeen = (json) =>
-  json.replace(/[\p{DI}\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu, (c) => c.split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+  json.replace(/(?! )[\p{DI}\p{C}\p{Z}\u2800\u{1D159}]/gu, (c) => c.split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
 // A turn that ends in calls. Ids and names are the provider's to say, and `input` is JSON.
 const llmTurn = (raw, calls) =>
   calls.length > 0 && calls.every(({ id, name }) => typeof id === "string" && typeof name === "string")
@@ -515,11 +515,28 @@ const LLM_STEPS = {
   body: (model, asked) => LLM_TURNS[model.provider].body(LLM_ONCE.body(model, asked), asked),
   read: (model, text, asked) => {
     const read = LLM_ONCE.read(model, text, asked);
-    const turn = LLM_TURNS[model.provider].turn(llmExact(text));
+    const whole = llmExact(text);
+    // Nested deeper than can be read twice.
+    if (whole === undefined && llmParse(text) !== undefined) return { usage: read.usage, error: llmUnread("a call in the answer can't be read") };
+    const turn = LLM_TURNS[model.provider].turn(whole);
     return turn === null ? read : { usage: read.usage, ...turn };
   },
   // A text is cleared of keys again, since it is joined from parts. A call isn't.
   gives: ({ text = "", calls = [], raw = "" }, clear) => JSON.stringify({ text: clear(text), calls, raw }),
+};
+
+// Whether text from outside is in a conversation. It is kept with the task (`contextNow`),
+// not in the loop, since a tool may run an agent of its own: what its caller's conversation
+// has read counts for that one too, and what it reads counts for its caller's, for what a
+// tool gives may be made of it. `brought` has come in since the model last wrote, so the
+// calls it is making were written without it.
+const llmTalk = (ctx, what) => {
+  const at = ctx.talk;
+  if (what === "open") ctx.talk = { above: at, seen: false, brought: false };
+  if (what === "close") ctx.talk = at.above;
+  if (what === "outside") for (let t = at; t !== undefined; t = t.above) t.brought = true;
+  if (what === "next") for (let t = at; t !== undefined; t = t.above) at.seen ||= t.seen || t.brought;
+  return what === "next" && at.seen;
 };
 // @end llm-steps
 
@@ -530,7 +547,7 @@ const llmInPage = () =>
 
 /**
  * `cairn:llm`'s functions over the hooks above, each `(request, signal)`: `ask`, and `step`
- * where the program has an agent.
+ * where the program has an agent, with `talk` beside it.
  */
 export const makeLlm = (hooks) => {
   const models = llmModels(hooks.llm);
@@ -628,6 +645,7 @@ export const makeLlm = (hooks) => {
     ask: asking(LLM_ONCE),
     // @region llm-step: left out with the llm-steps region.
     step: asking(LLM_STEPS),
+    talk: (what) => llmTalk(hooks.context(), what),
     // @end llm-step
   };
 };
@@ -712,7 +730,7 @@ OWN_MODULES["cairn:llm"] = {
     // @region llm-test: in no program's loader, only where `cairn test` runs.
     // A test with a recording is answered from it (decision 0115, `recordings.mjs`), and one
     // without never asks: it stops, and nothing is spent.
-    if (typeof hooks.asks === "function") return { __proto__: null, ...hooks.asks(llmKit(hooks, over)) };
+    if (typeof hooks.asks === "function") return { __proto__: null, ...hooks.asks(llmKit(hooks, over)), talk: (what) => llmTalk(hooks.context(), what) };
     if (hooks.llm === "test") {
       throw new CairnHostError("a test never asks a model, and this one names no recording to answer from: put `[Replay(\"recordings/name.jsonl\")]` before the test, then run `cairn test --record` once, or write the answer in that file by hand");
     }

@@ -458,6 +458,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             holes: Vec::new(),
             assigning: None,
             globals: HashMap::new(),
+            statements_use: Vec::new(),
             state: state::StateGraph::default(),
             ctx: FnCtx {
                 top_level: true,
@@ -874,6 +875,8 @@ struct Checker<'a> {
     scopes: Vec<HashMap<String, Local>>,
     /// Top-level `let` bindings of an entry file, visible to functions and tests.
     globals: HashMap<String, Local>,
+    /// What the file's `uses` line declares.
+    statements_use: Vec<String>,
     /// What the entry file's functions touch and call, for the functions that keep state
     /// (`state.rs`, decision 0072).
     state: state::StateGraph,
@@ -1353,7 +1356,7 @@ impl Checker<'_> {
     /// "a function" or "a task", if one is somewhere inside `t`: in its type arguments, or
     /// in a field of a record or an enum's case, whose text shows its fields. A class
     /// prints as its name, and a type with its own `ToString` chooses its text.
-    fn holds_unprintable(
+    pub(in crate::check) fn holds_unprintable(
         &self,
         t: &Ty,
         own_text: bool,
@@ -2645,17 +2648,15 @@ impl Checker<'_> {
     /// A standard namespace's type named by a file that hasn't opened it: the line to
     /// add is the certain fix (decisions 0077 and 0081).
     fn needs_using(&mut self, ns: &std_ns::Namespace, name: &str, span: Span) {
-        self.err(
-            Diagnostic::error("C0202", format!("unknown name `{name}`"), span)
-                .with_label(format!("`{name}` is in `{}`", ns.path))
-                .with_certain_fix(
-                    format!("add `using {};` at the top of the file", ns.path),
-                    vec![Edit {
-                        span: Span::at(self.base),
-                        replacement: format!("using {};\n", ns.path),
-                    }],
-                ),
-        );
+        let d = Diagnostic::error("C0202", format!("unknown name `{name}`"), span);
+        let types = Arc::clone(&self.type_names);
+        self.err(std_ns::not_opened(
+            d,
+            ns,
+            name,
+            Span::at(self.base),
+            types.keys(),
+        ));
     }
 
     /// `Std.Json.Json`, a standard namespace's type written in full: the name it means,
@@ -3269,7 +3270,11 @@ impl Checker<'_> {
             _ => None,
         });
         self.ctx.uses = match self.role {
-            Role::Entry => self.under_statements(line),
+            Role::Entry => {
+                let under = self.under_statements(line);
+                self.statements_use = under.owner(0);
+                under
+            }
             Role::Test => self.under_test("a test file's `let`", &[], Span::at(self.base)),
             Role::Source => Under::pure("a constant's value"),
         };
@@ -4990,6 +4995,11 @@ impl Checker<'_> {
                     }
                 }
                 // Its value may be followed (`state.rs`).
+                if let (PatternKind::Name(id), Some(e), false) = (&pat.kind, init, *mutable) {
+                    if state::written_out(e) {
+                        self.state.plain.insert(id.span.start);
+                    }
+                }
                 let followed = match (&pat.kind, init) {
                     (PatternKind::Name(id), Some(e)) => self.follow_let(id, e, declared.is_some()),
                     _ => None,
@@ -5111,7 +5121,9 @@ impl Checker<'_> {
                             b.extend(sig.bounds.iter().cloned());
                             b
                         },
-                        uses: self.under_function(f, &sig.uses),
+                        uses: self
+                            .under_function(f, &sig.uses)
+                            .inside(&self.ctx.uses, self.scopes.len()),
                         state_key: self.ctx.state_key.clone(),
                         frames: {
                             let mut f = self.ctx.frames.clone();
@@ -6621,7 +6633,9 @@ impl Checker<'_> {
         match self.names {
             Some(names) => candidates.extend(names.visible(Span::at(self.base))),
             None => {
-                candidates.extend(self.syms.funcs.keys().map(String::as_str));
+                // The library's own functions are no program's to call.
+                let own = self.syms.funcs.iter().filter(|f| !std_ns::is_std(f.1.span));
+                candidates.extend(own.map(|f| f.0.as_str()));
                 candidates.extend(self.syms.types.keys().map(String::as_str));
             }
         }
@@ -6645,6 +6659,7 @@ impl Checker<'_> {
                 self.locals.uses.push((id.span, def));
             }
             self.touch_value(id, false);
+            self.tool_from_outside(id);
             return;
         }
         let named = if self.self_member(&id.name).is_some() {
@@ -8094,8 +8109,7 @@ impl Checker<'_> {
         // What the lambda's body needs is collected, and is the lambda's type's: whoever
         // calls it, or lends it on, answers for it (chapter 3's second rule).
         self.lambdas.push((self.scopes.len(), None));
-        let mut inside = Under::lambda();
-        inside.in_test = self.ctx.uses.in_test;
+        let inside = Under::lambda(&self.ctx.uses);
         let saved_uses = std::mem::replace(&mut self.ctx.uses, inside);
         // A task of something not known yet is wanted (`Task<U>`, as `Task.All` asks).
         let task_of_unknown = matches!(&exp_ret, Some(Ty::Task(t)) if t.has_unknown());

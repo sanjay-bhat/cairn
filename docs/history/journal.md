@@ -6097,3 +6097,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** All eleven were right. Every order was looked up before it was spoken of, the one that doesn't exist was said not to, and each cancellation that a letter asked for was put to a person, refused, and told as refused, with `Escalate: true`. The conversation, its yes and its summary were right as well. In no last question did the model want another tool.
 - **What it costs.** One question more for each typed answer: 12 of the 51. The steps before it read their conversation back from the provider's cache.
 - **What it doesn't show.** One small shop, two models, one provider. OpenAI's own servers haven't been asked.
+
+## 2026-12-26: two researchers, one answer
+
+- **Asked.** What would make the database and the AI library the reason somebody picks Cairn? Two fresh agents looked, one at each, and neither saw the other's work.
+- **What happened.** Both put the same thing among their first three: rows that belong to somebody. A tool can't be told whom it works for today, so a program either lets the model name the customer or asks for no customer at all, and both build without a word. The threat model says which rows may be seen is the program's to check. That is true, and it is the mistake people make.
+- **Checked.** Both of those programs do build. So does an agent with a database, which nobody had made before: it looked up an order and cancelled it, against a stand-in. It is 225 KB unpacked, and no size check covers such a program.
+- **Decided.** Nothing yet. The reports are [Q](../research/2026-12-26-database-next.md) and [R](../research/2026-12-26-ai-library-next.md).

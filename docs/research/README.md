@@ -23,6 +23,8 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [An atlas of the human body](2026-12-22-body-atlas.md) | Could Cairn be the back end of a Google Earth for the human body? (asked 22 December 2026; saved as a showcase idea for after v0.1, by Claude and not an independent agent) |
 | [The database: a build plan](2026-12-23-database-plan.md) | How should `Std.Db` be built, what is the smallest useful release, and what in [decision 0043](../decisions/0043-databases.md) has to change? (asked 23 December 2026; for after v0.1, nothing decided yet) |
 | [The AI library: a build plan](2026-12-23-ai-library-plan.md) | How should `Std.Ai` be built, what is the smallest useful release, and what in chapter 5 is out of date? (asked 23 December 2026; for after v0.1; it found what [decision 0109](../decisions/0109-a-limit-that-isnt-held-is-refused.md) fixes, and nothing else is decided yet) |
+| [Research Q: the database, next](2026-12-26-database-next.md) | What could be added around `Std.Db` that would make it the reason someone picks Cairn? (asked 26 December 2026, after v0.1.3; nothing decided yet) |
+| [Research R: the AI library, next](2026-12-26-ai-library-next.md) | The same of `Std.Ai` and `Std.Agents`, and of the two libraries together (asked 26 December 2026, after v0.1.3; nothing decided yet) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -387,3 +389,34 @@ Asked on 21 December 2026, with a video about Rattle. Written in the session wor
 | P-8 | A `[NoPanic]` mark checked through the ledger, which a runner can require | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
 | P-9 | Policies over the runner's call log, checked before each call, generalising `budget.calls` | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
 | P-10 | Reproducible builds of the compiler and npm package, compared byte for byte in CI | Phase 5 | Adopted ([0095](../decisions/0095-ideas-from-rattle.md)) |
+
+## Report Q: the database, next
+
+Asked on 26 December 2026, separately from report R, and neither saw the other's work.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| Q-1 | Rows that belong to somebody: a migration names a table's owner, and a statement not tied to one doesn't compile (the same as R-1's second half) | Phase 7 | To validate |
+| Q-2 | Approve the rows a tool will change, not the call | Phase 7 | To validate |
+| Q-3 | Jobs saved in the same transaction as the data | Phase 7 | To validate |
+| Q-4 | `cairn db plans`: a warning for each query that reads a whole table | Phase 7 | To validate |
+| Q-5 | `cairn db backup`, and a tested recipe for Litestream | Phase 7 | To validate |
+| Q-6 | `migrate` says whether the running version survives the change | Phase 7 | To validate |
+| Q-7 | Search by words, with FTS5 and a value that quotes itself | Phase 7 | To validate |
+| Q-8 | Live answers: `db.Watch<T>` | Phase 7 | To validate |
+| Q-9 | Vectors without an extension: a plain distance function | Phase 7 | To validate |
+
+## Report R: the AI library, next
+
+What both reports lean on was opened and read again the same day: how often people approve, the twelve broken defences, the survey, and what OpenAI's SDK and DBOS say of doing a thing twice. An agent with a database was built and run against a stand-in: it works, and is 225 KB unpacked, where a program that asks a model may be 160 KB.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| R-1 | A tool that knows whom it works for: parameters the program fills in (G-4, adopted and not built), and SQL held to that person's rows | Phase 7 | To validate |
+| R-2 | A yes that can come days later, from a conversation kept in the database, and a change made once | Phase 7 | To validate |
+| R-3 | `[Hostile]`: a test in which the model has been taken over | Phase 7 | To validate |
+| R-4 | `Llm.Extract<T>` with enums and bools, which doesn't set the outside mark | Phase 7 | To validate |
+| R-5 | The provider clears old tool results | Phase 7 | To validate |
+| R-6 | Cases judged by the database's rows, each run several times | Phase 7 | To validate |
+| R-7 | OpenAI's Responses API | Phase 7 | To validate |
+| R-8 | Text streamed as it is written | Phase 7 | To validate |

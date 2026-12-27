@@ -6176,3 +6176,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** Dependabot looks for new versions every Sunday. For the editors' npm packages and the tool that publishes the website it had failed three Sundays running, and nobody had looked: it runs on its own, so no pull request goes red.
 - **Why.** The publishing tool was pinned in `.github/deploy/`. Dependabot made its update, and GitHub refused it: "invalid or unauthorized changes". We take that to be about the folder, the one place in `.github/` it was asked to change. It couldn't patch that folder on 4 December either.
 - **Decided.** The folder is `deploy/` now. Only the Sunday after this reaches `main` can show that it was the reason.
+
+## 2026-12-27: a phase that has to earn its number
+
+- **Asked.** One fresh agent, what Phase 9 could hold. A second, to knock the answer down.
+- **What came back.** The best candidate is the rule about whose rows a query means, for products that already keep their data in Postgres. The second agent found it weaker than it looked: a small TypeScript package and two research languages do something like it, and the product that was the main example closed its hole with a wrapper and a lint rule.
+- **A sentence of ours didn't hold up.** Decision 0129 calls a query that forgets its owner "the most common hole in programs with a database". Nobody measured that. The rule doesn't rest on it, and the record stays as it was accepted: read it as a guess.
+- **Not decided.** Nothing on the roadmap has changed.

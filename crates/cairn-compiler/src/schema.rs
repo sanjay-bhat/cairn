@@ -26,7 +26,9 @@ use crate::check::symbols::{self, DefKind, Symbols, TypeDef};
 use crate::check::ty::Ty;
 use crate::diag::{json_str, Span};
 use crate::syntax::ast::{File, ItemKind, Param, TopDecl};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -51,16 +53,52 @@ const DOC: usize = 1_000;
 
 /// Why a type has no schema: `what` finishes "a model can't be asked for a `T`: ", and names
 /// the field by its path; `instead` says what to write.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Refused {
     pub what: String,
     pub instead: String,
 }
 
 /// What `///` says of each record, enum, field and case, by its name: `Review`,
-/// `Review.Stars`, `Mood.Mixed`, `Mood.Mixed.Reason`.
+/// `Review.Stars`, `Mood.Mixed`, `Mood.Mixed.Reason`. With what has been made of them: a
+/// program may ask for one large type hundreds of times, or give it to as many tools, and
+/// making it each time held the compiler for minutes (Phase 6's security audit, 6-2).
 #[derive(Default)]
-pub struct Docs(HashMap<String, String>);
+pub struct Docs(HashMap<String, String>, RefCell<Made>);
+
+/// The records and enums written so far, and the types refused.
+#[derive(Default)]
+struct Made {
+    parts: HashMap<Ty, Rc<Part>>,
+    refused: HashMap<Ty, Refused>,
+    /// Bytes in both.
+    held: usize,
+}
+
+/// More than this, and what is made is let go of and begun again.
+const HELD: usize = 16_000_000;
+
+/// What stands for one record or enum, with nothing of the field that holds it.
+struct Part {
+    text: String,
+    described: usize,
+    choices: usize,
+    cases: usize,
+    /// How many levels of objects and arrays it has.
+    levels: usize,
+}
+
+impl Made {
+    fn room(&mut self, bytes: usize) {
+        self.held += bytes;
+        if self.held > HELD {
+            *self = Made {
+                held: bytes,
+                ..Made::default()
+            };
+        }
+    }
+}
 
 impl Docs {
     /// Those of a program, its declarations under the names its types have.
@@ -124,6 +162,19 @@ pub fn wrapped(t: &Ty, syms: &Symbols) -> bool {
 /// it has one doesn't depend on `docs`, so the checker, which has none, says what the code
 /// generator will find.
 pub fn of(t: &Ty, syms: &Symbols, docs: &Docs) -> Result<String, Refused> {
+    if let Some(no) = docs.1.borrow().refused.get(t) {
+        return Err(no.clone());
+    }
+    let made = write(t, syms, docs);
+    if let Err(no) = &made {
+        let mut kept = docs.1.borrow_mut();
+        kept.room(no.what.len() + no.instead.len());
+        kept.refused.insert(t.clone(), no.clone());
+    }
+    made
+}
+
+fn write(t: &Ty, syms: &Symbols, docs: &Docs) -> Result<String, Refused> {
     let mut w = Writer {
         syms,
         docs,
@@ -131,6 +182,7 @@ pub fn of(t: &Ty, syms: &Symbols, docs: &Docs) -> Result<String, Refused> {
         described: 0,
         choices: 0,
         cases: 0,
+        deepest: 0,
         inside: Vec::new(),
         path: vec![t.to_string()],
     };
@@ -156,6 +208,8 @@ struct Writer<'a> {
     described: usize,
     choices: usize,
     cases: usize,
+    /// The most levels there have been anywhere since this was last set to 0.
+    deepest: usize,
     /// The records and enums being written, the outermost first.
     inside: Vec<Ty>,
     /// Where this is, in the names the program gave: `Review`, `.Items`, `[]`, `.Price`.
@@ -319,6 +373,9 @@ impl Writer<'_> {
                 );
             }
         }
+        if self.again(t, above) {
+            return Ok(());
+        }
         if self.inside.contains(t) {
             return self.too_much(
                 &format!("is a `{t}` inside a `{t}`"),
@@ -335,6 +392,8 @@ impl Writer<'_> {
             );
         }
         self.inside.push(t.clone());
+        let before = (self.out.len(), self.described, self.choices, self.cases);
+        let deepest = std::mem::replace(&mut self.deepest, above);
         let filled: Vec<(String, Ty)> = d
             .generics
             .iter()
@@ -352,7 +411,40 @@ impl Writer<'_> {
             self.enumeration(d, &filled, above)?;
         }
         self.inside.pop();
+        let part = Part {
+            text: self.out[before.0..].to_string(),
+            described: self.described - before.1,
+            choices: self.choices - before.2,
+            cases: self.cases - before.3,
+            levels: self.deepest - above,
+        };
+        self.deepest = self.deepest.max(deepest);
+        let mut made = self.docs.1.borrow_mut();
+        made.room(part.text.len());
+        made.parts.insert(t.clone(), Rc::new(part));
         Ok(())
+    }
+
+    /// Writes `t` as it was written before, if it was and there is room for it here. Where
+    /// there isn't, it is written part by part, which says what is too much.
+    fn again(&mut self, t: &Ty, above: usize) -> bool {
+        let Some(part) = self.docs.1.borrow().parts.get(t).cloned() else {
+            return false;
+        };
+        let size = self.out.len() - self.described + part.text.len() - part.described;
+        if above + part.levels > LEVELS
+            || self.choices + part.choices > CHOICES
+            || self.cases + part.cases > CASES
+            || size > SIZE
+        {
+            return false;
+        }
+        self.out.push_str(&part.text);
+        self.described += part.described;
+        self.choices += part.choices;
+        self.cases += part.cases;
+        self.deepest = self.deepest.max(above + part.levels);
+        true
     }
 
     fn enumeration(&mut self, d: &TypeDef, filled: &[(String, Ty)], above: usize) -> R {
@@ -406,9 +498,12 @@ impl Writer<'_> {
     ) -> R {
         self.level(above)?;
         let mut names: Vec<String> = Vec::new();
+        // Each as a client may take it, with the name it was written as.
+        let mut taken: HashMap<String, String> = HashMap::new();
         self.out.push_str("\"type\":\"object\",\"properties\":{");
         if let Some(case) = case {
             names.push("kind".into());
+            taken.insert("kind".into(), "kind".into());
             self.out.push_str(&format!(
                 "\"kind\":{{\"type\":\"string\",\"enum\":[{}]}}",
                 json_str(case)
@@ -418,8 +513,7 @@ impl Writer<'_> {
             let name = self.syms.wire_name(owner, field);
             // Two names a client would take for one are refused wherever JSON is read
             // (`Checker::carried_as_json`), so they are here.
-            let same = |x: &String| symbols::loose(x) == symbols::loose(&name);
-            if let Some(other) = names.iter().find(|x| same(x)) {
+            if let Some(other) = taken.insert(symbols::loose(&name), name.clone()) {
                 let what = format!("would be `{name}` in JSON, beside another `{other}`");
                 return self.at(format!(".{field}"), |w| {
                     w.too_much(&what, "", "give it a name of its own: `[Name(\"...\")]`")
@@ -444,6 +538,7 @@ impl Writer<'_> {
 
     /// One more object or array inside `above` of them.
     fn level(&mut self, above: usize) -> R {
+        self.deepest = self.deepest.max(above + 1);
         if above < LEVELS {
             return Ok(());
         }

@@ -493,6 +493,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             tests_needed: Vec::new(),
             tests_unsure: false,
             undeclared: Vec::new(),
+            schemas: crate::schema::Docs::default(),
             spare: Vec::new(),
             borrowed_types: HashMap::new(),
             renames: Vec::new(),
@@ -943,6 +944,8 @@ struct Checker<'a> {
     /// A test or an eval has a hole in it, or calls something nothing is known of: what
     /// the file's tests need isn't all known.
     tests_unsure: bool,
+    /// The schemas made for this file's questions and tools, without what comments say.
+    schemas: crate::schema::Docs,
     /// The capabilities that functions, or the file's statements, use and don't declare.
     undeclared: Vec<String>,
     /// Each warning about capabilities declared for nothing: where it is, and which.
@@ -10353,7 +10356,7 @@ impl Checker<'_> {
                     format!("write the type of the answer, as in `{label}<Review>(...)`"),
                 )),
                 Some(t) => t.and_then(|t| {
-                    let no = crate::schema::of(t, &self.syms, &Default::default()).err()?;
+                    let no = crate::schema::of(t, &self.syms, &self.schemas).err()?;
                     let what = format!("a model can't be asked for a `{t}`: {}", no.what);
                     Some((what, "no schema for this", no.instead))
                 }),

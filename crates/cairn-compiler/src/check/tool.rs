@@ -213,7 +213,7 @@ impl Checker<'_> {
                 fine = false;
                 continue;
             }
-            if let Err(no) = crate::schema::of(&s.ty, &self.syms, &Default::default()) {
+            if let Err(no) = crate::schema::of(&s.ty, &self.syms, &self.schemas) {
                 fine = false;
                 let what = format!("a model can't give `{name}` a `{}`: {}", s.ty, no.what);
                 self.err(wrong(what, p.span, "no schema for this", &no.instead));
@@ -226,7 +226,7 @@ impl Checker<'_> {
         let all = arguments(&self.full(&sig.name));
         if fine && self.syms.types.contains_key(&all) {
             let all = Ty::Named(all, Vec::new());
-            if let Err(no) = crate::schema::of(&all, &self.syms, &Default::default()) {
+            if let Err(no) = crate::schema::of(&all, &self.syms, &self.schemas) {
                 let no_what = no.what.replace(&format!("{}.", arguments(&name)), "");
                 let what = format!("a model can't be asked for all `{name}` takes: {no_what}");
                 // A parameter can't be given another name in JSON, as a field can.

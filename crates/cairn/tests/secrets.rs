@@ -183,6 +183,33 @@ console.log(yes.every(own), no.filter(own).length);
     );
 }
 
+/// Phase 6's security audit, 6-1: the check that a model's key is no setting to grant went
+/// with the code that asks models, so a program that asks none was given the key.
+#[test]
+fn a_models_key_is_no_setting_of_a_program_that_asks_none() {
+    if node().is_none() {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    }
+    let dir = folder("model-key");
+    let source = "using Std.Env;\nuses Env;\nConsole.Print(Env.Get(\"DEMO_MODEL_KEY\"));\n";
+    std::fs::write(dir.join("app.crn"), source).unwrap();
+    let model = "fast=openai/demo key DEMO_MODEL_KEY";
+    let args = [
+        "run",
+        "--grant",
+        "Env(DEMO_MODEL_KEY)",
+        "--model",
+        model,
+        "app.crn",
+    ];
+    let (code, out, err) = cairn(&dir, &args, &[("DEMO_MODEL_KEY", "sk_demo_not_a_real_key")]);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!((code, out.as_str()), (Some(2), ""), "{err}");
+    assert!(err.contains("leave out the grant"), "{err}");
+    assert!(!err.contains("sk_demo"), "{err}");
+}
+
 const PROGRAM: &str = "using Std.Env;
 uses Env;
 

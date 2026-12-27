@@ -31,13 +31,14 @@ pub type Run<'a> = dyn FnMut(
     + 'a;
 
 /// A project as its tests need it: its name, its files, what its manifest grants tests, its
-/// folder from where the command runs, and its models.
+/// folder from where the command runs, its models, and what its secrets are called.
 pub struct Project<'a> {
     pub name: &'a str,
     pub layout: &'a Layout,
     pub test_grant: &'a [String],
     pub root: String,
     pub models: &'a [Model],
+    pub secrets: &'a [(String, String)],
 }
 
 /// Whether a grant covers a capability: `Db` covers `Db.Read`.
@@ -278,10 +279,17 @@ pub fn runner(
         all.push(json_str("Db"));
     }
     let (recordings, told) = recordings::in_runner(tests, asks);
+    // A test that reaches a service may be shown what a run left there (Phase 6's security
+    // audit, 6-1).
+    let hides: Vec<String> = asks
+        .keys()
+        .map(|k| format!("{{ key: {} }}", json_str(k)))
+        .collect();
     let given = format!(
-        "{{ tests: [{}], grant: [{}], memory: {}, answers: {told} }}",
+        "{{ tests: [{}], grant: [{}], hides: [{}], memory: {}, answers: {told} }}",
         exports.join(", "),
         all.join(", "),
+        hides.join(", "),
         database.map_or("undefined".into(), |d| d.for_tests()),
     );
     let [head, middle, tail] = runner_parts();
@@ -423,7 +431,7 @@ if (isMainThread) {
 } else {
 // `memory` is the migrations of the project's database, and `answers` what answers a model's
 // questions, where a test names a recording (decision 0115).
-const { tests, grant, memory, answers } = __GIVEN__;
+const { tests, grant, hides, memory, answers } = __GIVEN__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
@@ -455,7 +463,7 @@ const runOne = async ([setup, name], asking) => {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -1051,6 +1059,7 @@ pub fn test_project(
     }
     let mut asks = Asks::new(&found.root, asking, found.models);
     asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
+    asks.secrets = found.secrets.iter().map(|(name, _)| name.clone()).collect();
     let finished = run(
         &wasm,
         &tests,
@@ -1354,6 +1363,7 @@ mod tests {
             }],
             record: None,
             partial: vec![said.into()],
+            secrets: vec![said.into()],
         };
         let migration = (
             "db/0001-a.sql".to_string(),
@@ -1371,15 +1381,16 @@ mod tests {
             .and_then(|o| o.strip_suffix(tail))
             .expect("the runner's own text is as it was");
         // The export, its setup, what it needs, its recording and its name; the project's
-        // folder and as it is shown; the model's five; and the recording left out.
+        // folder and as it is shown; the model's five; the recording left out; and what the
+        // model's key and the project's secret are called, to keep from what a test reads.
         let shown = json_str(&format!("{said}/"));
         assert_eq!(
             given.matches(&quoted).count() + given.matches(&shown).count(),
-            13
+            15
         );
         assert_eq!(
             given.matches("__GIVEN__").count(),
-            14,
+            16,
             "and the migration's"
         );
     }

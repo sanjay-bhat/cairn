@@ -933,6 +933,7 @@ pub fn test_request(input: &str) -> Reply {
                 test_grant: &m.test_grant,
                 root,
                 models: &m.models,
+                secrets: &m.run_secrets,
             }),
             Err(why) => Err(why.clone()),
         })

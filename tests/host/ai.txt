@@ -25,7 +25,7 @@ another service that repeats it: /echo was sent undefined; the last model's was 
 as a setting: Err(Refused(Name: "KEY", Why: "this run isn't granted `Env(KEY)`"))
 as a secret: Refused(Name: "KEY", Why: "this run has no secret `KEY`: its host names each one, and where it may go")
 a setting of its own: Ok("80")
-as a setting it is granted: CairnHostError: this run grants `Env(KEY)`, and `KEY` is the key the model `fast` is asked with, which a program never reads: leave out the grant
+as a setting it is granted: CairnHostError: this run grants `Env(KEY)`, and `KEY` is the key a model is asked with, which a program never reads: leave out the grant
 
 Grants
 the one granted: Ok("you said hi")

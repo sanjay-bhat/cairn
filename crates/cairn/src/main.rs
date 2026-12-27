@@ -1149,6 +1149,25 @@ fn docs_of(path: &str, text: &str) -> dts::Docs {
     dts::Docs::of(&db)
 }
 
+/// The first of the three files a build writes that is there already and that no build
+/// wrote. An `app.mjs` of somebody's own, beside their `app.crn`, was replaced without a
+/// word (found by the readiness score of 26 December 2026).
+fn not_ours(wasm: &Path) -> Option<PathBuf> {
+    let ours = [
+        (wasm.to_path_buf(), "cairn"),
+        (
+            wasm.with_extension("mjs"),
+            "// Loader written by `cairn build`",
+        ),
+        (wasm.with_extension("d.mts"), "// Written by `cairn` from "),
+    ];
+    ours.into_iter().find_map(|(path, mark)| {
+        let there = std::fs::read(&path).unwrap_or_default();
+        let marked = there.windows(mark.len()).any(|w| w == mark.as_bytes());
+        (!there.is_empty() && !marked).then_some(path)
+    })
+}
+
 /// Writes `<name>.wasm` and its loader `<name>.mjs`, optimising with `wasm-opt` if it's
 /// installed. Returns the path of the loader.
 fn write_program(
@@ -1167,6 +1186,12 @@ fn write_program(
     } else {
         wasm
     };
+    if let Some(theirs) = not_ours(wasm_path) {
+        return Err(format!(
+            "error: {} is there already, and `cairn build` didn't write it: move it out of the way, or give the program another name",
+            theirs.display()
+        ));
+    }
     std::fs::write(wasm_path, wasm).map_err(|e| fail(e, wasm_path))?;
     if !o.no_opt {
         let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
@@ -4053,6 +4078,64 @@ mod tests {
             "{}",
             none.stderr
         );
+    }
+
+    #[test]
+    fn a_build_never_writes_over_a_file_that_no_build_wrote() {
+        let path = temp_program("mine.crn", "Console.Print(1);\n");
+        let build = || run(&args(&["build", "--no-opt", &path.to_string_lossy()]));
+        for (end, theirs) in [
+            ("mjs", "// mine\n"),
+            ("d.mts", "export {};\n"),
+            ("wasm", "\0asm\x01\0\0\0"),
+        ] {
+            let there = path.with_extension(end);
+            std::fs::write(&there, theirs).unwrap();
+            let out = build();
+            assert!(!out.success, "{end}: {}", out.stderr);
+            assert!(out.stderr.contains("didn't write it"), "{}", out.stderr);
+            assert_eq!(std::fs::read_to_string(&there).unwrap(), theirs);
+            std::fs::remove_file(&there).unwrap();
+        }
+        // Its own files it writes again, and one that is empty.
+        std::fs::write(path.with_extension("mjs"), "").unwrap();
+        for _ in 0..2 {
+            let out = build();
+            assert!(out.success, "{}", out.stderr);
+        }
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn fix_keeps_a_capability_that_a_function_was_just_told_to_declare() {
+        let declared = "using Std.Time;\n\nuses Clock;\n\nInstant F() => Time.Now();\n\nConsole.Print($\"{F()}\");\n";
+        let path = temp_program("kept.crn", declared);
+        let out = run(&args(&["fix", &path.to_string_lossy()]));
+        assert!(out.stdout.contains("Nothing to fix"), "{}", out.stdout);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), declared);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        // In a project, the function may be in another file.
+        let root = std::env::temp_dir().join(format!("cairn-fix-kept-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        for (file, text) in [
+            (
+                "cairn.toml",
+                "[package]\nname = \"kept\"\nversion = \"0.1.0\"\n",
+            ),
+            (
+                "src/a.crn",
+                "using Std.Time;\n\npublic Instant F() => Time.Now();\n",
+            ),
+            (
+                "src/main.crn",
+                "uses Clock;\n\nConsole.Print($\"{F()}\");\n",
+            ),
+        ] {
+            std::fs::write(root.join(file), text).unwrap();
+        }
+        let out = run(&args(&["fix", &root.to_string_lossy()]));
+        assert!(out.stdout.contains("Nothing to fix"), "{}", out.stdout);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

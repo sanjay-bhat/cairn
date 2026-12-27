@@ -101,7 +101,7 @@ What isn't claimed:
 - **That a tool which only reads tells nobody.** One that takes an address sends that address to its owner. A page can ask the model to read `https://example.net/?q=` with what it knows after it, and no yes is asked for. Grant `Net` for the hosts a tool needs, by name, or have it take an id and not an address.
 - **That a saved conversation is safe in a stranger's hands.** Whoever can change its text can change what the model has read, and take out that outside text is in. It belongs in the program's own store, and never in a page.
 - **That a person's yes is right.** The rule asks for every such call after the first outside text, and people stop reading what is asked too often. Tags that follow a value to where it is used are to replace it ([decision 0045](decisions/0045-ten-features-from-two-researches.md)); they aren't built.
-- **That the first turn is safe where the prompt isn't.** Text a stranger wrote and the program put in the prompt counts only if it says `outside: true`. So does a database's row, only if its tool says so.
+- **That the first turn is safe where the prompt isn't.** Text a stranger wrote and the program put in the prompt counts only if it says `outside: true`. So does a database's row, only if its tool says so. Text that a tool is given with `with` counts by itself, unless it is written out in the program or the tool says `outside: false`.
 - **That calls made in one turn see each other.** They are judged by what the model had read when it wrote them.
 - **What an `extern` does beyond what it declares.** One that says `uses Clock` and writes a file is a tool that only reads. JavaScript a program binds is its author's word, here as in a grant.
 
@@ -120,7 +120,7 @@ What holds:
 - **A statement ends.** On Node each runs in a process apart from the program, which is ended when the statement has run for 10 seconds (or what `cairn.toml` says), when it has made that process grow by 512 MB, when its task is cancelled, and when the program is gone. Nothing it did is saved. It sorts in memory and not in a temporary file. The process has an empty environment ([decision 0123](decisions/0123-a-statement-can-be-stopped.md)).
 - **A model's program in code mode has no database.** Give it a tool that asks one.
 
-- **Whose rows, where a migration says so.** A statement on a table with an owner says whose rows it means with a value that only one file can make, or it doesn't compile. A model that runs a tool can't choose it, since the program gives it and the model isn't told ([decision 0128](decisions/0128-what-a-tool-is-given-by-the-program.md), [0129](decisions/0129-tables-with-an-owner.md)). Every function that reaches everybody's declares `EveryOwner`, and a run has to grant it.
+- **Whose rows, where a migration says so.** A statement on a table with an owner says whose rows it means with a value that only one file can make, or it doesn't compile. What a foreign key would do to other rows counts as the statement's. A model that runs a tool can't choose it, since the program gives it and the model isn't told ([decision 0128](decisions/0128-what-a-tool-is-given-by-the-program.md), [0129](decisions/0129-tables-with-an-owner.md)). Every function that reaches everybody's declares `EveryOwner`, and a run has to grant it.
 
 What isn't claimed:
 
@@ -128,7 +128,7 @@ What isn't claimed:
 - **What a `WithTimeout` on a write means.** Its time can be up while the write is being saved, and then it is saved. Only the database's own `TimedOut` says that nothing was.
 - **That a program can't fill the disk.** What it saves stays, one save at a time. A single statement that writes for its 10 seconds takes what it can beside the file, and the next save after it is stopped gives all but 16 MB of that back.
 - **Any limit on time in `cairn test`, or on Deno and Bun,** where a statement runs in the program's own process.
-- **Which rows, in a table that no migration gives an owner.** `Db.Read` reads every table, and who may see which row is the program's to check. In one that has an owner, it is still the program's to see to that the `Customer` it holds is whoever is asking. A key can tell too: an `insert` refused as `Duplicate` says that somebody has that one.
+- **Which rows, in a table that no migration gives an owner.** `Db.Read` reads every table, and who may see which row is the program's to check. In one that has an owner, it is still the program's to see to that the `Customer` it holds is whoever is asking. A key can tell too: an `insert` refused as `Duplicate` says that somebody has that one, and a `delete` refused as `BrokenReference` that some row refers to this one.
 - **Anything against somebody who can write the file.** It isn't encrypted or signed, and neither are the copies that `migrate` leaves beside it. They hold everything the database does, so keep them as carefully and out of git. A new database can be read by whoever your system lets read a new file, which on most is everyone with an account; a copy is as private as its original.
 
 ## A program that serves

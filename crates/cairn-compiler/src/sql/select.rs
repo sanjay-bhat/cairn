@@ -132,7 +132,7 @@ impl Checker<'_> {
         }
         core.filter.iter().for_each(|e| self.condition(e));
         self.tie(&conditions);
-        self.owe_level(Reach::Reads);
+        self.owe_level(Reach::Reads, core.filter.as_ref());
         self.group(core);
 
         let aggregate = core.items.iter().any(|i| match i {

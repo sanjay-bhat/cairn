@@ -298,6 +298,9 @@ impl Checker<'_> {
             _ => (t.clone(), false),
         };
         let owner = self.owner_type(&inner);
+        if owner.is_none() && self.meant_as_owner(&inner, hole.span) {
+            return None;
+        }
         if let (Some(of), false) = (&owner, param.list) {
             if of.stored.1 == param.ty && !optional {
                 return Some(Value {

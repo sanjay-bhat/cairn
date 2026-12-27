@@ -880,9 +880,9 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             ));
             continue;
         }
-        let keeps = NEWER
-            .iter()
-            .any(|&(l, from)| l == first && !super::std_ns::brings(file, from));
+        let opened = |from| super::std_ns::brings(file, from);
+        let mut newer = NEWER.iter();
+        let keeps = newer.any(|&(l, from)| l == first && !from.is_some_and(opened));
         if !keeps
             && CAPABILITIES
                 .iter()

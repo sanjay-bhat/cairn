@@ -404,6 +404,7 @@ impl<'a> Checker<'a> {
                 let Some(table) = self.table(&delete.target.table, Kind::Write) else {
                     return Vec::new();
                 };
+                self.owe_falls(table, delete.target.table.span, None);
                 self.changed(
                     table,
                     &delete.target,
@@ -487,11 +488,20 @@ impl<'a> Checker<'a> {
         self.set(table, set);
         filter.iter().for_each(|e| self.condition(e));
         self.tie(&conditions);
-        self.owe_level(Reach::Changes);
+        self.owe_level(Reach::Changes, filter.as_ref());
         self.owe_set(table, set);
+        self.set_falls(table, target.table.span, set);
         let outs = self.returning(returning);
         self.levels.pop();
         outs
+    }
+
+    fn set_falls(&mut self, table: &Table, at: Span, set: &[(Name, Expr)]) {
+        let set = set.iter().filter_map(|(name, _)| table.column(&name.text));
+        let set: Vec<usize> = set.collect();
+        if !set.is_empty() {
+            self.owe_falls(table, at, Some(set));
+        }
     }
 
     fn returning(&mut self, items: &[Item]) -> Vec<Out> {
@@ -528,10 +538,11 @@ impl<'a> Checker<'a> {
         found
     }
 
-    /// A value going into a column.
-    fn assign(&mut self, column: &str, ty: SqlType, null: bool, e: &Expr) {
+    /// A value going into a column. Gives whether it can be null.
+    fn assign(&mut self, column: &str, ty: SqlType, null: bool, e: &Expr) -> bool {
         let val = self.expr(e, Want { ty: Some(ty), null });
         self.stored(column, ty, null, val, e.span);
+        val.null
     }
 
     pub fn stored(&mut self, column: &str, ty: SqlType, null: bool, val: Val, span: Span) {
@@ -637,12 +648,16 @@ impl<'a> Checker<'a> {
                     if !count(self, row.len(), *span) {
                         continue;
                     }
-                    for ((e, i), want) in row.iter().zip(&into).zip(&wants) {
+                    let mut owner = None;
+                    for (n, ((e, i), want)) in row.iter().zip(&into).zip(&wants).enumerate() {
                         let c = &table.columns[*i];
-                        self.assign(&c.name, c.ty, want.null, e);
+                        let null = self.assign(&c.name, c.ty, want.null, e);
+                        if link == Some(n) {
+                            owner = Some((e, null));
+                        }
                     }
                     if let Some(held) = &held {
-                        tied(self.owe_row(held, at, link.and_then(|i| row.get(i))));
+                        tied(self.owe_row(held, at, owner));
                     }
                 }
             }
@@ -709,9 +724,13 @@ impl<'a> Checker<'a> {
             return;
         }
         // The row in the way is the same owner's where the key says whose it is. Any other
-        // key may be another's: an order's number, taken by somebody else's order.
+        // key may be another's: an order's number, taken by somebody else's order. And SQLite
+        // goes by any index of these columns, one that doesn't tell `Bob` from `bob` too.
         let held = self.schema.held(table);
-        let by_key = held.is_some_and(|h| key.contains(&table.columns[h.link].name));
+        let by_key = held.is_some_and(|h| {
+            let link = &table.columns[h.link].name;
+            key.contains(link) && !self.schema.folds(table, &key, link)
+        });
         let there = match by_key {
             true => ties.to_vec(),
             false => Vec::new(),
@@ -726,8 +745,9 @@ impl<'a> Checker<'a> {
         self.set(table, &conflict.set);
         conflict.filter.iter().for_each(|e| self.condition(e));
         self.tie(&conditions);
-        self.owe_level(Reach::Meets);
+        self.owe_level(Reach::Meets, conflict.filter.as_ref());
         self.owe_set(table, &conflict.set);
+        self.set_falls(table, target.table.span, &conflict.set);
         self.levels.pop();
     }
 

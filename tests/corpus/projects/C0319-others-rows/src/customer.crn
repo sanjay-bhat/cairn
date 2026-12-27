@@ -1,0 +1,5 @@
+/// Somebody signed in. Made in this file and nowhere else.
+public opaque record Customer(string Id) {
+    /// Who a request's session is of.
+    public static Customer Of(string session) => Customer(session);
+}

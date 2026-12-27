@@ -95,30 +95,58 @@ struct Known {
 /// Whether a value of `ty` may hold text. One that can't brings none from outside. What an
 /// interface or an object of JavaScript's holds isn't said, so it may.
 fn may_hold_text(c: &Checker, ty: &Ty) -> bool {
+    any_part(c, ty, &|t| holds_text(c, t))
+}
+
+/// The same of `t` alone, whatever its parts and its fields are.
+fn holds_text(c: &Checker, t: &Ty) -> bool {
     let unsaid = |n: &str| match c.syms.types.get(n) {
         Some(d) => d.kind == DefKind::Interface || c.syms.hosts.contains_key(n),
         None => true,
     };
-    any_part(c, ty, &|t| {
-        !matches!(
-            t,
-            Ty::Int
-                | Ty::Long
-                | Ty::Byte
-                | Ty::Float
-                | Ty::Double
-                | Ty::Bool
-                | Ty::Void
-                | Ty::Option(_)
-                | Ty::Result(..)
-                | Ty::Tuple(_)
-                | Ty::List(_)
-                | Ty::Map(..)
-                | Ty::Set(_)
-                | Ty::Deque(_)
-                | Ty::Named(..)
-        ) || matches!(t, Ty::Named(n, _) if unsaid(n))
-    })
+    !matches!(
+        t,
+        Ty::Int
+            | Ty::Long
+            | Ty::Byte
+            | Ty::Float
+            | Ty::Double
+            | Ty::Bool
+            | Ty::Void
+            | Ty::Option(_)
+            | Ty::Result(..)
+            | Ty::Tuple(_)
+            | Ty::List(_)
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_)
+            | Ty::Named(..)
+    ) || matches!(t, Ty::Named(n, _) if unsaid(n))
+}
+
+/// Whether a value of `ty` that a tool is given may bring it text from outside. An owner (a
+/// type a migration names, decision 0129) says who somebody is, and a secret never becomes
+/// text: neither does, by itself or in something that holds one.
+fn may_bring_text(c: &mut Checker, ty: &Ty) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![ty.clone()];
+    while let Some(t) = stack.pop() {
+        if c.is_secret(&t) || c.owner_type(&t).is_some() {
+            continue;
+        }
+        if holds_text(c, &t) {
+            return true;
+        }
+        if let Ty::Named(n, _) = &t {
+            if let Some(d) = c.syms.types.get(n).filter(|_| seen.insert(n.clone())) {
+                stack.extend(state_report::held(d).cloned());
+            }
+        }
+        if !matches!(t, Ty::Func(..)) {
+            stack.extend(t.parts().into_iter().cloned());
+        }
+    }
+    false
 }
 
 /// The keys under which the making of each type in `ty` is counted, each once.
@@ -322,6 +350,18 @@ impl Checker<'_> {
                 self.touch(holders, &id.name, id.span, change == Change::Unseen, unless);
             }
         }
+    }
+
+    /// Whether what a tool is given may hold text from outside, by its type.
+    pub(super) fn may_bring_text(&mut self, ty: &Ty) -> bool {
+        may_bring_text(self, ty)
+    }
+
+    /// `tool` is given such a value in the code being checked, the first named at `at`.
+    pub(super) fn note_given(&mut self, at: u32, tool: String) {
+        let by = self.holders(None);
+        let given = &mut self.state.kept.given;
+        given.insert(at, state_report::Given { tool, by });
     }
 
     /// `this`, or a member of it by its bare name, is mentioned: a lambda in a method that

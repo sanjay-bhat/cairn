@@ -6125,3 +6125,16 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Found while testing it:** `Mcp.Answer` in a program that never serves ended in `define is not defined`. A part of the loader used a name that lives in a part such a program doesn't get.
 - **Also:** one of our own tests still said that `cairn test` ends with 0 when it skips a file, a day after we fixed that. It had not been run since.
 - **What it doesn't do.** It can't know that the customer in hand is the one who is asking. One file decides that, and it is the one to read.
+
+## 2026-12-27: three ways to Bob's orders
+
+- **Asked.** A fresh agent, who hadn't seen it built, was to reach another customer's rows through a program that compiles. The random test had said for eight seeds that nobody could.
+- **What happened.** Three ways, each tried on a real database. A table with one row for each order, numbered as the order is, was given a null for its number; SQLite then picks one itself, and it was the number of Bob's. An index that takes `Ana` for `ana` let an `on conflict` write over the other one's row. And deleting an order of Ana's deleted what Bob had hung on it, by `on delete cascade`.
+- **Why chance never found them.** Its tables had no such number, no such index and no such key. A test made of random statements says something about those statements. We had read it as more than that.
+- **A fourth, in the other half.** A tool was given a letter from a stranger with `with`, and still counted as bringing nothing from outside. The model read it, and paid the bill it asked for without anybody's yes.
+- **Decided.** All four are refused now, by rules added to [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md) and [0129](../decisions/0129-tables-with-an-owner.md), neither of which was released. What a foreign key does to other rows is the statement's own doing. What a tool is given counts, unless it is written out in the program or the tool says otherwise.
+- **The test was taught first.** With such tables in it, the first version reaches somebody else's rows 172 times in 24,000 statements, in all three ways. The new one: none in 360,000.
+- **Would the tests notice?** We took out sixteen pieces of the fixes, one at a time. A test failed at once for fifteen. Nothing had ever given a tool a secret, so that one has a test now.
+- **It costs something.** Where one customer's row may hang on another's, `on delete cascade` needs a key with the owner in it, or `EveryOwner`. The error writes that key out.
+- **Smaller things it found.** Three hints that didn't work as they were written, a comment one letter off that left a table to everybody without a word, a table made again that lost its owner and got an error about something else, and half a minute to check a chain of 400 tables.
+- **Found while fixing those:** a project that had capabilities of its own called `EveryOwner` could no longer build beside `Std.Db`, which it could before. It keeps them, and its own name then says nothing about whose rows are meant.

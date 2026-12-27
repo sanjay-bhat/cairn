@@ -1,0 +1,57 @@
+error[C0319]: this may be null, and SQLite numbers the row itself then: it may be the number of another `Customer`'s
+  --> src/post.crn:10:64
+   |
+10 |     => await db.Execute($"insert into sent (id, place) values ((select id from orders where id = {order} and customer = {me}), {place})");
+   |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ may be null
+   = note: take it from a `select` that gives no row when there is nothing of theirs: `insert into sent (id, ...) select id, ... from ... where ...`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: the row in the way may be another `Customer`'s, and this would write over it
+  --> src/post.crn:17:39
+   |
+17 |     => await db.Execute($"insert into names as n (customer, name) values ({me}, {name}) on conflict (customer, name) do update set name = excluded.name");
+   |                                       ^^^^^ each row is a `Customer`'s
+   = note: end it with `where n.customer = excluded.customer`, or name a key that has `customer` in it, with no `collate`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: the row in the way may be another `Customer`'s, and this would write over it
+  --> src/post.crn:23:39
+   |
+23 |     => await db.Execute($"insert into names (customer, name) values ({me}, {name}) on conflict (customer, name) do update set name = excluded.name where names.id > 3");
+   |                                       ^^^^^ each row is a `Customer`'s
+   = note: add `and names.customer = excluded.customer` to its `where`, or name a key that has `customer` in it, with no `collate`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this also changes rows of `orders`, and they may be anybody's
+  --> src/post.crn:30:39
+   |
+30 |     => await db.Execute($"delete from items where name = {item}");
+   |                                       ^^^^^ `orders.item` says `on delete set null`
+   = note: each row of `orders` is a `Customer`'s, and nothing says that one who may change this row may change those
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this also deletes rows of `gifts`, and they may be anybody's
+  --> src/post.crn:40:39
+   |
+40 |     => await db.Execute($"delete from orders where id = {order} and customer = {me}");
+   |                                       ^^^^^^ `gifts.order_id` says `on delete cascade`
+   = note: a key that has the owner in it keeps both rows the same `Customer`'s: `foreign key (giver, order_id) references orders (customer, id)`, with a `unique` on `orders (customer, id)`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this reads `orders`, and doesn't say whose
+  --> src/post.crn:44:60
+   |
+44 |     => await db.Query<Row>($"select n.id from names n join orders o on o.customer = n.customer or n.id = o.id where n.customer = {me}");
+   |                                                            ^^^^^^ each row is a `Customer`'s
+   = note: add `and o.customer = {me}` to its `where`, where `me` is a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this reads `order`, and doesn't say whose
+  --> src/post.crn:51:56
+   |
+51 |     => await db.Query<Row>($"select n.id from names n, \"order\" where n.customer = {me}");
+   |                                                        ^^^^^^^^^ each row is a `Customer`'s
+   = note: add `and "order".customer = {me}` to its `where`, where `me` is a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+Checked 2 files: 7 errors.

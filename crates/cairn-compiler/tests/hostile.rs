@@ -4,6 +4,7 @@
 
 use cairn_compiler::check::{analyze, check_file};
 use cairn_compiler::codegen;
+use cairn_compiler::sql::{check_query, Migration, Part, Schema};
 use cairn_compiler::syntax::parse_file;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
@@ -70,6 +71,42 @@ fn thousands_of_tools_that_call_each_other() {
         })
         + "let all: List<Tool> = [T0, T1];\n";
     assert_eq!(built("tools in a ring", &source), Ok(()));
+}
+
+/// Whose a table's rows are was found anew, from one table to the next, for each table after
+/// each migration: 31 s. And a deleted row takes others with it, table after table.
+#[test]
+fn an_owner_found_through_hundreds_of_tables() {
+    let tables = lines(400, |i| {
+        match i {
+        0 => "create table t0 (id integer primary key, who text not null) strict;".into(),
+        _ => format!("create table t{i} (id integer primary key, up integer not null references t{} (id) on delete cascade) strict;", i - 1),
+    }
+    });
+    let owners = lines(400, |i| match 399 - i {
+        0 => "-- owned: t0.who by Customer".into(),
+        i => format!("-- owned: t{i}.up through t{}", i - 1),
+    });
+    let mut texts = vec![tables + &owners];
+    texts.extend((0..200).map(|i| format!("create index i{i} on t0 (who, id);")));
+    let migrations: Vec<Migration> = texts
+        .iter()
+        .enumerate()
+        .map(|(i, text)| Migration {
+            number: i as u32 + 1,
+            name: "m",
+            text,
+        })
+        .collect();
+    let start = Instant::now();
+    let schema = Schema::from_migrations(&migrations).expect("a schema");
+    for _ in 0..200 {
+        let gone = [Part::Text("delete from t0 where who = "), Part::Hole];
+        // Each of the rest is the same one's, so the table that is named is all there is.
+        assert_eq!(check_query(&schema, &gone).expect("SQL").owned.len(), 1);
+    }
+    let took = start.elapsed();
+    assert!(took < LIMIT, "owners through 400 tables: {took:?}");
 }
 
 #[test]

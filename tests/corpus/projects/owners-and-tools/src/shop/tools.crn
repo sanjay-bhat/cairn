@@ -1,0 +1,15 @@
+using Std.Agents;
+using Std.Db;
+
+record Order(string Item);
+
+/// List the customer's orders.
+[Tool]
+public async Result<string, DbError> Orders(Db db, Customer me) uses Db.Read {
+    let rows = (await db.Query<Order>($"select item from orders where customer = {me} order by id"))?;
+    return Ok(rows.Select(r => r.Item).Join(", "));
+}
+
+/// Say who is looking around.
+[Tool]
+public string Who(Guest guest) => $"{guest}";

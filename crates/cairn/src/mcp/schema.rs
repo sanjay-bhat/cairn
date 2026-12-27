@@ -69,7 +69,10 @@ fn table(schema: &Schema, t: &Table) -> Value {
         fields.push(("references", keys.collect::<Vec<_>>().into()));
     }
     // Whose its rows are, and the condition a query on it needs, for the `Customer` in `who`.
-    if let (Some(owner), Some(is)) = (schema.owner_of(&t.name), schema.condition(&t.name, "who")) {
+    if let (Some(owner), Some(is)) = (
+        schema.owner_of(&t.name),
+        schema.condition(&t.name, None, "who"),
+    ) {
         let owner = obj([("type", owner.as_str().into()), ("where", is.into())]);
         fields.push(("owner", owner));
     }

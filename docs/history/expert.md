@@ -1325,6 +1325,8 @@ Record: [0127](../decisions/0127-a-programs-tools-for-other-agents.md).
 
 **The trap.** A `long customerId` can be made by a model, so it stays the model's. What the model mustn't choose needs an opaque type.
 
+**What the first version missed.** A tool given a stranger's letter with `with` still counted as bringing nothing from outside, so a model that read it could pay a bill with no yes asked for. What a tool is given counts now, unless it is written out in the program.
+
 Record: [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md).
 
 ### 0129: tables with an owner
@@ -1336,6 +1338,8 @@ Record: [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md).
 **Chosen.** The line: `-- owned: orders.customer_id by Customer`, or `through` a table that has one, or `by everyone`. A statement has to compare the owner's column with a `Customer`, an opaque record that only one file can make, or C0319 says what to add. Joins, subqueries, `with`, `union`, new rows and `on conflict` are all held to it. `EveryOwner` lifts it for a function, shows in every caller, and has to be granted; it isn't called `Db.Everyone`, because every grant of `Db` would then have covered it.
 
 **How we know.** Statements made at random are run in the real SQLite on two databases that differ only in other people's rows: one the compiler takes as Ana's has to read and change the same on both.
+
+**What that missed.** A fresh reviewer reached another customer's rows in three ways the random statements never tried: a null where SQLite numbers the row itself, an index with a `collate` that takes `Ana` for `ana`, and `on delete cascade`. All three are refused now, and the test's tables have all three in them.
 
 **Cost.** What the compiler can't follow is refused, though it may be right. A key can still tell that a row exists, and a table nobody gives an owner is as open as before, unless it refers to one that has.
 

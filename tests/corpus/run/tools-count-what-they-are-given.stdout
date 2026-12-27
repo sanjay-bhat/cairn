@@ -1,0 +1,13 @@
+a letter that came: only reads, from outside
+a letter written here: only reads, the program's own
+the same by its name: only reads, the program's own
+a letter nobody knows of: only reads, from outside
+a letter whose length is all it says: only reads, the program's own
+a limit: only reads, the program's own
+a cart: changes something, from outside
+a cart it says it only reads: only reads, from outside
+something behind an interface: changes something, the program's own
+a map, then who: changes something, the program's own
+who, then a map: changes something, the program's own
+a key: only reads, the program's own
+one that hands it on: only reads, from outside

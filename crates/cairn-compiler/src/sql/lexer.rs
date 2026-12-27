@@ -36,9 +36,18 @@ pub struct Lexed<'a> {
     pub tokens: Vec<Token>,
     /// What each `-- destroys: ...` comment names, in small letters.
     pub destroys: Vec<String>,
-    /// Each `-- owned: ...` comment, whose rows a table's are (`owner.rs`): its place, the
-    /// word before the colon, and what follows.
-    pub owned: Vec<(At, &'a str, &'a str)>,
+    /// Each `-- owned: ...` comment, whose rows a table's are (`owner.rs`).
+    pub owned: Vec<OwnerNote<'a>>,
+}
+
+/// `-- owned: orders.customer by Customer`, or something so like it that who wrote it may
+/// believe it does the same: `-- owner: ...`, `-- owned ...` or `/* owned: ... */`.
+pub struct OwnerNote<'a> {
+    pub at: At,
+    pub said: &'a str,
+    pub right: bool,
+    /// Whether it is a comment by itself, from `--` to the line's end.
+    pub alone: bool,
 }
 
 impl Lexed<'_> {
@@ -125,9 +134,7 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
                 }
                 no_hole(bytes, i, "a comment")?;
                 note(&text[start + 2..i], &mut destroys);
-                if let Some((word, said)) = owner_note(&text[start + 2..i]) {
-                    owned.push((At::new(start, i), word, said));
-                }
+                owned.extend(owner_note(&text[start + 2..i], At::new(start, i), true));
                 gap = true;
                 continue;
             }
@@ -137,6 +144,10 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
                     i += 1;
                 }
                 no_hole(bytes, i, "a comment")?;
+                for line in text[start + 2..i].lines() {
+                    let line = line.trim_start().trim_start_matches('*');
+                    owned.extend(owner_note(line, At::new(start, i), false));
+                }
                 if i >= bytes.len() {
                     return Err(SqlError::new(
                         At::new(start, start + 2),
@@ -336,13 +347,21 @@ fn symbol(text: &str, i: usize) -> Result<usize, Fault> {
     })
 }
 
-/// `owned` and `orders.customer by Customer`, of `-- owned: orders.customer by Customer`.
-/// `owner:` and `owns:` are kept too, since who writes one may believe it does something.
-fn owner_note(comment: &str) -> Option<(&str, &str)> {
-    let (word, said) = comment.split_once(':')?;
-    let word = word.trim();
-    let near = ["owned", "owner", "owns"];
-    near.iter()
-        .any(|w| word.eq_ignore_ascii_case(w))
-        .then_some((word, said.trim()))
+/// What a comment says of whose a table's rows are, `alone` being one that `--` begins.
+fn owner_note(comment: &str, at: At, alone: bool) -> Option<OwnerNote<'_>> {
+    let comment = comment.trim();
+    let end = comment.find(|c: char| !c.is_ascii_alphabetic())?;
+    let (word, rest) = comment.split_at(end);
+    let near = ["owned", "owner", "owners", "owns", "own"];
+    if !near.iter().any(|w| word.eq_ignore_ascii_case(w)) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let said = rest.strip_prefix(':');
+    Some(OwnerNote {
+        at,
+        said: said.unwrap_or(rest).trim(),
+        right: alone && said.is_some() && word.eq_ignore_ascii_case("owned"),
+        alone,
+    })
 }

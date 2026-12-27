@@ -24,37 +24,44 @@ error[C0316]: `Cancel` needs its `visit` from the program: no model could make a
    = note: give it where the tool is named, and no model hears of it: `Cancel with { me = ..., visit = ... }`
    = note: `Visit.Who` is a `Customer`, and it is opaque: what it is made of doesn't show outside its file
 
-error[C0316]: the model gives `Cancel` its `id`, so the program can't
-  --> errors/C0316-given-by-the-program.crn:34:43
+error[C0316]: `Cancel` needs its `me` from the program: no model could make a `Customer`
+  --> errors/C0316-given-by-the-program.crn:33:12
    |
-34 |     Cancel with { me = me, visit = visit, id = "A-1" },
+33 | let none = Cancel with { };
+   |            ^^^^^^ the program has to give this
+   = note: give it where the tool is named, and no model hears of it: `Cancel with { me = ..., visit = ... }`
+
+error[C0316]: the model gives `Cancel` its `id`, so the program can't
+  --> errors/C0316-given-by-the-program.crn:36:43
+   |
+36 |     Cancel with { me = me, visit = visit, id = "A-1" },
    |                                           ^^ the model fills this in
    = note: a parameter is the program's when no model could make its type, which shows where the tool is declared: give it an opaque type of its own (`opaque record Limit(long Cents);`)
 
 error[C0316]: `Cancel` has no parameter `visits`
-  --> errors/C0316-given-by-the-program.crn:35:28
+  --> errors/C0316-given-by-the-program.crn:37:28
    |
-35 |     Cancel with { me = me, visits = visit },
+37 |     Cancel with { me = me, visits = visit },
    |                            ^^^^^^ did you mean `visit`?
    = note: `with` gives a tool those of its parameters that no model could, by name, each once: `CancelOrder with { db = db, me = me }`
 
 error[C0316]: `basket` is given twice
-  --> errors/C0316-given-by-the-program.crn:36:34
+  --> errors/C0316-given-by-the-program.crn:38:34
    |
-36 |     Fill with { basket = basket, basket = basket },
+38 |     Fill with { basket = basket, basket = basket },
    |                                  ^^^^^^ given above
    = note: `with` gives a tool those of its parameters that no model could, by name, each once: `CancelOrder with { db = db, me = me }`
 
 error[C0204]: expected `Basket`, found `int`
-  --> errors/C0316-given-by-the-program.crn:37:26
+  --> errors/C0316-given-by-the-program.crn:39:26
    |
-37 |     Fill with { basket = 3 },
+39 |     Fill with { basket = 3 },
    |                          ^ this is `int`
 
 error[C0316]: `Plain` isn't a tool
-  --> errors/C0316-given-by-the-program.crn:40:11
+  --> errors/C0316-given-by-the-program.crn:42:11
    |
-40 | let not = Plain with { n = 1 };
+42 | let not = Plain with { n = 1 };
    |           ^^^^^ not marked `[Tool]`
    = note: write `[Tool]` above the function, with a `///` comment that says what it does: that is what makes it something a model may call
 

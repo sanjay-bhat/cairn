@@ -25,7 +25,7 @@ mod select;
 
 pub use ast::{OnChange, SqlType};
 pub use functions::names as functions;
-pub use owner::{Owner, Reach, Tie};
+pub use owner::{Filter, Owner, Reach, Tie};
 pub use schema::{Column as TableColumn, ForeignKey, Index, Migration, Schema, Table};
 
 use ast::Span;

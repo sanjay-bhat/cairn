@@ -1,0 +1,35 @@
+warning[C0266]: `Total` declares EveryOwner, and nothing in it uses it
+  --> src/orders.crn:9:65
+   |
+ 9 | public async Result<Count?, DbError> Total(Db db) uses Db.Read, EveryOwner
+   |                                                                 ^^^^^^^^^^ not used
+   = note: a function declares only what it uses, so that its callers aren't asked for more
+help: remove EveryOwner
+ 9 | public async Result<Count?, DbError> Total(Db db) uses Db.Read
+
+error[C0319]: this reads `orders`, and doesn't say whose
+  --> src/orders.crn:10:61
+   |
+10 |     => await db.First<Count>("select count(*) as total from orders");
+   |                                                             ^^^^^^ each row is a `Customer`'s
+   = note: give it `where customer = {who}`, where `who` is a `Customer`
+   = note: a function says that everybody's are meant with `uses ..., EveryOwner`, and this project has capabilities of its own under that name: give them another first
+
+warning[C0266]: `Hidden` declares Tool, and nothing in it uses it
+  --> src/orders.crn:12:66
+   |
+12 | public async Result<Count?, DbError> Hidden(Db db) uses Db.Read, Tool
+   |                                                                  ^^^^ not used
+   = note: a function declares only what it uses, so that its callers aren't asked for more
+help: remove Tool
+12 | public async Result<Count?, DbError> Hidden(Db db) uses Db.Read
+
+error[C0319]: this reads `orders`, and doesn't say whose
+  --> src/orders.crn:13:61
+   |
+13 |     => await db.First<Count>("select count(*) as total from orders");
+   |                                                             ^^^^^^ each row is a `Customer`'s
+   = note: give it `where customer = {who}`, where `who` is a `Customer`
+   = note: a function says that everybody's are meant with `uses ..., EveryOwner`, and this project has capabilities of its own under that name: give them another first
+
+Checked 2 files: 2 errors, 2 warnings.

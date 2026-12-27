@@ -184,7 +184,7 @@ A migration can say whose a table's rows are ([decision 0129](../docs/decisions/
 - **`by Customer`:** each row is the `Customer`'s that the column holds. `Customer` is an `opaque record` of the project with one field, of the column's type. If two have that name, write the full one.
 - **`through orders`:** a row is whoever's the order is that the column refers to.
 - **`by everyone`:** the rows are nobody's.
-- A comment that begins this way and isn't right is an error, and so is one that says `owner:` or `owns:` where `owned:` was meant. It may stand in any migration from the one that makes the table on. A table that is made again says it again.
+- A comment that begins this way and isn't right is an error. So is one that nearly says it of a real table: `owner:` or `owns:` for `owned:`, no colon, or between `/*` and `*/`. It may stand in any migration from the one that makes the table on. A table that is made again says it again.
 - **Once a table has an owner, one that refers to it says its own,** or the migration is an error.
 
 From then on every statement on an owned table has to be tied to an owner (C0319):
@@ -198,11 +198,18 @@ async Result<List<Order>, DbError> Mine(Db db, Customer me) uses Db.Read
 - **Only a `Customer` says whose.** A `long` that holds the right number doesn't: it may be what a request or a model said. A `Customer` stands in SQL for the one value it is made of.
 - **What ties a table** is what has to be so of each of its rows: a part of `where`, or of an inner join's `on`, joined to the others by `and`. It compares the owner's column, by `=` or `is`, with a `Customer`, or by `=` with the same thing in another table that is tied; or it looks for the row it goes through among those that are: `order_id in (select id from orders where customer_id = {me})`. Nothing else ties: not an `or`, a `not`, a list of owners, or a column in an expression. A left join's `on` ties the table it joins and no other.
 - **Every table of a statement is held to this,** in subqueries, `with` and each half of a `union` too.
-- **A new row is somebody's.** `insert` gives the owner's column a `Customer`, or one of their rows. `update` can't give a row to somebody else. In `on conflict ... do update`, the row in the way has to be theirs: by a key that holds the owner's column, or by `where orders.customer_id = excluded.customer_id`.
+- **A new row is somebody's.** `insert` gives the owner's column a `Customer`, or one of their rows. `update` can't give a row to somebody else. In `on conflict ... do update`, the row in the way has to be theirs: by `where orders.customer_id = excluded.customer_id`, or by a key that holds the owner's column, if no index of the same columns has a `collate` on it.
+- **A number that may be null is nobody's.** In a table whose `integer primary key` is the order's own number, `values ((select id from orders where ...), ...)` gives null when there is no such order, and SQLite then picks a number itself. Write `insert into sent (id, place) select id, {place} from orders where ...`, which adds nothing.
+- **What a foreign key does is the statement's doing.** `on delete cascade`, `set null` and `set default`, and their like `on update`, change rows of another table. If those may be somebody else's, the statement is refused. They can't be where that table goes `through` this key, or where the key holds the owner's column on both sides, which SQLite then keeps the same:
+
+  ```sql
+  foreign key (customer_id, order_id) references orders (customer_id, id) on delete cascade
+  ```
+
 - **`EveryOwner` is for reaching everybody's:** a function that declares it is held to none of this, and whoever calls it declares it too (chapter 3). Signing in needs it, since it looks for one customer among all.
 - **The file that declares `Customer` can't tie a statement,** since anything in it could make one. Keep it to that, and to how somebody becomes one.
 
-What it doesn't do: it doesn't know that `me` is whoever is asking, which is for the file that makes a `Customer` to see to. An `insert` that ends in `Duplicate` tells that there is a row with that key, whoever's it is. And what a migration does to the rows isn't held to it.
+What it doesn't do: it doesn't know that `me` is whoever is asking, which is for the file that makes a `Customer` to see to. An `insert` that ends in `Duplicate` tells that there is a row with that key, whoever's it is, and a `delete` that ends in `BrokenReference` that some row refers to this one. And what a migration does to the rows isn't held to it.
 
 ## Permissions
 

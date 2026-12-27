@@ -1,0 +1,54 @@
+using Std.Db;
+
+// What reaches somebody else's rows though it names an owner, each with the same thing done as
+// the message says beside it.
+
+public record Row(long Id);
+
+// With no such order of theirs this is null, and SQLite gives the row the next number.
+public async Result<long, DbError> Send(Db db, Customer me, long order, string place) uses Db.Write
+    => await db.Execute($"insert into sent (id, place) values ((select id from orders where id = {order} and customer = {me}), {place})");
+
+public async Result<long, DbError> SendTheirs(Db db, Customer me, long order, string place) uses Db.Write
+    => await db.Execute($"insert into sent (id, place) select id, {place} from orders where id = {order} and customer = {me}");
+
+// The key says whose the row is, and an index of the same columns takes `Bob` for `bob`.
+public async Result<long, DbError> Rename(Db db, Customer me, string name) uses Db.Write
+    => await db.Execute($"insert into names as n (customer, name) values ({me}, {name}) on conflict (customer, name) do update set name = excluded.name");
+
+public async Result<long, DbError> RenameTheirs(Db db, Customer me, string name) uses Db.Write
+    => await db.Execute($"insert into names as n (customer, name) values ({me}, {name}) on conflict (customer, name) do update set name = excluded.name where n.customer = excluded.customer");
+
+public async Result<long, DbError> RenameSome(Db db, Customer me, string name) uses Db.Write
+    => await db.Execute($"insert into names (customer, name) values ({me}, {name}) on conflict (customer, name) do update set name = excluded.name where names.id > 3");
+
+public async Result<long, DbError> RenameTheirsOfSome(Db db, Customer me, string name) uses Db.Write
+    => await db.Execute($"insert into names (customer, name) values ({me}, {name}) on conflict (customer, name) do update set name = excluded.name where names.id > 3 and names.customer = excluded.customer");
+
+// An item is everyone's, and the orders of it aren't.
+public async Result<long, DbError> TakeOut(Db db, string item) uses Db.Write
+    => await db.Execute($"delete from items where name = {item}");
+
+public async Result<long, DbError> TakeOutForAll(Db db, string item) uses Db.Write, EveryOwner
+    => await db.Execute($"delete from items where name = {item}");
+
+public async Result<long, DbError> Price(Db db, string item, long cents) uses Db.Write
+    => await db.Execute($"update items set cents = {cents} where name = {item}");
+
+// What somebody else gave with the order goes with it. `thanks` has its writer in the key.
+public async Result<long, DbError> Cancel(Db db, Customer me, long order) uses Db.Write
+    => await db.Execute($"delete from orders where id = {order} and customer = {me}");
+
+// Both have a `customer`, so the condition says which is meant.
+public async Result<List<Row>, DbError> Both(Db db, Customer me) uses Db.Read
+    => await db.Query<Row>($"select n.id from names n join orders o on o.customer = n.customer or n.id = o.id where n.customer = {me}");
+
+public async Result<List<Row>, DbError> BothTheirs(Db db, Customer me) uses Db.Read
+    => await db.Query<Row>($"select n.id from names n join orders o on o.customer = n.customer or n.id = o.id where n.customer = {me} and o.customer = {me}");
+
+// A name that is one of SQL's own words.
+public async Result<List<Row>, DbError> Quoted(Db db, Customer me) uses Db.Read
+    => await db.Query<Row>($"select n.id from names n, \"order\" where n.customer = {me}");
+
+public async Result<List<Row>, DbError> QuotedTheirs(Db db, Customer me) uses Db.Read
+    => await db.Query<Row>($"select n.id from names n, \"order\" where n.customer = {me} and \"order\".customer = {me}");

@@ -37,6 +37,9 @@ tools: [CancelOrder with { db = db, me = me }]
 4. **They are worked out once, in the order written, where the tool is named.** Each call of the tool gets the same values. A tool named again can be given others.
 5. **It is the same in `Agent.Run`, `Chat` and `Mcp.Answer`,** since all three take a `Tool`. A saved conversation holds none of them: it is opened with a list of tools, which are given theirs again.
 6. **Whoever names the tool is charged for what it uses,** as before ([0048](0048-uses-checked-and-the-first-bindings.md)).
+7. **What a tool is given counts too,** when it is judged by [0125](0125-an-agent-and-when-it-asks.md)'s rule. A value that may hold text, and that isn't written out in the program, may be a letter a stranger sent: what the tool answers then counts as from outside. A value that can be changed, or whose type doesn't say, means that the tool may change something. An owner ([0129](0129-tables-with-an-owner.md)) and a secret bring no text, and what the author says in `[Tool(...)]` goes before all of it.
+
+The seventh wasn't in the first version. A fresh reviewer gave a tool a stranger's letter with `with`, and the model then paid a bill without anybody's yes.
 
 ## Why
 

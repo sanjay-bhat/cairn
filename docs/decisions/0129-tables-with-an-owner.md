@@ -29,10 +29,11 @@ The threat model said which rows may be seen is the program's to check. That was
 2. **Once one table has an owner, a table that refers to it has to say its own,** or it is an error in the migration. A forgotten table would be the hole this closes.
 3. **A statement that reads, changes or adds rows of an owned table has to be tied to an owner** (C0319): `customer_id = {me}`, where `me` is a `Customer`. A `long` with the right number in it isn't one.
 4. **What ties a table is only what must be true of each of its rows:** a part of its `where`, or of an inner join's `on`, joined to the rest by `and`, that compares the owner's column with the value, or with a column that is tied itself: `lines.order_id = orders.id`, or `order_id in (select id from orders where customer_id = {me})`. An `or`, a `not`, a function round the column or a list ties nothing. A left join's `on` ties only the table it joins.
-5. **A new row says whose it is,** and an update can't give one away: the owner's column is set to an owner, or through a row that is tied. In `on conflict ... do update` the row in the way has to be tied too, by a key with the owner's column in it or by the `where`.
-6. **To reach everybody's, a function says `uses EveryOwner`.** Whoever calls it says so as well, a run has to grant it, and `cairn why EveryOwner` lists every place that does. `Db` doesn't cover it.
-7. **In the file that declares the owner's type, no statement counts as tied,** since anything there could make one. That file is the one to read to know who can be a `Customer`, so the compiler asks for it to be only that.
-8. **A comment that says it wrongly is an error,** not a comment: `-- owned:` with a table that isn't there, and `-- owner:` or `-- owns:` where the rest is what `owned:` takes. In silence it would leave the table to everybody.
+5. **A new row says whose it is,** and an update can't give one away: the owner's column is set to an owner, or through a row that is tied. In `on conflict ... do update` the row in the way has to be tied too, by the `where` or by a key with the owner's column in it. A key ties nothing if an index of the same columns has a `collate` on that one, since such an index can take `Ana` for `ana`. And where the owner's column is the table's own number, as in a table with one row for each order, it can't be given what may be null: SQLite would number the row itself, and the number may be another order's.
+6. **What a foreign key does to other rows counts as the statement's.** With `on delete cascade`, deleting an order deletes what refers to it. If that may be somebody else's, the statement is refused, and so is an update that a key passes on. It is sure to be the same owner's where the table goes `through` that key, or where the key holds the owner's column on both sides: `foreign key (customer_id, order_id) references orders (customer_id, id)`.
+7. **To reach everybody's, a function says `uses EveryOwner`.** Whoever calls it says so as well, a run has to grant it, and `cairn why EveryOwner` lists every place that does. `Db` doesn't cover it.
+8. **In the file that declares the owner's type, no statement counts as tied,** since anything there could make one. That file is the one to read to know who can be a `Customer`, so the compiler asks for it to be only that.
+9. **A comment that says it wrongly is an error,** not a comment: `-- owned:` with a table that isn't there. So is one that says it of a real table in nearly the right way: `owner:`, `owns:`, no colon, or between `/*` and `*/`. In silence it would leave the table to everybody.
 
 `cairn mcp`'s `schema` tool gives each owned table's owner and the condition that ties it, so an agent writes it the first time.
 
@@ -49,7 +50,11 @@ The dot rule says that `Db` covers whatever starts with `Db.`, in a clause and i
 
 ## How we know
 
-`scripts/test-owners.mjs` makes 40,000 statements at random over five tables. Each one that the compiler takes as Ana's is run in the real SQLite on two databases which hold the same rows of hers and different ones of everybody else's. It has to read the same from both, and leave the others' rows alone. About 4,700 a run are taken as hers, and over eight seeds none reached anybody else's. Of those the compiler refuses, about one in six does. To see whether it would notice, eight of the checker's rules were taken out, one at a time. This test caught six. The other two, a `union` of which one half is tied and an `is` between two columns that are both null, are caught by tests of their own (`tests/sql_owners.rs`), which hold every rule.
+`scripts/test-owners.mjs` makes 40,000 statements at random over nine tables. Each one that the compiler takes as Ana's is run in the real SQLite on two databases which hold the same rows of hers and different ones of everybody else's. It has to read the same from both, and leave the others' rows alone. About 4,700 a run are taken as hers, and over six seeds none reached anybody else's. Of those the compiler refuses, about one in six does.
+
+**That says something of the statements it makes, and nothing of the rest.** The first version passed it over eight seeds, and then a fresh reviewer reached another customer's rows in three ways: a null for a number that SQLite then gave out itself, an index that takes one spelling for another, and `on delete cascade`. The test had no such tables. It has them now, and finds all three in the first version, 172 times in 24,000 statements.
+
+To see whether it would notice, eight of the checker's rules were taken out, one at a time. This test caught six. The other two, a `union` of which one half is tied and an `is` between two columns that are both null, are caught by tests of their own (`tests/sql_owners.rs`), which hold every rule. What came of the review was taken out piece by piece too, sixteen of them, for this record and [0128](0128-what-a-tool-is-given-by-the-program.md). One went unnoticed, that a secret brings no text, and has its test now.
 
 `examples/18-help-desk` is a shop's agent with [0128](0128-what-a-tool-is-given-by-the-program.md) and this together, run against a stand-in for a model that has been taken over and tries for another customer's order in every way it has.
 
@@ -61,8 +66,10 @@ The dot rule says that `Db` covers whatever starts with `Db.`, in a clause and i
 
 ## Consequences
 
-- **A program that built still builds.** A project has to ask for this, with one exception: a comment in a migration that reads `-- owned:` was only a comment, and is now held to this. The release notes say so.
-- **A key can still tell.** An `insert` that fails with `Duplicate` says that a row with that key exists, whoever's it is. Put the owner's column in the key, or don't show the difference.
+- **A program that built still builds.** A project has to ask for this, with one exception: a comment in a migration that begins `-- owned:` was only a comment, and is now held to this, as is one that nearly says it of a real table. The release notes say so.
+- **A key can still tell.** An `insert` that fails with `Duplicate` says that a row with that key exists, whoever's it is. A `delete` that fails with `BrokenReference` says that some row refers to this one. Put the owner's column in the key, or don't show the difference.
+- **Some tables need a longer key.** Where one customer's row may hang on another's, `on delete cascade` can't be used by either without `EveryOwner`.
+- **A project that has a group of capabilities called `EveryOwner`** keeps it, since its own names win. It has to give it another name before a function can reach everybody's rows.
 - **One value of the owner's type is enough for a table.** That it is the right `Customer`, the one who is asking, is the program's to see to.
 - **`EveryOwner` lifts the rule for a whole function.** Keep such a function small.
 - **A program with a database and an agent has a size limit of its own,** which none had: 300 KB unpacked and 85 KB compressed, held by the help desk, which is 292 KB and 78 KB.

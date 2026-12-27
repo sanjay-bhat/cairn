@@ -7,13 +7,13 @@
 //! else, so a number from a request or a model is never one. That is why a statement in that
 //! very file isn't taken as tied, since anything there can be made into one.
 
-use super::symbols::{DefKind, TypeDef};
+use super::symbols::{suggest, DefKind, TypeDef};
 use super::ty::Ty;
 use super::uses::{Why, EVERY_OWNER};
 use super::{article, std_ns, Checker};
 use crate::diag::{Diagnostic, Span};
 use crate::project::short;
-use crate::sql::{Reach, SqlType, Tie};
+use crate::sql::{Filter, Reach, SqlType, Tie};
 use std::rc::Rc;
 
 /// A type a migration names as an owner.
@@ -75,12 +75,17 @@ impl Checker<'_> {
         let def = match found[..] {
             [one] => one,
             [] => {
+                let types = self.syms.types.values().filter(|d| d.opaque);
+                let ours = types.filter(|d| !std_ns::is_std(d.span));
+                let near = suggest(short(name), ours.map(|d| short(&d.name)));
                 return Err((
                     format!(
                         "a migration says a `{name}` owns rows, and this project has no such type"
                     ),
-                    write,
-                ))
+                    near.map_or(write, |near| {
+                        format!("if `{near}` is meant, a migration has to say that: `-- owned: ... by {near}`")
+                    }),
+                ));
             }
             _ => {
                 let all: Vec<String> = found.iter().map(|d| format!("`{}`", d.name)).collect();
@@ -124,6 +129,35 @@ impl Checker<'_> {
         let owners = self.owners();
         let mut known = owners.iter().filter_map(|o| o.found.as_ref().ok());
         known.find(|o| o.ty == *t).cloned()
+    }
+
+    /// Whether `t` can't be stored, and is likely the owner that a migration means and doesn't
+    /// have: misspelt there, or not `opaque` here. What is wrong with that is said, once.
+    pub(super) fn meant_as_owner(&mut self, t: &Ty, at: Span) -> bool {
+        let Ty::Named(name, _) = t else { return false };
+        if self.stored(t).is_some() {
+            return false;
+        }
+        let opaque = self.def(name).is_some_and(|d| d.opaque);
+        let owners = self.owners();
+        let wrong = |o: &&Owner| o.found.is_err();
+        let named = |o: &&Owner| short(&o.name) == short(name);
+        let mut found = owners.iter().filter(wrong);
+        let Some(owner) = found
+            .clone()
+            .find(named)
+            .or(found.next().filter(|_| opaque))
+        else {
+            return false;
+        };
+        if let (Err((what, note)), false) = (&owner.found, self.no_owner_said) {
+            self.no_owner_said = true;
+            let d = Diagnostic::error("C0319", what.clone(), at)
+                .with_label("meant as the owner here")
+                .with_note(note.clone());
+            self.err(d);
+        }
+        true
     }
 
     /// Holds a statement to the owners of its tables. `given` is the type and the place of
@@ -196,10 +230,20 @@ impl Checker<'_> {
         let who = here.unwrap_or_else(|| "who".to_string());
         let is = self
             .database
-            .and_then(|db| db.schema.condition(table, &who));
+            .and_then(|db| db.schema.condition(table, tie.named.as_deref(), &who));
         let is = is.unwrap_or_default();
-        let everybody =
-            format!("if everybody's are meant, the function says so: `uses ..., {EVERY_OWNER}`");
+        let added = |is: &str| match tie.filter {
+            Filter::Or => format!("put its `where` in brackets, and add `and {is}` after them"),
+            _ => format!("add `and {is}` to its `where`"),
+        };
+        let filter = match tie.filter {
+            Filter::No => format!("give it `where {is}`"),
+            _ => added(&is),
+        };
+        let everybody = match self.syms.capabilities.parent(EVERY_OWNER) {
+            None => format!("if everybody's are meant, the function says so: `uses ..., {EVERY_OWNER}`"),
+            Some(_) => format!("a function says that everybody's are meant with `uses ..., {EVERY_OWNER}`, and this project has capabilities of its own under that name: give them another first"),
+        };
         // In its own file, anything can be made into one.
         let typed = |h: &u32| {
             given
@@ -237,7 +281,7 @@ impl Checker<'_> {
             Reach::Reads => (
                 format!("this reads `{table}`, and doesn't say whose"),
                 format!("each row is {a} `{owner}`'s"),
-                format!("add `{is}` to its `where`"),
+                filter,
             ),
             // In `where` it would take away the rows on the left that have none beside them.
             Reach::Joins => (
@@ -248,13 +292,42 @@ impl Checker<'_> {
             Reach::Changes => (
                 format!("this changes `{table}`, and doesn't say whose"),
                 format!("each row is {a} `{owner}`'s"),
-                format!("add `{is}` to its `where`"),
+                filter,
             ),
-            Reach::Meets => (
-                format!("the row in the way may be another `{owner}`'s, and this would write over it"),
-                format!("each row is {a} `{owner}`'s"),
-                format!("end it with `where {table}.{column} = excluded.{column}`, or name a key that has `{column}` in it"),
+            Reach::Meets => {
+                let named = tie.named.as_ref().unwrap_or(table);
+                let same = format!("{named}.{column} = excluded.{column}");
+                (
+                    format!("the row in the way may be another `{owner}`'s, and this would write over it"),
+                    format!("each row is {a} `{owner}`'s"),
+                    format!("{}, or name a key that has `{column}` in it, with no `collate`", match tie.filter {
+                        Filter::No => format!("end it with `where {same}`"),
+                        _ => added(&same),
+                    }),
+                )
+            }
+            Reach::Numbers => (
+                format!("this may be null, and SQLite numbers the row itself then: it may be the number of another `{owner}`'s"),
+                "may be null".to_string(),
+                format!("take it from a `select` that gives no row when there is nothing of theirs: `insert into {table} ({column}, ...) select id, ... from ... where ...`"),
             ),
+            Reach::Falls => {
+                let fall = tie.falls.as_ref();
+                let key = fall.map_or("", |f| &f.key);
+                let does = fall.map_or("", |f| f.does);
+                let verb = match does.ends_with("delete cascade") {
+                    true => "deletes",
+                    false => "changes",
+                };
+                (
+                    format!("this also {verb} rows of `{table}`, and they may be anybody's"),
+                    format!("`{key}` says `{does}`"),
+                    match fall.and_then(|f| f.better.as_ref()) {
+                        Some((better, unique)) => format!("a key that has the owner in it keeps both rows the same `{owner}`'s: `{better}`, with a `unique` on `{unique}`"),
+                        None => format!("each row of `{table}` is {a} `{owner}`'s, and nothing says that one who may change this row may change those"),
+                    },
+                )
+            }
             Reach::Adds | Reach::Gives => (
                 match tie.reach {
                     Reach::Adds => format!("this adds a row to `{table}`, and doesn't say whose it is"),
@@ -264,7 +337,7 @@ impl Checker<'_> {
                 match &tie.through {
                     None => format!("give `{column}` the value `{{{who}}}`"),
                     Some(to) => {
-                        let theirs = self.database.and_then(|db| db.schema.condition(to, &who));
+                        let theirs = self.database.and_then(|db| db.schema.condition(to, None, &who));
                         format!("give `{column}` as one of their own: `(select ... from {to} where ... and {})`", theirs.unwrap_or_default())
                     }
                 },
@@ -273,7 +346,7 @@ impl Checker<'_> {
         Diagnostic::error("C0319", what, at)
             .with_label(label)
             .with_note(match tie.reach {
-                Reach::Meets => note,
+                Reach::Meets | Reach::Numbers | Reach::Falls => note,
                 _ => format!("{note}, where `{who}` is {a} `{owner}`"),
             })
             .with_note(everybody)

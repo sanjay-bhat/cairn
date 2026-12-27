@@ -7,7 +7,7 @@ use super::ast::{
 };
 use super::check::{no_column, Checker};
 use super::lexer::{lex, Lexed, HOLE};
-use super::owner::Owner;
+use super::owner::{Links, Owner};
 use super::parser::Parser;
 use super::{At, SqlError, MAX_COLUMNS, MAX_INDEXES, MAX_MIGRATION, MAX_TABLES};
 use crate::check::symbols::suggest;
@@ -76,6 +76,8 @@ pub struct Index {
     /// Whether it is on columns alone, and all rows: only then can `on conflict` or a
     /// foreign key name it.
     whole: bool,
+    /// The columns it has with a `collate`, by which two texts may be equal and not the same.
+    folded: Vec<String>,
     /// Every column it reads, in small letters.
     reads: Vec<String>,
 }
@@ -85,6 +87,8 @@ pub struct Schema {
     /// By name in small letters: SQLite's names don't tell `Users` from `users`.
     tables: BTreeMap<String, Table>,
     indexes: BTreeMap<String, Index>,
+    /// Whose each owned table's rows are, once a migration has been read to its end.
+    pub(super) links: Option<Links>,
 }
 
 pub(super) fn same(a: &str, b: &str) -> bool {
@@ -172,6 +176,17 @@ impl Schema {
             })
     }
 
+    /// Whether an index that `on conflict (key)` may go by has `column`, one of them, with a
+    /// `collate`.
+    pub(super) fn folds(&self, table: &Table, key: &[String], column: &str) -> bool {
+        self.indexes.values().any(|i| {
+            i.unique
+                && same(&i.table, &table.name)
+                && i.folded.iter().any(|c| same(c, column))
+                && same_columns(&i.columns, key)
+        })
+    }
+
     /// Whether two rows of `table` can be in each other's way at all.
     pub fn has_key(&self, table: &Table) -> bool {
         let mut indexes = self.indexes.values();
@@ -190,6 +205,7 @@ impl Schema {
         }
         let lx = lex(text).map_err(|e| vec![*e])?;
         let before = self.owned();
+        self.links = None;
         let mut parser = Parser::new(&lx);
         let mut last = Span::default();
         loop {
@@ -595,6 +611,7 @@ impl Applying<'_> {
             columns: Vec::new(),
             unique: i.unique,
             whole: i.filter.is_none(),
+            folded: Vec::new(),
             reads: Vec::new(),
         };
         let mut checker = Checker::new(self.schema, self.lx, 0);
@@ -610,7 +627,11 @@ impl Applying<'_> {
             match &inner.kind {
                 ExprKind::Column(None, name) => {
                     if let Some(c) = table.column(&name.text) {
-                        index.columns.push(table.columns[c].name.clone());
+                        let name = &table.columns[c].name;
+                        index.columns.push(name.clone());
+                        if !std::ptr::eq(inner, e) {
+                            index.folded.push(name.clone());
+                        }
                     }
                 }
                 ExprKind::Column(..) | ExprKind::Text(_) | ExprKind::Integer(_) => {
@@ -779,6 +800,7 @@ impl Applying<'_> {
         let indexes = self.schema.indexes.values_mut();
         for index in indexes.filter(|i| same(&i.table, &table_name)) {
             rename(&mut index.columns);
+            rename(&mut index.folded);
             rename_read(&mut index.reads);
         }
         Ok(())

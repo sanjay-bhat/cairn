@@ -10,7 +10,7 @@
 //   cargo build -p cairn-compiler --example sql_check
 //   node scripts/test-owners.mjs [--checker path] [--seed 1] [--count 40000]
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,48 +29,77 @@ if (!existsSync(checker)) {
   process.exit(2);
 }
 
-const MIGRATION = `
+// Two of the same tables. In the first, whatever a foreign key does falls on rows of the same
+// owner's. In the second it may fall on anybody's, and an index takes `Ana` for `ana`.
+const migration = (tidy) => `
 create table customers (id text primary key, name text not null, email text not null unique) strict;
-create table orders (id integer primary key, customer text not null references customers (id), number integer not null, note text, unique (customer, number)) strict;
-create table lines (id integer primary key, order_id integer not null references orders (id) on delete cascade, item text not null, copies integer not null) strict;
-create table notes (id integer primary key, line_id integer references lines (id) on delete cascade, said text not null) strict;
+create table orders (id integer primary key, customer text not null references customers (id) on delete cascade on update cascade, number integer not null, note text, unique (customer, number)) strict;
 create table items (name text primary key, price integer not null) strict;
+create table lines (id integer primary key, order_id integer not null references orders (id) on delete cascade, item text not null references items (name) ${tidy ? "" : "on delete cascade on update cascade"}, copies integer not null) strict;
+create table notes (id integer primary key, line_id integer references lines (id) on delete cascade, said text not null) strict;
+create table cards (id integer primary key references orders (id) on delete cascade, said text) strict;
+create table tickets (id integer primary key, customer text references customers (id) on delete cascade on update cascade, order_id integer references orders (id) ${tidy ? "" : "on delete set null"}, body text, unique (customer, body)) strict;
+create table parcels (id integer primary key, customer text not null, number integer not null, said text, foreign key (customer, number) references orders (customer, number) on delete cascade on update cascade) strict;
+create table stars (id integer primary key, customer text not null default 'bob' references customers (id) on delete ${tidy ? "cascade" : "set default"}, given integer not null) strict;
+${tidy ? "" : "create unique index orders_any_case on orders (customer collate nocase, number);"}
 -- owned: customers.id by Customer
 -- owned: orders.customer by Customer
 -- owned: lines.order_id through orders
 -- owned: notes.line_id through lines
+-- owned: cards.id through orders
+-- owned: tickets.customer through customers
+-- owned: parcels.customer by Customer
+-- owned: stars.customer by Customer
+-- owned: items by everyone
 `;
 // Ana's rows, which both databases have. Each table's largest number is hers, so a row
-// SQLite numbers itself gets the same number on both.
+// SQLite numbers itself gets the same number on both. The next card's is another's order.
 const ANA = `
-insert into items values ('mug', 1), ('cup', 2), ('pot', 3), ('ana', 4);
+insert into items values ('mug', 1), ('cup', 2), ('pot', 3), ('ana', 4), ('x', 5);
 insert into customers values ('ana', 'Ana', 'a@x');
 insert into orders values (1, 'ana', 1, 'mug'), (3, 'ana', 2, null), (90, 'ana', 5, 'ana');
 insert into lines values (1, 1, 'mug', 1), (4, 3, 'cup', 2), (5, 1, 'pot', 3), (90, 90, 'mug', 1);
 insert into notes values (1, 1, 'mug'), (3, 4, 'bob'), (90, 90, 'x');
+insert into cards values (1, 'mug'), (3, 'ana');
+insert into tickets values (1, 'ana', 1, 'mug'), (2, 'ana', null, 'x'), (90, 'ana', 90, 'bob');
+insert into parcels values (1, 'ana', 1, 'mug'), (90, 'ana', 2, 'x');
+insert into stars values (1, 'ana', 5), (90, 'ana', 1);
 `;
 // Everybody else's: other rows by the same numbers and addresses. Whether one of those is
-// taken is the one thing a key tells anybody (docs/database.md), so it is the same on both.
+// taken, or refers to a row of hers, is the one thing a key tells anybody (docs/database.md),
+// so it is the same on both.
 const OTHERS = [
-  `insert into customers values ('bob', 'Bob', 'b@x'), ('cat', 'ana', 'c@x'), ('mug', 'mug', 'mug');
-   insert into orders values (2, 'bob', 1, 'mug'), (4, 'bob', 3, 'bob'), (5, 'cat', 2, null), (6, 'cat', 4, 'ana');
+  `insert into customers values ('bob', 'Bob', 'b@x'), ('cat', 'ana', 'c@x'), ('mug', 'mug', 'mug'), ('Ana', 'x', 'x@x');
+   insert into orders values (2, 'bob', 1, 'mug'), (4, 'bob', 3, 'bob'), (5, 'cat', 2, null), (6, 'cat', 4, 'ana'), (7, 'Ana', 3, 'x'), (8, 'Ana', 4, 'cup'), (9, 'Ana', 6, 'pot');
    insert into lines values (2, 2, 'mug', 1), (3, 4, 'cup', 5), (6, 5, 'pot', 2), (7, 2, 'ana', 1);
-   insert into notes values (2, 2, 'mug'), (4, 3, 'cup'), (5, null, 'pot'), (6, 7, 'x');`,
-  `insert into customers values ('bob', 'Rob', 'c@x'), ('cat', 'Cat', 'mug'), ('mug', 'ana', 'b@x');
-   insert into orders values (2, 'mug', 90, 'cup'), (4, 'cat', 1, 'ana'), (5, 'bob', 2, 'x'), (6, 'bob', 1, null);
+   insert into notes values (2, 2, 'mug'), (4, 3, 'cup'), (5, null, 'pot'), (6, 7, 'x');
+   insert into cards values (2, 'mug');
+   insert into tickets values (3, 'bob', 1, 'mug'), (4, 'cat', 4, 'pot'), (5, null, 2, 'ana'), (6, 'bob', 90, 'ana');
+   insert into parcels values (2, 'bob', 1, 'cup'), (3, 'cat', 2, 'mug');
+   insert into stars values (2, 'bob', 2), (3, 'cat', 3);`,
+  `insert into customers values ('bob', 'Rob', 'c@x'), ('cat', 'Cat', 'mug'), ('mug', 'ana', 'b@x'), ('Ana', 'y', 'x@x');
+   insert into orders values (2, 'mug', 90, 'cup'), (4, 'cat', 1, 'ana'), (5, 'bob', 2, 'x'), (6, 'bob', 1, null), (7, 'Ana', 3, 'mug'), (8, 'Ana', 4, null), (9, 'Ana', 6, 'ana');
    insert into lines values (2, 5, 'pot', 4), (3, 6, 'mug', 1), (6, 4, 'ana', 3), (7, 2, 'cup', 2);
-   insert into notes values (2, 7, 'pot'), (4, 6, 'ana'), (5, null, 'mug'), (6, 3, 'cup');`,
+   insert into notes values (2, 7, 'pot'), (4, 6, 'ana'), (5, null, 'mug'), (6, 3, 'cup');
+   insert into cards values (2, 'ana');
+   insert into tickets values (3, 'cat', 1, 'x'), (4, 'bob', 2, 'cup'), (5, null, 2, 'ana'), (6, 'mug', 90, 'mug');
+   insert into parcels values (2, 'mug', 90, 'x'), (3, 'bob', 1, 'ana');
+   insert into stars values (2, 'mug', 4), (3, 'bob', 1);`,
 ];
 const TABLES = {
   customers: { id: "text", name: "text", email: "text" },
   orders: { id: "integer", customer: "text", number: "integer", note: "text" },
   lines: { id: "integer", order_id: "integer", item: "text", copies: "integer" },
   notes: { id: "integer", line_id: "integer", said: "text" },
+  cards: { id: "integer", said: "text" },
+  tickets: { id: "integer", customer: "text", order_id: "integer", body: "text" },
+  parcels: { id: "integer", customer: "text", number: "integer", said: "text" },
+  stars: { id: "integer", customer: "text", given: "integer" },
   items: { name: "text", price: "integer" },
 };
 // What a table is tied by: its column, and the column of another that is the same thing.
-const LINKS = [["orders", "customer", "customers", "id"], ["lines", "order_id", "orders", "id"], ["notes", "line_id", "lines", "id"]];
-const OWNER = { customers: "id", orders: "customer" };
+const LINKS = [["orders", "customer", "customers", "id"], ["lines", "order_id", "orders", "id"], ["notes", "line_id", "lines", "id"], ["cards", "id", "orders", "id"], ["tickets", "customer", "customers", "id"], ["parcels", "customer", "customers", "id"], ["stars", "customer", "customers", "id"]];
+const OWNER = { customers: "id", orders: "customer", tickets: "customer", parcels: "customer", stars: "customer" };
 
 const r = random(seed);
 const chance = (p) => r.below(1000) < p * 1000;
@@ -112,6 +141,23 @@ function part(here, scope, deep) {
       const given = chance(0.9) ? (inner.of === to ? key : link) : Object.keys(inner.columns)[0];
       const where = condition([inner], [...scope, inner], deep - 1);
       const one = `select ${inner.name}.${given} from ${inner.of} ${inner.name} where ${where}`;
+      if (chance(0.2)) {
+        const again = table(scope, chance(0.8) ? inner.of : undefined);
+        const other = again.of === inner.of ? `${again.name}.${given}` : (column([again], TABLES[inner.of][given]) ?? [value(TABLES[inner.of][given])])[0];
+        const more = `select ${other} from ${again.of} ${again.name} where ${condition([again], [...scope, again], deep - 1)}`;
+        return `${s.name}.${link} in (${one} ${r.pick(["union", "union all", "intersect", "except"])} ${more})`;
+      }
+      if (chance(0.15)) {
+        const both = one.replace(" from ", ` as k, ${inner.name}.${r.pick(Object.keys(inner.columns))} as j from `);
+        return `${s.name}.${link} in (select z.k from (${both}) z${chance(0.5) ? " where z.j is not null" : ""})`;
+      }
+      if (chance(0.15)) {
+        const first = chance(0.7) ? given : Object.keys(inner.columns)[0];
+        const alone = condition([inner], [inner], deep - 1);
+        const y = `with y (a, b) as (select ${first}, ${given} from ${inner.of} ${inner.name} where ${alone})`;
+        return `${s.name}.${link} ${r.pick(["in", "in", "not in"])} (${y} select y.${r.pick(["a", "b"])} from y)`;
+      }
+      if (chance(0.1)) return `${s.name}.${link} in (${one} group by ${inner.name}.${given}${chance(0.5) ? " having count(*) > 0" : ""})`;
       return chance(0.6) ? `${s.name}.${link} in (${one})` : `${s.name}.${link} = (${one} order by ${inner.name}.id limit 1)`;
     }
   }
@@ -203,6 +249,9 @@ function read() {
   return `${before}select ${items.join(", ")} from ${text}${where}`;
 }
 
+/** What `on conflict` may name, where that isn't only the row's number. */
+const KEYS = { orders: ["(id)", "(customer, number)"], customers: ["(id)", "(email)"], tickets: ["(id)", "(customer, body)"], items: ["(name)"] };
+
 const given = (scope, type) => {
   if (chance(0.3)) return column(scope, type)?.[0] ?? value(type);
   return value(type);
@@ -210,10 +259,10 @@ const given = (scope, type) => {
 
 function change() {
   named = 0;
-  const name = r.pick(["customers", "orders", "orders", "lines", "lines", "notes"]);
+  const name = r.pick(["customers", "customers", "orders", "orders", "orders", "lines", "lines", "notes", "cards", "cards", "tickets", "parcels", "stars", "items"]);
   const columns = Object.entries(TABLES[name]);
   const self = { name, of: name, columns: TABLES[name] };
-  const link = OWNER[name] ?? LINKS.find((l) => l[0] === name)[1];
+  const link = OWNER[name] ?? LINKS.find((l) => l[0] === name)?.[1];
   const own = (scope) => {
     if (OWNER[name]) return chance(0.8) ? "{me}" : given(scope, "text");
     if (chance(0.2)) return given(scope, "integer");
@@ -248,17 +297,17 @@ function change() {
   }
   let conflict = "";
   if (chance(0.5)) {
-    const key = name === "orders" ? r.pick(["(id)", "(customer, number)"]) : name === "customers" ? r.pick(["(id)", "(email)"]) : "(id)";
+    const key = r.pick(KEYS[name] ?? ["(id)"]);
     const both = [self, { ...self, name: "excluded" }];
-    const where = chance(0.7) ? ` where ${r.pick([`${name}.${link} = excluded.${link}`, condition([self], both, 1)])}` : "";
-    conflict = r.pick([` on conflict do nothing`, ` on conflict ${key} do update set ${set(both)}${where}`]);
+    const same = link ? `${name}.${link} = excluded.${link}` : "true";
+    const where = chance(0.5) ? ` where ${r.pick([same, condition([self], both, 1)])}` : "";
+    conflict = chance(0.25) ? ` on conflict do nothing` : ` on conflict ${key} do update set ${set(both)}${where}`;
   }
   return `insert into ${name} (${into.map(([c]) => c).join(", ")}) ${what}${conflict}${back}`;
 }
 
 // ---- What the checker says ----
 
-const made = Array.from({ length: count }, (_, i) => (i % 3 ? read() : change()));
 const parts = (sql) => {
   const mine = [];
   const out = sql.split(/(\{(?:me)?\})/).flatMap((p, i) => {
@@ -268,22 +317,22 @@ const parts = (sql) => {
   });
   return { out, mine };
 };
-const asked = made.map((sql) => ({ sql, ...parts(sql) }));
-const lines = [JSON.stringify({ migrations: [{ number: 1, name: "0001-a", text: MIGRATION }] }), ...asked.map((a) => JSON.stringify({ parts: a.out }))];
-const ran = spawnSync(checker, { input: lines.join("\n") + "\n", encoding: "utf8", maxBuffer: 1 << 30 });
-const replies = ran.stdout.trim().split("\n").map((l) => JSON.parse(l));
-if (replies.length !== lines.length || replies[0].errors) {
-  console.error("the checker didn't answer:", ran.stderr, JSON.stringify(replies[0]).slice(0, 400));
-  process.exit(1);
+
+async function ask(text, asked) {
+  const lines = [JSON.stringify({ migrations: [{ number: 1, name: "0001-a", text }] }), ...asked.map((a) => JSON.stringify({ parts: a.out }))];
+  const ran = spawn(checker, { stdio: ["pipe", "pipe", "inherit"] });
+  ran.stdin.on("error", () => {});
+  ran.stdin.end(lines.join("\n") + "\n");
+  const replies = (await ran.stdout.setEncoding("utf8").toArray()).join("").trim().split("\n").map((l) => JSON.parse(l));
+  if (replies.length !== lines.length || replies[0].errors) {
+    console.error("the checker didn't answer:", JSON.stringify(replies[0]).slice(0, 400));
+    process.exit(1);
+  }
+  return replies.slice(1);
 }
 
 // ---- What SQLite does ----
 
-const databases = OTHERS.map((others) => {
-  const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
-  db.exec(MIGRATION + ANA + others);
-  return db;
-});
 const plain = (rows) => rows.map((row) => JSON.stringify(row, (_, v) => (typeof v === "bigint" ? `${v}n` : v))).sort();
 /** Whose each row there is: Ana's, and everybody else's. */
 const WHOSE = {
@@ -291,11 +340,22 @@ const WHOSE = {
   orders: "customer = 'ana'",
   lines: "order_id in (select id from orders where customer = 'ana')",
   notes: "coalesce(line_id in (select l.id from lines l join orders o on o.id = l.order_id where o.customer = 'ana'), 0)",
+  cards: "id in (select id from orders where customer = 'ana')",
+  tickets: "coalesce(customer = 'ana', 0)",
+  parcels: "customer = 'ana'",
+  stars: "customer = 'ana'",
+  // What is everyone's is the same on both.
+  items: "true",
 };
-const all = (db, not) => Object.entries(WHOSE).map(([t, is]) => db.prepare(`select * from ${t} where ${not} (${is})${not && t === "notes" ? NOBODYS : ""}`).all()).map(plain);
 // A new row may be nobody's, where the column can be null: nothing tied to an owner reads it.
-const NOBODYS = " and (line_id is not null or id = 5)";
-const FIRST = databases.map((db) => JSON.stringify(all(db, "not")));
+const NOBODYS = { notes: " and (line_id is not null or id = 5)", tickets: " and (customer is not null or id = 5)" };
+const asks = new Map();
+/** Every row that is Ana's, or with `not` every one that isn't, table by table. */
+function all(db, not) {
+  if (!asks.has(db)) asks.set(db, {});
+  asks.get(db)[not] ??= Object.entries(WHOSE).map(([t, is]) => db.prepare(`select * from ${t} where ${not} (${is})${(not && NOBODYS[t]) || ""}`));
+  return asks.get(db)[not].map((s) => plain(s.all()));
+}
 
 function run(db, reply, values) {
   const statement = db.prepare(reply.sql);
@@ -316,42 +376,63 @@ function run(db, reply, values) {
 
 const seen = { tied: 0, rows: 0, changed: 0, conflicts: 0, untied: 0, shown: 0, refused: 0 };
 const bad = [];
-for (const [i, { sql, mine }] of asked.entries()) {
-  const reply = replies[i + 1];
-  if (reply.errors) {
-    seen.refused++;
-    continue;
+
+/** Runs `asked`, the statements made for the tables of `text`, on two databases, given what the checker says of each. */
+function hold(text, tidy, asked, replies) {
+  const databases = OTHERS.map((others) => {
+    const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
+    db.exec(text + ANA + others);
+    // Where nothing falls on anybody's, no one's row stands in the way of hers either.
+    if (tidy) db.exec("update tickets set order_id = null where customer <> 'ana' and order_id in (1, 90)");
+    return db;
+  });
+  const first = databases.map((db) => JSON.stringify(all(db, "not")));
+  for (const [i, reply] of replies.entries()) {
+    const { sql, mine } = asked[i];
+    if (reply.errors) {
+      seen.refused++;
+      continue;
+    }
+    // `{me}` where a number goes isn't a program.
+    if (reply.params.some((p, n) => mine[n] && (p.type !== "text" || p.list))) continue;
+    const tied = reply.owned.every((t) => t.holes.some((h) => mine[h]));
+    // Some of the others too, to know that these would be seen to reach other rows. What
+    // reads nobody's rows shows nothing, but what changes them may do more.
+    if (tied ? !reply.owned.length && reply.kind === "read" : i % 8) continue;
+    const values = reply.params.map((p, n) => (mine[n] ? "ana" : p.type === "text" ? r.pick(["mug", "ana", "bob", "x"]) : r.pick([1, 2, 3, 4, 5, 6, 90])));
+    let a;
+    let b;
+    try {
+      [a, b] = databases.map((db) => run(db, reply, values));
+    } catch (e) {
+      bad.push({ sql, values, why: `SQLite: ${e.message}` });
+      continue;
+    }
+    const kept = a.others === undefined || (a.others === first[0] && b.others === first[1]);
+    const same = JSON.stringify([a.rows, a.changed, a.error, a.mine]) === JSON.stringify([b.rows, b.changed, b.error, b.mine]);
+    if (!tied) {
+      seen.untied++;
+      if (!same || !kept) seen.shown++;
+      continue;
+    }
+    seen.tied++;
+    if (a.error) seen.conflicts++;
+    else if (a.rows.length && a.rows[0] !== '{"c0":0,"c1":null}') seen.rows++;
+    if (a.changed) seen.changed++;
+    if (!same) bad.push({ sql, values, why: `depends on others' rows: ${JSON.stringify([a.error ?? a.rows, a.changed])} and ${JSON.stringify([b.error ?? b.rows, b.changed])}` });
+    else if (!kept) bad.push({ sql, values, why: "changes others' rows" });
   }
-  // `{me}` where a number goes isn't a program.
-  if (reply.params.some((p, n) => mine[n] && (p.type !== "text" || p.list))) continue;
-  const tied = reply.owned.every((t) => t.holes.some((h) => mine[h]));
-  // Some of the others too, to know that these would be seen to reach other rows.
-  if (tied ? !reply.owned.length : i % 8) continue;
-  const values = reply.params.map((p, n) => (mine[n] ? "ana" : p.type === "text" ? r.pick(["mug", "ana", "bob", "x"]) : r.pick([1, 2, 3, 4, 5, 6, 90])));
-  let a;
-  let b;
-  try {
-    [a, b] = databases.map((db) => run(db, reply, values));
-  } catch (e) {
-    bad.push({ sql, values, why: `SQLite: ${e.message}` });
-    continue;
-  }
-  const kept = a.others === undefined || (a.others === FIRST[0] && b.others === FIRST[1]);
-  const same = JSON.stringify([a.rows, a.changed, a.error, a.mine]) === JSON.stringify([b.rows, b.changed, b.error, b.mine]);
-  if (!tied) {
-    seen.untied++;
-    if (!same || !kept) seen.shown++;
-    continue;
-  }
-  seen.tied++;
-  if (a.error) seen.conflicts++;
-  else if (a.rows.length && a.rows[0] !== '{"c0":0,"c1":null}') seen.rows++;
-  if (a.changed) seen.changed++;
-  if (!same) bad.push({ sql, values, why: `depends on others' rows: ${JSON.stringify([a.error ?? a.rows, a.changed])} and ${JSON.stringify([b.error ?? b.rows, b.changed])}` });
-  else if (!kept) bad.push({ sql, values, why: "changes others' rows" });
 }
 
-for (const b of bad.sort((x, y) => x.sql.length - y.sql.length).slice(0, 8)) console.error(`\n${b.why}\n  ${b.sql}\n  ${JSON.stringify(b.values)}`);
+const halves = [true, false].map((tidy) => {
+  const made = Array.from({ length: Math.ceil(count / 2) }, (_, i) => (i % 3 ? read() : change()));
+  return { tidy, text: migration(tidy), asked: made.map((sql) => ({ sql, ...parts(sql) })) };
+});
+const answers = await Promise.all(halves.map((h) => ask(h.text, h.asked)));
+halves.forEach((h, i) => hold(h.text, h.tidy, h.asked, answers[i]));
+
+const show = Number(option("show", 8));
+for (const b of bad.sort((x, y) => x.sql.length - y.sql.length).slice(0, show)) console.error(`\n${b.why}\n  ${b.sql}\n  ${JSON.stringify(b.values)}`);
 console.log(
   `${count} statements, seed ${seed}: ${seen.tied} tied to Ana (${seen.rows} gave rows, ${seen.changed} changed some, ${seen.conflicts} were refused by a key), of which ${bad.length} reached others' rows. ` +
     `Of ${seen.untied} that weren't tied, ${seen.shown} did. ${seen.refused} weren't checked SQL`,

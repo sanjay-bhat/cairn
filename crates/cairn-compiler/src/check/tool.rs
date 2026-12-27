@@ -15,6 +15,7 @@
 //! tools this code may only have been given. Every function that can end in a tool's running
 //! has it, by the rule each capability goes by, wherever the tool was kept in between.
 
+use super::state::{changes, Change};
 use super::symbols::{suggest, FnSig, ParamSig, Symbols};
 use super::ty::Ty;
 use super::uses::Why;
@@ -159,6 +160,8 @@ pub struct Said {
     /// from outside the program: what decides when an agent asks (`Agent.Run`).
     pub changes: bool,
     pub outside: bool,
+    /// Whether its declaration says the second, so that nothing it is given changes it.
+    pub settled: bool,
 }
 
 /// What a tool's declaration says of it: what is written in `[Tool(...)]`, and what its
@@ -278,8 +281,13 @@ impl Checker<'_> {
                 continue;
             }
             if let Err(no) = crate::schema::of(&s.ty, &self.syms, &self.schemas) {
-                // The program's to give, where it names the tool.
+                // The program's to give, where it names the tool. What a tool does to it is
+                // there after the call, and no `uses` says so.
                 if no.ours {
+                    if changes(self, &s.ty) != Change::No {
+                        let all = self.full(&sig.name).to_string();
+                        self.state.kept.given_open.insert(all);
+                    }
                     continue;
                 }
                 fine = false;
@@ -422,7 +430,7 @@ impl Checker<'_> {
         if !self.marked_as_tool(&sig, e.span) {
             return Ty::Unknown;
         }
-        self.need_given(&sig, &[], e.span);
+        self.need_given(&sig, &[], e.span, true);
         let name = crate::project::short(&sig.name).to_string();
         self.need(&sig.uses, e.span, Why::Offers(&name));
         wanted.clone()
@@ -444,6 +452,7 @@ impl Checker<'_> {
         let ours: Vec<ParamSig> = self.programs(&sig).into_iter().cloned().collect();
         let mut given: Vec<&str> = Vec::new();
         let mut known = true;
+        let mut brings = false;
         for (field, value) in fields {
             let is = |p: &&ParamSig| p.name == field.name;
             let Some(p) = sig.params.iter().find(is) else {
@@ -461,6 +470,7 @@ impl Checker<'_> {
             self.locals.uses.push((field.span, p.span));
             let found = self.value(value, Some(&p.ty));
             self.expect_expr(value, &found, &p.ty);
+            brings |= !self.written_out(value) && self.may_bring_text(&p.ty);
             if given.contains(&field.name.as_str()) {
                 let what = format!("`{}` is given twice", field.name);
                 self.err(wrong(what, field.span, "given above", GIVES));
@@ -474,9 +484,13 @@ impl Checker<'_> {
             }
             given.push(&field.name);
         }
+        if let (true, Some((first, _))) = (brings, fields.first()) {
+            let tool = self.full(&sig.name).to_string();
+            self.note_given(first.span.start, tool);
+        }
         // One written wrong is likely the one that is missing.
         if known {
-            self.need_given(&sig, &given, base.span);
+            self.need_given(&sig, &given, base.span, false);
         }
         self.need(&sig.uses, base.span, Why::Offers(&name));
         Some(Ty::Named(TOOL.into(), Vec::new()))
@@ -527,8 +541,8 @@ impl Checker<'_> {
     }
 
     /// Says which of its parameters the tool named at `at` still needs of the program, when
-    /// `given` are the ones it was given.
-    fn need_given(&mut self, sig: &FnSig, given: &[&str], at: Span) {
+    /// `given` are the ones it was given. `bare` says there is no `with` there yet.
+    fn need_given(&mut self, sig: &FnSig, given: &[&str], at: Span, bare: bool) {
         let ours = self.programs(sig);
         let missing = |p: &&&ParamSig| !given.contains(&p.name.as_str());
         let Some(first) = ours.iter().find(missing) else {
@@ -554,7 +568,7 @@ impl Checker<'_> {
                 d = d.with_note(no.what);
             }
         }
-        if given.is_empty() && ours.iter().all(here) {
+        if bare && ours.iter().all(here) {
             let all: Vec<String> = ours.iter().map(|p| format!("{0} = {0}", p.name)).collect();
             let edit = crate::diag::Edit {
                 span: Span::new(at.end as usize, at.end as usize),

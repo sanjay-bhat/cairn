@@ -304,6 +304,132 @@ fn a_row_in_the_way_is_the_same_owners() {
     kept("insert into orders (id, customer, number) values ({}, {me}, 1) on conflict (customer, number) do update set note = (select min(item) from lines where order_id = orders.id)");
 }
 
+/// What the review of 27 December 2026 found: each of these reached another owner's row and
+/// was taken as tied. `more` is added to the shop's tables.
+fn reaches(more: &str, sql: &str) -> Vec<(String, Reach)> {
+    let schema = migrate(&[TABLES, more]).unwrap_or_else(|e| panic!("{more}: {e:?}"));
+    untied(&schema, sql)
+}
+
+fn one(table: &str, reach: Reach) -> Vec<(String, Reach)> {
+    vec![(table.to_string(), reach)]
+}
+
+#[test]
+fn a_number_that_may_be_null_is_nobodys() {
+    // SQLite gives the row the next number, and that may be somebody else's order.
+    let sent = "create table sent (id integer primary key references orders (id), place text not null) strict;\n-- owned: sent.id through orders";
+    for sql in [
+        "insert into sent (id, place) values ((select id from orders where id = {} and customer = {me}), {})",
+        "insert into sent (id, place) select o.id, c.name from customers c left join orders o on o.customer = {me} where c.id = {me}",
+    ] {
+        assert_eq!(reaches(sent, sql), one("sent", Reach::Numbers), "{sql}");
+    }
+    let sure =
+        "insert into sent (id, place) select id, {} from orders where id = {} and customer = {me}";
+    assert_eq!(reaches(sent, sure), []);
+    // Any other column stays null, and the row is nobody's.
+    kept("insert into notes (line_id, text) values ((select l.id from lines l join orders o on o.id = l.order_id where o.customer = {me}), {})");
+}
+
+#[test]
+fn an_index_that_folds_names_doesnt_say_whose_a_row_is() {
+    let upsert = "insert into orders (customer, number, note) values ({me}, 1, {}) on conflict (customer, number) do update set note = excluded.note";
+    let folds = "create unique index any_case on orders (customer collate nocase, number)";
+    assert_eq!(reaches(folds, upsert), one("orders", Reach::Meets));
+    let checked = format!("{upsert} where orders.customer = excluded.customer");
+    assert_eq!(reaches(folds, &checked), []);
+    // One of other columns, or that keeps nothing apart, changes nothing.
+    for other in [
+        "create unique index by_note on orders (customer collate nocase, note)",
+        "create index any_case on orders (customer collate nocase, number)",
+    ] {
+        assert_eq!(reaches(other, upsert), [], "{other}");
+    }
+    // Renaming the column doesn't make the index forget.
+    let renamed = format!("{folds}; alter table orders rename column customer to buyer;");
+    assert_eq!(
+        reaches(&renamed, &upsert.replace("customer", "buyer")),
+        one("orders", Reach::Meets)
+    );
+}
+
+#[test]
+fn what_a_foreign_key_does_to_others_rows_counts() {
+    let sales = |key: &str| {
+        format!("create table sales (id integer primary key, customer text not null, {key}) strict;\n-- owned: sales.customer by Customer\n-- owned: items by everyone")
+    };
+    let item = |how: &str| sales(&format!("item text references items (name) {how}"));
+    let falls = one("sales", Reach::Falls);
+    let (drop, name) = (
+        "delete from items where name = {}",
+        "update items set name = {} where name = {}",
+    );
+    for how in ["cascade", "set null", "set default"] {
+        assert_eq!(reaches(&item(&format!("on delete {how}")), drop), falls);
+        assert_eq!(reaches(&item(&format!("on delete {how}")), name), []);
+        assert_eq!(reaches(&item(&format!("on update {how}")), name), falls);
+        assert_eq!(reaches(&item(&format!("on update {how}")), drop), []);
+    }
+    let priced = "update items set price = 1 where name = {}";
+    assert_eq!(reaches(&item("on update cascade"), priced), []);
+    for how in ["", "on delete no action", "on delete restrict"] {
+        assert_eq!(reaches(&item(how), drop), [], "{how}");
+    }
+    let new = "insert into items (name, price) values ({}, 1) on conflict (name) do update set";
+    let new_name = format!("{new} name = {{}}");
+    assert_eq!(reaches(&item("on update cascade"), &new_name), falls);
+    let new_price = format!("{new} price = 2");
+    assert_eq!(reaches(&item("on update cascade"), &new_price), []);
+
+    // Two rows of the same owner's: the key holds what says so, or is what the owner is by.
+    let mine = "delete from orders where customer = {me} and id = {}";
+    kept(mine);
+    let by = |key: &str| sales(&format!("number integer, {key} on delete cascade"));
+    let both = "foreign key (customer, number) references orders (customer, number)";
+    assert_eq!(reaches(&by(both), mine), []);
+    let bare = "foreign key (number) references orders (id)";
+    assert_eq!(reaches(&by(bare), mine), falls);
+    let turned = "code text, foreign key (code, number) references orders (customer, number)";
+    assert_eq!(reaches(&by(turned), mine), falls);
+}
+
+#[test]
+fn what_falls_is_followed_as_far_as_it_goes() {
+    // items, then boxes that are nobody's, then somebody's sales.
+    let boxes = "create table boxes (id integer primary key, item text references items (name) on delete cascade) strict;
+        create table sales (id integer primary key, customer text not null, box integer references boxes (id) on delete set null) strict;
+        create table stubs (id integer primary key, sale integer references sales (id) on delete cascade) strict;
+        -- owned: items by everyone
+        -- owned: boxes by everyone
+        -- owned: sales.customer by Customer
+        -- owned: stubs.sale through sales\n";
+    let drop = "delete from items where name = {}";
+    assert_eq!(reaches(boxes, drop), one("sales", Reach::Falls));
+    // Her own rows as far as they are hers, and then a friend's.
+    let gifts = "create table gifts (id integer primary key, giver text not null, line integer references lines (id) on delete cascade) strict;\n-- owned: gifts.giver by Customer";
+    let mine = "delete from orders where customer = {me}";
+    assert_eq!(reaches(gifts, mine), one("gifts", Reach::Falls));
+    // A table that refers to itself, and two that refer to each other.
+    let round = "create table a (id integer primary key, b integer references b (id) on delete cascade, up integer references a (id) on delete cascade on update cascade) strict;
+        create table b (id integer primary key, a integer references a (id) on delete cascade on update cascade) strict;";
+    assert_eq!(reaches(round, "delete from a where id = {}"), []);
+    assert_eq!(reaches(round, "update a set id = {} where id = {}"), []);
+}
+
+#[test]
+fn a_default_gives_a_row_to_somebody() {
+    let table = |rest: &str| {
+        format!("create table stars (id integer primary key, customer text {rest} references customers (id) on delete set default) strict;\n-- owned: stars.customer by Customer")
+    };
+    let gone = "delete from customers where id = {me}";
+    let given = one("stars", Reach::Falls);
+    assert_eq!(reaches(&table("not null default 'bob'"), gone), given);
+    // With none, it is nobody's from then on.
+    assert_eq!(reaches(&table(""), gone), []);
+    assert_eq!(reaches(&table("default null"), gone), []);
+}
+
 /// The first thing wrong with the last of some migrations.
 fn wrong(texts: &[&str]) -> String {
     match migrate(texts) {
@@ -347,7 +473,9 @@ fn a_comment_that_says_whose_is_exact() {
         "-- owner: the payments team",
         "-- owned by the payments team",
         "-- not owned: orders.customer by Customer",
-        "/* owned: orders.customer by Customer */",
+        "-- owner: billing.team by alice",
+        "-- owned items by hand",
+        "/* owned: twice by mistake */",
     ] {
         assert_eq!(
             migrate(&[&said(comment)])
@@ -388,9 +516,17 @@ fn a_comment_that_says_whose_is_exact() {
             "-- owned: orders.customer by A\n-- owned: orders.id by B",
             "says twice",
         ),
+        // One that is meant to say it, and wouldn't.
+        ("-- owner: orders.customer by Customer", "only `-- owned:`"),
+        ("-- owned orders.customer by Customer", "only `-- owned:`"),
+        ("-- Owner: orders by everyone", "only `-- owned:`"),
         (
-            "-- owner: orders.customer by Customer",
-            "the word is `owned:`",
+            "/* owned: orders.customer by Customer */",
+            "only `-- owned:`",
+        ),
+        (
+            "/*\n * Orders.\n * owned: orders.customer by Customer\n */",
+            "only `-- owned:`",
         ),
     ] {
         let found = wrong(&[&said(comment)]);
@@ -411,6 +547,11 @@ fn a_table_that_refers_to_an_owned_one_says_whose_it_is() {
     migrate(&[&both]).unwrap();
     let bare = "create table lines (id integer primary key, order_id integer) strict;\n-- owned: lines.order_id through orders";
     assert!(wrong(&[&owned, bare]).contains("doesn't refer to `orders`"));
+    let folded = "create table people (name text collate nocase primary key) strict;
+        create table pets (id integer primary key, person text references people (name)) strict;
+        -- owned: pets.person through people\n";
+    let named = format!("{folded}-- owned: people.name by Person");
+    assert!(wrong(&[&named]).contains("`people.name` has a `collate`"));
 }
 
 #[test]
@@ -430,6 +571,16 @@ fn an_owner_lasts_until_a_migration_says_otherwise() {
         drop table orders;
         alter table fresh rename to orders;\n";
     assert!(wrong(&[&owned, again]).contains("`orders` had an owner"));
+    // Though a table that comes before it by name had its owner through it.
+    let lines = "create table lines (id integer primary key, order_id integer references orders (id)) strict;\n-- owned: lines.order_id through orders";
+    let errors = migrate(&[&owned, lines, again]).unwrap_err();
+    let said = &errors[0].1;
+    assert!(said.message.contains("`orders` had an owner"), "{said:?}");
+    let help = said.help.as_deref().unwrap_or_default();
+    assert!(
+        help.contains("`-- owned: orders.customer by Customer`"),
+        "{help}"
+    );
     let schema = migrate(&[
         &owned,
         &format!("{again}-- owned: orders.customer by Customer"),
@@ -441,7 +592,6 @@ fn an_owner_lasts_until_a_migration_says_otherwise() {
     let open = migrate(&[&owned, "-- owned: orders by everyone"]).unwrap();
     assert!(untied(&open, "select id from orders").is_empty());
     // A table that has its owner through one that has none any more has none itself.
-    let lines = "create table lines (id integer primary key, order_id integer references orders (id)) strict;\n-- owned: lines.order_id through orders";
     assert!(
         wrong(&[&owned, lines, "-- owned: orders by everyone"]).contains("`lines` had an owner")
     );

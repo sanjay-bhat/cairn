@@ -27,7 +27,7 @@ use crate::check::ty::Ty;
 use crate::diag::{json_str, Span};
 use crate::syntax::ast::{File, ItemKind, Param, TopDecl};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 #[cfg(test)]
@@ -169,7 +169,11 @@ pub fn of(t: &Ty, syms: &Symbols, docs: &Docs) -> Result<String, Refused> {
     if let Some(no) = docs.1.borrow().refused.get(t) {
         return Err(no.clone());
     }
-    let made = write(t, syms, docs);
+    let made = write(t, syms, docs).map_err(|no| match no.ours {
+        true => no,
+        // Something else was wrong first, but no model could make it whatever that is.
+        false => ours_in(t, syms).unwrap_or(no),
+    });
     if let Err(no) = &made {
         let mut kept = docs.1.borrow_mut();
         kept.room(no.what.len() + no.instead.len());
@@ -347,9 +351,9 @@ impl Writer<'_> {
                 "use a `T?`, or an enum of your own",
             );
         }
-        if name == symbols::SECRET && std_ns::is_std(d.span) {
-            let no = self.refuse(t, "a secret has no JSON form", "leave the field out");
-            return ours(no);
+        if let Some((why, instead)) = only_ours(d) {
+            let no = self.refuse(t, why, instead);
+            return no.map_err(|no| Refused { ours: true, ..no });
         }
         if name == "Instant" && std_ns::is_std(d.span) {
             return self.refuse(
@@ -357,26 +361,6 @@ impl Writer<'_> {
                 "a moment has no form in a schema that every provider takes",
                 "ask for a `string`, say in its doc comment that it is like `2026-01-31T09:00:00Z`, and read it with `Instant.Parse`",
             );
-        }
-        if d.opaque {
-            return ours(self.refuse(
-                t,
-                "it is opaque: what it is made of doesn't show outside its file",
-                "ask for what it is made from, and make it from the answer",
-            ));
-        }
-        match d.kind {
-            DefKind::Record | DefKind::Enum => {}
-            DefKind::Class => {
-                return ours(self.refuse(t, "a class has no JSON form", "use a record"));
-            }
-            DefKind::Interface => {
-                return ours(self.refuse(
-                    t,
-                    "which type is behind an interface isn't known",
-                    "use an enum with a case for each type it may be",
-                ));
-            }
         }
         if self.again(t, above) {
             return Ok(());
@@ -590,8 +574,64 @@ impl Writer<'_> {
 }
 
 /// The same refusal, of something only the program has.
-fn ours(no: R) -> R {
-    no.map_err(|no| Refused { ours: true, ..no })
+/// Why no model could make a value of the type `d`, whatever is asked for, and what to use:
+/// only the program has one.
+fn only_ours(d: &TypeDef) -> Option<(&'static str, &'static str)> {
+    let std = |name: &str| d.name == name && std_ns::is_std(d.span);
+    match d.kind {
+        _ if std(symbols::SECRET) => Some(("a secret has no JSON form", "leave the field out")),
+        _ if std("Instant") => None,
+        _ if d.opaque => Some((
+            "it is opaque: what it is made of doesn't show outside its file",
+            "ask for what it is made from, and make it from the answer",
+        )),
+        DefKind::Record | DefKind::Enum => None,
+        DefKind::Class => Some(("a class has no JSON form", "use a record")),
+        DefKind::Interface => Some((
+            "which type is behind an interface isn't known",
+            "use an enum with a case for each type it may be",
+        )),
+    }
+}
+
+/// The first thing in `t` that only the program has, as what is wrong with `t`. Each type is
+/// looked into once, by its name: a generic one's arguments are among the parts of `t`.
+fn ours_in(t: &Ty, syms: &Symbols) -> Option<Refused> {
+    let mut seen = HashSet::new();
+    let mut waiting = VecDeque::from([(t.to_string(), t)]);
+    while let Some((path, t)) = waiting.pop_front() {
+        // What a function takes and gives isn't in it.
+        if matches!(t, Ty::Func(..)) {
+            continue;
+        }
+        // As far as anybody reads: a record may be thousands of others deep.
+        let in_it = |part: String| match path.len() < 200 {
+            true => format!("{path}{part}"),
+            false => path.clone(),
+        };
+        waiting.extend(t.parts().into_iter().map(|x| (in_it("[]".into()), x)));
+        let Ty::Named(name, _) = t else { continue };
+        let Some(d) = syms.types.get(name).filter(|_| seen.insert(name)) else {
+            continue;
+        };
+        if let Some((why, instead)) = only_ours(d) {
+            let a = crate::check::article(name);
+            return Some(Refused {
+                what: format!("`{path}` is {a} `{t}`, and {why}"),
+                instead: instead.into(),
+                ours: true,
+            });
+        }
+        for f in &d.fields {
+            waiting.push_back((in_it(format!(".{}", f.name)), &f.ty));
+        }
+        for c in &d.cases {
+            for f in c.fields.iter().flatten() {
+                waiting.push_back((in_it(format!(".{}.{}", c.name, f.name)), &f.ty));
+            }
+        }
+    }
+    None
 }
 
 /// Why one of the language's own types has no schema, and what to use.

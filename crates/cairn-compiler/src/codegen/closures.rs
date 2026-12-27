@@ -540,6 +540,12 @@ impl FnGen<'_, '_> {
         }
         let file = self.m.file;
         let said = *self.m.tools_count_as().get(&name).ok_or(())?;
+        // What this one is given may be somebody else's words, whatever the tool does.
+        let brings = |(at, _): &(Ident, Expr)| {
+            let mut kept = self.m.kept.iter();
+            kept.any(|k| k.brings_text(at.span.start))
+        };
+        let outside = said.outside || !said.settled && ours.first().is_some_and(brings);
         let docs = self
             .m
             .docs
@@ -553,7 +559,7 @@ impl FnGen<'_, '_> {
         self.string_const(&about);
         self.string_const(&schema);
         self.emit(I::I32Const(i32::from(said.changes)));
-        self.emit(I::I32Const(i32::from(said.outside)));
+        self.emit(I::I32Const(i32::from(outside)));
 
         let fty = Ty::Func(
             vec![given.clone()],

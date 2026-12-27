@@ -19,7 +19,7 @@ error[C0319]: this reads `orders`, and doesn't say whose
    |
 13 |     => await db.First<Order>($"select id, note from orders where id = {id}");
    |                                                     ^^^^^^ each row is a `Customer`'s
-   = note: add `customer = {who}` to its `where`, where `who` is a `Customer`
+   = note: add `and customer = {who}` to its `where`, where `who` is a `Customer`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
 error[C0319]: this reads `lines`, and doesn't say whose
@@ -27,7 +27,7 @@ error[C0319]: this reads `lines`, and doesn't say whose
    |
 16 |     => await db.Query<Line>($"select item from lines where order_id = {order}");
    |                                                ^^^^^ each row is a `Customer`'s
-   = note: add `order_id in (select id from orders where customer = {me})` to its `where`, where `me` is a `Customer`
+   = note: add `and order_id in (select id from orders where customer = {me})` to its `where`, where `me` is a `Customer`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
 error[C0319]: this reads `lines`, and doesn't say whose
@@ -35,7 +35,7 @@ error[C0319]: this reads `lines`, and doesn't say whose
    |
 20 |     => await db.Query<Line>("select items.name as item from items left join lines on item = items.name");
    |                                                                             ^^^^^ each row is a `Customer`'s
-   = note: add `and order_id in (select id from orders where customer = {me})` to the `on` of its `left join`, where `me` is a `Customer`
+   = note: add `and lines.order_id in (select id from orders where customer = {me})` to the `on` of its `left join`, where `me` is a `Customer`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
 error[C0319]: this changes `orders`, and doesn't say whose
@@ -43,7 +43,7 @@ error[C0319]: this changes `orders`, and doesn't say whose
    |
 23 |     => await db.Execute($"delete from orders where id = {id} or customer = {me}");
    |                                       ^^^^^^ each row is a `Customer`'s
-   = note: add `customer = {me}` to its `where`, where `me` is a `Customer`
+   = note: put its `where` in brackets, and add `and customer = {me}` after them, where `me` is a `Customer`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
 error[C0319]: this adds a row to `lines`, and doesn't say whose it is
@@ -67,7 +67,7 @@ error[C0319]: the row in the way may be another `Customer`'s, and this would wri
    |
 33 |         insert into orders (id, customer) values ({id}, {me})
    |                     ^^^^^^ each row is a `Customer`'s
-   = note: end it with `where orders.customer = excluded.customer`, or name a key that has `customer` in it
+   = note: end it with `where orders.customer = excluded.customer`, or name a key that has `customer` in it, with no `collate`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
 error[C0311]: this is `Customer?`, and rows are asked for by who owns them
@@ -82,7 +82,7 @@ error[C0319]: this changes `lines`, and doesn't say whose
    |
 42 |     return (await db.Transaction(tx => tx.Execute("delete from lines where true")))?;
    |                                                                ^^^^^ each row is a `Customer`'s
-   = note: add `order_id in (select id from orders where customer = {me})` to its `where`, where `me` is a `Customer`
+   = note: add `and order_id in (select id from orders where customer = {me})` to its `where`, where `me` is a `Customer`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
 error[C0261]: `Report` calls `Total`, which uses Db.Read, EveryOwner

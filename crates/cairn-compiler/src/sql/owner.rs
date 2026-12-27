@@ -11,11 +11,12 @@
 //! and an `on`, which for a `left join` says something of the table it joins and of no other.
 //! Whatever isn't understood is no tie, so the statement is refused rather than let through.
 
-use super::ast::{Bin, Expr, ExprKind, Item, Name, Select, Span, SqlType};
+use super::ast::{Bin, Expr, ExprKind, Item, Name, OnChange, Select, Span, SqlType};
 use super::check::{Checker, Source};
 use super::lexer::Lexed;
-use super::schema::{same, Schema, Table};
+use super::schema::{same, ForeignKey, Schema, Table};
 use super::{At, Fault, SqlError};
+use std::collections::{HashMap, HashSet};
 
 /// Whose a table's rows are, as a migration says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +67,12 @@ pub enum Reach {
     Meets,
     /// `set customer = ...`: a row given to somebody.
     Gives,
+    /// A new row whose owner is by its own number, given a value that may be null: SQLite
+    /// numbers the row itself then, and that may be the number of another's.
+    Numbers,
+    /// Rows of this table that refer to those deleted or changed, by what its foreign key
+    /// does then.
+    Falls,
 }
 
 /// One owned table that a statement names, for the program to show whose rows are meant.
@@ -82,7 +89,47 @@ pub struct Tie {
     pub owner: String,
     /// The `{...}` that each tie it, if they are of that type. None: nothing does.
     pub holes: Vec<u32>,
+    /// What the statement calls the table, where its columns need that before them.
+    pub named: Option<String>,
+    pub filter: Filter,
+    /// For `Falls`: why these rows change.
+    pub falls: Option<Fall>,
 }
+
+/// Whether a statement has a `where` that a condition could be added to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    No,
+    Yes,
+    /// One with an `or`, which has to go in brackets first.
+    Or,
+}
+
+impl Filter {
+    fn of(e: Option<&Expr>) -> Filter {
+        match e.map(|e| &e.kind) {
+            None => Filter::No,
+            Some(ExprKind::Binary(Bin::Or, ..)) => Filter::Or,
+            Some(_) => Filter::Yes,
+        }
+    }
+}
+
+/// What a foreign key does to rows that refer to others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fall {
+    /// `orders.item`.
+    pub key: String,
+    /// `on delete cascade`.
+    pub does: &'static str,
+    /// The key that would keep both rows one owner's, where one can, and the table and columns
+    /// it needs a `unique` on.
+    pub better: Option<(String, String)>,
+}
+
+/// Each owned table by its name in small letters: which column says whose a row is, what that
+/// column holds, and the owner's type.
+pub(super) type Links = HashMap<String, (usize, Role, String)>;
 
 /// `-- owned: orders.customer by Customer`, read.
 struct Said<'a> {
@@ -151,11 +198,19 @@ fn read<'a>(at: &At, text: &'a str) -> Result<Said<'a>, Fault> {
 }
 
 impl Schema {
-    /// The tables with an owner, by their names in small letters.
-    pub(super) fn owned(&self) -> Vec<String> {
-        let owned = |t: &&Table| matches!(t.owner, Some(Owner::By { .. } | Owner::Through { .. }));
-        let names = self.tables().filter(owned);
-        names.map(|t| t.name.to_ascii_lowercase()).collect()
+    /// The tables with an owner, by their names in small letters, each with the comment that
+    /// says so.
+    pub(super) fn owned(&self) -> HashMap<String, String> {
+        let said = |t: &Table| {
+            let (column, how, who) = match t.owner.as_ref()? {
+                Owner::Everyone => return None,
+                Owner::By { column, name } => (column, "by", name),
+                o @ Owner::Through { column } => (column, "through", &self.refers(t, o)?.0.name),
+            };
+            let said = format!("-- owned: {}.{column} {how} {who}", t.name);
+            Some((t.name.to_ascii_lowercase(), said))
+        };
+        self.tables().filter_map(said).collect()
     }
 
     /// The types of the program's that own a table.
@@ -171,19 +226,24 @@ impl Schema {
         self.held_by(table).map(|h| h.owner)
     }
 
-    /// The condition that keeps `table` to the rows of `who`, as SQL.
-    pub fn condition(&self, table: &str, who: &str) -> Option<String> {
+    /// The condition that keeps `table` to the rows of `who`, as SQL. `named` is what the
+    /// statement calls the table, where its column needs that before it.
+    pub fn condition(&self, table: &str, named: Option<&str>, who: &str) -> Option<String> {
         let table = self.table(table)?;
         let held = self.held(table)?;
-        let column = &table.columns[held.link].name;
+        let column = written(&table.columns[held.link].name);
+        let column = match named {
+            Some(name) => format!("{}.{column}", written(name)),
+            None => column,
+        };
         let owner = table.owner.as_ref()?;
         // `customers.id`, and `orders.customer through customers`, hold the owner itself.
         let Role::Key(..) = held.role else {
             return Some(format!("{column} = {{{who}}}"));
         };
         let (to, key) = self.refers(table, owner)?;
-        let theirs = self.condition(&to.name, who)?;
-        let (to, key) = (&to.name, &to.columns[key].name);
+        let theirs = self.condition(&to.name, None, who)?;
+        let (to, key) = (written(&to.name), written(&to.columns[key].name));
         Some(format!(
             "{column} in (select {key} from {to} where {theirs})"
         ))
@@ -194,27 +254,41 @@ impl Schema {
     pub(super) fn say_owners(
         &mut self,
         lx: &Lexed,
-        before: &[String],
+        before: &HashMap<String, String>,
         file: usize,
         last: At,
     ) -> Result<(), Vec<SqlError>> {
         let mut said = Vec::new();
-        for (at, word, text) in &lx.owned {
-            let read = read(at, text);
-            if !word.eq_ignore_ascii_case("owned") {
-                // Any other comment of somebody's, unless it says just what this one would.
-                if read.is_ok() {
-                    let e = SqlError::new(
-                        at.clone(),
-                        format!("`{word}:` says nothing here: the word is `owned:`"),
-                    );
-                    return Err(vec![*e.fix(at.clone(), format!("-- owned: {text}"))]);
-                }
+        for note in &lx.owned {
+            let read = read(&note.at, note.said);
+            if note.right {
+                said.push(read.map_err(|e| vec![*e])?);
                 continue;
             }
-            said.push(read.map_err(|e| vec![*e])?);
+            // A comment like any other, unless it says of a table just what this would.
+            let meant = |s: &Said| {
+                let table = self.table(&s.table)?;
+                s.column
+                    .as_ref()
+                    .is_none_or(|c| table.column(c).is_some())
+                    .then_some(())
+            };
+            if read.ok().as_ref().and_then(meant).is_none() {
+                continue;
+            }
+            let form = format!("-- owned: {}", note.said);
+            let mut e = SqlError::new(
+                note.at.clone(),
+                "this doesn't say whose the rows are: only `-- owned:` does".to_string(),
+            );
+            e = match note.alone {
+                true => e.fix(note.at.clone(), form),
+                false => e.help(format!("Write it on a line of its own: `{form}`.")),
+            };
+            return Err(vec![*e]);
         }
-        let mut done: Vec<String> = Vec::new();
+        let mut done: HashSet<String> = HashSet::new();
+        self.relink();
         // Through another table only once that one is known to have an owner.
         let mut waiting: Vec<&Said> = said.iter().collect();
         while !waiting.is_empty() {
@@ -230,15 +304,15 @@ impl Schema {
             for s in now {
                 let owner = self.owner_said(s).map_err(|e| vec![*e])?;
                 let lower = s.table.to_ascii_lowercase();
-                if done.contains(&lower) {
+                if !done.insert(lower.clone()) {
                     let message = format!("this migration says twice whose `{}` is", s.table);
                     return Err(vec![*SqlError::new(s.at.clone(), message)]);
                 }
                 if let Some(table) = self.table_mut(&lower) {
                     table.owner = Some(owner);
                 }
-                done.push(lower);
             }
+            self.relink();
             waiting = later;
         }
         self.hold_owners(before, file, last)
@@ -310,6 +384,13 @@ impl Schema {
         }
         let owner = Owner::Through { column };
         match self.refers(table, &owner) {
+            // `'Ana'` would find the row of `'ana'`.
+            Some((to, i)) if same(&to.name, parent) && to.columns[i].collated => {
+                Err(no(format!(
+                    "`{}.{}` has a `collate`, by which two owners' names may be the same",
+                    to.name, to.columns[i].name
+                )))
+            }
             Some((to, _)) if same(&to.name, parent) => Ok(owner),
             _ => Err(SqlError::new(s.at.clone(), format!("`{shown}` doesn't refer to `{parent}` with a foreign key of its own"))
                 .help("Only then is there always one row there, whose owner this one's is: `order_id text not null references orders (id)`.")),
@@ -332,13 +413,15 @@ impl Schema {
             Some(name) => name,
             None => to.primary_key.first()?,
         };
-        let i = to.column(name)?;
-        (!to.columns[i].collated).then_some((to, i))
+        Some((to, to.column(name)?))
     }
 
     /// `table` as an owned one, if it is.
     pub(super) fn held(&self, table: &Table) -> Option<Held> {
-        let (link, role, owner) = self.link(table, 0)?;
+        let (link, role, owner) = match &self.links {
+            Some(links) => links.get(&table.name.to_ascii_lowercase()).cloned()?,
+            None => self.link(table, &mut Links::new(), 0)?,
+        };
         Some(Held {
             table: table.name.to_ascii_lowercase(),
             link,
@@ -347,9 +430,22 @@ impl Schema {
         })
     }
 
-    fn link(&self, table: &Table, deep: usize) -> Option<(usize, Role, String)> {
+    /// Works out once whose each table's rows are, for `held`.
+    fn relink(&mut self) {
+        let mut links = Links::new();
+        for table in self.tables() {
+            self.link(table, &mut links, 0);
+        }
+        self.links = Some(links);
+    }
+
+    fn link(&self, table: &Table, links: &mut Links, deep: usize) -> Option<(usize, Role, String)> {
         let owner = table.owner.as_ref()?;
-        match owner {
+        let name = table.name.to_ascii_lowercase();
+        if let Some(known) = links.get(&name) {
+            return Some(known.clone());
+        }
+        let found = match owner {
             Owner::Everyone => None,
             Owner::By { column, name } => Some((
                 table.column(column)?,
@@ -363,7 +459,10 @@ impl Schema {
                     return None;
                 }
                 let (to, key) = self.refers(table, owner)?;
-                let (link, role, name) = self.link(to, deep + 1)?;
+                if to.columns[key].collated {
+                    return None;
+                }
+                let (link, role, name) = self.link(to, links, deep + 1)?;
                 let role = match link == key {
                     // `orders.customer references customers (id)`, and that is the owner.
                     true => role,
@@ -374,22 +473,99 @@ impl Schema {
                 };
                 Some((table.column(column)?, role, name))
             }
+        }?;
+        links.insert(name, found.clone());
+        Some(found)
+    }
+
+    /// Whether a row of `from` that `key` finds for one of `to` is always that one's owner's:
+    /// the key holds the owner's column, and that refers to what says whose the other row is.
+    fn same_owner(&self, key: &ForeignKey, from: &Table, held: &Held, to: &Table) -> bool {
+        let Some(other) = self.held(to) else {
+            return false;
+        };
+        let theirs = match key.to.is_empty() {
+            true => &to.primary_key,
+            false => &key.to,
+        };
+        key.columns.iter().zip(theirs).any(|(own, name)| {
+            let (Some(own), Some(at)) = (from.column(own), to.column(name)) else {
+                return false;
+            };
+            // By that column's own rule a key finds its row.
+            let known = matches!(&held.role, Role::Key(t, k) if *t == other.table && same(k, name));
+            own == held.link
+                && !to.columns[at].collated
+                && (known || at == other.link && held.role == other.role)
+        })
+    }
+
+    /// Each foreign key by the table it refers to, in small letters, with the one it is of.
+    fn referring(&self) -> HashMap<String, Vec<(&Table, &ForeignKey)>> {
+        let mut all: HashMap<String, Vec<(&Table, &ForeignKey)>> = HashMap::new();
+        for from in self.tables() {
+            for key in &from.foreign_keys {
+                let to = all.entry(key.table.to_ascii_lowercase()).or_default();
+                to.push((from, key));
+            }
         }
+        all
+    }
+
+    /// The key to have in place of `key`, which would keep a row of `from` and the one of `to`
+    /// it refers to the same owner's, and what of `to` it needs to be `unique`.
+    fn better(
+        &self,
+        key: &ForeignKey,
+        from: &Table,
+        held: &Held,
+        to: &Table,
+    ) -> Option<(String, String)> {
+        let other = self.held(to).filter(|o| o.role == held.role)?;
+        let (own, their) = (&from.columns[held.link].name, &to.columns[other.link].name);
+        let theirs = match key.to.is_empty() {
+            true => &to.primary_key,
+            false => &key.to,
+        };
+        if key.columns.iter().any(|c| same(c, own)) || theirs.iter().any(|c| same(c, their)) {
+            return None;
+        }
+        let columns = format!("{}, {}", their, theirs.join(", "));
+        let whole = format!(
+            "foreign key ({own}, {}) references {} ({columns})",
+            key.columns.join(", "),
+            to.name
+        );
+        Some((whole, format!("{} ({columns})", to.name)))
     }
 
     /// Whether every table that had an owner still says so, and every one that refers to an
     /// owned table says whose its own rows are.
-    fn hold_owners(&self, before: &[String], file: usize, last: At) -> Result<(), Vec<SqlError>> {
+    fn hold_owners(
+        &self,
+        before: &HashMap<String, String>,
+        file: usize,
+        last: At,
+    ) -> Result<(), Vec<SqlError>> {
+        let lost = |name: &str| {
+            let message =
+                format!("`{name}` had an owner, and after this migration nothing says who it is");
+            SqlError::new(last.clone(), message)
+        };
+        // One made anew in this migration first: those that had their owner through it lost
+        // theirs with it, and have it back once that one has.
+        let anew = self.tables().filter(|t| t.owner.is_none());
+        let mut anew = anew.filter_map(|t| Some((t, before.get(&t.name.to_ascii_lowercase())?)));
+        if let Some((table, said)) = anew.next() {
+            let help = format!("Say it again in this migration, as it was said before: `{said}`.");
+            return Err(vec![*lost(&table.name).help(help)]);
+        }
         for table in self.tables() {
             let name = &table.name;
-            let had = before.contains(&name.to_ascii_lowercase());
             let has = matches!(table.owner, Some(Owner::By { .. } | Owner::Through { .. }));
-            if (has && self.held(table).is_none()) || (had && table.owner.is_none()) {
-                let message = format!(
-                    "`{name}` had an owner, and after this migration nothing says who it is"
-                );
-                return Err(vec![*SqlError::new(last, message).help(format!(
-                    "Say it again in this migration, as for a new table: `-- owned: {name}.customer by Customer`, or `-- owned: {name} by everyone`."
+            if has && self.held(table).is_none() {
+                return Err(vec![*lost(name).help(format!(
+                    "Its owner was found through another table, and that has none now, or `{name}` no longer refers to it. Say whose they are in this migration: `-- owned: {name}.customer by Customer`."
                 ))]);
             }
             if table.owner.is_some() {
@@ -609,7 +785,7 @@ impl Checker<'_> {
                 .map(|(to, _)| to.name.clone()),
             None => None,
         };
-        let tie = Tie {
+        self.note(Tie {
             at: self.lx.at(span),
             reach,
             table: table.name.clone(),
@@ -617,17 +793,25 @@ impl Checker<'_> {
             through,
             owner: held.owner.clone(),
             holes,
-        };
-        // An expression that is grouped by and selected is read twice.
+            named: None,
+            filter: Filter::No,
+            falls: None,
+        });
+    }
+
+    /// Once: an expression that is grouped by and selected is read twice.
+    fn note(&mut self, tie: Tie) {
         if !self.owed.contains(&tie) {
             self.owed.push(tie);
         }
     }
 
     /// Notes each owned table of the innermost level, once its ties are found.
-    pub(super) fn owe_level(&mut self, reach: Reach) {
+    pub(super) fn owe_level(&mut self, reach: Reach, filter: Option<&Expr>) {
         let sources = self.levels.last().map_or(&[][..], |l| &l.sources);
-        let held: Vec<(Span, Reach, Held, Vec<u32>)> = sources
+        // By itself, a column needs no table's name before it; beside `excluded` it does.
+        let several = sources.len() > 1;
+        let held: Vec<(Span, Reach, Held, Vec<u32>, String)> = sources
             .iter()
             .filter(|s| !s.hidden)
             .filter_map(|s| {
@@ -635,11 +819,75 @@ impl Checker<'_> {
                     Reach::Reads if s.null => Reach::Joins,
                     _ => reach,
                 };
-                Some((s.at, reach, s.held.clone()?, s.ties.clone()))
+                Some((s.at, reach, s.held.clone()?, s.ties.clone(), s.name.clone()))
             })
             .collect();
-        for (at, reach, held, ties) in held {
+        for (at, reach, held, ties, name) in held {
+            let before = self.owed.len();
             self.owe(at, reach, &held, ties);
+            if let Some(tie) = self.owed.get_mut(before) {
+                tie.named = several.then_some(name);
+                tie.filter = Filter::of(filter);
+            }
+        }
+    }
+
+    /// Notes the owned tables whose rows change with those of `table`, `deleted` or with these
+    /// columns `set`, by what their foreign keys do then, but for rows that are sure to be the
+    /// same owner's. Whose the rows of `table` are is noted already.
+    pub(super) fn owe_falls(&mut self, table: &Table, at: Span, set: Option<Vec<usize>>) {
+        let schema = self.schema;
+        let referring = schema.referring();
+        let own = schema.held(table).is_some();
+        let mut waiting: Vec<(&Table, Option<Vec<usize>>, bool)> = vec![(table, set, own)];
+        // What has been followed from each table: whether its rows are deleted, and which of
+        // its columns are changed, by any way there.
+        let mut seen: HashMap<(&str, bool), (bool, HashSet<usize>)> = HashMap::new();
+        while let Some((to, set, own)) = waiting.pop() {
+            let known = seen.entry((&to.name, own)).or_default();
+            let set = match set {
+                None if std::mem::replace(&mut known.0, true) => continue,
+                None => None,
+                Some(set) if set.iter().all(|c| known.1.contains(c)) => continue,
+                Some(set) => {
+                    known.1.extend(set);
+                    Some(known.1.iter().copied().collect())
+                }
+            };
+            let keys = referring.get(&to.name.to_ascii_lowercase());
+            for (from, key) in keys.into_iter().flatten().copied() {
+                let Some((changed, does)) = follow(key, from, to, &set) else {
+                    continue;
+                };
+                let Some(held) = schema.held(from) else {
+                    waiting.push((from, changed, false));
+                    continue;
+                };
+                // `set default` on the owner's own column gives the row to that one.
+                let given = does.ends_with("set default")
+                    && from.columns[held.link].default
+                    && changed.as_ref().is_some_and(|c| c.contains(&held.link));
+                if own && !given && schema.same_owner(key, from, &held, to) {
+                    waiting.push((from, changed, true));
+                    continue;
+                }
+                self.note(Tie {
+                    at: self.lx.at(at),
+                    reach: Reach::Falls,
+                    table: from.name.clone(),
+                    column: from.columns[held.link].name.clone(),
+                    through: None,
+                    owner: held.owner.clone(),
+                    holes: Vec::new(),
+                    named: None,
+                    filter: Filter::No,
+                    falls: Some(Fall {
+                        key: format!("{}.{}", from.name, key.columns.join(", ")),
+                        does,
+                        better: schema.better(key, from, &held, to).filter(|_| !given),
+                    }),
+                });
+            }
         }
     }
 
@@ -656,16 +904,28 @@ impl Checker<'_> {
         }
     }
 
-    /// A new row of an owned table, with `value` in its owner's column if anything is. Gives
-    /// the `{...}` that say whose it is.
-    pub(super) fn owe_row(&mut self, held: &Held, at: Span, value: Option<&Expr>) -> Vec<u32> {
-        let holes = value.map_or(Vec::new(), |e| self.written(e, &held.role));
-        self.owe(
-            value.map_or(at, |e| e.span),
-            Reach::Adds,
-            held,
-            holes.clone(),
-        );
+    /// A new row of an owned table, with `value` in its owner's column if anything is, and
+    /// whether that can be null. Gives the `{...}` that say whose it is.
+    pub(super) fn owe_row(
+        &mut self,
+        held: &Held,
+        at: Span,
+        value: Option<(&Expr, bool)>,
+    ) -> Vec<u32> {
+        let holes = value.map_or(Vec::new(), |(e, _)| self.written(e, &held.role));
+        let at = value.map_or(at, |(e, _)| e.span);
+        self.owe_new(held, at, holes, value.is_some_and(|(_, null)| null))
+    }
+
+    /// The same, with what is known of the value: `holes` say whose it is, if it isn't null.
+    fn owe_new(&mut self, held: &Held, at: Span, holes: Vec<u32>, null: bool) -> Vec<u32> {
+        let table = self.schema.table(&held.table);
+        let numbered = table.is_some_and(|t| t.columns[held.link].numbered);
+        if null && numbered && !holes.is_empty() {
+            self.owe(at, Reach::Numbers, held, Vec::new());
+            return Vec::new();
+        }
+        self.owe(at, Reach::Adds, held, holes.clone());
         holes
     }
 
@@ -686,8 +946,59 @@ impl Checker<'_> {
             }
             None => Vec::new(),
         };
-        self.owe(out.map_or(at, |o| o.span), Reach::Adds, held, holes.clone());
-        holes
+        let null = out.is_some_and(|o| o.val.null);
+        self.owe_new(held, out.map_or(at, |o| o.span), holes, null)
+    }
+}
+
+/// A name as SQL takes it: one of its own words needs quotes.
+fn written(name: &str) -> String {
+    let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    match plain && !super::parser::reserved(name) {
+        true => name.to_string(),
+        false => format!("\"{name}\""),
+    }
+}
+
+/// What `key`, a foreign key of `from`, does when rows of `to` are deleted, or have the columns
+/// `set` changed: which of `from`'s columns that changes (`None`: its rows are deleted), and
+/// how the key says so. `None` if it does nothing.
+#[allow(clippy::type_complexity)]
+fn follow(
+    key: &ForeignKey,
+    from: &Table,
+    to: &Table,
+    set: &Option<Vec<usize>>,
+) -> Option<(Option<Vec<usize>>, &'static str)> {
+    let columns = |names: &[String]| names.iter().map(|n| from.column(n)).collect::<Vec<_>>();
+    let own: Vec<Option<usize>> = columns(&key.columns);
+    let Some(set) = set else {
+        let all = Some(own.iter().flatten().copied().collect());
+        return match key.on_delete {
+            OnChange::NoAction | OnChange::Restrict => None,
+            OnChange::Cascade => Some((None, "on delete cascade")),
+            OnChange::SetNull => Some((all, "on delete set null")),
+            OnChange::SetDefault => Some((all, "on delete set default")),
+        };
+    };
+    let theirs = match key.to.is_empty() {
+        true => &to.primary_key,
+        false => &key.to,
+    };
+    let hit = |name: &String| to.column(name).is_some_and(|c| set.contains(&c));
+    if !theirs.iter().any(hit) {
+        return None;
+    }
+    let all = own.iter().flatten().copied().collect();
+    match key.on_update {
+        OnChange::NoAction | OnChange::Restrict => None,
+        OnChange::Cascade => {
+            let changed = own.iter().zip(theirs).filter(|(_, name)| hit(name));
+            let changed = changed.filter_map(|(c, _)| *c).collect();
+            Some((Some(changed), "on update cascade"))
+        }
+        OnChange::SetNull => Some((Some(all), "on update set null")),
+        OnChange::SetDefault => Some((Some(all), "on update set default")),
     }
 }
 

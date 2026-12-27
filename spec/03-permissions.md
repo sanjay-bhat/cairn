@@ -57,7 +57,7 @@ async Result<int, ToolError> CountOpen() uses Tracker.Search {
 - A file declares a capability with a name of two parts or more and, after the colon, the capability of the language it is a narrower one of. Whatever is granted or declared for the wider one covers it: a function that declares `Tool` may call one that uses `Tracker.Search`.
 - The dot rule holds for a declared name as for the language's: `Tracker` covers `Tracker.Search` and `Tracker.Label`, in a `uses` clause and in a grant, and needs no declaration of its own.
 - A declared capability is seen by the whole project. One that a package offers others, written `public`, comes with packages (Phase 8).
-- A name of one part, one whose first part is the language's (`Net.Mine`), a parent that isn't the language's, the same name twice, and two parents in one group are each an error (C0279). `Agent` and `EveryOwner` came after v0.1.0, so a project that opens no `Std.Agents` may have a group called `Agent`, and one that opens no `Std.Db` one called `EveryOwner`.
+- A name of one part, one whose first part is the language's (`Net.Mine`), a parent that isn't the language's, the same name twice, and two parents in one group are each an error (C0279). `Agent` and `EveryOwner` came after v0.1.0, so a project may have a group of either name: `Agent` where it opens no `Std.Agents`, and `EveryOwner` anywhere, which is then the project's name and lifts nothing.
 - **A tool's capability is declared by the file generated from its server's tool list** (`cairn tools`, [chapter 5](05-ai.md#code-mode)): one for each tool, each a narrower one of `Tool`, so that a grant names exactly the tools a program may call.
 
 ## Checking rules

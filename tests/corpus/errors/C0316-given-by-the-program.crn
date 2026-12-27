@@ -29,6 +29,8 @@ let basket = Basket();
 let bare: List<Tool> = [Cancel, Fill];
 // One of the two.
 let half = Cancel with { me = me };
+// None, though there is a `with`.
+let none = Cancel with { };
 // Not the program's, not a parameter, twice, and of another type.
 let wrong = [
     Cancel with { me = me, visit = visit, id = "A-1" },

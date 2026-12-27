@@ -99,9 +99,11 @@ impl Under {
 
     /// Whether the code here has said that it reaches every owner's rows. In a lambda, the
     /// function around it has: it is told there, where the statement is, and not only where
-    /// the lambda is lent.
+    /// the lambda is lent. In a project with a group of its own called that (`ty::NEWER`), the
+    /// name is the project's, and says nothing of whose rows are meant.
     pub(super) fn every_owner(&self, declared: &Declared) -> bool {
-        self.every || self.allows(EVERY_OWNER, declared)
+        let theirs = declared.parent(EVERY_OWNER).is_some();
+        !theirs && (self.every || self.allows(EVERY_OWNER, declared))
     }
 
     /// A lambda's own needs, once its body is checked.

@@ -27,6 +27,12 @@ pub(crate) struct Kept {
     /// The functions that read a top-level value that may hold text and isn't written out
     /// where it is declared: what is in it may have come from outside (decision 0125).
     pub(super) reads: HashSet<String>,
+    /// Each `Tool with { ... }` that is given something that may hold text from outside
+    /// (decision 0128), by where the first of what it is given is named.
+    pub(super) given: HashMap<u32, Given>,
+    /// The tools that are given something that can be changed in place, or whose type doesn't
+    /// say: what they do to it is there after the call.
+    pub(super) given_open: HashSet<String>,
     /// The keys that the bodies of the file's declarations are checked under, by the two keys
     /// a mention may have (`decl_key`). What has no body in Cairn (an `extern`) has one with
     /// nothing in it.
@@ -41,6 +47,12 @@ pub(crate) struct Kept {
     /// Where the code checked under each key is, and whether its types are its callers': what
     /// `unfollowed.rs` holds the compiled program against. Kept in debug builds only.
     pub(crate) places: Vec<(Span, String, bool)>,
+}
+
+/// A tool given text that may be from outside, and the functions it is written in.
+pub(super) struct Given {
+    pub(super) tool: String,
+    pub(super) by: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -100,6 +112,12 @@ impl Kept {
     pub(super) fn unsure(&self) -> HashSet<Unless> {
         let all = self.touches.values().flatten();
         all.filter_map(|t| t.unless.clone()).collect()
+    }
+
+    /// Whether what a tool is given there may hold text from outside: `at` is the place of
+    /// the first name in its `with { ... }`.
+    pub(crate) fn brings_text(&self, at: u32) -> bool {
+        self.given.contains_key(&at)
     }
 
     pub(crate) fn number(&self) -> usize {
@@ -322,13 +340,19 @@ pub(crate) fn tools_count_as(
             found
         };
     let read = files.iter().flat_map(|f| &f.reads).map(String::as_str);
-    let changes = comes_to(|d| d.changes, |d| d.uses_change, Vec::new());
+    // Whoever makes a tool of what may be from outside may hand on what it gives.
+    let given = files.iter().flat_map(|f| f.given.values());
+    let given = given.filter(|g| own.get(&g.tool).is_none_or(|d| d.outside.is_none()));
+    let read = read.chain(given.flat_map(|g| &g.by).map(String::as_str));
+    let open = files.iter().flat_map(|f| &f.given_open).map(String::as_str);
+    let changes = comes_to(|d| d.changes, |d| d.uses_change, open.collect());
     let outside = comes_to(|d| d.outside, |d| d.uses_outside, read.collect());
-    own.keys()
-        .map(|tool| {
+    own.iter()
+        .map(|(tool, declared)| {
             let said = Said {
                 changes: changes.contains(tool),
                 outside: outside.contains(tool),
+                settled: declared.outside.is_some(),
             };
             (tool.clone(), said)
         })

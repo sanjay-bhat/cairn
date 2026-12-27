@@ -106,7 +106,7 @@ extend Shape : HasArea {
 public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
 ```
 
-**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field.
+**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field. In the same way a call with type arguments, `Same<int>(2)`, is a generic method of the type, or else a function or a type of that name: any other member called `Same` takes none, and is passed over.
 
 **A call may name its arguments:** `Point(Y: 2.0, X: 1.0)`. Those without a name fill the parameters from the first, wherever they're written, so `Point(Y: 2.0, 1.0)` is the same point. Arguments are worked out in the order they're written.
 

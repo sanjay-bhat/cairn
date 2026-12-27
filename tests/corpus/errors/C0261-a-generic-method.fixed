@@ -1,0 +1,8 @@
+// The method is called, not the function of the same name, so its `uses` is what counts.
+using Std.Time;
+long Now<T>(T x) => 0L;
+class P {
+    long Now<T>(T x) uses Clock => Time.Now().UnixMilliseconds;
+    long Go() uses Clock { return Now<int>(4); }
+}
+Console.Print($"{P().Go() > 0L}");

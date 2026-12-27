@@ -6644,6 +6644,11 @@ impl Checker<'_> {
     /// member of the type the code is in, a top-level function or a type, in the order
     /// the checker itself looks. Every path that resolves a bare name calls this once.
     fn note_name(&mut self, id: &Ident) {
+        self.note_name_as(id, true);
+    }
+
+    /// The same, where `members` says whether it may be a member of the type the code is in.
+    fn note_name_as(&mut self, id: &Ident, members: bool) {
         if let Some(l) = self.lookup_local(&id.name) {
             let def = l.def;
             if !def.is_empty() {
@@ -6652,7 +6657,7 @@ impl Checker<'_> {
             self.touch_value(id, false);
             return;
         }
-        let named = if self.self_member(&id.name).is_some() {
+        let named = if members && self.self_member(&id.name).is_some() {
             // In an `extend` block of another file than the member's, say.
             if let Some(owner) = self.ctx.self_def.clone() {
                 self.reach(&owner, &id.name, id.span);
@@ -6691,6 +6696,30 @@ impl Checker<'_> {
         if self.ctx.self_def.is_some() {
             self.resolved.insert((span.start, span.end), r);
         }
+    }
+
+    /// The method `name` of the type the code is in, and that type.
+    fn own_method(&self, name: &str) -> Option<(String, FnSig)> {
+        let owner = self.ctx.self_def.clone()?;
+        let sig = self.method_of(&owner, name)?;
+        Some((owner, sig))
+    }
+
+    /// A call of it by its bare name with type arguments: `Same<int>(2)`.
+    fn own_call(
+        &mut self,
+        owner: &str,
+        sig: &FnSig,
+        tys: Vec<Ty>,
+        args: &[Arg],
+        id: &Ident,
+        span: Span,
+    ) -> Ty {
+        let subst = match &self.ctx.self_ty {
+            Some(Ty::Named(n, targs)) if n == owner => self.type_subst(n, targs),
+            _ => Vec::new(),
+        };
+        self.call_sig(sig, &subst, Some(&tys), args, &id.name, span)
     }
 
     /// What kind of member of the current type `name` is, if it is one.
@@ -8560,8 +8589,19 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 if let ExprKind::Name(id) = &base.kind {
-                    self.note_name(id);
+                    // Type arguments are for what takes some. A generic method of the type
+                    // the code is in comes first, as it does without them, and any other
+                    // member of that name is passed over. The code generator has the same
+                    // order (`FnGen::called`): where the two differed, a call was checked as
+                    // a function's and ran the method's code, whatever that used.
+                    let own = self.own_method(&id.name);
+                    let own = own.filter(|(_, sig)| !sig.generics.is_empty());
+                    self.note_name_as(id, own.is_some());
                     if self.lookup_local(&id.name).is_none() {
+                        if let Some((owner, sig)) = own {
+                            self.value(base, None);
+                            return self.own_call(&owner, &sig, tys, args, id, span);
+                        }
                         if self.def(&id.name).is_some() {
                             let full = self.full(&id.name);
                             return self.construct(&full, Some(tys), args, expected, span, id.span);
@@ -8694,20 +8734,14 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Unknown;
                 }
-                // A method of the type the code is in, called by its bare name with type
-                // arguments (`Same<int>(2)`): checked like any call, their number included.
+                // A method of the type the code is in that takes no type arguments, and is
+                // given some: checked like any call, their number included.
                 if let ExprKind::Name(id) = &base.kind {
-                    let own = self.ctx.self_def.clone().and_then(|n| {
-                        let sig = self.method_of(&n, &id.name)?;
-                        Some((n, sig))
-                    });
-                    if let (Some((owner, sig)), None) = (own, self.lookup_local(&id.name)) {
-                        let subst = match &self.ctx.self_ty {
-                            Some(Ty::Named(n, targs)) if *n == owner => self.type_subst(n, targs),
-                            _ => Vec::new(),
-                        };
+                    if let (Some((owner, sig)), None) =
+                        (self.own_method(&id.name), self.lookup_local(&id.name))
+                    {
                         self.value(base, None);
-                        return self.call_sig(&sig, &subst, Some(&tys), args, &id.name, span);
+                        return self.own_call(&owner, &sig, tys, args, id, span);
                     }
                 }
                 // Type arguments on something that takes none: `None<T>(n)`, `x<int>()`.

@@ -1,0 +1,8 @@
+error[C0261]: `Go` calls `Now`, which uses Clock
+  --> errors/C0261-a-generic-method.crn:6:24
+   |
+ 6 |     long Go() { return Now<int>(4); }
+   |                        ^^^^^^^^^^^ uses Clock
+help: declare it on `Go`
+ 6 |     long Go() uses Clock { return Now<int>(4); }
+

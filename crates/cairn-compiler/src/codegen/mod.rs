@@ -3262,24 +3262,38 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// program has no local, function, type, or method of the type it is written in, by
     /// that name. The call and `makes_buffer` both ask this, so that a buffer a program's
     /// own `Bytes` gave is never freed as a temporary of the language's.
-    pub(super) fn language_s_own(&self, name: &str) -> bool {
+    ///
+    /// `typed` says that the call has type arguments (`Buffer<int>(n)`).
+    pub(super) fn language_s_own(&self, name: &str, typed: bool) -> bool {
         let method = match (&self.owner, self.not_the_interfaces(name)) {
-            (Some(owner), false) => self.m.method_sig(owner, name).is_some(),
+            (Some(owner), false) => self
+                .m
+                .method_sig(owner, name)
+                .is_some_and(|sig| !typed || !sig.generics.is_empty()),
             _ => false,
         };
-        self.lookup(name).is_none()
+        self.called(name, typed).is_none()
             && self.fn_index(name).is_none()
             && !self.has_type(name)
             && !method
     }
 
+    /// The variable a call by the bare `name` calls, if it calls one. With type arguments,
+    /// `typed`, a field of the type the code is in is passed over, as the checker does: what
+    /// takes them is a generic method, a function or a type.
+    fn called(&self, name: &str, typed: bool) -> Option<Var> {
+        self.lookup(name)
+            .filter(|v| !(typed && matches!(v, Var::Field { .. })))
+    }
+
     fn makes_buffer_inner(&self, e: &Expr) -> bool {
-        let builtin = |name: &str| self.language_s_own(name);
         match &e.kind {
             ExprKind::Call { callee, args } => match &callee.kind {
-                ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1 && builtin("Bytes"),
+                ExprKind::Name(id) => {
+                    id.name == "Bytes" && args.len() == 1 && self.language_s_own("Bytes", false)
+                }
                 ExprKind::Generic { base, .. } => {
-                    matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && builtin("Buffer"))
+                    matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && self.language_s_own("Buffer", true))
                 }
                 ExprKind::Field { base, name } => matches!(
                     (self.ty(base), name.name.as_str()),
@@ -5098,6 +5112,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         // `Id<int>(1)` and `Box<int>(1)`: the checker recorded the types with the call.
+        let typed = matches!(&callee.kind, ExprKind::Generic { base, .. }
+            if matches!(base.kind, ExprKind::Name(_)));
         let callee = match &callee.kind {
             ExprKind::Generic { base, .. }
                 if matches!(base.kind, ExprKind::Name(_) | ExprKind::Field { .. }) =>
@@ -5113,13 +5129,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             // The language's own, unless the program has declared the name: a function
             // called `Bytes` that gave a buffer was passed over for this, without a word.
             // (`makes_buffer` asks the same, and the two change together.)
-            if ["Bytes", "Buffer"].contains(&id.name.as_str()) && self.language_s_own(&id.name) {
+            if ["Bytes", "Buffer"].contains(&id.name.as_str())
+                && self.language_s_own(&id.name, typed)
+            {
                 return self.new_buffer(&here, &length.value, span);
             }
         }
         // `Set<int>()`, `Deque<Job>()`, `Map<string, int>()`, `List<int>()`: an empty one.
         if let (ExprKind::Name(id), true) = (&callee.kind, args.is_empty()) {
-            if self.lookup(&id.name).is_none() {
+            if self.called(&id.name, typed).is_none() {
                 match (id.name.as_str(), &here) {
                     ("Map", Ty::Map(..)) | ("Set", Ty::Set(_)) => return self.new_map(&here, span),
                     ("Deque", Ty::Deque(_)) => return self.new_deque(&here, span),
@@ -5129,7 +5147,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         match &callee.kind {
-            ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
+            ExprKind::Name(id) if self.called(&id.name, typed).is_none() => {
                 // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases before anything
                 // a type declares, as the checker has it (`builtin_ctor`): a method named
                 // `Err` is reached as `this.Err(...)`.
@@ -5148,7 +5166,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 // Inside a method, the type's own methods come next, as in the checker.
                 let mine = !self.not_the_interfaces(&id.name);
                 if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
-                    if let Some(sig) = self.m.method_sig(&owner, &id.name) {
+                    let sig = self.m.method_sig(&owner, &id.name);
+                    if let Some(sig) = sig.filter(|s| !typed || !s.generics.is_empty()) {
                         if !sig.is_static {
                             self.emit(Instruction::LocalGet(this));
                         }

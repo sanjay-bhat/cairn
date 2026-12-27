@@ -1,0 +1,16 @@
+// The standard library's own hidden types have names no program can write, so a program may
+// have types called what they are called in the library's source.
+using Std.Agents;
+using Std.Ai;
+
+record AgentStep(int Number);
+record ToolSaid(string Text);
+record LlmFailure(string Why);
+enum AgentTurn { Mine, Yours }
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+let tools: List<Tool> = [Closes];
+Console.Print($"{tools.Count} tool: {AgentStep(1)} {ToolSaid("hello")} {LlmFailure("none")} {AgentTurn.Yours}");

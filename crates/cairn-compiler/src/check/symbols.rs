@@ -678,15 +678,9 @@ impl Resolver<'_> {
                         if let Some(ns) = super::std_ns::declaring(&written) {
                             // The standard library's, in a file that hasn't opened it: as
                             // `needs_using` says of one used as a value.
-                            d = d
-                                .with_label(format!("`{written}` is in `{}`", ns.path))
-                                .with_certain_fix(
-                                    format!("add `using {};` at the top of the file", ns.path),
-                                    vec![Edit {
-                                        span: Span::at(crate::diag::file_base(path.span.file())),
-                                        replacement: format!("using {};\n", ns.path),
-                                    }],
-                                );
+                            let file = Span::at(crate::diag::file_base(path.span.file()));
+                            let types = self.type_names.keys();
+                            d = super::std_ns::not_opened(d, ns, &written, file, types);
                         } else if let Some(s) = suggest(&written, candidates) {
                             d = d.with_fix(
                                 format!("change it to `{s}`"),

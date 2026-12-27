@@ -24,7 +24,8 @@ pub struct Namespace {
     /// The file number its spans are in.
     pub file: usize,
     pub src: &'static str,
-    /// The types it declares, which a program sees when it opens it.
+    /// Its `public` types, which a program sees when it opens it. Its others are under
+    /// names no program can write (`parsed`), so a program's own can have theirs.
     pub names: &'static [&'static str],
     /// Whether every program opens it without a `using`: the types the language declares
     /// in Cairn (`ToolError`, decision 0093).
@@ -257,7 +258,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Tools",
         file: FIRST_FILE + 7,
         src: include_str!("../std/tools.crn"),
-        names: &["BudgetSpent", "Tools"],
+        names: &["Tools"],
         always: false,
     },
     // `Secret<T>` (decision 0100), which every program sees too.
@@ -281,7 +282,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Ai",
         file: FIRST_FILE + 10,
         src: include_str!("../std/ai.crn"),
-        names: &["Llm", "LlmAnswered", "LlmFailure", "ModelError"],
+        names: &["Llm", "ModelError"],
         always: false,
     },
     // The project's database (decision 0113).
@@ -297,18 +298,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Agents",
         file: FIRST_FILE + 12,
         src: include_str!("../std/agents.crn"),
-        names: &[
-            "Agent",
-            "AgentCall",
-            "AgentError",
-            "AgentSaid",
-            "AgentStep",
-            "AgentTool",
-            "AgentTurn",
-            "Tool",
-            "ToolCall",
-            "ToolSaid",
-        ],
+        names: &["Agent", "AgentError", "Tool", "ToolCall"],
         always: false,
     },
     #[cfg(test)]
@@ -316,7 +306,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.SchemaTest",
         file: FIRST_FILE + 13,
         src: crate::schema::tests::LIBRARY,
-        names: &["Answered", "SchemaTest"],
+        names: &["SchemaTest"],
         always: false,
     },
 ];
@@ -514,10 +504,62 @@ pub fn parsed(ns: &Namespace) -> &'static File {
     static FILES: [OnceLock<File>; NAMESPACES.len()] =
         [const { OnceLock::new() }; NAMESPACES.len()];
     FILES[ns.file - FIRST_FILE].get_or_init(|| {
-        let (file, diags) = crate::syntax::parse_file_at(ns.src, file_base(ns.file));
+        let base = file_base(ns.file);
+        let (file, _) = crate::syntax::parse_file_at(ns.src, base);
+        let own: Vec<&str> = types(&file)
+            .filter(|(_, public)| !public)
+            .map(|(name, _)| name)
+            .collect();
+        let (file, diags) = crate::syntax::parse_file_with(ns.src, base, &|name| {
+            own.contains(&name).then(|| format!("the library's {name}"))
+        });
         debug_assert!(diags.is_empty(), "{}: {diags:?}", ns.path);
         file
     })
+}
+
+/// The types `file` declares, and whether each is `public`.
+fn types(file: &File) -> impl Iterator<Item = (&str, bool)> {
+    file.decls.iter().filter_map(|d| match d {
+        TopDecl::Item(item) => Some((type_name(&item.kind)?, item.public)),
+        _ => None,
+    })
+}
+
+/// The program's own type that keeps it from having `ns`, by its short name: one with the
+/// name of a type there (`opened_directly`). `declared` is every type the check knows of.
+pub fn kept_out_by<'a>(
+    ns: &Namespace,
+    declared: impl Iterator<Item = &'a String>,
+) -> Option<&'a str> {
+    let mut own: Vec<&str> = declared.map(|n| crate::project::short(n)).collect();
+    own.sort_unstable();
+    own.into_iter().find(|name| ns.names.contains(name))
+}
+
+/// What to say of `name`, a type of `ns`, in a program that doesn't have `ns`: the line
+/// that opens it, or, where one of the program's own types keeps it out, which.
+pub fn not_opened<'a>(
+    d: Diagnostic,
+    ns: &Namespace,
+    name: &str,
+    file: Span,
+    declared: impl Iterator<Item = &'a String>,
+) -> Diagnostic {
+    let d = d.with_label(format!("`{name}` is in `{}`", ns.path));
+    match kept_out_by(ns, declared) {
+        Some(own) => d.with_note(format!(
+            "`{}` has a type `{own}` too, and a program that declares one of its own can't open it: call yours something else",
+            ns.path
+        )),
+        None => d.with_certain_fix(
+            format!("add `using {};` at the top of the file", ns.path),
+            vec![Edit {
+                span: file,
+                replacement: format!("using {};\n", ns.path),
+            }],
+        ),
+    }
 }
 
 /// A namespace's own check, made once: what its declarations are, and the types of its
@@ -728,18 +770,17 @@ mod tests {
         }
     }
 
-    /// The types each namespace lists are the ones its file declares, so a program that
-    /// opens it sees exactly those, and "add `using`" names the right one.
+    /// The types each namespace lists are its file's `public` ones, so a program that opens
+    /// it sees exactly those, and "add `using`" names the right one. The others can't be
+    /// written: a program may have an `AgentStep` of its own, and can't make the library's.
     #[test]
     fn each_namespace_lists_the_types_it_declares() {
         for ns in &NAMESPACES {
-            let mut declared: Vec<&str> = parsed(ns)
-                .decls
-                .iter()
-                .filter_map(|d| match d {
-                    TopDecl::Item(item) => type_name(&item.kind),
-                    _ => None,
-                })
+            let hidden = |name: &str| name.starts_with("the library's ");
+            assert!(types(parsed(ns)).all(|(name, public)| public != hidden(name)));
+            let mut declared: Vec<&str> = types(parsed(ns))
+                .filter(|(_, public)| *public)
+                .map(|(name, _)| name)
                 .collect();
             declared.sort();
             let mut listed = ns.names.to_vec();

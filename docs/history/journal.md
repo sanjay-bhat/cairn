@@ -6075,3 +6075,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Decided.** The model works with nothing but its tools and its words, and when it calls no more tools it is asked once more, for its answer in the form. It may still use a tool then, since only then does it see what the answer needs. A typed answer costs one question more, and that one is read at the full price, because a provider's cache is kept for one form.
 - **Not taken.** An extra tool called `answer`, as some libraries have it: a conversation's tools can't change from one question to the next. And telling the model the form in words from the start, which the last question makes unnecessary until something shows otherwise.
 - **Not tried yet** on a real model: the last question of a record. Stand-ins for both providers go through it, and the test fails if a form is ever sent with tools before the model has said that it is done.
+
+## 2026-12-26: twenty calls that used to build
+
+- **What went wrong.** Earlier today `ages.Get<int>("Al")` became an error, on the grounds that such a call never built. That was tried on `xs.Count<int>(4)` and `xs.Select<int>(f)`, which don't, and on nothing else. A reviewer tried the rest with v0.1.0: more than twenty of them build there and do what they say, the type arguments doing nothing. [Our own promise](../promises.md) is that a program that builds keeps building.
+- **Decided.** A warning, C0318, with a fix that takes them out, and the program is built without them. That goes for `xs.Select<int>(f)` as well, which v0.1.0 couldn't build. C# writes it so, and what it means is plain.
+- **Not taken.** The error, named in the release's notes as a fix may be. The promise allows that for a program that built only because of a bug, and it would have broken working programs over something that does no harm.
+- **Learned.** "It never built" is a claim about every program there is. Ask the released version, with more than the two programs that led there.

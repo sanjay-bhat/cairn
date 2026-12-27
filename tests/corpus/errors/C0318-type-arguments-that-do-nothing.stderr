@@ -1,0 +1,53 @@
+warning[C0318]: `Select` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:5:28
+   |
+ 5 | let doubled = prices.Select<int>(p => p * 2);
+   |                            ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 5 | let doubled = prices.Select(p => p * 2);
+
+warning[C0318]: `First` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:6:25
+   |
+ 6 | let first = prices.First<int>().Unwrap<int>();
+   |                         ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 6 | let first = prices.First().Unwrap<int>();
+
+warning[C0318]: `Unwrap` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:6:39
+   |
+ 6 | let first = prices.First<int>().Unwrap<int>();
+   |                                       ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 6 | let first = prices.First<int>().Unwrap();
+
+warning[C0318]: `Get` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:8:20
+   |
+ 8 | let ana = names.Get<int>("ana");
+   |                    ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 8 | let ana = names.Get("ana");
+
+warning[C0318]: `Repeat` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:9:22
+   |
+ 9 | let line = "-".Repeat<string>(10);
+   |                      ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 9 | let line = "-".Repeat(10);
+
+error[C0207]: `Count` is `int`, which can't be called
+  --> errors/C0318-type-arguments-that-do-nothing.crn:10:13
+   |
+10 | let count = prices.Count<int>(4);
+   |             ^^^^^^^^^^^^^^^^^^^^ not a function
+   = note: `Count` is how many there are; `xs.CountWhere(x => x > 1)` counts the ones that fit
+
+error[C0203]: `List<int>` has no member `Total`
+  --> errors/C0318-type-arguments-that-do-nothing.crn:11:22
+   |
+11 | let missing = prices.Total<int>();
+   |                      ^^^^^ not in the standard library
+

@@ -8715,7 +8715,6 @@ impl Checker<'_> {
                         self.args_unknown(args);
                         return Ty::Unknown;
                     }
-                    let before = self.diags.len();
                     let bt = self.receiver(inner);
                     if self.is_js_value(&bt) {
                         return self.js_value_call(name, Some(&tys), args, span);
@@ -8724,7 +8723,8 @@ impl Checker<'_> {
                         self.reach_added(&bt, name);
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
                     }
-                    if self.memberless(&bt, &name.name) {
+                    let timed = matches!(bt, Ty::Task(_)) && name.name == "WithTimeout";
+                    if !timed && self.memberless(&bt, &name.name) {
                         self.no_members(&bt, name);
                         self.args_unknown(args);
                         return Ty::Unknown;
@@ -8764,35 +8764,45 @@ impl Checker<'_> {
                             );
                         }
                     }
-                    // `xs.Count<int>(4)`, `xs.Select<int>(f)`: nothing the language's own types
-                    // have takes type arguments. Read as the call without them, which says
-                    // what else is wrong with it, or else that they are too many (fuzz seed
-                    // 1730: it checked clean, and couldn't be built).
+                    // `xs.Count<int>(4)`, `xs.Get<int>("a")`: nothing the language's own types
+                    // have takes type arguments. Read as the call without them, which is what
+                    // is built, and which says what else is wrong with it (fuzz seed 1730:
+                    // the first checked clean, and couldn't be built). A warning, since the
+                    // second always ran.
                     let language_s = !bt.is_vague()
                         && !matches!(
                             bt,
                             Ty::Named(..) | Ty::TypeName(_) | Ty::Param(_) | Ty::Never
                         );
                     if language_s {
-                        self.diags.truncate(before);
-                        let t = self.call_of(base, args, expected, span);
-                        if self.diags.len() == before {
-                            let given = Span::new(base.span.end as usize, callee.span.end as usize);
-                            self.err(
-                                Diagnostic::error(
-                                    "C0205",
-                                    format!("`{}` takes no type arguments", name.name),
-                                    given,
-                                )
-                                .with_label("the values say what the types are")
-                                .with_certain_fix(
+                        let before = self.errors;
+                        let t = if timed {
+                            self.with_timeout(inner, name, args, span)
+                        } else {
+                            self.receiver = members::receiver(inner);
+                            self.call_member(bt, name, args, expected, span)
+                        };
+                        if self.errors == before {
+                            let given = Span::new(name.span.end as usize, callee.span.end as usize);
+                            let mut d = Diagnostic::warning(
+                                "C0318",
+                                format!("`{}` takes no type arguments", name.name),
+                                given,
+                            )
+                            .with_label("these do nothing: the values say what the types are");
+                            // Not what somebody wrote about them, in a comment.
+                            let from = given.start as usize - self.base as usize;
+                            let text = &self.src[from..given.end as usize - self.base as usize];
+                            if !text.contains("/*") && !text.contains("//") {
+                                d = d.with_certain_fix(
                                     "leave them out",
                                     vec![Edit {
                                         span: given,
                                         replacement: String::new(),
                                     }],
-                                ),
-                            );
+                                );
+                            }
+                            self.err(d);
                         }
                         return t;
                     }

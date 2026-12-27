@@ -1,0 +1,7 @@
+Some(30) true true
+[1, 2, 3, 4] true Some(1) Some(4) 10 Some(4)
+true true true
+Some("wash") 4
+a-b AB Some(2) a+b
+[4, 6]
+Ok(5)

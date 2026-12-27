@@ -1,8 +1,9 @@
 // What the language's own types have takes no type arguments: the values say what the types
-// are. One that also gets something else wrong is told of that (fuzz seed 1730).
+// are. They do nothing, and v0.1.0 built such calls, so it is a warning. One that also gets
+// something else wrong is told of that (fuzz seed 1730).
 let prices = [3, 1, 2];
 let doubled = prices.Select(p => p * 2);
-let first = prices.First().Unwrap<int>();
+let first = prices.First().Unwrap();
 let names = ["ana": 1];
 let ana = names.Get("ana");
 let line = "-".Repeat(10);

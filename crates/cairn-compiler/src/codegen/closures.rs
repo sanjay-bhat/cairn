@@ -17,7 +17,7 @@ use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
 use crate::syntax::walk;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use wasm_encoder::{FieldType, HeapType, Instruction as I, RefType, StorageType, ValType};
 
 fn field(vt: ValType, mutable: bool) -> FieldType {
@@ -498,19 +498,46 @@ impl FnGen<'_, '_> {
     /// is where the checker found a `Tool` wanted (decision 0125).
     pub(super) fn named_fn(&mut self, i: usize, span: Span) -> R<Ty> {
         match self.m.types.at(span) {
-            Ty::Named(n, _) if n == tool::TOOL => self.tool_value(i, span),
+            Ty::Named(n, _) if n == tool::TOOL => self.tool_value(i, &[], span),
             _ => self.fn_value(i, span),
+        }
+    }
+
+    /// The function `e` names, by its short name or in full.
+    pub(super) fn function_of(&self, e: &Expr) -> Option<usize> {
+        match &e.kind {
+            ExprKind::Name(id) if self.lookup(&id.name).is_none() => self.fn_index(&id.name),
+            ExprKind::Field { .. } => {
+                let full = self.written_in_full(e)?;
+                self.m.fn_names.get(full.as_str()).copied()
+            }
+            _ => None,
         }
     }
 
     /// The `[Tool]` function `i` as a `Tool` (decision 0125): what `Std.Agents`' `Tool.Made`
     /// makes of its name, its comment, the schema of its arguments, and a function from the
-    /// record of those to what it gives, which is written here.
-    fn tool_value(&mut self, i: usize, span: Span) -> R<Ty> {
+    /// record of those to what it gives, which is written here. `ours` are the parameters the
+    /// program gives (decision 0128): the function keeps them, as a lambda keeps what it
+    /// mentions, and the record hasn't got them.
+    pub(super) fn tool_value(&mut self, i: usize, ours: &[(Ident, Expr)], span: Span) -> R<Ty> {
         let f = &self.m.fns[i];
         let (decl, params, ret) = (f.decl, f.params.clone(), f.ret.clone());
         let name = decl.name.name.clone();
         let given = Ty::Named(tool::arguments(&name), Vec::new());
+        // Worked out first, in the order they are written.
+        let mut kept: HashMap<&str, (u32, ValType)> = HashMap::new();
+        for (field, value) in ours {
+            let at = decl.params.iter().position(|p| p.name.name == field.name);
+            let ty = params.get(at.ok_or(())?).ok_or(())?;
+            let vt = self.valtype(ty, value.span)?.ok_or(())?;
+            if self.expr_as(value, ty)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            let local = self.new_local(vt);
+            self.emit(I::LocalSet(local));
+            kept.insert(&field.name, (local, vt));
+        }
         let file = self.m.file;
         let said = *self.m.tools_count_as().get(&name).ok_or(())?;
         let docs = self
@@ -538,6 +565,27 @@ impl FnGen<'_, '_> {
         let Some((sig_params, sig_results)) = self.m.gc[base as usize + 1].func.clone() else {
             return Err(());
         };
+        // The function's own type, with what the program gave after its two ways in.
+        let mut env = base;
+        let mut fields = self.m.gc[base as usize].fields.clone();
+        let fixed = fields.len() as u32;
+        let mut order: Vec<(&str, (u32, ValType))> = Vec::new();
+        for p in &decl.params {
+            if let Some((name, at)) = kept.get_key_value(p.name.name.as_str()) {
+                order.push((name, *at));
+                fields.push(field(at.1, false));
+            }
+        }
+        if !order.is_empty() {
+            env = self.m.gc.len() as u32;
+            self.m.gc.push(GcDef {
+                fields,
+                is_final: true,
+                supertype: Some(base),
+                func: None,
+                array: false,
+            });
+        }
         let ways = [0, 1].map(|_| {
             let id = self.m.lambdas;
             self.m.lambdas += 1;
@@ -550,9 +598,23 @@ impl FnGen<'_, '_> {
             let results = self.valtype(&ret, span)?.into_iter().collect();
             let mut g = FnGen::new(&mut *self.m, ret.clone(), false);
             g.nparams = sig_params.len() as u32;
-            for (at, _) in params.iter().enumerate() {
+            for p in &decl.params {
+                let name = p.name.name.as_str();
+                if let Some(k) = order.iter().position(|(n, _)| *n == name) {
+                    g.emit(I::LocalGet(0));
+                    g.emit(I::RefCastNonNull(HeapType::Concrete(env)));
+                    g.emit(I::StructGet {
+                        struct_type_index: env,
+                        field_index: fixed + k as u32,
+                    });
+                    continue;
+                }
+                // Which place it has among those a model is asked for.
+                let Some((at, _)) = g.m.field_of(&given, name) else {
+                    return Err(());
+                };
                 g.emit(I::LocalGet(1));
-                g.field_get(&given, at as u32);
+                g.field_get(&given, at);
             }
             g.call(FuncKey::User(i));
             g.emit(I::End);
@@ -576,7 +638,10 @@ impl FnGen<'_, '_> {
         for (_, func) in ways {
             self.emit(I::RefFunc(func));
         }
-        self.emit(I::StructNew(base));
+        for (_, (local, _)) in &order {
+            self.emit(I::LocalGet(*local));
+        }
+        self.emit(I::StructNew(env));
 
         let owner = Ty::Named(tool::TOOL.into(), Vec::new());
         let (made, targs) = match ret {

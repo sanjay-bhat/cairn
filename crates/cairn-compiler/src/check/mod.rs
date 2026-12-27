@@ -6325,6 +6325,9 @@ impl Checker<'_> {
                 Ty::Bool
             }
             ExprKind::With { base, fields } => {
+                if let Some(tool) = self.tool_with(base, fields) {
+                    return tool;
+                }
                 let bt = self.value(base, None);
                 if let Ty::Named(n, _) = &bt {
                     if self.def(n).is_some_and(|d| d.kind != DefKind::Record) {

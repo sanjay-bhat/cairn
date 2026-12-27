@@ -1,0 +1,14 @@
+giving me
+giving shelf
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"GetOrder","description":"Look up an order of the customer's.","inputSchema":{"type":"object","properties":{"id":{"description":"The order's number.","type":"string"},"copies":{"type":"integer"}},"required":["id","copies"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},{"name":"WhoAmI","description":"Who is asking?","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},{"name":"Hello","description":"Say hello.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}}]}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"customer 42: a pan, 3 times\""}],"isError":false}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"customer 42: no such order, 0 times\""}],"isError":false}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"customer 42\""}],"isError":false}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the arguments don't fit, so nothing was done: $.me should be a property of GetOrder's arguments, and is a property it doesn't have"}],"isError":true}}
+giving me
+giving shelf
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"customer 0: a jug, 1 times\""}],"isError":false}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"nobody"}],"isError":true}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"customer 42: a pot, 1 times\""}],"isError":false}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"customer 1\""}],"isError":false}}
+true

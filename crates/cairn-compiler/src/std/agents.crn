@@ -31,7 +31,8 @@ public record ToolCall(string Tool, string Arguments);
 /// What a tool gave, as the model is told it.
 record ToolSaid(string Text, bool Failed);
 
-/// A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it.
+/// A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it, with
+/// what only the program has, `CancelOrder with { me = me }`.
 public opaque record Tool(string Name, string About, string Schema, bool Changes, bool Outside, Func<string, ToolSaid?> Unfit, Func<string, Task<ToolSaid>> uses Nothing Run) {
     // The compiler calls these two. `A` is the record of the tool's parameters.
     private static Tool Made<A, R>(string name, string about, string schema, bool changes, bool outside, Func<A, Task<R>> uses Nothing run)

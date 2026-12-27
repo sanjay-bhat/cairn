@@ -239,7 +239,7 @@ record ToolCall(string Tool, string Arguments)
 
 ### Tool
 
-A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it.
+A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it, with what only the program has, `CancelOrder with { me = me }`.
 
 ### Agent
 

@@ -657,6 +657,13 @@ impl Checker<'_> {
                     && args.iter().all(|a| self.part_followed(&a.value, checked))
             }
             ExprKind::Tuple(parts) => parts.iter().all(|p| self.part_followed(p, checked)),
+            // A tool holds what the program gives it, and does what its function does.
+            ExprKind::With { base, fields } => {
+                let tool = Ty::Named(super::tool::TOOL.into(), Vec::new());
+                (!checked || self.types.at(e.span) == tool)
+                    && self.followed(base, checked)
+                    && fields.iter().all(|(_, v)| self.part_followed(v, checked))
+            }
             ExprKind::Field { base, name } => {
                 let owner = match &base.kind {
                     ExprKind::This => self.ctx.self_def.clone(),

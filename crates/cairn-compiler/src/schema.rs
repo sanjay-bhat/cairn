@@ -57,6 +57,10 @@ const DOC: usize = 1_000;
 pub struct Refused {
     pub what: String,
     pub instead: String,
+    /// Whether it is something only the program has, which no model could make: an opaque
+    /// type, a class, an interface's value or a secret, or something holding one. A tool may
+    /// take one all the same, from the program (decision 0128).
+    pub ours: bool,
 }
 
 /// What `///` says of each record, enum, field and case, by its name: `Review`,
@@ -344,7 +348,8 @@ impl Writer<'_> {
             );
         }
         if name == symbols::SECRET && std_ns::is_std(d.span) {
-            return self.refuse(t, "a secret has no JSON form", "leave the field out");
+            let no = self.refuse(t, "a secret has no JSON form", "leave the field out");
+            return ours(no);
         }
         if name == "Instant" && std_ns::is_std(d.span) {
             return self.refuse(
@@ -354,23 +359,23 @@ impl Writer<'_> {
             );
         }
         if d.opaque {
-            return self.refuse(
+            return ours(self.refuse(
                 t,
                 "it is opaque: what it is made of doesn't show outside its file",
                 "ask for what it is made from, and make it from the answer",
-            );
+            ));
         }
         match d.kind {
             DefKind::Record | DefKind::Enum => {}
             DefKind::Class => {
-                return self.refuse(t, "a class has no JSON form", "use a record");
+                return ours(self.refuse(t, "a class has no JSON form", "use a record"));
             }
             DefKind::Interface => {
-                return self.refuse(
+                return ours(self.refuse(
                     t,
                     "which type is behind an interface isn't known",
                     "use an enum with a case for each type it may be",
-                );
+                ));
             }
         }
         if self.again(t, above) {
@@ -569,6 +574,7 @@ impl Writer<'_> {
         Err(Refused {
             what,
             instead: instead.into(),
+            ours: false,
         })
     }
 
@@ -578,8 +584,14 @@ impl Writer<'_> {
         Err(Refused {
             what: format!("`{}` {what}{colon}{why}", self.path.concat()),
             instead: instead.into(),
+            ours: false,
         })
     }
+}
+
+/// The same refusal, of something only the program has.
+fn ours(no: R) -> R {
+    no.map_err(|no| Refused { ours: true, ..no })
 }
 
 /// Why one of the language's own types has no schema, and what to use.

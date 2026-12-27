@@ -6,19 +6,26 @@
 //! name no program can write. The code generator makes the value (`FnGen::tool_value`): the
 //! tool's name, its comment, that record's schema, and a function from it to the answer.
 //!
+//! A parameter of a type no model could make (an opaque record, a class, an interface, a
+//! secret) is the program's to give, where it names the tool (decision 0128):
+//! `CancelOrder with { db = db, me = me }`. It isn't in the record, so no model hears of it.
+//!
 //! What a tool uses is needed of whoever makes the value. Its type doesn't say what that is,
 //! so whoever runs an agent with one declares `Agent`: that a model picks what is done, from
 //! tools this code may only have been given. Every function that can end in a tool's running
 //! has it, by the rule each capability goes by, wherever the tool was kept in between.
 
-use super::symbols::FnSig;
+use super::symbols::{suggest, FnSig, ParamSig, Symbols};
 use super::ty::Ty;
 use super::uses::Why;
 use super::{std_ns, Checker};
 use crate::diag::{Diagnostic, Span};
 use std::collections::HashMap;
 
-use crate::syntax::ast::{Expr, ExprKind, File, FnDecl, Item, ItemKind, Lit, RecordDecl, TopDecl};
+use crate::schema;
+use crate::syntax::ast::{
+    Expr, ExprKind, File, FnDecl, Ident, Item, ItemKind, Lit, RecordDecl, TopDecl,
+};
 
 /// `Std.Agents`' type for one.
 pub const TOOL: &str = "Tool";
@@ -30,17 +37,35 @@ const LONGEST: usize = 64;
 /// since `Net` is the same word for reading a page and for sending a payment. What an agent
 /// inside a tool does is asked about there, in the conversation it goes on with, and is in no
 /// need of being asked about twice.
-const ONLY_READS: &[&str] = &["Clock", "Random", "Env", "Db.Read", "Llm", "Agent"];
+const ONLY_READS: &[&str] = &[
+    "Clock",
+    "Random",
+    "Env",
+    "Db.Read",
+    "EveryOwner",
+    "Llm",
+    "Agent",
+];
 
 /// What uses only these gives back what is the program's own: anything else may hold text
 /// that somebody else wrote.
 const OWN: &[&str] = &[
-    "Clock", "Random", "Env", "Db", "Db.Read", "Db.Write", "Llm", "Agent",
+    "Clock",
+    "Random",
+    "Env",
+    "Db",
+    "Db.Read",
+    "Db.Write",
+    "EveryOwner",
+    "Llm",
+    "Agent",
 ];
+
+const ARGUMENTS: &str = "'s arguments";
 
 /// The record of the arguments of the tool `name`.
 pub fn arguments(name: &str) -> String {
-    format!("{name}'s arguments")
+    format!("{name}{ARGUMENTS}")
 }
 
 /// Whether a message is about such a record, which nobody wrote.
@@ -88,6 +113,43 @@ pub fn records<'a>(decls: impl Iterator<Item = &'a TopDecl>) -> Vec<TopDecl> {
         }));
     }
     out
+}
+
+/// Takes out of each tool's record what only the program could give (decision 0128), once
+/// the types it names are known: what is left is what a model is asked for.
+pub(super) fn leave_out(file: &File, symbols: &mut Symbols) {
+    let kept = schema::Docs::default();
+    for d in &file.decls {
+        let TopDecl::Item(Item {
+            kind: ItemKind::Record(r),
+            ..
+        }) = d
+        else {
+            continue;
+        };
+        if !r.name.name.ends_with(ARGUMENTS) {
+            continue;
+        }
+        let Some(def) = symbols.types.get(&r.name.name).cloned() else {
+            continue;
+        };
+        let ours = |t: &Ty| schema::of(t, symbols, &kept).is_err_and(|no| no.ours);
+        let out: Vec<&str> = def
+            .fields
+            .iter()
+            .filter(|f| ours(&f.ty))
+            .map(|f| f.name.as_str())
+            .collect();
+        if out.is_empty() {
+            continue;
+        }
+        let mut left = (*def).clone();
+        left.fields.retain(|f| !out.contains(&f.name.as_str()));
+        if let Some(ctor) = &mut left.ctor {
+            ctor.retain(|p| !out.contains(&p.name.as_str()));
+        }
+        symbols.types.insert(r.name.name.clone(), left.into());
+    }
 }
 
 /// What a tool counts as (`state_report::tools_count_as`), for the value made of it.
@@ -140,6 +202,8 @@ fn option(item: &Item, name: &str) -> Option<bool> {
             _ => None,
         })
 }
+
+const GIVES: &str = "`with` gives a tool those of its parameters that no model could, by name, each once: `CancelOrder with { db = db, me = me }`";
 
 fn wrong(what: String, at: Span, label: &str, note: &str) -> Diagnostic {
     Diagnostic::error("C0316", what, at)
@@ -214,6 +278,10 @@ impl Checker<'_> {
                 continue;
             }
             if let Err(no) = crate::schema::of(&s.ty, &self.syms, &self.schemas) {
+                // The program's to give, where it names the tool.
+                if no.ours {
+                    continue;
+                }
                 fine = false;
                 let what = format!("a model can't give `{name}` a `{}`: {}", s.ty, no.what);
                 self.err(wrong(what, p.span, "no schema for this", &no.instead));
@@ -335,22 +403,10 @@ impl Checker<'_> {
         if maybe.is_none() && !self.wants_tool(wanted) {
             return t;
         }
-        let sig = match &e.kind {
-            ExprKind::Name(id) if self.lookup_local(&id.name).is_none() => {
-                self.func(&id.name).cloned()
-            }
-            ExprKind::Field { .. } => self
-                .written_in_full(e)
-                .and_then(|full| self.syms.funcs.get(&full).cloned()),
-            _ => None,
-        };
-        let is_tool = |sig: &FnSig| {
-            let all = arguments(&self.full(&sig.name));
-            self.syms.types.contains_key(&all)
-        };
+        let sig = self.function_named(e);
         if let Some(inner) = maybe {
             return match sig {
-                Some(sig) if is_tool(&sig) => inner.clone(),
+                Some(sig) if self.is_tool(&sig) => inner.clone(),
                 _ => t,
             };
         }
@@ -363,18 +419,150 @@ impl Checker<'_> {
             ));
             return Ty::Unknown;
         };
+        if !self.marked_as_tool(&sig, e.span) {
+            return Ty::Unknown;
+        }
+        self.need_given(&sig, &[], e.span);
         let name = crate::project::short(&sig.name).to_string();
-        if !is_tool(&sig) {
+        self.need(&sig.uses, e.span, Why::Offers(&name));
+        wanted.clone()
+    }
+
+    /// `CancelOrder with { db = db, me = me }`: a tool and what the program gives it
+    /// (decision 0128). `None` where `base` names no function, and this is a record's `with`.
+    #[inline(never)]
+    pub(super) fn tool_with(&mut self, base: &Expr, fields: &[(Ident, Expr)]) -> Option<Ty> {
+        let sig = self.function_named(base)?;
+        self.value(base, None);
+        if !self.marked_as_tool(&sig, base.span) {
+            for (_, value) in fields {
+                self.value(value, None);
+            }
+            return Some(Ty::Unknown);
+        }
+        let name = crate::project::short(&sig.name).to_string();
+        let ours: Vec<ParamSig> = self.programs(&sig).into_iter().cloned().collect();
+        let mut given: Vec<&str> = Vec::new();
+        let mut known = true;
+        for (field, value) in fields {
+            let is = |p: &&ParamSig| p.name == field.name;
+            let Some(p) = sig.params.iter().find(is) else {
+                let near = suggest(&field.name, sig.params.iter().map(|p| p.name.as_str()));
+                let label = match near {
+                    Some(near) => format!("did you mean `{near}`?"),
+                    None => "not one of its parameters".into(),
+                };
+                let what = format!("`{name}` has no parameter `{}`", field.name);
+                self.err(wrong(what, field.span, &label, GIVES));
+                self.value(value, None);
+                known = false;
+                continue;
+            };
+            self.locals.uses.push((field.span, p.span));
+            let found = self.value(value, Some(&p.ty));
+            self.expect_expr(value, &found, &p.ty);
+            if given.contains(&field.name.as_str()) {
+                let what = format!("`{}` is given twice", field.name);
+                self.err(wrong(what, field.span, "given above", GIVES));
+            } else if !ours.iter().any(|p| p.name == field.name) {
+                self.err(wrong(
+                    format!("the model gives `{name}` its `{}`, so the program can't", field.name),
+                    field.span,
+                    "the model fills this in",
+                    "a parameter is the program's when no model could make its type, which shows where the tool is declared: give it an opaque type of its own (`opaque record Limit(long Cents);`)",
+                ));
+            }
+            given.push(&field.name);
+        }
+        // One written wrong is likely the one that is missing.
+        if known {
+            self.need_given(&sig, &given, base.span);
+        }
+        self.need(&sig.uses, base.span, Why::Offers(&name));
+        Some(Ty::Named(TOOL.into(), Vec::new()))
+    }
+
+    /// The function `e` names, if that is what it is.
+    fn function_named(&self, e: &Expr) -> Option<FnSig> {
+        match &e.kind {
+            ExprKind::Name(id) if self.lookup_local(&id.name).is_none() => {
+                self.func(&id.name).cloned()
+            }
+            ExprKind::Field { .. } => {
+                let full = self.written_in_full(e)?;
+                self.syms.funcs.get(&full).cloned()
+            }
+            _ => None,
+        }
+    }
+
+    fn is_tool(&self, sig: &FnSig) -> bool {
+        let all = arguments(&self.full(&sig.name));
+        self.syms.types.contains_key(&all)
+    }
+
+    /// Whether the function is a tool, once it has been said if it isn't.
+    fn marked_as_tool(&mut self, sig: &FnSig, at: Span) -> bool {
+        let marked = self.is_tool(sig);
+        if !marked {
+            let name = crate::project::short(&sig.name);
             self.err(wrong(
                 format!("`{name}` isn't a tool"),
-                e.span,
+                at,
                 "not marked `[Tool]`",
                 "write `[Tool]` above the function, with a `///` comment that says what it does: that is what makes it something a model may call",
             ));
-            return Ty::Unknown;
         }
-        self.need(&sig.uses, e.span, Why::Offers(&name));
-        wanted.clone()
+        marked
+    }
+
+    /// The parameters of a tool that the program gives: those a model isn't asked for.
+    fn programs<'s>(&self, sig: &'s FnSig) -> Vec<&'s ParamSig> {
+        let all = arguments(&self.full(&sig.name));
+        let Some(asked) = self.syms.types.get(&all) else {
+            return Vec::new();
+        };
+        let ours = |p: &&ParamSig| asked.field(&p.name).is_none();
+        sig.params.iter().filter(ours).collect()
+    }
+
+    /// Says which of its parameters the tool named at `at` still needs of the program, when
+    /// `given` are the ones it was given.
+    fn need_given(&mut self, sig: &FnSig, given: &[&str], at: Span) {
+        let ours = self.programs(sig);
+        let missing = |p: &&&ParamSig| !given.contains(&p.name.as_str());
+        let Some(first) = ours.iter().find(missing) else {
+            return;
+        };
+        let name = crate::project::short(&sig.name);
+        let a = super::article(&first.ty.to_string());
+        let what = format!(
+            "`{name}` needs its `{}` from the program: no model could make {a} `{}`",
+            first.name, first.ty
+        );
+        let all: Vec<String> = ours.iter().map(|p| format!("{0} = ...", p.name)).collect();
+        let note = format!(
+            "give it where the tool is named, and no model hears of it: `{name} with {{ {} }}`",
+            all.join(", ")
+        );
+        // The program may well have a value of that name and type here.
+        let here = |p: &&ParamSig| self.lookup_local(&p.name).is_some_and(|l| l.ty == p.ty);
+        let mut d = wrong(what, at, "the program has to give this", &note);
+        // Of a type that only holds one, which part it is.
+        if let Err(no) = schema::of(&first.ty, &self.syms, &self.schemas) {
+            if no.what.starts_with('`') {
+                d = d.with_note(no.what);
+            }
+        }
+        if given.is_empty() && ours.iter().all(here) {
+            let all: Vec<String> = ours.iter().map(|p| format!("{0} = {0}", p.name)).collect();
+            let edit = crate::diag::Edit {
+                span: Span::new(at.end as usize, at.end as usize),
+                replacement: format!(" with {{ {} }}", all.join(", ")),
+            };
+            d = d.with_fix("give it what is here", vec![edit]);
+        }
+        self.err(d);
     }
 
     fn wants_tool(&self, wanted: &Ty) -> bool {

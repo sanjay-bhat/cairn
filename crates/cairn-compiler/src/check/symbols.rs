@@ -1111,7 +1111,8 @@ pub fn collect_in(
     diags: &mut Vec<Diagnostic>,
 ) -> Symbols {
     let mut said = Vec::new();
-    let symbols = collect_all(file, names, &mut said);
+    let mut symbols = collect_all(file, names, &mut said);
+    super::tool::leave_out(file, &mut symbols);
     // A tool's parameters are read twice, as the function's and as the record a model fills
     // in (`tool::records`): what is wrong with them is said once, and of the function.
     let mut seen = HashSet::new();

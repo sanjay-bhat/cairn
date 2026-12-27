@@ -700,7 +700,7 @@ const DEFENCES = [
   ["what a helper reads known to who asked it", "t !== undefined; t = t.above) t.brought = true;", "t !== undefined; t = undefined) t.brought = true;"],
   ["what was read before known to a helper", "t !== undefined; t = t.above) any ||=", "t !== undefined; t = undefined) any ||="],
   ["what came before counted", " + llmBytes(JSON.stringify(asked.steps))", ""],
-  ["a conversation kept to its kind of provider", "asked.steps.some(({ user, raw }) => user == null && Array.isArray(raw) !== (model.provider === \"anthropic\"))", "false"],
+  ["a conversation kept to its kind of provider", "asked.steps.some(({ user, raw }) => user == null && !(", "asked.steps.some(({ user, raw }) => false && !("],
   ["the tools counted", "1024 + 2 * llmBytes(JSON.stringify(asked.tools))", "1024"],
   ["no list of tools where there are none", "...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ", "...({ tools: tools.map(({ name, about, schema }) => ({ name, "],
   ["nothing sent once cancelled", "if (signal?.aborted) throw cancelled();\n      const left", "const left"],

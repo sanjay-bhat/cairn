@@ -61,6 +61,7 @@ jobs:
           node scripts/test-db.mjs
           # Each of its defences taken out in turn, and a test has to notice.
           node scripts/test-db.mjs --defences
+          node scripts/test-llm.mjs --defences
       - name: Run the examples that compile, with and without --release
         run: |
           for f in examples/01-hello.crn examples/11-numbers.crn; do

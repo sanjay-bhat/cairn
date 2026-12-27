@@ -88,10 +88,10 @@ What holds:
 
 - **A model calls the tools it was given, and nothing else.** Their `uses` is the whole of what it can reach, inside the run's grant.
 - **Arguments are read strictly.** A tool never runs with ones that don't fit its parameters.
-- **Once text from outside is in the conversation, a tool that could change something isn't run without a yes** from the program's `approve`, which sees the call with every hidden character written out. No `approve` is a no.
+- **Once text from outside is in the conversation, a tool that could change something isn't run without a yes** from the program's `approve`, which sees the call with the characters that Unicode calls hidden, blank or unassigned written out, but for joiners where a script or an emoji needs one. No `approve` is a no.
 - **An agent that a tool runs is held to the same.** It begins with what its caller has read, what it reads counts for its caller, and a yes to the tool isn't a yes to what its helper calls.
 - **What counts as that is read from a tool's `uses`,** on the safe side: `Net` both changes and brings. So is what it comes to: a tool that calls one that brings text from outside brings it too, and so does one that gives a top-level value whose text the program fetched or worked out. An author can say otherwise in `[Tool(...)]`, and is then trusted, for that tool and all it calls.
-- **A tool can't hide what it uses in a value.** Code that reads a tool out of a value made elsewhere declares all that the code which made it may use, so `cairn why Net` finds it.
+- **A tool can't hide what it uses in a value.** Code that reads a tool out of a value made elsewhere declares all that the code which made it may use, so `cairn why Net` finds it. An interface's value counts where a type behind it may hold a tool, and a lambda that uses a tool it was given can't be kept.
 - **Each step counts** against the model's limit in calls and tokens, before it is sent.
 
 What isn't claimed:

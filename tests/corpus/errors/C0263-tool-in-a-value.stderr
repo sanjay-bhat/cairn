@@ -1,0 +1,8 @@
+error[C0263]: this function uses Net, and a function that uses no more than Llm is wanted here
+  --> errors/C0263-tool-in-a-value.crn:17:28
+   |
+17 |     let said = await Twice(() => $"{await Agent.Run<string>("a pan", tools: tools, model: "fast")}");
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
+   = note: the type wanted is `Func<Task<string>> uses Llm`; a function type says what calling it needs, so that whoever calls it can be asked for that
+   = note: it reads `tools`, which may hold a tool, and so it needs all that the code which made `tools` may use; named in the lambda itself, a tool needs only what it uses
+

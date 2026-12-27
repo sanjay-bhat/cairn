@@ -13,7 +13,7 @@
 
 use super::symbols;
 use super::ty::{Declared, Ty};
-use super::Checker;
+use super::{Checker, Inner};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
 
@@ -346,7 +346,7 @@ impl Checker<'_> {
             Why::Lends(callee) => format!("give{s} `{callee}` a function that uses {all}"),
             Why::Offers(tool) => format!("offer{s} a model `{tool}`, which uses {all}"),
             Why::Holds(value) => format!(
-                "read{s} `{value}`, which holds a tool, and the code that made it may use {all}"
+                "read{s} `{value}`, which may hold a tool, and the code that made it may use {all}"
             ),
         };
         let label = match &why {
@@ -607,8 +607,8 @@ impl Checker<'_> {
         if let Some(n) = name.as_ref().filter(|_| lent) {
             let depth = self.scopes.iter().rposition(|s| s.contains_key(n));
             if let Some(depth) = depth {
-                for mark in self.lambdas.iter_mut().filter(|m| m.0 > depth) {
-                    mark.1.get_or_insert_with(|| n.clone());
+                for l in self.lambdas.iter_mut().filter(|l| l.from > depth) {
+                    l.borrows.get_or_insert_with(|| n.clone());
                 }
             }
         }
@@ -644,14 +644,36 @@ impl Checker<'_> {
                     None => d,
                 }
             }
-            None => Diagnostic::error(
-                "C0264",
-                "this lambda uses a borrowed function, so it is borrowed too: it can be called, or passed to a parameter that borrows it, and not kept",
-                e.span,
-            )
-            .with_label("this would keep it"),
+            None => {
+                let tool = self.with_tools_of(e).filter(|i| i.a_tool);
+                let (what, note) = match tool.and_then(|i| i.borrows.as_deref()) {
+                    Some(name) => (
+                        format!("`{name}`, which may hold a tool that was given here, so it is borrowed"),
+                        Some("what a tool uses isn't in any type, so a lambda kept with one would hide it. Keep the tool itself, and run the agent in a function that is given it, or name the tool in the lambda"),
+                    ),
+                    None => ("a borrowed function, so it is borrowed too".to_string(), None),
+                };
+                let d = Diagnostic::error(
+                    "C0264",
+                    format!("this lambda uses {what}: it can be called, or passed to a parameter that borrows it, and not kept"),
+                    e.span,
+                )
+                .with_label("this would keep it");
+                match note {
+                    Some(n) => d.with_note(n),
+                    None => d,
+                }
+            }
         };
         self.err(d);
+    }
+
+    /// What is known of the lambda `e` where it uses a tool from outside it.
+    pub(super) fn with_tools_of(&self, e: &Expr) -> Option<&Inner> {
+        match &e.kind {
+            ExprKind::Lambda { body, .. } => self.with_tools.get(&body.span.start),
+            _ => None,
+        }
     }
 
     /// `found` would do where `expected` is wanted if capabilities weren't looked at, so

@@ -9,13 +9,13 @@
 //! What a tool uses is needed of whoever makes the value, since an agent calls it with no
 //! more to declare.
 
-use super::state::any_part;
-use super::symbols::FnSig;
+use super::state_report::held;
+use super::symbols::{DefKind, FnSig};
 use super::ty::Ty;
 use super::uses::Why;
-use super::{std_ns, Checker};
+use super::{std_ns, Checker, Inner, LocalKind};
 use crate::diag::{Diagnostic, Span};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::syntax::ast::{
     Expr, ExprKind, File, FnDecl, Ident, Item, ItemKind, Lit, RecordDecl, TopDecl,
@@ -287,13 +287,11 @@ impl Checker<'_> {
     /// file's statements declare for one of their values, and a lambda or a function in
     /// another what the one the value is in declares. Without this a tool in a top-level
     /// `let` lent what it uses to every function of the file, unsaid.
+    ///
+    /// Of a tool that code was given, by a parameter, nothing there says what it uses, so a
+    /// lambda with one in it is borrowed (`lend_tool`).
     pub(super) fn tool_from_outside(&mut self, id: &Ident) {
-        if !self
-            .syms
-            .types
-            .get(TOOL)
-            .is_some_and(|d| std_ns::is_std(d.span))
-        {
+        if !self.has_tools() {
             return;
         }
         let Some(ty) = self.lookup_local(&id.name).map(|l| l.ty.clone()) else {
@@ -302,13 +300,143 @@ impl Checker<'_> {
         let at = self.scopes.iter().rposition(|s| s.contains_key(&id.name));
         let caps = match at {
             None => self.statements_use.clone(),
-            Some(at) if self.lambdas.iter().any(|m| m.0 > at) => self.ctx.uses.owner(at),
+            Some(at) if self.lambdas.iter().any(|m| m.from > at) => self.ctx.uses.owner(at),
             Some(_) => return,
         };
-        if caps.is_empty() || !any_part(self, &ty, &|t| matches!(t, Ty::Named(n, _) if n == TOOL)) {
+        if !self.may_hold_tool(&ty) {
             return;
         }
-        self.need(&caps, id.span, Why::Holds(&id.name));
+        if !caps.is_empty() {
+            let outside = |l: &&mut Inner| at.is_none_or(|at| l.from > at);
+            for l in self.lambdas.iter_mut().filter(outside) {
+                l.holds.get_or_insert_with(|| id.name.clone());
+            }
+            self.need(&caps, id.span, Why::Holds(&id.name));
+        }
+        // What was given answers for nothing here: whoever gave it did.
+        if let Some(at) = at {
+            if self.given_a_tool(at) {
+                self.lend_tool(at, &id.name);
+            }
+        }
+    }
+
+    /// The same of `this`, which a method is given: a lambda in one that uses a `this` with a
+    /// tool in it.
+    pub(super) fn tool_from_this(&mut self) {
+        if self.lambdas.is_empty() || !self.has_tools() {
+            return;
+        }
+        if let Some(ty) = self.ctx.self_ty.clone() {
+            if self.may_hold_tool(&ty) {
+                self.lend_tool(0, "this");
+            }
+        }
+    }
+
+    /// Whether the program has the library's `Tool`: some file of it opens `Std.Agents`.
+    fn has_tools(&self) -> bool {
+        let tool = self.syms.types.get(TOOL);
+        tool.is_some_and(|d| std_ns::is_std(d.span))
+    }
+
+    /// Whether the code that a value in the scope `at` is in was given a tool, or something
+    /// that may have one in it: by a parameter of its own or of what it is written in, or as
+    /// its `this`. That value may then be made of it.
+    fn given_a_tool(&self, at: usize) -> bool {
+        let given = self.scopes[..=at].iter().flat_map(|s| s.values());
+        let mut given = given.filter(|l| l.kind == LocalKind::Param);
+        given.any(|l| self.may_hold_tool(&l.ty))
+            || matches!(&self.ctx.self_ty, Some(t) if self.may_hold_tool(t))
+    }
+
+    /// The lambdas being checked that began after the scope `at` use `name`, which may be or
+    /// hold a tool this code was given. No type says what that tool uses, so such a lambda is
+    /// borrowed, as one that uses a borrowed function is (chapter 3): it can be called or
+    /// lent on, and not kept.
+    fn lend_tool(&mut self, at: usize, name: &str) {
+        for l in self.lambdas.iter_mut().filter(|l| l.from > at) {
+            if l.borrows.is_none() {
+                l.borrows = Some(name.to_string());
+                l.a_tool = true;
+            }
+        }
+    }
+
+    /// Whether a value of `ty` may have a tool in it, or something that can be given one that
+    /// `ty` doesn't name: what an interface stands for may hold a tool, and a function of a
+    /// type parameter may be of `Tool`. A function's own parameters are named in its type, so
+    /// whoever calls it answers for what they give it.
+    pub(super) fn may_hold_tool(&self, ty: &Ty) -> bool {
+        if let Some(known) = self.state.tools.borrow().get(ty) {
+            return *known;
+        }
+        let found = self.finds_tool(ty);
+        // What a type parameter may be is its function's to say.
+        if !ty.has_param() {
+            self.state.tools.borrow_mut().insert(ty.clone(), found);
+        }
+        found
+    }
+
+    fn finds_tool(&self, ty: &Ty) -> bool {
+        // A generic type can hold a larger one of itself without end.
+        const MOST: usize = 1_000;
+        let mut seen: HashSet<Ty> = HashSet::new();
+        let mut stack = vec![ty.clone()];
+        while let Some(t) = stack.pop() {
+            if seen.len() > MOST {
+                return true;
+            }
+            match &t {
+                Ty::Named(n, _) if n == TOOL => return true,
+                Ty::Func(takes, gives, caps) => {
+                    let uses = caps.open || !caps.names.is_empty();
+                    if uses && takes.iter().any(Ty::has_param) {
+                        return true;
+                    }
+                    stack.push((**gives).clone());
+                }
+                Ty::Param(n) => {
+                    let bounds = self.ctx.bounds.iter().filter(|(p, _)| p == n);
+                    let new = bounds.flat_map(|(_, b)| b).filter(|b| !seen.contains(b));
+                    stack.extend(new.cloned().collect::<Vec<_>>());
+                }
+                Ty::Named(n, args) => {
+                    if !seen.insert(t.clone()) {
+                        continue;
+                    }
+                    stack.extend(args.iter().cloned());
+                    let Some(d) = self.syms.types.get(n) else {
+                        continue;
+                    };
+                    let of: Vec<(String, Ty)> = d
+                        .generics
+                        .iter()
+                        .cloned()
+                        .zip(args.iter().cloned())
+                        .collect();
+                    stack.extend(held(d).map(|h| h.subst(&of)));
+                    if d.kind != DefKind::Interface {
+                        continue;
+                    }
+                    // A method of one that uses something, given what a type parameter is.
+                    let takes = |m: &FnSig| {
+                        !m.uses.is_empty() && m.params.iter().any(|p| p.ty.subst(&of).has_param())
+                    };
+                    if d.methods.iter().any(takes) {
+                        return true;
+                    }
+                    let is = |i: &Ty| matches!(i, Ty::Named(m, _) if m == n);
+                    let types = self.syms.types.values();
+                    for d in types.filter(|d| d.implements.iter().any(is)) {
+                        stack.extend(held(d).cloned());
+                    }
+                }
+                _ => stack.extend(t.parts().into_iter().cloned()),
+            }
+        }
+        false
     }
 
     /// `[Tool]`, `[Tool(readOnly: true)]`, `[Tool(outside: false)]`, and nothing else.

@@ -491,6 +491,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             optional_members: Default::default(),
             lending: None,
             lambdas: Vec::new(),
+            with_tools: HashMap::new(),
             tests_needed: Vec::new(),
             tests_unsure: false,
             borrowed_types: HashMap::new(),
@@ -789,6 +790,29 @@ enum LocalKind {
     Fn(usize),
 }
 
+/// A lambda or a local function being checked.
+struct Inner {
+    /// How many scopes were open where it began.
+    from: usize,
+    /// The first name it uses of a function borrowed from outside it, or of a tool the code
+    /// around it was given (`a_tool`): it is borrowed too.
+    borrows: Option<String>,
+    a_tool: bool,
+    /// The first value from outside it that it uses for a tool in it, and answers for.
+    holds: Option<String>,
+}
+
+impl Inner {
+    fn new(from: usize) -> Inner {
+        Inner {
+            from,
+            borrows: None,
+            a_tool: false,
+            holds: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Local {
     ty: Ty,
@@ -935,9 +959,11 @@ struct Checker<'a> {
     /// The expression about to be checked that may be a borrowed function: a call's
     /// callee, or an argument to a parameter that borrows (chapter 3).
     lending: Option<(u32, u32)>,
-    /// Each lambda and local function being checked: how many scopes were open where it
-    /// began, and the first function borrowed from outside it that it mentions.
-    lambdas: Vec<(usize, Option<String>)>,
+    /// Each lambda and local function being checked.
+    lambdas: Vec<Inner>,
+    /// The same of each lambda checked that uses a tool from outside it, by where its body
+    /// begins, for what is said of it.
+    with_tools: HashMap<u32, Inner>,
     /// What the file's tests and evals needed: a capability its `uses` line declares for
     /// them isn't unused.
     tests_needed: Vec<String>,
@@ -3053,6 +3079,10 @@ impl Checker<'_> {
         if self.assignable_as(found, expected, CapsRule::Ignored) {
             if let Some(mut d) = self.uses_too_much(found, expected) {
                 d.span = span;
+                let inner = expr.and_then(|e| self.with_tools_of(e));
+                if let Some(name) = inner.and_then(|i| i.holds.as_deref()) {
+                    d = d.with_note(format!("it reads `{name}`, which may hold a tool, and so it needs all that the code which made `{name}` may use; named in the lambda itself, a tool needs only what it uses"));
+                }
                 self.err(d);
             }
             return;
@@ -4996,7 +5026,7 @@ impl Checker<'_> {
                 }
                 // Its value may be followed (`state.rs`).
                 if let (PatternKind::Name(id), Some(e), false) = (&pat.kind, init, *mutable) {
-                    if state::written_out(e) {
+                    if self.written_out(e) {
                         self.state.plain.insert(id.span.start);
                     }
                 }
@@ -5135,12 +5165,13 @@ impl Checker<'_> {
                     let saved = std::mem::replace(&mut self.ctx, ctx);
                     // A local function sees the names around it, a borrowed function among
                     // them; it has a name, so it could be kept, and may not use one.
-                    self.lambdas.push((self.scopes.len(), None));
+                    self.lambdas.push(Inner::new(self.scopes.len()));
                     self.fn_body(f, &sig);
                     let unsure = self.ctx.uses.unsure;
                     self.ctx = saved;
                     self.ctx.uses.unsure |= unsure;
-                    if let Some((_, Some(borrowed))) = self.lambdas.pop() {
+                    let inner = self.lambdas.pop();
+                    if let Some(borrowed) = inner.and_then(|i| i.borrows) {
                         self.err(
                             Diagnostic::error(
                                 "C0264",
@@ -5374,6 +5405,7 @@ impl Checker<'_> {
                 Some(t) => {
                     let t = t.clone();
                     self.touch_this(None, e.span);
+                    self.tool_from_this();
                     t
                 }
                 None => {
@@ -6671,6 +6703,7 @@ impl Checker<'_> {
                 self.note_member(&owner, &id.name);
             }
             self.touch_this(Some(id), id.span);
+            self.tool_from_this();
             self.ctx
                 .self_def
                 .clone()
@@ -6813,6 +6846,12 @@ impl Checker<'_> {
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
             self.reach(tn, &name.name, name.span);
             self.note_member(tn, &name.name);
+            // What doesn't exist here has no type here: the library's own may be of a type
+            // no program can write.
+            let field = self.def(tn).is_some_and(|d| d.field(&name.name).is_some());
+            if field && self.walled(tn).is_some() {
+                return Ty::Unknown;
+            }
         }
         // What an `extend` block added to a type the program didn't declare.
         if self.syms.ext(base).is_some() {
@@ -8108,7 +8147,7 @@ impl Checker<'_> {
         };
         // What the lambda's body needs is collected, and is the lambda's type's: whoever
         // calls it, or lends it on, answers for it (chapter 3's second rule).
-        self.lambdas.push((self.scopes.len(), None));
+        self.lambdas.push(Inner::new(self.scopes.len()));
         let inside = Under::lambda(&self.ctx.uses);
         let saved_uses = std::mem::replace(&mut self.ctx.uses, inside);
         // A task of something not known yet is wanted (`Task<U>`, as `Task.All` asks).
@@ -8207,10 +8246,12 @@ impl Checker<'_> {
         let own = std::mem::replace(&mut self.ctx.uses, saved_uses);
         self.ctx.uses.unsure |= own.unsure;
         let mut caps = Caps::of(own.collected());
-        caps.open = self
-            .lambdas
-            .pop()
-            .is_some_and(|(_, borrowed)| borrowed.is_some());
+        if let Some(inner) = self.lambdas.pop() {
+            caps.open = inner.borrows.is_some();
+            if inner.a_tool || inner.holds.is_some() {
+                self.with_tools.insert(body.span.start, inner);
+            }
+        }
         // Where a function that may use more is wanted, this is one: `x => x + 1` as a
         // `Func<int, int> uses Net`.
         if let Some(Ty::Func(_, _, allowed)) = expected {

@@ -1,4 +1,4 @@
-error[C0261]: `Kept` reads `pay`, which holds a tool, and the code that made it may use Llm, Net
+error[C0261]: `Kept` reads `pay`, which may hold a tool, and the code that made it may use Llm, Net
   --> errors/C0261-kept-tool.crn:17:75
    |
 17 | async string Kept() uses Llm => $"{await Agent.Run<string>("pay", tools: [pay], model: "fast")}";
@@ -6,7 +6,7 @@ error[C0261]: `Kept` reads `pay`, which holds a tool, and the code that made it 
 help: declare it on `Kept`
 17 | async string Kept() uses Llm, Net => $"{await Agent.Run<string>("pay", tools: [pay], model: "fast")}";
 
-error[C0261]: `InARecord` reads `kit`, which holds a tool, and the code that made it may use Llm, Net
+error[C0261]: `InARecord` reads `kit`, which may hold a tool, and the code that made it may use Llm, Net
   --> errors/C0261-kept-tool.crn:20:35
    |
 20 |     let tools: List<Tool> = match kit.Main { Some(t) => [t], None => [] };
@@ -14,7 +14,7 @@ error[C0261]: `InARecord` reads `kit`, which holds a tool, and the code that mad
 help: declare it on `InARecord`
 19 | async string InARecord() uses Llm, Net {
 
-error[C0261]: `Inside` reads `mine`, which holds a tool, and the code that made it may use Llm, Net
+error[C0261]: `Inside` reads `mine`, which may hold a tool, and the code that made it may use Llm, Net
   --> errors/C0261-kept-tool.crn:26:81
    |
 26 |     async string Inside() uses Llm => $"{await Agent.Run<string>("pay", tools: [mine], model: "fast")}";
@@ -29,4 +29,12 @@ error[C0261]: `Called` calls `run`, which uses Llm, Net
    |                                            ^^^^^ uses Llm, Net
 help: declare it on `Called`
 33 | async string Called() uses Llm, Net => $"{await run()}";
+
+error[C0261]: `Behind` reads `worker`, which may hold a tool, and the code that made it may use Llm, Net
+  --> errors/C0261-kept-tool.crn:47:41
+   |
+47 | async string Behind() uses Llm => await worker.Work();
+   |                                         ^^^^^^ named here itself, a tool needs only what it uses
+help: declare it on `Behind`
+47 | async string Behind() uses Llm, Net => await worker.Work();
 

@@ -170,10 +170,20 @@ async function cases(made, first = false) {
     }
     // Blank to whoever is asked, though Unicode calls none of them hidden: an empty Braille
     // cell, a null notehead, wide and thin spaces, one that doesn't break, and half a pair.
-    for (const blank of ["\u2800", "\u{1D159}", "\u3000", "\u2009", "\u00a0", "\ud800", "\ue000"]) {
+    for (const blank of ["\u2800", "\u{1D159}", "\u{16FE4}", "\u{13441}", "\u{13442}", "\u{1107F}", "\u200c", "\u200d", "\ufe0f", "\u3000", "\u2009", "\u00a0", "\ud800", "\ue000"]) {
       const [{ input }] = (await run("anthropic", turn([use({ input: { at: `to${blank}me and you` } })])).step()).calls;
       const units = blank.split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
       same("a blank character shows", input, `{"at":"to${units}me and you"}`);
+    }
+    // Joiners that a script spells with, or that make one picture of several, are writing.
+    for (const [said, want] of [
+      ["\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0915\u094d\u200d\u0937 \u2764\ufe0f \u{1F468}\u{1F3FD}\u200d\u{1F469}\u200d\u{1F467} \u{1F3F3}\ufe0f\u200d\u{1F308}"],
+      ["\u0645\u200c\u200c\u062e", "\u0645\\u200c\\u200c\u062e"],
+      ["\u2764\ufe0f\ufe0f", "\u2764\ufe0f\\ufe0f"],
+      ["\u0645\u200d.", "\u0645\\u200d."],
+    ]) {
+      const [{ input }] = (await run("anthropic", turn([use({ input: { at: said } })])).step()).calls;
+      same("a joiner in its place", input, `{"at":"${want ?? said}"}`);
     }
     // Arguments too deep to read twice are no mistake of the program's.
     for (const r of [run("anthropic", turn([use({ input: DEEP })])), run("openai", ai([fn({ arguments: "[".repeat(5000) + "]".repeat(5000) })]))]) {
@@ -665,7 +675,8 @@ const DEFENCES = [
   ["a call there to be made", "calls.length > 0 && calls.every", "calls.every"],
   ["every digit of a number", "? JSON.rawJSON(at.source) : value", "? value : value"],
   ["what is hidden in a call shown", "input: llmSeen(input) }", "input }"],
-  ["a blank character in a call shown", "\\p{C}\\p{Z}\\u2800\\u{1D159}]", "\\p{C}]"],
+  ["a blank character in a call shown", "\\p{C}\\p{Z}\\u2800\\u{1D159}", "\\p{C}"],
+  ["a joiner out of its place shown", "[\\u200c\\u200d](?=[\\u0620-\\u0dff\\u1000-\\u109f\\u1780-\\u17ff])", "[\\u200c\\u200d]"],
   ["what a helper reads known to who asked it", "t !== undefined; t = t.above) t.brought = true;", "t !== undefined; t = undefined) t.brought = true;"],
   ["what was read before known to a helper", "t !== undefined; t = t.above) at.seen ||=", "t !== undefined; t = undefined) at.seen ||="],
   ["what came before counted", " + llmBytes(JSON.stringify(asked.steps))", ""],

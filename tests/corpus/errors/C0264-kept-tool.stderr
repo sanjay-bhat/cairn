@@ -1,0 +1,35 @@
+error[C0264]: this lambda uses `tool`, which may hold a tool that was given here, so it is borrowed: it can be called, or passed to a parameter that borrows it, and not kept
+  --> errors/C0264-kept-tool.crn:14:56
+   |
+14 | Func<string, Task<string>> uses Llm Kept(Tool tool) => p => Run(p, [tool]);
+   |                                                        ^^^^^^^^^^^^^^^^^^^ this would keep it
+   = note: what a tool uses isn't in any type, so a lambda kept with one would hide it. Keep the tool itself, and run the agent in a function that is given it, or name the tool in the lambda
+
+error[C0264]: this lambda uses `act`, which may hold a tool that was given here, so it is borrowed: it can be called, or passed to a parameter that borrows it, and not kept
+  --> errors/C0264-kept-tool.crn:17:83
+   |
+17 | Func<Task<string>> uses Llm Hidden<T>(T x, Func<T, Task<string>> uses Llm act) => () => act(x);
+   |                                                                                   ^^^^^^^^^^^^ this would keep it
+   = note: what a tool uses isn't in any type, so a lambda kept with one would hide it. Keep the tool itself, and run the agent in a function that is given it, or name the tool in the lambda
+
+error[C0264]: this lambda uses `worker`, which may hold a tool that was given here, so it is borrowed: it can be called, or passed to a parameter that borrows it, and not kept
+  --> errors/C0264-kept-tool.crn:25:65
+   |
+25 | Func<Task<string>> uses Llm Behind<T>(T x, Worker<T> worker) => () => worker.Work(x);
+   |                                                                 ^^^^^^^^^^^^^^^^^^^^ this would keep it
+   = note: what a tool uses isn't in any type, so a lambda kept with one would hide it. Keep the tool itself, and run the agent in a function that is given it, or name the tool in the lambda
+
+error[C0264]: this lambda uses `this`, which may hold a tool that was given here, so it is borrowed: it can be called, or passed to a parameter that borrows it, and not kept
+  --> errors/C0264-kept-tool.crn:30:51
+   |
+30 |     public Func<Task<string>> uses Llm Asker() => () => Run("pay", [this.Hand]);
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this would keep it
+   = note: what a tool uses isn't in any type, so a lambda kept with one would hide it. Keep the tool itself, and run the agent in a function that is given it, or name the tool in the lambda
+
+error[C0264]: this lambda uses `this`, which may hold a tool that was given here, so it is borrowed: it can be called, or passed to a parameter that borrows it, and not kept
+  --> errors/C0264-kept-tool.crn:31:50
+   |
+31 |     public Func<Task<string>> uses Llm Bare() => () => Run("pay", [Hand]);
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^ this would keep it
+   = note: what a tool uses isn't in any type, so a lambda kept with one would hide it. Keep the tool itself, and run the agent in a function that is given it, or name the tool in the lambda
+

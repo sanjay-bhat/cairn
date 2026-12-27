@@ -1,4 +1,7 @@
 ./tests/desk/asking.crn
   ok    nothing from outside
   ok    a letter, two files away
-2 tests: all passed.
+./tests/desk/tables.crn
+  ok    tables in the program
+  ok    what a call gave
+4 tests: all passed.

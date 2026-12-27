@@ -145,7 +145,7 @@ async List<Repo> LoadAll(List<string> names) uses Net {
 
 So every piece of I/O happens under a function that declared it, or in work such a function started. A function without `uses` starts no I/O of its own; given no function, task or stream that uses something, and reaching no top-level value that changes, it is pure. A function that writes a top-level `var`, changes or reads a top-level value of a type that can change (a class, `List`, `Map`, `Set`, `Deque` or `Buffer`), or calls one that does, keeps state: the checker works this out from the calls as it does `uses`, those nothing writes (a `ToString` in an interpolation, a constructor, a method behind an interface) among them, and counts as state what it can't see into (a function value or an interface's value that isn't given a lambda, a function's name or a value that can't change where it is declared), and a handler given to `Http.Serve`, a `[Durable]` function, a `[Tool]` and compile-time evaluation refuse it ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md); built in milestone 6). The entry file's own statements may still change top-level values. A `Task` and a `Stream` are work somebody holding the capability already asked for: waiting for one, or taking a stream's next item, needs nothing, and chapter 4 keeps each inside the scope of the function that asked.
 
-A list of functions isn't borrowed, nor an optional one. A `Tool` (chapter 5) is charged where its name is written, and again to whoever reads a value holding one that was made outside their own code: its type doesn't say what it uses, so that reader declares all that the code which made it may use ([decision 0125](../docs/decisions/0125-an-agent-and-when-it-asks.md)).
+A list of functions isn't borrowed, nor an optional one. A `Tool` (chapter 5) is charged where its name is written, and again to whoever reads a value holding one that was made outside their own code: its type doesn't say what it uses, so that reader declares all that the code which made it may use ([decision 0125](../docs/decisions/0125-an-agent-and-when-it-asks.md)). What an interface stands for may hold a tool where any type that implements it can. A lambda that uses a tool its function was given, by a parameter or in `this`, is borrowed: it may be called or lent, as to `Task.All`, and not kept, since its own type couldn't say what the tool uses. Keep the `Tool` itself.
 
 ## Error messages
 
@@ -170,7 +170,7 @@ The same error is available as JSON for tools and coding agents (`cairn check --
 | C0261 | A call needs a capability its caller doesn't declare. The fix writes it: on the function, or in the file's `uses` line |
 | C0262 | A name that isn't a capability, `Nothing` out of place, or a `uses` clause on a type that isn't a function |
 | C0263 | A function uses more than the type wanted allows, or two types differ in what the function types inside them use |
-| C0264 | A borrowed function is kept. The fix writes `uses Nothing` on the parameter's type |
+| C0264 | A borrowed function is kept, or a lambda that uses a tool it was given. For the first, the fix writes `uses Nothing` on the parameter's type |
 | C0265 | An implementation uses more than its interface's method |
 | C0266 | A warning: a capability declared and not used. The fix removes it |
 | C0267 | A test or an eval needs a capability tests aren't given. The fix writes `[Allow(...)]` |

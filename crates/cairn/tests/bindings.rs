@@ -1022,7 +1022,7 @@ fn a_host_whose_ed25519_lies_is_never_asked() {
     assert_eq!(
         said,
         "asking\n\
-         ended: `HostCryptoVerify`'s JavaScript threw: this host's Ed25519 answers `false` for RFC 8032's own good signatures, so it can't be asked\n",
+         ended: `the library's HostCryptoVerify`'s JavaScript threw: this host's Ed25519 answers `false` for RFC 8032's own good signatures, so it can't be asked\n",
         "{said}"
     );
 }

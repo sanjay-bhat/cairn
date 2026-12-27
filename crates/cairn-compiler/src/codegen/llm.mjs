@@ -431,9 +431,13 @@ const llmExact = (text) => {
   }
 };
 // JSON with what can't be seen in it written as its escape, which reads the same: somebody
-// may be shown it and asked whether to go on.
+// may be shown it and asked whether to go on. A joiner stays between two letters of the
+// scripts that spell with it (Arabic's and India's, up to Khmer), and inside an emoji.
 const llmSeen = (json) =>
-  json.replace(/(?! )[\p{DI}\p{C}\p{Z}\u2800\u{1D159}]/gu, (c) => c.split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+  json.replace(
+    /(?<=[\u0620-\u0dff\u1000-\u109f\u1780-\u17ff])[\u200c\u200d](?=[\u0620-\u0dff\u1000-\u109f\u1780-\u17ff])|(?<=\p{ExtPict})\ufe0f|(?<=[\p{ExtPict}\p{EMod}]\ufe0f?)\u200d(?=\p{ExtPict})|(?! )([\p{DI}\p{C}\p{Z}\u2800\u{1D159}\u{16FE4}\u{13441}\u{13442}\u{1107F}])/gu,
+    (c, hidden) => (hidden ?? "").split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join("") || c,
+  );
 // A turn that ends in calls. Ids and names are the provider's to say, and `input` is JSON.
 const llmTurn = (raw, calls) =>
   calls.length > 0 && calls.every(({ id, name }) => typeof id === "string" && typeof name === "string")

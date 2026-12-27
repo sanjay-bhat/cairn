@@ -978,6 +978,45 @@ fn an_agents_run_is_replayed_and_its_tools_are_run() {
     assert_eq!(p.read("asked.txt"), asked);
 }
 
+/// How long a model took is no part of a test: of two agents that ask as often, the one that
+/// asked first wins, whichever was answered first, when it is recorded and ever after.
+#[test]
+fn agents_in_a_race_end_as_they_were_recorded() {
+    let Some(p) = Project::new("agents-race") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = "    let first = await Task.Race([Handle(\"slow agent\"), Handle(\"agent\")]);\n    Assert.Equal(first.Unwrap(), \"every digit\");\n    Console.Print(await Say(\"after\"));";
+    p.tests(&[("a race", body)]);
+    p.passes(&["--record"]);
+    let kept = p.recording();
+    let of = |prompt: &str| kept.matches(&format!("\"prompt\":\"{prompt}\"")).count();
+    assert_eq!((of("slow agent"), of("after")), (2, 1), "{kept}");
+    p.asked();
+    for _ in 0..3 {
+        p.passes(&[]);
+    }
+    // What the loser would have asked next, had it not been stopped, is nobody's to answer.
+    let lines: Vec<&str> = kept.lines().collect();
+    let last = lines
+        .iter()
+        .rposition(|l| l.contains("\"prompt\":\"agent\""))
+        .unwrap();
+    let less: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| *i != last || !l.contains("\"step\":1"))
+        .map(|(_, l)| *l)
+        .collect();
+    p.write("recordings/a.jsonl", &(less.join("\n") + "\n"));
+    p.passes(&[]);
+    // And what the winner asks is still missed.
+    let gone = kept.replace("slow agent", "another");
+    p.write("recordings/a.jsonl", &gone);
+    p.fails(&[], &["slow agent"]);
+    assert!(p.asked().is_empty());
+}
+
 /// What a tool gave two steps ago is part of a question, whose own `given` is of the last.
 #[test]
 fn an_answer_goes_with_all_that_came_before_it() {

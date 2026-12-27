@@ -507,6 +507,7 @@ pub fn parsed(ns: &Namespace) -> &'static File {
         let base = file_base(ns.file);
         let (file, _) = crate::syntax::parse_file_at(ns.src, base);
         let own: Vec<&str> = types(&file)
+            .chain(functions(&file))
             .filter(|(_, public)| !public)
             .map(|(name, _)| name)
             .collect();
@@ -522,6 +523,19 @@ pub fn parsed(ns: &Namespace) -> &'static File {
 fn types(file: &File) -> impl Iterator<Item = (&str, bool)> {
     file.decls.iter().filter_map(|d| match d {
         TopDecl::Item(item) => Some((type_name(&item.kind)?, item.public)),
+        _ => None,
+    })
+}
+
+/// The same of its functions, those bound to the loader's JavaScript included.
+fn functions(file: &File) -> impl Iterator<Item = (&str, bool)> {
+    file.decls.iter().filter_map(|d| match d {
+        TopDecl::Item(item) => match &item.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) => {
+                Some((f.name.name.as_str(), item.public))
+            }
+            _ => None,
+        },
         _ => None,
     })
 }
@@ -771,13 +785,15 @@ mod tests {
     }
 
     /// The types each namespace lists are its file's `public` ones, so a program that opens
-    /// it sees exactly those, and "add `using`" names the right one. The others can't be
-    /// written: a program may have an `AgentStep` of its own, and can't make the library's.
+    /// it sees exactly those, and "add `using`" names the right one. The others, and the
+    /// library's own functions, can't be written: a program may have an `AgentStep` of its
+    /// own, and can't make the library's.
     #[test]
     fn each_namespace_lists_the_types_it_declares() {
         for ns in &NAMESPACES {
             let hidden = |name: &str| name.starts_with("the library's ");
-            assert!(types(parsed(ns)).all(|(name, public)| public != hidden(name)));
+            let mut all = types(parsed(ns)).chain(functions(parsed(ns)));
+            assert!(all.all(|(name, public)| public != hidden(name)));
             let mut declared: Vec<&str> = types(parsed(ns))
                 .filter(|(_, public)| *public)
                 .map(|(name, _)| name)

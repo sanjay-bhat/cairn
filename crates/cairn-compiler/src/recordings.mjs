@@ -272,6 +272,8 @@ const recAlone = (path, job) => {
 // Thrown where a question can't be answered or recorded: the test ends there, whatever the
 // program would do with an error.
 class RecStop extends Error {}
+// Thrown where no line answers a question, which matters only if somebody still waits for it.
+class RecMissing extends Error {}
 
 /**
  * The recordings of one run of tests. `config` is what the command was told: `root`, the
@@ -371,6 +373,11 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
     const used = new Set();
     // In the order they were asked, whichever is answered first.
     const slots = [];
+    // The program is given its answers one at a time, in the order it asked, and each once
+    // it has done all it can with the last: how long a model took is no part of a test, so
+    // two agents in a race end the same way when they are recorded and ever after.
+    let turn = Promise.resolve();
+    let due = 0;
     // `models`: those a recording would ask, or has. `llm`: what the loader is told of
     // models, which it reads only to ask one.
     const own = { test, file: f, llm: live ? models : "test", models: new Set(), missing: false, failed: null, over: false, asked: 0, slots, waiting: [], kit: null };
@@ -452,8 +459,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         const line = f.lines.find((l) => !used.has(l) && stands(l) && recFits(l, asked));
         if (line === undefined || line.from !== undefined) own.models.add(model);
         if (line === undefined) {
-          own.missing = true;
-          if (!live) fail(`${why(f, test, asked, used)}\n${HELP}`);
+          if (!live) throw new RecMissing(`${why(f, test, asked, used)}\n${HELP}`);
           return real(kit, way, text, q, asked, slot, settle);
         }
         used.add(line);
@@ -463,11 +469,23 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         if (line.error !== undefined) throw kit.failure(line.error.kind, line.error.carries);
         return line;
       };
-      const asking = (way, how, gives) => (text) => {
+      const asking = (way, how, gives) => (text, signal) => {
         const answered = answer(way, how, text).then(gives);
-        own.waiting.push(answered.then(() => {}, () => {}));
-        return answered.catch((e) => {
-          if (!(e instanceof RecStop)) {
+        const settled = answered.then(() => {}, () => {});
+        own.waiting.push(settled);
+        due++;
+        const mine = turn.then(() => new Promise(setImmediate)).then(() => settled).then(() => {
+          due--;
+          return answered;
+        });
+        turn = mine.then(() => {}, () => {});
+        return mine.catch((e) => {
+          if (e instanceof RecMissing) {
+            // The program stopped waiting: a race it lost, a time that was up.
+            if (signal?.aborted) return new Promise(() => {});
+            own.missing = true;
+            own.failed ??= e.message;
+          } else if (!(e instanceof RecStop)) {
             if (Object.hasOwn(REC_ERRORS, e?.name)) throw e;
             // Neither a model's error nor `fail`'s: a mistake here. The program would take it
             // for the first, and the recording be lost without a word.
@@ -481,7 +499,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         step: asking("step", kit.steps, ({ answer = "", calls = [], turn = "" }) => JSON.stringify({ text: answer, calls: calls.map((c) => ({ ...c, input: kit.seen(c.input) })), raw: turn })),
       };
     };
-    own.asks.busy = () => out > 0;
+    own.asks.busy = () => out > 0 || due > 0;
     return own;
   };
 

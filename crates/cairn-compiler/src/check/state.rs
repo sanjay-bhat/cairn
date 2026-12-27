@@ -75,6 +75,11 @@ pub(super) struct StateGraph {
     pub(super) reading: HashSet<u32>,
     /// The top-level `let`s whose value is written out there, by where the name is.
     pub(super) plain: HashSet<u32>,
+    /// The `let`s of a function whose own mentions are followed (`values`), so that what it
+    /// reads is counted there.
+    told: HashSet<u32>,
+    /// Whether a value of each type asked about may have a tool in it (`tool.rs`).
+    pub(super) tools: RefCell<HashMap<Ty, bool>>,
     /// Where a value's name is written only to read what the value holds.
     pub(super) read: HashSet<u32>,
     /// Where a value's name is written to assign to a part of it.
@@ -222,19 +227,6 @@ pub(super) fn any_part(c: &Checker, ty: &Ty, is: &dyn Fn(&Ty) -> bool) -> bool {
     false
 }
 
-/// Whether `e` is a value written out: nothing in it was worked out or read. A list isn't,
-/// since something can be added to it later.
-pub(super) fn written_out(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Lit(Lit::Str(parts)) => {
-            !parts.iter().any(|p| matches!(p, StrSegment::Expr { .. }))
-        }
-        ExprKind::Lit(_) => true,
-        ExprKind::Tuple(parts) => parts.iter().all(written_out),
-        _ => false,
-    }
-}
-
 /// The most any of them says, asking no further once one says yes.
 fn most<'t>(types: impl Iterator<Item = &'t Ty>, mut ask: impl FnMut(&'t Ty) -> Change) -> Change {
     let mut found = Change::No;
@@ -310,7 +302,8 @@ impl Checker<'_> {
             self.count_call(holders.clone(), key.clone());
         }
         let top = at.is_none() || self.ctx.state_key.is_none();
-        if top && !self.state.plain.contains(&def) && known.text {
+        let said = self.state.plain.contains(&def) || self.state.told.contains(&def);
+        if top && !said && known.text {
             self.state.kept.reads.extend(holders.iter().cloned());
         }
         let change = known.change;
@@ -568,9 +561,68 @@ impl Checker<'_> {
         }
         if seen {
             self.state.values.insert(at, key);
+            // A record of functions may hold more than them.
+            if matches!(ty, Ty::Func(..)) && self.followed(init, true) {
+                self.state.told.insert(at);
+            }
         } else {
             self.state.kept.forget(&key);
         }
+    }
+
+    /// Whether `e` is a value written out in the program: a literal, a list, a map, a tuple,
+    /// a record or an enum's case made of such, or a name for one. Nothing in it was fetched
+    /// or worked out by a call. (A list something is added to later is no tool's to read:
+    /// C0295.)
+    pub(super) fn written_out(&self, e: &Expr) -> bool {
+        let all = |parts: &[Expr]| parts.iter().all(|p| self.written_out(p));
+        match &e.kind {
+            ExprKind::Lit(Lit::Str(parts)) => parts.iter().all(|p| match p {
+                StrSegment::Expr { expr, .. } => self.written_out(expr),
+                _ => true,
+            }),
+            ExprKind::Lit(_) => true,
+            ExprKind::Tuple(parts) | ExprKind::List(parts) => all(parts),
+            ExprKind::Map(pairs) => pairs
+                .iter()
+                .all(|(k, v)| self.written_out(k) && self.written_out(v)),
+            ExprKind::Unary { expr, .. } => self.written_out(expr),
+            ExprKind::Binary { lhs, rhs, .. } => self.written_out(lhs) && self.written_out(rhs),
+            ExprKind::Name(id) => match self.lookup_local(&id.name) {
+                Some(l) => !l.mutable() && self.state.plain.contains(&l.def.start),
+                None => id.name == "None",
+            },
+            // An enum's case with nothing in it.
+            ExprKind::Field { base, name } => self.case_of(base, name) == Some(0),
+            ExprKind::Call { callee, args } => {
+                // As many as it has: a field's first value could be anything.
+                let takes = match &callee.kind {
+                    ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()) => {
+                        Some(1)
+                    }
+                    ExprKind::Name(id) => self
+                        .def(&id.name)
+                        .filter(|d| d.kind == DefKind::Record && self.func(&id.name).is_none())
+                        .map(|d| d.fields.len()),
+                    ExprKind::Field { base, name } => self.case_of(base, name),
+                    _ => None,
+                };
+                takes == Some(args.len()) && args.iter().all(|a| self.written_out(&a.value))
+            }
+            _ => false,
+        }
+    }
+
+    /// How many fields the case `name` of the enum `base` has, where they are that.
+    fn case_of(&self, base: &Expr, name: &Ident) -> Option<usize> {
+        let ExprKind::Name(id) = &base.kind else {
+            return None;
+        };
+        if self.lookup_local(&id.name).is_some() {
+            return None;
+        }
+        let d = self.def(&id.name).filter(|d| d.kind == DefKind::Enum)?;
+        Some(d.case(&name.name)?.fields.as_ref().map_or(0, Vec::len))
     }
 
     /// A local function is followed as a lambda is: the key its body is kept under.

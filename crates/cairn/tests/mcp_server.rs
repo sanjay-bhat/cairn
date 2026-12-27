@@ -43,15 +43,53 @@ fn said(node: &str, way: &str, command: &[&str], then: Option<&Path>) -> String 
     )
 }
 
-/// Holds `got` to the file for `way`, or records it there.
-fn expect(way: &str, got: &str) {
-    let path = source().join(format!("mcp-server-{way}.txt"));
+/// Holds `got` to the file of that name, or records it there.
+fn expect(file: &str, got: &str) {
+    let path = source().join(file);
     if std::env::var_os("CAIRN_BLESS").is_some() {
         std::fs::write(&path, got).unwrap();
         return;
     }
     let want = std::fs::read_to_string(&path).unwrap_or_default();
     assert_eq!(got, want, "{} (CAIRN_BLESS=1 records it)", path.display());
+}
+
+/// Builds the program `file` of `tests/host`.
+fn build(file: &str, to: &Path) {
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .arg("build")
+        .arg(source().join(file))
+        .arg("-o")
+        .arg(to)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Lines no agent should send, a tool that has tools of its own, a key that isn't needed
+/// over the program's own input, and calls that a stop cuts off: `mcp-lines.mjs`.
+#[test]
+fn a_server_of_tools_answers_at_its_edges() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("cairn-mcp-lines-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    build("mcp-lines.crn", &dir.join("lines.wasm"));
+    let out = Command::new(&node)
+        .arg(source().join("mcp-lines.mjs"))
+        .arg(dir.join("lines.mjs"))
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    let said = [out.stdout, out.stderr].concat();
+    expect("mcp-lines.txt", &String::from_utf8_lossy(&said));
 }
 
 #[test]
@@ -67,23 +105,16 @@ fn an_agent_is_offered_a_programs_tools() {
     let dir = std::env::temp_dir().join(format!("cairn-mcp-server-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
-        .arg("build")
-        .arg(source().join("mcp-server.crn"))
-        .arg("-o")
-        .arg(dir.join("shop.wasm"))
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    build("mcp-server.crn", &dir.join("shop.wasm"));
     let loader = dir.join("shop.mjs").display().to_string();
-    expect("http", &said(&node, "http", &["--", &node, &loader], None));
+    expect(
+        "mcp-server-http.txt",
+        &said(&node, "http", &["--", &node, &loader], None),
+    );
     let stdio = said(&node, "stdio", &["--", &node, &loader], None);
-    expect("stdio", &stdio);
-    expect("worker", &said(&node, "worker", &[&loader], None));
+    expect("mcp-server-stdio.txt", &stdio);
+    let worker = said(&node, "worker", &[&loader], None);
+    expect("mcp-server-worker.txt", &worker);
     // The way an agent's settings would name it: the command, and not a built program.
     let cairn = env!("CARGO_BIN_EXE_cairn");
     let program = source().join("mcp-server.crn");

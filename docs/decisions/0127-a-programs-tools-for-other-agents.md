@@ -23,13 +23,13 @@ await Http.Serve(request => Mcp.Answer(request, [GetOrder, Refund], name: "shop"
 
 1. **`Mcp.Answer(request, tools)` answers one message,** and is an ordinary handler. The list is written where the tools are offered. Naming a tool there costs what the tool uses, as it does anywhere, and it needs `Agent`, since a model picks which one runs.
 2. **Everything else is `Http.Serve`'s:** an instance to each request, its limits, its check of `Host` and `Origin`, its stop, its log, and that it listens on this machine only ([0072](0072-serving-state-and-caches.md)).
-3. **Both forms of the protocol are answered,** the one that opens with `initialize` (2025-03-26 to 2025-11-25) and the one where each request names its revision (2026-07-28). Nothing is kept from one message to the next, which both allow. In the newer form a header that says otherwise than the message is refused, since something in between may have gone by the header.
-4. **`--listen stdio` has the same program speak over its input and output,** a message a line, for an agent that starts it: `cairn run --listen stdio shop.crn`. What the program prints, and what JavaScript it binds prints, goes where the log goes, since one stray line there ends the conversation. When the input ends, what is under way is answered and the program stops.
-5. **Tools run as they do for the program's own agent.** Arguments are read strictly before a tool runs, and what doesn't fit, or a tool's `Err`, goes back for the model to read. A tool that panics is told as one that broke and may have done its work. The panic itself is in the log and nowhere else.
+3. **Both forms of the protocol are answered,** the one that opens with `initialize` (2025-03-26 to 2025-11-25) and the one where each request names its revision (2026-07-28). Nothing is kept from one message to the next, which both allow. A header that says otherwise than the message is refused, since something in between may have gone by the header. One message comes at a time: a list of them is refused, which the revision of 2025-03-26 asks every server to take, and the next one took out again.
+4. **`--listen stdio` has the same program speak over its input and output,** a message a line, for an agent that starts it: `cairn run --listen stdio shop.crn`. What the program prints, and what JavaScript it binds prints, goes where the log goes, marked with `| `, since one stray line there ends the conversation. JavaScript that writes to the descriptor itself, or starts a program that has it, still can. When the input ends, what is under way has as long as a stop gives it, 10 seconds, to be answered, and then the program stops.
+5. **Tools run as they do for the program's own agent.** Arguments are read strictly before a tool runs, and what doesn't fit, or a tool's `Err`, goes back for the model to read. A tool that panics, or that the program's stop cuts off, is told as one that may have done its work, never as one to call again. The panic itself is in the log and nowhere else.
 6. **The agent is told what each tool is:** `readOnlyHint` and `openWorldHint`, from what 0125 reads in its `uses` and its attribute. Whether a change can be undone isn't known, so nothing is said, and the protocol has a client then take it that it can't.
 7. **Nothing is asked before a tool that changes something.** 0125's rule goes by what the model has read, and this model's conversation is somewhere else. Asking is up to whoever runs the agent. An agent that a tool runs itself starts as if a stranger's words had been read, since the arguments may be made of some: its changes need its own `approve`.
-8. **Who may call is the program's to check,** before it answers. The function knows only what was sent. Over input and output it is whoever started the program.
-9. **The log's record of a request names the tool that ran,** as `gen_ai.tool.name`, and never its arguments.
+8. **Who may call is the program's to check,** before it answers. The function knows only what was sent. Over input and output it is whoever started the program, who has no header to put a key in, so `Mcp.OverStdio(request)` says when that is so. The loader marks such a request with a number made for the run, which nothing sent over HTTP can know.
+9. **The log's record of a request names the tool that was called,** as `gen_ai.tool.name`, and never its arguments. A call whose arguments didn't fit is one too.
 
 ## Why
 
@@ -48,6 +48,7 @@ await Http.Serve(request => Mcp.Answer(request, [GetOrder, Refund], name: "shop"
 
 - **Whoever can reach the program can call every tool in the list.** A list for strangers is a shorter one than a list for the program's own agent.
 - **A tool's error goes to whoever called it.** Its text shouldn't hold what they mustn't see.
-- **Two tools of one name end the first request in a panic.** Nobody could say which was meant.
-- **A page elsewhere is refused with a `421`,** which is what `Http.Serve` says to one, where the protocol says `403`.
+- **Two tools of one name end every request in a panic.** Nobody could say which was meant.
+- **A page elsewhere is refused where the program listens itself,** with the `421` or `403` that `Http.Serve` says to one. On an edge worker the platform decides which names reach it, and a page is held off by the browser's own rules and by the program's check of who is asking.
+- **Long calls take room.** Each request under way has an instance, 256 at most, and as many wait. Whoever may call can fill them with calls of a slow tool, as with any slow request.
 - **Tried** with the protocol's own client library, over both ways in, and with one real model, Claude, which started a shop's program, looked up two orders and said what the second one's error meant.

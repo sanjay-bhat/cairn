@@ -57,8 +57,9 @@ export const mcpRead = (sent, tools, server) => {
   let message;
   try {
     message = mcpExact(sent.Body);
-  } catch {
-    return wrong(400, -32700, "the message isn't JSON");
+  } catch (e) {
+    // Read without its digits kept, JSON may go deeper than this does.
+    return e instanceof RangeError ? wrong(400, -32600, "the message is nested too deeply") : wrong(400, -32700, "the message isn't JSON");
   }
   if (Array.isArray(message)) return wrong(400, -32600, "one message at a time: this server takes no batches");
   const method = mcpGet(message, "method");
@@ -79,13 +80,15 @@ export const mcpRead = (sent, tools, server) => {
     if (asked === undefined) return wrong(400, -32602, `the request's \`_meta\` has no \`${MCP_META}protocolVersion\``);
     if (asked !== MCP_MODERN) return wrong(400, -32022, "Unsupported protocol version", { supported: [MCP_MODERN], requested: asked });
     if (!mcpIs(mcpGet(meta, `${MCP_META}clientCapabilities`))) return wrong(400, -32602, `the request's \`_meta\` has no \`${MCP_META}clientCapabilities\``);
-    // Whatever stands between may go by the headers, so they may not say otherwise.
-    const named = method === "tools/call" ? mcpGet(params, "name") : undefined;
-    for (const [header, given, body] of [["MCP-Protocol-Version", mcpPlain(sent.Version), asked], ["Mcp-Method", mcpPlain(sent.Method), method], ...(typeof named === "string" ? [["Mcp-Name", mcpPlain(sent.Name), named]] : [])]) {
-      if (given !== body) return wrong(400, -32020, given === "" ? `the request has no \`${header}\` header` : `the \`${header}\` header isn't what the message says`);
-    }
   } else if (sent.Version !== "" && !MCP_LEGACY.includes(sent.Version)) {
     return wrong(400, -32022, "Unsupported protocol version", { supported: [MCP_MODERN, ...MCP_LEGACY], requested: sent.Version });
+  }
+  // Whatever stands between may go by the headers, so they may not say otherwise. The newer
+  // form has to have them, and the older may.
+  const named = method === "tools/call" ? mcpGet(params, "name") : undefined;
+  for (const [header, given, body] of [...(modern ? [["MCP-Protocol-Version", mcpPlain(sent.Version), asked]] : []), ["Mcp-Method", mcpPlain(sent.Method), method], ...(typeof named === "string" ? [["Mcp-Name", mcpPlain(sent.Name), named]] : [])]) {
+    if (given === body || (given === "" && !modern)) continue;
+    return wrong(400, -32020, given === "" ? `the request has no \`${header}\` header` : `the \`${header}\` header isn't what the message says`);
   }
 
   const gives = (result) => says(200, { result: { ...(modern ? { resultType: "complete" } : {}), ...result } });
@@ -130,29 +133,38 @@ export const mcpGave = (asked, text, failed) => {
   return JSON.stringify({ jsonrpc: "2.0", id, result: { ...(modern ? { resultType: "complete" } : {}), content: [{ type: "text", text }], isError: failed } });
 };
 
-// What the model reads of a tool that broke. The panic itself is in the log.
-const MCP_BROKE = "the tool broke before it answered, so what it was doing may have been done";
+// What the model reads of a tool that broke, or was still running when the program had to
+// stop. A panic itself is in the log.
+const MCP_BROKE = "the tool ended before it answered, so what it was doing may have been done";
 
-// A message as the request it would have come in, with the headers that say what is in it.
+// What says that a request came over the program's own input: no other can know it.
+const MCP_STDIO = "cairn-over-stdio";
+let mcpOwn = null;
+
+// A message as the request it would have come in, with the headers that say what is in it,
+// and the id of what has to be answered.
 const mcpRequest = (line) => {
-  const headers = { "content-type": "application/json" };
+  const headers = { "content-type": "application/json", [MCP_STDIO]: mcpOwn };
   const message = mcpTry(line);
   const params = mcpGet(message, "params");
   const says = { "mcp-protocol-version": mcpGet(mcpGet(params, "_meta"), `${MCP_META}protocolVersion`), "mcp-method": mcpGet(message, "method"), "mcp-name": mcpGet(params, "name") };
   for (const [name, value] of Object.entries(says)) {
     if (typeof value === "string") headers[name] = /^[\w./-]+$/.test(value) ? value : `=?base64?${btoa(Array.from(new TextEncoder().encode(value), (b) => String.fromCharCode(b)).join(""))}?=`;
   }
-  return { id: mcpGet(message, "id"), request: new Request("http://127.0.0.1/", { method: "POST", headers, body: line }) };
+  return { id: mcpGet(message, "method") === undefined ? undefined : mcpGet(message, "id"), request: new Request("http://127.0.0.1/", { method: "POST", headers, body: line }) };
 };
 
 /**
  * Serves over the program's own input and output: a message a line each way. `web` answers a
- * `Request`, `lines` is what `mcpAlone` gave, no more than `most` are under way at once, and
- * `stop` is called when the input ends, since whoever started the program has gone.
+ * `Request`, and `lines` is what `mcpAlone` gave. No line is longer than `longest` bytes.
+ * `stop` is called when the input ends, since whoever started the program has gone: with
+ * `true` if what was under way then wasn't over `drain` milliseconds later.
  */
-export const mcpLines = (web, { input, write }, most, stop) => {
+export const mcpLines = (web, { input, write }, { longest, drain }, stop) => {
   let going = true;
+  mcpOwn = crypto.randomUUID();
   const under = new Set();
+  const refuse = (code, message, id = null) => write(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
   const one = async (line) => {
     const { id, request } = mcpRequest(line);
     let said = "";
@@ -166,30 +178,57 @@ export const mcpLines = (web, { input, write }, most, stop) => {
     }
     // One message, on one line: between its parts a message may have any space.
     if (mcpGet(mcpTry(said), "jsonrpc") === "2.0") return write(said.replace(/[\r\n]+/g, " "));
-    if (id !== undefined) write(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message: `the program answered ${status}, and not with a message` } }));
+    if (id !== undefined) refuse(-32603, `the program answered ${status}, and not with a message${said === "" ? "" : `: ${said.slice(0, 200)}`}`, id);
   };
-  const take = async (line) => {
-    if (line.trim() === "") return;
-    while (under.size >= most) await Promise.race(under);
-    if (!going) return;
+  // What has come of a line, in the pieces it came in.
+  let parts = [];
+  let size = 0;
+  const add = (some) => {
+    size += some.length;
+    if (size <= longest) parts.push(some);
+    else parts = [];
+  };
+  const ended = () => {
+    const all = new Uint8Array(size <= longest ? size : 0);
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    const long = size > longest;
+    parts = [];
+    size = 0;
+    if (long) return refuse(-32600, `a message of more than ${longest} bytes`);
+    let line;
+    try {
+      line = new TextDecoder("utf-8", { fatal: true }).decode(all);
+    } catch {
+      return refuse(-32700, "the message isn't UTF-8");
+    }
+    if (line.trim() === "" || !going) return;
+    // However many are under way, the next is read: `web` says when there are too many, and
+    // the end of the input has to be seen.
     const answering = one(line).finally(() => under.delete(answering));
     under.add(answering);
   };
   const reading = async () => {
-    const text = new TextDecoder();
-    let rest = "";
     // Lines end with a line feed and nothing else: a message may hold any other character
     // that some readers end a line at.
     for await (const some of input) {
-      const lines = (rest + text.decode(some, { stream: true })).split("\n");
-      rest = lines.pop();
-      for (const line of lines) await take(line);
+      let from = 0;
+      for (let at; (at = some.indexOf(10, from)) >= 0; from = at + 1) {
+        add(some.subarray(from, at));
+        ended();
+      }
+      add(some.subarray(from));
     }
-    await take(rest);
-    // The last ones are answered before the program is told to stop.
-    await Promise.all(under);
+    ended();
+    // The last ones are answered before the program is told to stop, unless one never ends.
+    let late;
+    await Promise.race([Promise.all(under), new Promise((ok) => (late = setTimeout(ok, drain)))]);
+    clearTimeout(late);
   };
-  reading().catch(() => {}).then(stop);
+  reading().then(() => stop(under.size > 0), () => stop(false));
   return {
     close: () => {
       going = false;
@@ -200,16 +239,36 @@ export const mcpLines = (web, { input, write }, most, stop) => {
 
 // The program's input and output, for messages alone. Whatever else would be printed there,
 // by the program or by JavaScript it binds, goes where the log does: one stray line, and an
-// agent takes the rest for nonsense.
+// agent takes the rest for nonsense. Each such line is marked, so that none passes for a
+// record of the log. JavaScript that writes to the descriptor itself still can.
 const mcpAlone = async () => {
-  const [{ stdin, stdout, stderr }, { Console }] = [await import("node:process"), await import("node:console")];
+  const [{ default: process }, { Console }, { Writable }, { syncBuiltinESMExports }] = [await import("node:process"), await import("node:console"), await import("node:stream"), await import("node:module")];
+  const { stdin, stdout, stderr } = process;
   const out = stdout.write.bind(stdout);
-  const aside = (text) => void stderr.write(text);
-  stdout.write = stderr.write.bind(stderr);
-  globalThis.console = new Console(stderr, stderr);
+  let rest = "";
+  const aside = (text) => {
+    const lines = (rest + text).split(/\r\n?|\n/);
+    rest = lines.pop();
+    // A line is let go in parts rather than kept without end.
+    if (rest.length > 65536) lines.push(rest), (rest = "");
+    if (lines.length > 0) stderr.write(lines.map((line) => `| ${line}\n`).join(""));
+  };
+  process.on("exit", () => rest !== "" && aside("\n"));
+  const text = new TextDecoder();
+  const instead = new Writable({ decodeStrings: false, write: (some, _, done) => (aside(typeof some === "string" ? some : text.decode(some)), done()) });
+  // There is nothing to end: the messages go on.
+  Object.assign(instead, { fd: 2, end: (some) => (typeof some === "string" && instead.write(some), instead), destroy: () => instead });
+  stdout.write = instead.write.bind(instead);
+  try {
+    Object.defineProperty(process, "stdout", { configurable: true, enumerable: true, get: () => instead });
+    syncBuiltinESMExports();
+  } catch {
+    // A host that keeps its own: what is written there goes aside all the same.
+  }
+  globalThis.console = new Console(instead, stderr);
   // Whoever read the answers has gone: the end of the input says the same.
   stdout.on("error", () => {});
-  return { input: stdin, write: (line) => void out(`${line}\n`), output: { print: (text) => aside(`${text}\n`), write: aside, flush() {} } };
+  return { input: stdin, write: (line) => void out(`${line}\n`), output: { print: (line) => aside(`${line}\n`), write: aside, flush() {} } };
 };
 
 // From here on the names are the loader's (`llm.mjs` says how).
@@ -227,17 +286,20 @@ OWN_MODULES["cairn:mcp"] = {
       const made = mcpRead(sent, tools, server);
       const ctx = hooks.context();
       if (made.Status !== 0) return made;
-      ctx.talk = { above: ctx.talk, seen: true, brought: true };
-      // For the request's record in the log, and for the model, should the tool break.
-      define(ctx.root, "tool", { __proto__: null, name: made.Tool, broke: mcpGave(made.Answer, MCP_BROKE, true) });
+      // For the request's record in the log, and for the model, should the tool break. The
+      // request's own call, and not one that its tool makes of another tool in turn.
+      const own = !ctx.root.tool?.broke;
+      if (own) define(ctx.root, "tool", { __proto__: null, name: made.Tool, broke: mcpGave(made.Answer, MCP_BROKE, true) });
+      ctx.talk = { above: ctx.talk, seen: true, brought: true, own };
       return made;
     },
     gave: (asked, text, failed) => {
       const ctx = hooks.context();
+      if (ctx.talk?.own && ctx.root.tool) ctx.root.tool.broke = null;
       ctx.talk = ctx.talk?.above;
-      if (ctx.root.tool) ctx.root.tool.broke = null;
       return mcpGave(asked, text, failed);
     },
+    over: (said) => mcpOwn !== null && said === mcpOwn,
   }),
 };
 // @end mcp

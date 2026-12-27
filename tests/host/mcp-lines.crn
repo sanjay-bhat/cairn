@@ -1,0 +1,38 @@
+// What a server of tools does at its edges (decision 0127): driven by `mcp-lines.mjs`, which
+// hands it lines and requests in its own process.
+using Std.Agents;
+using Std.Http;
+using Std.Mcp;
+using Std.Time;
+
+/// Take a while.
+[Tool]
+async string Slow(int ms) uses Clock {
+    await Time.Sleep(Duration.Milliseconds(long(ms)));
+    return $"after {ms}";
+}
+
+/// A tool that only another tool offers.
+[Tool]
+string Inner(bool breaks) => if (breaks) panic("the inner one") else "in";
+
+/// Ask a server of tools of its own, and maybe break after it.
+[Tool]
+async string Outer(bool inner, bool after) uses Agent {
+    let call = "{\"jsonrpc\":\"2.0\",\"id\":\"the inner call\",\"method\":\"tools/call\",\"params\":{\"name\":\"Inner\",\"arguments\":{\"breaks\":" + $"{inner}" + "}}}";
+    let said = await Mcp.Answer(Request.Post("/", Body.Text(call, "application/json"), ["Content-Type": "application/json"]), [Inner]);
+    if (after) {
+        panic("the outer one");
+    }
+    return said.Content;
+}
+
+uses Serve, Clock, Agent;
+
+// Whoever started the program needs no key.
+await Http.Serve(request => {
+    if (!Mcp.OverStdio(request) && request.Header("Authorization") != Some("Bearer demo")) {
+        return Response.Status(401);
+    }
+    return await Mcp.Answer(request, [Slow, Outer]);
+});

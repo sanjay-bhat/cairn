@@ -1624,7 +1624,11 @@ function makeLogs(module, options, context = () => null) {
     return levels.all;
   };
   const sink = typeof options.log === "function" ? options.log : null;
-  const fd = hostEnv("CAIRN_LOG_STREAM") === "stdout" ? 1 : 2;
+  let fd = hostEnv("CAIRN_LOG_STREAM") === "stdout" ? 1 : 2;
+  // @region mcp-log: left out with the mcp region (`loader_js_for`).
+  // The output is for messages alone.
+  if (options.serve?.lines !== undefined) fd = 2;
+  // @end mcp-log
   const terminal = (() => {
     try {
       if (isNode) return !!(fd === 1 ? process.stdout : process.stderr).isTTY;
@@ -3738,10 +3742,10 @@ function makeServer(options, spawn, emit, panicLog) {
       grow();
     });
     if (a.full) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
-    if (a.gone) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
-    // An agent's call of a tool (decision 0127) is told that the tool broke, where a request
-    // is told nothing but that something did.
-    const broke = () => (root.tool?.broke ? made({ status: 200, names: [], values: [], content: root.tool.broke, contentType: "application/json", maxAge: -1, seen: [] }, id) : internal(id));
+    // An agent's call of a tool (decision 0127) is told that the tool ended before it
+    // answered, where a request is told nothing but that something broke, or to ask again.
+    const broke = (or = internal(id)) => (root.tool?.broke ? made({ status: 200, names: [], values: [], content: root.tool.broke, contentType: "application/json", maxAge: -1, seen: [] }, id) : or);
+    if (a.gone) return done(broke(plain(503, "stopping", undefined, [["retry-after", "1"]])), root.tool?.broke ? [["error.kind", "Stopped"]] : []);
     if (a.panic !== undefined) {
       panicked(id, a.panic, root);
       return done(broke());
@@ -3978,7 +3982,11 @@ function makeServer(options, spawn, emit, panicLog) {
     // Whoever started the program speaks over its input and output (decision 0127).
     if (config.lines !== undefined) {
       emit("INFO", "Std.Mcp", "mcp.listening", "answering over standard input and output", []);
-      listener = mcpLines(web, config.lines, maxInstances, stop);
+      listener = mcpLines(web, config.lines, { longest: maxBody, drain: drainMs }, (late) => {
+        stop();
+        // They have had the time that a stop gives.
+        if (late) cutOff();
+      });
       return heard(null);
     }
     // @end mcp-open
@@ -3987,7 +3995,7 @@ function makeServer(options, spawn, emit, panicLog) {
     const hostname = (at > 0 ? given.slice(0, at) : given.includes(".") || given === "localhost" ? given : "") || "127.0.0.1";
     const port = Number(at >= 0 ? given.slice(at + 1) : given === "" || hostname === given ? (hostEnv("PORT") ?? 8080) : given);
     try {
-      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CairnHostError(`\`${given}\` isn't an address to listen on: write \`127.0.0.1:8080\``);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CairnHostError(`\`${given}\` isn't an address to listen on: write \`127.0.0.1:8080\`${given === "stdio" ? ", since only a program that calls `Mcp.Answer` speaks over its input" : ""}`);
       if (!loopback(hostname)) {
         throw new CairnHostError(
           `listening on \`${hostname}\` would serve beyond this machine, which needs TLS or a layer that authenticates in front (decision 0072), and this loader can't yet be told there is one: listen on 127.0.0.1 behind it`,

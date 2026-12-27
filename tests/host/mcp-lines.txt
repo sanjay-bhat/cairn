@@ -1,0 +1,33 @@
+--- Lines
+no key: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"after 1\""}],"isError":false}}
+a byte at a time: {"jsonrpc":"2.0","id":"é","result":{"content":[{"type":"text","text":"\"after 1\""}],"isError":false}}
+ended as Windows does: {"jsonrpc":"2.0","id":2,"result":{}}
+empty ones: nothing
+not UTF-8: {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message isn't UTF-8"}}
+too long: {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"a message of more than 5000 bytes"}}
+too long, in pieces: {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"a message of more than 5000 bytes"}}
+an answer to nothing: nothing
+neither asked nor answered: {"jsonrpc":"2.0","id":6,"error":{"code":-32600,"message":"the request has no `method`"}}
+nested too deeply: {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"the message is nested too deeply"}}
+
+--- A tool that has tools
+neither breaks: {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":\\\"the inner call\\\",\\\"result\\\":{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"\\\\\\\"in\\\\\\\"\\\"}],\\\"isError\\\":false}}\""}],"isError":false}}
+the inner one: {"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
+the outer one, after it: {"jsonrpc":"2.0","id":9,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
+
+--- Who is asking
+no key: 401 
+one that says it is the input: 401 
+the key: 200 {"jsonrpc":"2.0","id":12,"result":{}}
+another method in the header, in the older form: 400 {"jsonrpc":"2.0","id":13,"error":{"code":-32020,"message":"the `Mcp-Method` header isn't what the message says"}}
+another tool: 400 {"jsonrpc":"2.0","id":14,"error":{"code":-32020,"message":"the `Mcp-Name` header isn't what the message says"}}
+
+--- The end
+one that never ends: {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"\"after 50\""}],"isError":false}}
+  {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
+in time: true
+in the log: 200 undefined,200 Stopped
+more than there is room for: 12 answers, some ran: true, the rest wait for no one: true
+such a one: {"code":-32603,"message":"the program answered 503, and not with a message: {\"error\":\"busy\"}"}
+over HTTP, a call that a stop cut off: 200 {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}, ask again after null
+and one that never began: 503 {"error":"stopping"}, ask again after 1

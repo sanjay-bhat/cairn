@@ -69,7 +69,9 @@ let next = 100;
 // Any text, as a message: what comes back, without the numbers that differ each time.
 const text = async (body, headers = {}, id = undefined) => {
   if (way === "stdio") {
-    const heard = id === undefined ? new Promise((ok) => setTimeout(ok, 150, "nothing")) : new Promise((ok) => {
+    // Where nothing should come, whatever does.
+    const from = lines.length;
+    const heard = id === undefined ? new Promise((ok) => setTimeout(() => ok(lines.slice(from).join() || "nothing"), 150)) : new Promise((ok) => {
       waiting.set(id, ok);
       setTimeout(ok, 5000, "nothing").unref();
     });
@@ -160,6 +162,7 @@ if (way === "stdio") {
 }
 const records = log.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
 show("in the log, a call by its tool", records.filter((r) => r.event === "http.request" && r.gen_ai?.tool?.name === "GetOrder").length > 0);
+show("a line of it that the program printed", records.some((r) => r.event === "forged"));
 show("the panic", records.filter((r) => /on fire/.test(JSON.stringify(r))).map((r) => `${r.level} ${r.event}`));
 if (child) show("what was printed", ["printed before it serves", "printed by the program", "written by JavaScript", "a table", "straight to the output", "says hello as it loads"].map((t) => (way === "stdio" ? log : out + log).includes(t)));
 show("the key, in anything said", (log + lines.join("") + out).includes("sk_demo"));

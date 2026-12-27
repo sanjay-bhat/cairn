@@ -23,7 +23,7 @@ a name in no letters: 200 {"jsonrpc":"2.0","id":115,"error":{"code":-32602,"mess
 no name: 200 {"jsonrpc":"2.0","id":116,"error":{"code":-32602,"message":"`tools/call` needs the tool's `name`"}}
 a method there isn't: 404 {"jsonrpc":"2.0","id":117,"error":{"code":-32601,"message":"`prompts/list` isn't something this server does: it has tools only"}}
 another revision: 400 {"jsonrpc":"2.0","id":118,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2031-01-01"}}}
-a tool that breaks: 200 {"jsonrpc":"2.0","id":119,"result":{"resultType":"complete","content":[{"type":"text","text":"the tool broke before it answered, so what it was doing may have been done"}],"isError":true}}
+a tool that breaks: 200 {"jsonrpc":"2.0","id":119,"result":{"resultType":"complete","content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
 and one after it: 200 {"jsonrpc":"2.0","id":120,"result":{"resultType":"complete","content":[{"type":"text","text":"{\"id\":2,\"item\":\"a \\\"lid\\\"\\nin two lines\"}"}],"isError":false}}
 one that prints: 200 {"jsonrpc":"2.0","id":121,"result":{"resultType":"complete","content":[{"type":"text","text":"\"said\""}],"isError":false}}
 a helper nobody can say yes to: 200 {"jsonrpc":"2.0","id":122,"result":{"resultType":"complete","content":[{"type":"text","text":"\"Ok(\\\"the tool said: this wasn't allowed, so nothing was done\\\")\""}],"isError":false}}
@@ -51,6 +51,7 @@ side by side: true
 
 ended with: 0
 in the log, a call by its tool: true
+a line of it that the program printed: false
 the panic: FATAL panic
 what was printed: true,true,true,true,true,true
 the key, in anything said: false

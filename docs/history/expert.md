@@ -1307,7 +1307,7 @@ Record: [0126](../decisions/0126-a-conversation-that-remembers.md).
 
 **Options.** A command that offers every tool a project has, `cairn serve --mcp`, as planned since 0033; a function that answers one message, called from the program's own server; or input and output only.
 
-**Chosen.** The function. `Mcp.Answer(request, [GetOrder, Refund])` is a handler for `Http.Serve`, so its limits, its checks, its stop and its log are the server's, and the list of what is offered is written in the program, where naming a tool costs what the tool uses. An agent on the same machine starts the same program with `--listen stdio`. A tool that panics is told to the model as one that broke and may have done its work.
+**Chosen.** The function. `Mcp.Answer(request, [GetOrder, Refund])` is a handler for `Http.Serve`, so its limits, its checks, its stop and its log are the server's, and the list of what is offered is written in the program, where naming a tool costs what the tool uses. An agent on the same machine starts the same program with `--listen stdio`. A tool that panics, or that a stop cuts off, is told to the model as one that may have done its work.
 
 **Not asked here.** The rule of [0125](../decisions/0125-an-agent-and-when-it-asks.md) goes by what the model has read, and this model is somewhere else. It is told which tools change something, and asking is up to whoever runs it. An agent that an offered tool runs starts as if a stranger's words had been read.
 

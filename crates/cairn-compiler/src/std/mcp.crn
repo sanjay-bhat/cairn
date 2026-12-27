@@ -26,6 +26,11 @@ record McpMade(int Status, string Answer, string Tool, string Input);
 /// The program's tools, for other people's agents:
 /// `await Http.Serve(request => Mcp.Answer(request, [FindOrder, Refund]));`.
 public opaque record Mcp() {
+    /// Whether a request came over the program's own input (`--listen stdio`), and so from
+    /// whoever started the program, who has no header to put a key in. Ask before looking
+    /// for one: `if (!Mcp.OverStdio(request) && !await Known(request))`.
+    public static bool OverStdio(Request request) uses Agent => HostMcpOver(request.Header("Cairn-Over-Stdio") ?? "");
+
     /// Answers one message of the Model Context Protocol: which tools there are, or what one
     /// gave. A tool's `Err`, and arguments that don't fit, go back for the model to read, and
     /// arguments that don't fit never reach the tool.
@@ -35,8 +40,8 @@ public opaque record Mcp() {
     /// something: the agent is told which do, and asking is up to it. An agent that a tool
     /// runs starts as if text from outside had been read.
     ///
-    /// A tool that panics is told to the agent as one that broke and may have done its work,
-    /// and the panic is in the log.
+    /// A tool that panics, or that the program's stop cuts off, is told to the agent as one
+    /// that may have done its work. A panic is in the log.
     public static async Response Answer(Request request, List<Tool> tools, string name = "cairn", string version = "1.0.0", string about = "") uses Agent {
         if (request.Method != "POST") {
             return Response.Status(405).WithHeader("Allow", "POST");
@@ -66,6 +71,10 @@ public opaque record Mcp() {
 /// Reads a message, and answers it where no tool has to run.
 [Js("read", module: "cairn:mcp")]
 extern McpMade HostMcpRead(McpSent sent, List<McpTool> tools, McpServer server) uses Agent;
+
+/// Whether this is what the loader said over the program's own input.
+[Js("over", module: "cairn:mcp")]
+extern bool HostMcpOver(string said) uses Agent;
 
 /// The answer to a call, from what the tool gave.
 [Js("gave", module: "cairn:mcp")]

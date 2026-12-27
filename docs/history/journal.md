@@ -6138,3 +6138,14 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **It costs something.** Where one customer's row may hang on another's, `on delete cascade` needs a key with the owner in it, or `EveryOwner`. The error writes that key out.
 - **Smaller things it found.** Three hints that didn't work as they were written, a comment one letter off that left a table to everybody without a word, a table made again that lost its owner and got an error about something else, and half a minute to check a chain of 400 tables.
 - **Found while fixing those:** a project that had capabilities of its own called `EveryOwner` could no longer build beside `Std.Db`, which it could before. It keeps them, and its own name then says nothing about whose rows are meant.
+
+## 2026-12-27: the list that was written here
+
+- **Asked.** A second fresh agent, to break what the first one's findings had us build.
+- **What held.** Nobody else's rows, by any of some 75 statements written by hand and 110,000 made at random.
+- **What didn't.** Text that is written out in a program is the program's own, and a tool that gives it brings nothing from outside. We asked that of a list by what it was made of: `let lines = ["Notes:"];`. The next line added a stranger's letter to it. The model read the notes and paid the bill, and nobody was asked.
+- **It is in v0.1.3.** There it takes no `with`: a tool that gives a top-level `$"{lines}"` is enough. We ran it on the released package, and it paid.
+- **Decided.** The name of something that can be changed is never taken for what it began as. Looking for the line that adds to it would miss the next way of adding to it.
+- **A comment had said that this couldn't happen,** and named the error that prevents it. That error is about a tool that reads the list itself. Nobody had checked it for text made of the list.
+- **Advice that lost the customer.** For `on delete set null` our error offered a key with the owner in it. SQLite then clears the owner too: the row is nobody's, or the delete always fails. It offers `on delete cascade` now, and says why.
+- **Also:** a table dropped in one migration and made again in a later one lost its owner without a word, and so did a few more slips in the comment, `ownd` among them.

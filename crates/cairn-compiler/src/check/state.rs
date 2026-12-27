@@ -609,9 +609,9 @@ impl Checker<'_> {
     }
 
     /// Whether `e` is a value written out in the program: a literal, a list, a map, a tuple,
-    /// a record or an enum's case made of such, or a name for one. Nothing in it was fetched
-    /// or worked out by a call. (A list something is added to later is no tool's to read:
-    /// C0295.)
+    /// a record or an enum's case made of such, or a name for one that can't be changed: what
+    /// a list was made of says nothing of what was added to it since. Nothing in it was
+    /// fetched or worked out by a call.
     pub(super) fn written_out(&self, e: &Expr) -> bool {
         let all = |parts: &[Expr]| parts.iter().all(|p| self.written_out(p));
         match &e.kind {
@@ -627,7 +627,10 @@ impl Checker<'_> {
             ExprKind::Unary { expr, .. } => self.written_out(expr),
             ExprKind::Binary { lhs, rhs, .. } => self.written_out(lhs) && self.written_out(rhs),
             ExprKind::Name(id) => match self.lookup_local(&id.name) {
-                Some(l) => !l.mutable() && self.state.plain.contains(&l.def.start),
+                Some(l) => {
+                    let kept = !l.mutable() && changes(self, &l.ty) == Change::No;
+                    kept && self.state.plain.contains(&l.def.start)
+                }
                 None => id.name == "None",
             },
             // An enum's case with nothing in it.
@@ -635,6 +638,8 @@ impl Checker<'_> {
             ExprKind::Call { callee, args } => {
                 // As many as it has: a field's first value could be anything.
                 let takes = match &callee.kind {
+                    // A lambda may have the name of a record.
+                    ExprKind::Name(id) if self.lookup_local(&id.name).is_some() => None,
                     ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()) => {
                         Some(1)
                     }

@@ -9,5 +9,12 @@ a cart it says it only reads: only reads, from outside
 something behind an interface: changes something, the program's own
 a map, then who: changes something, the program's own
 who, then a map: changes something, the program's own
+a list added to: changes something, from outside
+a list in it added to: changes something, from outside
+a list written in place: changes something, the program's own
+text made of that list: only reads, from outside
+a value made of that list: only reads, from outside
+a value written here: only reads, the program's own
+a function named like a record: only reads, from outside
 a key: only reads, the program's own
 one that hands it on: only reads, from outside

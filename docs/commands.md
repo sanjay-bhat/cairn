@@ -28,6 +28,10 @@ Until the program starts, the table holds. From then on, the code is the program
 
 A script that wants to know whether anything is waiting asks for `--format json` and reads `pending`. `cairn run` ends with 2 on a database that is behind.
 
+## `cairn test`
+
+Every test it could run has to pass, and every file has to build. A file whose tests can't be built yet, as one with an `eval` block, is said to be skipped, and the run ends with 1: nothing in it was tested. A test that allows itself what this run doesn't grant is counted as not run, and is no failure.
+
 ## `cairn test --record`
 
 It asks a real model, which costs money, so nothing but this option does it. Every test that names a recording gets the answers its file lacks, and `--record=all` asks for all of them again ([chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls)). The codes are `cairn test`'s: a test whose question got no answer has failed.

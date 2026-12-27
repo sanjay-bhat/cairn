@@ -69,7 +69,8 @@ jobs:
             done
           done
       - name: The examples' and the corpus's test blocks pass
-        run: cargo run --quiet --locked -- test examples tests/corpus/run
+        # `10-ai-eval.crn` shows an `eval`, which nothing runs yet: `cairn test` ends with 1 on it.
+        run: cargo run --quiet --locked -- test $(find examples -maxdepth 1 -name '[0-9]*' ! -name 10-ai-eval.crn) tests/corpus/run
       - name: The examples and the corpus are formatted
         # The benchmark's kept attacks are left as a review wrote them (decision 0095).
         run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site $(find bench -name '*.crn' -not -path '*/attacks/*' | sort)

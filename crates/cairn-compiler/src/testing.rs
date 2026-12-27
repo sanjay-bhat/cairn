@@ -307,7 +307,10 @@ pub fn rows(results: &str) -> Vec<Vec<String>> {
 }
 
 /// The report of a run over `files` files, as text or as JSON, and whether it passed: no
-/// test failed and every file built.
+/// test failed, and every file built. A file whose tests can't be built yet hasn't passed
+/// either: with one in it, a run that said so ended with 0, and a CI that runs only the
+/// tests stayed green over an evaluation nobody had run (the readiness score of 26 December
+/// 2026).
 pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (String, bool) {
     let (mut out, passed, failed, broken) = if json {
         json_report(results)
@@ -378,7 +381,10 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
             ),
         });
     }
-    (out, failed == 0 && broken == 0)
+    let skipped = results
+        .iter()
+        .any(|(_, r)| matches!(r, FileResult::Skipped(_)));
+    (out, failed == 0 && broken == 0 && !skipped)
 }
 
 /// The runner. `__GIVEN__` becomes what it is told, and `__RECORDINGS__` `recordings.mjs`
@@ -858,6 +864,11 @@ impl Finished {
     }
 }
 
+/// Whether a file has a `test` or an `eval`, from its outline.
+fn has_tests(outline: &str) -> bool {
+    outline.contains("test \"") || outline.contains("eval \"")
+}
+
 /// The gaps a later phase closes, in a few words each.
 fn gaps(errors: &[&Diagnostic]) -> String {
     let mut what: Vec<String> = Vec::new();
@@ -894,13 +905,13 @@ pub fn test_file(
         Ok(built) => built,
         Err(diags) => {
             let errors: Vec<&Diagnostic> = diags.iter().filter(|d| d.is_error()).collect();
-            // Nothing wrong with the program: it uses something a later phase compiles
-            // (`async`, the AI library). Its tests can't run, which isn't the same as
-            // failing. A gap in what this phase should compile is a failure: it would
-            // otherwise hide the file's other tests.
+            // The program uses something no phase has built yet, as an `eval` block. Its
+            // tests can't run, which is said as that and not as a failure of theirs; the
+            // run doesn't pass, since nothing was tested. A gap in what is built already is
+            // the file's failure: it would otherwise hide its other tests.
             let later = errors.iter().all(|d| codegen::later_phase_gap(d));
             if later {
-                if !db.outline(path).contains("test \"") {
+                if !has_tests(&db.outline(path)) {
                     return Ok(Vec::new());
                 }
                 return one(FileResult::Skipped(gaps(&errors)));
@@ -1003,7 +1014,7 @@ pub fn test_project(
                     .collect();
                 let what = what.join("; ");
                 for (i, m) in members.iter().enumerate() {
-                    if is_wanted(i) && db.outline(&m.path).contains("test \"") {
+                    if is_wanted(i) && has_tests(&db.outline(&m.path)) {
                         out.push((named(&m.path), FileResult::Skipped(what.clone())));
                     }
                 }

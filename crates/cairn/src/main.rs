@@ -2692,13 +2692,25 @@ mod tests {
             "test \"later\" { let d = Schema.Of(4); Assert.Equal(d.Count, 4); }\n",
         );
         let out = run(&args(&["test", &later.to_string_lossy()]));
-        assert!(out.success, "{}", out.stdout);
+        assert!(!out.success, "{}", out.stdout);
         assert!(
             out.stdout.contains("  skip  not compiled yet"),
             "{}",
             out.stdout
         );
         assert!(out.stdout.contains("1 file skipped."), "{}", out.stdout);
+        // An evaluation is never run, and a run that has one hasn't passed.
+        let eval = temp_program(
+            "eval.crn",
+            "eval \"x\" foreach (r in [1]) { Assert.Equal(r, 2); }\n",
+        );
+        let out = run(&args(&["test", &eval.to_string_lossy()]));
+        assert!(!out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("not compiled yet: an `eval` block"),
+            "{}",
+            out.stdout
+        );
         let wrong = temp_program("wrong.crn", "test \"typo\" { Assert.Equal(1, \"one\"); }\n");
         let out = run(&args(&["test", &wrong.to_string_lossy()]));
         assert!(!out.success, "{}", out.stdout);

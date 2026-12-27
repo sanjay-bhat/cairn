@@ -1,0 +1,8 @@
+error[C0267]: a test calls `Settle`, which uses Agent.Pay, and is given no Agent.Pay unless it allows it
+  --> errors/C0267-a-group-called-agent.crn:18:18
+   |
+18 |     Assert.Equal(Settle(Chosen()), "9 euro, in euro");
+   |                  ^^^^^^^^^^^^^^^^ uses Agent.Pay
+   = note: tests and evals run with `Clock` and `Random` made the same every time, `Llm` answered from recordings and a fresh `Db`; anything else one allows by name
+help: allow it: add `[Allow(Agent.Pay)]`
+

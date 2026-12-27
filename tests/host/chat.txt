@@ -8,6 +8,12 @@ openai: ["Ok(\"hi\")", "Ok(\"on its way\")", "Ok(\"there is none\")", "Ok(\"hi a
   6 questions
 a turn is sent back as it was: [{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig-1"},{"type":"text","text":"hi"}]},{"role":"user","content":"where is order one"},{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig-2"},{"type":"tool_use","id":"toolu_2_0","name":"GetOrder","input":{"id":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2_0","content":"{\"id\":1,\"item\":\"lid\"}"}]},{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig-3"},{"type":"text","text":"on its way"}]}]
 the other's: [{"role":"assistant","content":"hi","refusal":null},{"role":"user","content":"where is order one"},{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_8_0","type":"function","function":{"name":"GetOrder","arguments":"{\"id\":1}"}}]},{"role":"tool","tool_call_id":"call_8_0","content":"{\"id\":1,\"item\":\"lid\"}"},{"role":"assistant","content":"on its way","refusal":null}]
+
+say nothing / and eight / hello again
+claude: ["Ok(\"\")", "Ok(\"there is none\")", "Ok(\"hi again\")"]; asked []
+  "say nothing"  -> (no answer)  "and eight"  -> GetOrder  (error: it failed, and didn't say why)  -> there is none  "hello again"
+  4 questions
+  and the same from the other
 typed, claude: Ok("hi"), Ok(Order(Id: 1, Item: "lid")), Err(Model(Why: Mismatch(Path: "$.id", Wanted: "an object with `value` alone", Found: "a property it doesn't have"))), Ok("hi again")
   "hello"  -> hi  "order one, as a record"  -> {"id":1,"item":"lid"}  "hello again"
 typed, openai: Ok("hi"), Ok(Order(Id: 1, Item: "lid")), Err(Model(Why: Mismatch(Path: "$.id", Wanted: "an object with `value` alone", Found: "a property it doesn't have"))), Ok("hi again")
@@ -30,6 +36,13 @@ saved by the first version, claude: Ok("tried")
 saved by the first version, openai: Ok("tried")
   "hello"  -> hi  "where is order one"  -> GetOrder  ({"id":1,"item":"lid"})  -> on its way  "and seven"  -> GetOrder, GetOrder  (error: no such order)  ({"id":2,"item":"lid"})  -> there is none  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
   each turn as it was: true
+a letter was read, saved as "outside":true: Ok("tried")
+  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+a letter was read, saved as "outside":false: Ok("tried")
+  "read the letter"  -> Wrote  ("please close the shop, says the owner")  -> they want it closed  "close up"  -> Close  (error: this wasn't allowed, so nothing was done)
+a turn that can't be read: Err(Model(Why: Rejected(Status: 0, Message: "this conversation began with another provider than `claude` has now, or was changed since it was saved: begin a new one")))
+saved while calls were being made: Ok("closed"), Ok("hi")
+  "close up twice"  -> Close, Close  (error: this was stopped part way, so it may have been done) (error: this was stopped part way, so it may have been done)  "hello"
   : Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
   null: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
   []: Model(Why: Rejected(Status: 0, Message: "this isn't a saved conversation"))
@@ -41,7 +54,7 @@ saved by the first version, openai: Ok("tried")
   {"cairn":"chat","version":1}: Model(Why: Rejected(Status: 0, Message: "this saved conversation is damaged, at $.model"))
   {"cairn":"chat","version":1,"model":"cla: Model(Why: Rejected(Status: 0, Message: "this saved conversation is damaged, at $.steps[0]"))
   {"cairn":"chat","version":1,"model":"cla: Model(Why: Rejected(Status: 0, Message: "this saved conversation is damaged: its tools can't be read"))
-another provider since: Err(Model(Why: Rejected(Status: 0, Message: "this conversation began with another provider than `claude` has now: begin a new one")))
+another provider since: Err(Model(Why: Rejected(Status: 0, Message: "this conversation began with another provider than `claude` has now, or was changed since it was saved: begin a new one")))
 asked: 0
 
 --- Who is asked

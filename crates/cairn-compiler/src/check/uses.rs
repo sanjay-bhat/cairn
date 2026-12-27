@@ -12,7 +12,7 @@
 //! it is to another borrowed parameter, and nothing else ([`Checker::mention`]).
 
 use super::symbols;
-use super::ty::{Declared, Ty};
+use super::ty::{Declared, Ty, NEWER};
 use super::Checker;
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
@@ -21,6 +21,17 @@ use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
 /// deterministic, model calls answered from recordings, a fresh database. An agent there runs
 /// the tools the test names, and what those use the test allows by name, like anything else.
 const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Agent", "Db"];
+
+/// Those of them that are the language's in this program: where a project has a group of its
+/// own by the name of a newer one (`ty::NEWER`), a test allows it by name, as it does the rest
+/// of what the project declares.
+fn granted_in_tests(declared: &Declared) -> impl Iterator<Item = &'static str> + '_ {
+    GRANTED_IN_TESTS.iter().copied().filter(|g| {
+        let newer = NEWER.iter().any(|(n, _)| n == g);
+        let in_it = |n: &str| n.strip_prefix(g).is_some_and(|rest| rest.starts_with('.'));
+        !(newer && declared.0.iter().any(|(n, _)| in_it(n)))
+    })
+}
 
 #[derive(Clone, Default, PartialEq)]
 enum Kind {
@@ -102,8 +113,7 @@ pub(super) enum Why<'a> {
 pub fn allows(attrs: &[Attribute], declared: &Declared) -> Vec<String> {
     let mut out = allowed(attrs, declared, &mut Vec::new());
     out.retain(|c| {
-        !GRANTED_IN_TESTS
-            .iter()
+        !granted_in_tests(declared)
             .any(|g| c == g || c.strip_prefix(g).is_some_and(|rest| rest.starts_with('.')))
     });
     out
@@ -262,7 +272,9 @@ impl Checker<'_> {
     /// A test or an eval: what tests are granted, and what this one allows.
     pub(super) fn under_test(&mut self, what: &str, attrs: &[Attribute], start: Span) -> Under {
         let mut diags = Vec::new();
-        let mut declared: Vec<String> = GRANTED_IN_TESTS.iter().map(|c| c.to_string()).collect();
+        let mut declared: Vec<String> = granted_in_tests(&self.syms.capabilities)
+            .map(String::from)
+            .collect();
         declared.extend(allowed(attrs, &self.syms.capabilities, &mut diags));
         self.diags.extend(diags);
         Under {

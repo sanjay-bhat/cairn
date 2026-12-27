@@ -8,14 +8,14 @@ const KEY = "sk_demo_not_a_real_key_0123456789";
 const sent = [];
 const calls = (...list) => ({ list });
 const says = (text) => ({ text });
-const claude = ({ list, text }, id) => ({
-  content: [{ type: "thinking", thinking: "hm", signature: `sig-${id}` }, ...(list ? list.map(([name, input], i) => ({ type: "tool_use", id: `toolu_${id}_${i}`, name, input })) : [{ type: "text", text }])],
+const claude = ({ list, text, silent }, id) => ({
+  content: silent ? [] : [{ type: "thinking", thinking: "hm", signature: `sig-${id}` }, ...(list ? list.map(([name, input], i) => ({ type: "tool_use", id: `toolu_${id}_${i}`, name, input })) : [{ type: "text", text }])],
   stop_reason: list ? "tool_use" : "end_turn",
   usage: { input_tokens: 10, output_tokens: 5 },
 });
-const openai = ({ list, text }, id) => ({
+const openai = ({ list, text, silent }, id) => ({
   choices: [{
-    message: list
+    message: silent ? { role: "assistant", content: null, refusal: null, tool_calls: [] } : list
       ? { role: "assistant", content: null, refusal: null, tool_calls: list.map(([name, input], i) => ({ id: `call_${id}_${i}`, type: "function", function: { name, arguments: JSON.stringify(input) } })) }
       : { role: "assistant", content: text, refusal: null },
     finish_reason: list ? "tool_calls" : "stop",
@@ -33,6 +33,9 @@ const SCENES = {
   "read the letter": [calls(["Wrote", {}]), says("they want it closed")],
   "from outside: hello": [says("hi")],
   "close up": [calls(["Close", {}]), says("tried")],
+  "close up twice": [calls(["Close", {}], ["Close", {}]), says("closed")],
+  "say nothing": [{ silent: true }],
+  "and eight": [calls(order(8)), says("there is none")],
   "close up, too busy": [calls(["Close", {}]), { status: 400 }],
   "too busy": [{ status: 400 }],
   "never stops": Array(9).fill(calls(order(1))),
@@ -59,6 +62,9 @@ const server = createServer(async (q, r) => {
     const next = body.messages.slice(i + 1);
     const given = q.url === "/v1/messages" ? (Array.isArray(next[0]?.content) ? next[0].content.map((c) => c.tool_use_id) : []) : next.slice(0, made.length).map((c) => c.tool_call_id);
     if (made.join() !== given.join() && made.length > 0) wrong.push(`${made} was given ${given}`);
+    // And as neither has it: a turn with nothing in it, or an error that says nothing.
+    if (m.role === "assistant" && ((made.length === 0 && (m.content ?? "").length === 0) || m.tool_calls?.length === 0)) wrong.push("a turn with nothing in it");
+    if (Array.isArray(m.content) && m.content.some((c) => c.is_error && c.content === "")) wrong.push("an error that says nothing");
   });
   const said = SCENES[body.messages[at].content][turn];
   if (said.wait) await new Promise((ok) => setTimeout(ok, said.wait));
@@ -99,6 +105,7 @@ await talk(["hello", "where is order one", "and seven", "hello again"]);
 const last = sent.filter((s) => s.body.model === "claude-demo").at(-1).body;
 say("a turn is sent back as it was", JSON.stringify(last.messages.slice(1, 6)));
 say("the other's", JSON.stringify(sent.at(-1).body.messages.slice(2, 7)));
+await talk(["say nothing", "and eight", "hello again"]);
 for (const model of ["claude", "openai"]) say(`typed, ${model}`, `${await f.Typed(model)}\n  ${short(sent.at(-1).body)}`);
 
 console.log("\n--- Saved and opened");
@@ -124,6 +131,13 @@ for (const line of process.env.CHAT_V1 ? readFileSync(process.env.CHAT_V1, "utf8
   say(`saved by the first version, ${model}`, `${got}\n  ${short(sent.at(-1).body)}\n  each turn as it was: ${steps.every(({ raw }) => raw === "" || text.includes(JSON.stringify(JSON.parse(raw).content ?? JSON.parse(raw))))}`);
 }
 if (process.env.CHAT_NEW) for (const model of ["claude", "openai"]) console.error(await f.Grown(["hello", "where is order one", "and seven", "read the letter"], model));
+// A tool that says today that it brings text from outside brought some then.
+const letter = await f.Grown(["read the letter"], "claude");
+for (const text of [letter, letter.replace('"outside":true', '"outside":false')]) say(`a letter was read, saved as ${/"outside":\w+/.exec(text)}`, `${await f.GoOn(text, "close up", true)}\n  ${short(sent.at(-1).body)}`);
+const damaged = JSON.parse(saved);
+damaged.steps[1].raw = "x";
+say("a turn that can't be read", await f.GoOn(JSON.stringify(damaged), "hello", true));
+say("saved while calls were being made", `${await f.SavedInside("close up twice", "hello")}\n  ${short(sent.at(-1).body)}`);
 const before = sent.length;
 for (const text of ["", "null", "[]", "{}", '{"cairn":"recording","version":1}', '{"cairn":"chat"}', '{"cairn":"chat","version":0}', '{"cairn":"chat","version":2,"new":1}', '{"cairn":"chat","version":1}', saved.replace('"steps":[', '"steps":[3,'), saved.replace(/"told":"[^]*?","outside"/, '"told":"x","outside"')]) say(`  ${text.slice(0, 40)}`, await f.GoOn(text, "hello", true));
 const other = await start({ claude: two, openai: one });

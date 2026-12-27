@@ -31,13 +31,14 @@ let again = Chat.Open(kept, tools: [GetOrder, CancelOrder])?;
 1. **`Ask<T>` gives a typed answer and `Text` the model's words,** each in a `Result` with `AgentError`. Everything said before goes with each question. `T` may differ from one to the next. Both need `uses Llm, Agent`.
 2. **The system text, the model and the tools belong to the conversation,** fixed when it is made. `maxSteps`, `outside`, `approve`, `maxTokens` and `timeout` belong to a question.
 3. **The rule about text from outside holds across questions.** Once a stranger's words are in, every later question's changing calls need a yes. `outside: true` says it of a question's own text.
-4. **A question that fails leaves what was done.** Where a tool has run, its call and what it gave stay, so asking again doesn't cancel an order twice. A call is kept before it runs, and one that was stopped is told to the model as one that may have been made. Where nothing ran, the question is forgotten.
+4. **A question that fails leaves what was done.** Where a tool has run, its call and what it gave stay, so asking again doesn't cancel an order twice. A call is kept before it runs, and one that was stopped is told to the model as one that may have been made. A conversation saved while a question is under way says that of every call without an answer, the ones not begun too, since the one it was saved from may go on to make them. Where nothing ran, the question is forgotten.
 5. **One question at a time.** One asked before the last was answered takes its place, and the last ends in an error. That is what a person who writes again before an answer comes wants.
 6. **`Save` gives text, and `Chat.Open` goes on from it:** the version, the model's name, the system text, the tools as the model was told of them, whether outside text is in, and every turn as its provider wrote it. No key, no address.
-7. **`Open` takes today's tools.** The model is still told of those it began with. One that is gone gives it an error it can read. A new one waits for a new conversation. So a release of the program doesn't break the conversations under way.
+7. **`Open` takes today's tools.** The model is still told of those it began with. One that is gone gives it an error it can read. A new one waits for a new conversation. Text from outside is in if it was when the conversation was saved, or if a tool whose answer it holds brings some today, or is gone: a mark an author forgot, and adds in the next release, reaches what was saved before it. So a release of the program doesn't break the conversations under way.
 8. **A conversation stays with its kind of provider.** What one wrote, the other can't read, so a model whose name now means the other provider is refused, with nothing sent.
 9. **Every later `0.1.x` opens what an older one saved.** `tests/host/chat-v1.jsonl` was written by the first, and nobody edits it.
 10. **A test records it a question at a time,** as an agent's steps, found by all that was said before.
+11. **A turn with nothing in it is sent back as `(no answer)`.** A model may end that way, and providers don't take an empty turn back unless it is the last, so the conversation could never go on. It is kept, and saved, as it came. A tool whose `Err` is empty is told as one that failed and didn't say why.
 
 ## Why
 

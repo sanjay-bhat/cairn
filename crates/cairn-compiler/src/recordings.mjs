@@ -186,7 +186,11 @@ const recRead = (shown, text) => {
 // by its `step`; a person's may leave that out, as it may the rest.
 const recChanged = (line, asked) => {
   const said = Object.keys(line.asked).filter((key) => line.asked[key] !== asked[key]);
-  return line.from !== undefined && line.asked.step === undefined && asked.step !== undefined ? [...said, "step"] : said;
+  if (line.from !== undefined && line.asked.step === undefined && asked.step !== undefined) said.push("step");
+  // An agent's last answer is kept without the turn it came in, which a conversation goes on
+  // from.
+  if (line.from !== undefined && line.answer !== undefined && line.turn === "" && asked.kept) said.push("kept");
+  return said;
 };
 const recFits = (line, asked) => (line.calls === undefined || asked.step !== undefined) && recChanged(line, asked).length === 0;
 const recSame = (a, b) => Object.keys(REC_ASKED).every((key) => a.asked[key] === b.asked[key]);
@@ -357,7 +361,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
       .sort((a, b) => changed(a).length - changed(b).length)[0];
     if (near === undefined) return `${f.shown} has no answer to this question: ${model}`;
     const parts = changed(near);
-    let said = `the answer in ${f.shown}:${near.n} is to another question: ${recList(parts.map((key) => REC_ASKED[key]))} changed since`;
+    let said = `the answer in ${f.shown}:${near.n} is to another question: ${recList(parts.map((key) => REC_ASKED[key] ?? "whether it is in a conversation"))} changed since`;
     const text = ["prompt", "system", "given"].find((key) => parts.includes(key));
     if (text !== undefined && near.asked[text] !== undefined && asked[text] !== undefined) {
       const [a, b] = [near.asked[text], asked[text]];
@@ -448,7 +452,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         const { model } = q;
         const asked = { model, system: q.system, prompt: q.steps?.findLast((s) => s.user != null)?.user ?? q.prompt, schema: recSchema(q.schema), maxTokens: q.maxTokens };
         const gave = q.steps?.at(-1)?.user != null ? undefined : recGiven(q.steps?.at(-1)?.said);
-        if (way === "step") Object.assign(asked, { step: q.steps.filter((s) => s.user == null).length, tools: recSchema(q.tools), given: recKey(gave), before: recBefore(q.steps, q.prompt) });
+        if (way === "step") Object.assign(asked, { step: q.steps.filter((s) => s.user == null).length, tools: recSchema(q.tools), given: recKey(gave), before: recBefore(q.steps, q.prompt), kept: q.keep });
         if (f.broken !== null) fail(f.broken);
         if (named.length > 0 && !named.includes(model)) throw kit.failure("Rejected", { status: 0, message: `this run has no model \`${model}\`: its host names each one` });
         const most = how.most(q);

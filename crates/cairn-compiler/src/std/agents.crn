@@ -44,10 +44,13 @@ public opaque record Tool(string Name, string About, string Schema, bool Changes
         => Tool(name, about, schema, changes, outside, given => Tool.Fits<A>(given), given => match Host.JsonRead<A>(given, true) {
             Ok(arguments) => match await run(arguments) {
                 Ok(made) => ToolSaid(Host.JsonWrite(made), false),
-                Err(why) => ToolSaid($"{why}", true),
+                Err(why) => Tool.Failed($"{why}"),
             },
             Err(why) => Tool.Wrong(why),
         });
+
+    /// A tool's own `Err`. A provider refuses an error that says nothing.
+    private static ToolSaid Failed(string why) => ToolSaid(if (why == "") "it failed, and didn't say why" else why, true);
 
     /// What to say of arguments that don't fit, so that nobody is asked about them.
     private static ToolSaid? Fits<A>(string given) => match Host.JsonRead<A>(given, true) {
@@ -125,6 +128,8 @@ public class Chat {
     private bool Outside = false;
     // How many questions there were: one that finds another was asked since has been left.
     private int Asked = 0;
+    // Which of them ended last. Another number says that one is under way, or was stopped.
+    private int Ended = 0;
 
     public Chat(List<Tool> tools = [], string system = "", string model = "default") {
         this.System = system;
@@ -155,10 +160,22 @@ public class Chat {
     /// The conversation as text, for `Chat.Open` to go on with. Keep it where only the program
     /// can write, its database, and never in a page: it says what the model has read, and
     /// whoever can change it can change that.
-    public string Save() => Host.JsonWrite(ChatSaved("chat", 1, this.Model, this.System, this.Told, this.Outside, Chat.Whole(this.Steps)));
+    ///
+    /// Saved while a question is under way, it says of each call that hasn't been answered
+    /// that it may have been made: this conversation may go on to make it.
+    public string Save() {
+        let steps = Chat.Whole(this.Steps);
+        if (this.Asked != this.Ended && steps.Last() is Some(AgentStep(user, raw, said))) {
+            steps[steps.Count - 1] = AgentStep(user, raw, said.Select(s => if (s.Text == Chat.Unbegun()) s with { Text = Chat.Unsure() } else s));
+        }
+        return Host.JsonWrite(ChatSaved("chat", 1, this.Model, this.System, this.Told, this.Outside, steps));
+    }
 
     /// A saved conversation, to go on with. `tools` are the program's tools today: the model
     /// goes on with those it was told of when it began, and one that is gone gives it an error.
+    ///
+    /// Text from outside is in it if it was when it was saved, or if a tool it used brings some
+    /// today, or is gone.
     public static Result<Chat, AgentError> Open(string saved, List<Tool> tools = []) {
         let head = Host.JsonRead<ChatHead>(saved, false).MapErr(_ => Chat.No("this isn't a saved conversation"))?;
         let version = head.Version ?? 0;
@@ -172,7 +189,11 @@ public class Chat {
         let told = Host.JsonRead<List<AgentTool>>(all.Told, false).MapErr(_ => Chat.No("this saved conversation is damaged: its tools can't be read"))?;
         let chat = Chat(tools.Where(t => told.Any(o => o.Name == t.Name)), all.System, all.Model);
         chat.Told = all.Told;
-        chat.Outside = all.Outside;
+        let brings = (string name) => match (tools.Find(t => t.Name == name)) {
+            Some(tool) => tool.Outside,
+            None => true,
+        };
+        chat.Outside = all.Outside || all.Steps.Any(step => step.Said.Any(s => brings(s.Tool)));
         chat.Steps = all.Steps;
         return Ok(chat);
     }
@@ -185,6 +206,10 @@ public class Chat {
         }
         return whole;
     }
+
+    // What the model is told of a call that wasn't made, and of one that nobody can say of.
+    private static string Unbegun() => "this was stopped before it began, so nothing was done";
+    private static string Unsure() => "this was stopped part way, so it may have been done";
 
     private static AgentError No(string why) => AgentError.Model(ModelError.Rejected(0, why));
 
@@ -205,7 +230,11 @@ public class Chat {
         if (outside || this.Outside) {
             HostAgentTalk("outside");
         }
+        let mine = this.Asked + 1;
         let came = await this.Turns(prompt, schema, keep, maxSteps, approve, maxTokens, timeout);
+        if (this.Asked == mine) {
+            this.Ended = mine;
+        }
         HostAgentTalk("close");
         return came;
     }
@@ -238,7 +267,7 @@ public class Chat {
             }
             // Kept before they are made, each as if it wasn't: this may be stopped at any of
             // them, and the conversation go on.
-            let said = turn.Calls.Select(c => AgentSaid(c.Id, c.Name, "this was stopped before it began, so nothing was done", true));
+            let said = turn.Calls.Select(c => AgentSaid(c.Id, c.Name, Chat.Unbegun(), true));
             steps.Add(AgentStep(None, turn.Raw, said));
             foreach (i in 0..said.Count) {
                 let call = turn.Calls[i];
@@ -263,7 +292,7 @@ public class Chat {
                         HostAgentTalk("outside");
                         this.Outside = true;
                     }
-                    said[i] = AgentSaid(call.Id, call.Name, "this was stopped part way, so it may have been done", true);
+                    said[i] = AgentSaid(call.Id, call.Name, Chat.Unsure(), true);
                     let came = await tool.Run(call.Input);
                     // What it gave comes too late: the model was told it may have been done.
                     if (this.Asked != asked) {

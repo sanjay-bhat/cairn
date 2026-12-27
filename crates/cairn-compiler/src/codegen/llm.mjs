@@ -439,6 +439,14 @@ const llmSeen = (json) =>
     /(?<=[\u0620-\u0dff\u1000-\u109f\u1780-\u17ff])[\u200c\u200d](?=[\u0620-\u0dff\u1000-\u109f\u1780-\u17ff])|(?<=\p{ExtPict})\ufe0f|(?<=[\p{ExtPict}\p{EMod}]\ufe0f?)\u200d(?=\p{ExtPict})|(?! )([\p{DI}\p{C}\p{Z}\u2800\u{1D159}\u{16FE4}\u{13441}\u{13442}\u{1107F}])/gu,
     (c, hidden) => (hidden ?? "").split("").map((u) => `\\u${u.charCodeAt(0).toString(16).padStart(4, "0")}`).join("") || c,
   );
+// A model may end its turn with nothing in it, and no provider takes such a turn back but as
+// the last: it is sent with these words, or the conversation could never go on.
+const LLM_SILENT = "(no answer)";
+const llmSpoken = ({ tool_calls: calls, ...turn }) => {
+  if (Array.isArray(calls) && calls.length > 0) return { ...turn, tool_calls: calls, role: "assistant" };
+  const said = [turn.content, turn.refusal].some((v) => (typeof v === "string" || Array.isArray(v)) && v.length > 0);
+  return { ...turn, ...(said ? {} : { content: LLM_SILENT }), role: "assistant" };
+};
 // A turn that ends in calls. Ids and names are the provider's to say, and `input` is JSON.
 const llmTurn = (raw, calls) =>
   calls.length > 0 && calls.every(({ id, name }) => typeof id === "string" && typeof name === "string")
@@ -462,7 +470,7 @@ const LLM_TURNS = {
       ...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ...(about === "" ? {} : { description: about }), input_schema: schema })) }),
       messages: [
         ...body.messages,
-        ...llmSteps(steps, (raw) => ({ role: "assistant", content: raw }), (said) => [
+        ...llmSteps(steps, (raw) => ({ role: "assistant", content: raw.length === 0 ? [{ type: "text", text: LLM_SILENT }] : raw }), (said) => [
           { role: "user", content: said.map(({ id, text, failed }) => ({ type: "tool_result", tool_use_id: id, content: text, ...(failed ? { is_error: true } : {}) })) },
         ]),
       ],
@@ -485,7 +493,7 @@ const LLM_TURNS = {
       messages: [
         ...body.messages,
         // There is no mark for one that failed, so its text says it.
-        ...llmSteps(steps, (raw) => ({ ...raw, role: "assistant" }), (said) => said.map(({ id, text, failed }) => ({ role: "tool", tool_call_id: id, content: failed ? `error: ${text}` : text }))),
+        ...llmSteps(steps, llmSpoken, (said) => said.map(({ id, text, failed }) => ({ role: "tool", tool_call_id: id, content: failed ? `error: ${text}` : text }))),
       ],
     }),
     whole: (answer) => llmGet(llmGet(answer, "choices")?.[0], "message"),
@@ -520,7 +528,7 @@ const LLM_STEPS = {
   most: (asked) => llmMost(asked) + 1024 + 2 * llmBytes(JSON.stringify(asked.tools)) + llmBytes(JSON.stringify(asked.steps)),
   body: (model, asked) => {
     // `[llm.fast]` may name another provider by the time a conversation goes on.
-    if (asked.steps.some(({ user, raw }) => user == null && Array.isArray(raw) !== (model.provider === "anthropic"))) throw llmTurnedDown(`this conversation began with another provider than \`${asked.model}\` has now: begin a new one`);
+    if (asked.steps.some(({ user, raw }) => user == null && !(model.provider === "anthropic" ? Array.isArray(raw) : typeof raw === "object" && raw !== null && !Array.isArray(raw)))) throw llmTurnedDown(`this conversation began with another provider than \`${asked.model}\` has now, or was changed since it was saved: begin a new one`);
     return LLM_TURNS[model.provider].body(LLM_ONCE.body(model, asked), asked);
   },
   read: (model, text, asked) => {

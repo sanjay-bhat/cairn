@@ -1141,6 +1141,37 @@ fn a_plain_answer_isnt_an_agents() {
     p.passes(&[]);
 }
 
+/// An agent's last answer is kept without the turn it came in, so it is none to a
+/// conversation's question, which goes on from that turn.
+#[test]
+fn an_agents_answer_isnt_a_conversations() {
+    let Some(p) = Project::new("agent-chat") else {
+        return;
+    };
+    let stars = "\npublic record Stars(int Stars, long Id);\n";
+    p.write("src/shop.crn", &format!("{SHOP}{stars}"));
+    let agent = "    Assert.True(await Agent.Run<Stars>(\"rate it\", tools: [], model: \"fast\") is Ok(_));";
+    let chat = "    let chat = Chat(model: \"fast\");\n    Assert.True(await chat.Ask<Stars>(\"rate it\") is Ok(_));\n    Assert.True(await chat.Text(\"again\") is Ok(_));";
+    let write = |tests: &[(&str, &str)]| {
+        p.tests(tests);
+        let path = "tests/a.crn";
+        let text = p.read(path);
+        p.write(path, &format!("using Std.Agents;\n{text}"));
+    };
+    write(&[("one", agent)]);
+    p.passes(&["--record"]);
+    // The test asks in a conversation now.
+    write(&[("one", chat)]);
+    p.fails(&[], &["whether it is in a conversation changed since"]);
+    p.passes(&["--record"]);
+    p.passes(&[]);
+    // Both, in one file.
+    write(&[("one", agent), ("two", chat)]);
+    p.passes(&["--record=all"]);
+    p.passes(&[]);
+    p.passes(&["--record"]);
+}
+
 /// A model may write arguments that aren't JSON: the tool isn't run, and the line keeps them.
 #[test]
 fn arguments_that_arent_json_are_kept() {

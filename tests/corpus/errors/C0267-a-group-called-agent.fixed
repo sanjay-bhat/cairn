@@ -1,0 +1,25 @@
+// Every test is given `Agent`, the language's. A project that had a group of capabilities of
+// that name before keeps it, and a test allows it by name, as it does any other of its own.
+capability Agent.Pay : Tool;
+
+interface Till {
+    string Pay(string amount) uses Agent.Pay;
+}
+
+string Settle(Till till) uses Agent.Pay => till.Pay("9 euro");
+
+record Drawer(string Currency) : Till {
+    string Pay(string amount) => $"{amount}, in {Currency}";
+}
+
+Till Chosen() => Drawer("euro");
+
+[Allow(Agent.Pay)]
+test "pays" {
+    Assert.Equal(Settle(Chosen()), "9 euro, in euro");
+}
+
+[Allow(Agent.Pay)]
+test "allowed to pay" {
+    Assert.Equal(Settle(Chosen()), "9 euro, in euro");
+}

@@ -6961,6 +6961,16 @@ export function cairnFrames(error, module = error.module ?? compiled) {
  * code: `Main`'s result if it returns an `int`, 101 after a panic, otherwise 0.
  */
 export async function run() {
+  // Whoever read the output has gone, as `| head` does: the program ends quietly, with the
+  // number a shell gives for that.
+  if (isNode) {
+    const gone = (e) => {
+      if (e.code !== "EPIPE") throw e;
+      process.exit(141);
+    };
+    process.stdout.on("error", gone);
+    process.stderr.on("error", gone);
+  }
   // What to do about a key or a setting that stopped the program, which only whoever typed the
   // command can (decision 0102). Said of the names the command gave, and of no others.
   const endedHelp = (message, granted, secrets) => {

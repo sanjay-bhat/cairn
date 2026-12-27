@@ -128,6 +128,7 @@ Each record states one design decision, the options that were considered and why
 | [0122](0122-a-fix-shows-the-line-it-writes.md) | A fix is shown with the lines it would write, where its words don't say it all: measured on a model that repairs our own broken programs | Accepted (v0) |
 | [0123](0123-a-statement-can-be-stopped.md) | The database is asked from processes of its own, so a statement can be stopped: 10 seconds unless the project says otherwise, and when its task is cancelled | Accepted (v0) |
 | [0124](0124-a-mistake-in-the-project-is-an-error.md) | A mistake in `cairn.toml`, a migration or a folder's name is an error with a code and a place, for `--format json`, coding agents and editors, and no file is checked until it is gone | Accepted (v0) |
-| [0125](0125-an-agent-and-when-it-asks.md) | `[Tool]` functions and `Agent.Run<T>`: tools run freely until text from outside is in the conversation, and from then on each call that could change something needs a yes | Accepted (v0) |
+| [0125](0125-an-agent-and-when-it-asks.md) | `[Tool]` functions and `Agent.Run<T>`: tools run freely until text from outside is in the conversation, and from then on each call that could change something needs a yes; whoever has a model pick among tools declares `Agent` | Accepted (v0) |
+| [0126](0126-a-conversation-that-remembers.md) | `Chat`: `Ask<T>` and `Text` with all that was said before, tools and system text fixed for its life, what a tool did kept when a question fails, `Save` and `Chat.Open`, which every later `0.1.x` reads | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

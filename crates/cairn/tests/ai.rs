@@ -109,6 +109,8 @@ fn driven(name: &str) {
     std::fs::copy(host.join(&driver), dir.join(&driver)).unwrap();
     let out = Command::new(node)
         .arg(&driver)
+        // Never edited: whoever saved a conversation then goes on with it now.
+        .env("CHAT_V1", host.join("chat-v1.jsonl"))
         .current_dir(&dir)
         .output()
         .unwrap();
@@ -135,6 +137,13 @@ fn a_program_is_given_an_answer_or_why_there_is_none() {
 #[test]
 fn an_agent_runs_its_tools_and_asks_before_some() {
     driven("agents");
+}
+
+/// A conversation (decision 0126): what each question sends again, what stays when one fails,
+/// and that one saved and opened goes on as if it never had been.
+#[test]
+fn a_conversation_goes_on_where_it_was() {
+    driven("chat");
 }
 
 /// The agent of the examples, whose test allows itself `Net` and never uses it: nobody said

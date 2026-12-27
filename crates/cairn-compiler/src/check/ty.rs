@@ -10,9 +10,14 @@ use std::fmt;
 /// name before the dot. A project declares more, each a narrower one of one of these
 /// (`Declared`, decision 0093).
 pub const CAPABILITIES: &[&str] = &[
-    "Net", "Serve", "Llm", "Fs", "Env", "Clock", "Random", "Dom", "Spawn", "Ffi", "Db", "Db.Read",
-    "Db.Write", "Tool", "Reveal",
+    "Net", "Serve", "Llm", "Agent", "Fs", "Env", "Clock", "Random", "Dom", "Spawn", "Ffi", "Db",
+    "Db.Read", "Db.Write", "Tool", "Reveal",
 ];
+
+/// Capabilities that came after v0.1.0, each with the namespace that brings it. A project may
+/// have had a group of that name, `Agent.Mine`, and its own names win over new ones
+/// (`docs/promises.md`): it keeps the group where it doesn't open that namespace.
+pub const NEWER: &[(&str, &str)] = &[("Agent", "Std.Agents")];
 
 /// The capabilities a project declares (decision 0093), `capability Tracker.Search : Tool;`:
 /// each name, and the capability of the language it is a narrower one of. A name before a
@@ -450,8 +455,7 @@ pub const STD_TYPES: &[&str] = &[
 
 /// Standard-library values: namespaces and functions with no signatures yet.
 pub const STD_VALUES: &[&str] = &[
-    "Assert", "Chat", "Console", "Dataset", "Log", "Math", "Schema", "Score", "Std", "Task",
-    "panic",
+    "Assert", "Console", "Dataset", "Log", "Math", "Schema", "Score", "Std", "Task", "panic",
 ];
 
 /// Built-in type names that can also be used as values, as in `double.Parse(text)`.

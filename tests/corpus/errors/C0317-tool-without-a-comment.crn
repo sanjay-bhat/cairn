@@ -1,7 +1,7 @@
 // A model is told what a tool does by its `///` comment and nothing else (decision 0125).
 using Std.Agents;
 
-uses Llm;
+uses Llm, Agent;
 
 // This is for people who read the code, and no model sees it.
 [Tool]

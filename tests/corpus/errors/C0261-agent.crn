@@ -1,0 +1,24 @@
+// Whoever runs an agent declares `Agent` beside `Llm`, by its own tools or by ones it was given,
+// and so does whoever calls that (decision 0125). A question with no tools needs `Llm` alone.
+uses Llm;
+
+using Std.Agents;
+using Std.Ai;
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+async string Run(string prompt, List<Tool> tools) uses Llm => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
+
+async string Desk(string prompt) uses Llm, Agent => $"{await Chat(tools: [Closes], model: "fast").Text(prompt)}";
+
+interface Worker { async string Work() uses Llm; }
+
+record Till(Tool Hand) : Worker {
+    public async string Work() uses Llm => await Desk("close up");
+}
+
+async string Plain(string prompt) uses Llm => $"{await Llm.Text(prompt, model: "fast")}";
+
+Console.Print($"{await Run("hi", [Closes])}{await Desk("hi")}{await Till(Closes).Work()}{await Plain("hi")}");

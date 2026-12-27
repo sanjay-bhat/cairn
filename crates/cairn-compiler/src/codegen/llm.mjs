@@ -416,11 +416,12 @@ const LLM_ONCE = {
 //
 // A step of an agent's: the same question with `tools`, each `{ name, about, schema }`, and
 // `steps`, what has happened since it was asked: each a turn of the model's, `raw`, and
-// `said`, what its calls came to, `{ id, tool, text, failed }`. A provider refuses a turn
-// that isn't as it wrote it (its thinking is signed), so `raw` is kept and sent back whole.
+// `said`, what its calls came to, `{ id, tool, text, failed }`, or, in a conversation, what
+// was asked next, `user`. A provider refuses a turn that isn't as it wrote it (its thinking
+// is signed), so `raw` is kept and sent back whole.
 //
 // What a step gives is `{ text, calls, raw }` as JSON: text, or calls of
-// `{ id, name, input }`, whose `input` is JSON.
+// `{ id, name, input }`, whose `input` is JSON. With `keep`, a turn of text has its `raw` too.
 
 // JSON whose numbers keep every digit, as `recordings.mjs` reads it.
 const llmExact = (text) => {
@@ -444,6 +445,10 @@ const llmTurn = (raw, calls) =>
     ? { raw: JSON.stringify(raw), calls: calls.map(({ id, name, input }) => ({ id, name, input: llmSeen(input) })) }
     : { error: llmUnread("a call in the answer can't be read") };
 
+// What was said since the first question, each part as its provider takes it.
+const llmSteps = (steps, turn, gave) =>
+  steps.flatMap(({ user, raw, said }) => (user != null ? [{ role: "user", content: user }] : [turn(raw), ...(said.length === 0 ? [] : gave(said))]));
+
 const LLM_TURNS = {
   __proto__: null,
   // platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls
@@ -457,12 +462,12 @@ const LLM_TURNS = {
       ...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ...(about === "" ? {} : { description: about }), input_schema: schema })) }),
       messages: [
         ...body.messages,
-        ...steps.flatMap(({ raw, said }) => [
-          { role: "assistant", content: raw },
+        ...llmSteps(steps, (raw) => ({ role: "assistant", content: raw }), (said) => [
           { role: "user", content: said.map(({ id, text, failed }) => ({ type: "tool_result", tool_use_id: id, content: text, ...(failed ? { is_error: true } : {}) })) },
         ]),
       ],
     }),
+    whole: (answer) => llmGet(answer, "content"),
     // Only `tool_use` says the calls are whole: a turn that was cut off, or whose answer
     // didn't fit, may hold some too.
     turn: (answer) => {
@@ -479,16 +484,13 @@ const LLM_TURNS = {
       ...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ type: "function", function: { name, ...(about === "" ? {} : { description: about }), parameters: schema } })) }),
       messages: [
         ...body.messages,
-        ...steps.flatMap(({ raw, said }) => [
-          { ...raw, role: "assistant" },
-          // There is no mark for one that failed, so its text says it.
-          ...said.map(({ id, text, failed }) => ({ role: "tool", tool_call_id: id, content: failed ? `error: ${text}` : text })),
-        ]),
+        // There is no mark for one that failed, so its text says it.
+        ...llmSteps(steps, (raw) => ({ ...raw, role: "assistant" }), (said) => said.map(({ id, text, failed }) => ({ role: "tool", tool_call_id: id, content: failed ? `error: ${text}` : text }))),
       ],
     }),
+    whole: (answer) => llmGet(llmGet(answer, "choices")?.[0], "message"),
     turn: (answer) => {
-      const choices = llmGet(answer, "choices");
-      const choice = Array.isArray(choices) ? choices[0] : undefined;
+      const choice = llmGet(answer, "choices")?.[0];
       const message = llmGet(choice, "message");
       const calls = llmGet(message, "tool_calls");
       const stop = llmGet(choice, "finish_reason");
@@ -512,18 +514,23 @@ const LLM_STEPS = {
     const given = llmParse(text);
     const [tools, steps] = [llmGet(given, "tools"), llmGet(given, "steps")];
     if (asked === null || !Array.isArray(tools) || !Array.isArray(steps)) return null;
-    return { ...asked, tools: tools.map((t) => ({ ...t, schema: llmParse(t.schema) })), steps: steps.map((s) => ({ ...s, raw: llmExact(s.raw) })) };
+    return { ...asked, keep: llmGet(given, "keep") === true, tools: tools.map((t) => ({ ...t, schema: llmParse(t.schema) })), steps: steps.map((s) => ({ ...s, raw: llmExact(s.raw) })) };
   },
   // A provider adds words of its own that say how to call a tool.
   most: (asked) => llmMost(asked) + 1024 + 2 * llmBytes(JSON.stringify(asked.tools)) + llmBytes(JSON.stringify(asked.steps)),
-  body: (model, asked) => LLM_TURNS[model.provider].body(LLM_ONCE.body(model, asked), asked),
+  body: (model, asked) => {
+    // `[llm.fast]` may name another provider by the time a conversation goes on.
+    if (asked.steps.some(({ user, raw }) => user == null && Array.isArray(raw) !== (model.provider === "anthropic"))) throw llmTurnedDown(`this conversation began with another provider than \`${asked.model}\` has now: begin a new one`);
+    return LLM_TURNS[model.provider].body(LLM_ONCE.body(model, asked), asked);
+  },
   read: (model, text, asked) => {
     const read = LLM_ONCE.read(model, text, asked);
     const whole = llmExact(text);
     // Nested deeper than can be read twice.
     if (whole === undefined && llmParse(text) !== undefined) return { usage: read.usage, error: llmUnread("a call in the answer can't be read") };
     const turn = LLM_TURNS[model.provider].turn(whole);
-    return turn === null ? read : { usage: read.usage, ...turn };
+    if (turn !== null) return { usage: read.usage, ...turn };
+    return asked.keep && read.error === undefined ? { ...read, raw: JSON.stringify(LLM_TURNS[model.provider].whole(whole)) } : read;
   },
   // A text is cleared of keys again, since it is joined from parts. A call isn't.
   gives: ({ text = "", calls = [], raw = "" }, clear) => JSON.stringify({ text: clear(text), calls, raw }),
@@ -533,14 +540,16 @@ const LLM_STEPS = {
 // not in the loop, since a tool may run an agent of its own: what its caller's conversation
 // has read counts for that one too, and what it reads counts for its caller's, for what a
 // tool gives may be made of it. `brought` has come in since the model last wrote, so the
-// calls it is making were written without it.
+// calls it is making were written without it. Gives whether any is in by now, read or not.
 const llmTalk = (ctx, what) => {
   const at = ctx.talk;
   if (what === "open") ctx.talk = { above: at, seen: false, brought: false };
   if (what === "close") ctx.talk = at.above;
   if (what === "outside") for (let t = at; t !== undefined; t = t.above) t.brought = true;
-  if (what === "next") for (let t = at; t !== undefined; t = t.above) at.seen ||= t.seen || t.brought;
-  return what === "next" && at.seen;
+  let any = false;
+  for (let t = at; t !== undefined; t = t.above) any ||= t.seen || t.brought;
+  if (what === "next") at.seen = any;
+  return any;
 };
 // @end llm-steps
 

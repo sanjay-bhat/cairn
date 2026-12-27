@@ -89,7 +89,7 @@ const { instantiate } = await import("./agents.mjs.loader.mjs");
 const say = (what, got) => console.log(`${what}: ${String(got).replaceAll(at, "HOST")}`);
 const quiet = { output: { print() {}, write() {}, flush() {} }, log() {}, env: { KEY } };
 const llm = { claude: { provider: "anthropic", model: "claude-demo", url: `http://${at}`, key: "KEY", calls: 200 }, openai: { provider: "openai", model: "gpt-demo", url: `http://${at}/v1`, key: "KEY" } };
-const { functions: f, call } = await instantiate({ ...quiet, llm, grant: ["Llm", "Clock", `Net(${at})`] });
+const { functions: f, call } = await instantiate({ ...quiet, llm, grant: ["Llm", "Agent", "Clock", `Net(${at})`] });
 await call("main");
 // What the provider was sent after the first turn: what each call came to.
 const results = (body) =>

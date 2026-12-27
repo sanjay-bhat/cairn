@@ -210,6 +210,22 @@ async function cases(made, first = false) {
     await bare.step({ tools: [] });
     ok("no tools", !("tools" in bare.sent().body), bare.sent().body);
     same("a question that isn't one", (await bare.step({ tools: "x" }))[0], (await bare.fails({ prompt: 3 }))[0]);
+    // A conversation (decision 0126): what was asked next goes between the turns, and one
+    // another kind of provider wrote is turned down with nothing sent.
+    const claudes = { raw: '[{"type":"text","text":"hi"}]', said: [] };
+    const openais = { raw: '{"content":"hi","refusal":null}', said: [] };
+    const next = { user: "and now?", raw: "", said: [] };
+    for (const [provider, own, others, turn] of [
+      ["anthropic", claudes, openais, { role: "assistant", content: [{ type: "text", text: "hi" }] }],
+      ["openai", openais, claudes, { content: "hi", refusal: null, role: "assistant" }],
+    ]) {
+      const on = run(provider, says(provider === "anthropic" ? claude() : chat()));
+      await on.step({ steps: [own, next] });
+      same(`a conversation, ${provider}`, on.sent().body.messages.map(({ cache_control, ...m }) => m).slice(-2), [turn, { role: "user", content: "and now?" }]);
+      const no = run(provider, says(claude()));
+      const why = await no.step({ steps: [others, next] });
+      same(`another provider's, ${provider}`, [why[0], await no.tries()], ["Rejected", 0]);
+    }
   }
 
   // Which conversations have read text from outside (`std/agents.crn`).
@@ -221,15 +237,18 @@ async function cases(made, first = false) {
     said("next, with nothing read", false);
     said("open, a helper's", false);
     said("next, in the helper", false);
-    said("outside, in the helper", false);
+    said("outside, in the helper", true);
     said("next, in the helper that read it", true);
-    said("close, the helper's", false);
+    said("close, the helper's", true);
+    said("any, before the one that asked for it is asked again", true);
     said("next, in the one that asked for it", true);
-    said("open, a second helper's", false);
+    said("open, a second helper's", true);
     said("next, in one that read nothing itself", true);
-    said("close, the second's", false);
-    said("close", false);
+    said("close, the second's", true);
+    said("close", true);
+    said("any, in no conversation", false);
     said("open, another", false);
+    said("any, in another conversation", false);
     said("next, in another conversation", false);
   }
 
@@ -677,9 +696,11 @@ const DEFENCES = [
   ["what is hidden in a call shown", "input: llmSeen(input) }", "input }"],
   ["a blank character in a call shown", "\\p{C}\\p{Z}\\u2800\\u{1D159}", "\\p{C}"],
   ["a joiner out of its place shown", "[\\u200c\\u200d](?=[\\u0620-\\u0dff\\u1000-\\u109f\\u1780-\\u17ff])", "[\\u200c\\u200d]"],
+  ["what a helper reads known before the next question", "any ||= t.seen || t.brought;", "any ||= t.seen;"],
   ["what a helper reads known to who asked it", "t !== undefined; t = t.above) t.brought = true;", "t !== undefined; t = undefined) t.brought = true;"],
-  ["what was read before known to a helper", "t !== undefined; t = t.above) at.seen ||=", "t !== undefined; t = undefined) at.seen ||="],
+  ["what was read before known to a helper", "t !== undefined; t = t.above) any ||=", "t !== undefined; t = undefined) any ||="],
   ["what came before counted", " + llmBytes(JSON.stringify(asked.steps))", ""],
+  ["a conversation kept to its kind of provider", "asked.steps.some(({ user, raw }) => user == null && Array.isArray(raw) !== (model.provider === \"anthropic\"))", "false"],
   ["the tools counted", "1024 + 2 * llmBytes(JSON.stringify(asked.tools))", "1024"],
   ["no list of tools where there are none", "...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ", "...({ tools: tools.map(({ name, about, schema }) => ({ name, "],
   ["nothing sent once cancelled", "if (signal?.aborted) throw cancelled();\n      const left", "const left"],

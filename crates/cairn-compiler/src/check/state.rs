@@ -78,8 +78,6 @@ pub(super) struct StateGraph {
     /// The `let`s of a function whose own mentions are followed (`values`), so that what it
     /// reads is counted there.
     told: HashSet<u32>,
-    /// Whether a value of each type asked about may have a tool in it (`tool.rs`).
-    pub(super) tools: RefCell<HashMap<Ty, bool>>,
     /// Where a value's name is written only to read what the value holds.
     pub(super) read: HashSet<u32>,
     /// Where a value's name is written to assign to a part of it.

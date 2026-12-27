@@ -235,7 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
-      <li>Draft 6, updated: <b>an agent, and when it asks first</b> (decision 0125). <code>[Tool]</code> makes a function something a model may call, and <code>Agent.Run&lt;T&gt;</code> lets it, step by step, until it has a typed answer. Tools run freely until somebody else's words are in the conversation; after that, each call that could change something needs a yes. Conversations and the tool server are next.</li>
+      <li>Draft 6, updated: <b>an agent, and when it asks first</b> (decision 0125). <code>[Tool]</code> makes a function something a model may call, and <code>Agent.Run&lt;T&gt;</code> lets it, step by step, until it has a typed answer. Tools run freely until somebody else's words are in the conversation; after that, each call that could change something needs a yes. Whoever lets a model pick says so with <code>uses Agent</code>. And <b>a conversation that remembers</b> (0126): a <code>Chat</code> goes on from one question to the next, and can be saved and opened again tomorrow. The tool server is next.</li>
       <li>Draft 6, updated: <b>a slow question to the database can be stopped</b> (decision 0123). It is asked from processes of its own, so the rest of the program goes on, and one that takes over 10 seconds is ended with nothing of it saved. <code>seconds</code> in <code>cairn.toml</code> says otherwise.</li>
       <li>Draft 6, updated: <b>the first two things after v0.1 are built</b>. A database, SQLite, whose SQL is checked against your tables when compiling, with migrations that change all of it or none (decision 0113). And a question to a model: <code>Llm.Ask&lt;T&gt;</code> gives a typed answer or a typed error, under a limit in calls and tokens (0114), and a test is answered from a recording, offline and for nothing (0115). Tools, chats and agents are next.</li>
       <li>Draft 6, updated: <b>a value is never read before it is set</b> (decision 0119). A function JavaScript called before the program's own statements had run could read a top-level number as 0. An import runs them first now, and any other early call is refused with the name of the value it is waiting for.</li>
@@ -350,7 +350,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
 <span class="a">[Tool]</span>
 <span class="k">async</span> <span class="t">Result</span>&lt;<span class="t">Order</span>, <span class="t">HttpError</span>&gt; GetOrder(<span class="t">string</span> id) <span class="a">uses Net</span> { ... }
 
-<span class="k">async</span> <span class="t">Result</span>&lt;<span class="t">Review</span>, <span class="t">AgentError</span>&gt; Triage(<span class="t">string</span> text) <span class="a">uses Llm, Net</span> {
+<span class="k">async</span> <span class="t">Result</span>&lt;<span class="t">Review</span>, <span class="t">AgentError</span>&gt; Triage(<span class="t">string</span> text) <span class="a">uses Llm, Agent, Net</span> {
     <span class="c">// JSON Schema generated from Review; the reply is</span>
     <span class="c">// parsed into a Review or returns a typed error</span>
     <span class="k">return await</span> Agent.Run&lt;<span class="t">Review</span>&gt;($"Classify: {text}", tools: [GetOrder], outside: <span class="k">true</span>);
@@ -775,7 +775,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <ul>
         <li><span class="new">NEW</span> JSON Schema generated from any record or enum (with the tool server, after v0.1)</li>
         <li><span class="new">NEW</span> <code>Llm.Ask&lt;T&gt;</code>: typed structured output, or a typed <code>ModelError</code>. Built, with adapters for Anthropic and for what speaks OpenAI's API, a limit in calls and tokens for each model, and recorded answers for tests (decisions 0114 and 0115)</li>
-        <li><span class="new">NEW</span> <code>[Tool]</code> turns a function into something a model may call, under the function's permissions, and <code>Agent.Run&lt;T&gt;</code> runs the loop to a typed answer. Built, with a yes asked for before a changing call once outside text is in (decision 0125)</li>
+        <li><span class="new">NEW</span> <code>[Tool]</code> turns a function into something a model may call, under the function's permissions, and <code>Agent.Run&lt;T&gt;</code> runs the loop to a typed answer. Built, with a yes asked for before a changing call once outside text is in (decision 0125). A <code>Chat</code> does the same and remembers, and can be saved and opened (decision 0126)</li>
         <li><span class="new">NEW</span> Vectors in the database (decision 0043): a <code>vector(N)</code> column is a <code>List&lt;float&gt;</code>, and a checked query can order by distance to an embedding, with pgvector on Postgres and sqlite-vec on SQLite</li>
         <li><span class="new">NEW</span> Streaming as async streams; conversations a person joins</li>
         <li><span class="new">NEW</span> Token and money budgets on <code>Llm</code> grants, so a runaway agent loop stops (decision 0016)</li>

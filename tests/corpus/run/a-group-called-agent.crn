@@ -1,0 +1,20 @@
+// `Agent` came after v0.1.0. A project that had a group of capabilities of that name keeps
+// it, since its own names win over new ones, where it doesn't open `Std.Agents`.
+//@ grant: Agent.Search
+capability Agent.Search : Tool;
+
+uses Agent.Search;
+
+interface Finder {
+    int Search(string what) uses Agent.Search;
+}
+
+record Canned(int Found) : Finder {
+    public int Search(string what) => Found;
+}
+
+int Twice(Finder f) uses Agent => f.Search("a") + f.Search("b");
+
+int Once(Finder f) uses Agent.Search => f.Search("a");
+
+Console.Print(Once(Canned(3)));

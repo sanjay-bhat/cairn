@@ -16,13 +16,15 @@
 // An agent's question has more (decision 0125): `step`, how many it asked before this one,
 // `tools`, a hash of what it may call, `given`, what its last calls came to, each
 // `{"tool","gave"}` or `{"tool","failed"}`, and `before`, a hash of all that was said before
-// those. What came of it can be calls instead:
+// those. In a conversation (decision 0126) the prompt is the newest question, and `before`
+// holds the ones before it. What came of it can be calls instead:
 //
 //   "calls": [{"tool":"GetOrder","input":{"id":"A-1"}}]
 //
 // Arguments that aren't JSON, which a model can write, are `wrote`, a text, and no `input`.
 // A model's own have an `id` too, and `turn` beside them, the whole of what it wrote, which
-// its provider wants back as it was. The tools themselves are run, not read from here.
+// its provider wants back as it was, as an answer in a conversation has. The tools themselves
+// are run, not read from here.
 import * as recFs from "node:fs";
 import * as recPath from "node:path";
 import { createHash as recHash } from "node:crypto";
@@ -74,8 +76,11 @@ const recGiven = (said) =>
 const recKey = (given) => (given === undefined ? undefined : JSON.stringify(recSorted(given)));
 // All an agent's question says of the steps before it but what the last calls gave, which is
 // `given`: with that alone, an answer would outlive a tool that gave something else earlier.
-const recBefore = (steps) =>
-  steps.length === 0 ? undefined : recSchema(steps.map(({ raw, said }, i) => [raw ?? null, i + 1 < steps.length ? recGiven(said) : null]));
+const recBefore = (steps, first) => {
+  if (steps.length === 0) return undefined;
+  const said = steps.map(({ user, raw, said }, i) => (user != null ? user : [raw ?? null, i + 1 < steps.length ? recGiven(said) : null]));
+  return recSchema(steps.some((s) => s.user != null) ? [first, ...said] : said);
+};
 // A call's arguments as its line holds them.
 const recInput = (input) => {
   try {
@@ -120,6 +125,7 @@ const recLine = (raw) => {
   if (own("step") !== undefined && !recWhole(own("step"))) throw new Error("`step` is a whole number: how many questions the agent asked before this one");
   if (own("given") !== undefined && !Array.isArray(own("given"))) throw new Error("`given` is a list of what the last calls came to: `[{\"tool\": \"GetOrder\", \"gave\": ...}]`");
   for (const key of Object.keys(REC_ASKED)) if (own(key) !== undefined) line.asked[key] = key === "given" ? recKey(own(key)) : own(key);
+  line.turn = own("turn") === undefined ? "" : JSON.stringify(own("turn"));
   const [answer, error, calls] = [own("answer"), own("error"), own("calls")];
   if ([answer, error, calls].filter((v) => v !== undefined).length !== 1) throw new Error("a line has an `answer` or an `error`, or an agent's `calls`, and one of them only");
   if (calls !== undefined) {
@@ -127,7 +133,6 @@ const recLine = (raw) => {
     const fits = (c) => recIsObject(c) && has(c, "tool") && typeof c.tool === "string" && has(c, "input") !== has(c, "wrote") && ["id", "wrote"].every((key) => !has(c, key) || typeof c[key] === "string");
     if (!Array.isArray(calls) || calls.length === 0 || !calls.every(fits)) throw new Error("`calls` is a list of what the model asks to be called: `[{\"tool\": \"GetOrder\", \"input\": {\"id\": \"A-1\"}}]`");
     line.calls = calls.map((c, i) => ({ id: Object.hasOwn(c, "id") ? c.id : `call-${i + 1}`, name: c.tool, input: Object.hasOwn(c, "wrote") ? c.wrote : JSON.stringify(c.input) }));
-    line.turn = own("turn") === undefined ? "" : JSON.stringify(own("turn"));
     return line;
   }
   if (error === undefined) {
@@ -272,8 +277,6 @@ const recAlone = (path, job) => {
 // Thrown where a question can't be answered or recorded: the test ends there, whatever the
 // program would do with an error.
 class RecStop extends Error {}
-// Thrown where no line answers a question, which matters only if somebody still waits for it.
-class RecMissing extends Error {}
 
 /**
  * The recordings of one run of tests. `config` is what the command was told: `root`, the
@@ -388,7 +391,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
 
     const real = async (kit, way, text, q, asked, slot, settle) => {
       const { model } = asked;
-      if (q.steps?.some((s) => s.raw === undefined)) fail(`a model can't go on from calls a person wrote: write the rest of ${f.shown} by hand too, or take those lines out and record them all`);
+      if (q.steps?.some((s) => s.user == null && s.raw === undefined)) fail(`a model can't go on from what a person wrote for it: write the rest of ${f.shown} by hand too, or take those lines out and record them all`);
       const unready = kit.unready(models, model);
       if (unready !== null) fail(unready.replace(/^error: /, ""));
       spent ??= kit.limits(models);
@@ -413,12 +416,12 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
       }
       const line = { test, model, from: `${models[model].provider}/${models[model].model}`, system: asked.system, prompt: asked.prompt, schema: asked.schema, maxTokens: asked.maxTokens, tokens };
       const turn = way === "step" && error === undefined ? JSON.parse(answer) : { text: answer, calls: [] };
-      if (way === "step") Object.assign(line, { step: asked.step, tools: asked.tools, given: recGiven(q.steps.at(-1)?.said), before: asked.before });
+      if (way === "step") Object.assign(line, { step: asked.step, tools: asked.tools, given: asked.given === undefined ? undefined : recGiven(q.steps.at(-1).said), before: asked.before });
       if (error !== undefined) line.error = error;
       else if (turn.calls.length > 0) {
         line.calls = turn.calls.map(({ id, name, input }) => ({ id, tool: name, ...recInput(input) }));
-        line.turn = recParse(turn.raw);
       } else line.answer = recAnswer(turn.text, asked.schema);
+      if (error === undefined && turn.raw) line.turn = recParse(turn.raw);
       const raw = JSON.stringify(line);
       if (kit.holds(raw)) fail("the question or its answer holds one of this run's keys, and a recording is a file to share: nothing of it was written");
       slot.line = { ...recLine(raw), fresh: true, used: true };
@@ -443,8 +446,9 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         const q = how.asked(text);
         if (q === null) throw kit.failure("Rejected", { status: 0, message: "that isn't a request for a model" });
         const { model } = q;
-        const asked = { model, system: q.system, prompt: q.prompt, schema: recSchema(q.schema), maxTokens: q.maxTokens };
-        if (way === "step") Object.assign(asked, { step: q.steps.length, tools: recSchema(q.tools), given: recKey(recGiven(q.steps.at(-1)?.said)), before: recBefore(q.steps) });
+        const asked = { model, system: q.system, prompt: q.steps?.findLast((s) => s.user != null)?.user ?? q.prompt, schema: recSchema(q.schema), maxTokens: q.maxTokens };
+        const gave = q.steps?.at(-1)?.user != null ? undefined : recGiven(q.steps?.at(-1)?.said);
+        if (way === "step") Object.assign(asked, { step: q.steps.filter((s) => s.user == null).length, tools: recSchema(q.tools), given: recKey(gave), before: recBefore(q.steps, q.prompt) });
         if (f.broken !== null) fail(f.broken);
         if (named.length > 0 && !named.includes(model)) throw kit.failure("Rejected", { status: 0, message: `this run has no model \`${model}\`: its host names each one` });
         const most = how.most(q);
@@ -459,7 +463,12 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         const line = f.lines.find((l) => !used.has(l) && stands(l) && recFits(l, asked));
         if (line === undefined || line.from !== undefined) own.models.add(model);
         if (line === undefined) {
-          if (!live) throw new RecMissing(`${why(f, test, asked, used)}\n${HELP}`);
+          // Said now, whoever still waits for it by the time its turn comes: a question that
+          // lost a race was asked all the same, and the recording hasn't got it.
+          if (!live) {
+            own.missing = true;
+            fail(`${why(f, test, asked, used)}\n${HELP}`);
+          }
           return real(kit, way, text, q, asked, slot, settle);
         }
         used.add(line);
@@ -469,7 +478,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         if (line.error !== undefined) throw kit.failure(line.error.kind, line.error.carries);
         return line;
       };
-      const asking = (way, how, gives) => (text, signal) => {
+      const asking = (way, how, gives) => (text) => {
         const answered = answer(way, how, text).then(gives);
         const settled = answered.then(() => {}, () => {});
         own.waiting.push(settled);
@@ -480,12 +489,7 @@ const recordings = ({ root, shown, models, defaults, partial, record }) => {
         });
         turn = mine.then(() => {}, () => {});
         return mine.catch((e) => {
-          if (e instanceof RecMissing) {
-            // The program stopped waiting: a race it lost, a time that was up.
-            if (signal?.aborted) return new Promise(() => {});
-            own.missing = true;
-            own.failed ??= e.message;
-          } else if (!(e instanceof RecStop)) {
+          if (!(e instanceof RecStop)) {
             if (Object.hasOwn(REC_ERRORS, e?.name)) throw e;
             // Neither a model's error nor `fail`'s: a mistake here. The program would take it
             // for the first, and the recording be lost without a word.

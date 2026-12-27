@@ -1,0 +1,24 @@
+error[C0261]: `Run` calls `Run`, which uses Llm, Agent
+  --> errors/C0261-agent.crn:12:72
+   |
+12 | async string Run(string prompt, List<Tool> tools) uses Llm => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
+   |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm, Agent
+help: declare it on `Run`
+12 | async string Run(string prompt, List<Tool> tools) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
+
+error[C0261]: `Work` calls `Desk`, which uses Llm, Agent
+  --> errors/C0261-agent.crn:19:50
+   |
+19 |     public async string Work() uses Llm => await Desk("close up");
+   |                                                  ^^^^^^^^^^^^^^^^ uses Llm, Agent
+help: declare it on `Work`
+19 |     public async string Work() uses Llm, Agent => await Desk("close up");
+
+error[C0261]: this file's statements call `Desk`, which uses Llm, Agent
+  --> errors/C0261-agent.crn:24:51
+   |
+24 | Console.Print($"{await Run("hi", [Closes])}{await Desk("hi")}{await Till(Closes).Work()}{await Plain("hi")}");
+   |                                                   ^^^^^^^^^^ uses Llm, Agent
+help: add it to the file's `uses` line
+ 3 | uses Llm, Agent;
+

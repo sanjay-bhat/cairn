@@ -303,7 +303,7 @@ fn interfaces() {
 
 #[test]
 fn standard_library_is_not_flagged() {
-    let src = "uses Llm;\nlet r = await Chat.Ask(\"why\");\nConsole.Print(Math.Sqrt(2.0));";
+    let src = "uses Llm;\nlet r = await Score.Judge(\"why\");\nConsole.Print(Math.Sqrt(2.0));";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
 

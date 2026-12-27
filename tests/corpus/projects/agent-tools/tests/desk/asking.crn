@@ -2,7 +2,7 @@ using Std.Agents;
 
 /// Who is asked about what: only a call that may change something, and only once text from
 /// outside was read, whichever file it is in and however many calls away.
-async List<string> Asked(string prompt) uses Llm {
+async List<string> Asked(string prompt) uses Llm, Agent {
     var asked: List<string> = [];
     let _ = (await Agent.Run<string>(prompt, tools: All(), model: "fast", approve: call => {
         asked.Add(call.Tool);

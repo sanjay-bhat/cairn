@@ -461,7 +461,7 @@ pub fn check_pins(
 /// program that doesn't declare it. A near miss of the language's own (`Nett`) is refused.
 pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
     use crate::check::symbols::{capability, suggest};
-    use crate::check::ty::{Declared, CAPABILITIES};
+    use crate::check::ty::{Declared, CAPABILITIES, NEWER};
     let mut out = Vec::new();
     for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
         if let Some((what, inside)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
@@ -504,7 +504,8 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         let first = name.split('.').next().unwrap_or("");
         let the_languages = CAPABILITIES
             .iter()
-            .any(|l| l.split('.').next() == Some(first));
+            .any(|l| l.split('.').next() == Some(first))
+            && !(name.contains('.') && NEWER.iter().any(|&(l, _)| l == first));
         let declarable = parts_ok
             && !the_languages
             && (name.contains('.') || suggest(name, CAPABILITIES.iter().copied()).is_none());

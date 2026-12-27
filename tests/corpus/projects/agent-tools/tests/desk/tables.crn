@@ -29,7 +29,7 @@ string Loud() => shout(house);
 [Tool]
 string Before() => asked;
 
-async List<string> Doubted(string prompt) uses Llm {
+async List<string> Doubted(string prompt) uses Llm, Agent {
     var doubted: List<string> = [];
     let _ = (await Agent.Run<string>(prompt, tools: [Price, Rules, Loud, Before, Close], model: "fast", approve: call => {
         doubted.Add(call.Tool);

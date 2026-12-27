@@ -458,7 +458,6 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             holes: Vec::new(),
             assigning: None,
             globals: HashMap::new(),
-            statements_use: Vec::new(),
             state: state::StateGraph::default(),
             ctx: FnCtx {
                 top_level: true,
@@ -491,7 +490,6 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             optional_members: Default::default(),
             lending: None,
             lambdas: Vec::new(),
-            with_tools: HashMap::new(),
             tests_needed: Vec::new(),
             tests_unsure: false,
             borrowed_types: HashMap::new(),
@@ -790,29 +788,6 @@ enum LocalKind {
     Fn(usize),
 }
 
-/// A lambda or a local function being checked.
-struct Inner {
-    /// How many scopes were open where it began.
-    from: usize,
-    /// The first name it uses of a function borrowed from outside it, or of a tool the code
-    /// around it was given (`a_tool`): it is borrowed too.
-    borrows: Option<String>,
-    a_tool: bool,
-    /// The first value from outside it that it uses for a tool in it, and answers for.
-    holds: Option<String>,
-}
-
-impl Inner {
-    fn new(from: usize) -> Inner {
-        Inner {
-            from,
-            borrows: None,
-            a_tool: false,
-            holds: None,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 struct Local {
     ty: Ty,
@@ -899,8 +874,6 @@ struct Checker<'a> {
     scopes: Vec<HashMap<String, Local>>,
     /// Top-level `let` bindings of an entry file, visible to functions and tests.
     globals: HashMap<String, Local>,
-    /// What the file's `uses` line declares.
-    statements_use: Vec<String>,
     /// What the entry file's functions touch and call, for the functions that keep state
     /// (`state.rs`, decision 0072).
     state: state::StateGraph,
@@ -959,11 +932,9 @@ struct Checker<'a> {
     /// The expression about to be checked that may be a borrowed function: a call's
     /// callee, or an argument to a parameter that borrows (chapter 3).
     lending: Option<(u32, u32)>,
-    /// Each lambda and local function being checked.
-    lambdas: Vec<Inner>,
-    /// The same of each lambda checked that uses a tool from outside it, by where its body
-    /// begins, for what is said of it.
-    with_tools: HashMap<u32, Inner>,
+    /// Each lambda and local function being checked: how many scopes were open where it
+    /// began, and the first function borrowed from outside it that it mentions.
+    lambdas: Vec<(usize, Option<String>)>,
     /// What the file's tests and evals needed: a capability its `uses` line declares for
     /// them isn't unused.
     tests_needed: Vec<String>,
@@ -3079,10 +3050,6 @@ impl Checker<'_> {
         if self.assignable_as(found, expected, CapsRule::Ignored) {
             if let Some(mut d) = self.uses_too_much(found, expected) {
                 d.span = span;
-                let inner = expr.and_then(|e| self.with_tools_of(e));
-                if let Some(name) = inner.and_then(|i| i.holds.as_deref()) {
-                    d = d.with_note(format!("it reads `{name}`, which may hold a tool, and so it needs all that the code which made `{name}` may use; named in the lambda itself, a tool needs only what it uses"));
-                }
                 self.err(d);
             }
             return;
@@ -3300,11 +3267,7 @@ impl Checker<'_> {
             _ => None,
         });
         self.ctx.uses = match self.role {
-            Role::Entry => {
-                let under = self.under_statements(line);
-                self.statements_use = under.owner(0);
-                under
-            }
+            Role::Entry => self.under_statements(line),
             Role::Test => self.under_test("a test file's `let`", &[], Span::at(self.base)),
             Role::Source => Under::pure("a constant's value"),
         };
@@ -5151,9 +5114,7 @@ impl Checker<'_> {
                             b.extend(sig.bounds.iter().cloned());
                             b
                         },
-                        uses: self
-                            .under_function(f, &sig.uses)
-                            .inside(&self.ctx.uses, self.scopes.len()),
+                        uses: self.under_function(f, &sig.uses),
                         state_key: self.ctx.state_key.clone(),
                         frames: {
                             let mut f = self.ctx.frames.clone();
@@ -5165,13 +5126,12 @@ impl Checker<'_> {
                     let saved = std::mem::replace(&mut self.ctx, ctx);
                     // A local function sees the names around it, a borrowed function among
                     // them; it has a name, so it could be kept, and may not use one.
-                    self.lambdas.push(Inner::new(self.scopes.len()));
+                    self.lambdas.push((self.scopes.len(), None));
                     self.fn_body(f, &sig);
                     let unsure = self.ctx.uses.unsure;
                     self.ctx = saved;
                     self.ctx.uses.unsure |= unsure;
-                    let inner = self.lambdas.pop();
-                    if let Some(borrowed) = inner.and_then(|i| i.borrows) {
+                    if let Some((_, Some(borrowed))) = self.lambdas.pop() {
                         self.err(
                             Diagnostic::error(
                                 "C0264",
@@ -5405,7 +5365,6 @@ impl Checker<'_> {
                 Some(t) => {
                     let t = t.clone();
                     self.touch_this(None, e.span);
-                    self.tool_from_this();
                     t
                 }
                 None => {
@@ -6691,7 +6650,6 @@ impl Checker<'_> {
                 self.locals.uses.push((id.span, def));
             }
             self.touch_value(id, false);
-            self.tool_from_outside(id);
             return;
         }
         let named = if self.self_member(&id.name).is_some() {
@@ -6703,7 +6661,6 @@ impl Checker<'_> {
                 self.note_member(&owner, &id.name);
             }
             self.touch_this(Some(id), id.span);
-            self.tool_from_this();
             self.ctx
                 .self_def
                 .clone()
@@ -8147,8 +8104,9 @@ impl Checker<'_> {
         };
         // What the lambda's body needs is collected, and is the lambda's type's: whoever
         // calls it, or lends it on, answers for it (chapter 3's second rule).
-        self.lambdas.push(Inner::new(self.scopes.len()));
-        let inside = Under::lambda(&self.ctx.uses);
+        self.lambdas.push((self.scopes.len(), None));
+        let mut inside = Under::lambda();
+        inside.in_test = self.ctx.uses.in_test;
         let saved_uses = std::mem::replace(&mut self.ctx.uses, inside);
         // A task of something not known yet is wanted (`Task<U>`, as `Task.All` asks).
         let task_of_unknown = matches!(&exp_ret, Some(Ty::Task(t)) if t.has_unknown());
@@ -8246,12 +8204,10 @@ impl Checker<'_> {
         let own = std::mem::replace(&mut self.ctx.uses, saved_uses);
         self.ctx.uses.unsure |= own.unsure;
         let mut caps = Caps::of(own.collected());
-        if let Some(inner) = self.lambdas.pop() {
-            caps.open = inner.borrows.is_some();
-            if inner.a_tool || inner.holds.is_some() {
-                self.with_tools.insert(body.span.start, inner);
-            }
-        }
+        caps.open = self
+            .lambdas
+            .pop()
+            .is_some_and(|(_, borrowed)| borrowed.is_some());
         // Where a function that may use more is wanted, this is one: `x => x + 1` as a
         // `Func<int, int> uses Net`.
         if let Some(Ty::Func(_, _, allowed)) = expected {
@@ -10086,6 +10042,9 @@ impl Checker<'_> {
         };
         let params = def.ctor.clone().unwrap_or_default();
         let inferred = self.check_args(&params, &subst, args, tn, span, &def.generics);
+        if std_ns::names_a_model(def.span, &def.name) {
+            self.model_named(&params, args, tn, span);
+        }
         for (n, t) in inferred {
             if !subst.iter().any(|(m, _)| *m == n) {
                 subst.push((n, t));
@@ -10110,14 +10069,17 @@ impl Checker<'_> {
     /// `Llm.Ask<Review>(text, model: "fast")` in a project: the model it names has to be one
     /// `cairn.toml` does (decision 0114), or nobody would know until a customer asked. One
     /// worked out while running is the host's to refuse.
-    fn model_named(&mut self, args: &[Arg], label: &str, span: Span) {
+    fn model_named(&mut self, params: &[ParamSig], args: &[Arg], label: &str, span: Span) {
         let Some(models) = self.models else { return };
         let named = args.iter().find(|a| match &a.name {
             Some(n) => n.name == "model",
             None => false,
         });
-        let third = || args.iter().filter(|a| a.name.is_none()).nth(2);
-        let given = named.or_else(third).map(|a| &a.value);
+        let unnamed = || {
+            let at = params.iter().position(|p| p.name == "model")?;
+            args.iter().filter(|a| a.name.is_none()).nth(at)
+        };
+        let given = named.or_else(unnamed).map(|a| &a.value);
         let (name, at) = match given.map(|e| (&e.kind, e.span)) {
             None => ("default", span),
             Some((ExprKind::Lit(Lit::Str(parts)), at)) => match &parts[..] {
@@ -10287,7 +10249,7 @@ impl Checker<'_> {
             }
         }
         if std_ns::names_a_model(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
-            self.model_named(args, label, span);
+            self.model_named(&sig.params, args, label, span);
         }
         if !sig.generics.is_empty() {
             let args = sig

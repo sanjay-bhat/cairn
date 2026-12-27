@@ -1,7 +1,7 @@
 // The smallest agent there is (decision 0125). `scripts/build-site.py` builds it and holds
 // it to the size an agent may be.
 using Std.Agents;
-uses Llm;
+uses Llm, Agent;
 
 /// When the shop closes.
 [Tool]

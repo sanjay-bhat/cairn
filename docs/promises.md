@@ -11,6 +11,7 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 - **What tools read:** the fields of `cairn check --format json` and `cairn test --format json`. A field may be added; none goes away or changes its meaning.
 - **`cairn.toml`:** `name`, `namespace`, `version` and `cairn` under `[package]`; `grant` under `[run]` and `[test]`; `[run.secrets]`; `[modules]`; `model`, `key`, `url`, `calls` and `tokens` under each `[llm.<name>]`; `dialect`, `file` and `seconds` under `[database]`; `release` and `crumbs` under `[log]`. [Chapter 6](../spec/06-modules-and-packages.md) says what each does, and anything else in the file is an error.
 - **A model's recorded answers.** You paid for them, so every `0.1.x` reads the files that `cairn test --record` wrote in an older one, and the lines you wrote yourself. A question your program still asks the same way still finds its answer. ([Chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls) says what is in one.)
+- **A saved conversation.** Every `0.1.x` opens the text that `chat.Save()` gave in an older one. ([Chapter 5](../spec/05-ai.md#a-conversation) says where to keep it.)
 - **"No errors" means it builds.** What `cairn check` passes, `cairn build` builds.
 - **The npm package's typed parts:** `cairn-lang/codemode`, `cairn-lang/vite` and the typed part of `cairn-lang/compiler`. What isn't in their type files isn't promised.
 

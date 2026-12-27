@@ -1279,11 +1279,27 @@ Record: [0124](../decisions/0124-a-mistake-in-the-project-is-an-error.md).
 
 **Chosen.** The last, by the maintainer. `[Tool]` functions, whose names are `Tool` values where one is wanted and charge their `uses` there; `Agent.Run<T>`, a loop written in Cairn over one new host function; arguments read strictly before anyone is asked. What a tool can do is read from its `uses`, on the safe side, since `Net` is one word for reading a page and for paying.
 
-**The first review broke it twice.** A tool kept in a top-level `let` hid what it used from `uses` and from `cairn why`. And an agent run inside a tool began a conversation of its own, so one yes to "hand this to the helper" was a yes to whatever the helper then did. Now a helper's conversation is its caller's, a tool counts as all it comes to through what it calls, and whoever reads a tool out of a value declares what its maker may use.
+**The first review broke it twice.** A tool kept in a top-level `let` hid what it used from `uses` and from `cairn why`. And an agent run inside a tool began a conversation of its own, so one yes to "hand this to the helper" was a yes to whatever the helper then did. Now a helper's conversation is its caller's, and a tool counts as all it comes to through what it calls.
 
-**Cost.** After the first page, every changing call asks, which 0045 called blunt: its tags on values are to replace the rule. A tool that only reads can still tell, by the address it asks for. The smallest agent is 167 KB unpacked, past what 0120 allows a program that only asks, so it has a ceiling of its own.
+**The other half was solved by asking for less.** To say what a tool in a value uses, the compiler first followed each value that might hold one. The second review found some it didn't follow, and so did the third. So it stopped following. Whoever has a model pick among tools declares a capability of its own, `Agent`, held by the rules every capability is held by, and whoever names a tool pays for what it uses, where it is named. `cairn why Net` finds the one and `cairn why Agent` the other.
+
+**Cost.** After the first page, every changing call asks, which 0045 called blunt: its tags on values are to replace the rule. A tool that only reads can still tell, by the address it asks for. And the compiler doesn't say which tools are in a value.
 
 Record: [0125](../decisions/0125-an-agent-and-when-it-asks.md).
+
+### 0126: a conversation that remembers
+
+**Problem.** An agent begins with nothing said. A person who asks "and the other order?" needs what came before, tomorrow too, and after a question that failed half way.
+
+**Options.** The spec's sketch, a method that adds a person's words and one that replies; a list of turns the program keeps itself; or a class with one method that asks.
+
+**Chosen.** The class. `chat.Text(...)` and `chat.Ask<T>(...)`, with the tools, the system text and the model fixed for its life, because some models sign their own thinking and refuse it back when anything before it has changed. What a tool did stays when a question fails, so asking again doesn't do it twice. `Save` gives text and `Chat.Open` goes on from it, with whether outside text is in, and every later `0.1.x` reads it.
+
+**Found while writing it down.** Checking the record against the code turned up a way round the rule: a helper that read a letter, in a question that then failed, left its words in the conversation and no mark. The next question could close the shop and nobody was asked. The mark is made when the tool gives its answer now, not when the model is next asked.
+
+**Cost.** A saved conversation has to stay in the program's own store, since whoever can change it can take the mark out. It only grows, until [0054](../decisions/0054-context-is-a-budget.md) is built.
+
+Record: [0126](../decisions/0126-a-conversation-that-remembers.md).
 
 ## Where it stands
 

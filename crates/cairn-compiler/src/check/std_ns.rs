@@ -105,6 +105,7 @@ const HERE_AS: &[(&str, &str)] = &[
     ("Llm", "Std.Ai"),
     ("Models", "Std.Ai"),
     ("Agent", "Std.Agents"),
+    ("Chat", "Std.Agents"),
     ("Tool", "Std.Agents"),
 ];
 
@@ -298,7 +299,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Agents",
         file: FIRST_FILE + 12,
         src: include_str!("../std/agents.crn"),
-        names: &["Agent", "AgentError", "Tool", "ToolCall"],
+        names: &["Agent", "AgentError", "Chat", "Tool", "ToolCall"],
         always: false,
     },
     #[cfg(test)]
@@ -339,6 +340,7 @@ pub fn carries_json(at: Span, name: &str) -> bool {
 pub const ASKS_FOR: &[(&str, &str)] = &[
     ("Std.Ai", "Ask"),
     ("Std.Agents", "Run"),
+    ("Std.Agents", "Ask"),
     #[cfg(test)]
     ("Std.SchemaTest", "Of"),
     #[cfg(test)]
@@ -361,6 +363,7 @@ pub const MAY_GROW: &[&str] = &[
     "Sql",
     "Agent",
     "AgentError",
+    "Chat",
     "Tool",
     "ToolCall",
 ];
@@ -370,12 +373,17 @@ pub fn may_grow(at: Span, name: &str) -> bool {
     is_std(at) && MAY_GROW.contains(&name)
 }
 
-/// The methods whose `model` is a name the host gives one (decision 0114): in a project, one
-/// written at the call has to be in its `cairn.toml` (C0308).
-pub const NAMES_A_MODEL: &[(&str, &str)] =
-    &[("Std.Ai", "Ask"), ("Std.Ai", "Text"), ("Std.Agents", "Run")];
+/// The methods, and the class whose constructor, whose `model` is a name the host gives one
+/// (decision 0114): in a project, one written at the call has to be in its `cairn.toml`
+/// (C0308).
+pub const NAMES_A_MODEL: &[(&str, &str)] = &[
+    ("Std.Ai", "Ask"),
+    ("Std.Ai", "Text"),
+    ("Std.Agents", "Run"),
+    ("Std.Agents", "Chat"),
+];
 
-/// Whether the method declared at `at` and called `name` is one of `NAMES_A_MODEL`.
+/// Whether what is declared at `at` and called `name` is one of `NAMES_A_MODEL`.
 pub fn names_a_model(at: Span, name: &str) -> bool {
     of_span(at).is_some_and(|ns| NAMES_A_MODEL.contains(&(ns.path, name)))
 }
@@ -492,6 +500,16 @@ pub fn is_std(span: Span) -> bool {
 /// The namespace whose file `span` is in.
 pub fn of_span(span: Span) -> Option<&'static Namespace> {
     NAMESPACES.iter().find(|ns| ns.file == span.file())
+}
+
+/// Whether the types of the namespace `path` are among `file`'s, which the library's are
+/// joined to where a program opens them.
+pub fn brings(file: &File, path: &str) -> bool {
+    file.decls.iter().any(|d| match d {
+        TopDecl::Item(item) => type_ident(&item.kind)
+            .is_some_and(|(_, at)| of_span(at).is_some_and(|ns| ns.path == path)),
+        _ => false,
+    })
 }
 
 /// The namespace that declares the type `name`, for an error that says which `using` to add.
@@ -776,6 +794,25 @@ mod tests {
 
     /// Each namespace's file number is its own, and none is the last, which means "no file"
     /// (`codegen::generate`): with eight reserved, the eighth namespace had it.
+    /// A program carries only what it calls of the library, so nothing else would say that a
+    /// function here can't be compiled.
+    #[test]
+    fn every_function_of_every_namespace_compiles() {
+        for ns in &NAMESPACES {
+            let text = format!("using {};\n", ns.path);
+            let (file, _) = crate::syntax::parse_file(&text);
+            let a = crate::check::analyze(&file, &text);
+            let made = crate::codegen::compile_whole_library(&file, &a);
+            let said = made
+                .as_ref()
+                .err()
+                .into_iter()
+                .flatten()
+                .map(|d| &d.message);
+            assert!(made.is_ok(), "{}: {:?}", ns.path, said.collect::<Vec<_>>());
+        }
+    }
+
     #[test]
     fn no_namespace_has_the_number_that_means_no_file() {
         for (i, ns) in NAMESPACES.iter().enumerate() {

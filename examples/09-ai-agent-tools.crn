@@ -1,10 +1,11 @@
 // AI 2 of 3: an agent with tools, a typed answer, and a person who is asked.
 // Each [Tool] function is something the model may call: its `///` comment is the description,
-// its parameters are the schema, and its `uses` is all it can touch.
+// its parameters are the schema, and its `uses` is all it can touch. `uses Agent` says that a
+// model picks which of them run.
 //
-//   cairn run --grant "Llm(smart),Net(orders.example.com)" --model "smart=anthropic/claude-sonnet-5-6 key ANTHROPIC_API_KEY" examples/09-ai-agent-tools.crn
+//   cairn run --grant "Llm(smart),Agent,Net(orders.example.com)" --model "smart=anthropic/claude-sonnet-5-6 key ANTHROPIC_API_KEY" examples/09-ai-agent-tools.crn
 
-uses Llm, Net;
+uses Llm, Agent, Net;
 
 using Std.Agents;
 using Std.Http;
@@ -39,7 +40,7 @@ record Resolution(
 
 // The ticket is a stranger's words (`outside: true`), so a call that could change something
 // is given to `approve` first: looking an order up isn't asked about, cancelling one is.
-async Result<Resolution, AgentError> Handle(string ticket, Func<ToolCall, Task<bool>> approve) uses Llm, Net
+async Result<Resolution, AgentError> Handle(string ticket, Func<ToolCall, Task<bool>> approve) uses Llm, Agent, Net
     => await Agent.Run<Resolution>(
         ticket,
         tools: [GetOrder, CancelOrder],

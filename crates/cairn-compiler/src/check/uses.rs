@@ -13,14 +13,14 @@
 
 use super::symbols;
 use super::ty::{Declared, Ty};
-use super::{Checker, Inner};
+use super::Checker;
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
 
 /// What tests and evals run with (chapter 3's sixth rule): a clock and random numbers made
-/// deterministic, model calls answered from recordings, a fresh database. Anything else a
-/// test allows by name.
-const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Db"];
+/// deterministic, model calls answered from recordings, a fresh database. An agent there runs
+/// the tools the test names, and what those use the test allows by name, like anything else.
+const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Agent", "Db"];
 
 #[derive(Clone, Default, PartialEq)]
 enum Kind {
@@ -59,40 +59,9 @@ pub(super) struct Under {
     /// In a test or an eval, a lambda in one included: the runner reads a dataset there,
     /// so `Dataset` needs nothing (chapter 5).
     pub(super) in_test: bool,
-    /// How many scopes there were where this code began, and the same of each function,
-    /// the statements or the test it is written in, outermost first, with what that one
-    /// declares.
-    from: usize,
-    around: Vec<(usize, Vec<String>)>,
 }
 
 impl Under {
-    /// What the function declares that a value belongs to, where the value is in the scope
-    /// numbered `at`: the innermost one that had begun by then.
-    pub(super) fn owner(&self, at: usize) -> Vec<String> {
-        let mut layers = self.layers();
-        layers.retain(|l| l.0 <= at);
-        layers.pop().map(|l| l.1).unwrap_or_default()
-    }
-
-    /// This code and what it is written in; a lambda declares nothing, so it isn't one.
-    fn layers(&self) -> Vec<(usize, Vec<String>)> {
-        let mut layers = self.around.clone();
-        if self.kind != Kind::Lambda {
-            layers.push((self.from, self.declared.clone()));
-        }
-        layers
-    }
-
-    /// The same, of a function declared where there are `scopes` scopes, inside `within`.
-    pub(super) fn inside(self, within: &Under, scopes: usize) -> Under {
-        Under {
-            from: scopes,
-            around: within.layers(),
-            ..self
-        }
-    }
-
     pub(super) fn pure(what: &str) -> Under {
         Under {
             what: what.to_string(),
@@ -100,11 +69,9 @@ impl Under {
         }
     }
 
-    pub(super) fn lambda(within: &Under) -> Under {
+    pub(super) fn lambda() -> Under {
         Under {
             kind: Kind::Lambda,
-            in_test: within.in_test,
-            around: within.layers(),
             ..Under::default()
         }
     }
@@ -127,13 +94,11 @@ pub(super) enum Why<'a> {
     Lends(&'a str),
     /// A tool that uses it, by its name where one is wanted (decision 0125).
     Offers(&'a str),
-    /// A value written outside the code that holds a tool, whose type doesn't say what it uses.
-    Holds(&'a str),
 }
 
 /// The capabilities a test or an eval allows itself with `[Allow(...)]`, for whoever runs
 /// it to grant (decision 0063). A name that isn't one was reported by the check, and one
-/// of the four every test has anyway needs no grant.
+/// of those every test has anyway needs no grant.
 pub fn allows(attrs: &[Attribute], declared: &Declared) -> Vec<String> {
     let mut out = allowed(attrs, declared, &mut Vec::new());
     out.retain(|c| {
@@ -195,7 +160,8 @@ pub(super) fn std_needs(path: &[&str]) -> Option<&'static [&'static str]> {
     Some(match path {
         ["Http", "Serve", ..] => &["Serve"],
         ["Http", ..] => &["Net"],
-        ["Llm", ..] | ["Agent", ..] | ["Chat", ..] | ["Ai", ..] => &["Llm"],
+        ["Llm", ..] | ["Ai", ..] => &["Llm"],
+        ["Agent", ..] | ["Chat", ..] => &["Llm", "Agent"],
         ["Score", "Judge", ..] => &["Llm"],
         ["Dataset", ..] => &["Fs"],
         ["Time", ..] => &["Clock"],
@@ -345,14 +311,10 @@ impl Checker<'_> {
             Why::Calls(callee) => format!("call{s} `{callee}`, which uses {all}"),
             Why::Lends(callee) => format!("give{s} `{callee}` a function that uses {all}"),
             Why::Offers(tool) => format!("offer{s} a model `{tool}`, which uses {all}"),
-            Why::Holds(value) => format!(
-                "read{s} `{value}`, which may hold a tool, and the code that made it may use {all}"
-            ),
         };
         let label = match &why {
             Why::Calls(_) | Why::Offers(_) => format!("uses {all}"),
             Why::Lends(_) => format!("this function uses {all}"),
-            Why::Holds(_) => "named here itself, a tool needs only what it uses".to_string(),
         };
         let d = match kind {
             Kind::Function | Kind::Statements => {
@@ -607,8 +569,8 @@ impl Checker<'_> {
         if let Some(n) = name.as_ref().filter(|_| lent) {
             let depth = self.scopes.iter().rposition(|s| s.contains_key(n));
             if let Some(depth) = depth {
-                for l in self.lambdas.iter_mut().filter(|l| l.from > depth) {
-                    l.borrows.get_or_insert_with(|| n.clone());
+                for mark in self.lambdas.iter_mut().filter(|m| m.0 > depth) {
+                    mark.1.get_or_insert_with(|| n.clone());
                 }
             }
         }
@@ -644,36 +606,14 @@ impl Checker<'_> {
                     None => d,
                 }
             }
-            None => {
-                let tool = self.with_tools_of(e).filter(|i| i.a_tool);
-                let (what, note) = match tool.and_then(|i| i.borrows.as_deref()) {
-                    Some(name) => (
-                        format!("`{name}`, which may hold a tool that was given here, so it is borrowed"),
-                        Some("what a tool uses isn't in any type, so a lambda kept with one would hide it. Keep the tool itself, and run the agent in a function that is given it, or name the tool in the lambda"),
-                    ),
-                    None => ("a borrowed function, so it is borrowed too".to_string(), None),
-                };
-                let d = Diagnostic::error(
-                    "C0264",
-                    format!("this lambda uses {what}: it can be called, or passed to a parameter that borrows it, and not kept"),
-                    e.span,
-                )
-                .with_label("this would keep it");
-                match note {
-                    Some(n) => d.with_note(n),
-                    None => d,
-                }
-            }
+            None => Diagnostic::error(
+                "C0264",
+                "this lambda uses a borrowed function, so it is borrowed too: it can be called, or passed to a parameter that borrows it, and not kept",
+                e.span,
+            )
+            .with_label("this would keep it"),
         };
         self.err(d);
-    }
-
-    /// What is known of the lambda `e` where it uses a tool from outside it.
-    pub(super) fn with_tools_of(&self, e: &Expr) -> Option<&Inner> {
-        match &e.kind {
-            ExprKind::Lambda { body, .. } => self.with_tools.get(&body.span.start),
-            _ => None,
-        }
     }
 
     /// `found` would do where `expected` is wanted if capabilities weren't looked at, so

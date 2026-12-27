@@ -91,12 +91,14 @@ What holds:
 - **Once text from outside is in the conversation, a tool that could change something isn't run without a yes** from the program's `approve`, which sees the call with the characters that Unicode calls hidden, blank or unassigned written out, but for joiners where a script or an emoji needs one. No `approve` is a no.
 - **An agent that a tool runs is held to the same.** It begins with what its caller has read, what it reads counts for its caller, and a yes to the tool isn't a yes to what its helper calls.
 - **What counts as that is read from a tool's `uses`,** on the safe side: `Net` both changes and brings. So is what it comes to: a tool that calls one that brings text from outside brings it too, and so does one that gives a top-level value whose text the program fetched or worked out. An author can say otherwise in `[Tool(...)]`, and is then trusted, for that tool and all it calls.
-- **A tool can't hide what it uses in a value.** Code that reads a tool out of a value made elsewhere declares all that the code which made it may use, so `cairn why Net` finds it. An interface's value counts where a type behind it may hold a tool, and a lambda that uses a tool it was given can't be kept.
+- **Nothing runs what a model picks without saying so.** Whoever does declares `Agent`, and no function type without it can hold such a function, wherever its tools came from. What a tool uses is declared by whoever names it, so `cairn why Net` finds that place and `cairn why Agent` the places where a model picks. The host grants each by name.
+- **A conversation doesn't forget that outside text is in,** from one question to the next or when it is saved and opened ([decision 0126](decisions/0126-a-conversation-that-remembers.md)).
 - **Each step counts** against the model's limit in calls and tokens, before it is sent.
 
 What isn't claimed:
 
 - **That a tool which only reads tells nobody.** One that takes an address sends that address to its owner. A page can ask the model to read `https://example.net/?q=` with what it knows after it, and no yes is asked for. Grant `Net` for the hosts a tool needs, by name, or have it take an id and not an address.
+- **That a saved conversation is safe in a stranger's hands.** Whoever can change its text can change what the model has read, and take out that outside text is in. It belongs in the program's own store, and never in a page.
 - **That a person's yes is right.** The rule asks for every such call after the first outside text, and people stop reading what is asked too often. Tags that follow a value to where it is used are to replace it ([decision 0045](decisions/0045-ten-features-from-two-researches.md)); they aren't built.
 - **That the first turn is safe where the prompt isn't.** Text a stranger wrote and the program put in the prompt counts only if it says `outside: true`. So does a database's row, only if its tool says so.
 - **That calls made in one turn see each other.** They are judged by what the model had read when it wrote them.

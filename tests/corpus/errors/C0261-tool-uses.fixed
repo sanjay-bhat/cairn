@@ -2,13 +2,13 @@
 // (decision 0125): the model may call it at any step.
 using Std.Agents;
 using Std.Http;
-uses Llm;
+uses Llm, Agent;
 
 /// Read a page.
 [Tool]
 async Result<string, HttpError> ReadPage(string url) uses Net => (await Http.Get(url)).Map(r => r.Text());
 
-async Result<string, AgentError> Research(string question) uses Llm, Net
+async Result<string, AgentError> Research(string question) uses Llm, Agent, Net
     => await Agent.Run<string>(question, tools: [ReadPage]);
 
 // A list of them is no way round it, nor a name for one.

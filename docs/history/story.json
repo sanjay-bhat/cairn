@@ -5088,6 +5088,33 @@
      "sources": [
       "decision:0125"
      ]
+    },
+    {
+     "id": "d0126-memory",
+     "title": "Where were we?",
+     "scene": "fork",
+     "caption": "A person writes again the next morning. The conversation goes on from where it was, and still knows it has read a stranger's letter.",
+     "options": [
+      {
+       "label": "A conversation that remembers, saved as text and opened again",
+       "chosen": true
+      },
+      {
+       "label": "A list of turns that every program keeps for itself"
+      },
+      {
+       "label": "Have we met?"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A question that fails leaves what was done."
+      }
+     ],
+     "sources": [
+      "decision:0126"
+     ]
     }
    ]
   },

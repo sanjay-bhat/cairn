@@ -1,0 +1,7 @@
+error[C0279]: `Agent.Search` would be a narrower capability of the language's `Agent`
+  --> errors/C0279-a-group-called-agent.crn:5:12
+   |
+ 5 | capability Agent.Search : Tool;
+   |            ^^^^^^^^^^^^ the language's
+   = note: a project's capabilities start with a name of its own, as in `capability Tracker.Search : Tool;`
+

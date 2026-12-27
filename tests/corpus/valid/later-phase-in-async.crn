@@ -15,7 +15,7 @@ async Result<int, LoadError> Status(string url) uses Net {
     return Ok(response.Status);
 }
 
-async void Main() uses Net, Llm {
-    let chat = Chat(system: "Be brief.");
+async void Main() uses Net, Fs {
+    let cases = Dataset.Load("cases.jsonl");
     Console.Print($"{await Status("https://example.com")}");
 }

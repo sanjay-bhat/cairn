@@ -3,5 +3,5 @@
 using Std.Agents;
 using Std.Time;
 
-Console.Print($"{Agent.Refused<int>("x")}");
+Console.Print($"{Chat.Whole([]).Count}");
 Console.Print(Instant.Pad(3, 2));

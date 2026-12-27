@@ -1,7 +1,7 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
-use super::ty::{Caps, Declared, Ty, CAPABILITIES, PRIMITIVE_NAMES, STD_TYPES};
+use super::ty::{Caps, Declared, Ty, CAPABILITIES, NEWER, PRIMITIVE_NAMES, STD_TYPES};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
 use std::collections::{HashMap, HashSet};
@@ -880,9 +880,13 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             ));
             continue;
         }
-        if CAPABILITIES
+        let keeps = NEWER
             .iter()
-            .any(|l| l.split('.').next() == Some(first))
+            .any(|&(l, from)| l == first && !super::std_ns::brings(file, from));
+        if !keeps
+            && CAPABILITIES
+                .iter()
+                .any(|l| l.split('.').next() == Some(first))
         {
             diags.push(wrong(
                 format!("`{name}` would be a narrower capability of the language's `{first}`"),

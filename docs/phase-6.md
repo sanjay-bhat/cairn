@@ -18,13 +18,14 @@ The phase ends with a security audit and a readiness score, as every phase from 
 |---|---|
 | M1. The database | Built (25 December 2026), on Node 24.20 or later. Reviewed by a fresh agent, and what it found is fixed ([decision 0121](decisions/0121-what-the-database-keeps-of-its-tables.md)). A slow statement is stopped since v0.1.2 (26 December 2026), reviewed twice more ([decision 0123](decisions/0123-a-statement-can-be-stopped.md)) |
 | M2. Asking a model | Built and reviewed, released as v0.1.1 and tried on Anthropic's own API with a paid key (25 December 2026): every kind of type, five failures, and tests replayed offline from what was recorded. Asked again the same day, 270 answers of 270 were right: the nine recorded questions, five times each, of Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6, through both adapters, the OpenAI-style one at Anthropic's compatible address. That one hasn't met OpenAI's own servers |
-| M3. Tools, chats and agents | The agent is built (26 December 2026): `[Tool]`, `Agent.Run<T>` with both providers, a yes before a changing call once outside text is in ([decision 0125](decisions/0125-an-agent-and-when-it-asks.md)), and tests that replay it. [The example](../examples/09-ai-agent-tools.crn) is one in under 50 lines. Not tried on a real model yet. Next: conversations a person joins, then the tool server |
+| M3. Tools, chats and agents | The agent is built (26 December 2026): `[Tool]`, `Agent.Run<T>` with both providers, a yes before a changing call once outside text is in ([decision 0125](decisions/0125-an-agent-and-when-it-asks.md)), and tests that replay it. [The example](../examples/09-ai-agent-tools.crn) is one in under 50 lines. So is a conversation that remembers, and can be put away and taken out again: `Chat` ([decision 0126](decisions/0126-a-conversation-that-remembers.md)). Reviewed by three fresh agents so far, whose findings are fixed. Neither has met a real model yet. Next: the tool server |
 
 ## Known gaps
 
 - **Four slow queries at once hold up the rest,** until each is stopped after 10 seconds ([the guide](database.md#11-one-slow-question), [decision 0123](decisions/0123-a-statement-can-be-stopped.md)). On Deno and Bun, where the database isn't promised, nothing stops one.
 - **Deno, Bun, edge workers and browsers have no database.** Postgres isn't built.
-- **A program that asks a model has 4 KB left** of what it may be unpacked ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)), and the smallest agent 5 KB of its own 170.
+- **An agent has about 2 KB left** of what a program that asks a model may be unpacked ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)), and a conversation 1 KB.
+- **A conversation only grows.** Nothing of an old one is cleared yet, so each question costs more than the last.
 - **OpenAI's newest models can't use tools here.** They take them only through its Responses API, which isn't built.
 - **A model can't be asked for an `Instant`.** It is asked for a `string`, and `Instant.Parse` reads it.
 - **What a call cost in money isn't known,** only its tokens. A limit is in tokens for the same reason.

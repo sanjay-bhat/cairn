@@ -1,0 +1,9 @@
+// The smallest conversation there is (decision 0126). `scripts/build-site.py` builds it and
+// holds it to the size a program that asks a model may be.
+using Std.Agents;
+uses Llm, Agent;
+
+let chat = Chat();
+Console.Print($"{await chat.Text("hello")}");
+let again = Chat.Open(chat.Save());
+Console.Print($"{again is Ok(_)}");

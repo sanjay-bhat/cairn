@@ -49,6 +49,14 @@ const server = require("node:http").createServer(async (q, r) => {
     const message = told === undefined ? { role: "assistant", content: null, tool_calls: [call] } : { role: "assistant", content: JSON.stringify({ value: told }) };
     return r.end(JSON.stringify({ choices: [{ message, finish_reason: told === undefined ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }));
   }
+  if (asked.startsWith("chat")) {
+    // It says how much it was sent, and what was asked last; and it wants its own turns back.
+    const bad = messages.some((m, i) => m.role === "assistant" && m.content[0].signature !== `sig-${i}`);
+    if (bad) return fail(400, "this thinking isn't mine");
+    const last = messages.findLast((m) => typeof m.content === "string").content;
+    const block = last.endsWith("order?") && Array.isArray(messages.at(-1).content) === false ? { type: "tool_use", id: `toolu_${messages.length}`, name: "GetOrder", input: { id: 1 } } : { type: "text", text: `${last} (${messages.length})` };
+    return r.end(JSON.stringify({ content: [{ type: "thinking", thinking: "hm", signature: `sig-${messages.length}` }, block], stop_reason: block.type === "text" ? "end_turn" : "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }));
+  }
   if (asked === "three steps") {
     const call = (name, input) => r.end(JSON.stringify({ content: [{ type: "tool_use", id: `toolu_${messages.length}`, name, input }], stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }));
     if (messages.length === 1) return call("GetOrder", { id: 1 });
@@ -928,7 +936,7 @@ Result<Order, string> GetOrder(long id) => if (id == 7L) Err("no such order") el
 [Tool]
 string Closes() => "six";
 
-public async Result<string, AgentError> Handle(string prompt) uses Llm => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast");
+public async Result<string, AgentError> Handle(string prompt) uses Llm, Agent => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast");
 "#;
 
 /// An agent's run (decision 0125): the model's half is in the file, and the tools are run.
@@ -996,7 +1004,8 @@ fn agents_in_a_race_end_as_they_were_recorded() {
     for _ in 0..3 {
         p.passes(&[]);
     }
-    // What the loser would have asked next, had it not been stopped, is nobody's to answer.
+    // What the loser asked last was a question too: with no answer in the file the test fails,
+    // though it passed without one, and a recording asks for it and for nothing else.
     let lines: Vec<&str> = kept.lines().collect();
     let last = lines
         .iter()
@@ -1009,12 +1018,84 @@ fn agents_in_a_race_end_as_they_were_recorded() {
         .map(|(_, l)| *l)
         .collect();
     p.write("recordings/a.jsonl", &(less.join("\n") + "\n"));
+    p.fails(&[], &["recordings/a.jsonl"]);
+    let said = p.passes(&["--record"]);
+    assert!(said.contains("Recorded 1 answer"), "{said}");
+    assert_eq!(p.asked().len(), 1);
+    assert_eq!(p.recording().lines().count(), lines.len());
     p.passes(&[]);
     // And what the winner asks is still missed.
     let gone = kept.replace("slow agent", "another");
     p.write("recordings/a.jsonl", &gone);
     p.fails(&[], &["slow agent"]);
     assert!(p.asked().is_empty());
+}
+
+/// A conversation (decision 0126): each question is found by itself and all that came before
+/// it, and a recording can go on where the file ends.
+#[test]
+fn a_conversation_is_recorded_a_question_at_a_time() {
+    let Some(p) = Project::new("chat") else {
+        return;
+    };
+    p.write("src/shop.crn", SHOP);
+    let body = |second: &str, more: &str| {
+        format!("    let chat = Chat(tools: [GetOrder], model: \"fast\");\n    Assert.Equal(await chat.Text(\"chat\"), Ok(\"chat (1)\"));\n    Assert.Equal(await chat.Text(\"{second}\"), Ok(\"{second} (5)\"));\n{more}")
+    };
+    let tests = |body: &str| {
+        p.tests(&[("talks", body)]);
+        let text = p.read("tests/a.crn");
+        p.write("tests/a.crn", &format!("using Std.Agents;\n{text}"));
+    };
+    tests(&body("my order?", ""));
+    p.passes(&["--record"]);
+    let kept = p.recording();
+    let lines: Vec<&str> = kept.lines().collect();
+    assert_eq!(lines.len(), 4, "{kept}");
+    assert!(
+        lines[1].contains(r#""prompt":"chat""#)
+            && lines[1].contains(r#""answer":"chat (1)","turn":[{"type":"thinking""#)
+            && !lines[1].contains("before"),
+        "{kept}"
+    );
+    assert!(
+        lines[2].contains(r#""prompt":"my order?""#)
+            && lines[2].contains(r#""step":1"#)
+            && !lines[2].contains("given"),
+        "{kept}"
+    );
+    p.asked();
+    p.passes(&[]);
+
+    // One more question goes on from what is there: only it is asked, with the turns before
+    // it as their provider wrote them.
+    let more = "    Assert.Equal(await chat.Text(\"and now?\"), Ok(\"and now? (7)\"));";
+    tests(&body("my order?", more));
+    let said = p.passes(&["--record"]);
+    assert!(said.contains("Recorded 1 answer"), "{said}");
+    assert_eq!(p.asked().len(), 1);
+    p.passes(&[]);
+
+    // What was said earlier is part of a question.
+    let other = p
+        .recording()
+        .replace("\"text\":\"chat (1)\"", "\"text\":\"chat\"");
+    p.write("recordings/a.jsonl", &other);
+    p.fails(&[], &["what came before that changed since"]);
+
+    // By hand, a question is its own words, and a model can't go on from it.
+    p.write(
+        "recordings/a.jsonl",
+        concat!(
+            "{\"prompt\":\"chat\",\"answer\":\"chat (1)\"}\n",
+            "{\"prompt\":\"my order?\",\"calls\":[{\"tool\":\"GetOrder\",\"input\":{\"id\":1}}]}\n",
+            "{\"prompt\":\"my order?\",\"given\":[{\"tool\":\"GetOrder\",\"gave\":{\"id\":1,\"item\":\"lid\"}}],\"answer\":\"my order? (5)\"}\n",
+        ),
+    );
+    tests(&body("my order?", ""));
+    p.passes(&[]);
+    tests(&body("my order?", more));
+    p.fails(&["--record"], &["can't go on from what a person wrote"]);
 }
 
 /// What a tool gave two steps ago is part of a question, whose own `given` is of the last.
@@ -1106,7 +1187,7 @@ fn an_agents_run_can_be_written_by_hand() {
         (
             vec!["--record"],
             good[..2].join("\n"),
-            "can't go on from calls a person wrote",
+            "can't go on from what a person wrote",
         ),
         (
             vec![],

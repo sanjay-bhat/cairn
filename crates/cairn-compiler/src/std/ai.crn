@@ -59,7 +59,8 @@ public opaque record Llm() {
         }
         return match Host.JsonRead<LlmAnswered<T>>(answer, true) {
             Ok(answered) => Ok(answered.Value),
-            Err(why) => Err(ModelError.Mismatch(Llm.Inside(why.Path), why.Wanted, why.Found)),
+            // What isn't in `value` was no part of the question.
+            Err(why) => Err(ModelError.Mismatch(Llm.Inside(why.Path), if (why.Path.StartsWith("$.value")) why.Wanted else "an object with `value` alone", why.Found)),
         };
     }
 

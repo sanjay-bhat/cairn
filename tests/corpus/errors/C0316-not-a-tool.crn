@@ -3,7 +3,7 @@
 using Std.Agents;
 using Std.Http;
 
-uses Llm;
+uses Llm, Agent;
 
 record Node(string Name, Node? Next);
 

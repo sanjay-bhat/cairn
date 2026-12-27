@@ -912,6 +912,12 @@ Decision 125 is about a new assistant who believes everything they read. You can
 
 Then we asked a stranger to break it, and the stranger did it with an intern. The assistant asked, politely, "may I hand this letter to my intern?" Of course you may. The intern had never seen the letter being suspicious, had a chequebook too, and asked nobody. So now an intern walks in knowing everything the assistant has read, and has to ask for themselves.
 
+We also tried to keep track of who was carrying a chequebook. We searched pockets. The stranger hid one in a drawer, then under a coat, then inside another coat. Three visits, three new pockets. So we gave up searching and put a sign on the door instead: anybody who lets the assistant choose what to do has to say so, in writing, with the word `Agent`. You can't hide a word you had to write yourself. (There's a lesson in there. It took us three burglaries.)
+
+Decision 126 gives the assistant a memory. Before it, every question was a first date. Now a `Chat` remembers what was said, you can put it in your database at night and wake it up in the morning, and it still knows about the pan. It also remembers what it *did*. If it cancels your order and the line goes dead before it can tell you, asking again won't cancel it twice.
+
+It remembers that it read a stranger's letter, too. Well, it does now. While writing this very page we checked the claim, and found that if the intern read the letter and *then* the line went dead, the assistant forgot the letter and kept the ideas it got from it. Then it closed the shop. Writing the manual is cheaper than closing the shop.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

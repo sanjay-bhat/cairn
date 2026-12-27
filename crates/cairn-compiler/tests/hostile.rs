@@ -57,6 +57,21 @@ fn thousands_of_misspelt_names() {
     assert!(codes.len() > 200 && codes.iter().all(|c| *c == "C0202"));
 }
 
+/// What a tool counts as is what every function it reaches does (Phase 6's audit, 6-3), which
+/// was followed once for each tool.
+#[test]
+fn thousands_of_tools_that_call_each_other() {
+    let source = String::from("using Std.Agents;\n")
+        + &lines(3_000, |i| {
+            format!(
+                "/// Tool {i}.\n[Tool]\nint T{i}(int n) => if (n < 1) 0 else T{}(n - 1);",
+                (i + 1) % 3_000
+            )
+        })
+        + "let all: List<Tool> = [T0, T1];\n";
+    assert_eq!(built("tools in a ring", &source), Ok(()));
+}
+
 #[test]
 fn a_file_of_nothing_but_errors() {
     let source = format!("let a = 1; {}", "b; ".repeat(100_000));

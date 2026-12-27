@@ -1,0 +1,18 @@
+// What is added to a list of functions may use no more than the list's type says, or whoever
+// takes one out would be told less than it does.
+uses Clock;
+
+using Std.Time;
+
+long Now() uses Clock => Time.Now().UnixMilliseconds;
+
+long First(List<Func<long>> all) => all[0]();
+
+let all: List<Func<long>> = [];
+all.Add(Now);
+Console.Print($"{First(all)}");
+
+let clocks: List<Func<long> uses Clock> = [];
+clocks.Add(Now);
+clocks.Add(() => 1L);
+Console.Print($"{clocks[0]() > 0L}");

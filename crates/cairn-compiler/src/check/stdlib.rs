@@ -6,16 +6,24 @@
 
 use super::ty::Ty;
 
+/// A member, and what it takes. What a list keeps, it keeps as any place does: a function a
+/// program was only lent can't go in one (C0264).
 fn func(params: Vec<Ty>, ret: Ty) -> Ty {
-    // A function a member is given is borrowed: called, and never kept (decision 0048).
-    let lent = |t: Ty| match t {
+    Ty::Func(params, Box::new(ret), super::ty::Caps::default())
+}
+
+/// A function a member is given to call and never keeps: borrowed (decision 0048). It is
+/// written so where a member takes one, and not worked out from a type being a function's:
+/// `Add` of a `List<Func<int>>` takes a function too, and keeps it.
+fn lent(params: Vec<Ty>, ret: Ty) -> Ty {
+    let borrowed = |t: Ty| match t {
         Ty::Func(ps, r, _) => Ty::Func(ps, r, super::ty::Caps::borrowed()),
         other => other,
     };
     Ty::Func(
-        params.into_iter().map(lent).collect(),
+        params.into_iter().map(borrowed).collect(),
         Box::new(ret),
-        super::ty::Caps::default(),
+        super::ty::Caps::borrowed(),
     )
 }
 
@@ -51,9 +59,9 @@ pub fn option_method(t: &Ty, name: &str) -> Option<Ty> {
         Ty::Option(v) => {
             let v = || (**v).clone();
             Some(match name {
-                "Map" => func(vec![func(vec![v()], u())], opt(u())),
-                "AndThen" => func(vec![func(vec![v()], opt(u()))], opt(u())),
-                "OrElse" => func(vec![func(vec![], opt(v()))], opt(v())),
+                "Map" => func(vec![lent(vec![v()], u())], opt(u())),
+                "AndThen" => func(vec![lent(vec![v()], opt(u()))], opt(u())),
+                "OrElse" => func(vec![lent(vec![], opt(v()))], opt(v())),
                 _ => return None,
             })
         }
@@ -61,10 +69,10 @@ pub fn option_method(t: &Ty, name: &str) -> Option<Ty> {
             let (v, e) = (|| (**v).clone(), || (**e).clone());
             let res = |a: Ty, b: Ty| Ty::Result(Box::new(a), Box::new(b));
             Some(match name {
-                "Map" => func(vec![func(vec![v()], u())], res(u(), e())),
-                "AndThen" => func(vec![func(vec![v()], res(u(), e()))], res(u(), e())),
-                "OrElse" => func(vec![func(vec![e()], res(v(), f()))], res(v(), f())),
-                "MapErr" => func(vec![func(vec![e()], f())], res(v(), f())),
+                "Map" => func(vec![lent(vec![v()], u())], res(u(), e())),
+                "AndThen" => func(vec![lent(vec![v()], res(u(), e()))], res(u(), e())),
+                "OrElse" => func(vec![lent(vec![e()], res(v(), f()))], res(v(), f())),
+                "MapErr" => func(vec![lent(vec![e()], f())], res(v(), f())),
                 _ => return None,
             })
         }
@@ -119,30 +127,30 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("Indexed", func(vec![], list(Ty::Tuple(vec![Ty::Int, e()])))),
         ("ToSet", func(vec![], Ty::Set(Box::new(e())))),
         // Methods that take a function. `U` and `K` are worked out at each call.
-        ("Where", func(vec![func(vec![e()], Ty::Bool)], list(e()))),
-        ("Select", func(vec![func(vec![e()], u())], list(u()))),
-        ("Any", func(vec![func(vec![e()], Ty::Bool)], Ty::Bool)),
-        ("All", func(vec![func(vec![e()], Ty::Bool)], Ty::Bool)),
-        ("Find", func(vec![func(vec![e()], Ty::Bool)], opt(e()))),
+        ("Where", func(vec![lent(vec![e()], Ty::Bool)], list(e()))),
+        ("Select", func(vec![lent(vec![e()], u())], list(u()))),
+        ("Any", func(vec![lent(vec![e()], Ty::Bool)], Ty::Bool)),
+        ("All", func(vec![lent(vec![e()], Ty::Bool)], Ty::Bool)),
+        ("Find", func(vec![lent(vec![e()], Ty::Bool)], opt(e()))),
         (
             "FindIndex",
-            func(vec![func(vec![e()], Ty::Bool)], opt(Ty::Int)),
+            func(vec![lent(vec![e()], Ty::Bool)], opt(Ty::Int)),
         ),
-        ("CountWhere", func(vec![func(vec![e()], Ty::Bool)], Ty::Int)),
-        ("ForEach", func(vec![func(vec![e()], Ty::Void)], Ty::Void)),
-        ("Fold", func(vec![u(), func(vec![u(), e()], u())], u())),
+        ("CountWhere", func(vec![lent(vec![e()], Ty::Bool)], Ty::Int)),
+        ("ForEach", func(vec![lent(vec![e()], Ty::Void)], Ty::Void)),
+        ("Fold", func(vec![u(), lent(vec![u(), e()], u())], u())),
         // The members models expect (decision 0041's list).
         (
             "GroupBy",
             func(
-                vec![func(vec![e()], k())],
+                vec![lent(vec![e()], k())],
                 Ty::Map(Box::new(k()), Box::new(list(e()))),
             ),
         ),
         (
             "CountBy",
             func(
-                vec![func(vec![e()], k())],
+                vec![lent(vec![e()], k())],
                 Ty::Map(Box::new(k()), Box::new(Ty::Int)),
             ),
         ),
@@ -152,20 +160,20 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ),
         (
             "SelectMany",
-            func(vec![func(vec![e()], list(u()))], list(u())),
+            func(vec![lent(vec![e()], list(u()))], list(u())),
         ),
         ("Distinct", func(vec![], list(e()))),
         ("Chunk", func(vec![Ty::Int], list(list(e())))),
         (
             "Partition",
             func(
-                vec![func(vec![e()], Ty::Bool)],
+                vec![lent(vec![e()], Ty::Bool)],
                 Ty::Tuple(vec![list(e()), list(e())]),
             ),
         ),
-        ("MinBy", func(vec![func(vec![e()], k())], opt(e()))),
-        ("MaxBy", func(vec![func(vec![e()], k())], opt(e()))),
-        ("SortBy", func(vec![func(vec![e()], k())], Ty::Void)),
+        ("MinBy", func(vec![lent(vec![e()], k())], opt(e()))),
+        ("MaxBy", func(vec![lent(vec![e()], k())], opt(e()))),
+        ("SortBy", func(vec![lent(vec![e()], k())], Ty::Void)),
         // These need elements that can be ordered; the checker says so at the call.
         ("Min", func(vec![], opt(e()))),
         ("Max", func(vec![], opt(e()))),
@@ -299,11 +307,11 @@ fn stream_members(e: &Ty) -> Vec<(&'static str, Ty)> {
     vec![
         (
             "Where",
-            func(vec![func(vec![e.clone()], Ty::Bool)], stream(e.clone())),
+            func(vec![lent(vec![e.clone()], Ty::Bool)], stream(e.clone())),
         ),
         (
             "Select",
-            func(vec![func(vec![e.clone()], u())], stream(u())),
+            func(vec![lent(vec![e.clone()], u())], stream(u())),
         ),
         ("Take", func(vec![Ty::Int], stream(e.clone()))),
     ]

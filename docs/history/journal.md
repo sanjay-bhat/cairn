@@ -5976,3 +5976,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A price list isn't a stranger's letter.** A map written out in the program counted as text from outside, so a shop's helper asked before everything once it had looked up a price. What is written out counts as the program's own now, however it is laid out.
 - **Hidden, or spelling.** The fix for hidden characters wrote a code into the middle of Persian words, which are spelled with a joiner nobody sees. Joiners stay where a script or an emoji needs one. Four characters that show as nothing, and that Unicode doesn't call hidden, were still getting through; they don't now.
 - **An old one on the way:** a record that holds a function couldn't be used through an interface at all, because an interface's value can be printed and a function has no text. It reads `a function` there now.
+
+## 2026-12-26: the list that kept a loan
+
+- **What happened.** A third fresh agent was asked to attack one fix, and found a hole beside it that needs no agent and no model. `m.Add(f)`, where `f` is a function that was only lent, put it in a list for good. So a function that says `uses Nothing` could be handed one out of a list, and send a request.
+- **Why.** A list's members say what they take in one table, and the table marked every parameter with a function's type as lent. That is right for `Select`, which calls what it is given. For a `List<Func<int>>`, `Add` takes a function too, because that is what the list is of, and `Add` keeps it.
+- **The other face of it.** A function that says openly that it uses the clock could be added to a list of functions that use nothing, and whoever took it out was told it uses nothing.
+- **Decided.** A member that only calls what it is given says so in the table, one by one. Forgetting to say it refuses a program; before, it let one through.
+- **How far it reached.** It is in every release from 0.0.58, where the check of `uses` began, to 0.1.2. A host still grants a whole program what it may use, and that held. What didn't is what one function of a program says of itself.

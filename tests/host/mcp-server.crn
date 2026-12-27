@@ -1,0 +1,50 @@
+// A program's tools for other people's agents (decision 0127), driven by `mcp-server.mjs`:
+// over HTTP, and over the program's own input and output (`--listen stdio`).
+using Std.Agents;
+using Std.Http;
+using Std.Mcp;
+using Std.Time;
+
+record Order(long Id, string Item);
+enum Missing { NoOrder(long Id) }
+
+[Js("noise", module: "noise")]
+extern string Noise(string what) uses Ffi;
+
+/// Look up an order by its number.
+[Tool]
+Result<Order, Missing> GetOrder(long id) => if (id == 7L) Err(Missing.NoOrder(id)) else Ok(Order(id, "a \"lid\"\nin two\u{2028}lines"));
+
+/// Send a parcel.
+[Tool(readOnly: false)]
+string Post(string to) => $"sent to {to}";
+
+/// Break half way.
+[Tool]
+string Break(string how) => panic($"the shop is on fire, says {how}");
+
+/// Print where the answers go.
+[Tool]
+string Chatter() uses Ffi {
+    Console.Print("printed by the program");
+    return Noise("written by JavaScript");
+}
+
+/// Take a while.
+[Tool]
+async string Slow(int ms) uses Clock {
+    await Time.Sleep(Duration.Milliseconds(long(ms)));
+    return $"after {ms}";
+}
+
+/// Have a helper post a parcel, as nobody is there to say yes.
+[Tool(readOnly: false, outside: false)]
+async string Helper(string job) uses Llm, Agent => $"{await Chat(tools: [Post], model: "claude").Text(job)}";
+
+uses Serve, Clock, Llm, Agent, Ffi;
+
+Console.Print("printed before it serves");
+await Http.Serve(request => match (request.Header("X-Twice")) {
+    Some(_) => await Mcp.Answer(request, [Post, Post]),
+    None => await Mcp.Answer(request, [GetOrder, Post, Break, Chatter, Slow, Helper], name: "shop", version: "2.0.1", about: "A small shop."),
+});

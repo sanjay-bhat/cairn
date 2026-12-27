@@ -172,6 +172,19 @@ async function freePort() {
 // The streamed answers and the stop (decisions 0083 and 0084), held in the host's own
 // process by `serve-streams.mjs`: what `crates/cairn/tests/http_serve.rs` records from Node.
 const STREAMED = readFileSync(resolve("tests/host/serve-streams.txt"), "utf8");
+// A program's tools offered to agents (decision 0127), over HTTP and over the program's own
+// input and output: what `crates/cairn/tests/mcp_server.rs` records from Node.
+let offerBuilt = false;
+const offers = async (cmd, argv) => {
+  if (!offerBuilt) execFileSync(cairn, ["build", resolve("tests/host/mcp-server.crn"), "-o", join(dir, "mcp-shop.wasm")], { stdio: "pipe" });
+  offerBuilt = true;
+  for (const way of ["http", "stdio"]) {
+    const r = await run(process.execPath, [resolve("tests/host/mcp-server.mjs"), way, "--", cmd, ...argv, "mcp-shop.mjs"], { env: { ...process.env, NOISE: resolve("tests/host/mcp-noise.mjs") } });
+    const wrong = parts(r.out + r.err, readFileSync(resolve(`tests/host/mcp-server-${way}.txt`), "utf8"));
+    if (wrong) return `its tools, over ${way}: ${wrong}`;
+  }
+  return null;
+};
 const listens = (cmd, argv = []) => async () => {
   serveBuild();
   const r = await run(process.execPath, ["serve-outside.mjs", "--", cmd, ...argv, "serve.mjs", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0"]);
@@ -179,7 +192,9 @@ const listens = (cmd, argv = []) => async () => {
   if (outside) return outside;
   const s = await run(cmd, [...argv, "serve-streams.mjs"]);
   const streamed = parts(s.out, STREAMED);
-  return streamed ? `streamed answers: ${streamed}` : null;
+  if (streamed) return `streamed answers: ${streamed}`;
+  // Its stand-in for a model's key is a setting, which Deno has to be let read.
+  return offers(cmd, argv[0] === "run" ? [...argv, "--allow-env"] : argv);
 };
 // Settings, secrets and the hosts a run may reach (decision 0100), and a service that shows a
 // key back in every disguise it was ever got through in (decision 0111): what

@@ -5115,6 +5115,33 @@
      "sources": [
       "decision:0126"
      ]
+    },
+    {
+     "id": "d0127-counter",
+     "title": "A counter onto the street",
+     "scene": "fork",
+     "caption": "Other people's agents want to use the tools too. Who writes the menu?",
+     "options": [
+      {
+       "label": "The program does: a list, written where the tools are offered",
+       "chosen": true
+      },
+      {
+       "label": "Nobody: a command offers every tool there is"
+      },
+      {
+       "label": "Help yourself, the kitchen's through there"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Who may call is the program's to check."
+      }
+     ],
+     "sources": [
+      "decision:0127"
+     ]
     }
    ]
   },

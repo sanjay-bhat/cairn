@@ -918,6 +918,12 @@ Decision 126 gives the assistant a memory. Before it, every question was a first
 
 It remembers that it read a stranger's letter, too. Well, it does now. While writing this very page we checked the claim, and found that if the intern read the letter and *then* the line went dead, the assistant forgot the letter and kept the ideas it got from it. Then it closed the shop. Writing the manual is cheaper than closing the shop.
 
+Decision 127 opens a counter onto the street. Until now only your own assistant could use the tools you wrote. Now anybody's can: you write the menu (`[GetOrder, Refund]`), and any AI that speaks the common language of tools walks up, reads it, and orders. What isn't on the menu can't be ordered. The old plan was a command that put *everything in the kitchen* on the menu, automatically, including the knives.
+
+Two honest notices hang above the counter. One says: we don't check who you are, so whoever owns the shop had better put somebody on the door. The other says: we've no idea what you read before you came in, so asking "are you sure?" is for whoever sent you. And if a pan catches fire, the customer is told "something broke, it may or may not have been cooked", never "all fine", and never what was in the pan.
+
+We tried it on a real customer. Claude walked in, ordered two things, got one, and was told the other doesn't exist. It read the notice and said so. Best customer we've had.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

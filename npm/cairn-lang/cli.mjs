@@ -224,7 +224,7 @@ Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch a
 
 cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
-cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>] [--steps <n>] [file.crn or project folder]
+cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder]
 cairn db migrate [--apply] [--format text|json] [project folder]
 cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
@@ -265,7 +265,9 @@ const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, 
                            spend on it (50 and 200000 unless you say), and \`url\` is another
                            address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`
   --module <name>=<file>   The JavaScript module the program binds by that name
-  --listen <address:port>  Where a program that serves listens
+  --listen <address:port>  Where a program that serves listens. \`--listen stdio\` is for an agent
+                           that starts the program for its tools (\`Mcp.Answer\`): messages
+                           come over its input and output
   --steps <n>              Stop it after that many steps
 
 In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for

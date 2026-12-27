@@ -192,7 +192,7 @@ pub const FIRST_FILE: usize = MAX_USER_FILES;
 
 /// How many there are. The compiler's own tests have one more, which gives them a schema
 /// and reads an answer as `Std.Ai` does.
-const COUNT: usize = if cfg!(test) { 14 } else { 13 };
+const COUNT: usize = if cfg!(test) { 15 } else { 14 };
 
 pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
@@ -302,10 +302,18 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         names: &["Agent", "AgentError", "Chat", "Tool", "ToolCall"],
         always: false,
     },
+    // Those functions, for other people's agents (decision 0127).
+    Namespace {
+        path: "Std.Mcp",
+        file: FIRST_FILE + 13,
+        src: include_str!("../std/mcp.crn"),
+        names: &["Mcp"],
+        always: false,
+    },
     #[cfg(test)]
     Namespace {
         path: "Std.SchemaTest",
-        file: FIRST_FILE + 13,
+        file: FIRST_FILE + 14,
         src: crate::schema::tests::LIBRARY,
         names: &["SchemaTest"],
         always: false,
@@ -366,6 +374,7 @@ pub const MAY_GROW: &[&str] = &[
     "Chat",
     "Tool",
     "ToolCall",
+    "Mcp",
 ];
 
 /// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.

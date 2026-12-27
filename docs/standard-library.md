@@ -213,7 +213,7 @@ Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`, `
 
 ## Std.Agents
 
-A model that calls the program's own functions. Needs `Llm` and what those use.
+A model that calls the program's own functions. Needs `Llm`, `Agent` and what those use.
 
 ### AgentError
 
@@ -256,6 +256,16 @@ A conversation that remembers what was said: `let chat = Chat(tools: [GetOrder],
 - `async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, and gives it as the model wrote it.
 - `string Save()`: The conversation as text, for `Chat.Open` to go on with. Keep it where only the program can write, its database, and never in a page: it says what the model has read, and whoever can change it can change that. Saved while a question is under way, it says of each call that hasn't been answered that it may have been made: this conversation may go on to make it.
 - `static Result<Chat, AgentError> Open(string saved, List<Tool> tools = [])`: A saved conversation, to go on with. `tools` are the program's tools today: the model goes on with those it was told of when it began, and one that is gone gives it an error. Text from outside is in it if it was when it was saved, or if a tool it used brings some today, or is gone.
+
+## Std.Mcp
+
+The program's own tools, offered to other people's agents. Needs `Agent` and what those use.
+
+### Mcp
+
+The program's tools, for other people's agents: `await Http.Serve(request => Mcp.Answer(request, [FindOrder, Refund]));`.
+
+- `static async Response Answer(Request request, List<Tool> tools, string name = "cairn", string version = "1.0.0", string about = "") uses Agent`: Answers one message of the Model Context Protocol: which tools there are, or what one gave. A tool's `Err`, and arguments that don't fit, go back for the model to read, and arguments that don't fit never reach the tool. Whoever can send the program a request can call every one of `tools`. Which text the agent has read isn't known here, so nothing is asked before a tool that changes something: the agent is told which do, and asking is up to it. An agent that a tool runs starts as if text from outside had been read. A tool that panics is told to the agent as one that broke and may have done its work, and the panic is in the log.
 
 ## Std.Db
 

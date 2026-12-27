@@ -3681,6 +3681,7 @@ function makeServer(options, spawn, emit, panicLog) {
       if (root.parent !== null) addPair(attrs, "parent_span_id", root.parent);
       if (crumbs.length > 0) addPair(attrs, "cairn.crumbs", crumbs);
       for (let i = 0; i < more.length; i++) addPair(attrs, more[i][0], more[i][1]);
+      if (root.tool) addPair(attrs, "gen_ai.tool.name", root.tool.name);
       a.id = id;
       record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, attrs, root);
       return a;
@@ -3738,14 +3739,17 @@ function makeServer(options, spawn, emit, panicLog) {
     });
     if (a.full) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
     if (a.gone) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    // An agent's call of a tool (decision 0127) is told that the tool broke, where a request
+    // is told nothing but that something did.
+    const broke = () => (root.tool?.broke ? made({ status: 200, names: [], values: [], content: root.tool.broke, contentType: "application/json", maxAge: -1, seen: [] }, id) : internal(id));
     if (a.panic !== undefined) {
       panicked(id, a.panic, root);
-      return done(internal(id));
+      return done(broke());
     }
     // Its instance was ended by a panic in a task another request left running: that
     // panic's record is the other request's, and this one says only that it lost its
     // instance.
-    if (a.lost) return done(internal(id), [["error.kind", "InstanceLost"]]);
+    if (a.lost) return done(broke(), [["error.kind", "InstanceLost"]]);
     // A streamed answer: its head now, and its record when its stream is over, saying how
     // it ended and how much was sent (decision 0083).
     if (a.stream) {
@@ -3970,6 +3974,14 @@ function makeServer(options, spawn, emit, panicLog) {
   const open = async () => {
     if (opening || config.listen === false || !(isNode || HOST === "deno")) return;
     opening = true;
+    // @region mcp-open: left out with the mcp region (`loader_js_for`).
+    // Whoever started the program speaks over its input and output (decision 0127).
+    if (config.lines !== undefined) {
+      emit("INFO", "Std.Mcp", "mcp.listening", "answering over standard input and output", []);
+      listener = mcpLines(web, config.lines, maxInstances, stop);
+      return heard(null);
+    }
+    // @end mcp-open
     const given = typeof config.listen === "string" ? config.listen : (hostEnv("CAIRN_LISTEN") ?? "");
     const at = given.lastIndexOf(":");
     const hostname = (at > 0 ? given.slice(0, at) : given.includes(".") || given === "localhost" ? given : "") || "127.0.0.1";
@@ -4937,6 +4949,8 @@ const OWN_DOM = {
 const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM, "cairn:env": OWN_ENV };
 
 // @join llm: `llm.mjs`, which is a file of its own (`whole_loader`).
+
+// @join mcp: `mcp.mjs`, which is one too.
 
 // @join db: `db-sqlite.mjs`, `db-engine.mjs` and `db.mjs`, which are files of their own
 // (`whole_loader`).
@@ -6969,6 +6983,12 @@ export async function run() {
   // @end db-given
   let listen;
   let steps;
+  // @region mcp-alone: left out with the mcp region (`loader_js_for`).
+  // `--listen stdio`: messages come over the program's input and output, for a program that
+  // answers with `Mcp.Answer` (decision 0127). Before any module of the program's is loaded,
+  // which may print as it is.
+  const lines = args.some((a, i) => a === "--listen=stdio" || (a === "--listen" && args[i + 1] === "stdio")) ? await mcpAlone() : undefined;
+  // @end mcp-alone
   for (let i = 0; i < args.length; i++) {
     const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
     if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
@@ -7026,7 +7046,11 @@ export async function run() {
       // @region db-give: left out with the db region (`loader_js_for`).
       database: kept.file === undefined ? undefined : kept,
       // @end db-give
-      grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }) });
+      grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
+      // @region mcp-given: left out with the mcp region (`loader_js_for`).
+      ...(lines === undefined ? {} : { output: lines.output, serve: { listen, lines } }),
+      // @end mcp-given
+    });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);

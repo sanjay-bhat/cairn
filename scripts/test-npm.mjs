@@ -783,6 +783,10 @@ try {
     // And Ctrl-C, which reaches the program twice, ends a server that stops with 0.
     const twice = spawnSync(process.execPath, ["serve-twice.mjs", "--", process.execPath, npm, "run", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0", "serve.crn"], { cwd: host, encoding: "utf8" });
     if (twice.stdout !== "answered 200, ended 0: 24\n") bad.push(`two interrupts at once: ${twice.stdout}${twice.stderr}`);
+    // An agent that starts a program for its tools (decision 0127): nothing but messages may
+    // come out of this command either.
+    const tools = spawnSync(process.execPath, ["mcp-server.mjs", "stdio", "--", process.execPath, npm, "run"], { cwd: host, encoding: "utf8", env: { ...process.env, NOISE: join(host, "mcp-noise.mjs"), THEN: join(host, "mcp-server.crn") } });
+    if (tools.stdout !== readFileSync(join(host, "mcp-server-stdio.txt"), "utf8")) bad.push(`a program's tools, over its input and output: ${tools.stdout}${tools.stderr}`);
   }
 
   // What the package leaves to the native command says where to get it.

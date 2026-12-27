@@ -134,6 +134,12 @@ What `Http.Serve` holds a request to is in [chapter 7](../spec/07-runtime.md) an
 
 - **A proxy in front that reads whole bodies, if strangers can reach the server.** The server limits a body's size, the time a request may take to arrive, and the bytes all the bodies still arriving may hold between them. It doesn't know one caller from another, so somebody who sends many bodies slowly can take all that room, and everyone else who sends a body is told to come back (`503`). A proxy that waits for the whole body, and limits how many each caller sends, is what stops that. The server listens on its own machine only, so a proxy is there already in any deployment.
 
+A program that offers its tools to agents ([decision 0127](decisions/0127-a-programs-tools-for-other-agents.md)) is one of these, and three more things are up to it:
+
+- **Who may call.** `Mcp.Answer` runs any tool in its list for whoever sent the message. The program checks who that is before it answers. Over input and output it is whoever started the program.
+- **What the calling model has read.** Nobody here can see it, so nothing is asked before a tool that changes something. Offer strangers' agents only what may be done by anyone who can call.
+- **What a tool's error says.** It goes to the caller as it is written.
+
 ## How it has been tested
 
 - **Milestone 1's first review** (20 December 2026): three fresh agents, on the compiler's half, the runner and the benchmark. Eight Highs, among them calls inside an enum's methods that reach didn't find, so the runner didn't pin them, and four ways to fool the benchmark's judges. All fixed, with tests.

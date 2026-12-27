@@ -24,7 +24,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Net` | Outbound HTTP and WebSocket connections, to the hosts a grant names or to any public one ([At run time](#at-run-time)) |
 | `Serve` | Answering HTTP requests the host hands the program ([chapter 7](07-runtime.md#serving-http)). Being reached is a different risk from reaching out, so neither includes the other |
 | `Llm` | Model calls through the host's configured providers |
-| `Agent` | Running tools a model picks ([chapter 5](05-ai.md#agents)): `Agent.Run` and `Chat` need it beside `Llm`. What each tool may do is what it uses, declared by whoever names it |
+| `Agent` | Running tools a model picks ([chapter 5](05-ai.md#agents)): `Agent.Run` and `Chat` need it beside `Llm`, and `Mcp.Answer`, whose model is somebody else's, alone. What each tool may do is what it uses, declared by whoever names it |
 | `Fs` | Files: a host-chosen directory on servers, OPFS in browsers |
 | `Env` | The settings and secrets the host names, one by one ([chapter 7](07-runtime.md#settings-and-secrets)). Having a secret isn't reading it |
 | `Reveal` | Reading a secret as text, `key.Reveal()`. No other capability covers it |

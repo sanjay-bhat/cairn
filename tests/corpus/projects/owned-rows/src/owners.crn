@@ -1,0 +1,13 @@
+/// Somebody signed in, and a club: each is made in this file and nowhere else.
+public opaque record Customer(string Id) {
+    /// Who a session is of: `None` where nobody is signed in.
+    public static Customer? Of(string session) => match session {
+        "s-1" => Some(Customer("ana")),
+        "s-2" => Some(Customer("bob")),
+        _ => None,
+    };
+}
+
+public opaque record Club(long Id) {
+    public static Club Seven() => Club(7L);
+}

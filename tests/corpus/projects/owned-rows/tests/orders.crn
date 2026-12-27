@@ -1,0 +1,42 @@
+using Std.Db;
+
+async Db Opened() uses Db.Read => (await Db.Open()).Unwrap();
+
+Customer Ana() => Customer.Of("s-1").Unwrap();
+Customer Bob() => Customer.Of("s-2").Unwrap();
+
+async string Said(Db db, Customer who) uses Db.Read
+    => (await Lines(db, who)).Unwrap().Select(l => $"{l.Number} {l.Item}").Join(", ");
+
+test "each customer reads their own" {
+    let db = await Opened();
+    Assert.Equal(await Said(db, Ana()), "1 teapot, 2 mug");
+    Assert.Equal(await Said(db, Bob()), "1 mug, 1 spoon");
+}
+
+test "each customer changes their own" {
+    let db = await Opened();
+    Assert.Equal((await Remove(db, Ana(), 2L)).Unwrap(), 0L);
+    Assert.Equal((await Remove(db, Bob(), 2L)).Unwrap(), 1L);
+    Assert.Equal((await Add(db, Ana(), 2L, "cup")).Unwrap(), 1L);
+    Assert.Equal((await Add(db, Bob(), 2L, "cup")).Unwrap(), 0L);
+    Assert.Equal(await Said(db, Ana()), "1 teapot, 2 cup, 2 mug");
+    Assert.Equal(await Said(db, Bob()), "1 spoon");
+}
+
+test "a row in the way is their own" {
+    let db = await Opened();
+    Assert.Equal((await Note(db, Bob(), 1L, "leave it")).Unwrap(), 1L);
+    Assert.Equal((await Note(db, Bob(), 2L, "new")).Unwrap(), 1L);
+    // A test's database is its own: here, everybody's rows can be read.
+    let notes = (await db.Query<Text>("select customer || coalesce(' ' || note, '') as said from orders order by customer, number")).Unwrap();
+    Assert.Equal(notes.Select(n => n.Said).Join("; "), "ana by the door; ana; bob leave it; bob new");
+    Assert.Equal((await Total(db)).Unwrap().Unwrap().Total, 4L);
+}
+
+record Text(string Said);
+
+test "an owner may be a number" {
+    let db = await Opened();
+    Assert.Equal((await Seats(db, Club.Seven())).Unwrap(), [Seat("front")]);
+}

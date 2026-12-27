@@ -1,0 +1,6 @@
+./tests/orders.crn
+  ok    each customer reads their own
+  ok    each customer changes their own
+  ok    a row in the way is their own
+  ok    an owner may be a number
+4 tests: all passed.

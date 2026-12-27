@@ -1,0 +1,30 @@
+using Std.Crypto;
+using Std.Db;
+
+/// Somebody who showed a key of theirs. No other file can make one, so whoever has a
+/// `Customer` in hand has one from `SignedIn`.
+public opaque record Customer(long Id);
+
+record Found(long Id);
+
+/// Whose key this is, if it is anybody's. To find out, it has to look among everybody's,
+/// which is what `EveryOwner` says.
+public async Result<Customer?, DbError> SignedIn(Db db, string key) uses Db.Read, EveryOwner {
+    using let bytes = key.ToBytes();
+    using let hashed = await Crypto.Sha256(bytes);
+    let hash = Hex(hashed);
+    let found = (await db.First<Found>($"select id from customers where key_hash = {hash}"))?;
+    return Ok(match found {
+        Some(Found(id)) => Some(Customer(id)),
+        None => None,
+    });
+}
+
+string Hex(Bytes bytes) {
+    let digits = "0123456789abcdef";
+    var text = "";
+    foreach (b in bytes) {
+        text += digits[int(b) / 16] + digits[int(b) % 16];
+    }
+    return text;
+}

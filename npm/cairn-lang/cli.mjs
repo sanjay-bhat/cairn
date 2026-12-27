@@ -465,6 +465,7 @@ const commands = {
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
       if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
       if (missing.includes("Agent")) said += "help: `Agent` lets a model pick which of the program's tools run. What each of them may use is granted by name, as it is for the rest of the program\n";
+      if (missing.includes("EveryOwner")) said += "help: `EveryOwner` lets the program reach rows of a table with an owner without saying whose. `cairn why EveryOwner` lists where it does\n";
       if (missing.includes("Reveal")) said += "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
       err(said);
       return 2;

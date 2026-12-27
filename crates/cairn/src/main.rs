@@ -1625,6 +1625,9 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
     if missing.iter().any(|m| m == "Agent") {
         out.push_str(cairn_compiler::testing::AGENT_HELP);
     }
+    if missing.iter().any(|m| m == "EveryOwner") {
+        out.push_str(cairn_compiler::testing::EVERY_OWNER_HELP);
+    }
     if missing.iter().any(|m| m == "Reveal") {
         out.push_str(cairn_compiler::testing::REVEAL_HELP);
     }

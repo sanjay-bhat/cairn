@@ -1,0 +1,27 @@
+// The tools as the model calls them, with no model: whose rows they reach is settled before
+// one is asked anything.
+using Std.Db;
+
+async Customer Known(Db db, string key) uses Db.Read, EveryOwner => (await SignedIn(db, key)).Unwrap().Unwrap();
+
+test "a key is one customer's, and most are nobody's" {
+    let db = (await Db.Open()).Unwrap();
+    Assert.True((await SignedIn(db, "ana-key")).Unwrap() is Some(_));
+    Assert.Equal((await SignedIn(db, "' or 1 = 1 --")).Unwrap(), None);
+}
+
+test "a customer sees and cancels their own orders" {
+    let db = (await Db.Open()).Unwrap();
+    let ana = await Known(db, "ana-key");
+    Assert.Equal((await CancelOrder(db, ana, 2L)).Unwrap(), "cancelled");
+    Assert.Equal((await ListOrders(db, ana)).Unwrap(), [Order(2L, "Mug", "cancelled"), Order(1L, "Teapot", "shipped")]);
+}
+
+test "nobody cancels somebody else's, nor what has shipped" {
+    let db = (await Db.Open()).Unwrap();
+    let ana = await Known(db, "ana-key");
+    Assert.NotEqual((await CancelOrder(db, ana, 3L)).Unwrap(), "cancelled");
+    Assert.NotEqual((await CancelOrder(db, ana, 1L)).Unwrap(), "cancelled");
+    let bob = await Known(db, "bob-key");
+    Assert.Equal((await ListOrders(db, bob)).Unwrap(), [Order(3L, "Ladder", "waiting")]);
+}

@@ -36,6 +36,9 @@ pub struct Lexed<'a> {
     pub tokens: Vec<Token>,
     /// What each `-- destroys: ...` comment names, in small letters.
     pub destroys: Vec<String>,
+    /// Each `-- owned: ...` comment, whose rows a table's are (`owner.rs`): its place, the
+    /// word before the colon, and what follows.
+    pub owned: Vec<(At, &'a str, &'a str)>,
 }
 
 impl Lexed<'_> {
@@ -104,6 +107,7 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
     let peek = |i: usize| bytes.get(i).copied();
     let mut tokens = Vec::new();
     let mut destroys = Vec::new();
+    let mut owned = Vec::new();
     let mut i = 0;
     let mut gap = false;
     while let Some(b) = peek(i) {
@@ -121,6 +125,9 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
                 }
                 no_hole(bytes, i, "a comment")?;
                 note(&text[start + 2..i], &mut destroys);
+                if let Some((word, said)) = owner_note(&text[start + 2..i]) {
+                    owned.push((At::new(start, i), word, said));
+                }
                 gap = true;
                 continue;
             }
@@ -204,6 +211,7 @@ pub fn lex(text: &str) -> Result<Lexed<'_>, Fault> {
         text,
         tokens,
         destroys,
+        owned,
     })
 }
 
@@ -326,4 +334,15 @@ fn symbol(text: &str, i: usize) -> Result<usize, Fault> {
         '`' | '[' | ']' => error.help("A name that needs quotes takes double ones: `\"order\"`."),
         _ => error,
     })
+}
+
+/// `owned` and `orders.customer by Customer`, of `-- owned: orders.customer by Customer`.
+/// `owner:` and `owns:` are kept too, since who writes one may believe it does something.
+fn owner_note(comment: &str) -> Option<(&str, &str)> {
+    let (word, said) = comment.split_once(':')?;
+    let word = word.trim();
+    let near = ["owned", "owner", "owns"];
+    near.iter()
+        .any(|w| word.eq_ignore_ascii_case(w))
+        .then_some((word, said.trim()))
 }

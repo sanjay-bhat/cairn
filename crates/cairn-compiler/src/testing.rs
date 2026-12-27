@@ -59,6 +59,9 @@ pub const AGENT_HELP: &str = "help: `Agent` lets a model pick which of the progr
 /// What granting `Reveal` gives away, said where the command is told how to (decision 0102).
 pub const REVEAL_HELP: &str = "help: `Reveal` lets the program read every key this run gives it, and print or send what it read. To send a key it needs no `Reveal`: `auth: Auth.Bearer(key)`\n";
 
+/// What granting `EveryOwner` allows (decision 0129).
+pub const EVERY_OWNER_HELP: &str = "help: `EveryOwner` lets the program reach rows of a table with an owner without saying whose. `cairn why EveryOwner` lists where it does\n";
+
 /// What granting `Llm` gives, and how to give less (decision 0114).
 pub const LLM_HELP: &str =
     "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
@@ -275,6 +278,7 @@ pub fn runner(
         all.push(json_str("Llm"));
     }
     all.push(json_str("Agent"));
+    all.push(json_str("EveryOwner"));
     if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
         all.push(json_str("Db"));
     }

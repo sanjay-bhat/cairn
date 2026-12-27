@@ -6112,3 +6112,16 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Also:** the database guide's restore could bring back what was saved after the backup, since it moved the database and left the file beside it; `cairn build` wrote over an `app.mjs` of your own; `cairn test` ended with 0 on a file it couldn't run; `cairn fix` took out a line the program needed; and `| head -1` ended in a stack trace.
 - **Learned.** Four of the six need something beside the program: a second file, a file already there, a reader that leaves, a process killed at a bad moment. Our tests mostly run one program that is alone in the world.
 - **Still low, by its own words:** no program anybody uses asks a model through Cairn, nobody outside has attacked it, and a run leaves no trace of what each model, tool and statement did.
+
+## 2026-12-27: whose order is it?
+
+- **Asked.** Sanjay said yes to the idea both researchers had on their own: each customer's rows are theirs.
+- **Built, in two halves.** A tool is given what no model could make where it is named, `CancelOrder with { db = db, me = me }`, and the model isn't told ([0128](../decisions/0128-what-a-tool-is-given-by-the-program.md)). And a migration says whose a table's rows are; a statement that doesn't say whose it means doesn't compile ([0129](../decisions/0129-tables-with-an-owner.md)).
+- **Changed on the way.** The way round it was to be called `Db.Everyone`. Every program with a database grants `Db`, and by the dot rule that would have covered it, so it would have stopped nobody. It is `EveryOwner`, on its own.
+- **Attempt: forge a customer.** From another file, by the constructor, `with`, reading the field, a method added to the type, JSON, a model's answer, a row, and JavaScript four ways. All were refused.
+- **Attempt: let chance look for a hole.** Statements made at random, run in the real SQLite on two databases that are the same but for everybody else's rows. The first run said that a dozen reached somebody else's. None had: an order's number that is taken is taken, whoever took it, and our two databases had different ones taken. That much a key does tell, and the threat model says so now. Since then, eight seeds of 40,000 statements, and none.
+- **Would it notice?** We took out eight rules, one at a time. It caught five at once, and one more with another seed. Two it never made a statement for, and those have tests of their own.
+- **Then the whole thing:** a help desk, and a stand-in for its model that has been taken over. It asked for Bob's order as Ana, by number, by naming Bob, by handing over a customer, and by calling a function that is no tool. Ana's mug was cancelled. Bob's ladder wasn't.
+- **Found while testing it:** `Mcp.Answer` in a program that never serves ended in `define is not defined`. A part of the loader used a name that lives in a part such a program doesn't get.
+- **Also:** one of our own tests still said that `cairn test` ends with 0 when it skips a file, a day after we fixed that. It had not been run since.
+- **What it doesn't do.** It can't know that the customer in hand is the one who is asking. One file decides that, and it is the one to read.

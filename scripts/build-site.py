@@ -78,6 +78,8 @@ COMPILER_BUDGET = (3 * 1024 * 1024, 10 * 1024 * 1024)
 HELLO_BUDGET = (20 * 1024, 50 * 1024)
 # And a program that asks a model, whose ceiling decision 0120 raised.
 AI_BUDGET = (60 * 1024, 160 * 1024)
+# And a service that has a model and a database (decision 0129).
+SERVICE_BUDGET = (85 * 1024, 300 * 1024)
 
 
 def packed_size(paths):
@@ -405,6 +407,7 @@ def write_playground(data, out, cairn):
     check_program_budget(cairn, "examples/08-ai-triage.crn", "a program that asks a model", AI_BUDGET)
     check_program_budget(cairn, "tests/host/agent-small.crn", "the smallest agent", AI_BUDGET)
     check_program_budget(cairn, "tests/host/chat-small.crn", "the smallest conversation", AI_BUDGET)
+    check_program_budget(cairn, "examples/18-help-desk", "a service with a model and a database", SERVICE_BUDGET)
     for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
         shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
     # The loader every compiled program runs with: the one `cairn build` writes.
@@ -835,8 +838,8 @@ def write_pages(data, out, base, more_pages=()):
             for e in data["editors"]),
         "agentout": esc(data["agents"]["check"]),
         "twosum_head": f"Two Sum: {lines_of['cs']} lines of C#, {lines_of['rs']} of Rust, {lines_of['crn']} of Cairn.",
-        # v0.1 ends at Phase 5 (decision 0096).
-        "progress_head": f"Phase {now['n']} of 5, to v0.1.",
+        # v0.1 ended Phase 5 (decision 0096), and each phase since adds to it.
+        "progress_head": f"Phase {now['n']}, on top of v0.1.",
         "numbers": numbers(data),
         "pebbles": "".join(f'<button class="pebble" data-id="{pid}" aria-expanded="false"><span>{label}</span></button>'
                            for pid, label in pebble_labels(data)),

@@ -513,7 +513,21 @@ None of them holds a value you sent, so one can go in a log. A later `0.1.x` may
 
 Three small print items about values. An `Instant` is kept in whole milliseconds. JSON has no `Instant`, so a record you send to a browser has the time as a `long` or a `string`. And a string with a zero character in it (`\0`) is refused, since SQLite would take that for its end.
 
-## 14. Putting it somewhere real
+## 14. Whose is it?
+
+Everybody here sees every loan, which is how a shelf in the hall works. Most programs aren't one. In a shop, `where id = {id}` is a fine query that gives any customer any order, and nothing about it looks wrong.
+
+So a migration can say whose a table's rows are:
+
+```sql
+-- owned: orders.customer_id by Customer
+```
+
+`Customer` is a type of yours, `opaque record Customer(long Id);`, in a file with what makes one: a look at who is asking. No other file can make one, nor can JSON, JavaScript or a model. From then on a query that doesn't say whose orders it means doesn't compile, and the error says what to add: `customer_id = {me}`. A few functions do mean everybody's, and say so: `uses EveryOwner`, which `cairn why EveryOwner` lists.
+
+[A help desk](../examples/18-help-desk/) does all of this, with a model that answers the customers and can cancel their orders. We ran it with a model that had been taken over and wanted somebody else's. [The rules](../spec/08-databases.md#whose-rows) are short.
+
+## 15. Putting it somewhere real
 
 `npx --no-install cairn build` writes the two files [a deployment](deploying.md) needs, `lent.wasm` and `lent.mjs`. They don't hold the database's place, nor how long a statement may run, so say both when you start:
 

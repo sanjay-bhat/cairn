@@ -132,15 +132,19 @@ impl FnGen<'_, '_> {
         } else {
             // One tuple of them all: an optional value that is `None` is `null` in it.
             let tys: Vec<Ty> = statement.params.iter().map(|p| p.ty.clone()).collect();
+            let whose = statement.params.iter().map(|p| p.whose.as_ref());
             let values = self.new_local(wasm_encoder::ValType::EXTERNREF);
             self.emit(I::I32Const(holes.len() as i32));
             self.import(Import::JsArrayOf);
             self.emit(I::LocalSet(values));
-            for (i, (hole, ty)) in holes.into_iter().zip(&tys).enumerate() {
+            for (i, ((hole, ty), whose)) in holes.into_iter().zip(&tys).zip(whose).enumerate() {
                 self.emit(I::LocalGet(values));
                 self.emit(I::I32Const(i as i32));
-                if self.expr_as(hole, ty)? == Ty::Never {
+                if self.expr_as(hole, whose.unwrap_or(ty))? == Ty::Never {
                     return Ok(Ty::Never);
+                }
+                if let Some(whose) = whose {
+                    self.field_get(whose, 0);
                 }
                 self.valtype(ty, hole.span)?;
                 self.as_stored(|g| g.plain_out(ty));

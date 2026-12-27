@@ -68,6 +68,11 @@ fn table(schema: &Schema, t: &Table) -> Value {
         });
         fields.push(("references", keys.collect::<Vec<_>>().into()));
     }
+    // Whose its rows are, and the condition a query on it needs, for the `Customer` in `who`.
+    if let (Some(owner), Some(is)) = (schema.owner_of(&t.name), schema.condition(&t.name, "who")) {
+        let owner = obj([("type", owner.as_str().into()), ("where", is.into())]);
+        fields.push(("owner", owner));
+    }
     let indexes: Vec<Value> = schema
         .indexes()
         .filter(|i| i.table.eq_ignore_ascii_case(&t.name))
@@ -202,6 +207,15 @@ create table orders (id integer primary key, user_id integer not null references
         let cut = call(&mut s, "schema", &at(r#","budget":400"#)).unwrap();
         assert_eq!(cut.get("notShown").get("tables").as_u32(), Some(1));
         assert_eq!(cut.get("tables").as_array().len(), 2);
+
+        // Whose rows they are, with what a query has to say (decision 0129).
+        put(
+            "db/0003-wide.sql",
+            "-- owned: users.id by User\n-- owned: orders.user_id through users\n",
+        );
+        let said = call(&mut s, "schema", &at(r#","table":"orders""#)).unwrap();
+        let owner = said.get("tables").as_array()[0].get("owner").to_json();
+        assert_eq!(owner, r#"{"type":"User","where":"user_id = {who}"}"#);
 
         // What is wrong with a migration is told where it is.
         put("db/0003-wide.sql", "drop table users;\n");

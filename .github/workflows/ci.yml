@@ -56,6 +56,8 @@ jobs:
           cargo build --locked -p cairn-compiler --example sql_check
           echo "seed ${{ github.run_number }}"
           node scripts/test-sql.mjs --seed "${{ github.run_number }}"
+          # A statement the compiler takes as one owner's reaches nobody else's (decision 0129).
+          node scripts/test-owners.mjs --seed "${{ github.run_number }}"
           node scripts/test-db.mjs
           # Each of its defences taken out in turn, and a test has to notice.
           node scripts/test-db.mjs --defences

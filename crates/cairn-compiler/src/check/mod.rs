@@ -14,6 +14,7 @@ pub mod fields;
 pub mod habits;
 pub mod log;
 mod members;
+mod owner;
 mod settle;
 mod state;
 pub(crate) mod state_report;
@@ -451,6 +452,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             database: within.and_then(|w| w.database),
             asks: None,
             no_database_said: false,
+            no_owner_said: false,
+            owners: None,
             syms,
             type_names,
             diags,
@@ -871,6 +874,10 @@ struct Checker<'a> {
     database: Option<&'a crate::migrations::Database>,
     asks: Option<db::Asked>,
     no_database_said: bool,
+    /// Whether this file was told of an owner's type that isn't there or can't be one.
+    no_owner_said: bool,
+    /// The types that own rows, once one is asked for (`owner.rs`).
+    owners: Option<std::rc::Rc<Vec<owner::Owner>>>,
     syms: Arc<Symbols>,
     type_names: Arc<HashMap<String, (DefKind, usize)>>,
     diags: Vec<Diagnostic>,
@@ -8177,8 +8184,7 @@ impl Checker<'_> {
         // What the lambda's body needs is collected, and is the lambda's type's: whoever
         // calls it, or lends it on, answers for it (chapter 3's second rule).
         self.lambdas.push((self.scopes.len(), None));
-        let mut inside = Under::lambda();
-        inside.in_test = self.ctx.uses.in_test;
+        let inside = self.ctx.uses.lambda(&self.syms.capabilities);
         let saved_uses = std::mem::replace(&mut self.ctx.uses, inside);
         // A task of something not known yet is wanted (`Task<U>`, as `Task.All` asks).
         let task_of_unknown = matches!(&exp_ret, Some(Ty::Task(t)) if t.has_unknown());

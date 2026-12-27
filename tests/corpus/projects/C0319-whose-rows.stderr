@@ -1,0 +1,87 @@
+error[C0319]: this file declares `Customer`, so nothing here can say whose `customers` are meant
+  --> src/customer.crn:13:78
+   |
+13 |     => await db.First<Name>($"select name as text from customers where id = {Customer(id)}");
+   |                                                                              ^^^^^^^^^^^^ could be made from anything here
+   = note: move `Customer`, and what makes one, to a file of its own: then that file is all there is to read to know who can be a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: only a `Customer` says whose `orders` are meant, and this is a `string`
+  --> src/orders.crn:9:78
+   |
+ 9 |     => await db.Query<Order>($"select id, note from orders where customer = {customer}");
+   |                                                                              ^^^^^^^^ not a `Customer`
+   = note: a `Customer` is made in src/customer.crn alone, so nothing a request or a model says can stand in for one: take it as a parameter
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this reads `orders`, and doesn't say whose
+  --> src/orders.crn:13:53
+   |
+13 |     => await db.First<Order>($"select id, note from orders where id = {id}");
+   |                                                     ^^^^^^ each row is a `Customer`'s
+   = note: add `customer = {who}` to its `where`, where `who` is a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this reads `lines`, and doesn't say whose
+  --> src/orders.crn:16:48
+   |
+16 |     => await db.Query<Line>($"select item from lines where order_id = {order}");
+   |                                                ^^^^^ each row is a `Customer`'s
+   = note: add `order_id in (select id from orders where customer = {me})` to its `where`, where `me` is a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this changes `orders`, and doesn't say whose
+  --> src/orders.crn:19:39
+   |
+19 |     => await db.Execute($"delete from orders where id = {id} or customer = {me}");
+   |                                       ^^^^^^ each row is a `Customer`'s
+   = note: add `customer = {me}` to its `where`, where `me` is a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this adds a row to `lines`, and doesn't say whose it is
+  --> src/orders.crn:22:70
+   |
+22 |     => await db.Execute($"insert into lines (order_id, item) values (1, {item})");
+   |                                                                      ^ each row is a `Customer`'s
+   = note: give `order_id` as one of their own: `(select ... from orders where ... and customer = {me})`, where `me` is a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: only a `Customer` says whose a row of `orders` is, and this is a `string`
+  --> src/orders.crn:25:57
+   |
+25 |     => await db.Execute($"update orders set customer = {other} where customer = {me}");
+   |                                                         ^^^^^ not a `Customer`
+   = note: a `Customer` is made in src/customer.crn alone, so nothing a request or a model says can stand in for one: take it as a parameter
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: the row in the way may be another `Customer`'s, and this would write over it
+  --> src/orders.crn:29:21
+   |
+29 |         insert into orders (id, customer) values ({id}, {me})
+   |                     ^^^^^^ each row is a `Customer`'s
+   = note: end it with `where orders.customer = excluded.customer`, or name a key that has `customer` in it
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0311]: this is `Customer?`, and rows are asked for by who owns them
+  --> src/orders.crn:34:78
+   |
+34 |     => await db.Query<Order>($"select id, note from orders where customer = {me}");
+   |                                                                              ^^ may be `None`
+   = note: take the value out first, as in `if (x is Some(value)) { ... }`
+
+error[C0319]: this changes `lines`, and doesn't say whose
+  --> src/orders.crn:38:64
+   |
+38 |     return (await db.Transaction(tx => tx.Execute("delete from lines where true")))?;
+   |                                                                ^^^^^ each row is a `Customer`'s
+   = note: add `order_id in (select id from orders where customer = {me})` to its `where`, where `me` is a `Customer`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0261]: `Report` calls `Total`, which uses Db.Read, EveryOwner
+  --> src/orders.crn:45:69
+   |
+45 | public async Result<Count?, DbError> Report(Db db) uses Db => await Total(db);
+   |                                                                     ^^^^^^^^^ uses Db.Read, EveryOwner
+   = note: `EveryOwner` is for reaching the rows of every owner of a table. If that is meant here too, declare it
+
+Checked 2 files: 11 errors.

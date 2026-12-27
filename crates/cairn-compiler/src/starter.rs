@@ -155,6 +155,7 @@ mod tests {
         for (of, text) in [
             ("templates/edge", read("templates/edge/.gitignore").as_str()),
             ("17-orders", &read("examples/17-orders/.gitignore")),
+            ("18-help-desk", &read("examples/18-help-desk/.gitignore")),
             ("docs/database.md", shown.split("```").next().unwrap()),
         ] {
             for line in "*.db *.db-wal *.db-shm *.db-journal *.backup-* *.partial*".split(' ') {

@@ -120,13 +120,15 @@ What holds:
 - **A statement ends.** On Node each runs in a process apart from the program, which is ended when the statement has run for 10 seconds (or what `cairn.toml` says), when it has made that process grow by 512 MB, when its task is cancelled, and when the program is gone. Nothing it did is saved. It sorts in memory and not in a temporary file. The process has an empty environment ([decision 0123](decisions/0123-a-statement-can-be-stopped.md)).
 - **A model's program in code mode has no database.** Give it a tool that asks one.
 
+- **Whose rows, where a migration says so.** A statement on a table with an owner says whose rows it means with a value that only one file can make, or it doesn't compile. A model that runs a tool can't choose it, since the program gives it and the model isn't told ([decision 0128](decisions/0128-what-a-tool-is-given-by-the-program.md), [0129](decisions/0129-tables-with-an-owner.md)). Every function that reaches everybody's declares `EveryOwner`, and a run has to grant it.
+
 What isn't claimed:
 
 - **That slow questions can't hold up the rest.** Four statements run at once, so four slow ones hold up everybody else until they are stopped, and those who waited for 5 seconds are told `Busy`. Index what strangers can ask by, put a `limit` on what they can list, and choose a lower limit if they can start the slow ones. Someone who starts one and goes away doesn't stop it. A transaction counts too, for as long as it is open, and no limit ends one that waits for something else.
 - **What a `WithTimeout` on a write means.** Its time can be up while the write is being saved, and then it is saved. Only the database's own `TimedOut` says that nothing was.
 - **That a program can't fill the disk.** What it saves stays, one save at a time. A single statement that writes for its 10 seconds takes what it can beside the file, and the next save after it is stopped gives all but 16 MB of that back.
 - **Any limit on time in `cairn test`, or on Deno and Bun,** where a statement runs in the program's own process.
-- **Which rows.** `Db.Read` reads every table. Who may see which row is the program's to check.
+- **Which rows, in a table that no migration gives an owner.** `Db.Read` reads every table, and who may see which row is the program's to check. In one that has an owner, it is still the program's to see to that the `Customer` it holds is whoever is asking. A key can tell too: an `insert` refused as `Duplicate` says that somebody has that one.
 - **Anything against somebody who can write the file.** It isn't encrypted or signed, and neither are the copies that `migrate` leaves beside it. They hold everything the database does, so keep them as carefully and out of git. A new database can be read by whoever your system lets read a new file, which on most is everyone with an account; a copy is as private as its original.
 
 ## A program that serves

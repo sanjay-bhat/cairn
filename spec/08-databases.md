@@ -54,6 +54,8 @@ async Result<List<Order>, DbError> Recent(Db db, string customer) uses Db.Read {
 
 **The SQL is held to the project's tables** (C0310), and an error points at the word inside the string: a table or a column that isn't there, with the closest name as its fix; a comparison of a number with text; an `update` or `delete` with no `where` (`where true` means every row); a column with no name in a `select` that stands for a table, since SQLite may take the outer table's for it; a second statement after a `;`. What is checked is `select` (joins, `where`, grouping, ordering, `limit`, subqueries, `with`), `insert` (with `on conflict`), `update` and `delete`, each with `returning`, and the functions on a list. Anything else is an error that says so. `with recursive` is refused: it is the easiest way to write a query that never ends.
 
+**A table can have an owner**, and then a statement says whose rows it means, or it doesn't compile: [Whose rows](#whose-rows).
+
 **A row fills a record** (C0312). Each column fills the field of its name, with case and underscores ignored (`created_at` is `CreatedAt`; `[Name("...")]` on the field says another); a column with no field and a field with no column are both errors. A column that can be null needs an optional field, and `where nick is not null` doesn't change that: `coalesce(nick, '')` does. A single column is a record of one field.
 
 **The method has to suit the statement** (C0313): `Query` and `First` for rows, `Execute` for a change that gives none.
@@ -169,10 +171,44 @@ db/
 
 A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch, `insert ... on conflict ... do update` included, by the names those had before the migration, whatever it calls them on its way.
 
+## Whose rows
+
+A migration can say whose a table's rows are ([decision 0129](../docs/decisions/0129-tables-with-an-owner.md)). It says it in a comment, so that the file stays SQL:
+
+```sql
+-- owned: orders.customer_id by Customer
+-- owned: lines.order_id through orders
+-- owned: items by everyone
+```
+
+- **`by Customer`:** each row is the `Customer`'s that the column holds. `Customer` is an `opaque record` of the project with one field, of the column's type. If two have that name, write the full one.
+- **`through orders`:** a row is whoever's the order is that the column refers to.
+- **`by everyone`:** the rows are nobody's.
+- A comment that begins this way and isn't right is an error, and so is one that says `owner:` or `owns:` where `owned:` was meant. It may stand in any migration from the one that makes the table on. A table that is made again says it again.
+- **Once a table has an owner, one that refers to it says its own,** or the migration is an error.
+
+From then on every statement on an owned table has to be tied to an owner (C0319):
+
+<!-- unchecked: a file by itself has no database, which is a project's -->
+```cairn
+async Result<List<Order>, DbError> Mine(Db db, Customer me) uses Db.Read
+    => await db.Query<Order>($"select id, note from orders where customer_id = {me}");
+```
+
+- **Only a `Customer` says whose.** A `long` that holds the right number doesn't: it may be what a request or a model said. A `Customer` stands in SQL for the one value it is made of.
+- **What ties a table** is what has to be so of each of its rows: a part of `where`, or of an inner join's `on`, joined to the others by `and`. It compares the owner's column, by `=` or `is`, with a `Customer`, or by `=` with the same thing in another table that is tied; or it looks for the row it goes through among those that are: `order_id in (select id from orders where customer_id = {me})`. Nothing else ties: not an `or`, a `not`, a list of owners, or a column in an expression. A left join's `on` ties the table it joins and no other.
+- **Every table of a statement is held to this,** in subqueries, `with` and each half of a `union` too.
+- **A new row is somebody's.** `insert` gives the owner's column a `Customer`, or one of their rows. `update` can't give a row to somebody else. In `on conflict ... do update`, the row in the way has to be theirs: by a key that holds the owner's column, or by `where orders.customer_id = excluded.customer_id`.
+- **`EveryOwner` is for reaching everybody's:** a function that declares it is held to none of this, and whoever calls it declares it too (chapter 3). Signing in needs it, since it looks for one customer among all.
+- **The file that declares `Customer` can't tie a statement,** since anything in it could make one. Keep it to that, and to how somebody becomes one.
+
+What it doesn't do: it doesn't know that `me` is whoever is asking, which is for the file that makes a `Customer` to see to. An `insert` that ends in `Duplicate` tells that there is a row with that key, whoever's it is. And what a migration does to the rows isn't held to it.
+
 ## Permissions
 
 `Db` is a capability (chapter 3): `Db.Read` reads, and `Db.Write` also changes rows and includes `Db.Read`. `Db` is both.
 
+- **`EveryOwner`** is a capability of its own, which `Db` doesn't cover: a run whose program reaches [rows of every owner](#whose-rows) has to grant it.
 - **Each call uses what its SQL does**: `Query<T>("select ...")` uses `Db.Read`, and `Query<T>("delete ... returning id")` uses `Db.Write`. `uses` is checked against that. Opening the database, and a transaction, use `Db.Read`.
 - **Under a grant of `Db.Read` the host opens the file for reading only**, and an authorizer refuses everything but reading, whatever the module says of itself. No import takes SQL: a program calls a statement by its number, and all of them are prepared, under the authorizer, before the program is given a `Db`.
 - **A program a model wrote can't have one.** Code mode (chapter 5) grants tools and nothing else.
@@ -189,7 +225,7 @@ A destroying migration says so in a line of its own, `-- destroys: orders.note`,
 
 ## Tests
 
-`cairn test` gives each test a database of its own, in memory, with the project's migrations applied and nothing else in it, and grants the test `Db`. The project's file isn't opened. What one test writes, no other sees. A test's database holds up to 100 MB; past that a statement is `Unavailable`.
+`cairn test` gives each test a database of its own, in memory, with the project's migrations applied and nothing else in it, and grants the test `Db` and `EveryOwner`. The project's file isn't opened. What one test writes, no other sees. A test's database holds up to 100 MB; past that a statement is `Unavailable`.
 
 ## Later
 

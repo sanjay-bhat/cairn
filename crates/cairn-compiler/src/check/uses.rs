@@ -20,7 +20,12 @@ use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
 /// What tests and evals run with (chapter 3's sixth rule): a clock and random numbers made
 /// deterministic, model calls answered from recordings, a fresh database. An agent there runs
 /// the tools the test names, and what those use the test allows by name, like anything else.
-const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Agent", "Db"];
+/// The database there is the test's own, so everybody's rows are the test's.
+const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Agent", "Db", EVERY_OWNER];
+
+/// What a function uses that reaches rows of a table with an owner and doesn't say whose
+/// (decision 0129). Not `Db.EveryOwner`: whoever grants or declares `Db` hasn't said this.
+pub(super) const EVERY_OWNER: &str = "EveryOwner";
 
 /// Those of them that are the language's in this program: where a project has a group of its
 /// own by the name of a newer one (`ty::NEWER`), a test allows it by name, as it does the rest
@@ -70,6 +75,8 @@ pub(super) struct Under {
     /// In a test or an eval, a lambda in one included: the runner reads a dataset there,
     /// so `Dataset` needs nothing (chapter 5).
     pub(super) in_test: bool,
+    /// In a lambda, whether the function it is written in may reach every owner's rows.
+    every: bool,
 }
 
 impl Under {
@@ -80,11 +87,21 @@ impl Under {
         }
     }
 
-    pub(super) fn lambda() -> Under {
+    /// One written under `self`.
+    pub(super) fn lambda(&self, declared: &Declared) -> Under {
         Under {
             kind: Kind::Lambda,
+            in_test: self.in_test,
+            every: self.every_owner(declared),
             ..Under::default()
         }
+    }
+
+    /// Whether the code here has said that it reaches every owner's rows. In a lambda, the
+    /// function around it has: it is told there, where the statement is, and not only where
+    /// the lambda is lent.
+    pub(super) fn every_owner(&self, declared: &Declared) -> bool {
+        self.every || self.allows(EVERY_OWNER, declared)
     }
 
     /// A lambda's own needs, once its body is checked.
@@ -312,7 +329,9 @@ impl Checker<'_> {
         }
         let list = missing.join(", ");
         let all = caps.join(", ");
-        let add_at = under.add_at.filter(|_| !under.fix_offered);
+        // Everybody's rows are for a person to mean, and no fix's to add.
+        let every = missing.iter().any(|m| m == EVERY_OWNER);
+        let add_at = under.add_at.filter(|_| !under.fix_offered && !every);
         under.fix_offered = true;
         let (what, kind) = (under.what.clone(), under.kind.clone());
         // "`Load` calls", "this file's statements call".
@@ -356,6 +375,9 @@ impl Checker<'_> {
                             replacement: text,
                         }],
                     );
+                }
+                if every {
+                    d = d.with_note(format!("`{EVERY_OWNER}` is for reaching the rows of every owner of a table. If that is meant here too, declare it"));
                 }
                 d
             }

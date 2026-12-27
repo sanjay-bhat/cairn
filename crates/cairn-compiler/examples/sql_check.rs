@@ -83,12 +83,21 @@ fn checked(c: &Checked) -> Value {
         .tables
         .iter()
         .map(|(name, k)| obj([("name", text(name)), ("kind", kind(*k))]));
+    let owned = c.owned.iter().map(|t| {
+        let holes = t.holes.iter().map(|h| number(*h as usize));
+        obj([
+            ("table", text(&t.table)),
+            ("owner", text(&t.owner)),
+            ("holes", Value::Arr(holes.collect())),
+        ])
+    });
     obj([
         ("sql", text(&c.sql)),
         ("kind", kind(c.kind)),
         ("params", Value::Arr(params.collect())),
         ("columns", Value::Arr(columns.collect())),
         ("tables", Value::Arr(tables.collect())),
+        ("owned", Value::Arr(owned.collect())),
     ])
 }
 

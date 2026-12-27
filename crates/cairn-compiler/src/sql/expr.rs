@@ -428,6 +428,10 @@ impl Checker<'_> {
             ..want
         };
         let outs = self.select(select, Some(&[want]));
+        if let [one] = outs.as_slice() {
+            let at = (select.span.from, select.span.to);
+            self.single.insert(at, one.mine.clone());
+        }
         match outs.as_slice() {
             [one] => one.val,
             // The `select` had an error of its own.

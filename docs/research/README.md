@@ -66,7 +66,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | A-S16 | A scripted model for unit tests | Phase 4 | Adopted, Phase 6, as one use of capability fakes in tests (B-M3) ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S17 | Embeddings typed by their model | Phase 4 | Deferred to Phase 6's design for vectors: as written it needs a text as a type argument ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S18 | Any trace can become an eval case | Phase 4 | Adopted, Phase 7: an eval case is a trace with an expectation, in a typed file ([0089](../decisions/0089-research-batch-three.md)) |
-| A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | Adopted, Phase 6, as a tool's `context:` filled by the host ([0072](../decisions/0072-serving-state-and-caches.md), G-4) |
+| A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | Adopted, Phase 6, as a tool's parameters given by the program ([0072](../decisions/0072-serving-state-and-caches.md), G-4, built as [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md)) |
 | A-M2 | Streaming typed partial output | Phase 4 | Deferred to Phase 6's design, decided by an example that needs fields before the reply ends; its source could not be read ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M3 | Prompts as checked templates | Phase 4 | Already adopted by [0068](../decisions/0068-lessons-from-javascript-and-python-security.md), item 14; its spelling is Phase 6's design ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M4 | Cache-aware prompts | Phase 4 | Adopted for Phase 6: markers placed by the adapter, a warning when a run-time value breaks the cache ([0054](../decisions/0054-context-is-a-budget.md)) |
@@ -232,7 +232,7 @@ What it declined is not listed: it stays declined.
 | G-1 | A request body is JSON sent on purpose and decoded strictly: simple cross-site writes refused, unknown properties an `Err` coming in (lenient where Cairn is the client), equal keys refused | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 | G-2 | A panic ends its own request (an instance per request in flight), and a client never sees a panic's message, stack or Cairn names | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 | G-3 | Code mode costs a model's program before it runs: calls to a tool that writes bounded through `[Tool(maxItems:)]`, refused before the first call; the check under time and memory limits | Phase 6 | Adopted, Phase 6 ([0072](../decisions/0072-serving-state-and-caches.md)) |
-| G-4 | The viewer comes from the host, never the model: a tool's `context:` parameter left out of its schema, opaque ids, a warning for a tool taking an id with no viewer | Phase 6 | Adopted, Phase 6 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-4 | The viewer comes from the host, never the model: a tool's `context:` parameter left out of its schema, opaque ids, a warning for a tool taking an id with no viewer | Phase 6 | Adopted ([0072](../decisions/0072-serving-state-and-caches.md)) and built with `with` in place of `context:` ([0128](../decisions/0128-what-a-tool-is-given-by-the-program.md)); the warning is moot, since a tool that takes an opaque id can't be named without it |
 | G-5 | `cairn check --emit wire` prints what crosses the program's edge, and the pull-request Action posts its diff; a `Secret<T>` can't leave | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 | G-6 | A list that reaches a response or a model is bounded: an unbounded `select` warns, grants cap rows read, `Page<T>` with a sealed `Cursor` | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
 | G-7 | N+1 found through `uses`, across files (widening D-6) | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
@@ -396,7 +396,7 @@ Asked on 26 December 2026, separately from report R, and neither saw the other's
 
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
-| Q-1 | Rows that belong to somebody: a migration names a table's owner, and a statement not tied to one doesn't compile (the same as R-1's second half) | Phase 7 | To validate |
+| Q-1 | Rows that belong to somebody: a migration names a table's owner, and a statement not tied to one doesn't compile (the same as R-1's second half) | Phase 6 | Adopted and built ([0129](../decisions/0129-tables-with-an-owner.md)) |
 | Q-2 | Approve the rows a tool will change, not the call | Phase 7 | To validate |
 | Q-3 | Jobs saved in the same transaction as the data | Phase 7 | To validate |
 | Q-4 | `cairn db plans`: a warning for each query that reads a whole table | Phase 7 | To validate |
@@ -412,7 +412,7 @@ What both reports lean on was opened and read again the same day: how often peop
 
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
-| R-1 | A tool that knows whom it works for: parameters the program fills in (G-4, adopted and not built), and SQL held to that person's rows | Phase 7 | To validate |
+| R-1 | A tool that knows whom it works for: parameters the program fills in (G-4, adopted and not built), and SQL held to that person's rows | Phase 6 | Adopted and built ([0128](../decisions/0128-what-a-tool-is-given-by-the-program.md), [0129](../decisions/0129-tables-with-an-owner.md)) |
 | R-2 | A yes that can come days later, from a conversation kept in the database, and a change made once | Phase 7 | To validate |
 | R-3 | `[Hostile]`: a test in which the model has been taken over | Phase 7 | To validate |
 | R-4 | `Llm.Extract<T>` with enums and bools, which doesn't set the outside mark | Phase 7 | To validate |

@@ -6163,3 +6163,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** `cairn build` refuses now to write over a file it didn't write. On GitHub it refused one it had: a second build of a program with one small function in it.
 - **Why.** It knew its own module by the word `cairn`, which every module had here. `wasm-opt` can leave a small one without it, and GitHub has `wasm-opt` where the maintainer's laptop doesn't.
 - **Decided.** The loader beside a module says whose it is. A module with no loader beside it still has to say so itself, and an empty loader says nothing.
+
+## 2026-12-27: the writer that never got its turn
+
+- **What happened.** On GitHub's Windows machine one of three processes that write to one database without a pause was told `Busy`, after 20 seconds. The same commit passed there minutes before. Nothing was lost.
+- **Why.** Between processes nobody keeps a queue. One that waits asks every 50 ms, and one that has just finished begins again at once. With saves made to take 60 ms, one writer here waited until both others were done, 7 seconds and more.
+- **Decided.** That test waits longer now than the other two need for all of theirs. What it holds is that nothing is lost, and it needed luck to get there.
+- **Said, not fixed.** So a program can be `Busy` after its five seconds while others save without a pause, though none of them held the database that long. Within one program there is a queue, and it is fair.

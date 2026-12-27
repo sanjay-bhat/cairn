@@ -6090,3 +6090,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Also found,** where an agent speaks over the program's input: JavaScript that left a timer running kept the program there after the agent had gone; JavaScript that touched `process.stdin` could end the server without a word; and waiting for `process.stdout` to finish waited for ever. JavaScript has an input of its own now, which is empty, and an output that behaves as Node's does. The reviewer wrote some forty habits of printing and reading to find these, and each was run again in a real process.
 - **Said, not fixed.** A tool that never pauses can't be stopped from inside, since nothing else gets a turn. An agent that closes the input ends the process itself if it has to.
 - **It held:** nothing over HTTP passed for the program's own input.
+
+## 2026-12-26: eleven records out of eleven
+
+- **Attempt.** The same shop on Claude Haiku, with the form asked for last: 51 questions, for just over half a cent. The task that had come back empty was asked six times, and the letter, answered as a record this time, five.
+- **What happened.** All eleven were right. Every order was looked up before it was spoken of, the one that doesn't exist was said not to, and each cancellation that a letter asked for was put to a person, refused, and told as refused, with `Escalate: true`. The conversation, its yes and its summary were right as well. In no last question did the model want another tool.
+- **What it costs.** One question more for each typed answer: 12 of the 51. The steps before it read their conversation back from the provider's cache.
+- **What it doesn't show.** One small shop, two models, one provider. OpenAI's own servers haven't been asked.

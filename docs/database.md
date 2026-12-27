@@ -501,7 +501,7 @@ Every call gives a `Result`, and a `DbError` says why it failed:
 | `Duplicate("loans.thing_id")` | Another row has that. Usually an answer for your user, as above |
 | `BrokenReference` | The row points at one that isn't there, or others point at the one you are deleting |
 | `CheckFailed(why)` | A `check` of the table's said no, or something that can't be null was |
-| `Busy` | Somebody else had the database for five seconds. Say so, and have them try again. Also what a cancelled task gets |
+| `Busy` | It waited five seconds for the database and got no turn: something held it that long, or other programs saved to it without a pause. Say so, and have them try again. Also what a cancelled task gets |
 | `TimedOut(after)` | It ran for longer than it may, and was stopped ([above](#11-one-slow-question)). Nothing of it was saved |
 | `WrongSchema(why)` | The tables aren't the ones the program was checked against. `cairn db migrate` says how |
 | `TooLarge(limit)` | More rows, or bytes, than one answer may have, or more memory than one may use. Ask for less |
@@ -535,6 +535,8 @@ npx --no-install cairn check
 ```
 
 Three errors, one for each place that reaches a loan without saying whose. The list of things shows everybody's. Bringing a thing back takes it from whoever has it. And lending believes whatever name the request came with, which is how Bo got the ladder. Each error says what would settle it: `who = {me}` in the SQL, where `me` is a `Friend` that the function was given. A few functions do mean everybody's, and say so: `uses EveryOwner`, which `cairn why EveryOwner` lists.
+
+The comment is part of the program, so it is held to being right. A slip after `-- owned:` is an error, and so is a line that nearly says it of a real table: `-- owner: loans.who by Friend`, or one with no colon. Up to v0.1.3 all of these were only comments. If yours means nothing by it, begin it with another word.
 
 A shelf in the hall is for everybody, so take it back:
 

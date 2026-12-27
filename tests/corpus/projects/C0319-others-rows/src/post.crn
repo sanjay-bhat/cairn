@@ -39,6 +39,10 @@ public async Result<long, DbError> Price(Db db, string item, long cents) uses Db
 public async Result<long, DbError> Cancel(Db db, Customer me, long order) uses Db.Write
     => await db.Execute($"delete from orders where id = {order} and customer = {me}");
 
+// A key with the owner in it would lose the owner by `set null`, so `cascade` is advised.
+public async Result<long, DbError> Discard(Db db, Customer me, long draft) uses Db.Write
+    => await db.Execute($"delete from drafts where id = {draft} and customer = {me}");
+
 // Both have a `customer`, so the condition says which is meant.
 public async Result<List<Row>, DbError> Both(Db db, Customer me) uses Db.Read
     => await db.Query<Row>($"select n.id from names n join orders o on o.customer = n.customer or n.id = o.id where n.customer = {me}");

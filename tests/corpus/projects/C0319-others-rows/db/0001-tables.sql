@@ -22,6 +22,12 @@ create table thanks (
 create table names (id integer primary key, customer text not null, name text not null, unique (customer, name)) strict;
 -- However a customer's name is spelled, one of each.
 create unique index names_any_case on names (customer collate nocase, name);
+create table drafts (id integer primary key, customer text not null) strict;
+create table replies (
+    id integer primary key,
+    customer text not null,
+    draft_id integer references drafts(id) on delete set null
+) strict;
 create table "order" (id integer primary key, customer text not null) strict;
 
 -- owned: customers.id by Customer
@@ -32,3 +38,5 @@ create table "order" (id integer primary key, customer text not null) strict;
 -- owned: "order".customer by Customer
 -- owned: items by everyone
 -- owned: gifts.giver by Customer
+-- owned: drafts.customer by Customer
+-- owned: replies.customer by Customer

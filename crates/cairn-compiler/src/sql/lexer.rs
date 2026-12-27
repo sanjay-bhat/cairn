@@ -349,19 +349,27 @@ fn symbol(text: &str, i: usize) -> Result<usize, Fault> {
 
 /// What a comment says of whose a table's rows are, `alone` being one that `--` begins.
 fn owner_note(comment: &str, at: At, alone: bool) -> Option<OwnerNote<'_>> {
-    let comment = comment.trim();
+    let whole = comment.trim();
+    let comment = whole.trim_start_matches(['-', '*', ' ', '\t']);
     let end = comment.find(|c: char| !c.is_ascii_alphabetic())?;
     let (word, rest) = comment.split_at(end);
-    let near = ["owned", "owner", "owners", "owns", "own"];
-    if !near.iter().any(|w| word.eq_ignore_ascii_case(w)) {
+    let small = word.to_ascii_lowercase();
+    // `owned`, `owner`, `owns`, and slips of the hand like `ownd`.
+    let near = small.starts_with("ow") && small.len() <= 7;
+    if !near && !["onwed", "onwer"].contains(&small.as_str()) {
         return None;
     }
     let rest = rest.trim_start();
+    // `owned by: orders.customer by Customer`.
+    let by = rest.get(..2).filter(|w| w.eq_ignore_ascii_case("by"));
+    let by = by.and_then(|_| rest[2..].trim_start().strip_prefix(':'));
+    let odd = by.is_some() || comment.len() != whole.len();
+    let rest = by.unwrap_or(rest).trim_start();
     let said = rest.strip_prefix(':');
     Some(OwnerNote {
         at,
         said: said.unwrap_or(rest).trim(),
-        right: alone && said.is_some() && word.eq_ignore_ascii_case("owned"),
+        right: alone && !odd && said.is_some() && small == "owned",
         alone,
     })
 }

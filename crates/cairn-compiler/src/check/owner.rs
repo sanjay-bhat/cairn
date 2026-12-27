@@ -323,6 +323,8 @@ impl Checker<'_> {
                     format!("this also {verb} rows of `{table}`, and they may be anybody's"),
                     format!("`{key}` says `{does}`"),
                     match fall.and_then(|f| f.better.as_ref()) {
+                        // Those clear every column of the key, the owner's too.
+                        Some((better, unique)) if does.contains("set ") => format!("a key that has the owner in it keeps both rows the same `{owner}`'s, if it deletes what refers to the row or refuses, since `{}` would clear the owner as well: `{better} on delete cascade`, with a `unique` on `{unique}`", &does[does.find("set").unwrap_or(0)..]),
                         Some((better, unique)) => format!("a key that has the owner in it keeps both rows the same `{owner}`'s: `{better}`, with a `unique` on `{unique}`"),
                         None => format!("each row of `{table}` is {a} `{owner}`'s, and nothing says that one who may change this row may change those"),
                     },

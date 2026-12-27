@@ -518,6 +518,16 @@ fn a_comment_that_says_whose_is_exact() {
         ),
         // One that is meant to say it, and wouldn't.
         ("-- owner: orders.customer by Customer", "only `-- owned:`"),
+        ("-- ownd: orders.customer by Customer", "only `-- owned:`"),
+        ("--- owned: orders.customer by Customer", "only `-- owned:`"),
+        (
+            "-- * owned: orders.customer by Customer",
+            "only `-- owned:`",
+        ),
+        (
+            "-- owned by: orders.customer by Customer",
+            "only `-- owned:`",
+        ),
         ("-- owned orders.customer by Customer", "only `-- owned:`"),
         ("-- Owner: orders by everyone", "only `-- owned:`"),
         (
@@ -571,6 +581,13 @@ fn an_owner_lasts_until_a_migration_says_otherwise() {
         drop table orders;
         alter table fresh rename to orders;\n";
     assert!(wrong(&[&owned, again]).contains("`orders` had an owner"));
+    // Or in two steps, the second long after the first.
+    let gone = "-- destroys: orders\ndrop table orders;";
+    assert!(migrate(&[&owned, gone]).is_ok());
+    let anew = "create table orders (id integer primary key, customer text not null) strict;\n";
+    assert!(wrong(&[&owned, gone, anew]).contains("`orders` had an owner"));
+    let open = format!("{anew}-- owned: orders by everyone");
+    assert!(migrate(&[&owned, gone, &open]).is_ok());
     // Though a table that comes before it by name had its owner through it.
     let lines = "create table lines (id integer primary key, order_id integer references orders (id)) strict;\n-- owned: lines.order_id through orders";
     let errors = migrate(&[&owned, lines, again]).unwrap_err();

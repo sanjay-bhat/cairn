@@ -38,20 +38,28 @@ error[C0319]: this also deletes rows of `gifts`, and they may be anybody's
    = note: a key that has the owner in it keeps both rows the same `Customer`'s: `foreign key (giver, order_id) references orders (customer, id)`, with a `unique` on `orders (customer, id)`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
-error[C0319]: this reads `orders`, and doesn't say whose
-  --> src/post.crn:44:60
+error[C0319]: this also changes rows of `replies`, and they may be anybody's
+  --> src/post.crn:44:39
    |
-44 |     => await db.Query<Row>($"select n.id from names n join orders o on o.customer = n.customer or n.id = o.id where n.customer = {me}");
+44 |     => await db.Execute($"delete from drafts where id = {draft} and customer = {me}");
+   |                                       ^^^^^^ `replies.draft_id` says `on delete set null`
+   = note: a key that has the owner in it keeps both rows the same `Customer`'s, if it deletes what refers to the row or refuses, since `set null` would clear the owner as well: `foreign key (customer, draft_id) references drafts (customer, id) on delete cascade`, with a `unique` on `drafts (customer, id)`
+   = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
+
+error[C0319]: this reads `orders`, and doesn't say whose
+  --> src/post.crn:48:60
+   |
+48 |     => await db.Query<Row>($"select n.id from names n join orders o on o.customer = n.customer or n.id = o.id where n.customer = {me}");
    |                                                            ^^^^^^ each row is a `Customer`'s
    = note: add `and o.customer = {me}` to its `where`, where `me` is a `Customer`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
 error[C0319]: this reads `order`, and doesn't say whose
-  --> src/post.crn:51:56
+  --> src/post.crn:55:56
    |
-51 |     => await db.Query<Row>($"select n.id from names n, \"order\" where n.customer = {me}");
+55 |     => await db.Query<Row>($"select n.id from names n, \"order\" where n.customer = {me}");
    |                                                        ^^^^^^^^^ each row is a `Customer`'s
    = note: add `and "order".customer = {me}` to its `where`, where `me` is a `Customer`
    = note: if everybody's are meant, the function says so: `uses ..., EveryOwner`
 
-Checked 2 files: 7 errors.
+Checked 2 files: 8 errors.

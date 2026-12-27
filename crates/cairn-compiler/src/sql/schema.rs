@@ -11,7 +11,7 @@ use super::owner::{Links, Owner};
 use super::parser::Parser;
 use super::{At, SqlError, MAX_COLUMNS, MAX_INDEXES, MAX_MIGRATION, MAX_TABLES};
 use crate::check::symbols::suggest;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// One file of `db/`.
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +89,9 @@ pub struct Schema {
     indexes: BTreeMap<String, Index>,
     /// Whose each owned table's rows are, once a migration has been read to its end.
     pub(super) links: Option<Links>,
+    /// What was said of each table that had an owner in some migration, by its name then. One
+    /// made anew by that name, however much later, says it again.
+    once: HashMap<String, String>,
 }
 
 pub(super) fn same(a: &str, b: &str) -> bool {
@@ -204,7 +207,9 @@ impl Schema {
             return one(At::new(at, at + 1), "SQL can't hold a zero byte");
         }
         let lx = lex(text).map_err(|e| vec![*e])?;
-        let before = self.owned();
+        let now = self.owned();
+        self.once.extend(now);
+        let before = self.once.clone();
         self.links = None;
         let mut parser = Parser::new(&lx);
         let mut last = Span::default();

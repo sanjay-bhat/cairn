@@ -578,7 +578,9 @@ async function cases(made, first = false) {
       same(`a request with ${JSON.stringify(over)}`, [await other.fails(over), other.tries()], [["Rejected", { status: 0, message: "that isn't a request for a model" }], 0]);
     }
     same("not JSON", await other.raw("{").catch((e) => e.name), "Rejected");
-    same("a wait no timer can hold", await other.fails({ timeoutMs: 1e12 }), ["ANSWER", "hello"]);
+    // A timer asked to wait that long goes off at once: the answer takes long enough to be late.
+    const unhurried = run("anthropic", (req, res) => setTimeout(() => says(claude())(req, res), 50));
+    same("a wait no timer can hold", await unhurried.fails({ timeoutMs: 1e12 }), ["ANSWER", "hello"]);
     const settled = other.tries();
     for (const [what, name, value] of [["a page", "document", {}], ["a page's worker", "WorkerGlobalScope", class {}]]) {
       globalThis[name] = value;

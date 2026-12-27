@@ -6082,3 +6082,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Decided.** A warning, C0318, with a fix that takes them out, and the program is built without them. That goes for `xs.Select<int>(f)` as well, which v0.1.0 couldn't build. C# writes it so, and what it means is plain.
 - **Not taken.** The error, named in the release's notes as a fix may be. The promise allows that for a program that built only because of a bug, and it would have broken working programs over something that does no harm.
 - **Learned.** "It never built" is a claim about every program there is. Ask the released version, with more than the two programs that led there.
+
+## 2026-12-26: a tool that was done, told as one to call again
+
+- **What happened.** A second fresh review, of the fixes the first one led to. A program that did something with a tool's answer before it sent it, writing it down, say, and was stopped there, answered `503`, "stopping", `retry-after: 1`. The tool had run. For one that charges a card, that is a second charge.
+- **Why.** The mark that says "this call was begun" was taken off when the tool was over. It stays now until the answer is sent, so a panic or a stop anywhere in between is told to the model as "may have been done".
+- **Also found,** where an agent speaks over the program's input: JavaScript that left a timer running kept the program there after the agent had gone; JavaScript that touched `process.stdin` could end the server without a word; and waiting for `process.stdout` to finish waited for ever. JavaScript has an input of its own now, which is empty, and an output that behaves as Node's does. The reviewer wrote some forty habits of printing and reading to find these, and each was run again in a real process.
+- **Said, not fixed.** A tool that never pauses can't be stopped from inside, since nothing else gets a turn. An agent that closes the input ends the process itself if it has to.
+- **It held:** nothing over HTTP passed for the program's own input.

@@ -54,6 +54,7 @@ const ping = (id) => JSON.stringify({ jsonrpc: "2.0", id, method: "ping" });
   console.log("\n--- A tool that has tools");
   show("neither breaks", await lines(`${call(7, "Outer", { inner: false, after: false })}\n`));
   show("the inner one", await lines(`${call(8, "Outer", { inner: true, after: false })}\n`));
+  show("the program, after its tool", await lines(`${call("7b", "Charge", { then: "break" })}\n`));
   show("the outer one, after it", await lines(`${call(9, "Outer", { inner: false, after: true })}\n`));
 
   console.log("\n--- Who is asking");
@@ -74,13 +75,34 @@ const ping = (id) => JSON.stringify({ jsonrpc: "2.0", id, method: "ping" });
 console.log("\n--- The end");
 {
   const s = await start();
-  s.input.end(`${call(1, "Slow", { ms: 60000 })}\n${call(2, "Slow", { ms: 50 })}\n`);
+  s.input.end(`${call(1, "Slow", { ms: 60000 })}\n${call(2, "Slow", { ms: 50 })}\n${call(3, "Charge", { then: "wait" })}\n${call(4, "Charge", { then: "in pieces" })}\n`);
   const began = performance.now();
   await s.serve.finished;
-  await until(() => s.said.length === 2);
-  show("one that never ends", s.said.join("\n  "));
+  await until(() => s.said.length === 4);
+  show("one that never ends, and what was done before it", s.said.toSorted().join("\n  "));
   show("in time", performance.now() - began < 5000);
-  show("in the log", s.log.filter((r) => r.event === "http.request").map((r) => `${r.http.response.status_code} ${r.error?.kind}`));
+  show("in the log", s.log.filter((r) => r.event === "http.request").map((r) => `${r.gen_ai.tool.name} ${r.http.response.status_code} ${r.error?.kind}`).toSorted().join(", "));
+}
+{
+  const s = await start();
+  // Read as text, as JavaScript that got at the input first might have it.
+  s.input.setEncoding("utf8");
+  s.input.write(`${call("é", "Slow", { ms: 200 })}\n`);
+  await new Promise((ok) => setTimeout(ok, 100));
+  s.serve.stop();
+  s.input.write(`${ping("late")}\n`);
+  await s.serve.finished;
+  await until(() => s.said.length === 2);
+  show("one under way when it is stopped, and one that comes after", s.said.toSorted().join("\n  "));
+}
+{
+  const s = await start();
+  s.input.write(`${call(1, "Slow", { ms: 50 })}\n`);
+  await new Promise((ok) => setTimeout(ok, 20));
+  s.input.destroy(new Error("the input broke"));
+  await s.serve.finished;
+  await until(() => s.said.length === 1);
+  show("an input that breaks", `${s.said}, and in the log: ${s.log.filter((r) => r.level === "ERROR").map((r) => r.message ?? r.msg)}`);
 }
 {
   const s = await start({ instances: 2, queue: 2 });
@@ -98,9 +120,11 @@ console.log("\n--- The end");
     return `${r.status} ${await r.text()}, ask again after ${r.headers.get("retry-after")}`;
   };
   const cut = send(call(1, "Slow", { ms: 60000 }));
+  const over = send(call(3, "Charge", { then: "wait" }));
   await new Promise((ok) => setTimeout(ok, 100));
   serve.stop();
   show("over HTTP, a call that a stop cut off", await cut);
+  show("one whose tool was over", await over);
   show("and one that never began", await send(call(2, "Slow", { ms: 1 })));
 }
 process.exit(0);

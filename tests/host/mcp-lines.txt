@@ -12,8 +12,9 @@ nested too deeply: {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"
 
 --- A tool that has tools
 neither breaks: {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":\\\"the inner call\\\",\\\"result\\\":{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"\\\\\\\"in\\\\\\\"\\\"}],\\\"isError\\\":false}}\""}],"isError":false}}
-the inner one: {"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
-the outer one, after it: {"jsonrpc":"2.0","id":9,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
+the inner one: {"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}
+the program, after its tool: {"jsonrpc":"2.0","id":"7b","result":{"content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}
+the outer one, after it: {"jsonrpc":"2.0","id":9,"result":{"content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}
 
 --- Who is asking
 no key: 401 
@@ -23,11 +24,17 @@ another method in the header, in the older form: 400 {"jsonrpc":"2.0","id":13,"e
 another tool: 400 {"jsonrpc":"2.0","id":14,"error":{"code":-32020,"message":"the `Mcp-Name` header isn't what the message says"}}
 
 --- The end
-one that never ends: {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"\"after 50\""}],"isError":false}}
-  {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
+one that never ends, and what was done before it: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}
+  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"\"after 50\""}],"isError":false}}
+  {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}
+  {"jsonrpc":"2.0","id":4,"error":{"code":-32603,"message":"the answer broke off, so what this asked for may have been done"}}
 in time: true
-in the log: 200 undefined,200 Stopped
+in the log: Charge 200 Stopped, Charge 200 undefined, Slow 200 Stopped, Slow 200 undefined
+one under way when it is stopped, and one that comes after: {"jsonrpc":"2.0","id":"late","error":{"code":-32603,"message":"the program answered 503, and not with a message: {\"error\":\"stopping\"}"}}
+  {"jsonrpc":"2.0","id":"é","result":{"content":[{"type":"text","text":"\"after 200\""}],"isError":false}}
+an input that breaks: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"\"after 50\""}],"isError":false}}, and in the log: the input can't be read: the input broke
 more than there is room for: 12 answers, some ran: true, the rest wait for no one: true
 such a one: {"code":-32603,"message":"the program answered 503, and not with a message: {\"error\":\"busy\"}"}
-over HTTP, a call that a stop cut off: 200 {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}, ask again after null
+over HTTP, a call that a stop cut off: 200 {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}, ask again after null
+one whose tool was over: 200 {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}, ask again after null
 and one that never began: 503 {"error":"stopping"}, ask again after 1

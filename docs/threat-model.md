@@ -140,7 +140,7 @@ A program that offers its tools to agents ([decision 0127](decisions/0127-a-prog
 - **What the calling model has read.** Nobody here can see it, so nothing is asked before a tool that changes something. Offer strangers' agents only what may be done by anyone who can call.
 - **What a tool's error says.** It goes to the caller as it is written.
 - **How long a tool takes.** The server runs 256 requests at once and lets as many wait. A caller who fills them with calls of a slow tool leaves no room for anybody else, and a small request is enough for each. Limit what one caller may have under way, in the proxy or in the program, and give a slow tool a limit of its own with `WithTimeout`.
-- **What JavaScript it binds does with the output,** where an agent speaks over it. What JavaScript prints is kept out of the messages. JavaScript that writes to descriptor 1 itself, or starts a program that does, can put a message of its own among them.
+- **What JavaScript it binds does with the output,** where an agent speaks over it. What JavaScript prints is kept out of the messages. JavaScript that writes to descriptor 1 itself, or starts a program that does, can put a message of its own among them, and JavaScript that reads descriptor 0 can take some. What it writes to the error output isn't marked, so it can look like a line of the log, as it can wherever the program runs.
 
 ## How it has been tested
 

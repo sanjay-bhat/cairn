@@ -3982,7 +3982,8 @@ function makeServer(options, spawn, emit, panicLog) {
     // Whoever started the program speaks over its input and output (decision 0127).
     if (config.lines !== undefined) {
       emit("INFO", "Std.Mcp", "mcp.listening", "answering over standard input and output", []);
-      listener = mcpLines(web, config.lines, { longest: maxBody, drain: drainMs }, (late) => {
+      listener = mcpLines(web, config.lines, { longest: maxBody, drain: drainMs }, (late, why) => {
+        if (why !== undefined) emit("ERROR", "Std.Mcp", "mcp.unreadable", `the input can't be read: ${why?.message ?? why}`, []);
         stop();
         // They have had the time that a stop gives.
         if (late) cutOff();
@@ -6995,7 +6996,8 @@ export async function run() {
   // `--listen stdio`: messages come over the program's input and output, for a program that
   // answers with `Mcp.Answer` (decision 0127). Before any module of the program's is loaded,
   // which may print as it is.
-  const lines = args.some((a, i) => a === "--listen=stdio" || (a === "--listen" && args[i + 1] === "stdio")) ? await mcpAlone() : undefined;
+  const at = args.findLastIndex((a) => /^--listen(=|$)/.test(a));
+  const lines = (at < 0 ? hostEnv("CAIRN_LISTEN") : args[at] === "--listen" ? args[at + 1] : args[at].slice(9)) === "stdio" ? await mcpAlone() : undefined;
   // @end mcp-alone
   for (let i = 0; i < args.length; i++) {
     const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
@@ -7191,4 +7193,7 @@ if (await isMainModule()) {
   const code = await run();
   if (HOST === "deno") Deno.exitCode = code;
   else process.exitCode = code;
+  // @region mcp-over: left out with the mcp region (`loader_js_for`).
+  mcpOver?.(code);
+  // @end mcp-over
 }

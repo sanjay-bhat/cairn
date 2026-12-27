@@ -917,7 +917,14 @@ const STREAM_REGIONS: [&str; 2] = ["bind-streams", "bind-next"];
 const OFFER_REGIONS: [&str; 2] = ["bind-offers", "bind-offered"];
 
 /// What only a program that offers its tools to agents has (decision 0127).
-const MCP_REGIONS: [&str; 5] = ["mcp", "mcp-log", "mcp-open", "mcp-alone", "mcp-given"];
+const MCP_REGIONS: [&str; 6] = [
+    "mcp",
+    "mcp-log",
+    "mcp-open",
+    "mcp-alone",
+    "mcp-given",
+    "mcp-over",
+];
 
 /// Those only a program with an agent has (decision 0125).
 const AGENT_REGIONS: [&str; 2] = ["llm-steps", "llm-step"];

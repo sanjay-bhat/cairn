@@ -133,9 +133,9 @@ export const mcpGave = (asked, text, failed) => {
   return JSON.stringify({ jsonrpc: "2.0", id, result: { ...(modern ? { resultType: "complete" } : {}), content: [{ type: "text", text }], isError: failed } });
 };
 
-// What the model reads of a tool that broke, or was still running when the program had to
-// stop. A panic itself is in the log.
-const MCP_BROKE = "the tool ended before it answered, so what it was doing may have been done";
+// What the model reads where a call was begun and the program broke, or had to stop, before
+// its answer was sent: the tool may have been over by then. A panic itself is in the log.
+const MCP_BROKE = "this call ended before it was answered, so what the tool does may have been done";
 
 // What says that a request came over the program's own input: no other can know it.
 const MCP_STDIO = "cairn-over-stdio";
@@ -167,14 +167,15 @@ export const mcpLines = (web, { input, write }, { longest, drain }, stop) => {
   const refuse = (code, message, id = null) => write(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
   const one = async (line) => {
     const { id, request } = mcpRequest(line);
-    let said = "";
-    let status = 500;
+    let said;
+    let status;
     try {
       const response = await web(request);
       status = response.status;
       said = await response.text();
     } catch {
-      // Said below, as an answer that isn't a message is.
+      // Sent in pieces, and cut off between two.
+      return id === undefined ? undefined : refuse(-32603, "the answer broke off, so what this asked for may have been done", id);
     }
     // One message, on one line: between its parts a message may have any space.
     if (mcpGet(mcpTry(said), "jsonrpc") === "2.0") return write(said.replace(/[\r\n]+/g, " "));
@@ -214,7 +215,8 @@ export const mcpLines = (web, { input, write }, { longest, drain }, stop) => {
   const reading = async () => {
     // Lines end with a line feed and nothing else: a message may hold any other character
     // that some readers end a line at.
-    for await (const some of input) {
+    for await (const read of input) {
+      const some = typeof read === "string" ? new TextEncoder().encode(read) : read;
       let from = 0;
       for (let at; (at = some.indexOf(10, from)) >= 0; from = at + 1) {
         add(some.subarray(from, at));
@@ -228,21 +230,27 @@ export const mcpLines = (web, { input, write }, { longest, drain }, stop) => {
     await Promise.race([Promise.all(under), new Promise((ok) => (late = setTimeout(ok, drain)))]);
     clearTimeout(late);
   };
-  reading().then(() => stop(under.size > 0), () => stop(false));
+  reading().then(() => stop(under.size > 0), (why) => stop(false, going ? why : undefined));
   return {
-    close: () => {
+    // What still comes is told that the program is stopping, until the last call is over.
+    close() {},
+    closeAll: () => {
       going = false;
       input.destroy?.();
     },
   };
 };
 
+// Ends the program, `code` its exit code: set where it speaks over its input.
+let mcpOver;
+
 // The program's input and output, for messages alone. Whatever else would be printed there,
 // by the program or by JavaScript it binds, goes where the log does: one stray line, and an
 // agent takes the rest for nonsense. Each such line is marked, so that none passes for a
-// record of the log. JavaScript that writes to the descriptor itself still can.
+// record of the log. JavaScript finds nothing on the input. JavaScript that reads or writes
+// the descriptors themselves still can.
 const mcpAlone = async () => {
-  const [{ default: process }, { Console }, { Writable }, { syncBuiltinESMExports }] = [await import("node:process"), await import("node:console"), await import("node:stream"), await import("node:module")];
+  const [{ default: process }, { Console }, { Readable, Writable }, { syncBuiltinESMExports }] = [await import("node:process"), await import("node:console"), await import("node:stream"), await import("node:module")];
   const { stdin, stdout, stderr } = process;
   const out = stdout.write.bind(stdout);
   let rest = "";
@@ -253,21 +261,41 @@ const mcpAlone = async () => {
     if (rest.length > 65536) lines.push(rest), (rest = "");
     if (lines.length > 0) stderr.write(lines.map((line) => `| ${line}\n`).join(""));
   };
-  process.on("exit", () => rest !== "" && aside("\n"));
   const text = new TextDecoder();
-  const instead = new Writable({ decodeStrings: false, write: (some, _, done) => (aside(typeof some === "string" ? some : text.decode(some)), done()) });
-  // There is nothing to end: the messages go on.
-  Object.assign(instead, { fd: 2, end: (some) => (typeof some === "string" && instead.write(some), instead), destroy: () => instead });
-  stdout.write = instead.write.bind(instead);
-  try {
-    Object.defineProperty(process, "stdout", { configurable: true, enumerable: true, get: () => instead });
-    syncBuiltinESMExports();
-  } catch {
-    // A host that keeps its own: what is written there goes aside all the same.
+  process.on("exit", () => {
+    rest += text.decode();
+    if (rest !== "") aside("\n");
+  });
+  const instead = new Writable({ write: (some, _, done) => (aside(text.decode(some, { stream: true })), done()) });
+  // Whoever ends it ends it for themselves: others may have more to print.
+  const write = instead.write.bind(instead);
+  instead.write = (some, ...how) => {
+    if (!instead.writableEnded && !instead.destroyed) return write(some, ...how);
+    aside(typeof some === "string" ? some : text.decode(some, { stream: true }));
+    const done = how.at(-1);
+    if (typeof done === "function") queueMicrotask(done);
+    return true;
+  };
+  const same = () => instead;
+  Object.assign(instead, { fd: 2, ref: same, unref: same, destroySoon: () => void instead.end() });
+  stdout.write = instead.write;
+  for (const [name, is] of [["stdin", Readable.from([])], ["stdout", instead]]) {
+    try {
+      Object.defineProperty(process, name, { configurable: true, enumerable: true, get: () => is });
+    } catch {
+      // A host that keeps its own: what is written there goes aside all the same.
+    }
   }
-  globalThis.console = new Console(instead, stderr);
+  const mine = new Console(instead, stderr);
+  for (const name of Object.getOwnPropertyNames(console)) {
+    if (name !== "Console" && typeof mine[name] === "function") console[name] = mine[name].bind(mine);
+  }
+  syncBuiltinESMExports?.();
   // Whoever read the answers has gone: the end of the input says the same.
   stdout.on("error", () => {});
+  // Nobody is left to speak to: a timer or a worker that JavaScript left running has a
+  // second more, and doesn't keep the program there for good.
+  mcpOver = (code) => void setTimeout(() => process.exit(code), 1000).unref?.();
   return { input: stdin, write: (line) => void out(`${line}\n`), output: { print: (line) => aside(`${line}\n`), write: aside, flush() {} } };
 };
 
@@ -286,16 +314,15 @@ OWN_MODULES["cairn:mcp"] = {
       const made = mcpRead(sent, tools, server);
       const ctx = hooks.context();
       if (made.Status !== 0) return made;
-      // For the request's record in the log, and for the model, should the tool break. The
-      // request's own call, and not one that its tool makes of another tool in turn.
-      const own = !ctx.root.tool?.broke;
-      if (own) define(ctx.root, "tool", { __proto__: null, name: made.Tool, broke: mcpGave(made.Answer, MCP_BROKE, true) });
-      ctx.talk = { above: ctx.talk, seen: true, brought: true, own };
+      // For the request's record in the log, and for the model, should no answer be sent. The
+      // request's own call, and not one that its tool makes of another tool in turn. It stays
+      // when the tool is over: until the answer is sent, the program may still break.
+      if (!ctx.root.tool) define(ctx.root, "tool", { __proto__: null, name: made.Tool, broke: mcpGave(made.Answer, MCP_BROKE, true) });
+      ctx.talk = { above: ctx.talk, seen: true, brought: true };
       return made;
     },
     gave: (asked, text, failed) => {
       const ctx = hooks.context();
-      if (ctx.talk?.own && ctx.root.tool) ctx.root.tool.broke = null;
       ctx.talk = ctx.talk?.above;
       return mcpGave(asked, text, failed);
     },

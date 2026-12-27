@@ -27,6 +27,17 @@ async string Outer(bool inner, bool after) uses Agent {
     return said.Content;
 }
 
+/// Quick, and done when it says so.
+[Tool(readOnly: false)]
+string Charge(string then) => $"charged, then {then}";
+
+/// An answer a piece at a time, the last of them late.
+async Stream<string> Pieces(Response said) uses Clock {
+    yield said.Content;
+    await Time.Sleep(Duration.Minutes(1L));
+    yield "";
+}
+
 uses Serve, Clock, Agent;
 
 // Whoever started the program needs no key.
@@ -34,5 +45,16 @@ await Http.Serve(request => {
     if (!Mcp.OverStdio(request) && request.Header("Authorization") != Some("Bearer demo")) {
         return Response.Status(401);
     }
-    return await Mcp.Answer(request, [Slow, Outer]);
+    let said = await Mcp.Answer(request, [Slow, Outer, Charge]);
+    // What a program does with an answer before it is sent: it may be stopped there too.
+    if (said.Content.Contains("then wait")) {
+        await Time.Sleep(Duration.Minutes(1L));
+    }
+    if (said.Content.Contains("then break")) {
+        panic("after the tool");
+    }
+    if (said.Content.Contains("then in pieces")) {
+        return Response.Lines(Pieces(said));
+    }
+    return said;
 });

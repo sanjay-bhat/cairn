@@ -23,7 +23,7 @@ a name in no letters: {"jsonrpc":"2.0","id":115,"error":{"code":-32602,"message"
 no name: {"jsonrpc":"2.0","id":116,"error":{"code":-32602,"message":"`tools/call` needs the tool's `name`"}}
 a method there isn't: {"jsonrpc":"2.0","id":117,"error":{"code":-32601,"message":"`prompts/list` isn't something this server does: it has tools only"}}
 another revision: {"jsonrpc":"2.0","id":118,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2031-01-01"}}}
-a tool that breaks: {"jsonrpc":"2.0","id":119,"result":{"resultType":"complete","content":[{"type":"text","text":"the tool ended before it answered, so what it was doing may have been done"}],"isError":true}}
+a tool that breaks: {"jsonrpc":"2.0","id":119,"result":{"resultType":"complete","content":[{"type":"text","text":"this call ended before it was answered, so what the tool does may have been done"}],"isError":true}}
 and one after it: {"jsonrpc":"2.0","id":120,"result":{"resultType":"complete","content":[{"type":"text","text":"{\"id\":2,\"item\":\"a \\\"lid\\\"\\nin two lines\"}"}],"isError":false}}
 one that prints: {"jsonrpc":"2.0","id":121,"result":{"resultType":"complete","content":[{"type":"text","text":"\"said\""}],"isError":false}}
 a helper nobody can say yes to: {"jsonrpc":"2.0","id":122,"result":{"resultType":"complete","content":[{"type":"text","text":"\"Ok(\\\"the tool said: this wasn't allowed, so nothing was done\\\")\""}],"isError":false}}

@@ -317,7 +317,7 @@ OWN_MODULES["cairn:mcp"] = {
       // For the request's record in the log, and for the model, should no answer be sent. The
       // request's own call, and not one that its tool makes of another tool in turn. It stays
       // when the tool is over: until the answer is sent, the program may still break.
-      if (!ctx.root.tool) define(ctx.root, "tool", { __proto__: null, name: made.Tool, broke: mcpGave(made.Answer, MCP_BROKE, true) });
+      if (!ctx.root.tool) putOwn(ctx.root, "tool", { __proto__: null, name: made.Tool, broke: mcpGave(made.Answer, MCP_BROKE, true) });
       ctx.talk = { above: ctx.talk, seen: true, brought: true };
       return made;
     },

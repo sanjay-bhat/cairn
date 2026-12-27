@@ -647,7 +647,6 @@ fn later_phases_are_reported_not_crashed() {
             "type (here `Schema`)",
         ),
         ("let xs = Schema.Of(4);\nConsole.Print(1);", "`Schema.Of`"),
-        ("let f = (int x) => x + 1;\nConsole.Print(f);", "converting"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
             "generic type",

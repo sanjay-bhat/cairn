@@ -57,7 +57,7 @@ Console.Print($"{Shape.Empty} {(1, "a")}");  // Empty (1, "a")
 Console.Print(Point(1, 2) == Point(1, 2));   // true
 ```
 
-Interpolation, `ToString()` and `Console.Print` give the same text. A class prints as its type name unless it declares `ToString()`. A function and a task have no text (C0204): `$"{f}"` meant a call, and `$"{task}"` meant `await`.
+Interpolation, `ToString()` and `Console.Print` give the same text. A class prints as its type name unless it declares `ToString()`. A function and a task have no text (C0204): `$"{f}"` meant a call, and `$"{task}"` meant `await`. Where the compiler can't see that a value is one or holds one, in generic code and behind an interface, it reads `a function`, `a task` or `a stream`.
 
 ## No null: Option
 

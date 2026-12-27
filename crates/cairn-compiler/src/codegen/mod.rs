@@ -4433,6 +4433,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
             | Ty::Set(_)
             | Ty::Deque(_)
             | Ty::Buffer(_) => return Err(()),
+            // The checker refuses to print one it can see (C0204). In generic code, and behind
+            // an interface, it can't.
+            Ty::Func(..) | Ty::Task(_) | Ty::Stream(_) => {
+                self.emit(Instruction::Drop);
+                self.string_const(match t {
+                    Ty::Task(_) => "a task",
+                    Ty::Stream(_) => "a stream",
+                    _ => "a function",
+                });
+            }
             other => {
                 let (what, phase) = type_feature(other);
                 return self.unsupported(&format!("converting {what} to a string"), phase, span);

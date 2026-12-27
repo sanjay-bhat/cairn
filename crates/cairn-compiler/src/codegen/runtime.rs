@@ -751,7 +751,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 13], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 15], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -781,6 +781,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         || json
         || !super::externs_lines(wasm).is_empty()
         || !super::exports_lines(wasm).is_empty();
+    // A stream from JavaScript, and a function lent to it (decision 0085).
+    let bound = |what: &str| super::externs_lines(wasm).iter().any(|l| l.contains(what));
+    let (streams, lends) = (bound("\"stream\":\""), bound("\"fn\":"));
     // `Std.Db`'s database (decision 0113).
     let db = own.iter().any(|m| m == "cairn:db");
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -789,7 +792,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         .unwrap_or_else(|e| e.into_inner())
         .entry([
             logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
-            db,
+            db, streams, lends,
         ])
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
@@ -864,6 +867,15 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                     "const OWN_SERVE = null;\nconst makeServer = null;\nconst commandServes = null;",
                 );
             }
+            // Inside the bindings' part, so before it.
+            if !streams {
+                for name in STREAM_REGIONS {
+                    src = without_region(&src, name, "");
+                }
+            }
+            if !lends {
+                src = without_region(&src, "bind-lent", "");
+            }
             if !bindings {
                 src = without_region(
                     &src,
@@ -876,6 +888,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let quoted = crate::diag::json_str(wasm_file_name);
     shipped.replace("\"__CAIRN_WASM__\"", &quoted)
 }
+
+/// What only a program with a stream from JavaScript has of the bindings.
+const STREAM_REGIONS: [&str; 2] = ["bind-streams", "bind-next"];
 
 /// Those only a program with an agent has (decision 0125).
 const AGENT_REGIONS: [&str; 2] = ["llm-steps", "llm-step"];
@@ -1180,8 +1195,25 @@ mod loader_tests {
             assert!(has(&keeping, part) && !has(&silent, part), "{part}");
             assert!(!has(&asking, part), "{part}");
         }
+        // A stream from JavaScript, and a function lent to it, each go with a binding that has
+        // one (decision 0085).
+        let ticks = "{\"name\":\"Ticks\",\"module\":\"./a.mjs\",\"js\":\"ticks\",\"params\":[],\"ret\":\"void\",\"stream\":\"open\"}";
+        let each = "{\"name\":\"Each\",\"module\":\"./a.mjs\",\"js\":\"each\",\"params\":[{\"fn\":\"0\",\"params\":[],\"ret\":\"void\"}],\"ret\":\"void\"}";
+        let (flowing, lending) = (with(&bare, &[ticks]), with(&bare, &[each]));
+        for part in ["const closeIt =", "x.stream === \"next\""] {
+            assert!(
+                has(&flowing, part) && !has(&lending, part) && !has(&asking, part),
+                "{part}"
+            );
+        }
+        for part in ["const lend =", "hooks.lent(d.fn)"] {
+            assert!(has(&lending, part) && !has(&asking, part), "{part}");
+        }
         // A program that uses every part has the whole loader, but for what is a test's.
-        let every = with(&all, &[send, next, digest, find, get, ask, step, open]);
+        let every = with(
+            &all,
+            &[send, next, digest, find, get, ask, step, open, ticks, each],
+        );
         for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
             assert!(!has(&every, part), "{part}");
         }
@@ -1204,6 +1236,7 @@ mod loader_tests {
             "host-wait",
             "secrets",
             "bindings",
+            "bind-lent",
             "json",
             "http",
             "workerd",
@@ -1215,6 +1248,7 @@ mod loader_tests {
         .iter()
         .chain(&LLM_REGIONS)
         .chain(&AGENT_REGIONS)
+        .chain(&STREAM_REGIONS)
         .chain(&DB_REGIONS)
         .chain(&TEST_REGIONS)
         .chain(HTTP_REGIONS.iter().map(|(name, _)| name))

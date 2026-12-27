@@ -319,6 +319,7 @@ export function bindExterns(module, modules, hooks) {
   const missing = [];
   // Each of the loader's own modules, made once for the program.
   const made = { __proto__: null };
+  // @region bind-lent: only a module that lends JavaScript a function has it
   // A function handed over for the length of one call (decision 0085). What JavaScript
   // passes it is checked as any value coming in, before any of it runs; what it gives is
   // copied out; once the call is over it throws. A panic in it is the program's: kept in
@@ -370,6 +371,7 @@ export function bindExterns(module, modules, hooks) {
       return toShape(d.ret, out, cx, true);
     };
   };
+  // @end bind-lent
   const lending = (d) => d !== null && typeof d === "object" && hasOwn(d, "fn");
   // A global of the host, reached through its own properties: `Math.hypot` from `Math`.
   const global = (js) => {
@@ -397,6 +399,7 @@ export function bindExterns(module, modules, hooks) {
     }
     cx.hosts[key] = ctor;
   }
+  // @region bind-streams: only a module with a stream from JavaScript has it
   // A stream from the host (decision 0085): what its iterator is asked, and how it is told
   // it's done. `return()` is the iterator's, and what it gives is waited for by nobody.
   // What the loader itself finds wrong with what a stream's JavaScript gave, said as it is
@@ -435,9 +438,11 @@ export function bindExterns(module, modules, hooks) {
       // What the iterator does as it's told doesn't reach the program.
     }
   };
+  // @end bind-streams
   for (const x of parsed.slice(0, -1)) {
     const { name, module: from, js, params, ret } = x;
     const shown = name.split(".").pop().split("#")[0];
+    // @region bind-next: and its `next`
     // A stream's `next`: the task waits until the iterator gives an item (1), finishes or
     // has failed (0), or the task is cancelled, which tells the iterator it's done. What
     // goes wrong is a panic, or for items of `Result<T, JsError>` the stream's last item.
@@ -529,6 +534,7 @@ export function bindExterns(module, modules, hooks) {
               return v;
             };
     }
+    // @end bind-next
     // Where the function is: an export of a module handed over, or a global of the host
     // reached through its own properties, `Math.hypot` from `Math`.
     let fn, self;

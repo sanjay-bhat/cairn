@@ -206,6 +206,27 @@ fn compile_options(
     })
 }
 
+/// The module of a program with all of each standard library file it opens, called or not.
+#[cfg(test)]
+pub(crate) fn compile_whole_library(
+    file: &File,
+    analysis: &Analysis,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    crate::with_big_stack(|| {
+        let opened = crate::check::std_ns::opened(std::iter::once(file));
+        let joined = crate::check::std_ns::joined(file, &opened);
+        let mut types = crate::check::Types::default();
+        types.absorb(&analysis.types);
+        for ns in &opened {
+            types.absorb(&crate::check::std_ns::analysis(ns).types);
+        }
+        let mut m = Gen::new(&joined, &types, &analysis.syms);
+        m.whole_library = true;
+        m.kept = vec![&analysis.state];
+        finish_program(m).map(|(bytes, _)| bytes)
+    })
+}
+
 /// Generates the program and checks what came out.
 fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
     {
@@ -803,6 +824,9 @@ struct Gen<'a> {
     /// Whether to count the program's steps (decision 0093): one at each entry to a
     /// function or lambda the program wrote, and one at each turn of a loop it wrote.
     steps: bool,
+    /// Whether the standard library's functions are compiled though nothing calls them, as
+    /// the program's own are: only its own tests want them all.
+    whole_library: bool,
     tests: Vec<TestInfo>,
     test_decls: Vec<&'a TestDecl>,
     /// The function the entry export points at: `Main` for top-level statements, or the
@@ -1016,6 +1040,7 @@ impl<'a> Gen<'a> {
             left: Vec::new(),
             test_mode: false,
             steps: false,
+            whole_library: false,
             tests: Vec::new(),
             test_decls: Vec::new(),
             entry: None,
@@ -1176,6 +1201,9 @@ impl<'a> Gen<'a> {
             if !f.decl.generics.is_empty() || (f.decl.body.is_none() && !bound) {
                 continue; // reported where they're called
             }
+            if !self.seeds(f.decl.name.span) {
+                continue;
+            }
             let key = FuncKey::User(i);
             self.func(key);
             self.user_body(i);
@@ -1333,10 +1361,19 @@ impl<'a> Gen<'a> {
                     self.bodies.insert(key, body);
                 }
                 FuncKey::Member(id) => self.member_body(id),
+                // One of the standard library's, which something called.
+                FuncKey::User(i) => self.user_body(i),
                 _ => {}
             }
         }
         self.say_what_is_read();
+    }
+
+    /// Whether what is declared at `span` is compiled though nothing calls it, so that its
+    /// errors are reported: what the program wrote. The standard library's functions have no
+    /// errors (`std_ns`'s tests compile them all), and one nothing calls would only be carried.
+    fn seeds(&self, span: Span) -> bool {
+        self.whole_library || !crate::check::std_ns::is_std(span)
     }
 
     /// Adds to each offered function's line the last of the top-level values it needs, itself

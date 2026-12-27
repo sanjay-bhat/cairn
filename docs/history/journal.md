@@ -6149,3 +6149,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A comment had said that this couldn't happen,** and named the error that prevents it. That error is about a tool that reads the list itself. Nobody had checked it for text made of the list.
 - **Advice that lost the customer.** For `on delete set null` our error offered a key with the owner in it. SQLite then clears the owner too: the row is nobody's, or the delete always fails. It offers `on delete cascade` now, and says why.
 - **Also:** a table dropped in one migration and made again in a later one lost its owner without a word, and so did a few more slips in the comment, `ownd` among them.
+
+## 2026-12-27: the key that only the careful programs hid
+
+- **What happened.** A fresh agent audited v0.1.3 for the end of Phase 6: [no Critical, two High, one Medium, two Low](../audits/phase-6-security.md). No program reached past its grant, and no SQL got past the checks.
+- **The worst.** A program that asks a model is never shown the model's key, even where an answer repeats it. A program that asks no model was. The build leaves out the parts of the loader a program can't reach, and the list of keys to hide was in the part for asking models. We made the same mistake in Phase 5 with the other kind of key, and fixed that kind.
+- **A test had been holding it there.** It said that a program without a model must not carry the list. It was about size, and nobody read it as being about keys.
+- **Also:** a few kilobytes of source could hold the compiler for minutes: a type of a thousand fields was written out again for each tool that took it, and tools that call each other were followed once for each. 3,000 of those took 15 seconds, and take one and a half now, in a slower build.
+- **Said, not fixed.** A project grants itself what its own `cairn.toml` lists, and `cairn run` doesn't show it. The pages on security say so now: read that file before you run somebody else's project.

@@ -24,7 +24,7 @@ Especially relevant to Cairn:
 - **Maps and sets hash their keys under a seed the host draws** (SipHash-1-3, decision 0046), so someone who chooses the keys can't predict which collide, and a map can't be made slow that way.
 - **Limits.** A source file is at most 2 MB, a file reports at most 200 errors, and the compiler stops with an error (never a crash or a hang) on types, `match`es and generic code built to be enormous. `cairn mcp` reads files and runs tests only under one folder: the one named with `--root`, or the one it was started in, and never a project that reaches outside it; it runs code with nothing granted. Links that lead out of that folder are not followed. Start it in the project's folder, not in your home folder: it warns if you do.
 
-The newest security audit is [docs/audits/phase-5-security.md](docs/audits/phase-5-security.md), with every finding and its status.
+The newest security audit is [docs/audits/phase-6-security.md](docs/audits/phase-6-security.md), with every finding and its status.
 
 ## Checking a download
 

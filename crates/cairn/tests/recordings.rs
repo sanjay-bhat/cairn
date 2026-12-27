@@ -46,7 +46,7 @@ const server = require("node:http").createServer(async (q, r) => {
   if (q.url.endsWith("/chat/completions")) {
     const told = messages.find((m) => m.role === "tool")?.content;
     const call = { id: "call_0", type: "function", function: { name: "Closes", arguments: "{at: now" } };
-    const message = told === undefined ? { role: "assistant", content: null, tool_calls: [call] } : { role: "assistant", content: JSON.stringify({ value: told }) };
+    const message = told === undefined ? { role: "assistant", content: null, tool_calls: [call] } : { role: "assistant", content: told };
     return r.end(JSON.stringify({ choices: [{ message, finish_reason: told === undefined ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }));
   }
   if (asked.startsWith("chat")) {
@@ -61,11 +61,11 @@ const server = require("node:http").createServer(async (q, r) => {
     const call = (name, input) => r.end(JSON.stringify({ content: [{ type: "tool_use", id: `toolu_${messages.length}`, name, input }], stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }));
     if (messages.length === 1) return call("GetOrder", { id: 1 });
     if (messages.length === 3) return call("Closes", {});
-    return say(JSON.stringify({ value: JSON.parse(messages[2].content[0].content).item }));
+    return say(JSON.parse(messages[2].content[0].content).item);
   }
   if (tools) {
     const last = JSON.stringify(messages.at(-1).content);
-    if (messages.length > 1) return say(JSON.stringify({ value: last.includes("9007199254740993") ? "every digit" : last }));
+    if (messages.length > 1) return say(last.includes("9007199254740993") ? "every digit" : last);
     const calls = [["GetOrder", { id: "LONG" }], ["Closes", {}]].map(([name, input], i) => ({ type: "tool_use", id: `toolu_${i}`, name, input }));
     return r.end(JSON.stringify({ content: [{ type: "thinking", thinking: "hm", signature: "abc" }, ...calls], stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }).replace('"LONG"', "9007199254740993"));
   }
@@ -961,7 +961,7 @@ fn an_agents_run_is_replayed_and_its_tools_are_run() {
     );
     assert!(
         lines[2].contains(r#""given":[{"tool":"GetOrder","gave":{"id":9007199254740993,"item":"lid"}},{"tool":"Closes","gave":"six"}],"before":"sha256:"#)
-            && lines[2].ends_with(r#""answer":{"value":"every digit"}}"#),
+            && lines[2].ends_with(r#""answer":"every digit"}"#),
         "{}",
         lines[2]
     );
@@ -1132,7 +1132,7 @@ fn a_plain_answer_isnt_an_agents() {
     p.write("src/shop.crn", SHOP);
     let body = "    Assert.Equal((await Handle(\"agent\")).Unwrap(), \"every digit\");";
     p.tests(&[("an order", body)]);
-    let plain = r#"{"prompt":"agent","answer":{"value":"every digit"}}"#;
+    let plain = r#"{"prompt":"agent","answer":"every digit"}"#;
     let recorded = plain.replacen('{', r#"{"test":"other","from":"anthropic/demo","#, 1);
     p.write("recordings/a.jsonl", &recorded);
     p.fails(&[], &["the step changed since"]);
@@ -1203,7 +1203,7 @@ fn an_agents_run_can_be_written_by_hand() {
     let good = [
         r#"{"cairn":"recording","version":2}"#,
         r#"{"prompt":"agent","calls":[{"tool":"GetOrder","input":{"id":7}},{"tool":"Closes","input":{}}]}"#,
-        r#"{"prompt":"agent","given":[{"tool":"GetOrder","failed":"no such order"},{"tool":"Closes","gave":"six"}],"answer":{"value":"sorry"}}"#,
+        r#"{"prompt":"agent","given":[{"tool":"GetOrder","failed":"no such order"},{"tool":"Closes","gave":"six"}],"answer":"sorry"}"#,
     ];
     let test =
         |said: &str| format!("    Assert.Equal($\"{{await Handle(\"agent\")}}\", \"{said}\");");

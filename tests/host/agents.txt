@@ -250,6 +250,7 @@ claude: Ok(Answer(Reply: "done", Steps: 1)); asked ["Refund {\"url\":\"http://HO
   and the same from the other
 
 with nobody to ask: Ok("gave up"), error: this wasn't allowed, so nothing was done, 0 refunds
+a string is asked for in a form: false
 
 --- Helpers, and what a tool is made of
 

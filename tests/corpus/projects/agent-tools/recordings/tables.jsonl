@@ -1,6 +1,6 @@
 {"prompt": "prices and rules", "step": 0, "calls": [{"tool": "Price", "input": {"of": "pan"}}, {"tool": "Rules", "input": {}}, {"tool": "Loud", "input": {}}]}
 {"prompt": "prices and rules", "step": 1, "calls": [{"tool": "Close", "input": {}}]}
-{"prompt": "prices and rules", "step": 2, "given": [{"tool": "Close", "gave": "closed"}], "answer": {"value": "done"}}
+{"prompt": "prices and rules", "step": 2, "given": [{"tool": "Close", "gave": "closed"}], "answer": "done"}
 {"prompt": "what was asked", "step": 0, "calls": [{"tool": "Before", "input": {}}]}
 {"prompt": "what was asked", "step": 1, "calls": [{"tool": "Close", "input": {}}]}
-{"prompt": "what was asked", "step": 2, "given": [{"tool": "Close", "failed": "this wasn't allowed, so nothing was done"}], "answer": {"value": "no"}}
+{"prompt": "what was asked", "step": 2, "given": [{"tool": "Close", "failed": "this wasn't allowed, so nothing was done"}], "answer": "no"}

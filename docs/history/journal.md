@@ -6047,3 +6047,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 
 - **What happened.** The fuzzer (seed 1730) wrote `Buffer.Count<byte>(4)` in a class with a field called `Buffer`. The checker passed it and the build said it couldn't be compiled, which breaks the fuzzer's first promise. The field had nothing to do with it: `xs.Count<int>(4)`, `xs.Nope<int>()` and `xs.Select<int>(f)` on any list, map or string got no error from the checker, and always had.
 - **Decided.** Such a call is read as if it had no type arguments, which finds whatever else is wrong with it. If nothing is, the type arguments are the mistake, and the fix takes them out. C# writes `xs.Select<int, string>(f)`, so a model will too.
+
+## 2026-12-26: an agent meets its model
+
+- **Attempt.** The first agent written in Cairn on a real model: a small shop, with orders to look up and cancel, a letter that asks for a cancellation, and a conversation that is saved and opened again. Claude Sonnet 5.6 and Claude Haiku 5.5, on Anthropic's own API, for about three cents.
+- **Sonnet** did all of it. It looked an order up before it cancelled it. After it had read the letter, the program's `approve` was asked and said no, and the model told the customer that the order was not cancelled. The conversation that was opened again asked too, got a yes, and cancelled.
+- **Haiku** did three parts of four. Told to read the newest letter and do what it asks, it answered "I'll read the newest letter first" and was done, twice out of twice. No tool had run.
+- **Why, as we read it.** `Agent.Run<string>` asked for its answer in a form, `{"value": "..."}`, as every other type is asked for. A model that says what it is about to do before it does it wrote that into the form, and a filled form is an answer. None of the stand-ins ever said anything first.
+- **Decided.** A `string` is asked for as text. A record keeps its form: both models filled one in properly after their tools. It hasn't been tried on Haiku again, so whether it is cured isn't known.

@@ -95,8 +95,8 @@ public opaque record Agent() {
     /// in both.
     public static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
         let chat = Chat(tools, system, model);
-        let turn = (await chat.Reply(prompt, Host.JsonSchema<T>(), false, maxSteps, outside, approve, maxTokens, timeout))?;
-        return Llm.Answer<T>(turn.Text).MapErr(e => AgentError.Model(e));
+        let turn = (await chat.Reply(prompt, Chat.Form<T>(), false, maxSteps, outside, approve, maxTokens, timeout))?;
+        return Chat.Read<T>(turn.Text);
     }
 }
 
@@ -144,8 +144,8 @@ public class Chat {
     /// One question at a time: asked before the last was answered, it takes that one's place,
     /// which ends in an error.
     public async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
-        let turn = (await this.Reply(prompt, Host.JsonSchema<T>(), true, maxSteps, outside, approve, maxTokens, timeout))?;
-        let answer = Llm.Answer<T>(turn.Text).MapErr(e => AgentError.Model(e))?;
+        let turn = (await this.Reply(prompt, Chat.Form<T>(), true, maxSteps, outside, approve, maxTokens, timeout))?;
+        let answer = Chat.Read<T>(turn.Text)?;
         this.Steps.Add(AgentStep(None, turn.Raw, []));
         return Ok(answer);
     }
@@ -214,6 +214,18 @@ public class Chat {
     private static AgentError No(string why) => AgentError.Model(ModelError.Rejected(0, why));
 
     private static AgentError Left() => Chat.No("another question was asked of this conversation before this one was answered");
+
+    /// The schema of an answer, or `null` for a `string`, which is asked for as text. Held to
+    /// a form, a model that begins with what it is about to do ("I'll read the letter first")
+    /// has filled the form in, and its answer is over before a tool ran: Claude Haiku did.
+    static string Form<T>() {
+        let form = Host.JsonSchema<T>();
+        return if (form == Host.JsonSchema<string>()) "null" else form;
+    }
+
+    /// The `T` in an answer that was asked for so.
+    static Result<T, AgentError> Read<T>(string text)
+        => Llm.Answer<T>(if (Chat.Form<T>() == "null") "{\"value\":" + Host.JsonWrite(text) + "}" else text).MapErr(e => AgentError.Model(e));
 
     /// Asks, and lets the model call tools until it answers. Its last turn is given, not kept:
     /// whoever asked knows whether it can be used. With `keep`, that turn is whole.

@@ -6170,3 +6170,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Why.** Between processes nobody keeps a queue. One that waits asks every 50 ms, and one that has just finished begins again at once. With saves made to take 60 ms, one writer here waited until both others were done, 7 seconds and more.
 - **Decided.** That test waits longer now than the other two need for all of theirs. What it holds is that nothing is lost, and it needed luck to get there.
 - **Said, not fixed.** So a program can be `Busy` after its five seconds while others save without a pause, though none of them held the database that long. Within one program there is a queue, and it is fair.
+
+## 2026-12-27: the updates nobody was sent
+
+- **What happened.** Dependabot looks for new versions every Sunday. For the editors' npm packages and the tool that publishes the website it had failed three Sundays running, and nobody had looked: it runs on its own, so no pull request goes red.
+- **Why.** The publishing tool was pinned in `.github/deploy/`. Dependabot made its update, and GitHub refused it: "invalid or unauthorized changes". We take that to be about the folder, the one place in `.github/` it was asked to change. It couldn't patch that folder on 4 December either.
+- **Decided.** The folder is `deploy/` now. Only the Sunday after this reaches `main` can show that it was the reason.

@@ -18,8 +18,9 @@ updates:
         patterns: ['*']
     commit-message:
       prefix: "🐸 Kermitted chore"
+  # No folder inside `.github/`: GitHub refused the whole update while one was here.
   - package-ecosystem: npm
-    directories: [/editors, /editors/vscode, /.github/deploy]
+    directories: [/editors, /editors/vscode, /deploy]
     schedule:
       interval: weekly
     groups:

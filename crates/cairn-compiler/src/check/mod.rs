@@ -8715,6 +8715,7 @@ impl Checker<'_> {
                         self.args_unknown(args);
                         return Ty::Unknown;
                     }
+                    let before = self.diags.len();
                     let bt = self.receiver(inner);
                     if self.is_js_value(&bt) {
                         return self.js_value_call(name, Some(&tys), args, span);
@@ -8762,6 +8763,38 @@ impl Checker<'_> {
                                 .with_label("not found"),
                             );
                         }
+                    }
+                    // `xs.Count<int>(4)`, `xs.Select<int>(f)`: nothing the language's own types
+                    // have takes type arguments. Read as the call without them, which says
+                    // what else is wrong with it, or else that they are too many (fuzz seed
+                    // 1730: it checked clean, and couldn't be built).
+                    let language_s = !bt.is_vague()
+                        && !matches!(
+                            bt,
+                            Ty::Named(..) | Ty::TypeName(_) | Ty::Param(_) | Ty::Never
+                        );
+                    if language_s {
+                        self.diags.truncate(before);
+                        let t = self.call_of(base, args, expected, span);
+                        if self.diags.len() == before {
+                            let given = Span::new(base.span.end as usize, callee.span.end as usize);
+                            self.err(
+                                Diagnostic::error(
+                                    "C0205",
+                                    format!("`{}` takes no type arguments", name.name),
+                                    given,
+                                )
+                                .with_label("the values say what the types are")
+                                .with_certain_fix(
+                                    "leave them out",
+                                    vec![Edit {
+                                        span: given,
+                                        replacement: String::new(),
+                                    }],
+                                ),
+                            );
+                        }
+                        return t;
                     }
                     self.args_unknown(args);
                     return Ty::Unknown;

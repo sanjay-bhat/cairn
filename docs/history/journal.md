@@ -6042,3 +6042,8 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** A test program had a lambda of several lines inside `$"{...}"`, which Cairn doesn't take in a string of one line. It was told so 30 times: the string was never closed, neither was the `{`, and each line of the lambda was then read as code standing by itself. A person scrolls up. A model repairs thirty things.
 - **Decided.** When the `{` is closed on a later line and the string after it, the value is read to its end and the mistake is said once, with the way out: a `let` before the string. A `}` that was forgotten is still told as one.
 - **Not decided.** C# takes such a value since version 11. Whether Cairn should is a question for a record of its own.
+
+## 2026-12-26: a type no one had asked for
+
+- **What happened.** The fuzzer (seed 1730) wrote `Buffer.Count<byte>(4)` in a class with a field called `Buffer`. The checker passed it and the build said it couldn't be compiled, which breaks the fuzzer's first promise. The field had nothing to do with it: `xs.Count<int>(4)`, `xs.Nope<int>()` and `xs.Select<int>(f)` on any list, map or string got no error from the checker, and always had.
+- **Decided.** Such a call is read as if it had no type arguments, which finds whatever else is wrong with it. If nothing is, the type arguments are the mistake, and the fix takes them out. C# writes `xs.Select<int, string>(f)`, so a model will too.

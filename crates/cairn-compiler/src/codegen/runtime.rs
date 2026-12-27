@@ -751,7 +751,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 15], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 16], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -784,6 +784,10 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // A stream from JavaScript, and a function lent to it (decision 0085).
     let bound = |what: &str| super::externs_lines(wasm).iter().any(|l| l.contains(what));
     let (streams, lends) = (bound("\"stream\":\""), bound("\"fn\":"));
+    // The program's `public` functions, for JavaScript to call (decision 0049).
+    let offers = super::exports_lines(wasm)
+        .iter()
+        .any(|l| l.contains("\"export\":"));
     // `Std.Db`'s database (decision 0113).
     let db = own.iter().any(|m| m == "cairn:db");
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -792,7 +796,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         .unwrap_or_else(|e| e.into_inner())
         .entry([
             logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
-            db, streams, lends,
+            db, streams, lends, offers,
         ])
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
@@ -876,6 +880,11 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             if !lends {
                 src = without_region(&src, "bind-lent", "");
             }
+            if !offers {
+                for name in OFFER_REGIONS {
+                    src = without_region(&src, name, "");
+                }
+            }
             if !bindings {
                 src = without_region(
                     &src,
@@ -891,6 +900,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
 
 /// What only a program with a stream from JavaScript has of the bindings.
 const STREAM_REGIONS: [&str; 2] = ["bind-streams", "bind-next"];
+
+/// What only a program with a `public` function that JavaScript may call has of them.
+const OFFER_REGIONS: [&str; 2] = ["bind-offers", "bind-offered"];
 
 /// Those only a program with an agent has (decision 0125).
 const AGENT_REGIONS: [&str; 2] = ["llm-steps", "llm-step"];
@@ -1096,6 +1108,20 @@ mod loader_tests {
             loader_js_for("p.wasm", &m)
         };
         assert!(has(&binding, "function fromShape") && !has(&binding, "log_record"));
+        // What makes a program's `public` functions JavaScript's to call goes with a program
+        // that has one.
+        let offering = {
+            let mut m = bare.clone();
+            m.extend(super::super::lines_of(super::super::EXPORTS, &[
+                "{\"name\":\"F\",\"export\":\"cairn.x.0\",\"params\":[],\"names\":[],\"ret\":\"void\"}"
+                    .to_string(),
+                "{\"types\":{}}".to_string(),
+            ]));
+            loader_js_for("p.wasm", &m)
+        };
+        for part in ["function offeredFunctions", "defineProperty(out, OFFERED"] {
+            assert!(has(&offering, part) && !has(&binding, part), "{part}");
+        }
         assert!(
             has(&timing, "host_sleep"),
             "the host-wait region went with the host's"
@@ -1237,6 +1263,8 @@ mod loader_tests {
             "secrets",
             "bindings",
             "bind-lent",
+            "bind-offers",
+            "bind-offered",
             "json",
             "http",
             "workerd",

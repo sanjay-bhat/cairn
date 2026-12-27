@@ -780,12 +780,15 @@ export function bindExterns(module, modules, hooks) {
     const list = missing.length === 1 ? missing[0] : missing.slice(0, -1).join(", ") + " and " + missing.at(-1);
     throw new CairnHostError(`this program binds ${list}, which its host didn't hand it`);
   }
+  // @region bind-offers: only a module that offers JavaScript a function has it
   // How to make the program's checked functions, once the instance can be entered. Not
   // enumerable, so it isn't spread into the import object.
   defineProperty(out, OFFERED, { value: (run) => offeredFunctions(offered.slice(0, -1), cx, run) });
+  // @end bind-offers
   return out;
 }
 
+// @region bind-offered: and what makes them
 // The program's `public` functions as the host calls them (decisions 0049 and 0086). Each
 // argument is checked against its type as it is copied in, before any Cairn code runs, and
 // a wrong one throws a `TypeError` naming its path (`order.Items[2].Price`); the result is
@@ -836,6 +839,8 @@ function offeredFunctions(lines, cx, run) {
   }
   return out;
 }
+
+// @end bind-offered
 
 // `JsError(Name, Message)` in the plain form, from what JavaScript threw.
 function errorOf(e) {

@@ -1,0 +1,66 @@
+// Answers read as they are written (decision 0135), driven by `streamed.mjs`, which plays the
+// provider: the parts as they come, a tool on the way, an answer that breaks off, a reader who
+// leaves, what a conversation keeps of each, and what it all used.
+using Std.Agents;
+using Std.Ai;
+using Std.Time;
+
+/// Look up an order by its number.
+[Tool]
+string GetOrder(long id) => $"order {id} is a lid";
+
+/// Have a helper say something, in a conversation of its own that is streamed too.
+[Tool]
+async string Helper(string job) uses Llm, Agent {
+    var said = "";
+    await foreach (part in Chat(model: "claude").Stream(job)) {
+        if (part is Ok(ChatPart.Text(text))) said += text;
+    }
+    return said;
+}
+
+/// The parts of an answer, joined by `|`, and what the questions used.
+public async string Words(string prompt, string model) uses Llm {
+    var parts: List<string> = [];
+    await foreach (part in Llm.Stream(prompt, model: model, maxTokens: 100, timeout: Duration.Seconds(2L))) {
+        parts.Add(match part { Ok(text) => text, Err(why) => $"<{why}>" });
+    }
+    return $"{parts.Join("|")}  {Llm.Used()}";
+}
+
+/// The first `n` parts, and no more.
+public async string First(string prompt, string model, int n) uses Llm {
+    var parts: List<string> = [];
+    await foreach (part in Llm.Stream(prompt, model: model)) {
+        parts.Add($"{part}");
+        if (parts.Count == n) break;
+    }
+    return parts.Join("|");
+}
+
+/// Made and never read.
+public string Unread() uses Llm {
+    let stream = Llm.Stream("hello");
+    return "nothing was asked";
+}
+
+/// A conversation, each question streamed, then one that isn't, and what is kept of it.
+public async string Talk(List<string> prompts, string model, int leaveAfter) uses Llm, Agent {
+    let chat = Chat(tools: [GetOrder, Helper], model: model);
+    var all: List<string> = [];
+    foreach (prompt in prompts) {
+        var parts: List<string> = [];
+        await foreach (part in chat.Stream(prompt, maxSteps: 3)) {
+            parts.Add(match part {
+                Ok(ChatPart.Text(text)) => text,
+                Ok(ChatPart.Tool(name)) => $"[{name}]",
+                Ok(_) => "?",
+                Err(why) => $"<{why}>",
+            });
+            if (parts.Count == leaveAfter) break;
+        }
+        all.Add(parts.Join("|"));
+    }
+    let again = await chat.Text("hello");
+    return $"{all}, then {again}";
+}

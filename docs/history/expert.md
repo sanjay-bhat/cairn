@@ -1407,6 +1407,18 @@ Record: [0133](../decisions/0133-traces-and-costs.md).
 
 Record: [0134](../decisions/0134-evals.md).
 
+### 0135: answers read as they are written
+
+**Problem.** An answer of four sentences takes seconds, and one that looks things up first takes ten. A server could send a page an answer in parts since 0083, and the AI library had none to give it. Nor could a program ask what an answer had cost.
+
+**Options.** For a part: the provider's own events, or text alone. For an answer that breaks off: a last call to ask how it went, which is easy to forget, or a `Result` in every item. For a type added to a namespace programs have open already: names nobody would write, or the program's own winning.
+
+**Chosen.** `Llm.Stream` gives a `Stream<Result<string, ModelError>>` and `chat.Stream` a `Stream<Result<ChatPart, AgentError>>`, with the failure last: without one, the answer is whole. The question goes out when the first part is waited for, and leaving the loop ends it. A key written over two parts is held back until all of it can be taken out. `Llm.Used()` says what the request it is called in has used. A file that declares a `ChatPart` or an `LlmUsed` has its own, and can say `Std.Agents.ChatPart` for the library's.
+
+**Cost.** `Ask<T>` and `Agent.Run` don't stream. The formats are tested against a stand-in for each provider, since real ones cost money.
+
+Record: [0135](../decisions/0135-answers-as-they-are-written.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

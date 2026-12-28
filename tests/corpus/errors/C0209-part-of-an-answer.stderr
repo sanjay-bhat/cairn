@@ -1,0 +1,16 @@
+error[C0209]: `match` on a part of an answer needs `_` too
+  --> errors/C0209-part-of-an-answer.crn:7:42
+   |
+ 7 | string Said(Std.Agents.ChatPart part) => match part {
+   |                                          ^^^^^ needs a catch-all
+   = note: every case it has today is handled, but a later 0.1.x may give this type another: say what happens then
+help: add the catch-all
+10 |     _ => panic("not handled yet"),
+11 | };
+
+error[C0204]: expected `the library's ChatPart`, found `ChatPart`
+  --> errors/C0209-part-of-an-answer.crn:12:20
+   |
+12 | Console.Print(Said(ChatPart.Opening));
+   |                    ^^^^^^^^^^^^^^^^ this is `ChatPart`
+

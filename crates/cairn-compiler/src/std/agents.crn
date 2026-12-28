@@ -79,6 +79,14 @@ record AgentSaid(string Id, string Tool, string Text, bool Failed);
 /// model's, `Raw`, then what its calls came to.
 record AgentStep(string? User, string Raw, List<AgentSaid> Said);
 
+/// What `chat.Stream` gives as it comes: some more of what the model says, or the name of a
+/// tool that is being run, one of the program's own. A later `0.1.x` may add a case, so a
+/// `match` on one needs a catch-all.
+public enum ChatPart {
+    Text(string Text),
+    Tool(string Name),
+}
+
 /// A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
 public opaque record Agent() {
     /// Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions
@@ -96,7 +104,7 @@ public opaque record Agent() {
     /// in both.
     public static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
         let chat = Chat(tools, system, model);
-        let turn = (await chat.Reply(prompt, Chat.Form<T>(), false, maxSteps, outside, approve, maxTokens, timeout))?;
+        let turn = (await chat.Reply(prompt, Chat.Form<T>(), false, maxSteps, outside, approve, maxTokens, timeout, ""))?;
         return Chat.Read<T>(turn.Text);
     }
 }
@@ -145,7 +153,7 @@ public class Chat {
     /// One question at a time: asked before the last was answered, it takes that one's place,
     /// which ends in an error.
     public async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
-        let turn = (await this.Reply(prompt, Chat.Form<T>(), true, maxSteps, outside, approve, maxTokens, timeout))?;
+        let turn = (await this.Reply(prompt, Chat.Form<T>(), true, maxSteps, outside, approve, maxTokens, timeout, ""))?;
         let answer = Chat.Read<T>(turn.Text)?;
         this.Steps.Add(AgentStep(None, turn.Raw, []));
         return Ok(answer);
@@ -153,7 +161,40 @@ public class Chat {
 
     /// Asks for text, and gives it as the model wrote it.
     public async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
-        let turn = (await this.Reply(prompt, "null", true, maxSteps, outside, approve, maxTokens, timeout))?;
+        return await this.Said(prompt, maxSteps, outside, approve, maxTokens, timeout, "");
+    }
+
+    /// Asks for text, as `Text` does, and gives it as the model writes it, with each tool it
+    /// has run on the way: `await foreach (part in chat.Stream("Where is order 12?")) { ... }`.
+    ///
+    /// What a model says before it calls a tool is in it too. An answer that ends early ends
+    /// in an `Err`, with what came of it before; without one, it is whole, and the
+    /// conversation has it. The question is sent when the first of it is waited for, and
+    /// leaving the loop stops it.
+    public async Stream<Result<ChatPart, AgentError>> Stream(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+        let place = HostAgentPieces();
+        let asked = this.Streamed(place, prompt, maxSteps, outside, approve, maxTokens, timeout);
+        while (await HostAgentPiece(place) is Some(piece)) {
+            yield Ok(match piece.Tool {
+                Some(name) => ChatPart.Tool(name),
+                None => ChatPart.Text(piece.Text ?? ""),
+            });
+        }
+        if (await asked is Err(why)) {
+            yield Err(why);
+        }
+    }
+
+    /// Asks with somewhere for the answer's parts to go, and says when there are no more.
+    private async Result<string, AgentError> Streamed(int place, string prompt, int maxSteps, bool outside, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout) uses Llm, Agent {
+        let came = await this.Said(prompt, maxSteps, outside, approve, maxTokens, timeout, $",\"pieces\":{place}");
+        HostAgentWhole(place);
+        return came;
+    }
+
+    /// Asks for text, and keeps it.
+    private async Result<string, AgentError> Said(string prompt, int maxSteps, bool outside, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout, string more) uses Llm, Agent {
+        let turn = (await this.Reply(prompt, "null", true, maxSteps, outside, approve, maxTokens, timeout, more))?;
         this.Steps.Add(AgentStep(None, turn.Raw, []));
         return Ok(turn.Text);
     }
@@ -231,7 +272,7 @@ public class Chat {
 
     /// Asks, and lets the model call tools until it answers. Its last turn is given, not kept:
     /// whoever asked knows whether it can be used. With `keep`, that turn is whole.
-    async Result<AgentTurn, AgentError> Reply(string prompt, string schema, bool keep, int maxSteps, bool outside, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout) uses Llm, Agent {
+    async Result<AgentTurn, AgentError> Reply(string prompt, string schema, bool keep, int maxSteps, bool outside, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout, string more) uses Llm, Agent {
         if (maxSteps < 1) {
             return Err(Chat.No($"`maxSteps` is 1 or more, not {maxSteps}"));
         }
@@ -245,7 +286,7 @@ public class Chat {
             HostAgentTalk("outside");
         }
         let mine = this.Asked + 1;
-        let came = await this.Turns(prompt, schema, keep, maxSteps, approve, maxTokens, timeout);
+        let came = await this.Turns(prompt, schema, keep, maxSteps, approve, maxTokens, timeout, more);
         if (this.Asked == mine) {
             this.Ended = mine;
         }
@@ -253,7 +294,7 @@ public class Chat {
         return came;
     }
 
-    private async Result<AgentTurn, AgentError> Turns(string prompt, string schema, bool keep, int maxSteps, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout) uses Llm, Agent {
+    private async Result<AgentTurn, AgentError> Turns(string prompt, string schema, bool keep, int maxSteps, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout, string more) uses Llm, Agent {
         this.Asked += 1;
         let asked = this.Asked;
         // Its own list: a question that was left behind has the old one.
@@ -267,7 +308,7 @@ public class Chat {
         var form = this.Told == "[]";
         var step = 0;
         while (true) {
-            let question = Llm.Question(first, this.System, this.Model, if (form) schema else "null", maxTokens, timeout, $",\"tools\":{this.Told},\"steps\":{Host.JsonWrite(steps[1..])},\"keep\":{keep || !form && schema != "null"}").MapErr(e => AgentError.Model(e))?;
+            let question = Llm.Question(first, this.System, this.Model, if (form) schema else "null", maxTokens, timeout, $",\"tools\":{this.Told},\"steps\":{Host.JsonWrite(steps[1..])},\"keep\":{keep || !form && schema != "null"}{more}").MapErr(e => AgentError.Model(e))?;
             let answer = (await HostAgentStep(question)).MapErr(e => AgentError.Model(Llm.Failure(e)))?;
             if (this.Asked != asked) {
                 return Err(Chat.Left());
@@ -348,6 +389,20 @@ public class Chat {
 
 [Js("step", module: "cairn:llm", signal: true)]
 async extern Result<string, JsError> HostAgentStep(string request) uses Llm, Agent;
+
+/// What comes of an answer while it is written: more of its text, or a tool that is called.
+record AgentPiece(string? Text, string? Tool);
+
+// Where the parts of one answer go as they come: a step that names it puts them there.
+[Js("pieces", module: "cairn:llm")]
+extern int HostAgentPieces() uses Llm;
+
+// The next of them, or `None` when there are no more.
+[Js("piece", module: "cairn:llm", signal: true)]
+async extern AgentPiece? HostAgentPiece(int place) uses Llm;
+
+[Js("whole", module: "cairn:llm")]
+extern void HostAgentWhole(int place) uses Llm;
 
 /// The conversation this task is in, as to text from outside: "open" one, "close" it, some
 /// "outside" text comes in, the model is asked "next" and reads what has, or whether there is

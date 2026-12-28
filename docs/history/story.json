@@ -5331,6 +5331,33 @@
      "sources": [
       "decision:0134"
      ]
+    },
+    {
+     "id": "d0135-half",
+     "title": "The letter that stops in the middle",
+     "scene": "fork",
+     "caption": "The model is writing, the page is showing it, and the line goes dead after four words. What does the program know?",
+     "options": [
+      {
+       "label": "Nothing. Four words look finished from here"
+      },
+      {
+       "label": "That the last thing it was given is a failure",
+       "chosen": true
+      },
+      {
+       "label": "That the model has become a minimalist"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A program that shows half an answer has to know that it is half."
+      }
+     ],
+     "sources": [
+      "decision:0135"
+     ]
     }
    ]
   },

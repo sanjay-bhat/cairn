@@ -784,7 +784,7 @@ const SMALL_TYPE_PARTS: usize = 32;
 const MAX_FILE_TYPE_PARTS: usize = 1_000_000;
 
 /// Why naming every case of a library's error isn't enough (decision 0110).
-const MAY_GROW: &str = "every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then";
+const MAY_GROW: &str = "every case it has today is handled, but a later 0.1.x may give this type another: say what happens then";
 
 /// How many missing cases a `match` error lists before saying "and more".
 const MISSING_LIMIT: usize = 12;
@@ -2775,9 +2775,8 @@ impl Checker<'_> {
             _ => return None,
         };
         let ns = std_ns::NAMESPACES.iter().find(|ns| ns.path == path)?;
-        ns.names
-            .contains(&name.as_str())
-            .then(|| (ns, name.clone()))
+        let known = |name: &str| self.type_names.contains_key(name);
+        Some((ns, std_ns::in_full(&path, name, known)?))
     }
 
     /// Whether this file has a name of its own that hides a standard one.
@@ -11247,10 +11246,11 @@ impl Checker<'_> {
             .patterns
             .is_empty();
         let message = if only_later {
-            format!(
-                "`match` on the library's error needs {} too",
-                quoted.join(", ")
-            )
+            let what = match st {
+                Ty::Named(n, _) if n.ends_with("ChatPart") => "a part of an answer",
+                _ => "the library's error",
+            };
+            format!("`match` on {what} needs {} too", quoted.join(", "))
         } else {
             message
         };
@@ -11597,6 +11597,7 @@ impl Checker<'_> {
                 return Pat::Lenient;
             }
         }
+        let in_full;
         let mut segs: Vec<&str> = path.segments.iter().map(|s| s.name.as_str()).collect();
         // `Std.Json.JsonError`, or `Std.Http.HttpError.TimedOut`: a standard namespace's
         // type written in full, which means that type in a file that has opened the
@@ -11606,12 +11607,14 @@ impl Checker<'_> {
             let ns = format!("Std.{}", segs[1]);
             // The namespace has to be the one that declares the type: `Std.Time.Order` was
             // taken for the program's own `Order`.
-            let known = std_ns::NAMESPACES
-                .iter()
-                .any(|n| n.path == ns && n.names.contains(&segs[2]));
-            if known && self.def(segs[2]).is_some() {
-                segs.drain(..2);
-                parts = &parts[2..];
+            let known = |name: &str| self.type_names.contains_key(name);
+            if let Some(name) = std_ns::in_full(&ns, segs[2], known) {
+                if self.def(&name).is_some() {
+                    in_full = name;
+                    segs.drain(..2);
+                    segs[0] = &in_full;
+                    parts = &parts[2..];
+                }
             }
         }
         let segs = segs;
@@ -11964,11 +11967,12 @@ impl Ctors for Checker<'_> {
         }
     }
 
-    /// The standard library's errors, seen from outside it (decision 0110).
+    /// The standard library's errors, seen from outside it (decision 0110), and the parts of a
+    /// streamed answer (decision 0135).
     fn grows(&self, ty: &Ty) -> bool {
         matches!(ty, Ty::Named(n, _) if self.def(n).is_some_and(|d| {
             d.kind == DefKind::Enum
-                && d.name.ends_with("Error")
+                && (d.name.ends_with("Error") || d.name.ends_with("ChatPart"))
                 && std_ns::is_std(d.span)
                 && !std_ns::is_std(Span::at(self.base))
         }))

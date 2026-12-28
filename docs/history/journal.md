@@ -6428,3 +6428,20 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What it didn't reach.** JavaScript is refused at the call as well as by the checker, so the run's grant still held when we tried it. `Random` is only asked about when a program starts, by what it declares.
 - **Decided.** The library's code finds its own functions and nobody else's. That was so in the checker all along, which reads the library by itself. It has been wrong in the code generator since v0.0.58, when the library was first written in Cairn. No program is refused that built before.
 - **Why nobody met it.** Two programs in the corpus have names like the library's, and neither had a function called what the library calls a public type. They do now, so the fuzzer changes those too.
+
+## 2026-12-28: a model you can watch typing
+
+- **Attempt.** The film recommender's agent should answer as it writes, and `Std.Ai` could only hand over a whole answer. So `Llm.Stream` and `chat.Stream` came first (decision 0135), with a stand-in for both providers that breaks off in every way we could think of: one byte at a time, a key over two parts, an error after a 200, a connection dropped, silence, half a JSON event.
+- **What happened.** The parts are put together again into what the provider would have sent whole, so cost, the trace and what a conversation keeps are read by the code that was there. That kept it small: the smallest conversation, which doesn't stream, grew by 283 bytes and has 677 left.
+- **Our own promise was in the way.** `ChatPart` is a new name in a namespace people have open, and a program with a `ChatPart` of its own would have stopped building. "Your own names win over new ones", says the promises page, and nothing made it so. It is so now, for every name added from here on.
+- **Found beside it.** `Std.Time.Duration.Seconds(2L)` was charged with reading the clock, and `Duration.Seconds(2L)` wasn't. One of our own test programs had a `uses Clock` on it for no other reason.
+- **A test that couldn't fail.** Each safeguard was taken out in turn, 27 of them, and four went unmissed the first time. Two of the tests looked right and never met the case: one cut a line's two end characters apart, and the network put them together again on the way.
+
+## 2026-12-28: the film page, and what it caught
+
+- **Attempt.** The film recommender grown up: its 4,803 films in a database, a page, and an agent that answers "something like Inception, but older" as it writes. Forty questions beside it, scored by looking each film up in the database.
+- **Rehearsed for nothing.** The eval was run against a stand-in that has Claude on the maintainer's own plan write each turn, so no key and no money. The first time it scored 0.96, and one of its scores was 0.00: asked for a film by its story, the agent talked about two others and left out the one that was meant. An average of 0.96 passes. Two changes to its instructions later it scored 1.00.
+- **An average hides a zero.** `[Pass]` looks at the average alone. It is on the list of what the application asked for.
+- **"Something like Inception" gave *The Lion King*.** The Rust version's way of comparing films is right for one title and poor as a tool for a model. The agent has its own now, which counts a shared keyword for more the rarer it is.
+- **Fifty calls is seventeen questions.** What a run may ask of a model is counted for as long as the server is up, and the usual limit would have stopped the page the first evening. It has its own.
+- **Found on the way.** A type of a program's own that is called `ChatPart` couldn't be renamed in an editor: with it gone, the library's has its name back, and the rename took that for a change of meaning. The other way round was worse, and nobody had tried it: a type renamed *to* `ChatPart` would have taken over what the file said of the library's.

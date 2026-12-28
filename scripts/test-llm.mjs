@@ -18,7 +18,7 @@ const LLM = readFileSync(resolve(from, "llm.mjs"), "utf8");
 // The loader and the adapters as one module, which is how a program is given them: so two
 // names that clash are found here, and the requests are the loader's.
 const join = async (llm) =>
-  import(`data:text/javascript;base64,${Buffer.from(`${LOADER}\n${llm.replace(/^export /gm, "")}\nexport { OWN_LLM, makeLlm, llmWire, llmModels, llmLimits, httpGet, netRule, keysFor, secretText, keyForms, hideText };`).toString("base64")}`);
+  import(`data:text/javascript;base64,${Buffer.from(`${LOADER}\n${llm.replace(/^export /gm, "")}\nexport { OWN_LLM, OWN_MODULES, makeLlm, llmWire, llmModels, llmLimits, httpGet, netRule, keysFor, secretText, keyForms, hideText };`).toString("base64")}`);
 
 const KEY = "sk_demo_not+a/real==key";
 const OTHER = "sk_demo_the_other_one";
@@ -71,8 +71,8 @@ let count = 0;
 let runs = 0;
 
 // `first` stops at the first that fails, which is all a defence taken out needs to show.
-async function cases(made, first = false) {
-  const { makeLlm, llmWire, llmModels, llmLimits, OWN_LLM } = made;
+async function cases(made, first = false, only = "") {
+  const { makeLlm, llmWire, llmModels, llmLimits, OWN_LLM, OWN_MODULES } = made;
   const bad = [];
   const ok = (what, x, shown) => {
     count++;
@@ -91,6 +91,9 @@ async function cases(made, first = false) {
     const given = { llm, secrets, settings, granted: (c) => c === "Llm(fast)", ...quick, ...hooks };
     const limits = hooks.limits ?? [llmLimits(llm)];
     const { ask, step } = OWN_LLM.exports({ ...given, ...llmWire(made, given), limits, ...hooks });
+    // As a built program is handed them, with what reads an answer in parts.
+    const talks = { root: {}, talk: {} };
+    const built = OWN_MODULES["cairn:llm"].exports({ context: () => talks, grants: ["Llm(fast)"], ...given, limits, ...hooks });
     const asks = (over = {}, signal) => ask(JSON.stringify({ model: "fast", prompt: "Say hello", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, ...over }), signal);
     const steps = async (over = {}) => {
       try {
@@ -99,9 +102,29 @@ async function cases(made, first = false) {
         return [e.name, e.message.startsWith("{") ? JSON.parse(e.message) : e.message];
       }
     };
+    // The same questions, read as they are answered (decision 0135): what came, a part each,
+    // and what `ask` or `step` gave or failed with once they had.
+    const reads = async (over = {}, { how = "ask", signal, stop = Infinity } = {}) => {
+      const n = built.pieces();
+      const halt = new AbortController();
+      signal?.addEventListener("abort", () => halt.abort());
+      const asked = { model: "fast", prompt: "Say hello", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, pieces: n, ...over };
+      if (how === "step") Object.assign(asked, { tools: [{ name: "Look", about: "Looks.", schema: '{"type":"object"}' }], steps: [], ...over });
+      const done = built[how](JSON.stringify(asked), halt.signal)
+        .then((got) => (how === "step" ? JSON.parse(got) : got), (e) => [e.name, e.message.startsWith("{") ? JSON.parse(e.message) : e.message])
+        .finally(() => built.whole(n));
+      const got = [];
+      for (let p; (p = await built.piece(n, halt.signal)) !== undefined; ) {
+        got.push(p.Text ?? { tool: p.Tool });
+        if (got.length === stop) halt.abort();
+      }
+      return [got, await done];
+    };
     return {
       ask: asks,
       raw: ask,
+      reads,
+      used: () => built.used(),
       step: steps,
       model,
       tries: () => (seen.get(model) ?? []).length,
@@ -123,6 +146,190 @@ async function cases(made, first = false) {
   };
   const both = [["anthropic", claude], ["openai", chat]];
   const schema = { type: "object", properties: { mood: { type: "string" } }, required: ["mood"], additionalProperties: false };
+
+  // An answer read as it is written (decision 0135). `tests/host/streamed.mjs` has whole runs.
+  const parts = async () => {
+    // What a provider sends, an event each, cut into the parts the wire brings it in.
+    const sends = (events, { cut, end = "\n\n", type = "text/event-stream; charset=utf-8", drop = false, status = 200 } = {}) => async (req, res) => {
+      const text = Buffer.from(events.map((e) => (typeof e === "string" ? e : `event: ${e.type ?? "x"}\ndata: ${JSON.stringify(e)}`) + end).join(""));
+      res.writeHead(status, { "content-type": type });
+      for (let i = 0; i < text.length; i += cut ?? text.length) {
+        res.write(text.subarray(i, i + (cut ?? text.length)));
+        if (cut) await new Promise((go) => setImmediate(go));
+      }
+      if (drop) setTimeout(() => res.destroy(), 20);
+      else res.end();
+    };
+    const start = (over) => ({ type: "message_start", message: { role: "assistant", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 }, ...over } });
+    const text = (t, index = 0) => ({ type: "content_block_delta", index, delta: { type: "text_delta", text: t } });
+    const block = (index, content_block) => ({ type: "content_block_start", index, content_block });
+    const over = (stop_reason = "end_turn", usage = { output_tokens: 5 }) => [{ type: "message_delta", delta: { stop_reason }, usage }, { type: "message_stop" }];
+    const said = (parts, ...end) => [start(), block(0, { type: "text", text: "" }), ...parts.map((t) => text(t)), ...(end.length ? end : over())];
+    const chunk = (delta, finish_reason = null, more = {}) => ({ choices: [{ index: 0, delta, finish_reason }], ...more });
+    const ended = (stop = "stop") => [chunk({}, stop), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } }, "data: [DONE]"];
+    const saidAi = (parts, ...end) => [chunk({ role: "assistant", content: "" }), ...parts.map((content) => chunk({ content })), ...(end.length ? end : ended())];
+    const each = [["anthropic", said], ["openai", saidAi]];
+    const price = { in: 2, out: 10 };
+    const lined = () => {
+      const lines = [];
+      return { lines, call: (what, _, job) => job(1).finally(() => lines.push({ ...what })) };
+    };
+
+    for (const [provider, make] of each) {
+      const { lines, call } = lined();
+      const r = run(provider, sends(make(["Hi ", "there, ", "Ana."])), { cfg: { price }, hooks: { call } });
+      same(`${provider}: the parts, and the whole`, await r.reads(), [["Hi ", "there, ", "Ana."], "Hi there, Ana."]);
+      same(`${provider}: it asks for parts`, [r.sent().body.stream, r.sent().body.stream_options], [true, provider === "openai" ? { include_usage: true } : undefined]);
+      same(`${provider}: its cost`, [lines[0].in, lines[0].out, lines[0].cost], [10, 5, 0.00007]);
+      const u = r.used();
+      ok(`${provider}: what was used`, u.Calls === 1 && u.Tokens === 15n && u.Dollars === 0.00007, String(u.Tokens));
+      // However the wire cuts it, and whichever way its lines end.
+      for (const how of [{ cut: 1 }, { cut: 7 }, { end: "\r\n\r\n", cut: 3 }, { end: "\r\r", cut: 5 }, { end: "\n\n: still here\n\n" }]) {
+        const lines = how.end?.startsWith("\r\r") ? make(["Più ", "🙂🙂 ", "ok"]).map((e) => (typeof e === "string" ? e : `event: x\rdata:${JSON.stringify(e)}`)) : make(["Più ", "🙂🙂 ", "ok"]);
+        same(`${provider}: cut ${JSON.stringify(how)}`, await run(provider, sends(lines, how)).reads(), [["Più ", "🙂🙂 ", "ok"], "Più 🙂🙂 ok"]);
+      }
+      // A server that doesn't send it in parts.
+      const flat = provider === "openai" ? says(chat({ content: " all at  once" })) : says(claude({ content: [{ type: "text", text: " all at  once" }] }));
+      same(`${provider}: sent whole`, await run(provider, flat).reads(), [[" all", " at", "  once"], " all at  once"]);
+      // One of them written over many lines, whose ends are cut in two.
+      const folded = make(["one ", "two"]).map((e) => (typeof e === "string" ? e : JSON.stringify(e, null, 1).split("\n").map((l) => `data: ${l}`).join("\r\n")));
+      const inTwo = (req, res) => {
+        const [head, ...tail] = folded.map((e) => `${e}\r\n\r\n`).join("").split("\r");
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(`${head}\r`);
+        setTimeout(() => res.end(tail.join("\r")), 30);
+      };
+      // Without a key, as a model on this machine may be: what clears a key waits for whole lines.
+      for (const cfg of [{}, { key: undefined }]) same(`${provider}: over many lines`, await run(provider, inTwo, { cfg }).reads(), [["one ", "two"], "one two"]);
+      // How it can go wrong once it has begun.
+      const breaks = (events, how) => run(provider, sends(events, how)).reads();
+      const cutOff = provider === "openai" ? ended("length") : over("max_tokens");
+      same(`${provider}: cut off`, await breaks(make(["one ", "two"], ...cutOff)), [["one ", "two"], ["CutOff", { maxTokens: 100 }]]);
+      const loads = { type: "error", error: { type: "overloaded_error", message: `busy with ${KEY}` } };
+      const busy = run(provider, sends(make(["one "], loads)));
+      same(`${provider}: too busy in the middle`, [await busy.reads(), busy.tries()], [[["one "], ["Busy", { retryAfterMs: null }]], 1]);
+      const other = await breaks(make(["one "], { type: "error", error: { type: "api_error", message: `broke with ${KEY}` } }));
+      same(`${provider}: an error in the middle, without the key`, other, [["one "], ["Rejected", { status: 500, message: "broke with ***" }]]);
+      const gone = lined();
+      const dropped = run(provider, sends(make(["one "], ": x"), { drop: true }), { cfg: { price }, hooks: { call: gone.call } });
+      same(`${provider}: gone in the middle`, [await dropped.reads(), dropped.tries(), gone.lines[0].cost], [[["one "], ["Unreachable", { why: "the connection ended before the answer did" }]], 1, null]);
+      const lost = lined();
+      const early = await run(provider, sends(make(["one "], ": x")), { cfg: { price }, hooks: { call: lost.call } }).reads();
+      ok(`${provider}: an answer that stops and doesn't say why`, early[1][0] === "Unreachable" && lost.lines[0].cost === null, [early, lost.lines]);
+      same(`${provider}: what isn't an event of theirs`, (await breaks(make(["one "], "data: {oops")))[1], ["Unreachable", { why: "the answer isn't in the form a model's is" }]);
+      // A server that goes on after that is left.
+      const on = run(provider, (req, res) => (res.writeHead(200, { "content-type": "text/event-stream" }), res.write("data: {oops\n\n")));
+      await on.reads();
+      for (let i = 0; i < 50 && !closed.has(on.model); i++) await new Promise((go) => setTimeout(go, 10));
+      same(`${provider}: and left there`, closed.get(on.model), true);
+      // Before anything has been said it is tried again, as every question is.
+      const again = run(provider, [provider === "openai" ? wrongAi("x", "x", "x", 503, { "retry-after": "0" }) : wrong("overloaded_error", "x", 529, { "retry-after": "0" }), sends(make(["one"]))]);
+      same(`${provider}: turned away, then answered`, [await again.reads(), again.tries()], [[["one"], "one"], 2]);
+      const moved = run(provider, (req, res) => (res.writeHead(307, { location: "/elsewhere" }), res.end()));
+      const before = elsewhere;
+      same(`${provider}: sent elsewhere`, [(await moved.reads())[1][0], elsewhere - before], ["Unreachable", 0]);
+      // Whoever has read enough ends the question.
+      const enough = run(provider, async (req, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        for (const e of make([..."abcdefgh"].map((c) => `${c} `))) {
+          res.write(`data: ${JSON.stringify(e)}\n\n`);
+          await new Promise((go) => setTimeout(go, 20));
+        }
+      });
+      const [first, how] = await enough.reads({}, { stop: 2 });
+      for (let i = 0; i < 50 && !closed.has(enough.model); i++) await new Promise((go) => setTimeout(go, 10));
+      same(`${provider}: left early`, [first, how, closed.get(enough.model)], [["a ", "b "], ["Unreachable", { why: "the call was cancelled" }], true]);
+      const slow = await run(provider, async (req, res) => (res.writeHead(200, { "content-type": "text/event-stream" }), res.write(`data: ${JSON.stringify(make(["one "])[0])}\n\n`))).reads({ timeoutMs: 150 });
+      same(`${provider}: quiet for too long`, slow[1], ["Unreachable", { why: "no answer came in 150 ms" }]);
+
+      // The key, wherever the parts divide it, and with text of every kind round it.
+      for (const [head, tail] of [["it is ", " there"], ["", ""], ["é", "é"], ["\n", "\u{1F438}"]]) {
+        const all = `${head}${KEY}${tail}`;
+        for (let i = 0; i <= all.length; i++) {
+          const parts = [all.slice(0, i), all.slice(i, i + 3), all.slice(i + 3)].filter((p) => p !== "");
+          const [got, end] = await run(provider, sends(make(parts))).reads();
+          if (got.join("") !== `${head}***${tail}` || end !== `${head}***${tail}`) ok(`${provider}: the key, cut at ${i}`, false, got);
+        }
+        count++;
+      }
+      // Nothing is lost or moved, and no character is given in halves.
+      const [halves, joined] = await run(provider, sends(make(["a\ud83d", "\udc38 b", "\ud83d"]))).reads();
+      ok(`${provider}: no half of a character`, JSON.stringify(halves) === JSON.stringify(["a\u{1F438} ", "b\ud83d"]) && joined === "a\u{1F438} b\ud83d", halves);
+    }
+
+    // Its size, eight times what an answer that comes whole may have, since every token is in
+    // an event of its own.
+    const sized = async (bytes) => {
+      const [model, key] = [`scene-${++runs}`, "KEY"];
+      const got = [];
+      scenes.set(model, [sends(["data: one", ...Array(9).fill(`: ${"x".repeat(96)}`)])]);
+      const { events } = llmWire(made, { llm: { fast: { provider: "openai", model, url: `${HERE}/v1`, key } }, secrets: new Map(), settings: { KEY } });
+      return events({ url: `${HERE}/v1/chat/completions`, headers: [["content-type", "application/json"]], body: JSON.stringify({ model }), timeoutMs: 5000, maxBytes: bytes }, (data) => got.push(data)).then(() => got, (e) => e.name);
+    };
+    same("as large as this reads, and larger", [await sized(120), await sized(110)], [["one"], "TooLarge"]);
+
+    // What an answer of Claude's is made of, put together again.
+    const think = [
+      start(),
+      { type: "ping" },
+      block(0, { type: "thinking", thinking: "", signature: "" }),
+      { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "h" } },
+      { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "m" } },
+      { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
+      { type: "content_block_stop", index: 0 },
+      block(1, { type: "text", text: "Let " }),
+      text("me look. ", 1),
+      block(2, { type: "tool_use", id: "t1", name: "Look", input: {} }),
+      { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"at": 90071' } },
+      { type: "content_block_delta", index: 2, delta: { type: "something_new", of: "a later version" } },
+      { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: "99254740993}" } },
+      block(3, { type: "tool_use", id: "t2", name: "Look", input: {} }),
+    ];
+    const [came, turn] = await run("anthropic", sends([...think, ...over("tool_use")])).reads({}, { how: "step" });
+    same("a turn's text", came, ["Let ", "me look. "]);
+    same("its calls, every digit of them", turn.calls, [{ id: "t1", name: "Look", input: '{"at":9007199254740993}' }, { id: "t2", name: "Look", input: "{}" }]);
+    same("and what is kept of it", JSON.parse(turn.raw).content?.slice(0, 2) ?? JSON.parse(turn.raw).slice(0, 2), [{ type: "thinking", thinking: "hm", signature: "sig" }, { type: "text", text: "Let me look. " }]);
+    same("a call that stops in the middle", (await run("anthropic", sends([...think.slice(0, 11), ...over("tool_use")])).reads({}, { how: "step" }))[1][0], "Unreachable");
+    same("parts out of their order", (await run("anthropic", sends([start(), block(1, { type: "text", text: "x" }), ...over()])).reads())[1][0], "Unreachable");
+
+    // And of OpenAI's, whose calls come in pieces, some servers' without a number.
+    const call = (index, id, fn) => chunk({ tool_calls: [{ index, id, type: "function", function: fn }] });
+    for (const [what, calls] of [
+      ["calls in pieces", [call(0, "t1", { name: "Look", arguments: "" }), call(0, undefined, { arguments: '{"at"' }), call(0, undefined, { arguments: ":1}" }), call(1, "t2", { name: "Look", arguments: '{"at":2}' })]],
+      ["calls with no number", [call(undefined, "t1", { name: "Look", arguments: '{"at"' }), call(undefined, undefined, { arguments: ":1}" }), call(undefined, "t2", { name: "Look", arguments: '{"at":2}' })]],
+      ["names said with every part", [call(0, "t1", { name: "Look", arguments: '{"at"' }), call(0, "t1", { name: "Look", arguments: ":1}" }), call(1, "t2", { name: "Look", arguments: '{"at":2}' })]],
+    ]) {
+      const [got, end] = await run("openai", sends([chunk({ role: "assistant", content: null }), ...calls, ...ended("tool_calls")])).reads({}, { how: "step" });
+      same(what, [got, end.calls], [[], [{ id: "t1", name: "Look", input: '{"at":1}' }, { id: "t2", name: "Look", input: '{"at":2}' }]]);
+    }
+    same("a call that belongs to none", (await run("openai", sends([call("length", "t1", { name: "Look", arguments: "{}" }), ...ended("tool_calls")])).reads({}, { how: "step" }))[1], ["Unreachable", { why: "a call in the answer can't be read" }]);
+    // A name a program's objects could be reached by is a name like any other.
+    await run("openai", sends(['data: {"choices":[{"index":0,"delta":{"__proto__":{"bad":1},"content":"ok"}}]}', ...ended()])).reads();
+    ok("no prototype written", {}.bad === undefined);
+
+    const r = run("anthropic", sends([...think.slice(0, 7), block(1, { type: "tool_use", id: "t1", name: "Look", input: {} }), ...over("tool_use")]));
+    same("no words of its own", (await r.reads({}, { how: "step" }))[0], []);
+
+    // What each request used is its own.
+    const roots = [{}, {}];
+    let at = 0;
+    const two = run("anthropic", [says(claude()), says(claude()), drops], { cfg: { price }, hooks: { context: () => ({ root: roots[at], talk: {} }) } });
+    await two.reads();
+    at = 1;
+    ok("another's is not counted", two.used().Calls === 0 && two.used().Dollars === 0);
+    await two.reads();
+    await two.reads();
+    ok("what isn't known of one isn't known of them all", two.used().Calls === 2 && two.used().Tokens === 15n && two.used().Dollars === undefined, String(two.used().Dollars));
+    at = 0;
+    ok("and the first is as it was", two.used().Calls === 1 && two.used().Dollars === 0.00007);
+    const none = run("anthropic", says(claude()), { cfg: { tokens: 5 } });
+    await none.reads();
+    ok("what was never sent costs nothing", none.used().Calls === 0 && none.used().Dollars === 0, none.used().Calls);
+  };
+  if (only === "parts") {
+    await parts();
+    return bad;
+  }
 
   // A step of an agent's (decision 0125). `tests/host/agents.mjs` has whole runs.
   {
@@ -679,6 +886,7 @@ async function cases(made, first = false) {
     same("turned away for good", await line("anthropic", wrong("authentication_error", "x", 401)), { tries: 1, cost: 0 });
     same("never asked", await line("anthropic", says(claude()), { price, tokens: 5 }), { tries: 0, cost: 0 });
   }
+  await parts();
   return bad;
 }
 
@@ -763,6 +971,36 @@ const DEFENCES = [
   ["no list of tools where there are none", "...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ", "...({ tools: tools.map(({ name, about, schema }) => ({ name, "],
   ["nothing sent once cancelled", "if (signal?.aborted) throw cancelled();\n        const left", "const left"],
 ];
+// Of answers read as they are written, which have cases of their own.
+const OF_PARTS = [
+  ["a key over two parts of an answer kept back", "let to = last ? held.length : 0;", "let to = held.length;"],
+  ["what was kept back given at the end", 'out?.("", true);\n      if (!said)', "if (!said)"],
+  ["what was kept back given when it broke off", 'out?.("", true);\n      throw e;', "throw e;"],
+  ["a word that no key can hold let out", "if ((c < 0x21 || c > 0x7e) &&", "if (false &&"],
+  ["half a character kept for the other", " && (c & 0xfc00) !== 0xd800", ""],
+  ["the key cleared from a part", "if (to > 0) put(clear(held.slice(0, to)));", "if (to > 0) put(held.slice(0, to));"],
+  ["an error in the middle told", 'if (llmGet(e, "type") === "error" || llmGet(e, "error") != null) throw llmBroke(provider, e);', ""],
+  ["too busy in the middle told from broken", '/overloaded/.test(kind) ? 529', '/overloaded/.test(kind) ? 500'],
+  ["what came known as events", 'if (e === undefined) throw llmUnread("the answer isn\'t in the form a model\'s is");\n    if', "if (e === undefined) return;\n    if"],
+  ["what an answer that stopped used isn't known", "...(stop === null ? { usage: null } : {})", "...{}"],
+  ["parts in their order", "if (i !== all.blocks.length) throw", "if (false) throw"],
+  ["a call that stops in the middle no call", 'if (input === undefined && stop === "tool_use") throw', "if (false) throw"],
+  ["every digit of a call's input", '(typeof llmExact === "function" ? llmExact : llmParse)(inputs[i])', "llmParse(inputs[i])"],
+  ["a signature kept", 'if (what === "signature_delta") block.signature = more("signature");', ""],
+  ["what it used asked for", ',"stream_options":{"include_usage":true}', ""],
+  ["a call without a number the next", "said.tool_calls.length - (call.id ? 0 : 1)", "0"],
+  ["a name said twice one name", "if (LLM_NAMES.includes(k)) into[k] = v || had;\n    else if", "if"],
+  ["a call that belongs to none refused", "if (!(Number.isSafeInteger(at) && at >= 0 && at <= said.tool_calls.length)) throw", "if (false) throw"],
+  ["redirects not followed, in parts", 'undefined, "", timeoutMs, 0, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused") e.unsent', 'undefined, "", timeoutMs, 5, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused") e.unsent'],
+  ["the size of all the parts", "if (size > maxBytes * 8) throw", "if (false) throw"],
+  ["a carriage return that may have a line feed after it", "\\r(?!$)", "\\r"],
+  ["the space after `data:` alone taken off", 'text.slice(5).replace(/^ /, "")', "text.slice(4)"],
+  ["the connection closed when it is left", "        controller.abort();\n        if (e instanceof Error && e.name === \"TooLarge\") throw e;", "        if (e instanceof Error && e.name === \"TooLarge\") throw e;"],
+  ["an answer sent whole given in parts", "if (!said) {", "if (false) {"],
+  ["each request's use its own", "const { root } = hooks.context();\n    if (!all.has(root))", "const root = all;\n    if (!all.has(root))"],
+  ["one cost that isn't known makes them all so", "line.cost == null || to.dollars === null ? null", "line.cost == null ? 0"],
+  ["what was never sent no cost", "line.tries === 0 ? to.dollars : ", ""],
+];
 
 const began = performance.now();
 let failed = 0;
@@ -772,7 +1010,7 @@ failed += bad.length;
 console.log(`${count} checks, ${bad.length} failed, in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 
 if (process.argv.includes("--defences")) {
-  for (const [what, ...swaps] of DEFENCES) {
+  for (const [what, ...swaps] of [...DEFENCES, ...OF_PARTS]) {
     let without = LLM;
     let there = true;
     for (let i = 0; i < swaps.length; i += 2) {
@@ -781,7 +1019,7 @@ if (process.argv.includes("--defences")) {
     }
     // A file that no longer loads says nothing of the cases.
     const module = there ? await join(without).catch(() => null) : null;
-    const found = module === null ? [] : await cases(module, true).catch((e) => [e.message]);
+    const found = module === null ? [] : await cases(module, true, OF_PARTS.some(([w]) => w === what) ? "parts" : "").catch((e) => [e.message]);
     if (found.length === 0) failed++;
     const shown = module === null ? "the file isn't as it was when this was written" : (found[0] ?? "nothing failed").slice(0, 110);
     console.log(`${found.length === 0 ? "BAD " : ""}without ${what}: ${shown}`);

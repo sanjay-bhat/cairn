@@ -762,7 +762,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<([bool; 22], [bool; ASKED_FOR.len()]), &'static str>>;
+    type Made = Mutex<HashMap<([bool; 24], [bool; ASKED_FOR.len()]), &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -774,10 +774,13 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // `Std.Ai`'s questions to a model (decision 0114), which go out as `Std.Http`'s requests
     // do, so that part comes along.
     let llm = own.iter().any(|m| m == "cairn:llm");
-    // An agent's part of it (decision 0125).
-    let steps = super::externs_lines(wasm)
-        .iter()
-        .any(|l| l.contains("\"module\":\"cairn:llm\",\"js\":\"step\""));
+    // An agent's part of it (decision 0125), an answer read as it is written, and what the
+    // questions cost (decision 0135).
+    let asks = |what: &str| {
+        let line = format!("\"module\":\"cairn:llm\",\"js\":\"{what}\"");
+        super::externs_lines(wasm).iter().any(|l| l.contains(&line))
+    };
+    let (steps, pieces, used) = (asks("step"), asks("pieces"), asks("used"));
     // The loader's own request function, for a module `Std.Http` is joined to.
     let requests = own.iter().any(|m| m == "cairn:http");
     let http = llm || requests;
@@ -820,7 +823,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         .entry((
             [
                 logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
-                db, streams, lends, mcp, offers, files, args, stdin, groups, yields,
+                db, streams, lends, mcp, offers, files, args, stdin, groups, yields, pieces, used,
             ],
             asked,
         ))
@@ -840,6 +843,12 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                 for region in AGENT_REGIONS {
                     src = without_region(&src, region, "");
                 }
+            }
+            for region in PIECES_REGIONS.iter().filter(|_| llm && !pieces) {
+                src = without_region(&src, region, "");
+            }
+            for region in USED_REGIONS.iter().filter(|_| llm && !used) {
+                src = without_region(&src, region, "");
             }
             if !mcp {
                 for name in MCP_REGIONS {
@@ -984,6 +993,16 @@ const AGENT_REGIONS: [&str; 2] = ["llm-steps", "llm-step"];
 
 /// The regions of the loader only a module that asks a model has.
 const LLM_REGIONS: [&str; 4] = ["llm", "llm-options", "llm-hooks", "llm-keys"];
+
+/// Those only a program has that reads an answer as it is written (decision 0135), and those
+/// one has that asks what its questions cost. All are inside the `llm` region.
+const PIECES_REGIONS: [&str; 4] = [
+    "llm-pieces",
+    "llm-pieces-said",
+    "llm-pieces-wire",
+    "llm-pieces-own",
+];
+const USED_REGIONS: [&str; 3] = ["llm-used", "llm-used-own", "llm-used-gives"];
 
 /// How the loader learns what the models' keys are called, which goes with the `secrets`
 /// region and not with those: a program that asks no model may still read an answer that
@@ -1389,6 +1408,20 @@ mod loader_tests {
         for part in ["LLM_STEPS", "LLM_TURNS", "cache_control", "tool_result"] {
             assert!(has(&agent, part) && !has(&asking, part), "{part}");
         }
+        // So does what reads an answer as it is written, and what says what a request used.
+        let pieces = "{\"name\":\"Pieces\",\"module\":\"cairn:llm\",\"js\":\"pieces\",\"params\":[],\"ret\":\"int\"}";
+        let used = "{\"name\":\"Used\",\"module\":\"cairn:llm\",\"js\":\"used\",\"params\":[],\"ret\":\"void\"}";
+        for (own, parts) in [
+            (pieces, &["llmStreamed", "llmLetOut", "events: async"][..]),
+            (used, &["llmCounted"]),
+        ] {
+            let other = if own == used { pieces } else { used };
+            for part in parts {
+                assert!(has(&with(&bare, &[ask, own]), part), "{part}");
+                assert!(!has(&with(&bare, &[ask, other]), part), "{part}");
+                assert!(!has(&agent, part), "{part}");
+            }
+        }
         // `Std.Db`'s goes with a binding of `cairn:db`.
         let open = "{\"name\":\"Open\",\"module\":\"cairn:db\",\"js\":\"open\",\"params\":[],\"ret\":\"void\"}";
         let keeping = with(&bare, &[open]);
@@ -1489,14 +1522,14 @@ mod loader_tests {
         }
         // A program that uses every part has the whole loader, but for what is a test's.
         let asked = super::ASKED_FOR.map(|(_, names)| names[0]);
-        let used = ["host_now_nanos", "json_read", "group_next", "stream_next"];
-        let mut all = importing(&[&used[..], &asked].concat());
+        let calls = ["host_now_nanos", "json_read", "group_next", "stream_next"];
+        let mut all = importing(&[&calls[..], &asked].concat());
         all.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
         let every = with(
             &all,
             &[
-                send, next, digest, find, get, ask, step, open, read, ticks, each, &text, &args,
-                &line,
+                send, next, digest, find, get, ask, step, pieces, used, open, read, ticks, each,
+                &text, &args, &line,
             ],
         );
         for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
@@ -1548,6 +1581,8 @@ mod loader_tests {
         .chain(&STDIN_REGIONS)
         .chain(&LLM_REGIONS)
         .chain(&AGENT_REGIONS)
+        .chain(&PIECES_REGIONS)
+        .chain(&USED_REGIONS)
         .chain(&STREAM_REGIONS)
         .chain(&DB_REGIONS)
         .chain(&KEPT_REGIONS)

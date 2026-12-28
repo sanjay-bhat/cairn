@@ -204,12 +204,22 @@ enum ModelError {
 }
 ```
 
+### LlmUsed
+
+What a program's questions have used so far: how many were sent, the tokens of them and of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None` where one was of a model that has no price there, or ended without a word of what it used. A later `0.1.x` may add to it.
+
+```text
+record LlmUsed(int Calls, long Tokens, double? Dollars)
+```
+
 ### Llm
 
 Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`, `await Llm.Text(prompt)`.
 
 - `static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for a `T`, whose shape and `///` comments go with the question as a JSON Schema. An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be false.
 - `static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for text, and gives it as the model wrote it.
+- `static async Stream<Result<string, ModelError>> Stream(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm`: Asks for text, and gives it as the model writes it, a few words at a time: `await foreach (part in Llm.Stream(prompt)) { ... }`. An answer that ends early ends in an `Err`, with what came of it before; without one, it is whole. The question is sent when the first of it is waited for, and leaving the loop stops it.
+- `static LlmUsed Used() uses Llm`: What the questions of this request have used so far, or of the whole run outside one: those an agent asked, and those that gave no answer, too.
 
 ## Std.Agents
 
@@ -241,6 +251,17 @@ record ToolCall(string Tool, string Arguments)
 
 A function marked `[Tool]`, where one is wanted: its name in a list of tools makes it, with what only the program has, `CancelOrder with { me = me }`.
 
+### ChatPart
+
+What `chat.Stream` gives as it comes: some more of what the model says, or the name of a tool that is being run, one of the program's own. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+
+```text
+enum ChatPart {
+    Text(string Text),
+    Tool(string Name),
+}
+```
+
 ### Agent
 
 A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
@@ -254,6 +275,7 @@ A conversation that remembers what was said: `let chat = Chat(tools: [GetOrder],
 - `Chat(List<Tool> tools = [], string system = "", string model = "default")`
 - `async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for a `T`, as `Agent.Run` does, with all that was said before. One question at a time: asked before the last was answered, it takes that one's place, which ends in an error.
 - `async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, and gives it as the model wrote it.
+- `async Stream<Result<ChatPart, AgentError>> Stream(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, as `Text` does, and gives it as the model writes it, with each tool it has run on the way: `await foreach (part in chat.Stream("Where is order 12?")) { ... }`. What a model says before it calls a tool is in it too. An answer that ends early ends in an `Err`, with what came of it before; without one, it is whole, and the conversation has it. The question is sent when the first of it is waited for, and leaving the loop stops it.
 - `string Save()`: The conversation as text, for `Chat.Open` to go on with. Keep it where only the program can write, its database, and never in a page: it says what the model has read, and whoever can change it can change that. Saved while a question is under way, it says of each call that hasn't been answered that it may have been made: this conversation may go on to make it. Two requests that open the same text each save their own, and the last one wins. The spec's chapter 5 shows how to let one in at a time.
 - `static Result<Chat, AgentError> Open(string saved, List<Tool> tools = [])`: A saved conversation, to go on with. `tools` are the program's tools today: the model goes on with those it was told of when it began, and one that is gone gives it an error. Text from outside is in it if it was when it was saved, or if a tool it used brings some today, or is gone.
 

@@ -6563,6 +6563,15 @@ export async function instantiate(given = {}) {
     }
     if (!cleaned) {
       cleaned = true;
+      // What its tasks wait for is let go, as when one is cancelled, or a program that has
+      // ended would stay until a server answered it. None of them goes on, since it is `over`.
+      for (const task of tasks.values()) {
+        try {
+          task.wake?.();
+        } catch {
+          // As below.
+        }
+      }
       for (const f of enders) {
         try {
           f();

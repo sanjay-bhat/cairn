@@ -6330,3 +6330,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A cost can be known too well.** A provider that says it read back more tokens than it was sent had them all charged at the cheap price. Usage that doesn't add up has no cost now.
 - **The tests passed without half of what they were for.** The agent took parts out of the shipped loader, and the hand-written trace still matched. `tests/traces/kinds.mjs` has the ways a call can end, one case each, and takes 25 parts out in turn to see that it notices.
 - **It needed room again:** 401 bytes over the limit with the fixes in. Three more parts are left out where nothing calls them, and the smallest conversation has 1,374 bytes to spare.
+
+## 2026-12-28: a crashed program that wouldn't leave
+
+- **What happened.** The same review noticed that a program which had crashed, and said so, was still there two minutes later: another of its tasks was waiting for a server that never answered. v0.1.6 does the same, and a crash during a nine-second sleep takes nine seconds to end.
+- **Why.** A task that is cancelled has whatever it waits for let go. A program that ends in a panic, or at a `?`, only marked its tasks as over, and Node waits for what is still open.
+- **Decided.** Ending lets go of every task's wait. The crash is over in the time it takes to say so.
+- **And a command nobody was listening to.** The trace's test for a program whose reader has gone failed under the npm command. `cairn run app.crn | head -1` ended there in Node's own stack trace, and every other command did too; the native command panicked for all but `run`. All of them end quietly with 141 now, the number `docs/commands.md` gave for `run`.

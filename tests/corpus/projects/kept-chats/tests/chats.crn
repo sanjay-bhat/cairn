@@ -1,0 +1,33 @@
+using Std.Db;
+using Std.Time;
+
+async Db Begun() uses Db {
+    let db = (await Db.Open()).Unwrap();
+    let _ = (await db.Execute($"insert into chats (id) values (1)")).Unwrap();
+    return db;
+}
+
+test "of two at once, one is told to wait, and nothing is lost" {
+    let db = await Begun();
+    let now = Time.Now();
+    let both = (await Task.All([Take(db, 1L, now), Take(db, 1L, now)])).Unwrap();
+    let took = both.Where(t => t is Some(_));
+    Assert.Equal(took.Count, 1);
+    Assert.Equal(await Keep(db, took[0].Unwrap(), "one turn"), Ok(true));
+    Assert.Equal((await Take(db, 1L, now)).Unwrap().Unwrap().Saved, "one turn");
+}
+
+test "one whose request died can be taken again, and what comes late isn't saved" {
+    let db = await Begun();
+    let now = Time.Now();
+    let first = (await Take(db, 1L, now)).Unwrap().Unwrap();
+    Assert.Equal(await Take(db, 1L, now.Plus(Duration.Minutes(5L))), Ok(None));
+    let later = (await Take(db, 1L, now.Plus(Duration.Minutes(7L)))).Unwrap().Unwrap();
+    Assert.Equal(await Keep(db, first, "too late"), Ok(false));
+    Assert.Equal(await Keep(db, later, "in time"), Ok(true));
+}
+
+test "there is no such conversation" {
+    let db = await Begun();
+    Assert.Equal(await Take(db, 2L, Time.Now()), Ok(None));
+}

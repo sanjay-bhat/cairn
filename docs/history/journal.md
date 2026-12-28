@@ -6267,3 +6267,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Slow to start.** A bundle that names 40,000 files took 33 seconds to be judged, since each was asked for in five ways. Each folder is read once now: 1.4 seconds. A run that writes nothing isn't judged at all.
 - **Small.** A reader who lost a race took a line with them: seven lines came out as 1, 3, 5, 7. Another person's `cairn.toml` in a shared `/tmp` was read as ours. And an old Georgian capital opened the database's log on one kind of disk.
 - **Windows passes npm's part.** The fault that kept `cairn run sub\app.crn` from starting is proven gone there. So the tests of files, which come after it there, ran on Windows with both reviews' additions for the first time, and found that `require("C:/lib/a.js")` wasn't seen as a path. It is now.
+
+## 2026-12-28: three faults found by asking about something else
+
+- **Attempt.** The maintainer asked how many of 24 Apache projects a Cairn program can work with. A fresh agent wrote small programs against stand-ins for five of them, and ran one behind the real Apache HTTP Server. The projects' own interfaces gave little trouble. Three things of ours did.
+- **Two requests on one saved conversation lost a turn.** Both opened the same text, both saved, and the last one won. Nothing said so, in the program or in the spec. It is worse than a lost question: what a tool did in that turn is forgotten too, so the model may do it again.
+- **Decided.** Chapter 5 shows how to let one request in at a time, by taking the conversation in the database before asking. A number that goes up with each save was the first idea, and it only finds out afterwards, when the tools have already run. `tests/corpus/projects/kept-chats` runs the code, and against a stand-in model the second tab was told to wait and no turn was lost.
+- **Streamed lines came much later than the spec said.** In a run whose host holds a key, a line that ends in a letter waits for one that doesn't. The spec said it waits for the next line. With lines of CSV that is 90 lines, or 1.9 seconds where it took 0.1 without a key. Decision 0111 has the 8 KB in it; the spec had lost it.
+- **Decided.** The spec says it as it is, and the code stays. Three attempts to hold fewer lines each let a key out.
+- **The spec said `Net` covers WebSockets.** Nothing in the library opens one. It says so now.

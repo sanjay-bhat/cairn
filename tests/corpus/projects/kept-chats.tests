@@ -1,0 +1,5 @@
+./tests/chats.crn
+  ok    of two at once, one is told to wait, and nothing is lost
+  ok    one whose request died can be taken again, and what comes late isn't saved
+  ok    there is no such conversation
+3 tests: all passed.

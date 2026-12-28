@@ -21,7 +21,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 
 | Capability | Grants |
 |---|---|
-| `Net` | Outbound HTTP and WebSocket connections, to the hosts a grant names or to any public one ([At run time](#at-run-time)) |
+| `Net` | Outbound HTTP requests, to the hosts a grant names or to any public one ([At run time](#at-run-time)). The library opens no WebSocket yet: a program that needs one binds JavaScript's |
 | `Serve` | Answering HTTP requests the host hands the program ([chapter 7](07-runtime.md#serving-http)). Being reached is a different risk from reaching out, so neither includes the other |
 | `Llm` | Model calls through the host's configured providers |
 | `Agent` | Running tools a model picks ([chapter 5](05-ai.md#agents)): `Agent.Run` and `Chat` need it beside `Llm`, and `Mcp.Answer`, whose model is somebody else's, alone. What each tool may do is what it uses, declared by whoever names it |

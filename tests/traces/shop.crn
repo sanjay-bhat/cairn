@@ -1,0 +1,43 @@
+// What a host is told of a program's calls (decision 0133), driven by `host.mjs`: from
+// functions two hosts call at once, from requests, from a call that is stopped, from tools an
+// agent of somebody else's runs, and from a tool that breaks.
+using Std.Agents;
+using Std.Http;
+using Std.Mcp;
+using Std.Time;
+
+uses Serve, Net, Agent;
+
+/// The status of what is at an address, three times at once.
+public async List<int> Three(string url) uses Net {
+    let all = [Status(url), Status(url), Status(url)];
+    var got: List<int> = [];
+    foreach (one in all) {
+        got.Add(await one);
+    }
+    return got;
+}
+
+async int Status(string url) uses Net => match await Http.Get(url) {
+    Ok(r) => r.Status,
+    Err(_) => -1,
+};
+
+/// Asked for, and left before it answers.
+public async bool Left(string url) uses Net, Clock => (await Status(url).WithTimeout(Duration.Milliseconds(100L))) is Err(_);
+
+/// Fetch an address.
+[Tool(readOnly: false)]
+async int Fetch(string url) uses Net => await Status(url);
+
+/// Break half way.
+[Tool]
+string Break(string how) => panic($"hush, says {how}");
+
+await Http.Serve(request => {
+    if (request.Method == "POST") {
+        return await Mcp.Answer(request, [Fetch, Break], name: "shop");
+    }
+    Log.Info($"handling");
+    return Response.Text($"{await Status(request.Query("url") ?? "")}");
+});

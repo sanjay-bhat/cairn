@@ -104,7 +104,8 @@ stderr and you have the access log; there is nothing to configure.
 - `CAIRN_LOG_STREAM=stdout` sends the records to stdout instead.
 - A panic's message, its stack and any Cairn name stay in the log, under the request's id,
   as one `FATAL` record with the trail of what led to it (`cairn.crumbs`: the request's log
-  calls and requests out, names and numbers only). The `500` carries the id and nothing
+  calls, and its calls of models, tools, the database, files and addresses, names and
+  numbers only). The `500` carries the id and nothing
   else, in `X-Request-Id` and in its body.
 - Every record of a request carries `trace_id` and `span_id`
   ([decision 0087](decisions/0087-logs-and-tracing-as-built.md)). A proxy or a service that
@@ -114,6 +115,33 @@ stderr and you have the access log; there is nothing to configure.
   services. With nothing listed, no trace id leaves the machine.
 - `[log] crumbs = 50` in `cairn.toml` sets the trail's length (`0` turns it off), and
   `[log] release = "info"` leaves `Log.Debug` out of `cairn build --release`.
+
+**What a run did, and what it cost,** is another file, which you ask for:
+
+```bash
+node app.mjs --grant "Db,Llm,Agent" --trace calls.jsonl
+```
+
+It gets a line for each call of a model, a tool, the database, an address or a file, as it
+ends, with the `trace_id` of the request it was for ([chapter 7](../spec/07-runtime.md#what-a-run-did),
+[decision 0133](decisions/0133-traces-and-costs.md)). Put each model's `price` in `cairn.toml`,
+or in `--model`, and a line says what a question cost. Nothing anybody asked, was answered
+or saved is in it. Still, it says what your service did and when, and which hosts it asked,
+so keep it where you keep the logs, one file for each program that runs. It can't be in a
+folder the program is granted, and don't move it into one either. The file grows until you
+move it away, and a moved file is only let go of at a restart. A server that runs for months
+is better off handing the lines to what you have already:
+`instantiate({ trace: (line) => ... })`.
+
+What did each model cost, by its name in your project, and how many of its calls have a cost
+nobody knows?
+
+```bash
+jq -s 'map(select(.llm)) | group_by(.llm) | map({(.[0].llm): {cost: (map(.cost // 0) | add), unknown: (map(select(.cost == null)) | length)}}) | add' calls.jsonl
+```
+
+That is all the file has. For one day, write `select(.llm and (.at | startswith("2026-12-28")))`
+in place of `select(.llm)`: the times are in UTC.
 
 ## 6. Stopping
 

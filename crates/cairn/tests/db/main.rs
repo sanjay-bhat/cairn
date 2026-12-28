@@ -495,7 +495,11 @@ Console.Print($"{await db.Query<Count>("select id as n from users where email = 
         assert!(said.contains("Refused"), "{said}");
     }
     // And says it writes: only the host's grant is left to stop it.
-    let edited = replaced(&edited, b" \",\"kind\":\"read\"", b"\",\"kind\":\"write\"");
+    let edited = replaced(
+        &edited,
+        b" \",\"kind\":\"select\"",
+        b" \",\"kind\":\"delete\"",
+    );
     std::fs::write(shop.dir.join("p.wasm"), &edited).unwrap();
     let said = run("Db.Read");
     assert!(said.contains("Refused"), "{said}");

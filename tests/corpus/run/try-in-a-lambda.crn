@@ -1,0 +1,39 @@
+// `?` in a lambda leaves the lambda, and turns the error into the one the lambda fails with,
+// whether its body says which or what is around it does.
+enum Low { Bad }
+
+enum High {
+    Worse(string Was),
+
+    public static High From(Low e) => High.Worse($"{e}");
+}
+
+Result<int, Low> Small(int n) => if (n > 0) Ok(n) else Err(Low.Bad);
+Result<int, High> Big(int n) => Ok(n);
+async Result<int, Low> Later(int n) => Small(n);
+
+Console.Print([Some(1), None].Select(n => Some(n? + 1)));
+
+let own = (int n) => {
+    let small = Small(n)?;
+    return Big(small);
+};
+Console.Print($"{own(0)}, {own(1)}");
+
+List<Result<int, High>> Around() => [0, 1].Select(n => {
+    let small = Small(n)?;
+    return Ok(small);
+});
+Console.Print(Around());
+
+List<Result<int, Low>> Same() => [0, 1].Select(n => {
+    let small = Small(n)?;
+    return Ok(small);
+});
+Console.Print(Same());
+
+let first = await Task.All([0, 1].Select(n => {
+    let small = (await Later(n))?;
+    return Big(small);
+}));
+Console.Print(first);

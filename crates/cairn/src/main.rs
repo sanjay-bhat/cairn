@@ -856,6 +856,9 @@ struct BuildOptions {
     /// `cairn build --steps`: a module that counts its steps (decision 0093). `cairn run
     /// --steps 1000`: that many, and the run stops at the next.
     steps: Option<u64>,
+    /// `cairn run --trace calls.jsonl`: where a line for each call it makes goes (decision
+    /// 0133).
+    trace: Option<String>,
     /// `cairn run -- data --all`: what the program is handed, its `args` (decision 0132).
     own: Vec<String>,
 }
@@ -864,7 +867,7 @@ struct BuildOptions {
 /// both, and so does most of what people type every day.
 fn equals_apart(args: &[String]) -> Vec<String> {
     let valued = [
-        "--grant", "--secret", "--model", "--module", "--listen", "--steps",
+        "--grant", "--secret", "--model", "--module", "--listen", "--steps", "--trace",
     ];
     args.iter()
         .flat_map(|a| match a.split_once('=') {
@@ -933,6 +936,16 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 _ => {
                     return Err(Outcome::usage(
                         "error: `--listen` needs an address, like `--listen 127.0.0.1:8080`".into(),
+                    ))
+                }
+            },
+            "--trace" if !allow_out => match it.next() {
+                Some(file) if !file.is_empty() && !file.starts_with('-') => {
+                    o.trace = Some(file.clone())
+                }
+                _ => {
+                    return Err(Outcome::usage(
+                        "error: `--trace` needs a file to write, like `--trace calls.jsonl`".into(),
                     ))
                 }
             },
@@ -1927,6 +1940,9 @@ fn run_command(args: &[String]) -> Outcome {
         if let Some(address) = &o.listen {
             command.arg("--listen").arg(address);
         }
+        if let Some(file) = &o.trace {
+            command.arg("--trace").arg(file);
+        }
         if !o.own.is_empty() {
             command.arg("--").args(&o.own);
         }
@@ -2210,7 +2226,29 @@ fn mcp_root(args: &[String]) -> Option<Option<&str>> {
     Some(root)
 }
 
+/// Ends the command without a word where whoever read its output has gone, as `| head` does:
+/// `println!` panics there. The number is the one a shell gives for that, and the one a
+/// program that `cairn run` started ends with (docs/commands.md).
+fn quiet_when_nobody_reads() {
+    let told = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let said = panic.payload().downcast_ref::<String>();
+        // 32 is a broken pipe on Linux and macOS; 109 and 232 are Windows's words for one.
+        let gone = said.is_some_and(|s| {
+            s.starts_with("failed printing to std")
+                && ["32)", "109)", "232)"]
+                    .iter()
+                    .any(|n| s.ends_with(&format!("(os error {n}")))
+        });
+        if gone {
+            std::process::exit(141);
+        }
+        told(panic);
+    }));
+}
+
 fn main() -> ExitCode {
+    quiet_when_nobody_reads();
     // A word that isn't text, as a file's name may be on Linux, is read as Node reads one.
     let args: Vec<String> = std::env::args_os()
         .skip(1)
@@ -3362,6 +3400,9 @@ mod tests {
         };
         write("src/net/fetch.crn", "public string Fetch(string url) uses Net => url;\n\npublic record Client(string Base) {\n    public string Get(string path) uses Net => Fetch(Base + path);\n}\n");
         write("src/catalog.crn", "using Acme.Net;\n\npublic List<string> Load() uses Net => [Fetch(\"a\"), Client(\"b\").Get(\"/c\")];\n\nint Unused() uses Llm => 1;\n");
+        // What a `?` calls has no name where it is called.
+        write("src/net/late.crn", "public enum Low {\n    Bad\n}\n\npublic enum Late {\n    At(int Second),\n\n    public static Late From(Low e) uses Clock => Late.At(1);\n}\n");
+        write("src/ask.crn", "using Acme.Net;\n\nResult<int, Low> Small() => Err(Low.Bad);\n\npublic Result<int, Late> Ask() uses Clock => Ok(Small()?);\n\npublic List<Result<int, Late>> Each() uses Clock => [1].Select(n => {\n    let r: Result<int, Late> = Ok(Small()? + n);\n    return r;\n});\n");
         write("src/main.crn", "let films = Acme.Load();\nConsole.Print(films[0]);\nlet one: int? = Some(1);\nConsole.Print(one.Unwrap());\n");
         write(
             "tests/catalog.crn",
@@ -3384,6 +3425,16 @@ mod tests {
         assert!(fetch.contains("\n  ← Client.Get ("), "{fetch}");
         assert!(fetch.contains("\n    ← the program ("), "{fetch}");
         assert!(fetch.contains("\n    ← test \"loads\" ("), "{fetch}");
+        let clock = run(&args(&["why", "Clock", &d]));
+        let from = clock
+            .stdout
+            .split("\n\n")
+            .find(|b| b.starts_with("Late.From "))
+            .unwrap();
+        assert!(
+            from.contains("\n  ← Ask (") && from.contains("\n  ← Each ("),
+            "{from}"
+        );
         let llm = run(&args(&["why", "Llm", &d]));
         assert!(
             llm.stdout.contains("Unused (") && llm.stdout.contains("(nothing here calls it)"),

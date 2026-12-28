@@ -351,10 +351,10 @@ const dbSection = (given) => {
   if (given.v !== 1 || given.dialect !== "sqlite") throw dbRefused("the program's list of statements is for another database, or a newer host");
   const migrations = list(given.migrations).map((m) => ({ number: m?.number, name: text(m?.name), sha256: text(m?.sha256) }));
   const statements = list(given.statements).map((s) => {
-    if (s?.kind !== "read" && s?.kind !== "write") throw wrong();
+    if (!["select", "insert", "update", "delete"].includes(s?.kind)) throw wrong();
     return {
       sql: text(s.sql),
-      writes: s.kind === "write",
+      writes: s.kind !== "select",
       params: list(s.params).map((p) => ({ type: type(p?.type), list: p.list === true })),
       columns: list(s.columns).map((c, i) => ({
         key: text(c?.key),

@@ -1,0 +1,14 @@
+error[C0214]: `?` on an Option needs the lambda to return an Option, but it returns `int`
+  --> errors/C0214-lambda-gives-no-result.crn:3:62
+   |
+ 3 | let total = ["1", "x"].Select(a => int.Parse(a)).Select(n => n? * 2).Sum();
+   |                                                              ^^ can't return early from here
+   = note: in a lambda, `?` leaves the lambda and not what is around it: give its value as `Some(...)`, or deal with the failure here, with `match` or `??`
+
+error[C0214]: `?` on an Option needs the lambda to return an Option, but it returns `int`
+  --> errors/C0214-lambda-gives-no-result.crn:4:26
+   |
+ 4 | let half = (string s) => int.Parse(s)? / 2;
+   |                          ^^^^^^^^^^^^^ can't return early from here
+   = note: in a lambda, `?` leaves the lambda and not what is around it: give its value as `Some(...)`, or deal with the failure here, with `match` or `??`
+

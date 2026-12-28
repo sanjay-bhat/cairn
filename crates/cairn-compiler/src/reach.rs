@@ -38,6 +38,8 @@ pub struct Reader<'a> {
     db: &'a Database,
     sources: HashMap<String, SourceFile>,
     symbols: HashMap<String, Vec<Symbol>>,
+    /// Who calls each `From` by a `?`, by its file and where its name is written.
+    conversions: Option<HashMap<(String, u32), Vec<Holder>>>,
 }
 
 impl<'a> Reader<'a> {
@@ -46,6 +48,7 @@ impl<'a> Reader<'a> {
             db,
             sources: HashMap::new(),
             symbols: HashMap::new(),
+            conversions: None,
         }
     }
 
@@ -107,6 +110,32 @@ impl<'a> Reader<'a> {
                 name_span: None,
             },
         }
+    }
+
+    /// Who calls the `From` named at `at` in `path` by a `?`, in the files a question about
+    /// `path` covers.
+    fn converted(&mut self, path: &str, at: u32) -> Vec<Holder> {
+        if self.conversions.is_none() {
+            let (files, _) = self.db.covered(path);
+            let mut by: HashMap<(String, u32), Vec<Holder>> = HashMap::new();
+            for file in &files {
+                for (mark, from) in &self.db.analysis(file).conversions {
+                    // The standard library's are past every file of the project.
+                    let Some(there) = files.get(from.file()) else {
+                        continue;
+                    };
+                    let Some(name) = self.holder(there, from.local()).name_span else {
+                        continue;
+                    };
+                    let who = self.holder(file, mark.local());
+                    by.entry((there.clone(), name.start)).or_default().push(who);
+                }
+            }
+            self.conversions = Some(by);
+        }
+        let by = self.conversions.as_ref();
+        by.and_then(|by| by.get(&(path.to_string(), at)).cloned())
+            .unwrap_or_default()
     }
 
     /// Every place that mentions the declaration named at `at` in `path`.
@@ -255,18 +284,8 @@ fn chains(
         return Vec::new();
     }
     seen.push(key);
-    let mut callers: Vec<Holder> = Vec::new();
-    for p in r.uses(&h.path, at.start) {
-        let c = r.holder(&p.path, p.span);
-        // A place that is the holder's own name declares it (a method implementing an
-        // interface's, say): it calls nothing.
-        let declares = c.path == p.path && c.name_span == Some(p.span);
-        if !declares && !callers.contains(&c) && !(c.path == h.path && c.name_span == h.name_span) {
-            callers.push(c);
-        }
-    }
     let mut out = Vec::new();
-    for c in callers {
+    for c in callers(h, r) {
         if *budget == 0 {
             out.push(Chain {
                 holder: Holder {
@@ -931,8 +950,15 @@ fn callers(h: &Holder, r: &mut Reader) -> Vec<Holder> {
     let mut out: Vec<Holder> = Vec::new();
     for p in r.uses(&h.path, at.start) {
         let c = r.holder(&p.path, p.span);
+        // A place that is the holder's own name declares it (a method implementing an
+        // interface's, say): it calls nothing.
         let declares = c.path == p.path && c.name_span == Some(p.span);
         if !declares && !out.contains(&c) && !(c.path == h.path && c.name_span == h.name_span) {
+            out.push(c);
+        }
+    }
+    for c in r.converted(&h.path, at.start) {
+        if !out.contains(&c) && !(c.path == h.path && c.name_span == h.name_span) {
             out.push(c);
         }
     }

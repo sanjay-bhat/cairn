@@ -1,0 +1,16 @@
+error[C0261]: `Called` calls `f`, which uses Clock
+  --> errors/C0261-lambda-question-mark.crn:24:12
+   |
+24 |     return f(0) is Ok(_);
+   |            ^^^^ uses Clock
+help: declare it on `Called`
+19 | bool Called() uses Clock {
+
+error[C0261]: `Handed` gives `Select` a function that uses Clock
+  --> errors/C0261-lambda-question-mark.crn:27:51
+   |
+27 | List<Result<int, High>> Handed() => [0, 1].Select(n => if (n == 7) Big(n) else Ok(Small(n)?));
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this function uses Clock
+help: declare it on `Handed`
+27 | List<Result<int, High>> Handed() uses Clock => [0, 1].Select(n => if (n == 7) Big(n) else Ok(Small(n)?));
+

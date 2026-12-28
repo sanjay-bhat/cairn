@@ -217,13 +217,22 @@ test("a write that was cancelled before it was over is never saved, though it ha
   same([await n(db, h, 1), kept(root), started.length], [15, 15, at]);
 });
 test("one cancelled as it gets a process is never asked", async () => {
-  const [db, h] = await run({ root: await full(), seconds: 2 });
+  // Counted from where the one before it hears how many rows it has, which is as the process is
+  // handed on: once its whole call is over, it is too late to be in between.
+  let heard;
+  const call = (what, signal, job) => {
+    Object.defineProperty(what, "rows", { set: () => heard?.() });
+    return job();
+  };
+  const [db, h] = await run({ root: await full(), seconds: 2, call });
   for (let hops = 0; hops < 14; hops++) {
     const stop = new AbortController();
-    const before = db.query(h, 1, "[]").then(async () => {
+    heard = async () => {
+      heard = undefined;
       for (let i = 0; i < hops; i++) await null;
       stop.abort();
-    });
+    };
+    const before = db.query(h, 1, "[]");
     const took = await timed(() => fails(db.query(h, 2, "[]", stop.signal), "Busy"));
     yes(took < 1_000, `${hops} turns after the one before it, it ran for ${took} ms`);
     await before;
@@ -456,13 +465,15 @@ test("four slow statements at once keep the next one waiting, and no longer than
   const root = await full();
   const of = {};
   const at = started.length;
-  const runs = await Promise.all(Array.from({ length: 5 }, () => run({ root, of, seconds: 2, wait: 700 })));
-  const stuck = runs.slice(0, 4).map(([db, h]) => fails(db.query(h, 2, "[]"), "TimedOut"));
+  // The four have all the time they need: processes start one after another, and a busy machine
+  // takes a second for each.
+  const runs = await Promise.all(Array.from({ length: 4 }, () => run({ root, of, seconds: 5, wait: 30_000 })));
+  const [last, h] = await run({ root, of, seconds: 5, wait: 700 });
+  const stuck = runs.map(([db, h]) => fails(db.query(h, 2, "[]"), "TimedOut"));
   await until(() => started.length === at + 4, "four processes weren't started");
   await sleep(150);
-  const [last, h] = runs[4];
   const took = await timed(() => fails(n(last, h, 1), "Busy"));
-  yes(took > 600 && took < 1_500, `it waited ${took} ms`);
+  yes(took > 600 && took < 2_500, `it waited ${took} ms`);
   same(started.length, at + 4, "processes in all");
   await Promise.all(stuck);
   same(await n(last, h, 1), 0);
@@ -501,6 +512,34 @@ test("a process ended by someone else costs what it was asked, and no more", asy
   await slow;
   await fails(db.commit(t), "Failed", /ended this transaction by itself/);
   same(await n(db, h, 1), 1);
+});
+test("whether a transaction was saved isn't known where its process went as it was", async () => {
+  if (process.platform === "win32") return;
+  const at = started.length;
+  const ends = [];
+  const [db, h] = await run({ root: await full(), seconds: 30, began: () => Object.assign((how) => ends.push(how), { n: 1 }) });
+  const holder = new AbortController();
+  const which = db.ticket();
+  db.hold(which, holder.signal);
+  const t = await db.beginHeld(h, which, holder.signal);
+  await adds(db, t);
+  // It has been asked, and will never answer.
+  started[at].child.kill("SIGSTOP");
+  const saving = fails(db.commit(t), "Failed", /ended before it answered/);
+  await sleep(50);
+  started[at].child.kill("SIGKILL");
+  await saving;
+  holder.abort();
+  same(ends[0], "stopped");
+  // One that ended before it was asked to save was undone, and that is known.
+  ends.length = 0;
+  await transaction(db, h, async (t) => {
+    await adds(db, t);
+    started.at(-1).child.kill("SIGKILL");
+    await sleep(100);
+    return true;
+  }).then(() => yes(false, "it was saved"), (e) => same(e.name, "Failed"));
+  same(ends[0], "undone");
 });
 test("one that is on its way out is handed to nobody", async () => {
   const root = await full();

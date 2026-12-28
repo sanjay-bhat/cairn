@@ -425,6 +425,47 @@ const ready = async (folder, grants, given = {}, database) => {
   return makeFiles(system, got.given);
 };
 
+test("a run's trace is no file in a folder the program was granted", async () => {
+  const root = project();
+  fs.mkdirSync(join(root, "logs"));
+  const NO = /no program reads or writes its own: name a file outside it, or one whose name starts with a dot/;
+  // Whether or not it is there yet.
+  for (const at of ["data/calls.jsonl", "data/deep/calls.jsonl", "data/a.txt"]) {
+    for (const grant of ["Fs(./data)", "Fs.Read(./data)", "Fs.Write(./data)", "Fs.Read(.)"]) await fails(ready(root, ["Fs.Read(./logs)", grant].slice(grant === "Fs.Read(.)" ? 1 : 0), { trace: join(root, at) }), "Refused", NO, `${grant}, ${at}`);
+  }
+  for (const at of ["calls.jsonl", "logs/calls.jsonl", "data-calls.jsonl", "data/.calls.jsonl", "data/.traces/calls.jsonl"]) await ready(root, ["Fs(./data)"], { trace: join(root, at) });
+  if (process.platform === "win32") return;
+  // By another way there.
+  fs.symlinkSync("../data", join(root, "logs/there"));
+  await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/there/calls.jsonl") }), "Refused", NO, "through a link");
+  fs.symlinkSync("../data/a.txt", join(root, "logs/a.jsonl"));
+  await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/a.jsonl") }), "Refused", NO, "a link to it");
+  fs.symlinkSync("../data/new.jsonl", join(root, "logs/b.jsonl"));
+  fs.symlinkSync("b.jsonl", join(root, "logs/c.jsonl"));
+  for (const at of ["b", "c"]) await fails(ready(root, ["Fs(./data)"], { trace: join(root, `logs/${at}.jsonl`) }), "Refused", NO, `${at}, a link to what isn't there yet`);
+  // `..` goes up from where a link led, whatever the path reads like.
+  fs.symlinkSync("../data/deep", join(root, "logs/deep"));
+  await fails(ready(root, ["Fs(./data)"], { trace: `${root}/logs/deep/../calls.jsonl` }), "Refused", NO, "up from a link");
+  await ready(root, ["Fs(./data/deep)", "Fs(./logs)"], { trace: `${root}/logs/deep/../calls.jsonl` });
+  // One that leads round and round is nobody's file.
+  fs.symlinkSync("round.jsonl", join(root, "logs/round.jsonl"));
+  await ready(root, ["Fs(./data)"], { trace: join(root, "logs/round.jsonl") });
+  // A name of the folder's that says nothing of its other one.
+  if (process.platform === "darwin") {
+    for (const d of ["data", "data/deep"]) {
+      const { dev, ino } = fs.statSync(join(root, d));
+      await fails(ready(root, ["Fs(./data)"], { trace: `/.vol/${dev}/${ino}/calls.jsonl` }), "Refused", NO, `${d}, by its number`);
+    }
+    await fails(ready(root, ["Fs(./data)"], { trace: `/System/Volumes/Data${fs.realpathSync(root)}/data/calls.jsonl` }), "Refused", NO, "by the disk's own path");
+  }
+  // And one file with two names.
+  fs.writeFileSync(join(root, "logs/two.jsonl"), "");
+  await ready(root, ["Fs(./data)"], { trace: join(root, "logs/two.jsonl") });
+  fs.linkSync(join(root, "logs/two.jsonl"), join(root, "data/two.jsonl"));
+  await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/two.jsonl") }), "Refused", /is a file with a second name/);
+  await ready(root, [], { trace: join(root, "logs/two.jsonl") });
+});
+
 test("a project's own parts are found, whoever starts the program and from where", async () => {
   const root = project();
   for (const d of ["db", "tests", "tools"]) fs.mkdirSync(join(root, d));
@@ -1015,13 +1056,22 @@ const DEFENCES = {
   ],
   "a folder above the granted one, swapped for a link, isn't followed": [
     cut("the open folder says where it is", "if ((await fs.readlink(`/proc/self/fd/${at.fd}`)) !== real) throw linked(name);", ""),
-    cut("nothing is asked by its path alone", "await within(p, [], async (folder) => said(await fs.stat(folder.of(), { bigint: true })))", "said(await fs.stat(p.real, { bigint: true }))"),
+    cut("nothing is asked by its path alone", "await within(p, [], async (folder) => about(await fs.stat(folder.of(), { bigint: true })))", "about(await fs.stat(p.real, { bigint: true }))"),
   ],
   "the database is found by the program's host, or in the project's own settings": [
     cut("in the settings", "if (named !== undefined) await keep(at, named);", ""),
     cut("with the compiler's spaces", 'manifest.replaceAll("\\u0085", " ")', "manifest"),
     cut("by its host", 'if (typeof file === "string") await keep(own(database, "root") ?? base, file);', ""),
     cut("where it really is", "await fs.realpath(at).catch(() => at));", "at);"),
+  ],
+  "a run's trace is no file in a folder the program was granted": [
+    cut("it is looked for in each", "throw filesFail(\"Refused\", `the trace \\`${trace}\\` would", "if (false) throw filesFail(\"Refused\", `the trace \\`${trace}\\` would"),
+    cut("where a link leads", "if (to === null) break;\n    at = path.isAbsolute(to)", "break;\n    at = path.isAbsolute(to)"),
+    cut("up from where it led", "    at = folder + path.sep + path.basename(at);", "    at = path.resolve(at);"),
+    cut("by the folder's number", "!above.includes(await filesNumber(fs, g.real))", "true"),
+    cut("and those above it", "above.push(n);\n  return", "{\n    above.push(n);\n    break;\n  }\n  return"),
+    cut("one file with two names", "there.nlink > 1", "there.nlink > 9"),
+    cut("but one no program sees", "path.relative(g.real, at).split(path.sep).some(filesHidden) :", "false :"),
   ],
   "nobody is told to grant the lot": [cut("the folder is one to name", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", 'folder === "."')],
   "a path of many dots is answered at once": [cut("each part ends where the next begins", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", "/^((\\.\\.?\\/?)+|([a-z]:)?\\/?)$/i.test(folder)")],
@@ -1067,7 +1117,7 @@ const DEFENCES = {
   ],
 };
 // Which can only be seen to be missing on some systems.
-const ONLY = { "the open folder says where it is": process.platform === "linux", "by a Mac's other place for it": process.platform === "darwin", "in a folder with two names": process.platform === "darwin", "nor in what a Mac writes for a dot": process.platform === "darwin", "while it is read, whatever it says it holds": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
+const ONLY = { "the open folder says where it is": process.platform === "linux", "by a Mac's other place for it": process.platform === "darwin", "in a folder with two names": process.platform === "darwin", "by the folder's number": process.platform === "darwin", "and those above it": process.platform === "darwin", "nor in what a Mac writes for a dot": process.platform === "darwin", "while it is read, whatever it says it holds": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
 
 const defences = async () => {
   const src = fs.readFileSync(join(SOURCE, "files.mjs"), "utf8");
@@ -1090,7 +1140,13 @@ const defences = async () => {
       console.log(code === 0 ? `STILL PASSES without: ${d.name}` : `ok: without "${d.name}", "${d.by}" ${code === null ? "hangs" : "fails"}`);
     }
   };
-  await Promise.all([some(), some(), some()]);
+  // A test that always fails would seem to need every defence: with nothing taken out, all pass.
+  const whole = () => new Promise((r) => spawn(process.execPath, [self], { stdio: ["ignore", "inherit", "inherit"] }).on("exit", r));
+  const [plain] = await Promise.all([whole(), some(), some(), some()]);
+  if (plain !== 0) {
+    console.log("\nThe tests fail with nothing taken out.");
+    return 1;
+  }
   console.log(kept === 0 ? `\nok: each of ${all.length} defences is needed by its test` : `\n${kept} can be taken out unseen.`);
   return kept === 0 ? 0 : 1;
 };

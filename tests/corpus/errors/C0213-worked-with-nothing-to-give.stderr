@@ -1,0 +1,14 @@
+error[C0213]: this returns `Result<void, string>`, so `return` needs a value
+  --> errors/C0213-worked-with-nothing-to-give.crn:5:9
+   |
+ 5 |         return;
+   |         ^^^^^^ missing value
+help: say that it worked
+ 5 |         return Ok(());
+
+error[C0213]: `SaveAll` returns `Result<void, string>`, but can reach its end without returning a value
+  --> errors/C0213-worked-with-nothing-to-give.crn:13:1
+   |
+13 | }
+   | ^ add `return Ok(());` before this
+

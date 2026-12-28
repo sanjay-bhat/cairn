@@ -45,13 +45,16 @@ jobs:
       - run: wasm-opt --version && node --version
       # Fail, rather than skip, the tests that need Node or wasm-opt.
       - run: cargo test --locked
+        id: built
         env:
           CAIRN_REQUIRE_NODE: "1"
           CAIRN_REQUIRE_WASM_OPT: "1"
+      # From here on a step runs though one before it failed, so one run says all that is wrong.
       # Decision 0113: what the compiler takes for SQL, the real SQLite prepares, with the
       # rows and the nulls it said; and the host holds a database to its grant. The queries
       # are others on each run: the seed is printed, and makes them again.
       - name: The database's two halves against the real SQLite
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: |
           cargo build --locked -p cairn-compiler --example sql_check
           echo "seed ${{ github.run_number }}"
@@ -65,11 +68,25 @@ jobs:
       # A program is held to the folders it was granted (decision 0132), with another program
       # swapping a folder for a link all the while; and each defence taken out in turn.
       - name: Files are held to their folder
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: |
           node scripts/test-files.mjs
           node scripts/test-files.mjs --way after
           node scripts/test-files.mjs --defences
+      # Each call's line says how it ended (decision 0133): each part of that taken out in turn.
+      - name: What a run did is told as it was
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: |
+          here=$PWD
+          at=$(mktemp -d)
+          cp -R tests/traces/kinds/. "$at"
+          mkdir "$at/out"
+          cd "$at"
+          "$here/target/debug/cairn" db migrate --apply
+          "$here/target/debug/cairn" build -o out/kinds.wasm
+          node "$here/tests/traces/kinds.mjs" out/kinds.mjs . --defences
       - name: Run the examples that compile, with and without --release
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: |
           for f in examples/01-hello.crn examples/11-numbers.crn; do
             for mode in "" --release; do
@@ -79,29 +96,49 @@ jobs:
             done
           done
       - name: The examples' and the corpus's test blocks pass
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         # `10-ai-eval.crn` shows an `eval`, which nothing runs yet: `cairn test` ends with 1 on it.
         run: cargo run --quiet --locked -- test $(find examples -maxdepth 1 -name '[0-9]*' ! -name 10-ai-eval.crn) tests/corpus/run
       - name: The film recommender gives the Rust version's answers
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         # It reads its 4,803 films from a file, and its tests from their copy of it (0132).
         run: cargo run --quiet --locked -- test apps/films
       - name: The examples and the corpus are formatted
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         # The benchmark's kept attacks are left as a review wrote them (decision 0095).
         run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site $(find bench -name '*.crn' -not -path '*/attacks/*' | sort)
       # Decision 0074: a stale example in the spec teaches every model the wrong thing.
       - name: Every code block in the spec, the guide and the primer checks
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: python3 scripts/check-spec-code.py target/debug/cairn
       - name: The standard library's page is what its source says
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: python3 scripts/std_reference.py --check
       # The home page's demos, errors and fixes all come from running the compiler.
       # Building it also builds the compiler for the browser and checks the size budgets
       # (decision 0007).
       - name: The website builds, within the size budgets
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
       # Decision 0058: the home page says each thing in few words; this counts them.
       - name: The home page keeps to its word budget
         run: python3 scripts/check-words.py target/site/index.html
       - name: The playground's compiler checks, builds, formats and runs programs
         run: node scripts/test-playground.mjs target/site
+      # The page itself, in browsers, with the headers it is published with: v0.1.5's ran
+      # nothing, and every test of its parts in Node had passed.
+      - name: The playground runs programs in Chromium and Firefox
+        timeout-minutes: 10
+        run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-cairn > /dev/null
+          npm ci --prefix tests/hosts --ignore-scripts --no-audit --no-fund
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          for try in 1 2 3; do
+            tests/hosts/node_modules/.bin/playwright-core install --with-deps chromium firefox && break
+            [ "$try" = 3 ] && exit 1
+            sleep 10
+          done
+          node scripts/test-play-page.mjs target/site chromium,firefox
       # The History pages' search runs in the browser: it must never read a query or the
       # index as HTML or as a pattern, and the pages keep the site's Content-Security-Policy.
       - name: The History pages' search finds things and refuses hostile input

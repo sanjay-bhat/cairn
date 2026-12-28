@@ -12,6 +12,11 @@ repository = "https://github.com/sanjay-bhat/cairn"
 lto = true
 codegen-units = 1
 
+# The fuzzer: fast, with what only debug builds check (`unfollowed.rs`).
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+
 # The compiler built for the browser (`scripts/build-site.py` builds it): small first.
 [profile.browser]
 inherits = "release"

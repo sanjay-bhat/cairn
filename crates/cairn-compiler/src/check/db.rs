@@ -44,7 +44,7 @@ pub(super) struct Asked {
 #[derive(Debug, PartialEq)]
 pub struct Statement {
     pub sql: String,
-    pub kind: Kind,
+    pub does: &'static str,
     pub tables: Vec<String>,
     /// Each hole: the type its value has, and the host's word for one of it.
     pub params: Vec<Value>,
@@ -209,7 +209,7 @@ impl Checker<'_> {
         if let (true, Some(columns)) = (whole, columns) {
             let statement = Statement {
                 sql: checked.sql,
-                kind: checked.kind,
+                does: checked.does,
                 tables: checked.tables.into_iter().map(|(name, _)| name).collect(),
                 params,
                 columns,

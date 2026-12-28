@@ -8,7 +8,8 @@
 //
 //   node scripts/build-npm.mjs && node scripts/test-npm.mjs [--cairn target/release/cairn]
 
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,6 +49,28 @@ const same = (what, a, given) => {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
+}
+
+// Whoever read the output has gone: nothing is said, by the command or by a program it runs.
+if (process.platform !== "win32") {
+  const hello = join(root, "examples/01-hello.crn");
+  for (const args of [["--help"], ["check", "--format", "json", hello], ["run", hello]]) {
+    const child = spawn(process.execPath, [npm, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.destroy();
+    let said = "";
+    child.stderr.setEncoding("utf8").on("data", (text) => (said += text));
+    const [code, signal] = await once(child, "close");
+    if (code !== 141 || said !== "") bad.push(`${args[0]} with its reader gone: ${signal ?? code}: ${said}`);
+  }
+}
+
+// A run's trace (decision 0133): what the native command is held to by `crates/cairn/tests/traces.rs`.
+{
+  const at = mkdtempSync(join(tmpdir(), "cairn-traces-"));
+  cpSync(join(root, "tests/traces/claims"), at, { recursive: true });
+  const r = spawnSync(process.execPath, [join(root, "tests/traces/claims.mjs"), "--", process.execPath, npm], { cwd: at, encoding: "utf8" });
+  if (r.status !== 0 || r.stdout.trim() !== "ok") bad.push(`run --trace: ${r.stdout}${r.stderr}`);
+  rmSync(at, { recursive: true, force: true, maxRetries: 5 });
 }
 
 // Files, the words after `--` and the input (decision 0132): `tests/host/notes.mjs`, held to

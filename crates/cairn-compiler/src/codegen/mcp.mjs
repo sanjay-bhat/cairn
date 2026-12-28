@@ -319,11 +319,13 @@ OWN_MODULES["cairn:mcp"] = {
       // when the tool is over: until the answer is sent, the program may still break.
       if (!ctx.root.tool) putOwn(ctx.root, "tool", { __proto__: null, name: made.Tool, broke: mcpGave(made.Answer, MCP_BROKE, true) });
       ctx.talk = { above: ctx.talk, seen: true, brought: true };
+      toolBegan(hooks, { tool: made.Tool, changes: tools.find((t) => t.Name === made.Tool)?.Changes });
       return made;
     },
-    gave: (asked, text, failed) => {
+    gave: (asked, text, failed, ran) => {
       const ctx = hooks.context();
       ctx.talk = ctx.talk?.above;
+      toolOver(hooks, ran ? (failed ? "failed" : "ok") : "unfit");
       return mcpGave(asked, text, failed);
     },
     over: (said) => mcpOwn !== null && said === mcpOwn,

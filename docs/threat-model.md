@@ -95,6 +95,7 @@ What holds:
 - **Nothing runs what a model picks without saying so.** Whoever does declares `Agent`, and no function type without it can hold such a function, wherever its tools came from. What a tool uses is declared by whoever names it, so `cairn why Net` finds that place and `cairn why Agent` the places where a model picks. The host grants each by name.
 - **A conversation doesn't forget that outside text is in,** from one question to the next or when it is saved and opened ([decision 0126](decisions/0126-a-conversation-that-remembers.md)).
 - **Each step counts** against the model's limit in calls and tokens, before it is sent.
+- **What was done is written down by the host.** `cairn run --trace` keeps a line for each tool that ran, or was refused, and for what it did ([decision 0133](decisions/0133-traces-and-costs.md)). It can't be in a folder the program was granted, so the program can't write to it, change it or see it, and neither can whoever has talked the model into something.
 
 What isn't claimed:
 
@@ -102,6 +103,7 @@ What isn't claimed:
 - **That a saved conversation is safe in a stranger's hands.** Whoever can change its text can change what the model has read, and take out that outside text is in. It belongs in the program's own store, and never in a page.
 - **That a person's yes is right.** The rule asks for every such call after the first outside text, and people stop reading what is asked too often. Tags that follow a value to where it is used are to replace it ([decision 0045](decisions/0045-ten-features-from-two-researches.md)); they aren't built.
 - **That the first turn is safe where the prompt isn't.** Text a stranger wrote and the program put in the prompt counts only if it says `outside: true`. So does a database's row, only if its tool says so. Text that a tool is given with `with` counts by itself, unless it is written out in the program or the tool says `outside: false`.
+- **That a trace tells you why.** It says that `PayClaim` ran, and for which question's answer. It doesn't have the arguments, the prompt or the answer: they are people's words. The host of an address is the one name in it that others may have chosen. And it is a file: whoever can write to it on your machine can change it.
 - **That calls made in one turn see each other.** They are judged by what the model had read when it wrote them.
 - **What an `extern` does beyond what it declares.** One that says `uses Clock` and writes a file is a tool that only reads. JavaScript a program binds is its author's word, here as in a grant.
 

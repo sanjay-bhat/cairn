@@ -303,6 +303,7 @@ public class Chat {
                 if (known is Some(tool)) {
                     if (tool.Changes && seen) {
                         if (tool.Unfit(call.Input) is Some(unfit)) {
+                            HostAgentTool(tool.Name, true, "unfit");
                             said[i] = AgentSaid(call.Id, call.Name, unfit.Text, true);
                             continue;
                         }
@@ -311,6 +312,7 @@ public class Chat {
                             return Err(Chat.Left());
                         }
                         if (!yes) {
+                            HostAgentTool(tool.Name, true, "not allowed");
                             said[i] = AgentSaid(call.Id, call.Name, "this wasn't allowed, so nothing was done", true);
                             continue;
                         }
@@ -321,7 +323,12 @@ public class Chat {
                         this.Outside = true;
                     }
                     said[i] = AgentSaid(call.Id, call.Name, Chat.Unsure(), true);
+                    let fits = tool.Unfit(call.Input) is None;
+                    HostAgentTool(tool.Name, tool.Changes, if (fits) "" else "unfit");
                     let came = await tool.Run(call.Input);
+                    if (fits) {
+                        HostAgentTool(tool.Name, tool.Changes, if (came.Failed) "failed" else "ok");
+                    }
                     // What it gave comes too late: the model was told it may have been done.
                     if (this.Asked != asked) {
                         return Err(Chat.Left());
@@ -331,6 +338,7 @@ public class Chat {
                     // whether or not the model is asked again.
                     this.Outside = this.Outside || HostAgentTalk("any");
                 } else {
+                    HostAgentTool("", false, "unknown");
                     said[i] = AgentSaid(call.Id, call.Name, "there is no tool of that name", true);
                 }
             }
@@ -346,3 +354,8 @@ async extern Result<string, JsError> HostAgentStep(string request) uses Llm, Age
 /// "any" yet.
 [Js("talk", module: "cairn:llm")]
 extern bool HostAgentTalk(string what) uses Llm;
+
+/// The model asked for a tool, for the run's trace: it runs from now (""), it is over ("ok" or
+/// "failed"), or `ended` says why it never ran. A name of "" is one that no tool has.
+[Js("tool", module: "cairn:llm")]
+extern void HostAgentTool(string name, bool changes, string ended) uses Llm;

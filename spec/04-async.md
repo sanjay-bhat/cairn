@@ -71,7 +71,7 @@ Every `async` function can be cancelled.
 **A panic is different, and unchanged** (chapter 2): it can't be caught and ends the program, whichever task it happens in. An instance that has panicked is finished, and the host loads a new one. For a program that serves, the host gives each request in flight an instance of its own, so a panic ends its own request, which gets a `500`, and the others carry on; sharing an instance between requests is a setting the program's configuration names, never the default ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md); its memory is measured by decision 0064's benchmark).
 
 - A task that panics before its first pause ends the program there: the code that started it doesn't run another line.
-- From the moment the host knows of a panic, no paused stack is resumed, no task is started, and no call into the program is taken. A stack the host had already resumed can run as far as its next `await`, and no further.
+- From the moment the host knows of a panic, no paused stack is resumed, no task is started, and no call into the program is taken. What each was waiting for is let go: a request is dropped and a sleep is over, so nothing keeps a program that has ended. A stack the host had already resumed can run as far as its next `await`, and no further.
 - The host is given the one panic, with the stack of the task it happened in.
 
 <!-- unchecked: a fragment: assumes `Summarize` -->

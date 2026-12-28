@@ -645,6 +645,40 @@ async function cases(made, first = false) {
     same("cancelled in a wait", [(await paused)[1].why, again.tries()], ["the call was cancelled", 1]);
     ok("at once", performance.now() - start < 1500);
   }
+  // Its line in the trace (decision 0133), worked out by hand: dollars for a million, 2 going
+  // in, 10 coming out, 0.5 where it was read again.
+  {
+    const price = { in: 2, out: 10, cacheRead: 0.5 };
+    const line = async (provider, plays, cfg = { price }, over) => {
+      const said = [];
+      const call = (what, _, job) => job(1).finally(() => said.push({ ...what }));
+      await run(provider, plays, { cfg, hooks: { call } }).fails(over);
+      ok("one line", said.length === 1, said);
+      const { llm, model, ms, ended, ...rest } = said[0];
+      ok("its name", llm === "fast" && model.startsWith("scene-") && ms === 0, said);
+      return rest;
+    };
+    const used = (usage) => says(chat({}, { usage }));
+    same("a cost", await line("anthropic", says(claude())), { tries: 1, in: 10, out: 5, cost: 0.00007 });
+    same("a cost, openai", await line("openai", says(chat())), { tries: 1, in: 10, out: 5, cost: 0.00007 });
+    same("no price", await line("openai", says(chat()), {}), { tries: 1, in: 10, out: 5 });
+    same("read again", await line("anthropic", says(claude({ usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 1000 } }))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: 0.00057 });
+    // The whole prompt is counted once, whichever part of it was read again.
+    const parts = (cached, more) => ({ prompt_tokens: 1010, completion_tokens: 5, prompt_tokens_details: { cached_tokens: cached }, ...more });
+    same("read again, openai", await line("openai", used(parts(1000, { total_tokens: 1015 }))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: 0.00057 });
+    same("a total that isn't said", await line("openai", used(parts(1000))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: 0.00057 });
+    same("more read again than was sent", await line("openai", used(parts(2000))), { tries: 1, in: 1010, out: 5, cost: null });
+    same("a total with something else in it", await line("openai", used(parts(1000, { total_tokens: 1500 }))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: null });
+    same("more thought than was given", await line("openai", used({ prompt_tokens: 10, completion_tokens: 5, completion_tokens_details: { reasoning_tokens: 300 } })), { tries: 1, in: 10, out: 5, cost: null });
+    same("and as much as may be", await line("openai", used({ prompt_tokens: 10, completion_tokens: 5, completion_tokens_details: { reasoning_tokens: 5 } })), { tries: 1, in: 10, out: 5, cost: 0.00007 });
+    same("written, for which there is no price", await line("anthropic", says(claude({ usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 1 } }))), { tries: 1, cacheWrite: 1, in: 10, out: 5, cost: null });
+    same("nothing said of what it used", await line("openai", used(undefined)), { tries: 1, cost: null });
+    same("a connection that broke", await line("anthropic", drops), { tries: 1, cost: null });
+    same("turned away, then answered", await line("anthropic", [wrong("overloaded_error", "x", 529, { "retry-after": "0" }), says(claude())]), { tries: 2, in: 10, out: 5, cost: 0.00007 });
+    same("broke there, then answered", await line("anthropic", [wrong("api_error", "x", 500, { "retry-after": "0" }), says(claude())]), { tries: 2, in: 10, out: 5, cost: null });
+    same("turned away for good", await line("anthropic", wrong("authentication_error", "x", 401)), { tries: 1, cost: 0 });
+    same("never asked", await line("anthropic", says(claude()), { price, tokens: 5 }), { tries: 0, cost: 0 });
+  }
   return bad;
 }
 
@@ -655,17 +689,23 @@ async function cases(made, first = false) {
 const DEFENCES = [
   ["the limit on calls", "if (now.calls >= limit.calls)", "if (false)"],
   ["the limit on tokens", "if (tokens > limit.tokens - now.tokens)", "if (false)"],
+  ["a cost where a try may have been paid for", "          else unsaid = true;\n          if (signal", "          if (signal"],
+  ["a cost where a server broke", "          else unsaid = true;\n        }", "        }"],
+  ["a cost where nobody said what was used", "unsaid ||= used === null ||", "unsaid ||="],
+  ["a cost where the parts are more than the whole", "usage.unsure = !fits ||", "usage.unsure ="],
+  ["a cost where the whole is more than its parts", " || (total ?? all + gave) !== all + gave", ""],
+  ["the parts of a prompt priced apart", "(fits ? parted : [0, 0, all])", "[0, 0, all]"],
   ["tokens set aside before sending", "now.tokens += tokens;\n", ""],
   ["calls counted before sending", "now.calls++;\n", "setTimeout(() => now.calls++, 20);\n"],
   ["both limits asked before either is taken from", "for (const l of limits) {", "for (const l of limits.slice(0, 1)) {"],
-  ["what is set aside replaced by the report", "if (read.usage !== null) taken.settle(read.usage);", ""],
+  ["what is set aside replaced by the report", "if (used !== null) taken.settle(llmSum(used));", "if (used !== null);"],
   ["a bad report refused", "if (!counts.every((n) => Number.isSafeInteger(n) && n >= 0)) return null;", ""],
   ["a report past any window refused", " || total > LLM_MOST ? null", " ? null"],
   ["a report of nothing refused", "total === output || ", ""],
   ["free text refused", "(text !== \"\" && output === 0) || ", ""],
   ["the cached part of the input", 'llmGet(answer, "usage", "cache_read_input_tokens") ?? 0', "0"],
   ["the prompt counted by its bytes", "new TextEncoder().encode(text).length", "text.length"],
-  ["a 5xx counted as spent", "if (outcome.free) taken.settle(0);", "taken.settle(0);"],
+  ["a 5xx counted as spent", "if (outcome.free) taken.settle(0);", "taken.settle(0);\n        if (outcome.free);"],
   ["redirects not followed", "timeoutMs, maxBytes, 0, signal", "timeoutMs, maxBytes, 5, signal"],
   ["the answer's size", "maxBytes: LLM_ANSWER", "maxBytes: 1e9"],
   ["the time limit", "timeoutMs: left", "timeoutMs: 9000"],
@@ -678,7 +718,7 @@ const DEFENCES = [
   ["only some statuses tried again", "LLM_AGAIN.has(status)", "true"],
   ["the wait it was told", "outcome.waitMs ?? 500", "500"],
   ["a question it may have had not asked again", "again: unsent", "again: true"],
-  ["what was never sent given back", "if (e instanceof Error && e.unsent === true) taken.settle(0);", ""],
+  ["what was never sent given back", "if (e instanceof Error && e.unsent === true) taken.settle(0);", "if (e instanceof Error && e.unsent === true);"],
   ["words that are words", 'typeof value === "string" ? value : undefined', "value ?? undefined"],
   ["a refusal in a part of the content", 'text === "" && parts.length > 0', "false"],
   ["the key cleared from an answer", "gives: ({ text }, clear) => clear(text),", "gives: ({ text }) => text,"],
@@ -721,7 +761,7 @@ const DEFENCES = [
   ["a conversation kept to its kind of provider", "asked.steps.some(({ user, raw }) => user == null && !(", "asked.steps.some(({ user, raw }) => false && !("],
   ["the tools counted", "1024 + 2 * llmBytes(JSON.stringify(asked.tools))", "1024"],
   ["no list of tools where there are none", "...(tools.length === 0 ? {} : { tools: tools.map(({ name, about, schema }) => ({ name, ", "...({ tools: tools.map(({ name, about, schema }) => ({ name, "],
-  ["nothing sent once cancelled", "if (signal?.aborted) throw cancelled();\n      const left", "const left"],
+  ["nothing sent once cancelled", "if (signal?.aborted) throw cancelled();\n        const left", "const left"],
 ];
 
 const began = performance.now();

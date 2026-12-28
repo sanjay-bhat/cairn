@@ -304,22 +304,24 @@ const filesGrants = async (system, grants, base, programs = [], places = [], by 
       const what = js === undefined ? `where \`${short(at)}\` is, which decides what is run` : `what \`${short(js.file)}\` runs, which names \`${js.said}\``;
       throw filesFail("Refused", `\`${text}\` lets this program write ${what}: it could change its own next run. Grant a folder that holds only data`);
     }
-    all.push({ asked, real: found, reads: only !== ".Write", writes });
+    all.push({ name: folder, asked, real: found, reads: only !== ".Write", writes });
   }
   return all;
 };
 
 // The files of one run. `given`: `grants` (from `filesGrants`), `base`, the folder a path
 // starts from, `kept`, files no grant reaches (the project's database), and `room`, how many
-// bytes may be written in all, where that has an end.
+// bytes may be written in all, where that has an end. What is asked for takes `said` last, which is told the grant it was in and how many
+// bytes it was, for the trace (decision 0133), and never the path.
 const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = Infinity }) => {
   const { fs, path, way, windows, mac, never, READ, FOLDER, MAKE, ADD } = system;
   const refused = (why) => filesFail("Refused", why);
+  const keptBack = (name) => refused(`\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
   const linked = (name) => refused(`\`${name}\` is a link, or is reached through one, and no link in a granted folder is followed`);
 
   // The granted folder `name` is in, and the way there from it, worked out on paper. `inside` is
   // the folders of the program's own that it may not leave, each in the one before it.
-  const place = (name, inside, writes, listed = false) => {
+  const place = (name, inside, writes, said, listed = false) => {
     let full = base;
     let itself = false;
     [...inside, name].forEach((part, i) => {
@@ -345,7 +347,9 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         continue;
       }
       const at = path.join(g.real, ...parts);
-      if (kept.some((k) => filesDatabaseIs(k, at))) throw refused(`\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
+      const k = kept.find((k) => filesDatabaseIs(k, at));
+      if (k !== undefined) throw keptBack(name);
+      if (said) said.folder = g.name;
       return { name, real: g.real, parts, itself, writes };
     }
     if (hidden) throw refused(`a name in \`${name}\` starts with a dot, as those of settings and keys do: only a grant that names it reaches it`);
@@ -430,7 +434,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       // The database again, and the files SQLite keeps beside it, in a folder with two names.
       for (const k of kept) {
         const beside = await fs.stat(path.dirname(k), { bigint: true }).catch(() => null);
-        if (beside !== null && filesDatabaseIs(path.basename(k), last(p)) && same(beside, await fs.stat(folder.of(), { bigint: true }))) throw refused(`\`${p.name}\` is the project's database, which only \`Std.Db\` reaches`);
+        if (beside !== null && filesDatabaseIs(path.basename(k), last(p)) && same(beside, await fs.stat(folder.of(), { bigint: true }))) throw keptBack(p.name);
       }
       await ours(folder, last(p), p);
       return f(folder);
@@ -444,7 +448,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     for (const k of kept) {
       for (const end of FILES_BESIDE) {
         const other = await fs.stat(k + end, { bigint: true }).catch(() => null);
-        if (other !== null && same(other, s)) throw refused(`\`${p.name}\` is the project's database, which only \`Std.Db\` reaches`);
+        if (other !== null && same(other, s)) throw keptBack(p.name);
       }
     }
   };
@@ -508,13 +512,18 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
   };
   const does = {
     __proto__: null,
-    bytes: (name, inside) => file(place(name, inside, false), READ, (h, s) => (s.size > BigInt(most) ? CorePromise.reject(filesFail("TooLarge", `${most}`)) : all(h, s.size))),
-    text: async (name, inside) => text(new TextDecoder("utf-8", { fatal: true }), await does.bytes(name, inside), undefined, name),
+    bytes: async (name, inside, said) => {
+      const got = await file(place(name, inside, false, said), READ, (h, s) => (s.size > BigInt(most) ? CorePromise.reject(filesFail("TooLarge", `${most}`)) : all(h, s.size)));
+      if (said) said.bytes = got.length;
+      return got;
+    },
+    text: async (name, inside, said) => text(new TextDecoder("utf-8", { fatal: true }), await does.bytes(name, inside, said), undefined, name),
     // A file a piece at a time: `id` is what `lines` is asked for more with, until it gives
     // `null`.
-    open: async (name, inside, id) => {
-      const h = await file(place(name, inside, false), READ, (it) => it);
-      readers.set(id, { h, name, decoder: new TextDecoder("utf-8", { fatal: true }), rest: "", done: false });
+    open: async (name, inside, id, said = {}) => {
+      const h = await file(place(name, inside, false, said), READ, (it) => it);
+      said.bytes = 0;
+      readers.set(id, { h, name, said, decoder: new TextDecoder("utf-8", { fatal: true }), rest: "", done: false });
     },
     lines: async (id) => {
       const r = readers.get(id);
@@ -523,6 +532,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         while (!r.done) {
           const { bytesRead, buffer } = await r.h.read(new Uint8Array(65_536), 0, 65_536, null);
           r.done = bytesRead === 0;
+          r.said.bytes += bytesRead;
           const got = (r.rest + text(r.decoder, buffer.subarray(0, bytesRead), { stream: !r.done }, r.name)).split("\n");
           r.rest = got.pop();
           if (r.rest.length > FILES_LINE || got.some((l) => l.length > FILES_LINE)) throw filesFail("TooLarge", `${FILES_LINE}`);
@@ -543,8 +553,8 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     },
     // The names in a folder, in order, a folder's with a `/` after it. Links are left out, and
     // names that start with a dot, since neither would be opened.
-    list: (name, inside) => {
-      const p = place(name, inside, false, true);
+    list: (name, inside, said) => {
+      const p = place(name, inside, false, said, true);
       return within(p, p.parts, async (folder) => {
         const names = [];
         for await (const e of await fs.opendir(folder.of())) {
@@ -557,15 +567,15 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     },
     // `[size, when it changed, whether it is a folder]`, each a number as `long` has it, or
     // `null` where there is nothing.
-    info: async (name, inside) => {
-      const p = place(name, inside, false);
-      const said = (s) => [s.isDirectory() ? 0n : s.size, s.mtimeMs, s.isDirectory() ? 1n : 0n];
+    info: async (name, inside, said) => {
+      const p = place(name, inside, false, said);
+      const about = (s) => [s.isDirectory() ? 0n : s.size, s.mtimeMs, s.isDirectory() ? 1n : 0n];
       try {
-        if (p.parts.length === 0) return await within(p, [], async (folder) => said(await fs.stat(folder.of(), { bigint: true })));
+        if (p.parts.length === 0) return await within(p, [], async (folder) => about(await fs.stat(folder.of(), { bigint: true })));
         return await above(p, async (folder) => {
           const s = await fs.lstat(folder.of(last(p)), { bigint: true });
           if (!s.isDirectory()) await plain(p, s);
-          return said(s);
+          return about(s);
         });
       } catch (e) {
         if (e?.code === "ENOENT") return null;
@@ -574,8 +584,8 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     },
     // Written beside its place, then given its name: whoever reads it finds the old one or the
     // new one, whole.
-    write: async (name, inside, content, signal) => {
-      const p = place(name, inside, true);
+    write: async (name, inside, content, signal, said) => {
+      const p = place(name, inside, true, said);
       if (p.parts.length === 0 || p.itself) throw refused(`\`${name}\` is a folder`);
       const bytes = sized(content);
       await above(p, async (folder) => {
@@ -603,10 +613,11 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
           await fs.unlink(folder.of(part)).catch(() => {});
           throw e;
         }
+        if (said) said.bytes = bytes.length;
       });
     },
-    append: async (name, inside, content, signal) => {
-      const p = place(name, inside, true);
+    append: async (name, inside, content, signal, said) => {
+      const p = place(name, inside, true, said);
       if (p.itself) throw refused(`\`${name}\` is a folder`);
       const bytes = sized(content);
       const add = (flags) =>
@@ -620,6 +631,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
           }
           wanted(signal);
           await put(h, bytes);
+          if (said) said.bytes = bytes.length;
         });
       for (;;) {
         wanted(signal);
@@ -636,8 +648,8 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         }
       }
     },
-    folder: async (name, inside, signal) => {
-      const p = place(name, inside, true);
+    folder: async (name, inside, signal, said) => {
+      const p = place(name, inside, true, said);
       for (let i = 0; i < p.parts.length; i++) {
         await within(p, p.parts.slice(0, i), async (folder) => {
           await ours(folder, p.parts[i], p);
@@ -648,8 +660,8 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       // A file or a link of that name was there already.
       await within(p, p.parts, () => {});
     },
-    remove: async (name, inside, signal) => {
-      const p = place(name, inside, true);
+    remove: async (name, inside, signal, said) => {
+      const p = place(name, inside, true, said);
       if (p.parts.length === 0) throw refused(`\`${name}\` is the folder this run was granted`);
       if (p.itself) throw refused(`\`${name}\` is \`${inside.at(-1)}\` itself, which nothing in it takes away`);
       await above(p, async (folder) => {
@@ -696,6 +708,25 @@ const filesNamed = (manifest) => {
     if (table === "modules" && name !== undefined) said.modules.push(value);
   }
   return said;
+};
+
+const filesNumber = (fs, p) => fs.stat(p, { bigint: true }).then((s) => `${s.dev}:${s.ino}`, () => null);
+// Where a file of this name is, or would be made, read as the system reads it: a link may lead
+// to one that isn't there yet, and `..` goes up from where a link led. `above` is the folders
+// it is in as the disk numbers them, since one may have names that say nothing of another.
+const filesLands = async ({ fs, path }, name) => {
+  let folder;
+  let at = name;
+  for (let links = 0; links < 40; links++) {
+    folder = await fs.realpath(path.dirname(at)).catch(() => path.dirname(at));
+    at = folder + path.sep + path.basename(at);
+    const to = await fs.readlink(at).catch(() => null);
+    if (to === null) break;
+    at = path.isAbsolute(to) ? to : folder + path.sep + to;
+  }
+  const above = [];
+  for (let up = folder, n; (n = await filesNumber(fs, up)) !== null && !above.includes(n); up += `${path.sep}..`) above.push(n);
+  return { at, above };
 };
 
 // The files of one run, from what its host gave: `{ folder, program }`, the folder a path
@@ -752,6 +783,18 @@ const filesReady = async (granted, given, database, mine) => {
   // A run that writes nothing has nothing to be kept from.
   const all = wanted.every((g) => g.startsWith("Fs.Read(")) ? { programs } : await filesImported(system, programs);
   const grants = await filesGrants(system, wanted, base, all.programs, all.places, all.by);
+  // The run's trace (decision 0133), by a path that starts where the command was typed: no
+  // program sees its own, nor writes in one that somebody will read.
+  const trace = own(given, "trace");
+  if (typeof trace === "string" && grants.length > 0) {
+    const { at, above } = await filesLands(system, trace);
+    for (const g of grants) {
+      if (filesUnder(path, g.real, at) ? path.relative(g.real, at).split(path.sep).some(filesHidden) : !above.includes(await filesNumber(fs, g.real))) continue;
+      throw filesFail("Refused", `the trace \`${trace}\` would be in \`${g.name}\`, which this run is granted, and no program reads or writes its own: name a file outside it, or one whose name starts with a dot`);
+    }
+    const there = await fs.stat(trace).catch(() => null);
+    if (there?.isFile() && there.nlink > 1) throw filesFail("Refused", `the trace \`${trace}\` is a file with a second name, which may be in a folder this run is granted: name another`);
+  }
   return { system, given: { grants, base, kept: [...new Set(kept)] } };
 };
 
@@ -795,23 +838,50 @@ const OWN_FILES = {
       files.end = async () => (await made)?.end();
     }
     // @end files-late
-    const { text, bytes, lines, close, list, info, write, append, folder, remove } = files;
+    const { close } = files;
+    // Each is told to the run's trace (decision 0133).
+    const asCall = (fs, what, signalled) => (...given) => {
+      const said = { __proto__: null, fs };
+      return hooks.call(said, signalled ? given.at(-1) : undefined, () => files[what](...given, said));
+    };
     // Whoever reads a file a piece at a time takes a number, holds it, and only then opens the
     // file: they may be gone before it is open, and it is closed all the same.
-    const readers = new Set();
+    const readers = new Map();
     let ids = 0;
     const reader = () => {
-      readers.add(++ids);
+      readers.set(++ids, () => {});
       return ids;
     };
+    // One line for the whole of a reading, `ok` where that came to the file's end.
     const open = async (name, inside, id) => {
-      await files.open(name, inside, id);
-      if (!readers.has(id)) await close(id);
+      const said = { __proto__: null, fs: "read" };
+      const over = hooks.began(said);
+      try {
+        await files.open(name, inside, id, said);
+      } catch (e) {
+        over(e.name);
+        throw e;
+      }
+      if (readers.has(id)) return void readers.set(id, over);
+      over("stopped");
+      await close(id);
+    };
+    const lines = async (id) => {
+      const over = readers.get(id);
+      try {
+        const got = await files.lines(id);
+        if (got === null) over?.("ok");
+        return got;
+      } catch (e) {
+        over?.(e.name);
+        throw e;
+      }
     };
     // Never settled: the file is closed when whoever reads it is done, however that ends.
     const hold = (id, signal) =>
       new CorePromise(() => {
         const gone = () => {
+          readers.get(id)?.("stopped");
           readers.delete(id);
           close(id);
         };
@@ -822,7 +892,21 @@ const OWN_FILES = {
       readers.clear();
       return files.end();
     });
-    return { __proto__: null, text, bytes, reader, open, lines, hold, list, info, write, append, folder, remove };
+    return {
+      __proto__: null,
+      text: asCall("read", "text"),
+      bytes: asCall("read", "bytes"),
+      reader,
+      open,
+      lines,
+      hold,
+      list: asCall("list", "list"),
+      info: asCall("info", "info"),
+      write: asCall("write", "write", true),
+      append: asCall("append", "append", true),
+      folder: asCall("folder", "folder", true),
+      remove: asCall("remove", "remove", true),
+    };
   },
 };
 // @end files

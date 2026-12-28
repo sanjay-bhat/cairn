@@ -699,7 +699,7 @@ pub fn request(input: &str) -> Reply {
                 quoted(codegen::declared_uses(&wasm)),
                 quoted(codegen::parents_lines(&wasm)),
                 quoted(codegen::extern_modules(&wasm)),
-                codegen::uses_files(&wasm)
+                codegen::uses_files(&wasm),
             ));
             let types = cairn_compiler::dts::declarations(
                 &wasm,

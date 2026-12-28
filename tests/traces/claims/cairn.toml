@@ -1,0 +1,16 @@
+[package]
+name = "claims"
+
+[database]
+dialect = "sqlite"
+file = "data/claims.db"
+
+# `claims.mjs` puts its stand-in's port here.
+[llm.default]
+model = "anthropic/claude-demo"
+key = "CLAIMS_KEY"
+url = "http://127.0.0.1:1"
+price = { in = 1.00, out = 5.00, cacheRead = 0.10, cacheWrite = 1.25 }
+
+[run]
+grant = ["Db", "Llm", "Agent", "Fs(./notes)", "Net(localhost:*)"]

@@ -47,6 +47,9 @@ pub(crate) struct Kept {
     /// Where the code checked under each key is, and whether its types are its callers': what
     /// `unfollowed.rs` holds the compiled program against. Kept in debug builds only.
     pub(crate) places: Vec<(Span, String, bool)>,
+    /// What the function or method checked under each key declares that it uses. Kept in debug
+    /// builds only, for `unfollowed.rs`.
+    pub(crate) declares: HashMap<String, Vec<String>>,
 }
 
 /// A tool given text that may be from outside, and the functions it is written in.

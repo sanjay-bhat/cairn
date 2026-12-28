@@ -280,8 +280,39 @@ void Charge(Order order, int cents) {
 - **A panic is one `FATAL` record** (decision 0087), logger `cairn`, event `panic`, with `error.kind` `Panic`, `error.message`, `error.stack` (the Cairn frames), the trail as `cairn.crumbs`, and the trace when there is one. A served request's panic writes it beside its `500` line. A panic in a task an earlier request left running is that request's record, with its trace and its trail, and the request that only lost its instance is answered `500` with `error.kind` `InstanceLost`. On a terminal the panic's own report is what a person reads, so the record isn't drawn there; the trail is printed under the report instead. A program that never logs reports a panic as before.
 - **`[log] release = "info"`** in `cairn.toml` (or `"debug"`, `"warn"`, `"error"`) leaves the calls below that level out of `cairn build --release`: no event, no crumb, nothing evaluated. Without it a release build keeps every call, and `CAIRN_LOG=debug` can still turn `Debug` on.
 - **`cairn check --emit logs`** prints the program's events, one JSON line each: level, template, attributes with their types, logger, file and line, and each `Log.With`. `cairn check --emit wire` prints what crosses the program's edge, each with the chains of calls that reach it: requests out (what they are sent to, what their bodies are written from and their responses read as, in the function that makes them), what a server takes and answers (read from its handler), and every `extern`. Both are in `--emit reach` too, so the pull-request Action says when either changes.
-- **A failure carries what led to it** ([decision 0075](../docs/decisions/0075-crash-trails-receipts-and-checked-proofs.md), built by decision 0087). The host keeps a short trail for each request, test or run: every `Log` call, written or not (its level and template, and its record's `seq` when written), and every request out (its method, its host, its status or how it failed, its duration), as names and numbers only, never a value, a path, a query or a header. The panic's record and a 5xx's line carry it as `cairn.crumbs`; a failed test's report and an agent's failed run will. The program can't read it; `[log] crumbs = 50` sets its length, `0` turns it off, 1,000 at most. Phases 5 and 6 add their capabilities' crumbs.
+- **A failure carries what led to it** ([decision 0075](../docs/decisions/0075-crash-trails-receipts-and-checked-proofs.md), built by decision 0087). The host keeps a short trail for each request, test or run: every `Log` call, written or not (its level and template, and its record's `seq` when written), every request out (its method, its host, its status or how it failed, its duration), and every call of a model, a tool, the database or a file, with what [its trace](#what-a-run-did) says of it, as names and numbers only, never a value, a path, a query or a header. The panic's record and a 5xx's line carry it as `cairn.crumbs`; a failed test's report and an agent's failed run will. The program can't read it; `[log] crumbs = 50` sets its length, `0` turns it off, 1,000 at most. A panic's report at a terminal shows the last twelve.
 - Built in milestone 6: `Log` and the four levels, the table of events, where records go, levels, escapes and limits. Built in milestone 7: `Log.With`, trace context in and out, the panic's record, the crash trail, `[log] release`, `--emit logs` and `--emit wire`. Export, secrets and personal data in Phase 5.
+
+## What a run did
+
+`cairn run --trace calls.jsonl` adds a line of JSON to that file for each call the program makes, as the call ends, so a run that crashes has left all of them ([decision 0133](../docs/decisions/0133-traces-and-costs.md)). A built program takes the same option.
+
+```json
+{"trace":1,"program":"main","at":"2026-12-28T17:10:26.662Z"}
+{"n":1,"at":"2026-12-28T17:10:26.841Z","llm":"default","model":"claude-haiku-5-5","ms":257,"tries":2,"cacheRead":2000,"in":102,"out":12,"cost":0.000362,"ended":"tools"}
+{"n":3,"by":2,"at":"2026-12-28T17:10:27.099Z","db":"update","table":"claims","rows":1,"ms":1,"ended":"ok"}
+{"n":2,"by":1,"at":"2026-12-28T17:10:27.097Z","tool":"PayClaim","changes":true,"ms":5,"ended":"ok"}
+{"total":3,"ms":441,"in":102,"out":12,"cacheRead":2000,"cost":0.000362,"exit":0}
+```
+
+- **Every line has** `n`, its number in the order the calls began; `at`, when it began; `ms`, how long it took; and `ended`. `by` is the number of the call it was made for: a tool's is the question whose answer asked for it, and what a tool or a transaction did has the tool's or the transaction's. In a served request it has the `trace_id` that the request's log records have.
+- **What it was** is one of these:
+
+  | Field | Says | With |
+  |---|---|---|
+  | `llm` | the model's name in the project | `model`, `tries` (how many times it was tried), `in`, `out`, and `cacheRead` and `cacheWrite` where there were any, in tokens, and `cost` in dollars where it has a [`price`](05-ai.md#models-and-providers) |
+  | `tool` | its name, or `null` for one the model made up | `changes`: whether it can change something |
+  | `db` | `select`, `insert`, `update`, `delete`, or `transaction` | `table`, one or several with commas between, and `rows`, given or changed |
+  | `http` | the method | `host`, `status` once there is one, and `to`, the host it was sent on to, where there was a redirect |
+  | `fs` | `read`, `list`, `info`, `write`, `append`, `folder` or `remove` | `folder`, as the grant writes it, and `bytes`, once some were read or written |
+
+- **`ended` is `ok`,** or why not: an error's name (`TimedOut`, `Refused`), or `stopped` for one that was cut off, or whose end nobody can know. A model's is `answer` or `tools`; a tool's `failed` when it gave an `Err`, or `unknown`, `unfit` or `not allowed` when it never ran; a transaction's `undone` when nothing of it was saved. What was done in that transaction still says `ok`: follow its `by`.
+- **What was asked, answered or saved is in no line,** and neither is the path of a file or an address, a query, a header or the words of an error. `host` is the one name in a line that the project may not have written: a program can be handed an address by a page or a model.
+- **`cost` is `null` when it can't be known:** a kind of token that was used has no price, a try failed in a way that may have been charged for, or was cut off, or the provider didn't say what it used. The last line's `costUnknown` counts those, and those with no price at all, and its `cost` is the rest.
+- **The first line of a run** says which program and when. **The last** says how many calls, how long, the tokens and the cost, and the exit code. A run that was killed has no last line. A file that is a trace already is added to, and any other file is refused. It is for one run at a time.
+- **The program can't read its trace, change it or remove it.** A run whose trace would be in a folder it was granted is refused, unless its name, or a folder's on the way to it, starts with a dot: no program reaches those.
+- **A host is handed the same lines:** `instantiate({ trace: (line) => ... })`, for every request and instance of a server. What it does with one changes nothing for the program.
+- A program's own JavaScript isn't in it, and nor are the recorded answers of `cairn test`. The fields may change in a `0.1.x`.
 
 ## Cryptography
 

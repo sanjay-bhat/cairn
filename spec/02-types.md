@@ -233,6 +233,8 @@ Console.Print(port);
 
 The `?` calls `From` on the way out, so what `From` uses is asked of the function the `?` is in. The conversion is a `public static` method named `From` that takes exactly the one type and gives the other, with a body, not `async` and not generic. A type has one `From` today, so it converts from one other type; a second error type is converted where it arises, `Parse(s).MapErr(e => ...)?`. Anything else is C0214, which says which of the two to write.
 
+**In a lambda, `?` leaves the lambda**, never what is around it, so the lambda has to give an `Option` or a `Result` of its own: `xs.Select(x => Some(x? + 1))`. What it fails with comes from its body, or from what is around it. When only what is around it says, a `From` that uses something is refused (C0214), since the lambda has been handed on by then as one that doesn't: convert the error in the lambda, with `.MapErr(...)`.
+
 **A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
 
 **A value thrown away from something that changes nothing is a warning**, C0293 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a statement that is only a call to a member of `string`, one of `List`'s members that give a new value (`Where`, `Select`, `Slice` and the like), `Map`, `AndThen`, `OrElse` or `MapErr`, or a `with`. Strings never change, so `name.Trim();` does nothing. `[MustUse("why")]` on a type or a function asks the same of a program's own, with its reason in the warning. `let _ = ...;` drops a value on purpose and says nothing.
@@ -256,7 +258,7 @@ The standard library keeps to one rule ([decision 0041](../docs/decisions/0041-q
 | A value that is there | `Unwrap()` |
 | Saying so | `Assert`, `panic`, `todo` |
 
-A fifth belongs to no line: running out of stack or memory. Nothing else in the library panics. A negative count is none (`"ab".Repeat(-1)` is `""`), and an argument with no harmless answer makes the function a question.
+A fifth belongs to no line: running out of stack or memory. How deep calls can go is the host's: a simple function called itself 10,000 times in Node and in Firefox, and between 5,000 and 6,000 in a worker in Chrome, so a long walk that must run in a page is a loop. Nothing else in the library panics. A negative count is none (`"ab".Repeat(-1)` is `""`), and an argument with no harmless answer makes the function a question.
 
 `x[k]` promises; `x.Get(k)` asks. A panic with a reason is `value ?? panic("why it must be there")`.
 

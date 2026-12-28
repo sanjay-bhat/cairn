@@ -18,6 +18,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
 const out = (s) => process.stdout.write(s);
 const err = (s) => process.stderr.write(typed(s));
+// Whether whoever read what this command prints has gone, as `| head` does. What is left of
+// the work is finished and tidied up, with nobody to tell.
+let gone = false;
+for (const stream of [process.stdout, process.stderr])
+  stream.on("error", (e) => {
+    if (e.code !== "EPIPE" && e.code !== "EOF") throw e;
+    gone = true;
+  });
 // A command to type is said as the pages say it. npm's package called `cairn` is another
 // project's, and `npx cairn` fetches it in a folder that hasn't this one; `npx --no-install`
 // never fetches, and finds this one installed here or globally. Only where a line tells
@@ -263,12 +271,18 @@ const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, 
                            sees: \`--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"\`.
                            After those, \`calls 100\` and \`tokens 500000\` are the most the run may
                            spend on it (50 and 200000 unless you say), and \`url\` is another
-                           address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`
+                           address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`.
+                           \`price in=1.00,out=5.00\` is what a million tokens cost, in dollars,
+                           for \`--trace\` to say what the run did
   --module <name>=<file>   The JavaScript module the program binds by that name
   --listen <address:port>  Where a program that serves listens. \`--listen stdio\` is for an agent
                            that starts the program for its tools (\`Mcp.Answer\`): messages
                            come over its input and output
   --steps <n>              Stop it after that many steps
+  --trace <file>           Add a line to that file for each call of a model, a tool, the
+                           database, an address or a file, as it ends: how long it took, how
+                           it ended, and a model's tokens and cost. Nothing that was asked,
+                           answered or saved is in it
   -- <words>...            What the program is handed, its \`args\`: everything after \`--\`
 
 In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for
@@ -370,7 +384,8 @@ const commands = {
     const cut = all.indexOf("--");
     const [args, own] = cut < 0 ? [all, []] : [all.slice(0, cut), all.slice(cut + 1)];
     if (args.at(-1) === "--steps") stepsOf("");
-    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps"], inlines: true });
+    if (args.some((a, i) => /^--trace=(?:-|$)/.test(a) || (a === "--trace" && /^(?:-|$)/.test(args[i + 1] ?? "")))) throw new Usage("error: `--trace` needs a file to write, like `--trace calls.jsonl`\n");
+    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps", "--trace"], inlines: true });
     if (paths.length > 1) {
       err(`error: \`cairn run\` takes one \`.crn\` file, not \`${paths[1]}\` too\nhelp: what the program is handed follows \`--\`: \`cairn run ${paths[0]} -- ${paths[1]}\`\n`);
       return 2;
@@ -1059,3 +1074,7 @@ if (leaving) {
   process.exit(code);
 }
 process.exitCode = code;
+// The number a shell gives for it, as the native command does.
+process.on("exit", () => {
+  if (gone) process.exitCode = 141;
+});

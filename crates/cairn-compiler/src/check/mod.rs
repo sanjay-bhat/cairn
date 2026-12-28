@@ -105,6 +105,9 @@ pub struct Analysis {
     /// What its functions touch and call, for the rule on state (C0295): a project's files'
     /// are joined.
     pub(crate) state: state_report::Kept,
+    /// Each `?` that calls a `From`: where it is, and where that is declared. It is a call
+    /// with no name of its own, so nothing that follows names finds it.
+    pub conversions: Vec<(Span, Span)>,
 }
 
 /// A local name: a `let` or `var`, a parameter, a name bound by a pattern, or a function
@@ -481,6 +484,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             local_fns: Vec::new(),
             value_ctx: false,
             returns: Vec::new(),
+            tries: Vec::new(),
+            late: Vec::new(),
             depth: 0,
             type_parts: 0,
             types_to_look_into: MAX_FILE_TYPE_PARTS,
@@ -504,6 +509,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             lambdas: Vec::new(),
             tests_needed: Vec::new(),
             tests_unsure: false,
+            conversions: Vec::new(),
             undeclared: Vec::new(),
             schemas: crate::schema::Docs::default(),
             spare: Vec::new(),
@@ -536,6 +542,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
                 );
             }
         }
+        c.late_tries();
         c.main_beside_statements(file);
         c.unread_tasks();
         c.diags.extend(early::early_reads(file));
@@ -556,6 +563,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             locals: c.locals,
             doubts: c.doubts,
             state: c.state.kept,
+            conversions: c.conversions,
         }
     })
 }
@@ -817,6 +825,17 @@ impl Local {
     }
 }
 
+/// A `?` in a lambda whose error type what is around it says.
+struct LateTry {
+    /// The lambda, once it has been checked.
+    lambda: Option<Span>,
+    span: Span,
+    /// What it fails with, or nothing on an `Option`.
+    failed: Option<Ty>,
+    /// The declarations the lambda is written in, for what they come to.
+    holders: Vec<String>,
+}
+
 #[derive(Clone, Default)]
 struct FnCtx {
     /// `None` at the top level and in tests, where `return` has nothing to check against.
@@ -926,6 +945,11 @@ struct Checker<'a> {
     /// `return` types seen in a lambda whose return type is being inferred.
     /// With each, how strongly it decides a numeric type (`literal_rank`).
     returns: Vec<(Ty, Span, u8)>,
+    /// Each `?` seen in such a lambda, and what it fails with (nothing, on an `Option`).
+    tries: Vec<(Span, Option<Ty>)>,
+    /// Those of a lambda that didn't say itself what it fails with: what is around it does,
+    /// and is known once the file is checked (`late_tries`).
+    late: Vec<LateTry>,
     depth: usize,
     /// The parts of every type larger than `SMALL_TYPE_PARTS` seen so far, added up.
     type_parts: usize,
@@ -962,6 +986,7 @@ struct Checker<'a> {
     /// A test or an eval has a hole in it, or calls something nothing is known of: what
     /// the file's tests need isn't all known.
     tests_unsure: bool,
+    conversions: Vec<(Span, Span)>,
     /// The schemas made for this file's questions and tools, without what comments say.
     schemas: crate::schema::Docs,
     /// The capabilities that functions, or the file's statements, use and don't declare.
@@ -4223,7 +4248,11 @@ impl Checker<'_> {
                 ),
                 end,
             )
-            .with_label("add a `return` before this"),
+            .with_label(if succeeds_with_nothing(&sig.ret) {
+                "add `return Ok(());` before this"
+            } else {
+                "add a `return` before this"
+            }),
         );
     }
 
@@ -5891,12 +5920,11 @@ impl Checker<'_> {
                 }
                 match t {
                     Ty::Option(v) => {
-                        self.check_try_context(e.span, true);
+                        self.may_leave(e.span, None);
                         *v
                     }
                     Ty::Result(v, failed) => {
-                        self.check_try_context(e.span, false);
-                        self.try_converts(&failed, e.span);
+                        self.may_leave(e.span, Some(*failed));
                         *v
                     }
                     t if t.is_vague() => Ty::Unknown,
@@ -6158,14 +6186,22 @@ impl Checker<'_> {
                         }
                     }
                     (None, Some(r)) if r != Ty::Void && !r.is_vague() => {
-                        self.err(
-                            Diagnostic::error(
-                                "C0213",
-                                format!("this returns `{r}`, so `return` needs a value"),
-                                e.span,
-                            )
-                            .with_label("missing value"),
-                        );
+                        let mut d = Diagnostic::error(
+                            "C0213",
+                            format!("this returns `{r}`, so `return` needs a value"),
+                            e.span,
+                        )
+                        .with_label("missing value");
+                        if succeeds_with_nothing(&r) {
+                            d = d.with_certain_fix(
+                                "say that it worked",
+                                vec![Edit {
+                                    span: e.span,
+                                    replacement: "return Ok(())".into(),
+                                }],
+                            );
+                        }
+                        self.err(d);
                     }
                     (None, None) if self.ctx.infer_returns => {
                         self.returns.push((Ty::Void, e.span, 0))
@@ -6198,7 +6234,14 @@ impl Checker<'_> {
                 }
                 Ty::Never
             }
-            ExprKind::Lambda { params, body } => self.lambda(params, body, expected),
+            ExprKind::Lambda { params, body } => {
+                let before = self.late.len();
+                let t = self.lambda(params, body, expected);
+                for l in &mut self.late[before..] {
+                    l.lambda.get_or_insert(e.span);
+                }
+                t
+            }
             ExprKind::List(items) => {
                 // An element type that isn't known yet (`T` of the function being called)
                 // decides nothing: the items do.
@@ -8091,6 +8134,35 @@ impl Checker<'_> {
         }
     }
 
+    /// A `?` on something that fails with `failed`, or on an `Option`: may it leave from here,
+    /// and as what? In a lambda whose result is still to be worked out, that is asked once it
+    /// is (`lambda`).
+    fn may_leave(&mut self, span: Span, failed: Option<Ty>) {
+        if self.ctx.ret.is_none() && self.ctx.infer_returns {
+            self.tries.push((span, failed));
+            return;
+        }
+        let open = match (&self.ctx.ret, &failed) {
+            (Some(Ty::Never), _) => true,
+            (Some(Ty::Result(_, wanted)), Some(_)) => wanted.has_unknown(),
+            (Some(t), _) => t.is_vague(),
+            (None, _) => false,
+        };
+        if open && !self.lambdas.is_empty() {
+            self.late.push(LateTry {
+                lambda: None,
+                span,
+                failed,
+                holders: self.holders(None),
+            });
+            return;
+        }
+        self.check_try_context(span, failed.is_none());
+        if let Some(failed) = failed {
+            self.try_converts(&failed, span);
+        }
+    }
+
     fn check_try_context(&mut self, span: Span, is_option: bool) {
         let Some(ret) = &self.ctx.ret else {
             // The entry file's statements are the program: an `Err` or a `None` there ends
@@ -8116,17 +8188,95 @@ impl Checker<'_> {
             t => t.is_vague(),
         };
         if !ok {
-            let what = if is_option { "an Option" } else { "a Result" };
-            self.err(
-                Diagnostic::error(
-                    "C0214",
-                    format!(
-                        "`?` on {what} needs the function to return {what}, but it returns `{ret}`"
-                    ),
-                    span,
-                )
-                .with_label("can't return early from here"),
-            );
+            let ret = ret.clone();
+            self.wrong_try(span, is_option, &ret, !self.lambdas.is_empty());
+        }
+    }
+
+    /// A `?` in a function that gives a `ret`, which can't carry what it met.
+    fn wrong_try(&mut self, span: Span, is_option: bool, ret: &Ty, in_lambda: bool) {
+        let what = if is_option { "an Option" } else { "a Result" };
+        let (whose, note) = if !in_lambda {
+            ("function", None)
+        } else {
+            let whole = if is_option { "Some" } else { "Ok" };
+            ("lambda", Some(format!("in a lambda, `?` leaves the lambda and not what is around it: give its value as `{whole}(...)`, or deal with the failure here, with `match` or `??`")))
+        };
+        let mut d = Diagnostic::error(
+            "C0214",
+            format!("`?` on {what} needs the {whose} to return {what}, but it returns `{ret}`"),
+            span,
+        )
+        .with_label("can't return early from here");
+        if let Some(note) = note {
+            d = d.with_note(note);
+        }
+        self.err(d);
+    }
+
+    /// Each `?` whose lambda is given its error type by what is around it, now that this is
+    /// known. What the lambda uses was settled where it is written, so a conversion that uses
+    /// something can't be counted any more, and is refused.
+    fn late_tries(&mut self) {
+        let late = std::mem::take(&mut self.late);
+        // With errors already, a type may be open because of one of them.
+        if self.diags.iter().any(|d| d.is_error()) {
+            return;
+        }
+        for LateTry {
+            lambda,
+            span,
+            failed,
+            holders,
+        } in late
+        {
+            let Some(Ty::Func(_, ret, _)) = lambda.map(|l| self.types.at(l)) else {
+                continue;
+            };
+            let ret = match *ret {
+                Ty::Task(inner) => *inner,
+                r => r,
+            };
+            match (&ret, failed) {
+                (Ty::Option(_), None) => {}
+                (Ty::Result(_, wanted), Some(failed)) => {
+                    let Some(from) = self.converts(&failed, wanted, span) else {
+                        continue;
+                    };
+                    self.note_held(&from, holders);
+                    if !from.uses.is_empty() {
+                        // What is declared for it isn't too much, once it is written so.
+                        self.diags.retain(|d| d.code != "C0266");
+                        self.err(
+                            Diagnostic::error(
+                                "C0214",
+                                format!(
+                                    "`?` here calls `{wanted}.From`, which uses {}, and nothing in this lambda says it fails with `{wanted}`",
+                                    from.uses.join(", ")
+                                ),
+                                span,
+                            )
+                            .with_label("what it is turned into is known only from outside the lambda")
+                            .with_note(format!(
+                                "convert it here, so that the lambda is known to use it: `.MapErr(e => {wanted}.From(e))?`"
+                            )),
+                        );
+                    }
+                }
+                (t, _) if t.is_vague() => {}
+                (Ty::Never, Some(failed)) => self.err(
+                    Diagnostic::error(
+                        "C0214",
+                        "`?` on a Result needs the lambda to return a Result, and nothing here says which",
+                        span,
+                    )
+                    .with_label("can't return early from here")
+                    .with_note(format!(
+                        "give the lambda's value its whole type first, as in `let r: Result<int, {failed}> = Ok(...); return r;`"
+                    )),
+                ),
+                (t, failed) => self.wrong_try(span, failed.is_none(), t, true),
+            }
         }
     }
 
@@ -8137,13 +8287,21 @@ impl Checker<'_> {
         let Some(Ty::Result(_, wanted)) = self.ctx.ret.clone() else {
             return;
         };
-        if *failed == *wanted || failed.is_vague() || wanted.is_vague() {
-            return;
-        }
-        if let Some(from) = self.error_from(failed, &wanted) {
+        if let Some(from) = self.converts(failed, &wanted, span) {
             self.need(&from.uses, span, Why::Calls(&format!("{wanted}.From")));
             self.note_decl(&from);
-            return;
+        }
+    }
+
+    /// What turns a `failed` into a `wanted`, where they are two types. An error, where
+    /// nothing does.
+    fn converts(&mut self, failed: &Ty, wanted: &Ty, span: Span) -> Option<FnSig> {
+        if failed == wanted || failed.is_vague() || wanted.is_vague() {
+            return None;
+        }
+        if let Some(from) = self.error_from(failed, wanted) {
+            self.conversions.push((span, from.span));
+            return Some(from);
         }
         let mut d = Diagnostic::error(
             "C0214",
@@ -8151,7 +8309,7 @@ impl Checker<'_> {
             span,
         )
         .with_label(format!("this fails with `{failed}`"));
-        d = match &*wanted {
+        d = match wanted {
             Ty::Named(n, args) if args.is_empty() && self.method_of(n, "From").is_some() => d
                 .with_note(format!(
                     "`{wanted}.From` isn't that conversion: one is `public static {wanted} From({failed} e)`, with a body, not `async` and not generic, and a type has one `From`"
@@ -8163,6 +8321,7 @@ impl Checker<'_> {
             _ => d.with_note("convert it here: `.MapErr(e => ...)?`"),
         };
         self.err(d);
+        None
     }
 
     /// The `From` by which `?` turns a `failed` into a `wanted`: a static method of
@@ -8327,6 +8486,7 @@ impl Checker<'_> {
         let saved_awaits = std::mem::replace(&mut self.ctx.awaits, true);
         let saved_yields = self.ctx.yields.take();
         let saved_returns = std::mem::take(&mut self.returns);
+        let saved_tries = std::mem::take(&mut self.tries);
         // `x => if (c) a else b` is used for its value, unless the lambda gives nothing back.
         let for_value = !matches!(body.kind, ExprKind::Block(_))
             && exp_ret != Some(Ty::Void)
@@ -8341,28 +8501,14 @@ impl Checker<'_> {
         let body_ty = self.expr(body, body_expected);
         self.own_depth = depth;
         let returned = std::mem::replace(&mut self.returns, saved_returns);
+        let tries = std::mem::replace(&mut self.tries, saved_tries);
         self.value_ctx = saved_value;
-        self.ctx.ret = saved_ret;
         self.ctx.loops = saved_loops;
         self.ctx.in_header = saved_header;
         self.ctx.infer_returns = saved_infer;
         self.ctx.awaits = saved_awaits;
         self.ctx.yields = saved_yields;
         self.pop();
-        let own = std::mem::replace(&mut self.ctx.uses, saved_uses);
-        self.ctx.uses.unsure |= own.unsure;
-        let mut caps = Caps::of(own.collected());
-        caps.open = self
-            .lambdas
-            .pop()
-            .is_some_and(|(_, borrowed)| borrowed.is_some());
-        // Where a function that may use more is wanted, this is one: `x => x + 1` as a
-        // `Func<int, int> uses Net`.
-        if let Some(Ty::Func(_, _, allowed)) = expected {
-            if !allowed.open && caps.within(allowed, &self.syms.capabilities) {
-                caps = allowed.clone();
-            }
-        }
         let block = match &body.kind {
             ExprKind::Block(b) => Some(b),
             _ => None,
@@ -8421,6 +8567,27 @@ impl Checker<'_> {
                 rt
             }
         };
+        // What a `?` turns its error into, and what that uses, is the lambda's own doing: it is
+        // settled before what the lambda uses is.
+        self.ctx.ret = Some(rt.clone());
+        for (span, failed) in tries {
+            self.may_leave(span, failed);
+        }
+        self.ctx.ret = saved_ret;
+        let own = std::mem::replace(&mut self.ctx.uses, saved_uses);
+        self.ctx.uses.unsure |= own.unsure;
+        let mut caps = Caps::of(own.collected());
+        caps.open = self
+            .lambdas
+            .pop()
+            .is_some_and(|(_, borrowed)| borrowed.is_some());
+        // Where a function that may use more is wanted, this is one: `x => x + 1` as a
+        // `Func<int, int> uses Net`.
+        if let Some(Ty::Func(_, _, allowed)) = expected {
+            if !allowed.open && caps.within(allowed, &self.syms.capabilities) {
+                caps = allowed.clone();
+            }
+        }
         if falls_off && rt != Ty::Void && rt != Ty::Never && !rt.is_vague() {
             let end = Span::at(body.span.end.saturating_sub(1));
             self.err(
@@ -9968,9 +10135,14 @@ impl Checker<'_> {
                     let unknown: Vec<(String, Ty)> =
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
                     // `$F`, a `Result`'s new error type, may be `void`: `Err(())` is a value.
+                    // So is `Ok(())`, which `AndThen`'s function may give: a `Result` that
+                    // holds nothing, and not nothing.
+                    let may_hold_nothing = |n: &str| {
+                        n == "$F" || (name.name == "AndThen" && matches!(bt, Ty::Result(..)))
+                    };
                     if let Some((_, t)) = inferred
                         .iter()
-                        .find(|(n, t)| (*t == Ty::Void && n != "$F") || t.has_never())
+                        .find(|(n, t)| (*t == Ty::Void && !may_hold_nothing(n)) || t.has_never())
                     {
                         let why = if *t == Ty::Void {
                             "gives nothing back"
@@ -10090,11 +10262,21 @@ impl Checker<'_> {
         let one = |c: &mut Self, want: Option<Ty>| -> Ty {
             if args.len() != 1 {
                 let span = args.first().map_or(at, |a| a.value.span);
-                c.err(Diagnostic::error(
+                let mut d = Diagnostic::error(
                     "C0205",
                     format!("`{name}` takes 1 argument, found {}", args.len()),
                     span,
-                ));
+                );
+                if args.is_empty() && want == Some(Ty::Void) {
+                    d = d.with_certain_fix(
+                        "write `()`, the only value of type `void`",
+                        vec![Edit {
+                            span: at,
+                            replacement: format!("{name}(())"),
+                        }],
+                    );
+                }
+                c.err(d);
                 c.args_unknown(args);
                 return want.unwrap_or(Ty::Unknown);
             }
@@ -11829,6 +12011,11 @@ fn some_of(names: &[String]) -> String {
         out.push_str(&format!(" and {} more", names.len() - SHOWN));
     }
     out
+}
+
+/// Whether `Ok(())` is how a function that gives this says that it worked.
+fn succeeds_with_nothing(ret: &Ty) -> bool {
+    matches!(ret, Ty::Result(ok, _) if **ok == Ty::Void)
 }
 
 /// An argument given by a name that none of the parameters has. `alone` is its value, where

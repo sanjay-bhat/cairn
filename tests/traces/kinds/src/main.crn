@@ -1,0 +1,210 @@
+// Every way a call can end, for `../kinds.mjs`, which calls these and reads what it was told
+// of them (decision 0133).
+using Std.Agents;
+using Std.Db;
+using Std.Fs;
+using Std.Http;
+using Std.Time;
+
+// ---- Addresses ----
+
+async string Status(string url) uses Net => match await Http.Get(url) {
+    Ok(r) => $"{r.Status}",
+    Err(_) => "-",
+};
+
+public async string Get(string url) uses Net => await Status(url);
+
+/// How many lines an answer had, and how reading it ended.
+public async string Lines(string url) uses Net {
+    let got = await Http.Stream(Request.Get(url), idle: Duration.Milliseconds(400L));
+    if (got is Ok(answer)) {
+        var n = 0;
+        await foreach (line in answer.Lines()) {
+            if (line is Err(_)) {
+                return "an error";
+            }
+            n += 1;
+        }
+        return $"{n}";
+    }
+    return "-";
+}
+
+/// The first line of an answer that has more.
+public async string FirstLine(string url) uses Net {
+    if ((await Http.Stream(Request.Get(url))) is Ok(answer)) {
+        await foreach (line in answer.Lines()) {
+            return "one";
+        }
+    }
+    return "-";
+}
+
+public async bool Late(string url, long ms) uses Net, Clock => (await Lines(url).WithTimeout(Duration.Milliseconds(ms))) is Err(_);
+
+// ---- Files ----
+
+public async int Read(string path) uses Fs.Read {
+    var n = 0;
+    await foreach (line in Fs.Lines(path)) {
+        if (line is Ok(_)) {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+public async int ReadOne(string path) uses Fs.Read {
+    await foreach (line in Fs.Lines(path)) {
+        return 1;
+    }
+    return 0;
+}
+
+public async bool Save(string path, string text) uses Fs.Write => (await Fs.WriteText(path, text)) is Ok(_);
+
+public async bool SaveMore(string path, string text) uses Fs.Write => (await Fs.AppendText(path, text)) is Ok(_);
+
+async int Slowly(string path) uses Fs.Read, Clock {
+    var n = 0;
+    await foreach (line in Fs.Lines(path)) {
+        await Time.Sleep(Duration.Seconds(20L));
+        n += 1;
+    }
+    return n;
+}
+
+public async bool ReadLate(string path) uses Fs.Read, Clock => (await Slowly(path).WithTimeout(Duration.Milliseconds(100L))) is Err(_);
+
+// ---- The database ----
+
+record Id(long Id);
+
+async Result<string, DbError> EachKind(Db db) uses Db {
+    let a = (await db.Query<Id>($"select id from pet"))?;
+    let b = (await db.Query<Id>($"with mine as (select id from pet where owner = 1) select id from mine"))?;
+    let c = (await db.Query<Id>($"insert into pet (id, owner, name) values (2, 1, 'hush'), (3, 1, 'hush') returning id"))?;
+    let d = (await db.Execute($"update pet set name = 'hush' where id > 1"))?;
+    let e = (await db.Execute($"with old as (select id from pet where id > 1) delete from pet where id in (select id from old)"))?;
+    let f = (await db.First<Id>($"select id from owner where id = 99"))?;
+    return Ok($"{a.Count} {b.Count} {c.Count} {d} {e} {f is None}");
+}
+
+public async string Statements() uses Db {
+    let db = (await Db.Open()).Unwrap();
+    let all = await EachKind(db);
+    let twice = await db.Execute($"insert into pet (id, owner, name) values (1, 1, 'hush')");
+    return $"{all.Unwrap()} {twice is Err(_)}";
+}
+
+async Result<int, string> Inner(Db tx) uses Db {
+    (await tx.Execute($"update pet set name = 'hush' where id = 1")).MapErr(_ => "hush")?;
+    return Ok(1);
+}
+
+async Result<int, string> Outer(Db tx) uses Db {
+    let inner = await tx.Transaction(t => Inner(t));
+    return Err("hush");
+}
+
+public async bool InOneUndone() uses Db {
+    let db = (await Db.Open()).Unwrap();
+    return (await db.Transaction(tx => Outer(tx))) is Ok(Ok(_));
+}
+
+async Result<int, string> Add(Db tx, int id) uses Db {
+    (await tx.Execute($"insert into pet (id, owner, name) values ({id}, 1, 'hush')")).MapErr(_ => "hush")?;
+    return Ok(1);
+}
+
+/// Adds a pet, in a transaction or by itself, and is given up on after a while.
+public async bool AddIn(int id, long ms, bool alone) uses Db, Clock {
+    let db = (await Db.Open()).Unwrap();
+    let limit = Duration.Milliseconds(ms);
+    if (alone) {
+        return (await db.Execute($"insert into pet (id, owner, name) values ({id}, 1, 'hush')").WithTimeout(limit)) is Ok(_);
+    }
+    return (await db.Transaction(tx => Add(tx, id)).WithTimeout(limit)) is Ok(_);
+}
+
+public async bool Has(int id) uses Db.Read {
+    let db = (await Db.Open()).Unwrap();
+    return (await db.First<Id>($"select id from pet where id = {id}")) is Ok(Some(_));
+}
+
+// ---- Agents ----
+
+/// Look something up.
+[Tool(readOnly: true, outside: false)]
+async string Look(string url) uses Net => await Status(url);
+
+/// Look two things up at once.
+[Tool(readOnly: true, outside: false)]
+async string LookTwice(string url) uses Net {
+    let one = Status(url);
+    let two = Status(url);
+    return (await one) + (await two);
+}
+
+/// Look, and give up on it.
+[Tool(readOnly: true, outside: false)]
+async string LookLate(string url) uses Net, Clock => $"{(await Status(url).WithTimeout(Duration.Milliseconds(50L))) is Ok(_)}";
+
+/// Read what somebody else wrote.
+[Tool(outside: true)]
+async string Letter() => "hush";
+
+/// Change something.
+[Tool(readOnly: false, outside: false)]
+async string Change(string url) uses Net => await Status(url);
+
+async string Helper(string script) uses Net, Llm, Agent => $"{await Agent.Run<string>(script, tools: [Look, LookTwice])}";
+
+/// Ask two helpers at once.
+[Tool(readOnly: true, outside: false)]
+async string Helpers(string one, string two) uses Net, Llm, Agent {
+    let a = Helper(one);
+    let b = Helper(two);
+    return (await a) + (await b);
+}
+
+public async bool Ask(string script) uses Net, Llm, Agent, Clock => (await Agent.Run<string>(script, tools: [Look, LookTwice, LookLate, Letter, Helpers])) is Ok(_);
+
+/// Two agents at once.
+public async bool AskTwo(string one, string two) uses Net, Llm, Agent, Clock {
+    let a = Ask(one);
+    let b = Ask(two);
+    return (await a) && (await b);
+}
+
+/// An agent that has to ask before it changes anything, and looks something up to answer,
+/// and then something of the program's own.
+public async bool AskFirst(string script, string url) uses Net, Llm, Agent {
+    let ok = (await Agent.Run<string>(script, tools: [Letter, Change], approve: _ => (await Status(url)) == "200")) is Ok(_);
+    return (await Status(url)) != "" && ok;
+}
+
+public async bool AskLate(string script, long ms) uses Net, Llm, Agent, Clock => (await Ask(script).WithTimeout(Duration.Milliseconds(ms))) is Err(_);
+
+// ---- What led to a crash ----
+
+public async void Falls(string path, string url) uses Fs.Read, Net {
+    Log.Info($"said first, of {path}");
+    foreach (_ in 0..60) {
+        (await Fs.Info(path)).Unwrap();
+    }
+    Log.Info($"said last");
+    let status = await Status(url);
+    panic($"hush, after {status}");
+}
+
+/// Breaks while a model is being asked.
+public async void FallsAsking(string script) uses Net, Llm, Agent, Clock {
+    let asking = Helper(script);
+    await Time.Sleep(Duration.Milliseconds(60L));
+    if (script != "") {
+        panic("hush");
+    }
+    Console.Print(await asking);
+}

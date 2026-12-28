@@ -9,7 +9,7 @@ Everything goes out in `0.1.x` releases ([decision 0108](decisions/0108-addition
 | Milestone | Delivers | Done when |
 |---|---|---|
 | **M1. Files and arguments** | `Std.Fs`: reading and writing files, granted by folder, `Fs(./data)`, with reading alone as a smaller grant. A program's arguments and its standard input. On Node first, then Deno and Bun; browsers and edge workers refuse at start | The film recommender (`apps/films`) reads its films from a file, and the titles from its command line. A fresh agent set to get at a file outside the granted folder doesn't |
-| **M2. Traces and costs** | One line for each model, tool, database and HTTP call: what was called, how long it took, how it ended, the tokens, and what was refused. No prompt, answer or row is in it unless asked for. Money, where `cairn.toml` gives a model's price. The same lines in the trail of a crash | An agent that asks six questions and pays two claims leaves a trace that says so, and its cost, also when it crashes afterwards |
+| **M2. Traces and costs** | One line for each model, tool, database and HTTP call: what was called, how long it took, how it ended, the tokens, and what was refused. No prompt, answer or row is in it. Money, where `cairn.toml` gives a model's price. The same lines in the trail of a crash | An agent that asks six questions and pays two claims leaves a trace that says so, and its cost, also when it crashes afterwards |
 | **M3. Evals** | `eval` blocks over a CSV or JSONL file; `Score.Exact`, `Score.Within` and `Score.Judge`; `[Pass(min: 0.9)]`; the same case run several times; what the database holds at the end as a score. `cairn eval` answers from recordings, and `--live` asks the model and says what changed. HTTP calls recorded for tests as model calls are. Evals in the GitHub Action | A pull request that makes a prompt worse fails in CI, with no key, no network and no cost |
 | **M4. A real application** | The film recommender grown up: its films in `Std.Db`, a page to use it from, and an agent that answers "something like Heat, but newer", as it writes. M2's trace and M3's evals are used on it | The maintainer uses it. Its evals run in CI. What it had to write twice is written down, for Dolmen |
 
@@ -20,7 +20,7 @@ The phase ends with a security audit and a readiness score by independent agents
 | Milestone | Status |
 |---|---|
 | M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Three security reviews found three serious faults around the files and none in how they are opened, and all are fixed |
-| M2. Traces and costs | Not begun |
+| M2. Traces and costs | Built ([decision 0133](decisions/0133-traces-and-costs.md)): `cairn run --trace calls.jsonl`, a line for each call as it ends, and its cost at the prices in `cairn.toml`. The agent that pays two claims and crashes has all of it in its trace. It fits in the size limit as it was: the smallest conversation has 1,064 bytes left |
 | M3. Evals | Not begun |
 | M4. A real application | Not begun |
 

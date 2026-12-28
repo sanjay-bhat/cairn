@@ -234,7 +234,7 @@ const randomHex = (bytes) => {
 };
 // A root: a request, a test, the entry file's statements, a call the host makes into the
 // program. Its trace is W3C Trace Context's, in lowercase hex, or null until it has one.
-const rootOf = (trace = null, parent = null, sampled = true) => ({ __proto__: null, trace, span: trace === null ? null : randomHex(8), parent, sampled, crumbs: [] });
+const rootOf = (trace = null, parent = null, sampled = true) => ({ __proto__: null, trace, span: trace === null ? null : randomHex(8), parent, sampled, crumbs: [], calls: 0 });
 // A copy of a list the loader keeps, made by index: a replaced `Array.prototype.slice`
 // never sees what is in it.
 const copyList = (list) => {
@@ -248,9 +248,88 @@ const crumb = (root, c) => {
   const crumbs = root.crumbs;
   // Its own item, defined where a setter on `Array.prototype` would otherwise take it.
   putOwn(crumbs, crumbs.length, c);
-  if (crumbs.length > TRAIL.length) crumbs.splice(0, crumbs.length - TRAIL.length);
+  if (c.level === undefined) root.calls++;
+  if (crumbs.length > TRAIL.length) {
+    // The calls a program made don't push out what it said: once the trail is full, they have
+    // half of it at most, and the oldest of them goes.
+    let i = 0;
+    if (root.calls * 2 > TRAIL.length) while (crumbs[i].level !== undefined) i++;
+    if (crumbs[i].level === undefined) root.calls--;
+    crumbs.splice(i, 1);
+  }
   return c;
 };
+
+// @region calls: left out of a module that makes none (`loader_js_for`).
+// The calls a program has made out of itself that aren't over (decision 0133): a model's, a
+// tool's, the database's, an address's, a file's. Each with the instance it is of.
+const CALLS = new Map();
+let callCount = 0;
+// Begins one, and gives what is told how it ended, which counts once. `what` is its kind, its
+// name and what is known of it by the time it ends: names, numbers and nothing that anybody
+// wrote. Its line goes onto the crash trail (decision 0075) and to the run's trace, there with
+// its number and with `by`, the number of the call it was made for.
+const callBegan = (trace, of, ctx, what, by = ctx.by) => {
+  const n = ++callCount;
+  const at = new Date().toISOString();
+  const began = performance.now();
+  const over = (how) => {
+    if (!CALLS.delete(over)) return;
+    const { ended = how, ...line } = { ...what, ms: Math.round(performance.now() - began) };
+    // A request out has said `status` or `failed` in the trail since before there was a trace.
+    crumb(ctx.root, { ...line, ...(what.http === undefined ? { ended } : ended === "ok" ? {} : { failed: ended }) });
+    const { trace: id } = ctx.root;
+    // What a host does with a line doesn't change how the call ended, nor how the program
+    // does: a function of its that sends it somewhere may fail later.
+    try {
+      trace?.({ n, ...(by && { by }), at, ...(id && { trace_id: id }), ...line, ended })?.then?.(undefined, () => {});
+    } catch {}
+  };
+  over.n = n;
+  CALLS.set(over, of);
+  return over;
+};
+// How the loader's own modules begin one, for the code that is running now, and `call`, which
+// runs one. A `job` writes what it learns into `what`.
+const callHooks = (trace, of, context) => {
+  const began = (what, by) => callBegan(trace, of, context(), what, by);
+  const call = async (what, signal, job, by) => {
+    const over = began(what, by);
+    try {
+      const got = await job(over.n);
+      over("ok");
+      return got;
+    } catch (e) {
+      over(signal?.aborted ? "stopped" : e instanceof Error ? e.name : "Error");
+      throw e;
+    }
+  };
+  return { began, call };
+};
+// Ends those of an instance that is over itself, or all.
+const callsLeft = (whose) => {
+  for (const [over, of] of CALLS) if (!whose || of === whose) over("stopped");
+};
+// The run of a tool, which what it does is done for, until `toolOver`.
+const toolBegan = (hooks, what, by) => {
+  const ctx = hooks.context();
+  const over = hooks.began(what, by);
+  ctx.tool = { over, by: ctx.by, above: ctx.tool };
+  ctx.by = over.n;
+};
+// Those a task leaves behind that was stopped in the middle of one. What else it asked for
+// ends by itself, and says how: what was being saved may have been.
+const toolsLeft = (ctx) => {
+  for (let t = ctx.tool; t; t = t.above) t.over("stopped");
+};
+const toolOver = (hooks, ended) => {
+  const ctx = hooks.context();
+  const { over, by, above } = ctx.tool;
+  ctx.tool = above;
+  ctx.by = by;
+  over(ended);
+};
+// @end calls
 
 // @region bindings: left out of a module with no `extern` and no log (`loader_js_for`).
 // What a value from JavaScript must be to cross into each Cairn type, checked as it is,
@@ -1344,6 +1423,7 @@ function quoteString(s) {
   return '"' + body + '"';
 }
 
+// @region asked-format-of: left out of a module that asks for none of it (`ASKED_FOR`).
 /** `{x:F2}`: C#'s number formats `F`, `N`, `D` and `X` (the checker allows no others). */
 function formatNumber(n, spec) {
   const kind = spec[0];
@@ -1373,6 +1453,7 @@ function formatNumber(n, spec) {
   const bits = BigInt.asUintN(typeof n === "bigint" ? 64 : 32, big).toString(16);
   return (kind === "X" ? bits.toUpperCase() : bits).padStart(digits ?? 0, "0");
 }
+// @end asked-format-of
 
 /** Runs `make`; a string too long for the engine is a Cairn panic, not a JavaScript error. */
 function tooLong(make) {
@@ -1385,9 +1466,9 @@ function tooLong(make) {
 }
 
 const stringMethods = {
+  // @region asked-text: left out of a module that asks for none of it (`ASKED_FOR`).
   str_contains: (s, t) => (s.includes(t) ? 1 : 0),
   str_starts_with: (s, t) => (s.startsWith(t) ? 1 : 0),
-  str_ends_with: (s, t) => (s.endsWith(t) ? 1 : 0),
   str_index_of: (s, t) => s.indexOf(t),
   str_upper: (s) => s.toUpperCase(),
   str_lower: (s) => s.toLowerCase(),
@@ -1395,10 +1476,15 @@ const stringMethods = {
   str_trim_start: (s) => s.trimStart(),
   str_trim_end: (s) => s.trimEnd(),
   str_replace: (s, from, to) => (from === "" ? s : s.replaceAll(from, () => to)),
-  // A negative count is none (decision 0041).
-  str_repeat: (s, n) => (n <= 0 ? "" : tooLong(() => s.repeat(n))),
   str_pad_left: (s, n) => tooLong(() => s.padStart(n, " ")),
   str_pad_right: (s, n) => tooLong(() => s.padEnd(n, " ")),
+  str_index_panic: (i, length) => {
+    throw new CairnPanic(`index ${i} is out of range for a string of length ${length}`);
+  },
+  // @end asked-text
+  str_ends_with: (s, t) => (s.endsWith(t) ? 1 : 0),
+  // A negative count is none (decision 0041).
+  str_repeat: (s, n) => (n <= 0 ? "" : tooLong(() => s.repeat(n))),
   str_slice: (s, start, end) => {
     if (start < 0 || start > end || end > s.length) {
       throw new CairnPanic(
@@ -1407,15 +1493,15 @@ const stringMethods = {
     }
     return s.substring(start, end);
   },
+  // @region asked-runes: left out of a module that asks for none of it (`ASKED_FOR`).
   // An empty separator splits between UTF-16 units, as `text[i]` counts (decision 0042).
   str_split_next: (s, sep, from) => {
     if (sep !== "") return s.indexOf(sep, from);
     const next = from + 1;
     return next >= s.length ? -1 : next;
   },
-  str_index_panic: (i, length) => {
-    throw new CairnPanic(`index ${i} is out of range for a string of length ${length}`);
-  },
+  // @end asked-runes
+  // @region asked-rune: left out of a module that asks for none of it (`ASKED_FOR`).
   // Where the whole character starting at `from` ends: a surrogate pair is one, and half a
   // pair with no partner is one of its own (decision 0042).
   str_rune_next: (s, from) => {
@@ -1427,6 +1513,7 @@ const stringMethods = {
     }
     return from + 1;
   },
+  // @end asked-rune
   // 64 bits nobody outside can predict: half of the seed a program's maps and sets hash
   // with (decision 0046). Asked for twice, the first time the program hashes a key, never
   // at start. It goes into the program and doesn't come back out.
@@ -1435,8 +1522,10 @@ const stringMethods = {
     globalThis.crypto.getRandomValues(word);
     return word[0];
   },
+  // @region asked-format: left out of a module that asks for none of it (`ASKED_FOR`).
   format_double: formatNumber,
   format_long: formatNumber,
+  // @end asked-format
 };
 
 // JS String Builtins, written in JavaScript for engines that don't provide them natively.
@@ -1884,19 +1973,19 @@ const traceAllowed = (hostname) => {
   return traceTo.some((p) => (p.startsWith("*.") ? host.endsWith(p.slice(1)) && host.length > p.length - 1 : host === p));
 };
 // @region http-crumb: left out where only `cairn:llm` sends requests.
-// A request out's crumb (decision 0075): its method, its host, and its status or how it
-// failed, with how long it took. Never its path, its query or a header.
-const httpCrumb = (ctx, method, url, began, status, failed) => {
-  if (!ctx) return;
-  let host = "";
+// An address's host, as long as a name can be, and never the rest of it. What isn't the web's
+// has none: it could be any text.
+const httpHost = (url) => {
   try {
-    host = new URL(url).host;
-  } catch {}
-  const c = { http: String(method).toUpperCase(), host, ms: Math.round(performance.now() - began) };
-  if (failed === undefined) c.status = status;
-  else c.failed = failed;
-  crumb(ctx.root, c);
+    const { protocol, host } = new URL(url);
+    return /^https?:$/.test(protocol) ? host.slice(0, 260) : "";
+  } catch {
+    return "";
+  }
 };
+// What is told of a request out (decision 0075): its method and its host, and where a redirect
+// took it. Never its path, its query or a header.
+const httpCall = (method, url) => ({ __proto__: null, http: String(method).toUpperCase(), host: httpHost(url), ms: 0 });
 // @end http-crumb
 
 // What a program granted `Net` may reach (decision 0100). `Net(api.example.com)` names a
@@ -1996,7 +2085,7 @@ const netPolicy = (hooks) => {
   // What an answer is cleared of is more than what the program may send: a model's key is
   // the host's alone, and a service that was sent one could still repeat it (decision 0114).
   const hiding = { secrets: hooks.hides ?? hooks.secrets, settings: hooks.settings, forms: new Map() };
-  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding };
+  return { open: hooks.grants.includes("Net"), rules, secrets: hooks.secrets, settings: hooks.settings, agents, hiding, call: hooks.call, began: hooks.began };
 };
 // @end http-policy
 // Whether a request may go to `at`, or why not: `"named"` when a grant names that very host,
@@ -2196,10 +2285,14 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
       }
       resolve({ status: r.statusCode, type: "basic", headers: got, body: Readable.toWeb(from) });
     });
-    q.on("error", (e) => {
+    const failed = (e) => {
       over();
       reject(e);
-    });
+    };
+    q.on("error", failed);
+    // At once: Deno and Bun say it with an `error` that comes later.
+    if (signal.aborted) failed(signal.reason);
+    signal.addEventListener("abort", () => failed(signal.reason), { once: true });
     q.end(bytes ?? undefined);
   });
 }
@@ -2634,7 +2727,7 @@ const hideReader = (reader, hide, { whole = false, events = false, heard = () =>
 
 const OURS = (name) => `the header \`${name}\` is written by the host, from the address and the body`;
 const PARTS = (at) => `a secret goes to \`${at.host}\`, and part of an answer from there could hold part of it: ask for the whole`;
-async function httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null) {
+async function httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null, said) {
   // A body sent as bytes goes as they are (decision 0082).
   if (raw !== undefined) body = raw;
   const fail = httpFail;
@@ -2740,6 +2833,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
         why.unsent = hop === 0 && neverMade(e);
         throw why;
       }
+      if (said) said.status = response.status;
       const to = response.status >= 300 && response.status < 400 && response.status !== 304 ? response.headers.get("location") : null;
       if (to !== null) {
         if (hop >= maxRedirects) throw fail("TooManyRedirects", "");
@@ -2749,6 +2843,7 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
         } catch {
           throw fail("Unreachable", "a redirect to something that isn't a URL");
         }
+        if (said) said.to = httpHost(next);
         if (at.protocol === "https:" && next.protocol === "http:") throw fail("Refused", "a redirect from https to http");
         // As `fetch` itself does: a `303`, and a `301` or `302` of a `POST`, go on as a `GET`.
         if (response.status === 303 || ((response.status === 301 || response.status === 302) && method.toUpperCase() === "POST")) {
@@ -2814,21 +2909,14 @@ function httpHeaders({ response, hide }) {
 async function httpSend(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
   // Whose request it is, read before anything waits (decision 0087).
   const ctx = calling;
-  const began = performance.now();
-  try {
-    const sent = await httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx);
-    httpCrumb(ctx, method, url, began, sent.Code);
-    return sent;
-  } catch (e) {
-    httpCrumb(ctx, method, url, began, undefined, e instanceof Error ? e.name : "Error");
-    throw e;
-  }
+  const said = httpCall(method, url);
+  return policy.call(said, signal, () => httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx, said));
 }
 // @end http-send
 
-async function httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx) {
+async function httpGet(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx, said) {
   const fail = httpFail;
-  const reached = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
+  const reached = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx, said);
   const { response, controller, hide, timedOut, settle } = reached;
   try {
     // The body, up to the limit and no further.
@@ -2884,10 +2972,11 @@ async function httpGet(policy, method, url, names, values, auth, body, raw, cont
 // to read within `idle` is ended too.
 const HTTP_STREAMS = new Map();
 let httpStreamCount = 0;
-const httpClose = (id) => {
+const httpClose = (id, how = "stopped") => {
   const s = HTTP_STREAMS.get(id);
   if (!s) return;
   HTTP_STREAMS.delete(id);
+  s.over(how);
   s.ended = true;
   clearTimeout(s.unread);
   s.reached.controller.abort();
@@ -2895,20 +2984,21 @@ const httpClose = (id) => {
 
 async function httpStream(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, idleMs, maxRedirects, signal) {
   const ctx = calling;
-  const began = performance.now();
+  const said = httpCall(method, url);
+  // One line for the whole of it, which is over when its answer is.
+  const over = policy.began(said);
   let reached;
   try {
-    reached = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
+    reached = await httpReach(policy, method, url, names, values, auth, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx, said);
   } catch (e) {
-    httpCrumb(ctx, method, url, began, undefined, e instanceof Error ? e.name : "Error");
+    over(signal.aborted ? "stopped" : e.name);
     throw e;
   }
-  httpCrumb(ctx, method, url, began, reached.response.status);
   // The head has come: from here the limit is on each wait for more.
   reached.settle();
   const id = `${++httpStreamCount}`;
   const unread = setTimeout(() => httpClose(id), Number(idleMs));
-  const s = { reached, reader: null, heard: () => {}, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread };
+  const s = { reached, reader: null, heard: () => {}, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread, over };
   const own = reached.response.body?.getReader() ?? null;
   const heard = () => {
     reached.refresh();
@@ -2927,7 +3017,8 @@ async function httpRead(id, text, signal) {
   if (!s) return undefined;
   clearTimeout(s.unread);
   s.mode ??= mode;
-  if (s.mode !== mode || s.reader === null || s.ended) return undefined;
+  if (s.reader === null) return httpClose(id, "ok");
+  if (s.mode !== mode || s.ended) return undefined;
   const stop = () => httpClose(id);
   if (signal.aborted) return stop();
   signal.addEventListener("abort", stop, { once: true });
@@ -2948,27 +3039,28 @@ async function httpRead(id, text, signal) {
       try {
         got = await Promise.race([s.reader.read(), idle]);
       } catch {
-        stop();
+        httpClose(id, signal.aborted ? "stopped" : "Unreachable");
         throw httpFail("Unreachable", "the response ended early");
       } finally {
         s.heard = () => {};
         clearTimeout(timer);
       }
       if (idled) {
-        stop();
+        httpClose(id, "TimedOut");
         throw httpFail("TimedOut", "");
       }
       if (got.done) {
         s.ended = true;
         HTTP_STREAMS.delete(id);
         clearTimeout(s.unread);
-        if (!text || s.decoder === null) return undefined;
-        let rest;
+        let rest = "";
         try {
-          rest = s.decoder.decode();
+          if (text) rest = s.decoder?.decode() ?? "";
         } catch {
+          s.over("Decode");
           throw httpFail("Decode", "");
         }
+        s.over("ok");
         return rest === "" ? undefined : rest;
       }
       if (got.value.length === 0) continue;
@@ -2978,7 +3070,7 @@ async function httpRead(id, text, signal) {
       try {
         piece = s.decoder.decode(got.value, { stream: true });
       } catch {
-        stop();
+        httpClose(id, "Decode");
         throw httpFail("Decode", "");
       }
       if (piece !== "") return piece;
@@ -4425,8 +4517,19 @@ const llmFlags = (given) => {
     const slash = which.indexOf("/");
     const model = { __proto__: null, provider: which.slice(0, Math.max(0, slash)), model: which.slice(slash + 1) };
     for (let i = 0; i < rest.length; i += 2) {
-      if (!["key", "url", "calls", "tokens"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\` and \`tokens\`, each with what it is`);
+      if (!["key", "url", "calls", "tokens", "price"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\`, \`tokens\` and \`price\`, each with what it is`);
+      if (rest[i] === "price" && model.price !== undefined) rest[i + 1] = "";
       model[rest[i]] = /^[ct]/.test(rest[i]) ? Number(rest[i + 1]?.replaceAll("_", "")) : (rest[i + 1] ?? "");
+    }
+    // `in=1,out=5`: dollars for a million tokens (decision 0133).
+    // One said twice, or in a way `cairn.toml` has no number, is no price (`services.rs`).
+    if (model.price !== undefined) {
+      const price = { __proto__: null };
+      for (const part of model.price.split(",")) {
+        const [, kind, dollars] = /^(\w+)=(\d{1,9}(?:\.\d{1,9})?)$/.exec(part) ?? [];
+        price[kind in price ? "" : kind] = Number(dollars);
+      }
+      model.price = price;
     }
     llm[text.slice(0, Math.max(0, at))] = model;
   }
@@ -6048,6 +6151,11 @@ export async function instantiate(given = {}) {
     throw new CairnHostError(e.message);
   }
   // @end llm-options
+  // @region calls-options: left out with the calls region (`loader_js_for`).
+  // What is given a line for each call out of the program as it ends (decision 0133).
+  take("trace");
+  if (options.trace !== undefined && typeof options.trace !== "function") throw new CairnHostError("`trace` is a function, given a line for each call");
+  // @end calls-options
   // @region kept-options: left out with the db and the files regions (`loader_js_for`).
   // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop",
   // seconds: 10 }`, a file, the folder it must be in, and how long one statement may run.
@@ -6223,6 +6331,9 @@ export async function instantiate(given = {}) {
     over: () => over,
     // What to do when the program ends, however it ends.
     atEnd: (f) => enders.push(f),
+    // @region calls-hooks: left out with the calls region (`loader_js_for`).
+    ...callHooks(options.trace, enders, contextNow),
+    // @end calls-hooks
     // A host that lacks what a module of the loader's own needs is refused where the
     // module is called, not when the program loads (`cairn test`, where most of a file's
     // tests never touch it).
@@ -6259,10 +6370,12 @@ export async function instantiate(given = {}) {
   let encodedOf = "";
   // Strict, and a byte-order mark is a character like any other, so text survives the trip.
   const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  // @region asked-registry: left out of a module that asks for none of it (`ASKED_FOR`).
   const registry =
     typeof FinalizationRegistry === "function"
       ? new FinalizationRegistry(({ ptr, bytes }) => wasm["cairn.release"]?.(ptr, bytes))
       : null;
+  // @end asked-registry
   // The clock and the generator the standard library's namespaces read (decision 0077).
   const hostClock = makeHost(options, () => wasm.memory);
   // No prototype on what the module imports from: an import the loader doesn't define
@@ -6315,6 +6428,7 @@ export async function instantiate(given = {}) {
     pow: Math.pow,
     log: Math.log,
     exp: Math.exp,
+    // @region asked-parse: left out of a module that asks for none of it (`ASKED_FOR`).
     // Whole numbers: digits with an optional sign. Decimals: as Cairn writes them.
     parse_ok: (s, kind) => {
       // A number too big for a `double` doesn't fit the type, so it isn't one.
@@ -6328,7 +6442,9 @@ export async function instantiate(given = {}) {
       const bits = kind === 0 ? 31n : 63n;
       return n >= -(1n << bits) && n < 1n << bits ? 1 : 0;
     },
+    // @end asked-parse
     parse_long: (s) => BigInt(s),
+    // @region asked-assert: left out of a module that asks for none of it (`ASKED_FOR`).
     assert_fail: (kind, left, right, offset) => {
       const name = ASSERTS[kind] ?? "Assert";
       // `True` and `False` bring the values of a comparison's sides, one to a line.
@@ -6346,6 +6462,8 @@ export async function instantiate(given = {}) {
       panic.assert = { name, left, right, offset };
       throw panic;
     },
+    // @end asked-assert
+    // @region asked-buffers: left out of a module that asks for none of it (`ASKED_FOR`).
     // Buffers: their numbers are in the module's memory, outside the collector's reach, so
     // each buffer is registered here and its block released when the buffer is collected.
     // (Addresses arrive as signed 32-bit numbers; `>>> 0` makes them offsets again.)
@@ -6366,6 +6484,8 @@ export async function instantiate(given = {}) {
     kept: (buffer) => {
       options.buffers?.delete(buffer);
     },
+    // @end asked-buffers
+    // @region asked-utf8: left out of a module that asks for none of it (`ASKED_FOR`).
     // `ToBytes` asks a text's length and then writes it. The bytes made to count are kept
     // for the writing, which always follows, so the text is encoded once.
     utf8_length: (s) => {
@@ -6391,6 +6511,7 @@ export async function instantiate(given = {}) {
         return null;
       }
     },
+    // @end asked-utf8
     parse_double: (s) => Number(s),
     quote: quoteString,
     ...stringMethods,
@@ -6427,6 +6548,10 @@ export async function instantiate(given = {}) {
     // and outside a server, which writes its own, its record (decision 0087).
     const first = error !== ENDED && !reported;
     let root = null;
+    // @region calls-end: left out with the calls region (`loader_js_for`).
+    // Those it broke off are a part of what led to it.
+    callsLeft(enders);
+    // @end calls-end
     if (first) {
       reported = true;
       const panic = asPanic(error);
@@ -6443,6 +6568,15 @@ export async function instantiate(given = {}) {
     }
     if (!cleaned) {
       cleaned = true;
+      // What its tasks wait for is let go, as when one is cancelled, or a program that has
+      // ended would stay until a server answered it. None of them goes on, since it is `over`.
+      for (const task of tasks.values()) {
+        try {
+          task.wake?.();
+        } catch {
+          // As below.
+        }
+      }
       for (const f of enders) {
         try {
           f();
@@ -6560,6 +6694,7 @@ export async function instantiate(given = {}) {
     owners.set(nextOwner, new Set());
     return nextOwner++;
   };
+  // @region asked-hand: left out of a module that asks for none of it (`ASKED_FOR`).
   cairn.owner_hand = (from, to) => {
     const running = owners.get(from) ?? new Set();
     owners.delete(from);
@@ -6569,6 +6704,7 @@ export async function instantiate(given = {}) {
       into?.add(task);
     }
   };
+  // @end asked-hand
   // A pausing import pauses even when it has its answer already (JSPI wraps it in a
   // promise), so each one counts as a pause.
   const closeOwner = (owner) => {
@@ -6584,7 +6720,7 @@ export async function instantiate(given = {}) {
       const id = nextTask++;
       // A copy of what the task that starts it has (decision 0087).
       const from = contextNow();
-      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk } };
+      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk, by: from.by } };
       tasks.set(id, task);
       owners.get(owner)?.add(task);
       const outer = left;
@@ -6612,6 +6748,9 @@ export async function instantiate(given = {}) {
       if (!task) return;
       task.finished = true;
       tasks.delete(me);
+      // @region calls-task: left out with the calls region (`loader_js_for`).
+      toolsLeft(task.ctx);
+      // @end calls-task
       owners.get(task.owner)?.delete(task);
       // A stream's producer that has finished: the stream has no more items.
       const stream = task.stream;
@@ -6623,6 +6762,7 @@ export async function instantiate(given = {}) {
   };
   const breathe = () => pause(Promise.resolve());
   cairn.task_breathe = waiting ? new WebAssembly.Suspending(breathe) : breathe;
+  // @region asked-await: left out of a module that asks for none of it (`ASKED_FOR`).
   if (waiting) {
     cairn.task_await = new WebAssembly.Suspending((task, me) => {
       const self = tasks.get(me);
@@ -6640,6 +6780,7 @@ export async function instantiate(given = {}) {
       );
     });
   }
+  // @end asked-await
   // @region groups: only a module that asks for them has it.
   // `Task.All` and `Task.Race` (decision 0059): a group of tasks, numbered as they are
   // added, which says which finishes next, gives what it produced, and cancels the rest.
@@ -6747,7 +6888,7 @@ export async function instantiate(given = {}) {
       // run another line.
       const id = nextTask++;
       const from = contextNow();
-      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk } };
+      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs), talk: from.talk, by: from.by } };
       tasks.set(id, producer);
       stream.producer = producer;
       const outer = left;
@@ -7162,6 +7303,77 @@ export function cairnFrames(error, module = error.module ?? compiled) {
   return frames;
 }
 
+// @region calls-file: left out with the calls region (`loader_js_for`).
+// `--trace calls.jsonl` (decision 0133): a line of JSON for each call, written as it ends, so
+// that one a crash or a kill comes after is there. What was there is added to, after a first
+// line that says which run follows, and the last one says what it came to.
+const traceFile = async (name, database) => {
+  const { openSync, fstatSync, readSync, writeSync, statSync } = await import("node:fs");
+  const sum = { total: 0, ms: 0, in: 0, out: 0 };
+  const began = performance.now();
+  let fd;
+  let text = "";
+  const put = (line) => {
+    writeSync(fd, `${text}${JSON.stringify(line)}\n`);
+    text = "";
+  };
+  const write = (line) => {
+    try {
+      if (fd !== undefined) put(line);
+    } catch (e) {
+      fd = undefined;
+      console.error(`warning: the trace \`${name}\` ends here: ${e.code}`);
+    }
+  };
+  try {
+    // @region kept-trace: left out with the db and the files regions (`loader_js_for`).
+    // Before there is one, too, and the files beside it.
+    const { resolve } = await import("node:path");
+    const its = database?.file === undefined ? [] : ["", "-wal", "-shm", "-journal"].map((end) => resolve(database.root ?? "", database.file) + end);
+    const kept = (is) => {
+      if (its.some(is)) throw new Error("that is the project's database");
+    };
+    kept((p) => p === resolve(name));
+    // @end kept-trace
+    // Nobody else's to read: it says what a program did, and when.
+    fd = openSync(name, "a+", 0o600);
+    // @region kept-trace-open: left out with the db and the files regions (`loader_js_for`).
+    // By another name of it, which only the disk knows for one.
+    const mine = fstatSync(fd, { bigint: true });
+    kept((p) => {
+      const s = statSync(p, { bigint: true, throwIfNoEntry: false });
+      return s?.ino === mine.ino && s.dev === mine.dev;
+    });
+    // @end kept-trace-open
+    const { size } = fstatSync(fd);
+    const read = (at) => {
+      const bytes = new Uint8Array(9);
+      return new TextDecoder().decode(bytes.subarray(0, readSync(fd, bytes, 0, 9, at)));
+    };
+    if (size > 0) {
+      if (read(0) !== '{"trace":') throw new Error("it is there already and is no trace: name another file");
+      // One that was stopped as it wrote.
+      if (read(size - 1) !== "\n") text = "\n";
+    }
+    // Windows opens a folder, and only says what it is when this is written.
+    put({ trace: 1, program: "__CAIRN_WASM__".slice(0, -5), at: new Date().toISOString() });
+  } catch (e) {
+    throw new CairnHostError(`the trace can't be written to \`${name}\`: ${e.code ?? e.message}`);
+  }
+  process.on("exit", (exit) => {
+    callsLeft();
+    write({ ...sum, ms: Math.round(performance.now() - began), exit });
+  });
+  return (line) => {
+    sum.total++;
+    for (const k of ["in", "out", "cacheRead", "cacheWrite", "cost"]) if (line[k]) sum[k] = (sum[k] ?? 0) + line[k];
+    if (sum.cost) sum.cost = Math.round(sum.cost * 1e10) / 1e10;
+    if (line.llm && typeof line.cost !== "number") sum.costUnknown = (sum.costUnknown ?? 0) + 1;
+    write(line);
+  };
+};
+// @end calls-file
+
 /**
  * Runs the program's top-level statements (or its `Main` function). Resolves to the exit
  * code: `Main`'s result if it returns an `int`, 101 after a panic, otherwise 0.
@@ -7213,6 +7425,7 @@ export async function run() {
   // @end files-given
   let listen;
   let steps;
+  let trace;
   // @region mcp-alone: left out with the mcp region (`loader_js_for`).
   // `--listen stdio`: messages come over the program's input and output, for a program that
   // answers with `Mcp.Answer` (decision 0127). Before any module of the program's is loaded,
@@ -7275,6 +7488,11 @@ export async function run() {
       return 2;
     }
     // @end db-flag
+    // `--trace calls.jsonl`: where a line for each call it makes goes (decision 0133).
+    if (args[i] === "--trace" || args[i].startsWith("--trace=")) {
+      trace = args[i] === "--trace" ? (args[++i] ?? "") : args[i].slice(8);
+      continue;
+    }
     // `--steps 1000`: how many steps the run may take (decision 0093).
     if (args[i] === "--steps") {
       steps = BigInt(args[++i]);
@@ -7299,11 +7517,14 @@ export async function run() {
     return 2;
     // @end args-flag
   }
+  // @region calls-none: only where the calls region is left out (`loader_js_for`).
+  if (trace !== undefined && typeof traceFile === "undefined") console.error(`note: \`${trace}\` isn't written: this program asks no model and reaches no database, address or file, so it has nothing to trace`);
+  // @end calls-none
   // @region files-first: left out with the files region (`loader_js_for`).
   // Before any JavaScript it is handed is run: what a program could write there is no part of it.
   let filesReadied;
   try {
-    filesReadied = await filesReady(grant, files, kept.file === undefined ? undefined : kept, import.meta.url);
+    filesReadied = await filesReady(grant, { ...files, trace }, kept.file === undefined ? undefined : kept, import.meta.url);
   } catch (error) {
     console.error("error: " + error.message);
     return 2;
@@ -7313,6 +7534,9 @@ export async function run() {
   let made;
   try {
     made = await instantiate({
+      // @region calls-give: left out with the calls region (`loader_js_for`).
+      trace: trace === undefined ? undefined : await traceFile(trace, typeof kept === "undefined" ? undefined : kept),
+      // @end calls-give
       // @region llm-give: left out with the secrets region (`loader_js_for`).
       llm: llmFlags(asked),
       // @end llm-give
@@ -7421,6 +7645,8 @@ export async function run() {
     // Where no record of it was written (on a terminal, where one isn't drawn), what led
     // to it goes under the report (decision 0087).
     const trail = panic.recorded ? [] : (panic.crumbs ?? []).map((c) => `    ${crumbLine(c)}`);
+    // The last of it, for somebody at a terminal.
+    if (trail.length > 12) trail.splice(0, trail.length - 12, `    ... (${trail.length - 12} before these)`);
     if (trail.length > 0) trail.unshift("  after:");
     // Out of steps (decision 0093): the host's limit, not a bug.
     if (panic instanceof CairnSteps) {
@@ -7445,7 +7671,17 @@ export async function run() {
 // A crumb as a person reads it: `INFO charging {order.id}`, `GET api.example.com 200 12 ms`.
 function crumbLine(c) {
   const text = (v) => String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (ch) => `\\u{${ch.charCodeAt(0).toString(16)}}`);
-  if (c.http !== undefined) return text(`${c.http} ${c.host} ${c.failed ?? c.status} ${c.ms} ms`);
+  // @region http-line: left out where only `cairn:llm` sends requests.
+  if (c.http !== undefined) return text(`${c.http} ${c.host}${c.to === undefined ? "" : ` to ${c.to}`} ${c.failed ?? c.status} ${c.ms} ms`);
+  // @end http-line
+  // @region calls-line: left out with the calls region (`loader_js_for`).
+  // `tool PayClaim ok 14 ms, changes true`
+  if (c.ended !== undefined) {
+    const { ms, ended, ...rest } = c;
+    const [first, ...more] = Object.entries(rest).map(([k, v]) => `${k} ${v}`);
+    return text([`${first} ${ended} ${ms} ms`, ...more].join(", "));
+  }
+  // @end calls-line
   return text(`${c.level.padEnd(5)} ${c.event}`);
 }
 

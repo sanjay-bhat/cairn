@@ -58,8 +58,9 @@ public opaque record Mcp() {
             McpServer(name, version, about),
         );
         if (tools.Find(t => made.Status == 0 && t.Name == made.Tool) is Some(tool)) {
+            let fits = tool.Unfit(made.Input) is None;
             let said = await tool.Run(made.Input);
-            return Response.Text(HostMcpGave(made.Answer, said.Text, said.Failed), "application/json");
+            return Response.Text(HostMcpGave(made.Answer, said.Text, said.Failed, fits), "application/json");
         }
         if (made.Answer == "") {
             return Response.Status(made.Status);
@@ -76,6 +77,6 @@ extern McpMade HostMcpRead(McpSent sent, List<McpTool> tools, McpServer server) 
 [Js("over", module: "cairn:mcp")]
 extern bool HostMcpOver(string said) uses Agent;
 
-/// The answer to a call, from what the tool gave.
+/// The answer to a call, from what the tool gave, and whether it ran: its arguments fitted.
 [Js("gave", module: "cairn:mcp")]
-extern string HostMcpGave(string asked, string text, bool failed) uses Agent;
+extern string HostMcpGave(string asked, string text, bool failed, bool ran) uses Agent;

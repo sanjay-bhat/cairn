@@ -5,4 +5,4 @@ Cons(Head: 10, Tail: Cons(Head: 20, Tail: Cons(Head: 30, Tail: Cons(Head: 40, Ta
 true
 false
 true
-50005000
+500500

@@ -321,7 +321,8 @@ const LLM_SPEAKS = {
       const parted = [wrote, read, all - wrote - read];
       const fits = parted.every((n) => Number.isSafeInteger(n) && n >= 0);
       const usage = llmUsage([...(fits ? parted : [0, 0, all]), gave], text);
-      if (usage !== null) usage.unsure = !fits || (total ?? all + gave) !== all + gave;
+      // Nor where it thought for more than it gave, which counts what it thought.
+      if (usage !== null) usage.unsure = !fits || (total ?? all + gave) !== all + gave || llmGet(answer, "usage", "completion_tokens_details", "reasoning_tokens") > gave;
       // Said beside the content, or as a part of it.
       const parts = Array.isArray(content) ? content.filter((p) => llmGet(p, "type") === "refusal").map((p) => llmString(llmGet(p, "refusal")) ?? "") : [];
       const refusal = llmString(llmGet(message, "refusal")) || (text === "" && parts.length > 0 ? parts.join("") : undefined);

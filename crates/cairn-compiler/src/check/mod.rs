@@ -8239,6 +8239,8 @@ impl Checker<'_> {
                     };
                     self.note_held(&from, holders);
                     if !from.uses.is_empty() {
+                        // What is declared for it isn't too much, once it is written so.
+                        self.diags.retain(|d| d.code != "C0266");
                         self.err(
                             Diagnostic::error(
                                 "C0214",
@@ -8256,6 +8258,17 @@ impl Checker<'_> {
                     }
                 }
                 (t, _) if t.is_vague() => {}
+                (Ty::Never, Some(failed)) => self.err(
+                    Diagnostic::error(
+                        "C0214",
+                        "`?` on a Result needs the lambda to return a Result, and nothing here says which",
+                        span,
+                    )
+                    .with_label("can't return early from here")
+                    .with_note(format!(
+                        "give the lambda's value its whole type first, as in `let r: Result<int, {failed}> = Ok(...); return r;`"
+                    )),
+                ),
                 (t, failed) => self.wrong_try(span, failed.is_none(), t, true),
             }
         }

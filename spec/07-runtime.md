@@ -304,7 +304,7 @@ void Charge(Order order, int cents) {
   | `tool` | its name, or `null` for one the model made up | `changes`: whether it can change something |
   | `db` | `select`, `insert`, `update`, `delete`, or `transaction` | `table`, one or several with commas between, and `rows`, given or changed |
   | `http` | the method | `host`, `status` once there is one, and `to`, the host it was sent on to, where there was a redirect |
-  | `fs` | `read`, `list`, `info`, `write`, `append`, `folder` or `remove` | `folder`, as the grant writes it, and `bytes` |
+  | `fs` | `read`, `list`, `info`, `write`, `append`, `folder` or `remove` | `folder`, as the grant writes it, and `bytes`, once some were read or written |
 
 - **`ended` is `ok`,** or why not: an error's name (`TimedOut`, `Refused`), or `stopped` for one that was cut off, or whose end nobody can know. A model's is `answer` or `tools`; a tool's `failed` when it gave an `Err`, or `unknown`, `unfit` or `not allowed` when it never ran; a transaction's `undone` when nothing of it was saved. What was done in that transaction still says `ok`: follow its `by`.
 - **What was asked, answered or saved is in no line,** and neither is the path of a file or an address, a query, a header or the words of an error. `host` is the one name in a line that the project may not have written: a program can be handed an address by a page or a model.

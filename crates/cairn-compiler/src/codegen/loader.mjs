@@ -2285,10 +2285,14 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
       }
       resolve({ status: r.statusCode, type: "basic", headers: got, body: Readable.toWeb(from) });
     });
-    q.on("error", (e) => {
+    const failed = (e) => {
       over();
       reject(e);
-    });
+    };
+    q.on("error", failed);
+    // At once: Deno and Bun say it with an `error` that comes later.
+    if (signal.aborted) failed(signal.reason);
+    signal.addEventListener("abort", () => failed(signal.reason), { once: true });
     q.end(bytes ?? undefined);
   });
 }
@@ -4514,6 +4518,7 @@ const llmFlags = (given) => {
     const model = { __proto__: null, provider: which.slice(0, Math.max(0, slash)), model: which.slice(slash + 1) };
     for (let i = 0; i < rest.length; i += 2) {
       if (!["key", "url", "calls", "tokens", "price"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\`, \`tokens\` and \`price\`, each with what it is`);
+      if (rest[i] === "price" && model.price !== undefined) rest[i + 1] = "";
       model[rest[i]] = /^[ct]/.test(rest[i]) ? Number(rest[i + 1]?.replaceAll("_", "")) : (rest[i + 1] ?? "");
     }
     // `in=1,out=5`: dollars for a million tokens (decision 0133).
@@ -7303,7 +7308,7 @@ export function cairnFrames(error, module = error.module ?? compiled) {
 // that one a crash or a kill comes after is there. What was there is added to, after a first
 // line that says which run follows, and the last one says what it came to.
 const traceFile = async (name, database) => {
-  const { openSync, fstatSync, readSync, writeSync } = await import("node:fs");
+  const { openSync, fstatSync, readSync, writeSync, statSync } = await import("node:fs");
   const sum = { total: 0, ms: 0, in: 0, out: 0 };
   const began = performance.now();
   let fd;
@@ -7323,14 +7328,23 @@ const traceFile = async (name, database) => {
   try {
     // @region kept-trace: left out with the db and the files regions (`loader_js_for`).
     // Before there is one, too, and the files beside it.
-    if (database?.file !== undefined) {
-      const { resolve } = await import("node:path");
-      const [mine, its] = [resolve(name), resolve(database.root ?? "", database.file)];
-      if (mine.startsWith(its) && /^(?:-wal|-shm|-journal)?$/.test(mine.slice(its.length))) throw new Error("that is the project's database");
-    }
+    const { resolve } = await import("node:path");
+    const its = database?.file === undefined ? [] : ["", "-wal", "-shm", "-journal"].map((end) => resolve(database.root ?? "", database.file) + end);
+    const kept = (is) => {
+      if (its.some(is)) throw new Error("that is the project's database");
+    };
+    kept((p) => p === resolve(name));
     // @end kept-trace
     // Nobody else's to read: it says what a program did, and when.
     fd = openSync(name, "a+", 0o600);
+    // @region kept-trace-open: left out with the db and the files regions (`loader_js_for`).
+    // By another name of it, which only the disk knows for one.
+    const mine = fstatSync(fd, { bigint: true });
+    kept((p) => {
+      const s = statSync(p, { bigint: true, throwIfNoEntry: false });
+      return s?.ino === mine.ino && s.dev === mine.dev;
+    });
+    // @end kept-trace-open
     const { size } = fstatSync(fd);
     const read = (at) => {
       const bytes = new Uint8Array(9);

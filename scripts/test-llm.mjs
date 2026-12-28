@@ -669,6 +669,8 @@ async function cases(made, first = false) {
     same("a total that isn't said", await line("openai", used(parts(1000))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: 0.00057 });
     same("more read again than was sent", await line("openai", used(parts(2000))), { tries: 1, in: 1010, out: 5, cost: null });
     same("a total with something else in it", await line("openai", used(parts(1000, { total_tokens: 1500 }))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: null });
+    same("more thought than was given", await line("openai", used({ prompt_tokens: 10, completion_tokens: 5, completion_tokens_details: { reasoning_tokens: 300 } })), { tries: 1, in: 10, out: 5, cost: null });
+    same("and as much as may be", await line("openai", used({ prompt_tokens: 10, completion_tokens: 5, completion_tokens_details: { reasoning_tokens: 5 } })), { tries: 1, in: 10, out: 5, cost: 0.00007 });
     same("written, for which there is no price", await line("anthropic", says(claude({ usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 1 } }))), { tries: 1, cacheWrite: 1, in: 10, out: 5, cost: null });
     same("nothing said of what it used", await line("openai", used(undefined)), { tries: 1, cost: null });
     same("a connection that broke", await line("anthropic", drops), { tries: 1, cost: null });

@@ -5,3 +5,10 @@ error[C0214]: `?` here calls `High.From`, which uses Clock, and nothing in this 
    |                 ^^^^^^^^^ what it is turned into is known only from outside the lambda
    = note: convert it here, so that the lambda is known to use it: `.MapErr(e => High.From(e))?`
 
+error[C0214]: `?` here calls `High.From`, which uses Clock, and nothing in this lambda says it fails with `High`
+  --> errors/C0214-lambda-told-from-outside.crn:25:17
+   |
+25 |     let small = Small(n)?;
+   |                 ^^^^^^^^^ what it is turned into is known only from outside the lambda
+   = note: convert it here, so that the lambda is known to use it: `.MapErr(e => High.From(e))?`
+

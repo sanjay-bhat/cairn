@@ -20,7 +20,7 @@ The phase ends with a security audit and a readiness score by independent agents
 | Milestone | Status |
 |---|---|
 | M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Three security reviews found three serious faults around the files and none in how they are opened, and all are fixed |
-| M2. Traces and costs | Built ([decision 0133](decisions/0133-traces-and-costs.md)): `cairn run --trace calls.jsonl`, a line for each call as it ends, and its cost at the prices in `cairn.toml`. The agent that pays two claims and crashes has all of it in its trace. It fits in the size limit as it was: the smallest conversation has 1,374 bytes left |
+| M2. Traces and costs | Built ([decision 0133](decisions/0133-traces-and-costs.md)): `cairn run --trace calls.jsonl`, a line for each call as it ends, and its cost at the prices in `cairn.toml`. The agent that pays two claims and crashes has all of it in its trace. It fits in the size limit as it was: the smallest conversation has 1,064 bytes left |
 | M3. Evals | Not begun |
 | M4. A real application | Not begun |
 

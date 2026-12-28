@@ -407,6 +407,7 @@ mod tests {
             "fast=openai/x key K price 5",
             "fast=openai/x key K price in=1",
             "fast=openai/x key K price in=1,out=5,in=2",
+            "fast=openai/x key K price in=1,out=5 price in=2,out=5",
             "fast=openai/x key K price in=1,out=-5",
             "fast=openai/x key K price in=1,out=1e3",
             "fast=openai/x key K price in=1,out=5,cached=1",

@@ -7,6 +7,7 @@
 //
 // The word "hush" is in everything a line has no business with. The models are stand-ins.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -141,6 +142,13 @@ const CASES = {
     const line = "fs=read folder=./data";
     assert.deepEqual(drawn(lines), [`${line} bytes=200000: ok`, `${line} bytes=65536: stopped`, `${line} bytes=65536: stopped`, `${line}: NotFound`]);
   },
+  // What was written, not what would have been.
+  async "a file that is saved"(made) {
+    const [got, lines] = await watch(made, async (f) => [await f.Save("data/new.txt", "four"), await f.Save("data/none/new.txt", "four"), await f.Save("away.txt", "four"), await f.SaveMore("data/new.txt", "s"), await f.SaveMore("data/none/new.txt", "s")]);
+    assert.deepEqual(got, [true, false, false, true, false]);
+    const line = "fs=write folder=./data";
+    assert.deepEqual(drawn(lines), [`${line} bytes=4: ok`, `${line}: NotFound`, "fs=write: Refused", `fs=append folder=./data bytes=1: ok`, `fs=append folder=./data: NotFound`]);
+  },
   async "a statement"(made) {
     const [got, lines] = await watch(made, (f) => f.Statements());
     assert.equal(got, "1 1 2 2 2 true true");
@@ -274,6 +282,10 @@ const CASES = {
       await assert.rejects(start(made, () => {}, { llm: { default: { provider: "anthropic", model: "m", key: "SHOP_KEY", price } } }), /`price` that isn't dollars/, JSON.stringify(price));
     }
     await start(made, () => {}, { llm: { default: { provider: "anthropic", model: "m", key: "SHOP_KEY", price: { in: 1, out: 5, cacheRead: undefined } } } });
+    // Said twice to the program itself, neither counts.
+    const twice = spawnSync(process.execPath, [loader, "--grant", "Llm", "--model", "default=anthropic/m key SHOP_KEY price in=1,out=5 price in=2,out=5"], { encoding: "utf8", env: { ...process.env, SHOP_KEY: "sk_demo_hush_not_a_real_key" } });
+    assert.match(twice.stderr, /`price` that isn't dollars/);
+    assert.notEqual(twice.status, 0);
   },
 };
 
@@ -298,6 +310,8 @@ const DEFENCES = [
   ["a stream's end", /const over = policy\.began\(said\);/, 'const over = policy.began(said); setTimeout(() => over("ok"), 20);'],
   ["a stream that breaks", 'httpClose(id, signal.aborted ? "stopped" : "Unreachable")', "httpClose(id)"],
   ["a stream that goes quiet", 'httpClose(id, "TimedOut")', "httpClose(id)"],
+  ["what was saved, once it is", /if \(said\) said\.bytes = bytes\.length;\n\}\);\n\},\nappend/, "});\n},\nappend"],
+  ["and what was added", /await put\(h, bytes\);\nif \(said\) said\.bytes = bytes\.length;/, "await put(h, bytes);"],
   ["a file read to its end", /if \(got === null\) over\?\.\("ok"\);/, ""],
   ["a file that isn't there", /over\(e\.name\);\nthrow e;\n\}\nif \(readers/, "throw e;\n}\nif (readers"],
   ["the web's hosts alone", "/^https?:$/.test(protocol)", "true"],

@@ -4,7 +4,7 @@
 // the numbers are worked out here by hand. No real key, and nothing leaves this machine.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 
@@ -244,6 +244,14 @@ await Promise.all([
   refused("nowhere/calls.jsonl", /ENOENT/),
 ]);
 assert.ok(!existsSync("data/claims.db-journal"));
+// By another name, too: an empty one beside it is none to SQLite.
+if (process.platform !== "win32") {
+  symlinkSync("data/claims.db-wal", "calls-link.jsonl");
+  await refused("calls-link.jsonl", /that is the project's database/);
+  rmSync("calls-link.jsonl");
+}
+if (existsSync("DATA")) await refused("data/CLAIMS.db-wal", /that is the project's database/);
+rmSync("data/claims.db-wal", { force: true });
 for (const given of [["--trace"], ["--trace="], ["--trace", ""], ["--trace=-x"], ["--trace", "--grant", "Db"]]) {
   const r = await cairn(["run", ...given]);
   assert.equal(r.code, 2, r.err);

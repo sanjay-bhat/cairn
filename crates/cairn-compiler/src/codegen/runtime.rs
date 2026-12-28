@@ -995,12 +995,13 @@ const DB_REGIONS: [&str; 6] = ["db-text", "db", "db-own", "db-hooks", "db-flag",
 
 /// Those a module that has a database or uses files has: where the database is, which is
 /// opened by the one and kept from the other (decision 0132).
-const KEPT_REGIONS: [&str; 5] = [
+const KEPT_REGIONS: [&str; 6] = [
     "kept-options",
     "kept-given",
     "kept-flag",
     "kept-give",
     "kept-trace",
+    "kept-trace-open",
 ];
 
 /// The regions of the loader only a module that uses files has.

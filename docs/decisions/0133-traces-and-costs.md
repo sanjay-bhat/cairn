@@ -60,7 +60,7 @@ No real model was asked for any of this.
 
 ## Consequences
 
-- **An AI program was too big for it at first.** The smallest conversation had 4,175 bytes to spare of 163,840 ([0120](0120-the-loader-ships-without-indentation.md)), and the trace takes about 6,500. The rest of the room came from functions of the loader's that such a program never calls: reading a number, a buffer's bookkeeping, `ToBytes`, number formats, a failed assertion's report, searching and trimming a `string`. Each is now left out of a program that doesn't import it, which saves 3,759 bytes. The limit stays, and the smallest conversation has 1,374 bytes left.
+- **An AI program was too big for it at first.** The smallest conversation had 4,175 bytes to spare of 163,840 ([0120](0120-the-loader-ships-without-indentation.md)), and the trace takes about 6,500. The rest of the room came from functions of the loader's that such a program never calls: reading a number, a buffer's bookkeeping, `ToBytes`, number formats, a failed assertion's report, searching and trimming a `string`. Each is now left out of a program that doesn't import it, which saves 3,759 bytes. The limit stays, and the smallest conversation has 1,064 bytes left.
 - `Std.Agents` tells the host when a tool begins and ends, and why one didn't run.
 - An OpenAI-style answer's cached tokens are counted apart, as its usage says them. The run's limit counts what it did before.
 - The lines' fields aren't promised yet ([docs/promises.md](../promises.md)). The evals are the first thing to read them.

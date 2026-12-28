@@ -461,8 +461,11 @@ const defences = async () => {
   };
   // A test that always fails would seem to need every defence: with nothing taken out, all pass.
   const whole = async () => {
-    const { code, out } = await said(spawn(process.execPath, [self, ...(only === undefined ? [] : ["--only", only])], { stdio: ["ignore", "pipe", "ignore"] }));
-    return code === 0 ? undefined : out;
+    const child = spawn(process.execPath, [self, ...(only === undefined ? [] : ["--only", only])], { stdio: ["ignore", "pipe", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (d) => (err = `${err}${d}`.slice(-4000)));
+    const { code, out } = await said(child);
+    return code === 0 ? undefined : `${out}${err}(it ended with ${code ?? child.signalCode})`;
   };
   const [wrong] = await Promise.all([whole(), some(), some(), some()]);
   if (wrong !== undefined) {
@@ -527,6 +530,11 @@ const served = async () => {
 
 let failures = 0;
 let count = 0;
+// What is being tried, for a run that ends in the middle of it.
+let now;
+process.on("exit", (code) => {
+  if (code !== 0 && now !== undefined) console.error(`ended with ${code} in: ${now}`);
+});
 let code = 0;
 try {
   if (args.includes("--child")) {
@@ -538,6 +546,7 @@ try {
   else {
     for (const [name, f] of tests.filter(([name]) => only === undefined || name.includes(only))) {
       count++;
+      now = name;
       try {
         await f();
       } catch (e) {
@@ -548,6 +557,7 @@ try {
       for (const db of live) db.close();
       live.clear();
     }
+    now = undefined;
     console.log(failures === 0 ? `ok: ${count} tests` : `${failures} of ${count} tests failed`);
     code = failures === 0 ? 0 : 1;
   }

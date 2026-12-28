@@ -1,0 +1,18 @@
+// Nothing here says what the lambda fails with, so its `?` can't either: `Task.All` takes tasks
+// of any type. The second one says it.
+enum Low { Bad }
+
+async Result<int, Low> Later(int n) => if (n > 0) Ok(n) else Err(Low.Bad);
+
+async Result<List<int>, Low> Go() => await Task.All([0, 1].Select(n => {
+    let later = (await Later(n))?;
+    return Ok(later);
+}));
+
+async Result<List<int>, Low> Said() => await Task.All([0, 1].Select(n => {
+    let later = (await Later(n))?;
+    let r: Result<int, Low> = Ok(later);
+    return r;
+}));
+
+Console.Print($"{await Go()} {await Said()}");

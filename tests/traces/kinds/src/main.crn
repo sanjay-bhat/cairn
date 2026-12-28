@@ -62,6 +62,10 @@ public async int ReadOne(string path) uses Fs.Read {
     return 0;
 }
 
+public async bool Save(string path, string text) uses Fs.Write => (await Fs.WriteText(path, text)) is Ok(_);
+
+public async bool SaveMore(string path, string text) uses Fs.Write => (await Fs.AppendText(path, text)) is Ok(_);
+
 async int Slowly(string path) uses Fs.Read, Clock {
     var n = 0;
     await foreach (line in Fs.Lines(path)) {

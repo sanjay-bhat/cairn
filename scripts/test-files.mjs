@@ -440,6 +440,30 @@ test("a run's trace is no file in a folder the program was granted", async () =>
   await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/there/calls.jsonl") }), "Refused", NO, "through a link");
   fs.symlinkSync("../data/a.txt", join(root, "logs/a.jsonl"));
   await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/a.jsonl") }), "Refused", NO, "a link to it");
+  fs.symlinkSync("../data/new.jsonl", join(root, "logs/b.jsonl"));
+  fs.symlinkSync("b.jsonl", join(root, "logs/c.jsonl"));
+  for (const at of ["b", "c"]) await fails(ready(root, ["Fs(./data)"], { trace: join(root, `logs/${at}.jsonl`) }), "Refused", NO, `${at}, a link to what isn't there yet`);
+  // `..` goes up from where a link led, whatever the path reads like.
+  fs.symlinkSync("../data/deep", join(root, "logs/deep"));
+  await fails(ready(root, ["Fs(./data)"], { trace: `${root}/logs/deep/../calls.jsonl` }), "Refused", NO, "up from a link");
+  await ready(root, ["Fs(./data/deep)", "Fs(./logs)"], { trace: `${root}/logs/deep/../calls.jsonl` });
+  // One that leads round and round is nobody's file.
+  fs.symlinkSync("round.jsonl", join(root, "logs/round.jsonl"));
+  await ready(root, ["Fs(./data)"], { trace: join(root, "logs/round.jsonl") });
+  // A name of the folder's that says nothing of its other one.
+  if (process.platform === "darwin") {
+    for (const d of ["data", "data/deep"]) {
+      const { dev, ino } = fs.statSync(join(root, d));
+      await fails(ready(root, ["Fs(./data)"], { trace: `/.vol/${dev}/${ino}/calls.jsonl` }), "Refused", NO, `${d}, by its number`);
+    }
+    await fails(ready(root, ["Fs(./data)"], { trace: `/System/Volumes/Data${fs.realpathSync(root)}/data/calls.jsonl` }), "Refused", NO, "by the disk's own path");
+  }
+  // And one file with two names.
+  fs.writeFileSync(join(root, "logs/two.jsonl"), "");
+  await ready(root, ["Fs(./data)"], { trace: join(root, "logs/two.jsonl") });
+  fs.linkSync(join(root, "logs/two.jsonl"), join(root, "data/two.jsonl"));
+  await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/two.jsonl") }), "Refused", /is a file with a second name/);
+  await ready(root, [], { trace: join(root, "logs/two.jsonl") });
 });
 
 test("a project's own parts are found, whoever starts the program and from where", async () => {
@@ -1038,12 +1062,16 @@ const DEFENCES = {
     cut("in the settings", "if (named !== undefined) await keep(at, named);", ""),
     cut("with the compiler's spaces", 'manifest.replaceAll("\\u0085", " ")', "manifest"),
     cut("by its host", 'if (typeof file === "string") await keep(own(database, "root") ?? base, file);', ""),
-    cut("where it really is", "await fs.realpath(at).catch(() => at)];", "at];"),
+    cut("where it really is", "await fs.realpath(at).catch(() => at));", "at);"),
   ],
   "a run's trace is no file in a folder the program was granted": [
-    cut("it is looked for in each", "if (g !== undefined) throw filesFail(\"Refused\", `the trace", "if (false) throw filesFail(\"Refused\", `the trace"),
-    cut("by every way there", 'typeof trace === "string" ? await ways("", trace) : []', 'typeof trace === "string" ? [path.resolve(trace)] : []'),
-    cut("but one no program sees", " && !path.relative(g.real, at).split(path.sep).some(filesHidden)", ""),
+    cut("it is looked for in each", "throw filesFail(\"Refused\", `the trace \\`${trace}\\` would", "if (false) throw filesFail(\"Refused\", `the trace \\`${trace}\\` would"),
+    cut("where a link leads", "if (to === null) break;\n    at = path.isAbsolute(to)", "break;\n    at = path.isAbsolute(to)"),
+    cut("up from where it led", "    at = folder + path.sep + path.basename(at);", "    at = path.resolve(at);"),
+    cut("by the folder's number", "!above.includes(await filesNumber(fs, g.real))", "true"),
+    cut("and those above it", "above.push(n);\n  return", "{\n    above.push(n);\n    break;\n  }\n  return"),
+    cut("one file with two names", "there.nlink > 1", "there.nlink > 9"),
+    cut("but one no program sees", "path.relative(g.real, at).split(path.sep).some(filesHidden) :", "false :"),
   ],
   "nobody is told to grant the lot": [cut("the folder is one to name", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", 'folder === "."')],
   "a path of many dots is answered at once": [cut("each part ends where the next begins", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", "/^((\\.\\.?\\/?)+|([a-z]:)?\\/?)$/i.test(folder)")],

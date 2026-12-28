@@ -1,0 +1,7 @@
+error[C0214]: `?` on a Result needs the lambda to return a Result, and nothing here says which
+  --> errors/C0214-lambda-of-no-known-type.crn:8:17
+   |
+ 8 |     let later = (await Later(n))?;
+   |                 ^^^^^^^^^^^^^^^^^ can't return early from here
+   = note: give the lambda's value its whole type first, as in `let r: Result<int, Low> = Ok(...); return r;`
+

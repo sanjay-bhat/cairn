@@ -498,9 +498,8 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     if ((room -= bytes.length) < 0) throw filesFail("Failed", "this has written as much as it may");
     for (let at = 0; at < bytes.length; ) at += (await h.write(bytes, at, bytes.length - at, null)).bytesWritten;
   };
-  const sized = (content, said) => {
+  const sized = (content) => {
     const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-    if (said) said.bytes = bytes.length;
     if (bytes.length > most) throw filesFail("TooLarge", `${most}`);
     return bytes;
   };
@@ -588,7 +587,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     write: async (name, inside, content, signal, said) => {
       const p = place(name, inside, true, said);
       if (p.parts.length === 0 || p.itself) throw refused(`\`${name}\` is a folder`);
-      const bytes = sized(content, said);
+      const bytes = sized(content);
       await above(p, async (folder) => {
         const was = await fs.lstat(folder.of(last(p)), { bigint: true }).catch((e) => (e?.code === "ENOENT" ? null : CorePromise.reject(e)));
         if (was !== null) {
@@ -614,12 +613,13 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
           await fs.unlink(folder.of(part)).catch(() => {});
           throw e;
         }
+        if (said) said.bytes = bytes.length;
       });
     },
     append: async (name, inside, content, signal, said) => {
       const p = place(name, inside, true, said);
       if (p.itself) throw refused(`\`${name}\` is a folder`);
-      const bytes = sized(content, said);
+      const bytes = sized(content);
       const add = (flags) =>
         file(p, flags, async (h, s) => {
           if (flags === MAKE && signal?.aborted) {
@@ -631,6 +631,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
           }
           wanted(signal);
           await put(h, bytes);
+          if (said) said.bytes = bytes.length;
         });
       for (;;) {
         wanted(signal);
@@ -709,6 +710,25 @@ const filesNamed = (manifest) => {
   return said;
 };
 
+const filesNumber = (fs, p) => fs.stat(p, { bigint: true }).then((s) => `${s.dev}:${s.ino}`, () => null);
+// Where a file of this name is, or would be made, read as the system reads it: a link may lead
+// to one that isn't there yet, and `..` goes up from where a link led. `above` is the folders
+// it is in as the disk numbers them, since one may have names that say nothing of another.
+const filesLands = async ({ fs, path }, name) => {
+  let folder;
+  let at = name;
+  for (let links = 0; links < 40; links++) {
+    folder = await fs.realpath(path.dirname(at)).catch(() => path.dirname(at));
+    at = folder + path.sep + path.basename(at);
+    const to = await fs.readlink(at).catch(() => null);
+    if (to === null) break;
+    at = path.isAbsolute(to) ? to : folder + path.sep + to;
+  }
+  const above = [];
+  for (let up = folder, n; (n = await filesNumber(fs, up)) !== null && !above.includes(n); up += `${path.sep}..`) above.push(n);
+  return { at, above };
+};
+
 // The files of one run, from what its host gave: `{ folder, program }`, the folder a path
 // starts from and what else decides how the program is run. What a grant names is found here, once,
 // before anything of the program runs. `mine` is this loader's own file.
@@ -739,12 +759,11 @@ const filesReady = async (granted, given, database, mine) => {
   }
   const programs = [...FILES_OURS.map((p) => path.join(base, p)), ...run];
   const kept = [];
-  // A grant may cover more ways to a file than its own: as written, and as it really is.
-  const ways = async (root, file) => {
+  const keep = async (root, file) => {
+    // A grant may cover more ways to a file than its own: as written, and as it really is.
     const at = path.resolve(root, file);
-    return [at, path.join(await fs.realpath(path.dirname(at)).catch(() => path.dirname(at)), path.basename(at)), await fs.realpath(at).catch(() => at)];
+    kept.push(at, path.join(await fs.realpath(path.dirname(at)).catch(() => path.dirname(at)), path.basename(at)), await fs.realpath(at).catch(() => at));
   };
-  const keep = async (root, file) => kept.push(...(await ways(root, file)));
   const file = own(database, "file");
   if (typeof file === "string") await keep(own(database, "root") ?? base, file);
   const seen = new Set();
@@ -767,9 +786,14 @@ const filesReady = async (granted, given, database, mine) => {
   // The run's trace (decision 0133), by a path that starts where the command was typed: no
   // program sees its own, nor writes in one that somebody will read.
   const trace = own(given, "trace");
-  for (const at of typeof trace === "string" ? await ways("", trace) : []) {
-    const g = grants.find((g) => filesUnder(path, g.real, at) && !path.relative(g.real, at).split(path.sep).some(filesHidden));
-    if (g !== undefined) throw filesFail("Refused", `the trace \`${trace}\` would be in \`${g.name}\`, which this run is granted, and no program reads or writes its own: name a file outside it, or one whose name starts with a dot`);
+  if (typeof trace === "string" && grants.length > 0) {
+    const { at, above } = await filesLands(system, trace);
+    for (const g of grants) {
+      if (filesUnder(path, g.real, at) ? path.relative(g.real, at).split(path.sep).some(filesHidden) : !above.includes(await filesNumber(fs, g.real))) continue;
+      throw filesFail("Refused", `the trace \`${trace}\` would be in \`${g.name}\`, which this run is granted, and no program reads or writes its own: name a file outside it, or one whose name starts with a dot`);
+    }
+    const there = await fs.stat(trace).catch(() => null);
+    if (there?.isFile() && there.nlink > 1) throw filesFail("Refused", `the trace \`${trace}\` is a file with a second name, which may be in a folder this run is granted: name another`);
   }
   return { system, given: { grants, base, kept: [...new Set(kept)] } };
 };

@@ -1913,21 +1913,13 @@ fn run_command(args: &[String]) -> Outcome {
             command.arg("--module").arg(format!("{name}={url}"));
         }
         if codegen::uses_files(&wasm) {
-            // Where its paths start from, and what no grant lets it write to: what the next
-            // run is made of (decision 0132).
-            if let Some((root, _)) = &modules_from {
-                command.arg("--files").arg(plain_path(root.clone()));
-                for part in cairn_compiler::manifest::PROGRAM {
-                    command.arg("--program").arg(part);
-                }
-            } else {
-                command.arg("--program").arg(&o.file);
-            }
-            for (_, from, base) in &listed {
-                if let Source::File(from) = from {
-                    command.arg("--program").arg(plain_path(base.join(from)));
-                }
-            }
+            // Where its paths start from, and the program itself, which no grant lets it write
+            // to. The rest of what its next run is made of the loader finds: a project's parts
+            // by its `cairn.toml`, and the JavaScript in `--module` (decision 0132).
+            match &modules_from {
+                Some((root, _)) => command.arg("--files").arg(plain_path(root.clone())),
+                None => command.arg("--program").arg(&o.file),
+            };
         }
         if let Some(n) = o.steps {
             command.arg("--steps").arg(n.to_string());
@@ -2219,7 +2211,11 @@ fn mcp_root(args: &[String]) -> Option<Option<&str>> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // A word that isn't text, as a file's name may be on Linux, is read as Node reads one.
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     // The language server talks to an editor until told to stop; `--stdio` is what some
     // editors add to say how, and it's the only way there is.
     if args.first().map(String::as_str) == Some("lsp") && args[1..].iter().all(|a| a == "--stdio") {

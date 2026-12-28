@@ -40,9 +40,9 @@ foreach (path in args) {
 1. **`Std.Fs` reads, lists, writes, adds to and takes away files,** each call a `Result` with `FsError`. `Fs.Lines` gives a file of any size a line at a time. Text is UTF-8, and a file that isn't is `NotText`, never text with holes in it. A save takes the old file's place whole.
 2. **`Fs` is `Fs.Read` and `Fs.Write` together,** as `Db` is of its two.
 3. **A grant names a folder:** `Fs.Read(./data)`, `Fs(./out)`, on the command line and in `cairn.toml`. A path starts at the project's folder, or where the command is run for a program that is one file. The host that starts a built program says the same: `instantiate({ grant: ["Fs(./data)"], files: { folder } })`. Plain `Fs` still grants what it did in v0.1, the binding of a program's own JavaScript that says `uses Fs`. It names no folder, so a program that uses `Std.Fs` is refused with it.
-4. **No link inside a granted folder is followed,** not even one that stays inside. The granted folder itself may be a link, and where it leads is settled once, before the program runs.
-5. **A name that starts with a dot isn't reached or listed** unless the grant names it: `Fs.Read(./data/.cache)`. That is where settings, keys and a repository's history are kept.
-6. **A grant to write may not hold what decides the next run:** `cairn.toml`, `package.json` and its lock, `node_modules`, `.git`, the project's `src`, `tests` and `migrations`, `AGENTS.md`, the program itself, or the JavaScript it is handed. It is refused at start, and says to name a folder that holds only data. The database's file is refused to a reader too, under any name: only `Std.Db` opens it.
+4. **No link inside a granted folder is followed,** not even one that stays inside. The granted folder itself may be a link, and where it leads is settled once, before the program runs. It may not lead out of the project it is in, or out of the folder paths start from: a copied project brings its links and its grants with it, and whoever runs it reads `./data`. Nor may it lead to a name that starts with a dot which the grant doesn't have.
+5. **A name that starts with a dot isn't reached or listed** unless the grant names it: `Fs.Read(./data/.cache)`. One with an unseen character before the dot counts, since two kinds of disk pass over those. That is where settings, keys and a repository's history are kept.
+6. **A grant to write may not hold what decides the next run:** `cairn.toml`, `package.json` and its lock, `node_modules`, `.git`, a project's `src`, `tests`, `db` and `AGENTS.md`, the program itself, or the JavaScript it is handed with what that imports by a path. It is refused at start, and says to name a folder that holds only data. A project is any folder with a `cairn.toml`, above the granted one or above where paths start, so this holds for a built program and for a script too. The database that project names is refused to a reader as well, under any name and whether or not the program has a database: only `Std.Db` opens it.
 7. **`Fs.In("pages")` is a folder of the program's own making,** with the same calls, which no name given to it leads out of. It is for a name somebody else chose, and it grants nothing.
 8. **In a test, each has a folder of its own,** with a copy of the project's `tests/files` in it, and needs no grant. Nothing outside is touched.
 
@@ -65,22 +65,25 @@ foreach (path in args) {
 
 ## How we know
 
-`scripts/test-files.mjs` is the plan's list of attacks as sixteen tests of the real code. Another process swaps a folder for a link as fast as it can while the program reads, writes, makes and takes away. The same loop runs a version that looks first and opens afterwards, to show that the attack works at all: on GitHub's Linux machine that version was fooled 456 times, and this one never read, listed or changed anything outside. `--defences` takes each of 26 defences out in turn, and a test fails for each.
+`scripts/test-files.mjs` is the plan's list of attacks as sixteen tests of the real code, and the first review's as eight more. Another process swaps a folder for a link as fast as it can while the program reads, writes, makes and takes away. The same loop runs a version that looks first and opens afterwards, to show that the attack works at all: on GitHub's Linux machine that version was fooled 456 times, and this one never read, listed or changed anything outside. `--defences` takes each of 51 defences out in turn, and a test fails for each. `crates/cairn/tests/files.rs` tries whole projects, by the command and as built programs.
 
 Two of the design's sentences were wrong, and only trying them showed it. On macOS, refusing links holds for opening a file, and not for taking one away or making a folder, which went through the link: hence the number. And on Windows there is no such call at all.
+
+An independent reviewer then attacked the finished work. The opening of files held. What was around it didn't: which file is the database was known only to a program that used it, `migrations` was the wrong name for `db`, a link in a copied project led to `~/.ssh`, and on Linux a folder above the granted one could be swapped. The points above are as they stand after that.
 
 `tests/host/notes.crn` is one program run some thirty ways by both commands and as a built program, with files, words and an input.
 
 ## Consequences
 
 - **What the compiler says to somebody else's habit** (`File.ReadAllText`, `readFileSync`, `process.argv`, `sys.argv`, `input()`, `Console.ReadKey`) names Cairn's own way. It used to give a few lines of JavaScript to write, or nothing.
-- **On Windows, a moment is left.** What was opened is compared with what the path names before a byte is read or written, so nothing outside is read, listed or overwritten. Another program that swaps folders at that very moment could have an empty file or folder made elsewhere, or a file taken away there. It didn't happen in the test on GitHub's Windows machine. It did on Linux when made to work the same way: 44 empty files, 26 files taken away and 48 folders, over thousands of tries. A system with no `/proc`, and a Deno that isn't let read it, are held the same way.
+- **On Windows, a moment is left.** What was opened is compared with what the path names before a byte is read or written, so nothing outside is read, listed or overwritten. Another program that swaps folders at that very moment could have an empty file or folder made elsewhere, or a file taken away there. It didn't happen in the test on GitHub's Windows machine. It did on Linux when made to work the same way: 44 empty files, 26 files taken away and 48 folders, over thousands of tries. A system with no `/proc`, a Deno that isn't let read it, and an exFAT or FAT disk on a Mac are held the same way.
 - **A hard link isn't seen,** since it is the file under another name, nor a disk mounted inside the folder. Whoever can make either could mostly have read the file.
+- **A module that JavaScript finds without a path isn't seen:** through `imports` in `package.json`, a workspace, or an address made as it runs.
 - **A folder with a comma in its name can't be granted,** since a comma ends a grant.
 - **A copied project's links stop working** where a program reaches through one. The message says so.
-- **A built program no longer reads an option after `--`,** which it did, by accident. And a program that reads `args` refuses a stray word before the `--`, so that a forgotten `--` is an error and not a word left out.
+- **A built program no longer reads an option after `--`,** which it did, by accident. And a program that reads `args` refuses a stray word before the `--`, so that a forgotten `--` is an error and not a word left out. Bun takes a `--` that comes first for its own, so there it is written twice: `bun count.mjs -- -- notes.txt`.
 - **A server's handler may read `args`, and may not change it,** since every request would see the change (C0295).
-- **Every program's loader grew by the line that stops at `--`.** A conversation with a model, the largest thing held to 160 KB, has 62 bytes left. The rest is left out of a program that doesn't use it.
+- **Every program's loader grew by the lines that stop at `--`.** A conversation with a model, the largest thing held to 160 KB, went over by 46 bytes, and is 4 KB under since a program without streams or groups of tasks no longer carries the code for them. The rest is left out of a program that doesn't use it.
 - **`FsError` may gain a case in `0.1.x`,** as the library's other errors may.
 
 ## Left out

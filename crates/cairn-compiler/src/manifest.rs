@@ -542,17 +542,6 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// What a project's next run is made of, which a program is never let write to, whatever it was
-/// granted (decision 0132). `files.mjs` has the rest (`FILES_OURS`), which holds for a program
-/// that is one file too.
-pub const PROGRAM: [&str; 5] = [
-    "src",
-    "tests",
-    "migrations",
-    "package-lock.json",
-    "AGENTS.md",
-];
-
 /// Whether `name` is an environment variable's.
 fn variable(name: &str) -> bool {
     !name.is_empty()

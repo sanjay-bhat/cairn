@@ -460,6 +460,8 @@ if (isMainThread) {
     process.exit(3);
   };
   process.stdin.on("end", gone).on("close", gone).on("error", gone);
+  // Ctrl-C is sent to this process as well as to the command.
+  process.on("SIGINT", gone).on("SIGTERM", gone);
   process.stdin.resume();
 } else {
 // `memory` is the migrations of the project's database, `files` its folder, and `answers` what answers a model's

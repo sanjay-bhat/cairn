@@ -6,12 +6,14 @@
 // in its place. So no link in a granted folder is followed, not one that stays inside either.
 // The folder a file is in is opened, and then named by what is open and not by its path, which
 // is what the systems' `openat` family is for and Node has no way to call:
-//   Linux     each folder on the way in turn, through `/proc/self/fd/<the last>`.
+//   Linux     each folder on the way in turn, through `/proc/self/fd/<the last>`, which says
+//             too that the granted one is still where it was.
 //   macOS     at once, since `O_NOFOLLOW_ANY` refuses a link anywhere in a path. Then it is
 //             `/.vol/<disk>/<number>`, which stays that folder whatever is put in its place.
 //   Others    by its path, after all, and what was opened is compared with what the path names
 //             before a byte is read or written. Another program, at the right moment, could have
-//             an empty file or folder made elsewhere, or a file taken away.
+//             an empty file or folder made elsewhere, or a file taken away. Windows is one, and
+//             so is a disk on macOS whose files have no such numbers (exFAT, FAT).
 //
 // Every failure is an `Error` whose `name` is the case of `FsError` and whose `message` is what
 // the case carries. No message says where the project is.
@@ -52,6 +54,7 @@ const filesSystem = async (way) => {
     path,
     way,
     windows: process.platform === "win32",
+    mac: process.platform === "darwin",
     // Not waited for: opening a pipe nobody writes to would never end.
     never: (way === "number" ? 0x20000000 : (c.O_NOFOLLOW ?? 0)) | (c.O_NONBLOCK ?? 0) | (c.O_NOCTTY ?? 0),
     READ: c.O_RDONLY,
@@ -78,7 +81,7 @@ const filesFailure = (e, name) => {
     case "ENXIO":
       return filesFail("Refused", `${at} isn't a file`);
     case "ENOTEMPTY":
-      return filesFail("Refused", `${at} is a folder with something in it`);
+      return filesFail("Refused", `${at} is a folder with something in it, which may be a name that starts with a dot and isn't listed`);
     case "EACCES":
     case "EPERM":
       return filesFail("Failed", `the system doesn't let this program at ${at}`);
@@ -107,14 +110,34 @@ const filesUnder = (path, folder, at) => {
   const from = path.relative(folder, at);
   return from !== ".." && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from);
 };
-const filesFold = (p) => p.normalize("NFC").toLowerCase();
+// One spelling for all that a disk may take for the same name: capitals (`\u017f` is an `s` to
+// Apple's), letters in one piece or two, and characters that show nothing, which HFS+ and
+// exFAT pass over.
+const filesFold = (p) => p.replace(/\p{Default_Ignorable_Code_Point}/gu, "").toUpperCase().toLowerCase().normalize("NFC");
+const filesHidden = (name) => /^[\p{Default_Ignorable_Code_Point}\p{Cc}]*\./u.test(name);
+
+// `programs`, and what the JavaScript among them imports by a path: a run's code as well.
+const filesImported = async ({ fs, path }, programs) => {
+  const all = new Set(programs);
+  // One added on the way is looked at too.
+  for (const at of all) {
+    if (!/\.[cm]?[jt]s$/i.test(at)) continue;
+    const real = await fs.realpath(at).catch(() => at);
+    const text = await fs.readFile(real, "utf8").catch(() => "");
+    for (const [, by, code] of text.matchAll(/(?:\b(?:from|import|require)\s*\(?\s*(?:\/\*[^]*?\*\/\s*)?["'\x60](\.\.?\/[^"'\x60\n]+)|["'\x60](\.\.?\/[^"'\x60\n]+\.(?:[cm]?[jt]s|wasm|node)))["'\x60]/g)) {
+      for (const end of ["", ".js", "/index.js"]) all.add(path.resolve(path.dirname(real), (by ?? code) + end));
+    }
+  }
+  return [...all];
+};
 
 // The folders of `grants`, each `Fs.Read(./data)`, `Fs.Write(./out)` or `Fs(./both)`, found
 // from `base`. One that a program could write to may hold none of `programs`, which decide
 // what the next run does: the manifest, the sources, the migrations.
 const filesGrants = async (system, grants, base, programs = []) => {
-  const { fs, path } = system;
-  const out = [];
+  const { fs, path, mac } = system;
+  const all = [];
+  const home = await fs.realpath(base).catch(() => base);
   // Which folder is which is asked of the disk: one may be written in more ways than one. A
   // folder with a dot before its name, on the way from the granted one, is never reached.
   const number = async (p) => {
@@ -135,11 +158,16 @@ const filesGrants = async (system, grants, base, programs = []) => {
     // What isn't there is in a folder that is, or can't be made by this program.
     const real = await fs.realpath(path.resolve(base, p)).catch(() => null);
     if (real === null) continue;
-    held.add(await number(real));
+    const is = await number(real);
+    held.add(is);
     for (const n of await above(real, true)) holds.add(n);
+    // macOS keeps what is a person's on a disk of its own, which is somewhere else as well.
+    const twin = `/System/Volumes/Data${real}`;
+    if (mac && (await number(twin).catch(() => null)) === is) for (const n of await above(twin, true)) holds.add(n);
   }
   for (const text of grants) {
-    const [, only, folder] = /^Fs(\.Read|\.Write)?\(([^]+)\)$/.exec(text);
+    const [, only, folder] = /^Fs(\.Read|\.Write)?\(([^]+)\)$/.exec(text) ?? [];
+    if (folder === undefined) throw filesFail("Refused", `\`${text}\` names no folder: \`Fs.Read(./data)\` does`);
     const asked = path.resolve(base, folder);
     let found;
     try {
@@ -148,19 +176,29 @@ const filesGrants = async (system, grants, base, programs = []) => {
     } catch (e) {
       throw filesOurs.has(e) ? e : filesFail("Refused", `there is no folder for \`${text}\` to grant`);
     }
+    // A project that was copied brings its links and its grants with it, and whoever runs it
+    // reads only the grant: so a folder in it, or in the one a path starts from, really is.
+    let out = false;
+    for (let at = asked, up; at !== up; up = at, at = path.dirname(at)) {
+      if (at === base || (await number(path.join(at, "cairn.toml")).catch(() => null)) !== null) out ||= !filesUnder(path, await fs.realpath(at), found);
+    }
+    if (out) throw filesFail("Refused", `\`${text}\` is a link, or is reached through one, that leads out of the folder it is in, to \`${found}\`: grant that one by its own path`);
+    const said = new Set([...asked.split(path.sep), ...home.split(path.sep)]);
+    if (found.split(path.sep).some((p) => filesHidden(p) && !said.has(p))) throw filesFail("Refused", `\`${text}\` leads to \`${found}\`, and a name that starts with a dot is reached only where the grant itself has it`);
     const writes = only !== ".Read";
     if (writes && (holds.has(await number(found)) || (await above(found, false)).some((n) => held.has(n)))) {
       throw filesFail("Refused", `\`${text}\` holds the program itself, or what decides how it is run: a program that could write there could change its own next run. Grant a folder that holds only data`);
     }
-    out.push({ asked, real: found, reads: only !== ".Write", writes });
+    all.push({ asked, real: found, reads: only !== ".Write", writes });
   }
-  return out;
+  return all;
 };
 
 // The files of one run. `given`: `grants` (from `filesGrants`), `base`, the folder a path
-// starts from, and `kept`, files no grant reaches: the project's database.
-const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
-  const { fs, path, way, windows, never, READ, FOLDER, MAKE, ADD } = system;
+// starts from, `kept`, files no grant reaches (the project's database), and `room`, how many
+// bytes may be written in all, where that has an end.
+const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = Infinity }) => {
+  const { fs, path, way, windows, mac, never, READ, FOLDER, MAKE, ADD } = system;
   const refused = (why) => filesFail("Refused", why);
   const linked = (name) => refused(`\`${name}\` is a link, or is reached through one, and no link in a granted folder is followed`);
 
@@ -168,39 +206,45 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
   // the folders of the program's own that it may not leave, each in the one before it.
   const place = (name, inside, writes, listed = false) => {
     let full = base;
+    let itself = false;
     [...inside, name].forEach((part, i) => {
       if (part === "") throw refused("an empty path names no file or folder");
       if (part.includes("\0")) throw refused("a path can't hold a zero character");
       const from = full;
       full = path.resolve(from, part);
       if (i > 0 && !filesUnder(path, from, full)) throw refused(`\`${part}\` is outside \`${inside[i - 1]}\``);
+      itself = i > 0 && full === from;
     });
     let hidden = false;
     for (const g of grants) {
       if (!(writes ? g.writes : g.reads) || !filesUnder(path, g.asked, full)) continue;
       const parts = path.relative(g.asked, full).split(path.sep).filter((p) => p !== "");
       if (windows && parts.some(filesOdd)) throw refused(`\`${name}\` isn't a name a file has on Windows`);
-      if (parts.some((p) => p.startsWith("."))) {
+      if (parts.some(filesHidden)) {
         hidden = true;
         continue;
       }
       const at = filesFold(path.join(g.real, ...parts));
-      if (kept.some((k) => at.startsWith(filesFold(k)))) throw refused(`\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
-      return { name, real: g.real, parts };
+      if (kept.some((k) => ["", "-wal", "-shm", "-journal"].some((end) => at === filesFold(k + end)))) throw refused(`\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
+      return { name, real: g.real, parts, itself };
     }
     if (hidden) throw refused(`a name in \`${name}\` starts with a dot, as those of settings and keys do: only a grant that names it reaches it`);
     const whole = path.join(...inside, name).replaceAll("\\", windows ? "/" : "\\");
     const folder = listed ? whole : path.posix.dirname(whole);
     const grant = (f) => `\`Fs.${writes ? "Write" : "Read"}(${/^[./]/.test(f) || path.isAbsolute(f) ? f : `./${f}`})\``;
     // For what is in no folder of its own, only an example: nobody is told to grant the lot.
-    throw refused(`this run may not ${writes ? "write" : "read"} \`${whole}\`: ${folder === "." ? `a host grants files by folder, as in ${grant("data")}` : `its host would grant the folder with ${grant(folder)}`}`);
+    throw refused(`this run may not ${writes ? "write" : "read"} \`${whole}\`: ${/^((\.\.?\/?)+|([a-z]:)?\/?)$/i.test(folder) ? `a host grants files by folder, as in ${grant("data")}` : `its host would grant the folder with ${grant(folder)}`}`);
   };
 
   const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
   // For a folder that is still named by its path: whether what is open is what `full` names,
-  // with no link on the way.
+  // with no link on the way. A Mac's disks take `A.txt` for `a.txt`, as Windows does.
+  const direct = async (full) => {
+    const real = await fs.realpath(full);
+    return path.relative(real, full) === "" || (mac && filesFold(real) === filesFold(full));
+  };
   const checked = async (h, full, name) => {
-    if (path.relative(await fs.realpath(full), full) !== "") throw linked(name);
+    if (!(await direct(full))) throw linked(name);
     return same(await h.stat({ bigint: true }), await fs.lstat(full, { bigint: true }));
   };
 
@@ -213,6 +257,8 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
     let at = await fs.open(way === "walk" ? real : full, FOLDER | never);
     try {
       if (way === "walk") {
+        // Opened by its path, a link above it was followed: this is where it really is.
+        if ((await fs.readlink(`/proc/self/fd/${at.fd}`)) !== real) throw linked(name);
         for (const part of parts) {
           const next = await fs.open(`/proc/self/fd/${at.fd}/${part}`, FOLDER | never);
           await at.close();
@@ -229,7 +275,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
         if (found !== null && same(is, found)) return await f(spelled(numbered, true));
       }
       const still = async () => {
-        if (path.relative(await fs.realpath(full), full) !== "" || !same(is, await fs.lstat(full, { bigint: true }))) throw linked(name);
+        if (!(await direct(full)) || !same(is, await fs.lstat(full, { bigint: true }))) throw linked(name);
       };
       await still();
       return await f(spelled(full, false, still));
@@ -307,6 +353,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
     }
   };
   const put = async (h, bytes) => {
+    if ((room -= bytes.length) < 0) throw filesFail("Failed", "this has written as much as it may");
     for (let at = 0; at < bytes.length; ) at += (await h.write(bytes, at, bytes.length - at, null)).bytesWritten;
   };
   const sized = (content) => {
@@ -359,7 +406,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
       return within(p, p.parts, async (folder) => {
         const names = [];
         for await (const e of await fs.opendir(folder.of())) {
-          if (e.name.startsWith(".") || !(e.isFile() || e.isDirectory())) continue;
+          if (filesHidden(e.name) || !(e.isFile() || e.isDirectory())) continue;
           if (names.push(e.isDirectory() ? `${e.name}/` : e.name) > FILES_NAMES) throw filesFail("TooLarge", `${FILES_NAMES}`);
         }
         await folder.still?.();
@@ -372,7 +419,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
       const p = place(name, inside, false);
       const said = (s) => [s.isDirectory() ? 0n : s.size, s.mtimeMs, s.isDirectory() ? 1n : 0n];
       try {
-        if (p.parts.length === 0) return said(await fs.stat(p.real, { bigint: true }));
+        if (p.parts.length === 0) return await within(p, [], async (folder) => said(await fs.stat(folder.of(), { bigint: true })));
         return await above(p, async (folder) => {
           const s = await fs.lstat(folder.of(last(p)), { bigint: true });
           if (!s.isDirectory()) await plain(p, s);
@@ -391,7 +438,12 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
       const bytes = sized(content);
       await above(p, async (folder) => {
         const was = await fs.lstat(folder.of(last(p)), { bigint: true }).catch((e) => (e?.code === "ENOENT" ? null : CorePromise.reject(e)));
-        if (was !== null) await plain(p, was);
+        if (was !== null) {
+          await plain(p, was);
+          // Another takes its place, which asks nothing of the file itself: one that is only
+          // for reading stays as it is.
+          await fs.access(folder.of(last(p)), 2);
+        }
         const mode = was === null ? 0o666 : Number(was.mode & 0o777n);
         const part = `.cairn-${globalThis.crypto.randomUUID()}.partial`;
         const h = await open(folder, part, p, MAKE, mode);
@@ -439,6 +491,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
     remove: async (name, inside) => {
       const p = place(name, inside, true);
       if (p.parts.length === 0) throw refused(`\`${name}\` is the folder this run was granted`);
+      if (p.itself) throw refused(`\`${name}\` is \`${inside.at(-1)}\` itself, which nothing in it takes away`);
       await above(p, async (folder) => {
         const at = folder.of(last(p));
         const s = await fs.lstat(at, { bigint: true });
@@ -465,8 +518,20 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST }) => {
   return out;
 };
 
-// What decides how a program is run, in the folder its paths start from, whoever starts it.
-const FILES_OURS = ["cairn.toml", "package.json", "node_modules", ".git"];
+// What decides how a program is run: in the folder its paths start from, whoever starts it, and
+// in a project's, which is any folder with a `cairn.toml`, above that one or above a granted one.
+const FILES_OURS = ["cairn.toml", "package.json", "package-lock.json", "node_modules", ".git"];
+const FILES_PROJECT = [...FILES_OURS, "src", "tests", "db", "AGENTS.md"];
+
+// The database a manifest names, whose text is a line for each setting.
+const filesDatabase = (manifest) => {
+  let table;
+  for (const line of manifest.split("\n")) {
+    table = /^\s*\[([^\]]*)\]/.exec(line)?.[1].trim() ?? table;
+    const file = table === "database" ? /^\s*file\s*=\s*"([^"]*)"/.exec(line)?.[1] : undefined;
+    if (file !== undefined) return file;
+  }
+};
 
 // The files of one run, from what its host gave: `{ folder, program }`, the folder a path
 // starts from and what else decides how the program is run. What a grant names is found here, once,
@@ -479,16 +544,35 @@ const filesReady = async (granted, given, database, mine) => {
   if (typeof process === "undefined" || typeof process.versions?.node !== "string") throw filesFail("Refused", "this program uses files, and this host has none for it");
   const plain = granted.find((g) => /^Fs(\.Read|\.Write)?$/.test(g));
   if (plain !== undefined) throw filesFail("Refused", `\`${plain}\` is granted by folder: \`${plain}(./data)\``);
+  const wanted = granted.filter((g) => /^Fs(\.Read|\.Write)?\(/.test(g));
   const system = await filesSystem();
-  const { path } = system;
+  const { fs, path } = system;
   const base = path.resolve(own(given, "folder") ?? ".");
   const { fileURLToPath } = await import("node:url");
-  const programs = [...FILES_OURS, ...(own(given, "program") ?? []), ...(mine.startsWith("file:") ? [fileURLToPath(mine)] : [])];
+  // Its host may say one as an `import` has it.
+  const programs = FILES_OURS.map((p) => path.join(base, p));
+  for (const p of own(given, "program") ?? []) programs.push(p.startsWith("file:") ? fileURLToPath(p) : path.resolve(base, p));
+  const kept = [];
+  const keep = async (root, file) => {
+    // A grant may cover more ways to a file than its own: as written, and as it really is.
+    const at = path.resolve(root, file);
+    kept.push(at, path.join(await fs.realpath(path.dirname(at)).catch(() => path.dirname(at)), path.basename(at)), await fs.realpath(at).catch(() => at));
+  };
   const file = own(database, "file");
-  const kept = typeof file === "string" ? [path.resolve(own(database, "root") ?? base, file)] : [];
-  // A grant may cover more ways to a file than its own: both as written and as it really is.
-  for (const k of [...kept]) kept.push(path.join(await system.fs.realpath(path.dirname(k)).catch(() => path.dirname(k)), path.basename(k)));
-  const grants = await filesGrants(system, granted.filter((g) => /^Fs(\.Read|\.Write)?\(/.test(g)), base, programs);
+  if (typeof file === "string") await keep(own(database, "root") ?? base, file);
+  const seen = new Set();
+  for (const start of [base, ...wanted.map((g) => path.resolve(base, g.slice(g.indexOf("(") + 1, -1)))]) {
+    for (let at = await fs.realpath(start).catch(() => start), up; !seen.has(at); at = up) {
+      seen.add(at);
+      up = path.dirname(at);
+      const manifest = await fs.readFile(path.join(at, "cairn.toml"), "utf8").catch(() => null);
+      if (manifest === null) continue;
+      programs.push(...FILES_PROJECT.map((p) => path.join(at, p)));
+      const named = filesDatabase(manifest);
+      if (named !== undefined) await keep(at, named);
+    }
+  }
+  const grants = await filesGrants(system, wanted, base, [...(await filesImported(system, programs)), fileURLToPath(mine)]);
   return { system, given: { grants, base, kept } };
 };
 
@@ -501,10 +585,18 @@ const filesInTest = async ({ test, under }) => {
   const { fs, path } = system;
   const { fileURLToPath } = await import("node:url");
   const base = await fs.realpath(await fs.mkdtemp(path.join(fileURLToPath(under), "files-")));
-  const from = path.join(test, "tests", "files");
-  const there = await fs.stat(from).catch(() => null);
-  if (there?.isDirectory()) await fs.cp(from, base, { recursive: true, filter: async (p) => p === from || !(await fs.lstat(p)).isSymbolicLink() });
-  return makeFiles(system, { grants: [{ asked: base, real: base, reads: true, writes: true }], base });
+  const own = await fs.realpath(test);
+  const from = path.join(own, "tests", "files");
+  const real = await fs.realpath(from).catch(() => null);
+  if (real !== null) {
+    if (path.relative(real, from) !== "") throw filesFail("Refused", "`tests/files` is a link, or is reached through one, and a test's files are the project's own");
+    const copied = async (p) => {
+      const s = await fs.lstat(p);
+      return s.isFile() || s.isDirectory();
+    };
+    if ((await fs.stat(from)).isDirectory()) await fs.cp(from, base, { recursive: true, filter: copied });
+  }
+  return makeFiles(system, { grants: [{ asked: base, real: base, reads: true, writes: true }], base, room: 256 * 1024 * 1024 });
 };
 // @end files-tests
 
@@ -533,4 +625,4 @@ const OWN_FILES = {
 };
 // @end files
 
-export { filesSystem, filesGrants, makeFiles, filesReady };
+export { filesSystem, filesGrants, filesImported, makeFiles, filesReady };

@@ -26,6 +26,8 @@ const folder = (name) => {
 // Runs it once: `input` is what is piped in, and null is an input that never ends.
 const once = (at, given, words, input = "") =>
   new Promise((ok) => {
+    // Bun takes a `--` that comes first for its own: there it is written twice.
+    if (given.length === 0 && words[0] === "--" && /\bbun(\.exe)?$/.test(command[0])) words = ["--", ...words];
     const child = spawn(command[0], [...command.slice(1), ...given, ...words], { cwd: at, stdio: ["pipe", "pipe", "pipe"] });
     let said = "";
     child.stdout.on("data", (d) => (said += d));
@@ -65,7 +67,8 @@ const groups = {
     await run(BOTH, ["--", "delete", "made/two"]);
     await run(BOTH, ["--", "delete", "made"]);
     await run(BOTH, ["--", "info", "made"]);
-    note(`deep/new.txt holds ${JSON.stringify(readFileSync(join(at, "notes/deep/new.txt"), "utf8"))}`);
+    const made = join(at, "notes/deep/new.txt");
+    note(`deep/new.txt holds ${existsSync(made) ? JSON.stringify(readFileSync(made, "utf8")) : "nothing: it wasn't made"}`);
   },
   refused: async (at, run, note) => {
     for (const path of ["none.txt", "../others/secret.txt", ".env", "deep", "", join(at, "others/secret.txt")]) await run(BOTH, ["--", "show", path]);

@@ -197,17 +197,17 @@ await foreach (line in Fs.Lines("data/films.csv")) {
 - **Each gives a `Result`,** with `FsError`: `NotFound(Path)`, `Refused(Why)`, `NotText(Path)`, `TooLarge(Limit)` or `Failed(Why)`. Text is UTF-8. A file that isn't is `NotText`, never text with holes in it.
 - **A path** is relative to the project's folder, or to where the command is run for a program that is one file, or absolute. It has to be in a folder the run was granted ([chapter 3](03-permissions.md#at-run-time)).
 - **`Fs.In("pages")` is a `Folder`,** with the same calls. No name given to it leads out: `Fs.In("pages").ReadText(name)` is safe with a `name` that a visitor sent. It grants nothing by itself.
-- **A save takes the old file's place whole.** Whoever reads meanwhile finds the old one or the new one. Its permissions stay as they were.
+- **A save takes the old file's place whole.** Whoever reads meanwhile finds the old one or the new one. Its mode stays as it was; an access list, which macOS and Windows have, isn't carried over. A file that is only for reading isn't saved over.
 - **What isn't reached in a granted folder:**
-  - anything through a link, wherever it leads. The granted folder may be a link itself; where it leads is settled before the program runs;
-  - a name that starts with a dot, unless the grant names it (`Fs.Read(./data/.cache)`), and `List` leaves it out;
+  - anything through a link, wherever it leads. The granted folder may be a link itself, and where it leads is settled before the program runs: not out of the project it is in, nor out of the folder paths start from, nor to a name that starts with a dot which the grant doesn't have;
+  - a name that starts with a dot, unless the grant names it (`Fs.Read(./data/.cache)`), and `List` leaves it out. An unseen character before the dot makes no difference;
   - what isn't a file or a folder: a pipe, a device. The program isn't made to wait for one;
-  - the project's database, under any name: only `Std.Db` opens it ([chapter 8](08-databases.md));
+  - the project's database, under any name, whether or not the program has one: only `Std.Db` opens it ([chapter 8](08-databases.md));
   - on Windows, a name the system reads as another: `NUL`, `a.txt:hidden`, `a.txt.`, `ENV~1`.
-- **What a folder granted to write may not hold:** `cairn.toml`, `package.json`, `package-lock.json`, `node_modules`, `.git`, `AGENTS.md`, the project's `src`, `tests` and `migrations`, the program, and the JavaScript it is handed. A program that could change those could change what its next run is granted. Such a run is refused before it starts.
+- **What a folder granted to write may not hold:** `cairn.toml`, `package.json`, `package-lock.json`, `node_modules`, `.git`, the program, the JavaScript it is handed and what that imports by a path, and a project's `src`, `tests`, `db` and `AGENTS.md`. A project is any folder with a `cairn.toml`, above the granted one or above where paths start, whoever starts the program: `cairn run`, or a host of its own. A program that could change those could change what its next run is granted. Such a run is refused before it starts.
 - **Limits:** 64 MiB for a file read or written whole, 1 MiB for a line, 100,000 names for a folder.
-- **While another program changes the folder:** on Linux and macOS a folder is held by what is open and not by its name, so one that is swapped for a link gives nothing from outside and has nothing changed there. On Windows, what was opened is compared with its name before a byte is read or written: nothing outside is read, listed or overwritten, and a swap at that very moment could have an empty file or folder made elsewhere, or a file taken away. [The threat model](../docs/threat-model.md) says what else isn't held.
-- **In `cairn test`,** each test has a folder of its own, with a copy of the project's `tests/files` in it, where its paths start. No grant is asked for, and what it changes is gone afterwards.
+- **While another program changes the folder:** on Linux and macOS a folder is held by what is open and not by its name, so one that is swapped for a link, or one above it, gives nothing from outside and has nothing changed there. On Windows, and on a Mac's exFAT or FAT disk, what was opened is compared with its name before a byte is read or written: nothing outside is read, listed or overwritten, and a swap at that very moment could have an empty file or folder made elsewhere, or a file taken away. [The threat model](../docs/threat-model.md) says what else isn't held.
+- **In `cairn test`,** each test has a folder of its own, with a copy of the project's `tests/files` in it, where its paths start. No grant is asked for, it may write 256 MiB in all, and what it changes is gone afterwards. `tests/files` may not be a link.
 - **From JavaScript:** `instantiate({ grant: ["Fs.Read(./data)"], files: { folder: "/srv/shop" } })`. `folder` is where paths and grants start, this process's own if it isn't said; `program` is a list of what no grant to write may hold besides the names above.
 
 ## What a program is handed
@@ -219,7 +219,7 @@ cairn run --grant "Fs.Read(./data)" films.crn -- data/films.csv 1979
 node films.mjs --grant "Fs.Read(./data)" -- data/films.csv 1979
 ```
 
-- **Nothing after `--` is read as an option,** by either command or by a built program, whether or not it uses `args`: a script may hand on a text it was given.
+- **Nothing after `--` is read as an option,** by either command or by a built program, whether or not it uses `args`: a script may hand on a text it was given. Bun takes a `--` that comes first for its own, so there it is written twice: `bun films.mjs -- -- data/films.csv`.
 - A built program that uses `args` refuses a word before `--` that is no option (exit code 2), and `cairn run` refuses a second file. A forgotten `--` isn't passed over.
 - From JavaScript: `instantiate({ args: ["data/films.csv"] })`. Every instance a server makes gets a list of its own, and a handler may not change it (C0295).
 - In `cairn test` it is empty.
@@ -239,8 +239,8 @@ Console.Print(longest);
 ```
 
 - `Console.ReadLine()` gives a `string?`: the next line without its line break, or `None` once there is no more. `Console.ReadAll()` gives all that is left.
-- It is read only when asked for. Two tasks that ask take turns, and a line one of them has given up on (`Time.WithTimeout`) stays for the next.
-- It is UTF-8: a byte that isn't becomes `U+FFFD`, and a mark at its start is left out. A line, or all that is left, of more than 64 MB is a panic.
+- It is read only when asked for. Two tasks that ask take turns, and a line one of them has given up on (`task.WithTimeout(...)`) stays for the next.
+- It is UTF-8: a byte that isn't becomes `U+FFFD`, and a mark at its start is left out. A line, or all that is left, of more than 64 MB is a panic, and so is an input that can't be read, as a folder can't.
 - From JavaScript a text can stand in for it: `instantiate({ input: "one\ntwo" })`. A host with no input, as a browser, has to give one. In `cairn test` it is empty.
 
 ## Logs

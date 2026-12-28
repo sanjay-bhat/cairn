@@ -504,15 +504,9 @@ const commands = {
         flags.push("--module", `${name}=${pathToFileURL(path).href}`);
       }
     }
-    // Where its paths start from, and what no grant lets it write to: what the next run is made
-    // of (decision 0132), as the native command says it.
-    if (reply.files) {
-      if (root) flags.push("--files", resolve(root), ...reply.files.flatMap((part) => ["--program", part]));
-      else flags.push("--program", target);
-      for (const [name, from, isNpm] of root ? reply.modules : given.filter(([f]) => f === "--module").map(([, v]) => v.split(/=(.*)/s))) {
-        if (name && !isNpm && !/^(file|node):/.test(from)) flags.push("--program", resolve(root || ".", from));
-      }
-    }
+    // Where its paths start from, and the program itself, which no grant lets it write to
+    // (decision 0132), as the native command says it. The loader finds the rest.
+    if (reply.files) flags.push(...(root ? ["--files", resolve(root)] : ["--program", target]));
     // A program that imports an npm package runs from a fresh folder straight inside the
     // project's `node_modules`, so Node looks in that empty folder's own `node_modules`, then
     // in `node_modules/node_modules`, which no lock may name, then in the project's, where

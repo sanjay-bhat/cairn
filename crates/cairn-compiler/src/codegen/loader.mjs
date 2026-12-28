@@ -5072,7 +5072,15 @@ const makeStdin = (given) => {
     at = 0;
     if (held > STDIN_MOST) throw new Error(`${what} is longer than 64 MB, the most one holds`);
     if (ended) return false;
-    from ??= (await import("node:process")).default.stdin;
+    if (from === undefined) {
+      const { fstatSync } = await import("node:fs");
+      let folder = false;
+      try {
+        folder = fstatSync(0).isDirectory();
+      } catch {}
+      if (folder) throw new Error("the input is a folder, which has nothing to read");
+      from = (await import("node:process")).default.stdin;
+    }
     const got = signal.aborted ? undefined : await next(signal);
     if (got === undefined) return false;
     ended = got === null;
@@ -6030,11 +6038,11 @@ export async function instantiate(given = {}) {
     throw new CairnHostError(e.message);
   }
   // @end llm-options
-  // @region db-options: left out with the db region (`loader_js_for`).
+  // @region kept-options: left out with the db and the files regions (`loader_js_for`).
   // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop",
   // seconds: 10 }`, a file, the folder it must be in, and how long one statement may run.
   take("database");
-  // @end db-options
+  // @end kept-options
   // @region files-options: left out with the files region (`loader_js_for`).
   // Where a path of the program's starts from, and what decides how it is run, which it is
   // never let write to (decision 0132): `{ folder: "/srv/shop", program: ["cairn.toml"] }`.
@@ -6618,6 +6626,7 @@ export async function instantiate(given = {}) {
       );
     });
   }
+  // @region groups: only a module that asks for them has it.
   // `Task.All` and `Task.Race` (decision 0059): a group of tasks, numbered as they are
   // added, which says which finishes next, gives what it produced, and cancels the rest.
   cairn.group_open = () => ({ tasks: [], finished: [], told: 0, notify: null });
@@ -6662,6 +6671,9 @@ export async function instantiate(given = {}) {
     return pause(Promise.all(rest.map((task) => task.done)));
   };
   cairn.group_next = waiting ? new WebAssembly.Suspending(groupNext) : groupNext;
+  cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
+  // @end groups
+  // @region streams: only a module that asks for them has it.
   // Streams (decision 0060). A stream holds what its producer runs and whose it is; the
   // producer starts on its own stack when the first item is asked for, and pauses at each
   // `yield` until the next is. A stream that is closed, or whose producer has finished,
@@ -6795,7 +6807,7 @@ export async function instantiate(given = {}) {
   cairn.stream_next = waiting ? new WebAssembly.Suspending(streamNext) : streamNext;
   cairn.stream_yield = waiting ? new WebAssembly.Suspending(streamYield) : streamYield;
   cairn.stream_close = waiting ? new WebAssembly.Suspending(streamClose) : streamClose;
-  cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
+  // @end streams
   const instance = await WebAssembly.instantiate(module, {
     __proto__: null,
     ...bound,
@@ -7166,7 +7178,9 @@ export async function run() {
   };
   // Started from a command line, whoever typed the command is the host: `--grant Net`
   // (more than once, or `--grant Net,Db.Read`) grants a capability (decision 0063).
-  const args = HOST === "deno" ? Deno.args : typeof process !== "undefined" ? process.argv.slice(2) : [];
+  // What follows `--` is the program's own, and never an option (decision 0132).
+  const all = HOST === "deno" ? Deno.args : typeof process !== "undefined" ? process.argv.slice(2) : [];
+  const args = all.includes("--") ? all.slice(0, all.indexOf("--")) : all;
   const grant = [];
   // `--module shapes=file:///.../shapes.mjs`: a JavaScript module the command hands the
   // program, by the name its bindings use (decision 0063). `cairn run` passes these.
@@ -7177,9 +7191,9 @@ export async function run() {
   // @region llm-given: left out with the secrets region (`loader_js_for`).
   const asked = [];
   // @end llm-given
-  // @region db-given: left out with the db region (`loader_js_for`).
+  // @region kept-given: left out with the db and the files regions (`loader_js_for`).
   const kept = Object.create(null);
-  // @end db-given
+  // @end kept-given
   // @region files-given: left out with the files region (`loader_js_for`).
   const files = { __proto__: null, folder: undefined, program: [] };
   // @end files-given
@@ -7189,21 +7203,17 @@ export async function run() {
   // `--listen stdio`: messages come over the program's input and output, for a program that
   // answers with `Mcp.Answer` (decision 0127). Before any module of the program's is loaded,
   // which may print as it is.
-  const at = args.slice(0, args.includes("--") ? args.indexOf("--") : undefined).findLastIndex((a) => /^--listen(=|$)/.test(a));
+  const at = args.findLastIndex((a) => /^--listen(=|$)/.test(a));
   const lines = (at < 0 ? hostEnv("CAIRN_LISTEN") : args[at] === "--listen" ? args[at + 1] : args[at].slice(9)) === "stdio" ? await mcpAlone() : undefined;
   // @end mcp-alone
-  // What follows `--` is the program's own, and never an option (decision 0132).
-  for (let i = 0; i < args.length && args[i] !== "--"; i++) {
-    // @region args-flag: left out with the args region (`loader_js_for`).
-    if (!args[i].startsWith("-")) {
-      console.error(`error: \`${args[i]}\` is no option: what the program is handed follows \`--\`, as in \`-- ${args[i]}\``);
-      return 2;
+  for (let i = 0; i < args.length; i++) {
+    const list = args[i] === "--grant" ? (args[++i] ?? "") : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
+    if (list !== null) {
+      grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
+      continue;
     }
-    // @end args-flag
-    const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
-    if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
     // `--listen 127.0.0.1:8080`: where a program that serves listens (decision 0072).
-    if (args[i] === "--listen" || args[i]?.startsWith("--listen=")) {
+    if (args[i] === "--listen" || args[i].startsWith("--listen=")) {
       listen = args[i] === "--listen" ? args[++i] : args[i].slice(9);
       continue;
     }
@@ -7232,15 +7242,18 @@ export async function run() {
       continue;
     }
     // @end files-flag
-    // @region db-flag: left out with the db region (`loader_js_for`).
+    // @region kept-flag: left out with the db and the files regions (`loader_js_for`).
     // `--database data/shop.db`: the program's database, and `--project <folder>`: the folder
-    // that file must be in, which is this one unless it is said. `--database-seconds 30`: how
-    // long one statement may run (decision 0123).
+    // that file must be in, which is this one unless it is said. A program that only uses
+    // files is held to staying out of it.
     if (args[i] === "--database" || args[i] === "--project") {
       const name = args[i] === "--project" ? "root" : "file";
       kept[name] = args[++i] ?? "";
       continue;
     }
+    // @end kept-flag
+    // @region db-flag: left out with the db region (`loader_js_for`).
+    // `--database-seconds 30`: how long one statement may run (decision 0123).
     if (args[i] === "--database-seconds") {
       kept.seconds = Number(args[++i]);
       if (dbSeconds(kept.seconds)) continue;
@@ -7253,11 +7266,24 @@ export async function run() {
       steps = BigInt(args[++i]);
       continue;
     }
-    const given = args[i] === "--module" ? args[++i] : args[i]?.startsWith("--module=") ? args[i].slice(9) : null;
-    if (given) {
+    const given = args[i] === "--module" ? (args[++i] ?? "") : args[i].startsWith("--module=") ? args[i].slice(9) : null;
+    if (given !== null) {
       const at = given.indexOf("=");
       if (at > 0) modules.set(given.slice(0, at), await import(given.slice(at + 1)));
+      // @region files-module: left out with the files region (`loader_js_for`).
+      if (/^=(file:|\.{0,2}\/)/.test(given.slice(at))) files.program.push(new URL(given.slice(at + 1), import.meta.url).href);
+      // @end files-module
+      continue;
     }
+    // @region args-flag: left out with the args region (`loader_js_for`).
+    // What a command says of a project's settings, to a program that uses none of them.
+    if (/^--(model|database|project|database-seconds)$/.test(args[i])) {
+      i++;
+      continue;
+    }
+    console.error(`error: \`${args[i]}\` is no option: what the program is handed follows \`--\`, as in \`-- ${args[i]}\``);
+    return 2;
+    // @end args-flag
   }
   let made;
   try {
@@ -7265,14 +7291,14 @@ export async function run() {
       // @region llm-give: left out with the secrets region (`loader_js_for`).
       llm: llmFlags(asked),
       // @end llm-give
-      // @region db-give: left out with the db region (`loader_js_for`).
+      // @region kept-give: left out with the db and the files regions (`loader_js_for`).
       database: kept.file === undefined ? undefined : kept,
-      // @end db-give
+      // @end kept-give
       // @region files-give: left out with the files region (`loader_js_for`).
       files,
       // @end files-give
       // @region args-give: left out with the args region (`loader_js_for`).
-      args: args.includes("--") ? args.slice(args.indexOf("--") + 1) : [],
+      args: all.slice(args.length + 1),
       // @end args-give
       grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
       // @region mcp-given: left out with the mcp region (`loader_js_for`).

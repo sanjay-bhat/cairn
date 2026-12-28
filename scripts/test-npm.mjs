@@ -63,6 +63,19 @@ const same = (what, a, given) => {
   for (const words of [["a.crn", "--", "--help"], ["a.crn", "b"], ["a.crn", "--", "--grant", "Net"]]) same(`run ${words.join(" ")}`, native(["run", ...words], at), ours(["run", ...words], at));
   // What follows `--` is never the file, nor an option's value.
   for (const words of [["--", "a.crn"], ["a.crn", "--grant", "--", "x"]]) for (const [who, r] of [["native", native(["run", ...words], at)], ["npm", ours(["run", ...words], at)]]) if (r.status !== 2 || r.stdout !== "") bad.push(`run ${words.join(" ")}, ${who}: exit ${r.status}: ${r.stdout}${r.stderr}`);
+  // In a project: its settings reach a program with no use for them, its database is kept from
+  // one that only has files, and so are its own parts.
+  mkdirSync(join(at, "shop/src"), { recursive: true });
+  for (const d of ["db", "data"]) mkdirSync(join(at, "shop", d));
+  writeFileSync(join(at, "shop/data/app.db"), "rows");
+  writeFileSync(join(at, "shop/cairn.toml"), '[package]\nname = "shop"\n\n[database]\ndialect = "sqlite"\nfile = "data/app.db"\nseconds = 5\n\n[llm.fast]\nmodel = "anthropic/claude-haiku-5-5"\nkey = "MY_KEY"\n');
+  writeFileSync(join(at, "shop/src/main.crn"), "Console.Print(args);\n");
+  const words = ["run", "shop", "--", "hello"];
+  same("run a project with settings it has no use for", native(words, at), ours(words, at));
+  if (ours(words, at).stdout !== '["hello"]\n') bad.push(`a project with settings its program has no use for: ${ours(words, at).stderr}`);
+  writeFileSync(join(at, "shop/src/main.crn"), 'using Std.Fs;\nuses Fs;\nConsole.Print($"{await Fs.WriteText("data/app.db", "gone")}");\n');
+  for (const folder of ["data", "db", "src"]) same(`run a project granted ./${folder}`, native(["run", "--grant", `Fs(./${folder})`, "shop"], at), ours(["run", "--grant", `Fs(./${folder})`, "shop"], at));
+  if (readFileSync(join(at, "shop/data/app.db"), "utf8") !== "rows") bad.push("a program with files wrote over the project's database");
   rmSync(at, { recursive: true, force: true });
 }
 

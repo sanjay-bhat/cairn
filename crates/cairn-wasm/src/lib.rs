@@ -695,13 +695,7 @@ pub fn request(input: &str) -> Reply {
                 quoted(codegen::declared_uses(&wasm)),
                 quoted(codegen::parents_lines(&wasm)),
                 quoted(codegen::extern_modules(&wasm)),
-                match codegen::uses_files(&wasm) {
-                    true => format!(
-                        "[{}]",
-                        quoted(cairn_compiler::manifest::PROGRAM.map(String::from).to_vec())
-                    ),
-                    false => "null".into(),
-                }
+                codegen::uses_files(&wasm)
             ));
             let types = cairn_compiler::dts::declarations(
                 &wasm,

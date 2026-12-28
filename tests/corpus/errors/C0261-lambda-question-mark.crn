@@ -1,0 +1,27 @@
+// What a `?` turns its error into, and what that uses, counts in a lambda whose result is
+// worked out from its body, as it does in a function.
+using Std.Time;
+
+enum Low { Bad; }
+
+enum High {
+    Worse(string At);
+
+    public static High From(Low e) uses Clock {
+        let now = Time.Now();
+        return High.Worse($"at {now}");
+    }
+}
+
+Result<int, Low> Small(int n) => if (n > 0) Ok(n) else Err(Low.Bad);
+Result<int, High> Big(int n) => Ok(n);
+
+bool Called() {
+    let f = (int n) => {
+        let small = Small(n)?;
+        return Big(small);
+    };
+    return f(0) is Ok(_);
+}
+
+List<Result<int, High>> Handed() => [0, 1].Select(n => if (n == 7) Big(n) else Ok(Small(n)?));

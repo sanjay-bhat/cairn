@@ -269,7 +269,7 @@ impl Checker<'_> {
     /// Who a mention of a name counts against, the name being declared in the scope `at`:
     /// each value being followed that the name is outside of, and, for a top-level name
     /// seen from a function (`None`), the function. A lambda in a function counts as it.
-    fn holders(&self, at: Option<usize>) -> Vec<String> {
+    pub(super) fn holders(&self, at: Option<usize>) -> Vec<String> {
         let outside = |depth: &usize| at.is_none_or(|at| at < *depth);
         let frames = self.ctx.frames.iter().filter(|(_, d)| outside(d));
         let own = self.ctx.state_key.iter().filter(|_| at.is_none());
@@ -420,12 +420,18 @@ impl Checker<'_> {
         if self.ctx.state_key.is_none() && self.ctx.frames.is_empty() {
             return;
         }
+        let holders = self.holders(None);
+        self.note_held(sig, holders);
+    }
+
+    /// The same, said later of code that was written in `holders`.
+    pub(super) fn note_held(&mut self, sig: &FnSig, holders: Vec<String>) {
         let key = decl_key(sig.span, &sig.name, Span::at(self.base).file());
         let called = &mut self.state.kept.called;
         if !called.contains_key(&key) {
             called.insert(key.clone(), (sig.span, sig.name.clone()));
         }
-        self.note_call(key);
+        self.count_call(holders, key);
     }
 
     /// The function or method `sig` as a value: its type.

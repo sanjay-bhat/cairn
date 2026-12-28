@@ -1,0 +1,21 @@
+// The lambda never says what it fails with: `Go`'s type does. By then the lambda has been
+// handed to `Select` as one that uses nothing, and turning a `Low` into a `High` reads the clock.
+using Std.Time;
+
+enum Low { Bad; }
+
+enum High {
+    Worse(string At);
+
+    public static High From(Low e) uses Clock {
+        let now = Time.Now();
+        return High.Worse($"at {now}");
+    }
+}
+
+Result<int, Low> Small(int n) => if (n > 0) Ok(n) else Err(Low.Bad);
+
+List<Result<int, High>> Go() => [0, 1].Select(n => {
+    let small = Small(n)?;
+    return Ok(small);
+});

@@ -1,0 +1,4 @@
+// `?` leaves the lambda it is in, so the lambda has to give something that can fail. The
+// fuzzer found that `cairn build` said this was for a later phase.
+let total = ["1", "x"].Select(a => int.Parse(a)).Select(n => n? * 2).Sum();
+let half = (string s) => int.Parse(s)? / 2;

@@ -6207,3 +6207,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What the test asks now.** That everybody else is answered before a slow question is stopped, which is what its name says, however busy the machine is. The spoiled copy was good for one thing: the new test fails on it, and says that 20 of 100 waited.
 - **Fixed on the way.** An empty file in the database's place becomes a new database like any other.
 - **Not known.** Which of the two it was on GitHub. If somebody was held up there, the new test will say so.
+
+## 2026-12-27: let into one folder, and no further
+
+- **Accepted.** The maintainer's yes to the plan for files, arguments and piped input ([the plan](../research/2026-12-27-files-plan.md)). The part that opens files was built first, by itself, with the plan's attacks as its tests, since everything else rests on it.
+- **What the usual way is worth.** A program that looks where a path leads and then opens it, with another program changing a link all the while, handed over the secret 83 times in a second and a half. Ours, against the same program: never, in 6,000 tries.
+- **What the plan had wrong.** It said that on a Mac one flag, `O_NOFOLLOW_ANY`, was enough. It is, for opening. The first test that took a file away through a linked folder took it away: only the opening had been held. A Mac can also name a folder by its number, `/.vol/<disk>/<number>`, and then it stays that folder whatever is put in its place. Linux does as much through `/proc/self/fd`.
+- **A mistake of ours that looked like an attack.** On systems that can only be asked afterwards, a file saved while it was being read was taken for one swapped by an attacker, and refused. It is looked at again now.
+- **Not known yet.** Linux and Windows. The Mac can play at being Windows, and that isn't Windows: GitHub is asked next.

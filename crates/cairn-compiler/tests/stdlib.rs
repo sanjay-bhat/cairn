@@ -393,6 +393,12 @@ fn the_recommender_uses_only_what_is_written_down() {
             members.insert(name.split('(').next().unwrap().to_string());
         }
     }
+    // Those of a namespace are in the page made from the library's own source.
+    let page = std::fs::read_to_string(root().join("docs/standard-library.md")).unwrap();
+    for line in page.lines().filter_map(|l| l.strip_prefix("- `")) {
+        let name = line.split('(').next().unwrap();
+        members.insert(name.rsplit(' ').next().unwrap().to_string());
+    }
     let src = root().join("apps/films/src");
     let mut own = BTreeSet::new();
     let mut called = BTreeSet::new();
@@ -407,6 +413,8 @@ fn the_recommender_uses_only_what_is_written_down() {
             if line.starts_with("//") || line.starts_with("using ") {
                 continue;
             }
+            // What a function uses is a capability, not a member.
+            let line = line.split("uses ").next().unwrap();
             // `x.Name`: a member of something (a range's `..` isn't one).
             for piece in line.replace("..", " ").split('.').skip(1) {
                 let name: String = piece.chars().take_while(|c| c.is_alphanumeric()).collect();

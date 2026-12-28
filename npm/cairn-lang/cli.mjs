@@ -51,7 +51,7 @@ function program(target) {
   if (root === null) {
     if (!existsSync(target)) throw new Error(`can't read ${target}: no such file`);
     // As it was written, as the native command names it.
-    return { request: { file: { path: target, text: readFileSync(target, "utf8") } }, root: null, only: null };
+    return { request: { file: { path: target, name: basename(target), text: readFileSync(target, "utf8") } }, root: null, only: null };
   }
   return { request: { project: project(root, shown) }, root, only: member ? shown(resolve(target)) : null };
 }

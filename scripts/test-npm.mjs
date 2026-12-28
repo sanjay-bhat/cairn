@@ -63,6 +63,15 @@ const same = (what, a, given) => {
   for (const words of [["a.crn", "--", "--help"], ["a.crn", "b"], ["a.crn", "--", "--grant", "Net"]]) same(`run ${words.join(" ")}`, native(["run", ...words], at), ours(["run", ...words], at));
   // What follows `--` is never the file, nor an option's value.
   for (const words of [["--", "a.crn"], ["a.crn", "--grant", "--", "x"]]) for (const [who, r] of [["native", native(["run", ...words], at)], ["npm", ours(["run", ...words], at)]]) if (r.status !== 2 || r.stdout !== "") bad.push(`run ${words.join(" ")}, ${who}: exit ${r.status}: ${r.stdout}${r.stderr}`);
+  // A file in another folder, its path written as the system writes one.
+  mkdirSync(join(at, "deep/er"), { recursive: true });
+  writeFileSync(join(at, "deep/er/two.crn"), 'Console.Print("two");\n');
+  for (const path of [join("deep", "er", "two.crn"), join(at, "deep", "er", "two.crn")]) {
+    same(`run ${path}`, native(["run", path], at), ours(["run", path], at));
+    if (ours(["run", path], at).stdout !== "two\n") bad.push(`run ${path}: ${ours(["run", path], at).stderr}`);
+    const [made, started] = [ours(["build", path], at), spawnSync(process.execPath, [join(at, "deep/er/two.mjs")], { encoding: "utf8" })];
+    if (made.status !== 0 || started.stdout !== "two\n") bad.push(`build ${path}: ${made.stderr}${started.stdout}${started.stderr}`);
+  }
   // In a project: its settings reach a program with no use for them, its database is kept from
   // one that only has files, and so are its own parts.
   mkdirSync(join(at, "shop/src"), { recursive: true });

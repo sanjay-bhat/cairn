@@ -9,8 +9,9 @@ import { join } from "node:path";
 
 const command = process.argv.slice(3);
 const top = realpathSync(mkdtempSync(join(tmpdir(), "cairn-notes-")));
-// The folders' own names differ from run to run, and Windows writes them another way.
-const plain = (text) => text.replaceAll(top, "<here>").replaceAll("\\", "/").replace(/\r\n/g, "\n");
+// The folders' own names differ from run to run, and Windows writes them another way: with a
+// `\`, which a string that is printed inside another value has twice.
+const plain = (text) => text.replaceAll("\\\\", "\\").replaceAll(top, "<here>").replaceAll("\\", "/").replace(/\r\n/g, "\n");
 
 // Each group has a folder of its own, so they run side by side.
 const folder = (name) => {

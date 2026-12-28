@@ -222,8 +222,10 @@ const filesGrants = async (system, grants, base, programs = [], places = []) => 
     const writes = only !== ".Read";
     const own = writes ? (holds.get(await number(found)) ?? held.get((await above(found, false)).find((n) => held.has(n)))) : undefined;
     if (own !== undefined) {
-      const it = path.relative(base, path.resolve(base, own));
-      throw filesFail("Refused", `\`${text}\` lets this program write where \`${/^\.\.|^$/.test(it) || path.isAbsolute(it) ? path.resolve(base, own) : it}\` is, which decides what is run: it could change its own next run. Grant a folder that holds only data`);
+      // By its path from where paths start, which may be written in more ways than one.
+      const at = path.resolve(base, own);
+      const it = [base, home].map((b) => path.relative(b, at)).find((p) => !/^\.\.|^$/.test(p) && !path.isAbsolute(p)) ?? at;
+      throw filesFail("Refused", `\`${text}\` lets this program write where \`${it}\` is, which decides what is run: it could change its own next run. Grant a folder that holds only data`);
     }
     all.push({ asked, real: found, reads: only !== ".Write", writes });
   }

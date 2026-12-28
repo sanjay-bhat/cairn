@@ -503,6 +503,16 @@ test("the JavaScript a program is handed is held where an import would find it",
   if (performance.now() - began > 2000) throw new Error("a run of spaces took over two seconds");
 });
 
+test("what a grant may not hold is named from where paths start, however that is written", async () => {
+  const root = project();
+  fs.mkdirSync(join(root, "built"));
+  const other = `${root}-too`;
+  roots.push(other);
+  link(root, other);
+  // As on Windows, where the folder a program is started in may have a short name.
+  for (const from of [root, other]) await fails(ready(from, ["Fs(./src)"]), "Refused", /write where `src` is/, from);
+});
+
 test("no settings of a project are written, whatever the folder", async () => {
   const root = project();
   const f = await opened(root);
@@ -801,6 +811,7 @@ const DEFENCES = {
   ],
   "the JavaScript a project's settings name is the project's": [cut("they are read", "said.modules.push(value);", "")],
   "the project a loader is in is found by the loader": [cut("from its own folder up", "...run.map((p) => path.dirname(p)), ", "")],
+  "what a grant may not hold is named from where paths start, however that is written": [cut("as it really is", "[base, home].map(", "[base].map(")],
   "no settings of a project are written, whatever the folder": [cut("the name is looked for", 'if (writes && parts.some((p) => filesFold(p) === "cairn.toml")) throw', "if (false) throw")],
   "what was given up on changes nothing afterwards": [
     cut("it is asked before the change", "if (signal?.aborted) throw", "if (false) throw"),

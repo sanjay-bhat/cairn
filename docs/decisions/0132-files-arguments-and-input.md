@@ -66,7 +66,7 @@ foreach (path in args) {
 
 ## How we know
 
-`scripts/test-files.mjs` is the plan's list of attacks as sixteen tests of the real code, the first review's as eight more, and the second's as six. Another process swaps a folder for a link as fast as it can while the program reads, writes, makes and takes away. The same loop runs a version that looks first and opens afterwards, to show that the attack works at all: on GitHub's Linux machine that version was fooled 456 times, and this one never read, listed or changed anything outside. `--defences` takes each of 67 defences out in turn, and a test fails for each. `crates/cairn/tests/files.rs` tries whole projects, by the command and as built programs.
+`scripts/test-files.mjs` is the plan's list of attacks as sixteen tests of the real code, the first review's as eight more, and the second's as six. Another process swaps a folder for a link as fast as it can while the program reads, writes, makes and takes away. The same loop runs a version that looks first and opens afterwards, to show that the attack works at all: on GitHub's Linux machine that version was fooled 456 times, and this one never read, listed or changed anything outside. `--defences` takes each of 68 defences out in turn, and a test fails for each. `crates/cairn/tests/files.rs` tries whole projects, by the command and as built programs.
 
 Two of the design's sentences were wrong, and only trying them showed it. On macOS, refusing links holds for opening a file, and not for taking one away or making a folder, which went through the link: hence the number. And on Windows there is no such call at all.
 

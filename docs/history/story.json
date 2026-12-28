@@ -5277,6 +5277,33 @@
      "sources": [
       "decision:0132"
      ]
+    },
+    {
+     "id": "d0133-notebook",
+     "title": "The accountant in the corner",
+     "scene": "fork",
+     "caption": "An agent worked all night and then fell over. Who wrote down what it did, and when?",
+     "options": [
+      {
+       "label": "The host, a line at a time, as each thing happened",
+       "chosen": true
+      },
+      {
+       "label": "The agent itself, from memory, at the end"
+      },
+      {
+       "label": "Nobody, but the invoice will be along shortly"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A guess would be read as a number."
+      }
+     ],
+     "sources": [
+      "decision:0133"
+     ]
     }
    ]
   },

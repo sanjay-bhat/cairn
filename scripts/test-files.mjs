@@ -1015,7 +1015,7 @@ const DEFENCES = {
   ],
   "a folder above the granted one, swapped for a link, isn't followed": [
     cut("the open folder says where it is", "if ((await fs.readlink(`/proc/self/fd/${at.fd}`)) !== real) throw linked(name);", ""),
-    cut("nothing is asked by its path alone", "await within(p, [], async (folder) => said(await fs.stat(folder.of(), { bigint: true })))", "said(await fs.stat(p.real, { bigint: true }))"),
+    cut("nothing is asked by its path alone", "await within(p, [], async (folder) => about(await fs.stat(folder.of(), { bigint: true })))", "about(await fs.stat(p.real, { bigint: true }))"),
   ],
   "the database is found by the program's host, or in the project's own settings": [
     cut("in the settings", "if (named !== undefined) await keep(at, named);", ""),

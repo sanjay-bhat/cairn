@@ -762,7 +762,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 22], &'static str>>;
+    type Made = Mutex<HashMap<([bool; 22], [bool; 9]), &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -811,14 +811,19 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // Tasks waited for together, and streams: a module that has none asks for none of it.
     let groups = imports_with_prefix(wasm, "group_");
     let yields = imports_with_prefix(wasm, "stream_");
+    // Functions of the loader's that few programs call, each left out where nothing does.
+    let asked = ASKED_FOR.map(|(_, names)| imports_any(wasm, names));
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry([
-            logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
-            db, streams, lends, mcp, offers, files, args, stdin, groups, yields,
-        ])
+        .entry((
+            [
+                logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
+                db, streams, lends, mcp, offers, files, args, stdin, groups, yields,
+            ],
+            asked,
+        ))
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
             // What only `cairn test` uses, whose loader is the whole one.
@@ -843,6 +848,15 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             }
             if !db {
                 for region in DB_REGIONS {
+                    src = without_region(&src, region, "");
+                }
+            }
+            for ((region, _), _) in ASKED_FOR.iter().zip(asked).filter(|(_, asked)| !asked) {
+                src = without_region(&src, region, "");
+            }
+            // What `calls_traced` says of the module.
+            if !(http || db || files || mcp) {
+                for region in CALLS_REGIONS {
                     src = without_region(&src, region, "");
                 }
             }
@@ -997,6 +1011,37 @@ const FILES_REGIONS: [&str; 12] = [
     "files-give",
 ];
 
+/// Functions the loader hands a module that few programs call: the region that holds each,
+/// and the imports that ask for it.
+const ASKED_FOR: [(&str, &[&str]); 9] = [
+    ("asked-parse", &["parse_ok"]),
+    ("asked-assert", &["assert_fail"]),
+    ("asked-buffers", &["track", "untrack", "kept"]),
+    ("asked-registry", &["track", "untrack", "kept"]),
+    (
+        "asked-utf8",
+        &["utf8_length", "utf8_count", "utf8_write", "utf8_read"],
+    ),
+    ("asked-runes", &["str_split_next"]),
+    ("asked-rune", &["str_rune_next"]),
+    ("asked-format", &["format_double", "format_long"]),
+    ("asked-format-of", &["format_double", "format_long"]),
+];
+
+/// The regions of the loader only a module that makes calls a trace holds has (decision 0133).
+const CALLS_REGIONS: [&str; 10] = [
+    "calls",
+    "calls-options",
+    "calls-hooks",
+    "calls-end",
+    "calls-task",
+    "calls-file",
+    "calls-given",
+    "calls-flag",
+    "calls-give",
+    "calls-line",
+];
+
 /// Those only a module that reads its `args` has.
 const ARGS_REGIONS: [&str; 5] = [
     "args",
@@ -1048,6 +1093,17 @@ fn imports_with_prefix(wasm: &[u8], prefix: &str) -> bool {
             .into_imports()
             .flatten()
             .any(|i| i.module == "cairn" && i.name.starts_with(prefix)),
+        _ => false,
+    })
+}
+
+/// Whether the module imports one of the loader's functions named here.
+fn imports_any(wasm: &[u8], names: &[&str]) -> bool {
+    wasmparser::Parser::new(0).parse_all(wasm).any(|p| match p {
+        Ok(wasmparser::Payload::ImportSection(reader)) => reader
+            .into_imports()
+            .flatten()
+            .any(|i| i.module == "cairn" && names.contains(&i.name)),
         _ => false,
     })
 }
@@ -1264,12 +1320,12 @@ mod loader_tests {
         );
         assert!(has(&asking, "--model") && has(&asking, "llmUnready("));
         // Of the requests, what only `Std.Http` reaches stays out, and comes with it.
-        for part in ["httpStream", "httpSend", "netPolicy", "httpCrumb"] {
+        for part in ["httpStream", "httpSend", "netPolicy", "httpCall"] {
             assert!(!has(&asking, part), "{part}");
         }
         assert!(has(&asking, "const OWN_HTTP = null;") && has(&asking, "no `auth` here"));
         let sending = with(&bare, &[ask, send]);
-        for part in ["httpStream", "httpSend(", "netPolicy", "httpCrumb"] {
+        for part in ["httpStream", "httpSend(", "netPolicy", "httpCall"] {
             assert!(has(&sending, part) && has(&requesting, part), "{part}");
         }
         assert!(!has(&sending, "no `auth` here") && !has(&requesting, "no `auth` here"));
@@ -1383,8 +1439,27 @@ mod loader_tests {
             assert!(!has(&loader_js_for("p.wasm", &importing(&[other])), part));
             assert!(!has(&asking, part), "{part}");
         }
+        // A function few programs call is there for one that does, and for no other.
+        for (region, names) in super::ASKED_FOR {
+            let whole = whole_loader();
+            let from = whole.find(&format!("// @region {region}:")).unwrap();
+            let to = whole.find(&format!("// @end {region}\n")).unwrap();
+            let part = as_shipped(&whole[from..to]);
+            // Without the line that names it, which is never shipped.
+            let part = part.split_once('\n').unwrap().1.trim();
+            assert!(!part.is_empty() && has(&full, part), "{region}");
+            assert!(!has(&asking, part), "{region}");
+            for name in names {
+                assert!(
+                    has(&loader_js_for("p.wasm", &importing(&[name])), part),
+                    "{region}: {name}"
+                );
+            }
+        }
         // A program that uses every part has the whole loader, but for what is a test's.
-        let mut all = importing(&["host_now_nanos", "json_read", "group_next", "stream_next"]);
+        let asked = super::ASKED_FOR.map(|(_, names)| names[0]);
+        let used = ["host_now_nanos", "json_read", "group_next", "stream_next"];
+        let mut all = importing(&[&used[..], &asked].concat());
         all.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
         let every = with(
             &all,
@@ -1442,7 +1517,9 @@ mod loader_tests {
         .chain(&DB_REGIONS)
         .chain(&KEPT_REGIONS)
         .chain(&TEST_REGIONS)
+        .chain(&CALLS_REGIONS)
         .chain(HTTP_REGIONS.iter().map(|(name, _)| name))
+        .chain(ASKED_FOR.iter().map(|(name, _)| name))
         {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");

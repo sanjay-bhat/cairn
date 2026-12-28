@@ -219,7 +219,11 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
   // What may be asked of it. `depth` is how many transactions are open, with that one.
   const does = {
     __proto__: null,
-    query: async (i, text) => `[${(await asked(i, text, Infinity)).join(",")}]`,
+    // How many rows, and then the rows: `2[{...},{...}]`.
+    query: async (i, text) => {
+      const all = await asked(i, text, Infinity);
+      return `${all.length}[${all.join(",")}]`;
+    },
     // The first row's JSON, or `undefined` where there is none.
     first: async (i, text) => (await asked(i, text, 1))[0],
     execute: (i, text) => {

@@ -90,7 +90,7 @@ const LLM_AT = {
   openai: { base: "https://api.openai.com/v1", path: (base) => `${base}/chat/completions` },
 };
 
-const LLM_SAID = ["provider", "model", "url", "key", "calls", "tokens"];
+const LLM_SAID = ["provider", "model", "url", "key", "calls", "tokens", "price"];
 
 /**
  * The host's models, checked once: a mistake stops the program before it starts. Only what
@@ -130,8 +130,14 @@ export const llmModels = (given) => {
       if (!Number.isSafeInteger(n) || n < 0) throw wrong(`has \`${what}\` that isn't a whole number`);
       return n;
     };
+    const price = own("price");
+    if (price !== undefined) {
+      const right = (k) => typeof price?.[k] === "number" && price[k] >= 0 && price[k] < Infinity;
+      if (!right("in") || !right("out") || !Object.keys(price).every((k) => LLM_KINDS.includes(k) && right(k))) throw wrong("has a `price` that isn't dollars for a million tokens, as in `{ in: 1, out: 5 }`");
+    }
     models.set(name, {
       __proto__: null,
+      price: price && { __proto__: null, ...price },
       name,
       provider,
       model,
@@ -199,13 +205,24 @@ const llmTake = (limits, name, tokens) => {
 // counts as input (platform.claude.com/docs/en/build-with-claude/structured-outputs).
 const llmBytes = (text) => new TextEncoder().encode(text).length;
 const llmMost = ({ prompt, system, schema, maxTokens }) => maxTokens + llmBytes(prompt) + llmBytes(system) + 64 + (schema === null ? 0 : 2 * llmBytes(JSON.stringify(schema)) + 512);
-// What a report adds up to, or null for one that is missing or can't be true: there is
-// always some input, and text costs output.
+const llmSum = (counts) => counts.reduce((a, b) => a + b, 0);
+// What a report says was used, a number for each of `LLM_KINDS`, or null for one that is
+// missing or can't be true: there is always some input, and text costs output.
 const llmUsage = (counts, text) => {
   if (!counts.every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
   const output = counts.at(-1);
-  const total = counts.reduce((a, b) => a + b, 0);
-  return total === output || (text !== "" && output === 0) || total > LLM_MOST ? null : total;
+  const total = llmSum(counts);
+  return total === output || (text !== "" && output === 0) || total > LLM_MOST ? null : counts;
+};
+
+// The tokens a provider charges apart: what a prompt was written to its cache with, what was
+// read from there, the rest of the input, and the output.
+const LLM_KINDS = ["cacheWrite", "cacheRead", "in", "out"];
+// What a model's tokens cost, in dollars, by the prices the host gave for a million of each
+// (decision 0133), or null where a kind that was used has none.
+const llmCost = (price, counts) => {
+  const sum = llmSum(counts.map((n, i) => (n === 0 ? 0 : n * price[LLM_KINDS[i]])));
+  return Number.isNaN(sum) ? null : Math.round(sum * 1e4) / 1e10;
 };
 
 // --- The two adapters ---------------------------------------------------------------
@@ -296,7 +313,12 @@ const LLM_SPEAKS = {
       if (message === null || typeof message !== "object") return { error: llmUnread("the answer isn't in the form a model's is"), usage: null };
       const content = llmGet(message, "content");
       const text = typeof content === "string" ? content : Array.isArray(content) ? llmText(content) : "";
-      const usage = llmUsage([llmGet(answer, "usage", "prompt_tokens"), llmGet(answer, "usage", "completion_tokens")], text);
+      // Those of the cache are among the prompt's, and a server that says them otherwise is
+      // taken at its word for the whole.
+      const all = llmGet(answer, "usage", "prompt_tokens");
+      const [wrote, read] = ["cache_write_tokens", "cached_tokens"].map((k) => llmGet(answer, "usage", "prompt_tokens_details", k) ?? 0);
+      const parted = [wrote, read, all - wrote - read];
+      const usage = llmUsage([...(parted.every((n) => Number.isSafeInteger(n) && n >= 0) ? parted : [0, 0, all]), llmGet(answer, "usage", "completion_tokens")], text);
       // Said beside the content, or as a part of it.
       const parts = Array.isArray(content) ? content.filter((p) => llmGet(p, "type") === "refusal").map((p) => llmString(llmGet(p, "refusal")) ?? "") : [];
       const refusal = llmString(llmGet(message, "refusal")) || (text === "" && parts.length > 0 ? parts.join("") : undefined);
@@ -518,6 +540,10 @@ const LLM_TURNS = {
 
 const LLM_STEPS = {
   ...LLM_ONCE,
+  // The tools an answer asks for are run for it.
+  begun: (ctx, n) => {
+    if (ctx?.talk) ctx.talk.asked = n;
+  },
   asked: (text) => {
     const asked = llmAsked(text);
     const given = llmParse(text);
@@ -568,6 +594,18 @@ const llmTalk = (ctx, what) => {
   if (what === "next") at.seen = any;
   return any;
 };
+// What the loop says of itself, which the host keeps.
+const llmLoop = (hooks) => ({
+  __proto__: null,
+  talk: (what) => llmTalk(hooks.context(), what),
+  // The model asked for a tool: it runs from now, it is over ("ok", "failed"), or `ended` says
+  // why it never ran. A name that is no tool's is the model's own words, and isn't told.
+  tool: (name, changes, ended) => {
+    const over = ended === "ok" || ended === "failed";
+    if (!over) toolBegan(hooks, name === "" ? { tool: null } : { tool: name, changes }, hooks.context().talk?.asked);
+    if (ended !== "") toolOver(hooks, ended);
+  },
+});
 // @end llm-steps
 
 // A page, or a worker one started: whoever opens it can read what it holds.
@@ -621,61 +659,89 @@ export const makeLlm = (hooks) => {
       return llmFail(error.name, carries);
     };
 
-    let last = null;
-    for (let tries = 0; ; tries++) {
-      if (signal?.aborted) throw cancelled();
-      const left = Math.ceil(ends - now());
-      if (left <= 0) throw fail(last ?? late());
-      const taken = llmTake(limits, name, most);
-      // Out of calls for another try: what went wrong is the better answer.
-      if (taken.why !== null) throw fail(last ?? llmFail("Spent", { budget: taken.why }));
-
-      let got = null;
-      let outcome;
-      try {
-        got = await hooks.send({ url: model.url, headers, body, timeoutMs: left, maxBytes: LLM_ANSWER, signal, ctx });
-      } catch (e) {
-        if (e instanceof Error && e.unsent === true) taken.settle(0);
+    // Its line in the trace (decision 0133), however it ends. What a try cost is nothing where
+    // it was turned away, and unknown where nobody said.
+    const line = { __proto__: null, llm: name, model: model.model, ms: 0 };
+    let used = null;
+    let unsaid = false;
+    let sent = 0;
+    const tried = async () => {
+      let last = null;
+      for (let tries = 0; ; tries++) {
         if (signal?.aborted) throw cancelled();
-        const what = e instanceof Error ? e.name : "";
-        if (what === "TimedOut") throw fail(late());
-        if (what === "TooLarge") throw fail(llmUnread("the answer was larger than this host reads"));
-        if (what === "TooManyRedirects") throw fail(llmUnread(LLM_ELSEWHERE));
-        if (what === "Refused") throw fail(llmUnread("the host's rules for the network don't allow the address"));
-        // An engine's own words can quote what it was given, the key among it: they stay here.
-        // A question that may have been received may have been answered, and paid for, so it
-        // isn't sent twice (decision 0114).
-        const unsent = e instanceof Error && e.unsent === true;
-        outcome = { error: llmUnread(unsent ? "no connection could be made" : "the connection ended before the answer did"), again: unsent, waitMs: null };
+        const left = Math.ceil(ends - now());
+        if (left <= 0) throw fail(last ?? late());
+        const taken = llmTake(limits, name, most);
+        // Out of calls for another try: what went wrong is the better answer.
+        if (taken.why !== null) throw fail(last ?? llmFail("Spent", { budget: taken.why }));
+
+        let got = null;
+        let outcome;
+        try {
+          sent++;
+          got = await hooks.send({ url: model.url, headers, body, timeoutMs: left, maxBytes: LLM_ANSWER, signal, ctx });
+        } catch (e) {
+          if (e instanceof Error && e.unsent === true) taken.settle(0);
+          else unsaid = true;
+          if (signal?.aborted) throw cancelled();
+          const what = e instanceof Error ? e.name : "";
+          if (what === "TimedOut") throw fail(late());
+          if (what === "TooLarge") throw fail(llmUnread("the answer was larger than this host reads"));
+          if (what === "TooManyRedirects") throw fail(llmUnread(LLM_ELSEWHERE));
+          if (what === "Refused") throw fail(llmUnread("the host's rules for the network don't allow the address"));
+          // An engine's own words can quote what it was given, the key among it: they stay here.
+          // A question that may have been received may have been answered, and paid for, so it
+          // isn't sent twice (decision 0114).
+          const unsent = e instanceof Error && e.unsent === true;
+          outcome = { error: llmUnread(unsent ? "no connection could be made" : "the connection ended before the answer did"), again: unsent, waitMs: null };
+        }
+        if (got?.status === 200) {
+          const read = how.read(model, got.text, asked);
+          // With no report that can be believed, what was set aside stays spent.
+          used = read.usage;
+          if (used !== null) taken.settle(llmSum(used));
+          else unsaid = true;
+          if (read.error !== undefined) throw fail(read.error);
+          const gives = how.gives(read, hooks.clear);
+          line.ended = read.calls?.length > 0 ? "tools" : "answer";
+          return gives;
+        }
+        if (got !== null) {
+          outcome = llmStatus(speaks, got);
+          // Turned away before a model ran, so it cost nothing. After a 500 or a 504 one may
+          // have, and what was set aside stays spent.
+          if (outcome.free) taken.settle(0);
+          else unsaid = true;
+        }
+        last = outcome.error;
+        if (!outcome.again || tries >= LLM_RETRIES) throw fail(last);
+        // At least as long as it was told, and a little more, so that calls turned away
+        // together don't all come back together.
+        const wait = (outcome.waitMs ?? 500 * 2 ** tries) + Math.floor(random() * 250 * (tries + 1));
+        if (wait >= ends - now()) throw fail(last);
+        await sleep(wait, signal);
       }
-      if (got?.status === 200) {
-        const read = how.read(model, got.text, asked);
-        // With no report that can be believed, what was set aside stays spent.
-        if (read.usage !== null) taken.settle(read.usage);
-        if (read.error !== undefined) throw fail(read.error);
-        return how.gives(read, hooks.clear);
+    };
+    const job = async (n) => {
+      how.begun?.(ctx, n);
+      try {
+        return await tried();
+      } finally {
+        line.tries = sent;
+        LLM_KINDS.forEach((k, i) => {
+          if (used !== null && (used[i] > 0 || i > 1)) line[k] = used[i];
+        });
+        if (model.price) line.cost = unsaid ? null : llmCost(model.price, used ?? []);
       }
-      if (got !== null) {
-        outcome = llmStatus(speaks, got);
-        // Turned away before a model ran, so it cost nothing. After a 500 or a 504 one may
-        // have, and what was set aside stays spent.
-        if (outcome.free) taken.settle(0);
-      }
-      last = outcome.error;
-      if (!outcome.again || tries >= LLM_RETRIES) throw fail(last);
-      // At least as long as it was told, and a little more, so that calls turned away
-      // together don't all come back together.
-      const wait = (outcome.waitMs ?? 500 * 2 ** tries) + Math.floor(random() * 250 * (tries + 1));
-      if (wait >= ends - now()) throw fail(last);
-      await sleep(wait, signal);
-    }
+    };
+    return hooks.call ? hooks.call(line, signal, job) : job();
   };
   return {
     __proto__: null,
     ask: asking(LLM_ONCE),
     // @region llm-step: left out with the llm-steps region.
     step: asking(LLM_STEPS),
-    talk: (what) => llmTalk(hooks.context(), what),
+    ...llmLoop(hooks),
     // @end llm-step
   };
 };
@@ -760,7 +826,7 @@ OWN_MODULES["cairn:llm"] = {
     // @region llm-test: in no program's loader, only where `cairn test` runs.
     // A test with a recording is answered from it (decision 0115, `recordings.mjs`), and one
     // without never asks: it stops, and nothing is spent.
-    if (typeof hooks.asks === "function") return { __proto__: null, ...hooks.asks(llmKit(hooks, over)), talk: (what) => llmTalk(hooks.context(), what) };
+    if (typeof hooks.asks === "function") return { __proto__: null, ...hooks.asks(llmKit(hooks, over)), ...llmLoop(hooks) };
     if (hooks.llm === "test") {
       throw new CairnHostError("a test never asks a model, and this one names no recording to answer from: put `[Replay(\"recordings/name.jsonl\")]` before the test, then run `cairn test --record` once, or write the answer in that file by hand");
     }

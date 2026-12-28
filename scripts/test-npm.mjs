@@ -50,6 +50,15 @@ const same = (what, a, given) => {
   }
 }
 
+// A run's trace (decision 0133): what the native command is held to by `crates/cairn/tests/traces.rs`.
+{
+  const at = mkdtempSync(join(tmpdir(), "cairn-traces-"));
+  cpSync(join(root, "tests/traces/claims"), at, { recursive: true });
+  const r = spawnSync(process.execPath, [join(root, "tests/traces/claims.mjs"), "--", process.execPath, npm], { cwd: at, encoding: "utf8" });
+  if (r.status !== 0 || r.stdout.trim() !== "ok") bad.push(`run --trace: ${r.stdout}${r.stderr}`);
+  rmSync(at, { recursive: true, force: true, maxRetries: 5 });
+}
+
 // Files, the words after `--` and the input (decision 0132): `tests/host/notes.mjs`, held to
 // what the native command said.
 {

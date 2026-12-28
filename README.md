@@ -158,7 +158,8 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | |
 | **Files, arguments and piped input:** a program reads and writes in the folders you name and nowhere else ([how](docs/your-own-program.md#files-arguments-and-what-is-piped-in)). On Windows, [one thing isn't held](docs/threat-model.md#a-program-with-files) | |
-| Tests, in the file with the code or beside it | Evals, and a trace of what a run did and cost (Phase 7) |
+| **What a run did, and what it cost:** `cairn run --trace calls.jsonl` writes a line for each call of a model, a tool, the database, an address or a file, with nothing in it that anybody asked, was answered or saved ([how](spec/07-runtime.md#what-a-run-did)) | |
+| Tests, in the file with the code or beside it | Evals (Phase 7) |
 | `async` and `await`, tasks that can't outlive their owner, streams | Later: packages (Phase 8) |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |

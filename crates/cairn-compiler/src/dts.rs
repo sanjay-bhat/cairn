@@ -290,11 +290,13 @@ export interface Options {
   secrets?: Record<string, string | { to: string | string[]; header?: string; value?: string }>;
   env?: Record<string, unknown>;
   /** The models the program may ask, by the name it asks each by: `key` names a variable of `env`, and `calls` and `tokens` are the most this run may spend. */
-  llm?: Record<string, { provider: \"anthropic\" | \"openai\"; model: string; key?: string; url?: string; calls?: number; tokens?: number }>;
+  llm?: Record<string, { provider: \"anthropic\" | \"openai\"; model: string; key?: string; url?: string; calls?: number; tokens?: number; price?: { in: number; out: number; cacheRead?: number; cacheWrite?: number } }>;
   /** The program's one database: a SQLite file, and the folder it must be in, which is the current one unless it is said. */
   database?: { file: string; root?: string };
   /** Where the folders that `grant` names start (`Fs.Read(./data)`), the current one unless it is said, and what no grant to write may hold: the program's own files. */
   files?: { folder?: string; program?: string[] };
+  /** Given a line for each call of a model, a tool, the database, an address or a file, as it ends: names, times and counts, never what was asked, answered or saved. `n` numbers it, `by` is the call it was made for, and `llm`, `tool`, `db`, `http` or `fs` says what it was. */
+  trace?: (line: { n: number; by?: number; at: string; trace_id?: string; ms: number; ended: string; [field: string]: unknown }) => void;
   /** What the program is handed as `args`. */
   args?: string[];
   /** A text in place of what is typed or piped in. */

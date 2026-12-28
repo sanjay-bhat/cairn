@@ -236,14 +236,18 @@ const attacked = (cmd, argv = []) => async () => {
 let notesBuilt = false;
 const filed = (cmd, argv = [], all = argv) => async () => {
   if (!notesBuilt) execFileSync(cairn, ["build", resolve("tests/host/notes.crn"), "-o", join(dir, "notes.wasm")], { stdio: "pipe" });
+  if (!notesBuilt) execFileSync(cairn, ["build", resolve("tests/traces/shop.crn"), "-o", join(dir, "shop.wasm")], { stdio: "pipe" });
   notesBuilt = true;
   const [script, loader] = [resolve("tests/host/notes.mjs"), join(dir, "notes.mjs")];
   const want = (name) => readFileSync(resolve(`tests/host/notes-${name}.txt`), "utf8");
-  const [alone, inside, attacks] = await Promise.all([
+  const [alone, inside, attacks, traced] = await Promise.all([
     run(process.execPath, [script, "--", cmd, ...argv, loader], {}, 120_000),
     run(cmd, [...all, script, "inside", loader]),
     run(cmd, [...all, resolve("scripts/test-files.mjs")], {}, 240_000),
+    // What the host is told of a program's calls (decision 0133).
+    run(cmd, [...all, resolve("tests/traces/host.mjs"), join(dir, "shop.mjs"), cmd, ...all], {}, 60_000),
   ]);
+  if (traced.code !== 0) return `traces: ${(traced.err || traced.out).trim().split("\n").slice(-12).join(" | ")}`;
   const wrong = parts(alone.out + alone.err, want("built")) ?? parts(inside.out + inside.err, want("inside"));
   if (wrong) return `notes: ${wrong}`;
   return attacks.code === 0 ? null : `test-files: ${(attacks.err || attacks.out).trim().split("\n").slice(-6).join(" | ")}`;

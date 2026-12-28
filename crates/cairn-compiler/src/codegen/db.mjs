@@ -479,7 +479,7 @@ const makeDb = (hooks) => {
     const pick = new Uint32Array(1);
     do getRandom(pick);
     while ((pick[0] >>>= 1) === 0 || nodes.has(pick[0]));
-    const n = { id: pick[0], parent, line, depth: parent === null ? 0 : parent.depth + 1, child: null, busy: false, queue: dbQueue(), used: false, ending: false, unwanted: false, lost: false };
+    const n = { id: pick[0], parent, line, depth: parent === null ? 0 : parent.depth + 1, child: null, busy: false, queue: dbQueue(), used: false, ending: false, unwanted: false, lost: false, told: undefined };
     nodes.set(n.id, n);
     return n;
   };
@@ -496,6 +496,7 @@ const makeDb = (hooks) => {
   const drop = (n) => {
     if (!nodes.delete(n.id)) return;
     n.ending = true;
+    n.told?.("undone");
     // Whoever waited for a transaction inside this one is told that this one is over too.
     n.queue.end();
     if (n.parent === null) return;
@@ -595,9 +596,24 @@ const makeDb = (hooks) => {
 
   // ---- Statements ----
 
-  const query = (id, i, text, signal) => inTurn(id, signal, (_, line) => line.ask(["query", i, text], signal));
-  const first = (id, i, text, signal) => inTurn(id, signal, (_, line) => line.ask(["first", i, text], signal));
-  const execute = (id, i, text, signal) => inTurn(id, signal, (_, line) => line.ask(["execute", i, text], signal));
+  // Each is told to the run's trace (decision 0133): what it does, to which tables, and how
+  // many rows it gave or changed. It is done for the transaction it is in.
+  const asCall = hooks.call ?? ((_, __, job) => job());
+  const asks = (how, rows, gives = (got) => got) => (id, i, text, signal) => {
+    const s = hooks.db?.section?.statements?.[i];
+    const db = /^(?:select|insert|update|delete)\b/i.exec(s?.sql)?.[0].toLowerCase() ?? s?.kind;
+    const said = { __proto__: null, db, table: s?.tables?.join(",") };
+    const job = async () => {
+      const got = await inTurn(id, signal, (_, line) => line.ask([how, i, text], signal));
+      said.rows = rows(got);
+      return gives(got);
+    };
+    return asCall(said, signal, job, nodes.get(id)?.told?.n);
+  };
+  // The engine says how many there are before the rows themselves.
+  const query = asks("query", (got) => parseInt(got, 10), (got) => got.slice(got.indexOf("[")));
+  const first = asks("first", (got) => (got === undefined ? 0 : 1));
+  const execute = asks("execute", Number);
 
   // ---- Transactions ----
 
@@ -649,7 +665,8 @@ const makeDb = (hooks) => {
       for (let i = 0; ; i++) {
         if (n.unwanted) throw dbFail("Busy");
         try {
-          return void (await n.line.ask(["commit", n.depth]));
+          await n.line.ask(["commit", n.depth]);
+          return void n.told?.("ok");
         } catch (why) {
           if (why.name !== "Busy" || dbClock() >= until) throw why;
         }
@@ -716,7 +733,17 @@ const makeDb = (hooks) => {
   };
   const beginHeld = async (id, which, signal) => {
     if (held.get(which) !== null) throw dbFail("Refused", "a transaction needs a ticket of its own");
-    const made = await begin(id, signal);
+    // One line for the whole of it, which says whether what was done in it was saved.
+    const over = hooks.began?.({ db: "transaction" }, nodes.get(id)?.told?.n);
+    let made;
+    try {
+      made = await begin(id, signal);
+    } catch (e) {
+      over?.(signal?.aborted ? "stopped" : e.name);
+      throw e;
+    }
+    const n = nodes.get(made);
+    if (n !== undefined) n.told = over;
     // It ended while this waited for its turn.
     if (held.get(which) !== null) {
       abandon(nodes.get(made));

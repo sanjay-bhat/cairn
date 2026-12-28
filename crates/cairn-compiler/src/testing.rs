@@ -1395,6 +1395,7 @@ mod tests {
                 url: Some(said.into()),
                 calls: 1,
                 tokens: 1,
+                price: None,
             }],
             record: None,
             partial: vec![said.into()],

@@ -263,12 +263,18 @@ const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, 
                            sees: \`--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"\`.
                            After those, \`calls 100\` and \`tokens 500000\` are the most the run may
                            spend on it (50 and 200000 unless you say), and \`url\` is another
-                           address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`
+                           address: \`"home=openai/llama3.2 url http://localhost:11434/v1"\`.
+                           \`price in=1.00,out=5.00\` is what a million tokens cost, in dollars,
+                           for \`--trace\` to say what the run did
   --module <name>=<file>   The JavaScript module the program binds by that name
   --listen <address:port>  Where a program that serves listens. \`--listen stdio\` is for an agent
                            that starts the program for its tools (\`Mcp.Answer\`): messages
                            come over its input and output
   --steps <n>              Stop it after that many steps
+  --trace <file>           Add a line to that file for each call of a model, a tool, the
+                           database, an address or a file, as it ends: how long it took, how
+                           it ended, and a model's tokens and cost. Nothing that was asked,
+                           answered or saved is in it
   -- <words>...            What the program is handed, its \`args\`: everything after \`--\`
 
 In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for
@@ -370,7 +376,8 @@ const commands = {
     const cut = all.indexOf("--");
     const [args, own] = cut < 0 ? [all, []] : [all.slice(0, cut), all.slice(cut + 1)];
     if (args.at(-1) === "--steps") stepsOf("");
-    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps"], inlines: true });
+    if (args.some((a, i) => a === "--trace=" || (a === "--trace" && (args[i + 1] ?? "-").startsWith("-")))) throw new Usage("error: `--trace` needs a file to write, like `--trace calls.jsonl`\n");
+    const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps", "--trace"], inlines: true });
     if (paths.length > 1) {
       err(`error: \`cairn run\` takes one \`.crn\` file, not \`${paths[1]}\` too\nhelp: what the program is handed follows \`--\`: \`cairn run ${paths[0]} -- ${paths[1]}\`\n`);
       return 2;
@@ -412,6 +419,12 @@ const commands = {
     // Its database's file, which stays inside its folder (decision 0113).
     if (root && reply.database) flags.unshift("--database", reply.database, "--project", resolve(root), ...(reply.seconds === null ? [] : ["--database-seconds", `${reply.seconds}`]));
     if (flags.includes("--secret")) granted.push("Env");
+    // Where a line for each call it makes goes (decision 0133), said as the native command does.
+    const file = valuesOf("--trace").at(-1);
+    if (!reply.traced && file !== undefined) {
+      while (flags.includes("--trace")) flags.splice(flags.indexOf("--trace"), 2);
+      err(`note: \`${file}\` isn't written: this program asks no model and reaches no database, address or file, so it has nothing to trace\n`);
+    }
     const listed = (names) => {
       const q = names.map((n) => `\`${n}\``);
       return q.length === 1 ? q[0] : `${q.slice(0, -1).join(", ")} and ${q.at(-1)}`;

@@ -946,6 +946,14 @@ Ours doesn't read signs. It puts a foot in the door and keeps it there. You may 
 
 And one rule nobody asked for: a program may not be given a folder to write in if its own rulebook is in there. We have all seen that film.
 
+Decision 133 is about the morning after. You left an agent running overnight. It had a list of claims to settle and permission to pay. You come back with coffee, and it has crashed, cheerfully, at some point. What did it do? What did it *spend*?
+
+Most programs answer this the way a teenager answers "how was the party". So Cairn hires an accountant who sits in the corner and writes one line each time anything happens. Asked the model: 257 milliseconds, two tries, this many tokens, that much money. Paid a claim: yes, worked. Tried to pay another: refused. The accountant writes each line *as it happens*, in ink, because the one night you need the notebook is the night the building burns down.
+
+Two rules about the accountant. First, no gossip. The notebook says that a question was asked, not what the question was. Those are somebody's private words, and notebooks get passed around. We tested this by hiding the word "hush" in every question, every answer, every row and every file name, then searching the notebook for it. Second, the agent can't touch the notebook. It can't even tell that there is one. If somebody sweet-talks your agent into doing something silly, you'd rather it didn't also do the bookkeeping.
+
+And when the accountant doesn't know what something cost, it writes "don't know". Not zero, not a guess. There are entire professions that could learn from this.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

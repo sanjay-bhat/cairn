@@ -1,0 +1,46 @@
+// An agent that settles claims and then crashes (decision 0133): its trace still has every
+// call it made. `claims.mjs` plays the model, and looks for the word "hush" in the trace,
+// which is in everything here that a trace leaves out: questions, answers, rows, a tool the
+// model invents, an address's query and the names of files.
+using Std.Agents;
+using Std.Db;
+using Std.Fs;
+using Std.Http;
+
+uses Db, Llm, Agent, Fs, Net;
+
+record Claim(long Id, string Who, long Cents, bool Paid);
+
+let db = (await Db.Open())?;
+
+/// Look up a claim by its number.
+[Tool]
+async Result<Claim?, DbError> GetClaim(Db db, long id) uses Db.Read
+    => await db.First<Claim>($"select id, who, cents, paid from claims where id = {id}");
+
+/// Pay a claim.
+[Tool(readOnly: false)]
+async Result<string, DbError> PayClaim(Db db, long id) uses Db.Write
+    => (await db.Transaction(tx => Settle(tx, id)))?;
+
+async Result<string, DbError> Settle(Db tx, long id) uses Db.Write {
+    (await tx.Execute($"update claims set paid = 1 where id = {id}"))?;
+    let claims = (await tx.Query<Claim>($"select id, who, cents, paid from claims where id = {id} and cents > 50000"))?;
+    if (claims.Count > 0) {
+        return Err(DbError.Refused("hush: too much for an agent to pay"));
+    }
+    return Ok("hush, it is paid");
+}
+
+/// Read what the customer wrote.
+[Tool(outside: true)]
+async Result<string, FsError> ReadLetter() uses Fs.Read => await Fs.ReadText("notes/hush-letter.txt");
+
+let chat = Chat(tools: [GetClaim with { db = db }, PayClaim with { db = db }, ReadLetter], system: "Hush. You settle claims.");
+let questions = (await Fs.ReadText("notes/hush-questions.txt"))?;
+foreach (question in questions.Trim().Split("\n")) {
+    Console.Print($"{await chat.Text(question)}");
+}
+let told = await Http.Get($"{args[0]}/told?by=hush");
+Console.Print($"{told.Map(r => r.Status)}, {await Fs.WriteText("notes/hush-report.txt", "hush")}");
+panic("the printer is on fire");

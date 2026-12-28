@@ -695,11 +695,12 @@ pub fn request(input: &str) -> Reply {
             let quoted =
                 |l: Vec<String>| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
             granted.push_str(&format!(
-                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}],\"files\":{}",
+                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}],\"files\":{},\"traced\":{}",
                 quoted(codegen::declared_uses(&wasm)),
                 quoted(codegen::parents_lines(&wasm)),
                 quoted(codegen::extern_modules(&wasm)),
-                codegen::uses_files(&wasm)
+                codegen::uses_files(&wasm),
+                codegen::calls_traced(&wasm)
             ));
             let types = cairn_compiler::dts::declarations(
                 &wasm,

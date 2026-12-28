@@ -217,13 +217,22 @@ test("a write that was cancelled before it was over is never saved, though it ha
   same([await n(db, h, 1), kept(root), started.length], [15, 15, at]);
 });
 test("one cancelled as it gets a process is never asked", async () => {
-  const [db, h] = await run({ root: await full(), seconds: 2 });
+  // Counted from where the one before it hears how many rows it has, which is as the process is
+  // handed on: once its whole call is over, it is too late to be in between.
+  let heard;
+  const call = (what, signal, job) => {
+    Object.defineProperty(what, "rows", { set: () => heard?.() });
+    return job();
+  };
+  const [db, h] = await run({ root: await full(), seconds: 2, call });
   for (let hops = 0; hops < 14; hops++) {
     const stop = new AbortController();
-    const before = db.query(h, 1, "[]").then(async () => {
+    heard = async () => {
+      heard = undefined;
       for (let i = 0; i < hops; i++) await null;
       stop.abort();
-    });
+    };
+    const before = db.query(h, 1, "[]");
     const took = await timed(() => fails(db.query(h, 2, "[]", stop.signal), "Busy"));
     yes(took < 1_000, `${hops} turns after the one before it, it ran for ${took} ms`);
     await before;

@@ -25,6 +25,19 @@ pub struct Model {
     /// The most calls and tokens a run may spend on it.
     pub calls: u32,
     pub tokens: u64,
+    /// What a million of its tokens cost, in dollars, if the project says (decision 0133).
+    pub price: Option<Price>,
+}
+
+/// Dollars for a million tokens of each kind a provider charges apart: the input, the output,
+/// and the part of the input it read from its cache or wrote there. Cairn ships none, since
+/// they change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Price {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: Option<f64>,
+    pub cache_write: Option<f64>,
 }
 
 /// What a model may spend when `cairn.toml` says nothing: enough to try it, and not enough
@@ -33,7 +46,7 @@ pub const CALLS: u32 = 50;
 pub const TOKENS: u64 = 200_000;
 
 pub const DATABASE_KEYS: &[&str] = &["dialect", "file", "seconds"];
-pub const MODEL_KEYS: &[&str] = &["model", "key", "url", "calls", "tokens"];
+pub const MODEL_KEYS: &[&str] = &["model", "key", "url", "calls", "tokens", "price"];
 
 /// The name in `llm.fast`, if `table` is a model's.
 pub fn model_of(table: &str) -> Option<&str> {
@@ -63,6 +76,32 @@ fn number(value: &str) -> Option<u64> {
     (plain && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
         .then(|| digits.parse().ok())
         .flatten()
+}
+
+/// `in = 1.00, out = 5.00`: a price's parts, in any order, each once, as TOML's table has them
+/// between its braces and `--model` with nothing between.
+fn price(parts: &str) -> Option<Price> {
+    let mut found = [None; 4];
+    for part in parts.split(',') {
+        let (kind, dollars) = part.split_once('=')?;
+        let at = ["in", "out", "cacheRead", "cacheWrite"]
+            .iter()
+            .position(|k| *k == kind.trim())?;
+        let dollars = dollars.trim();
+        let (whole, rest) = dollars.split_once('.').unwrap_or((dollars, "0"));
+        let digits = |s: &str| (1..=9).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+        if !digits(whole) || !digits(rest) || found[at].is_some() {
+            return None;
+        }
+        found[at] = dollars.parse::<f64>().ok();
+    }
+    let [input, output, cache_read, cache_write] = found;
+    Some(Price {
+        input: input?,
+        output: output?,
+        cache_read,
+        cache_write,
+    })
 }
 
 /// Whether `file` is a place in the project and nowhere else. What it is a link to, the
@@ -127,6 +166,7 @@ pub struct Said {
     url: Option<String>,
     calls: Option<u32>,
     tokens: Option<u64>,
+    price: Option<Price>,
 }
 
 impl Said {
@@ -191,6 +231,15 @@ impl Said {
                     ))
                 }
             },
+            "price" => {
+                let parts = value.strip_prefix('{').and_then(|v| v.strip_suffix('}'));
+                let Some(said) = parts.and_then(price) else {
+                    return Err(format!(
+                        "{at} is what a million tokens cost, in dollars, like `{{ in = 1.00, out = 5.00 }}`, with `cacheRead` and `cacheWrite` where those are charged apart, not `{value}`"
+                    ));
+                };
+                self.price = Some(said);
+            }
             _ => match number(value) {
                 Some(n) if (1..=10_000_000_000).contains(&n) => self.tokens = Some(n),
                 _ => {
@@ -223,6 +272,7 @@ impl Said {
             url: self.url,
             calls: self.calls.unwrap_or(CALLS),
             tokens: self.tokens.unwrap_or(TOKENS),
+            price: self.price,
         })
     }
 }
@@ -237,14 +287,23 @@ impl Model {
         if let Some(url) = &self.url {
             out.push_str(&format!(" url {url}"));
         }
-        out + &format!(" calls {} tokens {}", self.calls, self.tokens)
+        out.push_str(&format!(" calls {} tokens {}", self.calls, self.tokens));
+        if let Some(p) = &self.price {
+            out.push_str(&format!(" price in={},out={}", p.input, p.output));
+            for (kind, dollars) in [("cacheRead", p.cache_read), ("cacheWrite", p.cache_write)] {
+                if let Some(d) = dollars {
+                    out.push_str(&format!(",{kind}={d}"));
+                }
+            }
+        }
+        out
     }
 }
 
 /// `--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"`: what `[llm.fast]` says
 /// on lines of its own, on one, held to the same rules (decision 0114).
 pub fn model_flag(text: &str) -> Result<Model, String> {
-    let shape = "a model is given as `\"fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY\"`: its name, who is asked and which, then `key`, `url`, `calls` or `tokens`, each with what it is";
+    let shape = "a model is given as `\"fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY\"`: its name, who is asked and which, then `key`, `url`, `calls`, `tokens` or `price`, each with what it is";
     let (name, rest) = text.split_once('=').ok_or(shape)?;
     if !model_name(name) {
         return Err(format!(
@@ -268,6 +327,7 @@ pub fn model_flag(text: &str) -> Result<Model, String> {
         let value = words.next().ok_or(shape)?;
         match key {
             "calls" | "tokens" => said.line(name, key, value)?,
+            "price" => said.line(name, key, &format!("{{{value}}}"))?,
             _ => said.line(name, key, &quoted(value))?,
         }
     }
@@ -310,6 +370,8 @@ mod tests {
     fn a_model_on_one_line_is_read_as_its_table_is() {
         let fast = model_flag("fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY").unwrap();
         assert_eq!((fast.calls, fast.tokens), (CALLS, TOKENS));
+        let dear = "dear=openai/x key K calls 5 tokens 1000 price in=1.25,out=10,cacheRead=0.125,cacheWrite=0";
+        assert_eq!(model_flag(dear).unwrap().flag(), dear);
         let home = "home=openai/llama3.2:3b url http://localhost:11434/v1 calls 5 tokens 1000";
         assert_eq!(model_flag(home).unwrap().flag(), home);
         assert_eq!(model_flag(&fast.flag()).unwrap(), fast);
@@ -342,6 +404,13 @@ mod tests {
             "fast=openai/x key K key L",
             "fast=openai/x key K model anthropic/y",
             "fast=openai/x key K calls -1",
+            "fast=openai/x key K price 5",
+            "fast=openai/x key K price in=1",
+            "fast=openai/x key K price in=1,out=5,in=2",
+            "fast=openai/x key K price in=1,out=-5",
+            "fast=openai/x key K price in=1,out=1e3",
+            "fast=openai/x key K price in=1,out=5,cached=1",
+            "fast=openai/x key K price in=1,out=5,",
             "fast=openai/x key K url http://api.example.com",
             "fast=openai/x key K url http://models.localhost",
             "fast=openai/x sk_demo_secret",

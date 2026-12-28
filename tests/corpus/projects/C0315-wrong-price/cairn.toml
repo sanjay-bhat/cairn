@@ -1,0 +1,8 @@
+[package]
+name = "priced"
+version = "0.1.0"
+
+[llm.default]
+model = "anthropic/claude-haiku-5-5"
+key = "ANTHROPIC_API_KEY"
+price = { in = 1.00, output = 5.00 }

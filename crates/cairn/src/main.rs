@@ -856,6 +856,9 @@ struct BuildOptions {
     /// `cairn build --steps`: a module that counts its steps (decision 0093). `cairn run
     /// --steps 1000`: that many, and the run stops at the next.
     steps: Option<u64>,
+    /// `cairn run --trace calls.jsonl`: where a line for each call it makes goes (decision
+    /// 0133).
+    trace: Option<String>,
     /// `cairn run -- data --all`: what the program is handed, its `args` (decision 0132).
     own: Vec<String>,
 }
@@ -864,7 +867,7 @@ struct BuildOptions {
 /// both, and so does most of what people type every day.
 fn equals_apart(args: &[String]) -> Vec<String> {
     let valued = [
-        "--grant", "--secret", "--model", "--module", "--listen", "--steps",
+        "--grant", "--secret", "--model", "--module", "--listen", "--steps", "--trace",
     ];
     args.iter()
         .flat_map(|a| match a.split_once('=') {
@@ -933,6 +936,16 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 _ => {
                     return Err(Outcome::usage(
                         "error: `--listen` needs an address, like `--listen 127.0.0.1:8080`".into(),
+                    ))
+                }
+            },
+            "--trace" if !allow_out => match it.next() {
+                Some(file) if !file.is_empty() && !file.starts_with('-') => {
+                    o.trace = Some(file.clone())
+                }
+                _ => {
+                    return Err(Outcome::usage(
+                        "error: `--trace` needs a file to write, like `--trace calls.jsonl`".into(),
                     ))
                 }
             },
@@ -1835,6 +1848,9 @@ fn run_command(args: &[String]) -> Outcome {
     // What the command names after the project's own, so the command's is the one that counts.
     secrets.extend(o.secrets.iter().cloned());
     models.extend(o.models.iter().cloned());
+    if let Some(file) = o.trace.as_ref().filter(|_| !codegen::calls_traced(&wasm)) {
+        notes += &codegen::no_trace(file);
+    }
     let parents = codegen::declared_parents(&wasm);
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
@@ -1926,6 +1942,9 @@ fn run_command(args: &[String]) -> Outcome {
         }
         if let Some(address) = &o.listen {
             command.arg("--listen").arg(address);
+        }
+        if let Some(file) = o.trace.as_ref().filter(|_| codegen::calls_traced(&wasm)) {
+            command.arg("--trace").arg(file);
         }
         if !o.own.is_empty() {
             command.arg("--").args(&o.own);

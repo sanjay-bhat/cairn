@@ -1389,9 +1389,9 @@ Record: [0132](../decisions/0132-files-arguments-and-input.md).
 
 **Options.** What a line holds: everything, with some of it hidden on request, or names and numbers alone. Where it goes: the program's log, a tracing service, or a file. Prices: a table shipped with Cairn, asked for over the network, or written by the project. When it is written: as the run ends, or as each call does.
 
-**Chosen.** `cairn run --trace calls.jsonl` adds a line for each call of a model, a tool, the database, an address or a file, as it ends, so a crash loses nothing. Each has the number of the call it was made for: a tool's is the question whose answer asked for it. It holds names, times, counts and how the call ended, and never what was asked, answered or saved. Costs come from `price` in `cairn.toml`, and one that can't be known is `null`. The host writes it, and the program can't read or change it.
+**Chosen.** `cairn run --trace calls.jsonl` adds a line for each call of a model, a tool, the database, an address or a file, as it ends, so a crash loses nothing. Each has the number of the call it was made for: a tool's is the question whose answer asked for it. It holds names, times, counts and how the call ended, and never what was asked, answered or saved. Costs come from `price` in `cairn.toml`, and one that can't be known is `null`. The host writes it, outside every folder the program was granted, so the program can't read or change it.
 
-**Cost.** About 6,300 bytes in every program that has such a call, half of it paid for by leaving out loader functions the program never imports. The fields aren't promised within `0.1.x`, and OpenTelemetry's names for them wait until they settle.
+**Cost.** About 6,500 bytes in every program that has such a call, more than half of it paid for by leaving out loader functions the program never imports. The fields aren't promised within `0.1.x`, and OpenTelemetry's names for them wait until they settle.
 
 Record: [0133](../decisions/0133-traces-and-costs.md).
 

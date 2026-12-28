@@ -46,8 +46,8 @@ const made = (kind) => (sql, params, columns) => ({
   params: typed(params).map((t) => ({ type: t.replace("[]", ""), list: t.endsWith("[]") })),
   columns: typed(columns).map((c) => ({ key: c.split(":")[0], type: c.split(":")[1].replace("?", ""), null: c.endsWith("?") })),
 });
-const read = made("read");
-const write = made("write");
+const read = made("select");
+const write = made("update");
 
 const roots = [];
 const folder = () => {
@@ -89,9 +89,10 @@ const unlocked = async (root) => {
 };
 const live = new Set();
 const COVERS = { "Db.Read": ["Db.Read"], "Db.Write": ["Db.Read", "Db.Write"], Db: ["Db", "Db.Read", "Db.Write"], none: [] };
-const program = (statements, { grant = "Db.Write", root, file = "app.db", files = FILES, section, processes = args.includes("--processes"), driver = processes ? undefined : open, call, ...rest } = {}) => {
+const program = (statements, { grant = "Db.Write", root, file = "app.db", files = FILES, section, processes = args.includes("--processes"), driver = processes ? undefined : open, call, began, ...rest } = {}) => {
   const given = {
     call,
+    began,
     granted: (c) => COVERS[grant].includes(c),
     panic: (text) => {
       throw new Error(`panic: ${text}`);

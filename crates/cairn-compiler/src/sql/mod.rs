@@ -155,6 +155,8 @@ pub struct Checked {
     /// `(select value from json_each(?1))` for a list.
     pub sql: String,
     pub kind: Kind,
+    /// `select`, `insert`, `update` or `delete`, whatever `with` it begins with.
+    pub does: &'static str,
     pub params: Vec<Param>,
     pub columns: Vec<Column>,
     /// Each table the statement names, by name, with the most it does to it. A foreign key's
@@ -372,9 +374,11 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
     let holes = lx.tokens.iter().filter(|t| t.kind == lexer::T::Hole);
     let mut checker = check::Checker::new(schema, &lx, holes.count());
     let columns = checker.statement(&statement);
-    let kind = match statement {
-        ast::Statement::Select(_) => Kind::Read,
-        _ => Kind::Write,
+    let (kind, does) = match statement {
+        ast::Statement::Select(_) => (Kind::Read, "select"),
+        ast::Statement::Insert(_) => (Kind::Write, "insert"),
+        ast::Statement::Update(_) => (Kind::Write, "update"),
+        ast::Statement::Delete(_) => (Kind::Write, "delete"),
     };
     let owned = std::mem::take(&mut checker.owed);
     let (params, tables) = checker.finish()?;
@@ -398,6 +402,7 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
             to: end as u32,
         }),
         kind,
+        does,
         params,
         tables,
         owned,

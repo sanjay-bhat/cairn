@@ -10,7 +10,6 @@ use super::{FnGen, Gen, R};
 use crate::check::db::Statement;
 use crate::check::ty::Ty;
 use crate::diag::Span;
-use crate::sql::Kind;
 use crate::syntax::ast::{Expr, StrSegment};
 use wasm_encoder::Instruction as I;
 
@@ -34,10 +33,7 @@ fn line(s: &Statement) -> String {
     format!(
         "{{\"sql\":{},\"kind\":\"{}\",\"tables\":{},\"params\":{},\"columns\":{}}}",
         json_str(&s.sql),
-        match s.kind {
-            Kind::Read => "read",
-            Kind::Write => "write",
-        },
+        s.does,
         list(s.tables.iter().map(|t| json_str(t)).collect()),
         list(params.collect()),
         list(columns.collect())

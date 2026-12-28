@@ -133,7 +133,7 @@ export const llmModels = (given) => {
     const price = own("price");
     if (price !== undefined) {
       const right = (k) => typeof price?.[k] === "number" && price[k] >= 0 && price[k] < Infinity;
-      if (!right("in") || !right("out") || !Object.keys(price).every((k) => LLM_KINDS.includes(k) && right(k))) throw wrong("has a `price` that isn't dollars for a million tokens, as in `{ in: 1, out: 5 }`");
+      if (!right("in") || !right("out") || !Object.keys(price).every((k) => LLM_KINDS.includes(k) && (price[k] === undefined || right(k)))) throw wrong("has a `price` that isn't dollars for a million tokens, as in `{ in: 1, out: 5 }`");
     }
     models.set(name, {
       __proto__: null,
@@ -313,12 +313,15 @@ const LLM_SPEAKS = {
       if (message === null || typeof message !== "object") return { error: llmUnread("the answer isn't in the form a model's is"), usage: null };
       const content = llmGet(message, "content");
       const text = typeof content === "string" ? content : Array.isArray(content) ? llmText(content) : "";
-      // Those of the cache are among the prompt's, and a server that says them otherwise is
-      // taken at its word for the whole.
-      const all = llmGet(answer, "usage", "prompt_tokens");
+      // Those of the cache are among the prompt's. A server that says them otherwise is taken
+      // at its word for the whole, and what that cost isn't known; nor is it where the total
+      // has some that are neither the prompt's nor the answer's.
+      const [all, gave, total] = ["prompt_tokens", "completion_tokens", "total_tokens"].map((k) => llmGet(answer, "usage", k));
       const [wrote, read] = ["cache_write_tokens", "cached_tokens"].map((k) => llmGet(answer, "usage", "prompt_tokens_details", k) ?? 0);
       const parted = [wrote, read, all - wrote - read];
-      const usage = llmUsage([...(parted.every((n) => Number.isSafeInteger(n) && n >= 0) ? parted : [0, 0, all]), llmGet(answer, "usage", "completion_tokens")], text);
+      const fits = parted.every((n) => Number.isSafeInteger(n) && n >= 0);
+      const usage = llmUsage([...(fits ? parted : [0, 0, all]), gave], text);
+      if (usage !== null) usage.unsure = !fits || (total ?? all + gave) !== all + gave;
       // Said beside the content, or as a part of it.
       const parts = Array.isArray(content) ? content.filter((p) => llmGet(p, "type") === "refusal").map((p) => llmString(llmGet(p, "refusal")) ?? "") : [];
       const refusal = llmString(llmGet(message, "refusal")) || (text === "" && parts.length > 0 ? parts.join("") : undefined);
@@ -540,10 +543,11 @@ const LLM_TURNS = {
 
 const LLM_STEPS = {
   ...LLM_ONCE,
-  // The tools an answer asks for are run for it.
+  // What an answer asks for is done for it, and it was asked for what the agent was.
   begun: (ctx, n) => {
-    if (ctx?.talk) ctx.talk.asked = n;
+    if (ctx?.talk) ctx.by = n;
   },
+  by: (ctx) => ctx?.talk?.by,
   asked: (text) => {
     const asked = llmAsked(text);
     const given = llmParse(text);
@@ -586,8 +590,9 @@ const LLM_STEPS = {
 // calls it is making were written without it. Gives whether any is in by now, read or not.
 const llmTalk = (ctx, what) => {
   const at = ctx.talk;
-  if (what === "open") ctx.talk = { above: at, seen: false, brought: false };
-  if (what === "close") ctx.talk = at.above;
+  // What is done between one answer and the next question is done for what was asked last.
+  if (what === "open") ctx.talk = { above: at, seen: false, brought: false, by: ctx.by ?? null };
+  if (what === "close") [ctx.by, ctx.talk] = [at.by, at.above];
   if (what === "outside") for (let t = at; t !== undefined; t = t.above) t.brought = true;
   let any = false;
   for (let t = at; t !== undefined; t = t.above) any ||= t.seen || t.brought;
@@ -602,7 +607,7 @@ const llmLoop = (hooks) => ({
   // why it never ran. A name that is no tool's is the model's own words, and isn't told.
   tool: (name, changes, ended) => {
     const over = ended === "ok" || ended === "failed";
-    if (!over) toolBegan(hooks, name === "" ? { tool: null } : { tool: name, changes }, hooks.context().talk?.asked);
+    if (!over) toolBegan(hooks, name === "" ? { tool: null } : { tool: name, changes });
     if (ended !== "") toolOver(hooks, ended);
   },
 });
@@ -661,10 +666,9 @@ export const makeLlm = (hooks) => {
 
     // Its line in the trace (decision 0133), however it ends. What a try cost is nothing where
     // it was turned away, and unknown where nobody said.
-    const line = { __proto__: null, llm: name, model: model.model, ms: 0 };
+    const line = { __proto__: null, llm: name, model: model.model, ms: 0, tries: 0 };
     let used = null;
     let unsaid = false;
-    let sent = 0;
     const tried = async () => {
       let last = null;
       for (let tries = 0; ; tries++) {
@@ -678,7 +682,9 @@ export const makeLlm = (hooks) => {
         let got = null;
         let outcome;
         try {
-          sent++;
+          line.tries++;
+          // Until it is known: this may be the last that is heard of it.
+          if (model.price) line.cost = null;
           got = await hooks.send({ url: model.url, headers, body, timeoutMs: left, maxBytes: LLM_ANSWER, signal, ctx });
         } catch (e) {
           if (e instanceof Error && e.unsent === true) taken.settle(0);
@@ -700,7 +706,7 @@ export const makeLlm = (hooks) => {
           // With no report that can be believed, what was set aside stays spent.
           used = read.usage;
           if (used !== null) taken.settle(llmSum(used));
-          else unsaid = true;
+          unsaid ||= used === null || used.unsure === true;
           if (read.error !== undefined) throw fail(read.error);
           const gives = how.gives(read, hooks.clear);
           line.ended = read.calls?.length > 0 ? "tools" : "answer";
@@ -727,14 +733,15 @@ export const makeLlm = (hooks) => {
       try {
         return await tried();
       } finally {
-        line.tries = sent;
         LLM_KINDS.forEach((k, i) => {
           if (used !== null && (used[i] > 0 || i > 1)) line[k] = used[i];
         });
+        // After the counts, as it is read.
+        delete line.cost;
         if (model.price) line.cost = unsaid ? null : llmCost(model.price, used ?? []);
       }
     };
-    return hooks.call ? hooks.call(line, signal, job) : job();
+    return hooks.call ? hooks.call(line, signal, job, how.by?.(ctx)) : job();
   };
   return {
     __proto__: null,

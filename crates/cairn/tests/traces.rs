@@ -105,3 +105,58 @@ fn a_host_is_told_of_each_call_and_whose_it_was() {
         .arg(&node)
         .current_dir(&at.0));
 }
+
+#[test]
+fn each_call_is_told_as_it_ended() {
+    let Some(node) = node() else { return };
+    let at = Folder::new("kinds");
+    copy(&source().join("kinds"), &at.0);
+    std::fs::create_dir(at.0.join("out")).unwrap();
+    for args in [
+        &["db", "migrate", "--apply"][..],
+        &["build", "-o", "out/kinds.wasm"],
+    ] {
+        let ran = Command::new(env!("CARGO_BIN_EXE_cairn"))
+            .args(args)
+            .current_dir(&at.0)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+    }
+    ok(Command::new(node)
+        .arg(source().join("kinds.mjs"))
+        .args(["out/kinds.mjs", "."])
+        .current_dir(&at.0));
+}
+
+#[test]
+fn a_built_program_that_makes_no_call_says_so() {
+    let Some(node) = node() else { return };
+    let at = Folder::new("none");
+    for (name, source) in [
+        ("sum", "Console.Print(1 + 1);\n"),
+        ("given", "Console.Print(args.Count + 2);\n"),
+    ] {
+        std::fs::write(at.0.join(format!("{name}.crn")), source).unwrap();
+        let built = Command::new(env!("CARGO_BIN_EXE_cairn"))
+            .args(["build", &format!("{name}.crn"), "-o"])
+            .arg(at.0.join(format!("{name}.wasm")))
+            .current_dir(&at.0)
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{built:?}");
+        let ran = Command::new(&node)
+            .args([&format!("{name}.mjs"), "--trace", "calls.jsonl"])
+            .current_dir(&at.0)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stderr);
+        assert_eq!(ran.status.code(), Some(0), "{said}");
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "2\n");
+        assert!(
+            said.starts_with("note: `calls.jsonl` isn't written: this program asks no model"),
+            "{said}"
+        );
+        assert!(!at.0.join("calls.jsonl").exists());
+    }
+}

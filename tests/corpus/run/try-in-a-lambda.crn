@@ -1,6 +1,6 @@
 // `?` in a lambda leaves the lambda, and turns the error into the one the lambda fails with,
 // whether its body says which or what is around it does.
-enum Low { Bad; }
+enum Low { Bad }
 
 enum High {
     Worse(string Was);

@@ -1,0 +1,10 @@
+[package]
+name = "kinds"
+
+[database]
+dialect = "sqlite"
+file = "data/shop.db"
+
+[llm.default]
+model = "anthropic/claude-demo"
+key = "SHOP_KEY"

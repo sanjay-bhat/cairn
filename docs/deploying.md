@@ -126,16 +126,22 @@ It gets a line for each call of a model, a tool, the database, an address or a f
 ends, with the `trace_id` of the request it was for ([chapter 7](../spec/07-runtime.md#what-a-run-did),
 [decision 0133](decisions/0133-traces-and-costs.md)). Put each model's `price` in `cairn.toml`,
 or in `--model`, and a line says what a question cost. Nothing anybody asked, was answered
-or saved is in it. Still, it says what your service did and when, so keep it where you keep
-the logs. The file grows until you move it away, and a moved file is only let go of at a
-restart. A server that runs for months is better off handing the lines to what you have
-already: `instantiate({ trace: (line) => ... })`.
+or saved is in it. Still, it says what your service did and when, and which hosts it asked,
+so keep it where you keep the logs, one file for each program that runs. It can't be in a
+folder the program is granted, and don't move it into one either. The file grows until you
+move it away, and a moved file is only let go of at a restart. A server that runs for months
+is better off handing the lines to what you have already:
+`instantiate({ trace: (line) => ... })`.
 
-What did it cost today, by the model's name in your project?
+What did each model cost, by its name in your project, and how many of its calls have a cost
+nobody knows?
 
 ```bash
-jq -s 'map(select(.llm)) | group_by(.llm) | map({(.[0].llm): (map(.cost // 0) | add)}) | add' calls.jsonl
+jq -s 'map(select(.llm)) | group_by(.llm) | map({(.[0].llm): {cost: (map(.cost // 0) | add), unknown: (map(select(.cost == null)) | length)}}) | add' calls.jsonl
 ```
+
+That is all the file has. For one day, write `select(.llm and (.at | startswith("2026-12-28")))`
+in place of `select(.llm)`: the times are in UTC.
 
 ## 6. Stopping
 

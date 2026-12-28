@@ -425,6 +425,23 @@ const ready = async (folder, grants, given = {}, database) => {
   return makeFiles(system, got.given);
 };
 
+test("a run's trace is no file in a folder the program was granted", async () => {
+  const root = project();
+  fs.mkdirSync(join(root, "logs"));
+  const NO = /no program reads or writes its own: name a file outside it, or one whose name starts with a dot/;
+  // Whether or not it is there yet.
+  for (const at of ["data/calls.jsonl", "data/deep/calls.jsonl", "data/a.txt"]) {
+    for (const grant of ["Fs(./data)", "Fs.Read(./data)", "Fs.Write(./data)", "Fs.Read(.)"]) await fails(ready(root, ["Fs.Read(./logs)", grant].slice(grant === "Fs.Read(.)" ? 1 : 0), { trace: join(root, at) }), "Refused", NO, `${grant}, ${at}`);
+  }
+  for (const at of ["calls.jsonl", "logs/calls.jsonl", "data-calls.jsonl", "data/.calls.jsonl", "data/.traces/calls.jsonl"]) await ready(root, ["Fs(./data)"], { trace: join(root, at) });
+  if (process.platform === "win32") return;
+  // By another way there.
+  fs.symlinkSync("../data", join(root, "logs/there"));
+  await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/there/calls.jsonl") }), "Refused", NO, "through a link");
+  fs.symlinkSync("../data/a.txt", join(root, "logs/a.jsonl"));
+  await fails(ready(root, ["Fs(./data)"], { trace: join(root, "logs/a.jsonl") }), "Refused", NO, "a link to it");
+});
+
 test("a project's own parts are found, whoever starts the program and from where", async () => {
   const root = project();
   for (const d of ["db", "tests", "tools"]) fs.mkdirSync(join(root, d));
@@ -1021,7 +1038,12 @@ const DEFENCES = {
     cut("in the settings", "if (named !== undefined) await keep(at, named);", ""),
     cut("with the compiler's spaces", 'manifest.replaceAll("\\u0085", " ")', "manifest"),
     cut("by its host", 'if (typeof file === "string") await keep(own(database, "root") ?? base, file);', ""),
-    cut("where it really is", "await fs.realpath(at).catch(() => at));", "at);"),
+    cut("where it really is", "await fs.realpath(at).catch(() => at)];", "at];"),
+  ],
+  "a run's trace is no file in a folder the program was granted": [
+    cut("it is looked for in each", "if (g !== undefined) throw filesFail(\"Refused\", `the trace", "if (false) throw filesFail(\"Refused\", `the trace"),
+    cut("by every way there", 'typeof trace === "string" ? await ways("", trace) : []', 'typeof trace === "string" ? [path.resolve(trace)] : []'),
+    cut("but one no program sees", " && !path.relative(g.real, at).split(path.sep).some(filesHidden)", ""),
   ],
   "nobody is told to grant the lot": [cut("the folder is one to name", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", 'folder === "."')],
   "a path of many dots is answered at once": [cut("each part ends where the next begins", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", "/^((\\.\\.?\\/?)+|([a-z]:)?\\/?)$/i.test(folder)")],

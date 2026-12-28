@@ -762,7 +762,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<([bool; 22], [bool; 9]), &'static str>>;
+    type Made = Mutex<HashMap<([bool; 22], [bool; ASKED_FOR.len()]), &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -854,8 +854,10 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             for ((region, _), _) in ASKED_FOR.iter().zip(asked).filter(|(_, asked)| !asked) {
                 src = without_region(&src, region, "");
             }
-            // What `calls_traced` says of the module.
-            if !(http || db || files || mcp) {
+            // It asks no model and reaches no database, address or file.
+            if http || db || files || mcp {
+                src = without_region(&src, "calls-none", "");
+            } else {
                 for region in CALLS_REGIONS {
                     src = without_region(&src, region, "");
                 }
@@ -993,7 +995,13 @@ const DB_REGIONS: [&str; 6] = ["db-text", "db", "db-own", "db-hooks", "db-flag",
 
 /// Those a module that has a database or uses files has: where the database is, which is
 /// opened by the one and kept from the other (decision 0132).
-const KEPT_REGIONS: [&str; 4] = ["kept-options", "kept-given", "kept-flag", "kept-give"];
+const KEPT_REGIONS: [&str; 5] = [
+    "kept-options",
+    "kept-given",
+    "kept-flag",
+    "kept-give",
+    "kept-trace",
+];
 
 /// The regions of the loader only a module that uses files has.
 const FILES_REGIONS: [&str; 12] = [
@@ -1013,7 +1021,7 @@ const FILES_REGIONS: [&str; 12] = [
 
 /// Functions the loader hands a module that few programs call: the region that holds each,
 /// and the imports that ask for it.
-const ASKED_FOR: [(&str, &[&str]); 9] = [
+const ASKED_FOR: [(&str, &[&str]); 12] = [
     ("asked-parse", &["parse_ok"]),
     ("asked-assert", &["assert_fail"]),
     ("asked-buffers", &["track", "untrack", "kept"]),
@@ -1026,18 +1034,35 @@ const ASKED_FOR: [(&str, &[&str]); 9] = [
     ("asked-rune", &["str_rune_next"]),
     ("asked-format", &["format_double", "format_long"]),
     ("asked-format-of", &["format_double", "format_long"]),
+    (
+        "asked-text",
+        &[
+            "str_contains",
+            "str_starts_with",
+            "str_index_of",
+            "str_upper",
+            "str_lower",
+            "str_trim",
+            "str_trim_start",
+            "str_trim_end",
+            "str_replace",
+            "str_pad_left",
+            "str_pad_right",
+            "str_index_panic",
+        ],
+    ),
+    ("asked-await", &["task_await"]),
+    ("asked-hand", &["owner_hand"]),
 ];
 
 /// The regions of the loader only a module that makes calls a trace holds has (decision 0133).
-const CALLS_REGIONS: [&str; 10] = [
+const CALLS_REGIONS: [&str; 8] = [
     "calls",
     "calls-options",
     "calls-hooks",
     "calls-end",
     "calls-task",
     "calls-file",
-    "calls-given",
-    "calls-flag",
     "calls-give",
     "calls-line",
 ];
@@ -1056,8 +1081,9 @@ const STDIN_REGIONS: [&str; 4] = ["stdin", "stdin-options", "stdin-ready", "stdi
 
 /// The regions of the `http` region that only a module with `Std.Http` has, and what stands
 /// in the place of each (decision 0007).
-const HTTP_REGIONS: [(&str, &str); 6] = [
+const HTTP_REGIONS: [(&str, &str); 7] = [
     ("http-told", ""),
+    ("http-line", ""),
     ("http-crumb", ""),
     ("http-policy", ""),
     // `cairn:llm` writes its own header, and passes no `auth`.

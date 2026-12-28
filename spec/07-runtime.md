@@ -292,7 +292,7 @@ void Charge(Order order, int cents) {
 {"n":1,"at":"2026-12-28T17:10:26.841Z","llm":"default","model":"claude-haiku-5-5","ms":257,"tries":2,"cacheRead":2000,"in":102,"out":12,"cost":0.000362,"ended":"tools"}
 {"n":3,"by":2,"at":"2026-12-28T17:10:27.099Z","db":"update","table":"claims","rows":1,"ms":1,"ended":"ok"}
 {"n":2,"by":1,"at":"2026-12-28T17:10:27.097Z","tool":"PayClaim","changes":true,"ms":5,"ended":"ok"}
-{"total":3,"ms":270,"in":102,"out":12,"cacheRead":2000,"cost":0.000362,"exit":0}
+{"total":3,"ms":441,"in":102,"out":12,"cacheRead":2000,"cost":0.000362,"exit":0}
 ```
 
 - **Every line has** `n`, its number in the order the calls began; `at`, when it began; `ms`, how long it took; and `ended`. `by` is the number of the call it was made for: a tool's is the question whose answer asked for it, and what a tool or a transaction did has the tool's or the transaction's. In a served request it has the `trace_id` that the request's log records have.
@@ -300,17 +300,17 @@ void Charge(Order order, int cents) {
 
   | Field | Says | With |
   |---|---|---|
-  | `llm` | the model's name in the project | `model`, `tries` (how many times it was sent), `in`, `out`, and `cacheRead` and `cacheWrite` where there were any, in tokens, and `cost` in dollars where it has a [`price`](05-ai.md#models-and-providers) |
+  | `llm` | the model's name in the project | `model`, `tries` (how many times it was tried), `in`, `out`, and `cacheRead` and `cacheWrite` where there were any, in tokens, and `cost` in dollars where it has a [`price`](05-ai.md#models-and-providers) |
   | `tool` | its name, or `null` for one the model made up | `changes`: whether it can change something |
   | `db` | `select`, `insert`, `update`, `delete`, or `transaction` | `table`, one or several with commas between, and `rows`, given or changed |
-  | `http` | the method | `host`, and `status` once there is one |
+  | `http` | the method | `host`, `status` once there is one, and `to`, the host it was sent on to, where there was a redirect |
   | `fs` | `read`, `list`, `info`, `write`, `append`, `folder` or `remove` | `folder`, as the grant writes it, and `bytes` |
 
-- **`ended` is `ok`,** or why not: an error's name (`TimedOut`, `Refused`), or `stopped` for one that was cut off. A model's is `answer` or `tools`; a tool's `failed` when it gave an `Err`, or `unknown`, `unfit` or `not allowed` when it never ran; a transaction's `undone` when nothing of it was saved.
-- **What was asked, answered or saved is in no line,** and neither is a path, a query, a header or the words of an error.
-- **`cost` is `null` when it can't be known:** a kind of token that was used has no price, a try failed in a way that may have been charged for, or the provider didn't say what it used. The last line's `costUnknown` counts those, and those with no price at all, and its `cost` is the rest.
-- **The first line of a run** says which program and when. **The last** says how many calls, how long, the tokens and the cost, and the exit code. A run that was killed has no last line. A file that is a trace already is added to, and any other file is refused.
-- **The program can't read its trace, change it or remove it,** even in a folder it was granted, and can't tell that there is one.
+- **`ended` is `ok`,** or why not: an error's name (`TimedOut`, `Refused`), or `stopped` for one that was cut off, or whose end nobody can know. A model's is `answer` or `tools`; a tool's `failed` when it gave an `Err`, or `unknown`, `unfit` or `not allowed` when it never ran; a transaction's `undone` when nothing of it was saved. What was done in that transaction still says `ok`: follow its `by`.
+- **What was asked, answered or saved is in no line,** and neither is the path of a file or an address, a query, a header or the words of an error. `host` is the one name in a line that the project may not have written: a program can be handed an address by a page or a model.
+- **`cost` is `null` when it can't be known:** a kind of token that was used has no price, a try failed in a way that may have been charged for, or was cut off, or the provider didn't say what it used. The last line's `costUnknown` counts those, and those with no price at all, and its `cost` is the rest.
+- **The first line of a run** says which program and when. **The last** says how many calls, how long, the tokens and the cost, and the exit code. A run that was killed has no last line. A file that is a trace already is added to, and any other file is refused. It is for one run at a time.
+- **The program can't read its trace, change it or remove it.** A run whose trace would be in a folder it was granted is refused, unless its name, or a folder's on the way to it, starts with a dot: no program reaches those.
 - **A host is handed the same lines:** `instantiate({ trace: (line) => ... })`, for every request and instance of a server. What it does with one changes nothing for the program.
 - A program's own JavaScript isn't in it, and nor are the recorded answers of `cairn test`. The fields may change in a `0.1.x`.
 

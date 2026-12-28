@@ -49,6 +49,11 @@ const got = (status) => ({ http: "GET", host: at.slice(7), status, ended: "ok" }
   assert.deepEqual(await made.functions.Three(`${at}/204`), [204, 204, 204]);
   assert.equal(lines, 3);
   for (const trace of ["calls.jsonl", null, {}]) await assert.rejects(instantiate({ grant, output, trace }), /`trace` is a function/);
+  // Nor can one that sends it on, and hears later that it wasn't taken, end the host.
+  const later = await instantiate({ grant, output, trace: async () => { lines++; throw new Error("hush"); } });
+  assert.deepEqual(await later.functions.Three(`${at}/204`), [204, 204, 204]);
+  await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(lines, 6);
   Object.prototype.trace = () => assert.fail("told by the prototype");
   assert.deepEqual(await (await instantiate({ grant, output })).functions.Three(`${at}/200`), [200, 200, 200]);
   delete Object.prototype.trace;

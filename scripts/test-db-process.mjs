@@ -511,6 +511,34 @@ test("a process ended by someone else costs what it was asked, and no more", asy
   await fails(db.commit(t), "Failed", /ended this transaction by itself/);
   same(await n(db, h, 1), 1);
 });
+test("whether a transaction was saved isn't known where its process went as it was", async () => {
+  if (process.platform === "win32") return;
+  const at = started.length;
+  const ends = [];
+  const [db, h] = await run({ root: await full(), seconds: 30, began: () => Object.assign((how) => ends.push(how), { n: 1 }) });
+  const holder = new AbortController();
+  const which = db.ticket();
+  db.hold(which, holder.signal);
+  const t = await db.beginHeld(h, which, holder.signal);
+  await adds(db, t);
+  // It has been asked, and will never answer.
+  started[at].child.kill("SIGSTOP");
+  const saving = fails(db.commit(t), "Failed", /ended before it answered/);
+  await sleep(50);
+  started[at].child.kill("SIGKILL");
+  await saving;
+  holder.abort();
+  same(ends[0], "stopped");
+  // One that ended before it was asked to save was undone, and that is known.
+  ends.length = 0;
+  await transaction(db, h, async (t) => {
+    await adds(db, t);
+    started.at(-1).child.kill("SIGKILL");
+    await sleep(100);
+    return true;
+  }).then(() => yes(false, "it was saved"), (e) => same(e.name, "Failed"));
+  same(ends[0], "undone");
+});
 test("one that is on its way out is handed to nobody", async () => {
   const root = await full();
   const { go, stay, free } = holding(root);

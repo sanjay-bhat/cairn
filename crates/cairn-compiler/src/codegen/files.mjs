@@ -310,14 +310,13 @@ const filesGrants = async (system, grants, base, programs = [], places = [], by 
 };
 
 // The files of one run. `given`: `grants` (from `filesGrants`), `base`, the folder a path
-// starts from, `kept`, files no grant reaches (the project's database, and the run's trace,
-// which `traces` has too), and `room`, how many bytes may be written in all, where that has an
-// end. What is asked for takes `said` last, which is told the grant it was in and how many
+// starts from, `kept`, files no grant reaches (the project's database), and `room`, how many
+// bytes may be written in all, where that has an end. What is asked for takes `said` last, which is told the grant it was in and how many
 // bytes it was, for the trace (decision 0133), and never the path.
-const makeFiles = (system, { grants, base, kept = [], traces = [], most = FILES_MOST, room = Infinity }) => {
+const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = Infinity }) => {
   const { fs, path, way, windows, mac, never, READ, FOLDER, MAKE, ADD } = system;
   const refused = (why) => filesFail("Refused", why);
-  const keptBack = (name, k) => refused(traces.includes(k) ? `\`${name}\` is this run's trace, which no program reads or writes` : `\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
+  const keptBack = (name) => refused(`\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
   const linked = (name) => refused(`\`${name}\` is a link, or is reached through one, and no link in a granted folder is followed`);
 
   // The granted folder `name` is in, and the way there from it, worked out on paper. `inside` is
@@ -349,7 +348,7 @@ const makeFiles = (system, { grants, base, kept = [], traces = [], most = FILES_
       }
       const at = path.join(g.real, ...parts);
       const k = kept.find((k) => filesDatabaseIs(k, at));
-      if (k !== undefined) throw keptBack(name, k);
+      if (k !== undefined) throw keptBack(name);
       if (said) said.folder = g.name;
       return { name, real: g.real, parts, itself, writes };
     }
@@ -435,7 +434,7 @@ const makeFiles = (system, { grants, base, kept = [], traces = [], most = FILES_
       // The database again, and the files SQLite keeps beside it, in a folder with two names.
       for (const k of kept) {
         const beside = await fs.stat(path.dirname(k), { bigint: true }).catch(() => null);
-        if (beside !== null && filesDatabaseIs(path.basename(k), last(p)) && same(beside, await fs.stat(folder.of(), { bigint: true }))) throw keptBack(p.name, k);
+        if (beside !== null && filesDatabaseIs(path.basename(k), last(p)) && same(beside, await fs.stat(folder.of(), { bigint: true }))) throw keptBack(p.name);
       }
       await ours(folder, last(p), p);
       return f(folder);
@@ -449,7 +448,7 @@ const makeFiles = (system, { grants, base, kept = [], traces = [], most = FILES_
     for (const k of kept) {
       for (const end of FILES_BESIDE) {
         const other = await fs.stat(k + end, { bigint: true }).catch(() => null);
-        if (other !== null && same(other, s)) throw keptBack(p.name, k);
+        if (other !== null && same(other, s)) throw keptBack(p.name);
       }
     }
   };
@@ -740,17 +739,14 @@ const filesReady = async (granted, given, database, mine) => {
   }
   const programs = [...FILES_OURS.map((p) => path.join(base, p)), ...run];
   const kept = [];
-  const traces = [];
-  const keep = async (root, file, into = kept) => {
-    // A grant may cover more ways to a file than its own: as written, and as it really is.
+  // A grant may cover more ways to a file than its own: as written, and as it really is.
+  const ways = async (root, file) => {
     const at = path.resolve(root, file);
-    into.push(at, path.join(await fs.realpath(path.dirname(at)).catch(() => path.dirname(at)), path.basename(at)), await fs.realpath(at).catch(() => at));
+    return [at, path.join(await fs.realpath(path.dirname(at)).catch(() => path.dirname(at)), path.basename(at)), await fs.realpath(at).catch(() => at)];
   };
+  const keep = async (root, file) => kept.push(...(await ways(root, file)));
   const file = own(database, "file");
   if (typeof file === "string") await keep(own(database, "root") ?? base, file);
-  // The run's trace, by a path that starts where the command was typed (decision 0133).
-  const trace = own(given, "trace");
-  if (typeof trace === "string") await keep("", trace, traces);
   const seen = new Set();
   for (const start of [...starts, ...wanted.map((g) => path.resolve(base, g.slice(g.indexOf("(") + 1, -1)))]) {
     for (let at = await fs.realpath(start).catch(() => start), up; !seen.has(at); at = up) {
@@ -768,7 +764,14 @@ const filesReady = async (granted, given, database, mine) => {
   // A run that writes nothing has nothing to be kept from.
   const all = wanted.every((g) => g.startsWith("Fs.Read(")) ? { programs } : await filesImported(system, programs);
   const grants = await filesGrants(system, wanted, base, all.programs, all.places, all.by);
-  return { system, given: { grants, base, kept: [...new Set([...traces, ...kept])], traces } };
+  // The run's trace (decision 0133), by a path that starts where the command was typed: no
+  // program sees its own, nor writes in one that somebody will read.
+  const trace = own(given, "trace");
+  for (const at of typeof trace === "string" ? await ways("", trace) : []) {
+    const g = grants.find((g) => filesUnder(path, g.real, at) && !path.relative(g.real, at).split(path.sep).some(filesHidden));
+    if (g !== undefined) throw filesFail("Refused", `the trace \`${trace}\` would be in \`${g.name}\`, which this run is granted, and no program reads or writes its own: name a file outside it, or one whose name starts with a dot`);
+  }
+  return { system, given: { grants, base, kept: [...new Set(kept)] } };
 };
 
 // @region files-tests: left out with the files-test region.
@@ -825,7 +828,7 @@ const OWN_FILES = {
       readers.set(++ids, () => {});
       return ids;
     };
-    // One line for the whole of a reading, once it is over: all was read, or enough.
+    // One line for the whole of a reading, `ok` where that came to the file's end.
     const open = async (name, inside, id) => {
       const said = { __proto__: null, fs: "read" };
       const over = hooks.began(said);
@@ -854,7 +857,7 @@ const OWN_FILES = {
     const hold = (id, signal) =>
       new CorePromise(() => {
         const gone = () => {
-          readers.get(id)?.("ok");
+          readers.get(id)?.("stopped");
           readers.delete(id);
           close(id);
         };

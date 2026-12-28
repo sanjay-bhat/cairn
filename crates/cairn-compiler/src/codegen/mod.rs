@@ -470,27 +470,6 @@ pub fn uses_files(wasm: &[u8]) -> bool {
     extern_modules_all(wasm).iter().any(|m| m == "cairn:files")
 }
 
-/// Whether a built module makes calls that `--trace` writes a line for (decision 0133): of a
-/// model, a tool, a database, an address or a file. The loader of one that makes none has no
-/// such option.
-pub fn calls_traced(wasm: &[u8]) -> bool {
-    let traced = [
-        "cairn:llm",
-        "cairn:http",
-        "cairn:db",
-        "cairn:files",
-        "cairn:mcp",
-    ];
-    extern_modules_all(wasm)
-        .iter()
-        .any(|m| traced.contains(&m.as_str()))
-}
-
-/// What both commands say when `--trace` is given for a program that makes no such call.
-pub fn no_trace(file: &str) -> String {
-    format!("note: `{file}` isn't written: this program asks no model and reaches no database, address or file, so it has nothing to trace\n")
-}
-
 pub(crate) fn extern_modules_all(wasm: &[u8]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     // Every module a line names: a binding's own, a member's class's (`classModule`), and on

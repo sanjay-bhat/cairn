@@ -2,7 +2,7 @@
 // handed to `Select` as one that uses nothing, and turning a `Low` into a `High` reads the clock.
 using Std.Time;
 
-enum Low { Bad; }
+enum Low { Bad }
 
 enum High {
     Worse(string At);

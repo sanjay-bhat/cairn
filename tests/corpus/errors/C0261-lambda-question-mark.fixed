@@ -2,7 +2,7 @@
 // worked out from its body, as it does in a function.
 using Std.Time;
 
-enum Low { Bad; }
+enum Low { Bad }
 
 enum High {
     Worse(string At);

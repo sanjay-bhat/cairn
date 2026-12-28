@@ -1848,9 +1848,6 @@ fn run_command(args: &[String]) -> Outcome {
     // What the command names after the project's own, so the command's is the one that counts.
     secrets.extend(o.secrets.iter().cloned());
     models.extend(o.models.iter().cloned());
-    if let Some(file) = o.trace.as_ref().filter(|_| !codegen::calls_traced(&wasm)) {
-        notes += &codegen::no_trace(file);
-    }
     let parents = codegen::declared_parents(&wasm);
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
@@ -1943,7 +1940,7 @@ fn run_command(args: &[String]) -> Outcome {
         if let Some(address) = &o.listen {
             command.arg("--listen").arg(address);
         }
-        if let Some(file) = o.trace.as_ref().filter(|_| codegen::calls_traced(&wasm)) {
+        if let Some(file) = &o.trace {
             command.arg("--trace").arg(file);
         }
         if !o.own.is_empty() {

@@ -4,7 +4,7 @@
 // the numbers are worked out here by hand. No real key, and nothing leaves this machine.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, linkSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 
@@ -29,6 +29,7 @@ let calls = 0;
 let odd = () => undefined;
 const server = createServer(async (request, response) => {
   if (request.url.startsWith("/told")) return response.end("hush");
+  if (request.url.startsWith("/never")) return;
   let body = "";
   for await (const part of request) body += part;
   calls++;
@@ -100,6 +101,11 @@ const crashed = await run("calls.jsonl");
 assert.equal(crashed.code, 101, crashed.err);
 assert.match(crashed.err, /panic: the printer is on fire/);
 assert.equal(crashed.out.match(/it is done/g)?.length, 6, crashed.out);
+// The report has the last twelve, and says how many came before them.
+const trail = crashed.err.split("\n  after:\n")[1].trimEnd().split("\n").map((l) => l.trim().replace(/ \d+ ms/, ""));
+assert.equal(trail.length, 13, crashed.err);
+assert.match(trail[0], /^\.\.\. \(\d+ before these\)$/);
+assert.deepEqual(trail.slice(-3), ["llm default answer, model claude-demo, tries 1, cacheRead 1200, in 300, out 100, cost 0.00092", `GET localhost:${port} 200`, "fs write ok, folder ./notes, bytes 4"]);
 assert.deepEqual(owe(), [2]);
 
 const [head, ...rest] = linesOf("calls.jsonl");
@@ -231,17 +237,20 @@ const refused = async (file, why, ...more) => {
 };
 await Promise.all([
   refused("cairn.toml", /the trace can't be written to `cairn\.toml`: it is there already and is no trace/),
-  refused("data/claims.db", /it is there already and is no trace/),
-  refused("notes", /the trace can't be written to `notes`: E(?:ISDIR|PERM|ACCES)/),
+  refused("data/claims.db", /that is the project's database/),
+  // The files SQLite keeps beside it come and go.
+  refused("data/claims.db-journal", /that is the project's database/),
+  refused("data", /the trace can't be written to `data`: E(?:ISDIR|PERM|ACCES)/),
   refused("nowhere/calls.jsonl", /ENOENT/),
 ]);
-for (const given of [["--trace"], ["--trace="], ["--trace", "--grant", "Db"]]) {
+assert.ok(!existsSync("data/claims.db-journal"));
+for (const given of [["--trace"], ["--trace="], ["--trace", ""], ["--trace=-x"], ["--trace", "--grant", "Db"]]) {
   const r = await cairn(["run", ...given]);
   assert.equal(r.code, 2, r.err);
   assert.match(r.err, /`--trace` needs a file to write/);
 }
 
-// ---- The program can't read its trace, nor change it ----
+// ---- The program can't read its trace, change it, or see that there is one ----
 
 writeFileSync(
   "peek.crn",
@@ -256,25 +265,45 @@ Console.Print($"{await Fs.List("notes")}");
 );
 rmSync("notes/hush-report.txt");
 const peek = (trace, ...names) => cairn(["run", "--grant", "Fs(./notes)", "--trace", trace, "peek.crn", "--", ...names]);
-const looked = await peek("notes/calls.jsonl", "notes/calls.jsonl", "notes/./calls.jsonl", "notes/CALLS.jsonl");
+// One in a folder it was granted would be there for it, and for its next run.
+const seen = await peek("notes/calls.jsonl");
+assert.deepEqual([seen.code, seen.out], [2, ""]);
+assert.match(seen.err, /the trace `notes\/calls\.jsonl` would be in `\.\/notes`, which this run is granted/);
+assert.ok(!existsSync("notes/calls.jsonl"));
+// Except where a dot keeps it from every program.
+const looked = await peek("notes/.calls.jsonl", "notes/.calls.jsonl", "notes/./.calls.jsonl", "notes/.CALLS.jsonl");
 assert.equal(looked.code, 0, looked.err);
-// (`CALLS.jsonl` is the same file where a system's names have no case, and another elsewhere.)
-assert.doesNotMatch(looked.out, process.platform === "linux" ? /calls\.jsonl: (?:.*true)/ : /calls\.jsonl: (?:.*true)/i);
-const inside = linesOf("notes/calls.jsonl");
+assert.doesNotMatch(looked.out, /true/);
+assert.doesNotMatch(looked.out.split("\n").at(-2), /calls/i);
+const inside = linesOf("notes/.calls.jsonl");
 assert.equal(inside[0].trace, 1);
 assert.equal(inside.at(-1).exit, 0);
-quiet("notes/calls.jsonl");
+quiet("notes/.calls.jsonl");
+
+// ---- Whoever read the output has gone, with a call still out ----
+
 if (process.platform !== "win32") {
-  // By another name of it, which was there before the run.
-  linkSync("notes/calls.jsonl", "notes/same.jsonl");
-  symlinkSync("calls.jsonl", "notes/link.jsonl");
-  const size = readFileSync("notes/calls.jsonl", "utf8");
-  const names = await peek("notes/calls.jsonl", "notes/same.jsonl", "notes/link.jsonl");
-  assert.doesNotMatch(names.out, /jsonl: (?:.*true)/);
-  assert.ok(readFileSync("notes/calls.jsonl", "utf8").startsWith(size));
-  // And where the trace is the link.
-  const through = await peek("notes/link.jsonl", "notes/calls.jsonl");
-  assert.doesNotMatch(through.out, /jsonl: (?:.*true)/, through.out);
+  writeFileSync(
+    "gone.crn",
+    `using Std.Http;
+using Std.Time;
+uses Net, Clock;
+
+async string Ask(string url) uses Net => $"{await Http.Get(url)}";
+
+let never = Ask(args[0]);
+foreach (i in 0..1000) {
+    Console.Print($"{i}");
+    await Time.Sleep(Duration.Milliseconds(10L));
+}
+Console.Print(await never);
+`,
+  );
+  const gone = await cairn(["run", "--grant", "Net(localhost:*),Clock", "--trace", "gone.jsonl", "gone.crn", "--", `http://localhost:${port}/never`], { until: (child) => child.stdout.once("data", () => setTimeout(() => child.stdout.destroy(), 100)) });
+  assert.equal(gone.code, 141, gone.err);
+  const [, ...ends] = linesOf("gone.jsonl");
+  assert.deepEqual(drawn(ends), [`http=GET host=localhost:${port}: stopped`]);
+  assert.deepEqual([ends.at(-1).total, ends.at(-1).exit], [1, 141]);
 }
 
 // ---- A program with nothing to trace ----

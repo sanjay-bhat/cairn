@@ -376,7 +376,7 @@ const commands = {
     const cut = all.indexOf("--");
     const [args, own] = cut < 0 ? [all, []] : [all.slice(0, cut), all.slice(cut + 1)];
     if (args.at(-1) === "--steps") stepsOf("");
-    if (args.some((a, i) => a === "--trace=" || (a === "--trace" && (args[i + 1] ?? "-").startsWith("-")))) throw new Usage("error: `--trace` needs a file to write, like `--trace calls.jsonl`\n");
+    if (args.some((a, i) => /^--trace=(?:-|$)/.test(a) || (a === "--trace" && /^(?:-|$)/.test(args[i + 1] ?? "")))) throw new Usage("error: `--trace` needs a file to write, like `--trace calls.jsonl`\n");
     const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps", "--trace"], inlines: true });
     if (paths.length > 1) {
       err(`error: \`cairn run\` takes one \`.crn\` file, not \`${paths[1]}\` too\nhelp: what the program is handed follows \`--\`: \`cairn run ${paths[0]} -- ${paths[1]}\`\n`);
@@ -419,12 +419,6 @@ const commands = {
     // Its database's file, which stays inside its folder (decision 0113).
     if (root && reply.database) flags.unshift("--database", reply.database, "--project", resolve(root), ...(reply.seconds === null ? [] : ["--database-seconds", `${reply.seconds}`]));
     if (flags.includes("--secret")) granted.push("Env");
-    // Where a line for each call it makes goes (decision 0133), said as the native command does.
-    const file = valuesOf("--trace").at(-1);
-    if (!reply.traced && file !== undefined) {
-      while (flags.includes("--trace")) flags.splice(flags.indexOf("--trace"), 2);
-      err(`note: \`${file}\` isn't written: this program asks no model and reaches no database, address or file, so it has nothing to trace\n`);
-    }
     const listed = (names) => {
       const q = names.map((n) => `\`${n}\``);
       return q.length === 1 ? q[0] : `${q.slice(0, -1).join(", ")} and ${q.at(-1)}`;

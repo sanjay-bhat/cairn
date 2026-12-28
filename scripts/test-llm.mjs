@@ -645,6 +645,38 @@ async function cases(made, first = false) {
     same("cancelled in a wait", [(await paused)[1].why, again.tries()], ["the call was cancelled", 1]);
     ok("at once", performance.now() - start < 1500);
   }
+  // Its line in the trace (decision 0133), worked out by hand: dollars for a million, 2 going
+  // in, 10 coming out, 0.5 where it was read again.
+  {
+    const price = { in: 2, out: 10, cacheRead: 0.5 };
+    const line = async (provider, plays, cfg = { price }, over) => {
+      const said = [];
+      const call = (what, _, job) => job(1).finally(() => said.push({ ...what }));
+      await run(provider, plays, { cfg, hooks: { call } }).fails(over);
+      ok("one line", said.length === 1, said);
+      const { llm, model, ms, ended, ...rest } = said[0];
+      ok("its name", llm === "fast" && model.startsWith("scene-") && ms === 0, said);
+      return rest;
+    };
+    const used = (usage) => says(chat({}, { usage }));
+    same("a cost", await line("anthropic", says(claude())), { tries: 1, in: 10, out: 5, cost: 0.00007 });
+    same("a cost, openai", await line("openai", says(chat())), { tries: 1, in: 10, out: 5, cost: 0.00007 });
+    same("no price", await line("openai", says(chat()), {}), { tries: 1, in: 10, out: 5 });
+    same("read again", await line("anthropic", says(claude({ usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 1000 } }))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: 0.00057 });
+    // The whole prompt is counted once, whichever part of it was read again.
+    const parts = (cached, more) => ({ prompt_tokens: 1010, completion_tokens: 5, prompt_tokens_details: { cached_tokens: cached }, ...more });
+    same("read again, openai", await line("openai", used(parts(1000, { total_tokens: 1015 }))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: 0.00057 });
+    same("a total that isn't said", await line("openai", used(parts(1000))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: 0.00057 });
+    same("more read again than was sent", await line("openai", used(parts(2000))), { tries: 1, in: 1010, out: 5, cost: null });
+    same("a total with something else in it", await line("openai", used(parts(1000, { total_tokens: 1500 }))), { tries: 1, cacheRead: 1000, in: 10, out: 5, cost: null });
+    same("written, for which there is no price", await line("anthropic", says(claude({ usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 1 } }))), { tries: 1, cacheWrite: 1, in: 10, out: 5, cost: null });
+    same("nothing said of what it used", await line("openai", used(undefined)), { tries: 1, cost: null });
+    same("a connection that broke", await line("anthropic", drops), { tries: 1, cost: null });
+    same("turned away, then answered", await line("anthropic", [wrong("overloaded_error", "x", 529, { "retry-after": "0" }), says(claude())]), { tries: 2, in: 10, out: 5, cost: 0.00007 });
+    same("broke there, then answered", await line("anthropic", [wrong("api_error", "x", 500, { "retry-after": "0" }), says(claude())]), { tries: 2, in: 10, out: 5, cost: null });
+    same("turned away for good", await line("anthropic", wrong("authentication_error", "x", 401)), { tries: 1, cost: 0 });
+    same("never asked", await line("anthropic", says(claude()), { price, tokens: 5 }), { tries: 0, cost: 0 });
+  }
   return bad;
 }
 
@@ -655,6 +687,12 @@ async function cases(made, first = false) {
 const DEFENCES = [
   ["the limit on calls", "if (now.calls >= limit.calls)", "if (false)"],
   ["the limit on tokens", "if (tokens > limit.tokens - now.tokens)", "if (false)"],
+  ["a cost where a try may have been paid for", "          else unsaid = true;\n          if (signal", "          if (signal"],
+  ["a cost where a server broke", "          else unsaid = true;\n        }", "        }"],
+  ["a cost where nobody said what was used", "unsaid ||= used === null ||", "unsaid ||="],
+  ["a cost where the parts are more than the whole", "usage.unsure = !fits ||", "usage.unsure ="],
+  ["a cost where the whole is more than its parts", " || (total ?? all + gave) !== all + gave", ""],
+  ["the parts of a prompt priced apart", "(fits ? parted : [0, 0, all])", "[0, 0, all]"],
   ["tokens set aside before sending", "now.tokens += tokens;\n", ""],
   ["calls counted before sending", "now.calls++;\n", "setTimeout(() => now.calls++, 20);\n"],
   ["both limits asked before either is taken from", "for (const l of limits) {", "for (const l of limits.slice(0, 1)) {"],

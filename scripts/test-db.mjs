@@ -48,6 +48,9 @@ const cut = (name, from, to = "") => without(name, [from, to]);
 const DEFENCES = {
   "one connection for a run, and the same `Db` each time it is asked for": [cut("one connection", "(opening ??= connect())", "(opening = connect())")],
   "the loader is handed its functions, and closes them when the run ends": [cut("the loader's end closes it", "hooks.atEnd(close);")],
+  "whether a transaction was saved isn't known where its process went as it was": [
+    cut("it isn't called undone", 'if (!n.line.lives()) n.told?.("stopped");', ""),
+  ],
   "a `begin` cancelled at any moment leaves nothing open": [cut("a `begin` cancelled as it is made", "    if (signal?.aborted) {\n", "    if (false) {\n")],
   "what is asked of one `Db` is done in the order it was asked, though somebody else is saving": [
     cut("the turn is kept while the lock is waited for", "        await locks.wait(Math.min(DB_RETRY[tries]", "        pass(n);\n        if (n.busy) await n.queue.wait(Infinity);\n        n.busy = true;\n        await locks.wait(Math.min(DB_RETRY[tries]"),

@@ -69,6 +69,17 @@ jobs:
           node scripts/test-files.mjs
           node scripts/test-files.mjs --way after
           node scripts/test-files.mjs --defences
+      # Each call's line says how it ended (decision 0133): each part of that taken out in turn.
+      - name: What a run did is told as it was
+        run: |
+          here=$PWD
+          at=$(mktemp -d)
+          cp -R tests/traces/kinds/. "$at"
+          mkdir "$at/out"
+          cd "$at"
+          "$here/target/debug/cairn" db migrate --apply
+          "$here/target/debug/cairn" build -o out/kinds.wasm
+          node "$here/tests/traces/kinds.mjs" out/kinds.mjs . --defences
       - name: Run the examples that compile, with and without --release
         run: |
           for f in examples/01-hello.crn examples/11-numbers.crn; do

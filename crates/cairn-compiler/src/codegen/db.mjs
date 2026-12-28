@@ -601,8 +601,7 @@ const makeDb = (hooks) => {
   const asCall = hooks.call ?? ((_, __, job) => job());
   const asks = (how, rows, gives = (got) => got) => (id, i, text, signal) => {
     const s = hooks.db?.section?.statements?.[i];
-    const db = /^(?:select|insert|update|delete)\b/i.exec(s?.sql)?.[0].toLowerCase() ?? s?.kind;
-    const said = { __proto__: null, db, table: s?.tables?.join(",") };
+    const said = { __proto__: null, db: s?.kind, table: s?.tables?.join(",") };
     const job = async () => {
       const got = await inTurn(id, signal, (_, line) => line.ask([how, i, text], signal));
       said.rows = rows(got);
@@ -668,6 +667,8 @@ const makeDb = (hooks) => {
           await n.line.ask(["commit", n.depth]);
           return void n.told?.("ok");
         } catch (why) {
+          // Its process is gone, and nobody knows whether it was saved first.
+          if (!n.line.lives()) n.told?.("stopped");
           if (why.name !== "Busy" || dbClock() >= until) throw why;
         }
         await locks.wait(DB_RETRY[i] ?? 50, undefined, waits);
@@ -739,7 +740,7 @@ const makeDb = (hooks) => {
     try {
       made = await begin(id, signal);
     } catch (e) {
-      over?.(signal?.aborted ? "stopped" : e.name);
+      over?.(signal?.aborted ? "undone" : e.name);
       throw e;
     }
     const n = nodes.get(made);

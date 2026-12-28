@@ -10115,9 +10115,14 @@ impl Checker<'_> {
                     let unknown: Vec<(String, Ty)> =
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
                     // `$F`, a `Result`'s new error type, may be `void`: `Err(())` is a value.
+                    // So is `Ok(())`, which `AndThen`'s function may give: a `Result` that
+                    // holds nothing, and not nothing.
+                    let may_hold_nothing = |n: &str| {
+                        n == "$F" || (name.name == "AndThen" && matches!(bt, Ty::Result(..)))
+                    };
                     if let Some((_, t)) = inferred
                         .iter()
-                        .find(|(n, t)| (*t == Ty::Void && n != "$F") || t.has_never())
+                        .find(|(n, t)| (*t == Ty::Void && !may_hold_nothing(n)) || t.has_never())
                     {
                         let why = if *t == Ty::Void {
                             "gives nothing back"

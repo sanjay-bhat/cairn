@@ -2278,7 +2278,14 @@ impl FnGen<'_, '_> {
     }
 
     /// With a value on the stack: wraps it as case `k` of the `Option` or `Result` type `t`.
+    /// A `void` has left nothing there, and its case holds nothing (`Ok(())`).
     pub(super) fn wrap_case(&mut self, t: &Ty, k: usize, inner: &Ty, span: Span) -> R {
+        if *inner == Ty::Void {
+            let cs = self.case_struct(t, k, span)?;
+            self.emit(I::I32Const(k as i32));
+            self.emit(I::StructNew(cs));
+            return Ok(());
+        }
         let vt = self.vt(inner).ok_or(())?;
         let tmp = self.new_local(vt);
         self.emit(I::LocalSet(tmp));
@@ -2302,7 +2309,9 @@ impl FnGen<'_, '_> {
         let ret = self.ty_at(span);
         let [arg] = args else { return Err(()) };
         let fty = self.ty(&arg.value);
+        // The function is handed what the case holds, and a function takes no `void`.
         let holds_nothing = match t {
+            Ty::Result(_, e) if matches!(name, "OrElse" | "MapErr") => **e == Ty::Void,
             Ty::Option(v) | Ty::Result(v, _) => **v == Ty::Void,
             _ => true,
         };

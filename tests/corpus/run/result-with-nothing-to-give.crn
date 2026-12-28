@@ -1,0 +1,38 @@
+// A `Result<void, E>` holds nothing when it worked: saving a file gives one. Its error is
+// changed, tried again and handed on as any other's.
+enum Low { Bad, Full }
+
+enum High {
+    Lost(string Why),
+
+    public static High From(string why) => High.Lost(why);
+}
+
+Result<void, Low> Save(int n) => if (n > 0) Ok(()) else Err(if (n == 0) Low.Full else Low.Bad);
+Result<int, Low> Room(int n) => if (n < 9) Ok(n) else Err(Low.Full);
+
+Result<void, string> Told(int n) => Save(n).MapErr(e => $"not saved: {e}");
+Console.Print($"{Told(1)} {Told(0)}");
+
+// As the errors about `?` say to.
+Result<int, High> All(int n) {
+    Save(n).MapErr(e => High.Lost($"{e} at {n}"))?;
+    Told(n - 1)?;
+    return Ok(n);
+}
+Console.Print($"{All(2)} {All(1)} {All(0)}");
+
+// Tried again another way.
+Result<void, string> Again(int n) => Save(n).OrElse(e => match (e) {
+    Low.Full => Ok(()),
+    other => Err($"{other}, twice"),
+});
+Console.Print($"{Again(1)} {Again(0)} {Again(-1)}");
+
+// What comes next may have nothing to give.
+Result<void, Low> Next(int n) => Room(n).AndThen(room => Save(room - 1));
+Console.Print($"{Next(2)} {Next(1)} {Next(9)}");
+
+// An error may be nothing, too.
+Result<void, void> Quiet(int n) => Save(n).MapErr(_ => ());
+Console.Print($"{Quiet(1)} {Quiet(0)}");

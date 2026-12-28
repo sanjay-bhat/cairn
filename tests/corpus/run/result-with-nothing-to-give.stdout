@@ -1,0 +1,5 @@
+Ok(()) Err("not saved: Full")
+Ok(2) Err(Lost(Why: "not saved: Full")) Err(Lost(Why: "Full at 0"))
+Ok(()) Ok(()) Err("Bad, twice")
+Ok(()) Err(Full) Err(Full)
+Ok(()) Err(())

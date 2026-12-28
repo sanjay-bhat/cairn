@@ -404,6 +404,9 @@ test("a lock someone else holds is waited for, with the thread free, and then Bu
   const root = older(await ready());
   const [db, h] = await opened([ADD, COUNT], { root, wait: 200 });
   const holder = raw(root);
+  // A process that asks for the lock has it for a moment to look, and a commit that comes just
+  // then is refused, unless it waits.
+  holder.exec("pragma busy_timeout = 2000");
   holder.exec("begin immediate");
   let ticks = 0;
   const timer = setInterval(() => ticks++, 5);

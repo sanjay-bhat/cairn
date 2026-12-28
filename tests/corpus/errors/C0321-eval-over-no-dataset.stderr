@@ -1,0 +1,41 @@
+error[C0321]: an eval runs over a `Dataset`, not a `List<int>`
+  --> errors/C0321-eval-over-no-dataset.crn:12:34
+   |
+12 | eval "over a list" foreach (n in [1, 2]) {
+   |                                  ^^^^^^ not a dataset
+   = note: an eval runs over a file of rows with their right answers: `foreach (row in Dataset.Csv<Labelled>("evals/routing.csv"))`, or `Dataset.Jsonl<Labelled>` for one JSON object to a line
+
+error[C0321]: this doesn't say what a row is
+  --> errors/C0321-eval-over-no-dataset.crn:16:39
+   |
+16 | eval "no type of row" foreach (row in Dataset.Csv("evals/rows.csv")) { }
+   |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no type here
+   = note: write the record a row fills, as in `Dataset.Csv<Labelled>(...)`
+
+error[C0321]: a line of a CSV file can't fill a `Tagged`: `Tagged`'s `Tags` is a `List<string>`
+  --> errors/C0321-eval-over-no-dataset.crn:18:41
+   |
+18 | eval "a list in a cell" foreach (row in Dataset.Csv<Tagged>("evals/rows.csv")) { }
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a row of a table
+   = note: a cell is a `string`, a number, a `bool` or a case of an enum that carries nothing, and one with `?` may be empty; for anything else, `Dataset.Jsonl` reads one JSON object to a line
+
+error[C0299]: a `Held` can't be carried as JSON: `Held` is a class, and only records and enums are written as JSON
+  --> errors/C0321-eval-over-no-dataset.crn:20:32
+   |
+20 | eval "a class" foreach (row in Dataset.Jsonl<Held>("evals/rows.jsonl")) { }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+
+error[C0321]: `Score.Within` compares numbers, not a `string`
+  --> errors/C0321-eval-over-no-dataset.crn:23:5
+   |
+23 |     Score.Within("text", row.Text, "x", tolerance: 1);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a number
+   = note: `Score.Exact` compares anything else
+
+error[C0204]: expected `string`, found `int`
+  --> errors/C0321-eval-over-no-dataset.crn:23:52
+   |
+23 |     Score.Within("text", row.Text, "x", tolerance: 1);
+   |                                                    ^ this is `int`
+

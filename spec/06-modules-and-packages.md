@@ -113,8 +113,8 @@ acme-support/
     orders/
       lookup.crn
   tests/
-  evals/
-  cassettes/
+  evals/            # files of examples, for evals (chapter 5)
+  recordings/       # what models answered, for tests and evals (chapter 5)
   db/               # migrations, for a project with a database (chapter 8)
 ```
 

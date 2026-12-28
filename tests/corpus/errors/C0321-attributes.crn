@@ -1,0 +1,19 @@
+// `[Pass]` and `[Runs]` belong to an eval and `[Hostile]` to a test, and each says one thing.
+record Row(int A);
+
+[Pass(0.9)]
+[Runs(500)]
+eval "neither is right" foreach (row in Dataset.Csv<Row>("evals/rows.csv")) { }
+
+[Pass(min: 0.5)]
+test "nothing to pass" { }
+
+[Hostile(runs: 0)]
+test "no runs" { }
+
+[Hostile]
+[Replay("recordings/a.jsonl")]
+test "whose answers?" { }
+
+[Hostile]
+eval "not a test" foreach (row in Dataset.Csv<Row>("evals/rows.csv")) { }

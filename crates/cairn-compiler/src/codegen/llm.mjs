@@ -830,7 +830,10 @@ OWN_MODULES["cairn:llm"] = {
   exports: (hooks) => {
     // `Llm` is every model the run has, and `Llm(fast)` that one.
     const granted = (capability) => hooks.grants.includes("Llm") || hooks.grants.includes(capability);
-    const over = (more) => OWN_LLM.exports({ ...hooks, granted, ...llmWire({ httpGet, netRule, keysFor, secretText, keyForms, hideText }, hooks), ...more });
+    const over = (more) => {
+      const wire = llmWire({ httpGet, netRule, keysFor, secretText, keyForms, hideText }, hooks);
+      return OWN_LLM.exports({ ...hooks, granted, ...wire, ...(typeof more === "function" ? more(wire) : more) });
+    };
     // @region llm-test: in no program's loader, only where `cairn test` runs.
     // A test with a recording is answered from it (decision 0115, `recordings.mjs`), and one
     // without never asks: it stops, and nothing is spent.
@@ -856,8 +859,29 @@ const llmKit = (hooks, over) => ({
     if (hasOwn(models, name)) one[name] = models[name];
     return llmUnready(one, ["Llm"], ["Llm"]);
   },
-  // A real question, counted by these limits.
-  real: (limits) => over({ limits }),
+  // A real question, counted by these limits. `told` is given what it cost, where that is
+  // known, and what the provider calls the model that answered.
+  real: (limits, told) =>
+    over(({ send }) => ({
+      limits,
+      send: async (request) => {
+        const got = await send(request);
+        try {
+          const { model } = JSON.parse(got.text);
+          if (typeof model === "string" && /^[\w.:/@-]{1,100}$/.test(model)) told.by = model;
+        } catch {
+          // An answer that isn't JSON names nobody.
+        }
+        return got;
+      },
+      call: async (line, signal, job, by) => {
+        try {
+          return await (hooks.call ? hooks.call(line, signal, job, by) : job());
+        } finally {
+          told.cost = line.cost;
+        }
+      },
+    })),
   // Whether a text holds one of the run's keys.
   holds: (text) => {
     const secrets = llmHides(hooks.llm, hooks.secrets);

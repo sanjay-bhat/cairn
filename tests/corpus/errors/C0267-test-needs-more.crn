@@ -29,8 +29,10 @@ test "allowed to fetch" {
     Assert.Equal(await Fetch("https://example.com"), "");
 }
 
+record Page(string Url, string Text);
+
 // `Fs` is allowed and `Net` isn't.
 [Allow(Fs)]
-eval "answers" foreach (url in ["https://example.com"]) {
-    Score.Exact("page", await Fetch(url), "");
+eval "answers" foreach (page in Dataset.Csv<Page>("evals/pages.csv")) {
+    Score.Exact("page", await Fetch(page.Url), page.Text);
 }

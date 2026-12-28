@@ -15,7 +15,7 @@ async Result<int, LoadError> Status(string url) uses Net {
     return Ok(response.Status);
 }
 
-async void Main() uses Net, Fs {
-    let cases = Dataset.Load("cases.jsonl");
+async void Main() uses Net {
+    let cases = Schema.Of("cases");
     Console.Print($"{await Status("https://example.com")}");
 }

@@ -25,6 +25,7 @@ NAMESPACES = [
     ("Std.Mcp", "mcp.crn", "The program's own tools, offered to other people's agents. Needs `Agent` and what those use."),
     ("Std.Db", "db.crn", "The project's database, its SQL checked when compiling. Needs `Db`."),
     ("Std.Fs", "fs.crn", "Files in the folders the host names. Reading needs `Fs.Read`, changing `Fs.Write`."),
+    ("Std.Evals", "evals.crn", "The rows an `eval` runs over and the scores it gives. A file with an `eval` sees it without a `using`, and no other can use it. Asking a judge needs `Llm`."),
     ("Std.Json", "json.crn", "Values as JSON and back."),
     ("Std.Time", "time.crn", "The time, waiting and timeouts. Most of it needs `Clock`."),
     ("Std.Random", "random.crn", "Numbers and choices from the host's generator. Needs `Random`."),

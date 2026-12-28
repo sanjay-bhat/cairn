@@ -5304,6 +5304,33 @@
      "sources": [
       "decision:0133"
      ]
+    },
+    {
+     "id": "d0134-exam",
+     "title": "The exam, and the gremlin",
+     "scene": "fork",
+     "caption": "Somebody's prompt has changed, and its old answers got 0.94. What do they get now?",
+     "options": [
+      {
+       "label": "0.94, since nobody has asked again"
+      },
+      {
+       "label": "Nothing: those were answers to another question",
+       "chosen": true
+      },
+      {
+       "label": "Whatever the meeting decides"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A stale one says 0.94, and it is about last month's prompt."
+      }
+     ],
+     "sources": [
+      "decision:0134"
+     ]
     }
    ]
   },

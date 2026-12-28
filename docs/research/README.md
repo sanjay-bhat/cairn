@@ -68,7 +68,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | A-S15 | Opaque types in schemas, through their own `Parse` | Phase 4 | Adopted, Phase 6: an opaque type takes part in a schema only through its own `Parse` ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S16 | A scripted model for unit tests | Phase 4 | Adopted, Phase 6, as one use of capability fakes in tests (B-M3) ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S17 | Embeddings typed by their model | Phase 4 | Deferred to Phase 6's design for vectors: as written it needs a text as a type argument ([0089](../decisions/0089-research-batch-three.md)) |
-| A-S18 | Any trace can become an eval case | Phase 4 | Adopted, Phase 7: an eval case is a trace with an expectation, in a typed file ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S18 | Any trace can become an eval case | Phase 4 | Changed: a trace has no words in it, so a case is a line added to the eval's file by hand ([0134](../decisions/0134-evals.md)) |
 | A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | Adopted, Phase 6, as a tool's parameters given by the program ([0072](../decisions/0072-serving-state-and-caches.md), G-4, built as [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md)) |
 | A-M2 | Streaming typed partial output | Phase 4 | Deferred to Phase 6's design, decided by an example that needs fields before the reply ends; its source could not be read ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M3 | Prompts as checked templates | Phase 4 | Already adopted by [0068](../decisions/0068-lessons-from-javascript-and-python-security.md), item 14; its spelling is Phase 6's design ([0089](../decisions/0089-research-batch-three.md)) |
@@ -78,7 +78,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | A-M7 | Record invariants as output checks | Phase 4 | Adopted, Phase 6, as record invariants checked in a model's reply ([0074](../decisions/0074-what-lean-teaches.md), J-5) |
 | A-M8 | Traces exported to OpenTelemetry | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
 | A-M9 | A `trace` tool in `cairn mcp` | Phase 4 | Adopted, with replay: answers sized to a token budget ([0089](../decisions/0089-research-batch-three.md)) |
-| A-M10 | Statistical tests and evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
+| A-M10 | Statistical tests and evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10. Built, with nothing to set and no stopping early ([0134](../decisions/0134-evals.md)) |
 | A-M11 | Shadow replay | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 5 |
 | A-M12 | Idempotency keys for tools that write | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 9 |
 | A-M13 | Tool effect levels worked out from `uses` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 6 |
@@ -87,7 +87,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | A-M16 | Typed agents and hand-offs with narrower grants | Phase 4 | The rule adopted, Phase 6: a hand-off is a typed call within the caller's grant and budget; `Agent<TIn, TOut>` is Phase 6's design ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M17 | Images, audio and PDFs in prompts | Phase 4 | Deferred to Phase 6's design, images first if any ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M18 | A queue for people to label traces | Phase 4 | Declined as a tool; the typed file it needs is A-S18 ([0089](../decisions/0089-research-batch-three.md)) |
-| A-M19 | Batched model calls for evals | Phase 4 | Deferred to Phase 7's design, decided by what evals are measured to cost ([0089](../decisions/0089-research-batch-three.md)) |
+| A-M19 | Batched model calls for evals | Phase 4 | Deferred until an eval is too dear to run without it ([0134](../decisions/0134-evals.md)) |
 | A-L1 | Durable runs | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 1 |
 | A-L2 | Provenance labels kept by the host | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
 | A-L3 | An agent's bill of materials | Phase 4 | Adopted as growth of `--emit reach`: Phase 6 adds tools, models, prompt hashes and budgets; no second command ([0089](../decisions/0089-research-batch-three.md)) |
@@ -113,7 +113,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | B-S9 | Prompt templates with checked placeholders | Phase 4 | Already adopted by [0068](../decisions/0068-lessons-from-javascript-and-python-security.md), item 14 ([0089](../decisions/0089-research-batch-three.md)) |
 | B-S10 | `llms.txt` and the primer published in Phase 4 | Phase 4 | Adopted for Phase 4: the primer and `llms.txt` on the site ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S11 | No code runs at install or build | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
-| B-S12 | Error bars on evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
+| B-S12 | Error bars on evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10. Built ([0134](../decisions/0134-evals.md)) |
 | B-M1 | Schemas lowered for each provider | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 3 |
 | B-M2 | Capabilities that libraries declare | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 6 |
 | B-M3 | Capability fakes written in Cairn, for tests only | Phase 4 | Adopted for Phase 5, tests only; the evidence is one blog post ([0057](../decisions/0057-research-batch-two.md)) |
@@ -121,7 +121,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | B-M5 | Deterministic simulation testing | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
 | B-M6 | A step budget, counted deterministically | Phase 4 | Adopted for Phase 5 ([0057](../decisions/0057-research-batch-two.md)) |
 | B-M7 | OpenTelemetry from the capability layer | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
-| B-M8 | Tests and evals cached by what they depend on | Phase 4 | Adopted for Phase 7 ([0057](../decisions/0057-research-batch-two.md)) |
+| B-M8 | Tests and evals cached by what they depend on | Phase 4 | Dropped: a recorded answer is found by its question, so an unchanged eval costs nothing ([0131](../decisions/0131-phase-7-plan.md)) |
 | B-M9 | A review summary for agent-written pull requests | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
 | B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | Adopted, Phase 8: the `packages` tool with the log; the guard already is (0068, item 16) ([0089](../decisions/0089-research-batch-three.md)) |
 | B-M11 | Grammars for local models | Phase 4 | Adopted in part, Phase 6: the JSON grammar of a schema for local servers; a grammar of Cairn's syntax declined ([0089](../decisions/0089-research-batch-three.md)) |
@@ -417,9 +417,9 @@ What both reports lean on was opened and read again the same day: how often peop
 |---|---|---|---|
 | R-1 | A tool that knows whom it works for: parameters the program fills in (G-4, adopted and not built), and SQL held to that person's rows | Phase 6 | Adopted and built ([0128](../decisions/0128-what-a-tool-is-given-by-the-program.md), [0129](../decisions/0129-tables-with-an-owner.md)) |
 | R-2 | A yes that can come days later, from a conversation kept in the database, and a change made once | Phase 7 | To validate |
-| R-3 | `[Hostile]`: a test in which the model has been taken over | Phase 7 | To validate |
+| R-3 | `[Hostile]`: a test in which the model has been taken over | Phase 7 | Adopted and built ([0134](../decisions/0134-evals.md)) |
 | R-4 | `Llm.Extract<T>` with enums and bools, which doesn't set the outside mark | Phase 7 | To validate |
 | R-5 | The provider clears old tool results | Phase 7 | To validate |
-| R-6 | Cases judged by the database's rows, each run several times | Phase 7 | To validate |
+| R-6 | Cases judged by the database's rows, each run several times | Phase 7 | Adopted and built ([0134](../decisions/0134-evals.md)) |
 | R-7 | OpenAI's Responses API | Phase 7 | To validate |
 | R-8 | Text streamed as it is written | Phase 7 | To validate |

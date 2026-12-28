@@ -33,13 +33,23 @@ A script that wants to know whether anything is waiting asks for `--format json`
 
 ## `cairn test`
 
-Every test it could run has to pass, and every file has to build. A file whose tests can't be built yet, as one with an `eval` block, is said to be skipped, and the run ends with 1: nothing in it was tested. A test that allows itself what this run doesn't grant is counted as not run, and is no failure.
+Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure.
 
 ## `cairn test --record`
 
 It asks a real model, which costs money, so nothing but this option does it. Every test that names a recording gets the answers its file lacks, and `--record=all` asks for all of them again ([chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls)). The codes are `cairn test`'s: a test whose question got no answer has failed.
 
 `--model "fast=anthropic/<model> key <NAME>"` names a model the project doesn't, or another for this run, as it does for `cairn run`.
+
+## `cairn eval`
+
+- **0** when every eval was measured and is worth what its `[Pass]` asks, or there were none.
+- **1** when one is worth less, a row's question got no answer, a dataset can't be read, or a file doesn't build. A changed prompt is this one, until it is recorded again. An eval that allows itself what this run doesn't grant is counted as not run, and is no failure.
+- **2** when it was asked wrongly.
+
+With `--live` it asks real models, which costs money. It says how much at the most and waits for a `y`. Where nobody can type one, as in CI, it ends with 1 and asks nothing, unless `--yes` was given ([chapter 5](../spec/05-ai.md#from-a-recording-and-from-the-model)).
+
+`--format json` gives one line: `measures` says `program` or `model`, and each eval has its `status`, `score`, `low` and `high`, and its `cases`, each with the file and line of its row.
 
 ## What the npm command leaves out
 

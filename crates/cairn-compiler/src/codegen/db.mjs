@@ -604,6 +604,9 @@ const makeDb = (hooks) => {
     const said = { __proto__: null, db: s?.kind, table: s?.tables?.join(",") };
     const job = async () => {
       const got = await inTurn(id, signal, (_, line) => line.ask([how, i, text], signal));
+      // @region db-seen: left out with the db-test region.
+      hooks.asks?.saw?.(s?.sql, text, typeof got === "string" ? got.slice(got.indexOf("[")) : "");
+      // @end db-seen
       said.rows = rows(got);
       return gives(got);
     };

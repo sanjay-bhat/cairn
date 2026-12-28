@@ -73,9 +73,9 @@ pub(super) struct Under {
     pub(super) unsure: bool,
     /// Where a fix writes a capability: the place, and whether a clause is already there.
     add_at: Option<(Span, bool)>,
-    /// In a test or an eval, a lambda in one included: the runner reads a dataset there,
-    /// so `Dataset` needs nothing (chapter 5).
-    pub(super) in_test: bool,
+    /// In an eval, a lambda in one included: the one place `Dataset` and `Score` are for
+    /// (`evals.rs`).
+    pub(super) in_eval: bool,
     /// In a lambda, whether the function it is written in may reach every owner's rows.
     every: bool,
 }
@@ -92,7 +92,7 @@ impl Under {
     pub(super) fn lambda(&self, declared: &Declared) -> Under {
         Under {
             kind: Kind::Lambda,
-            in_test: self.in_test,
+            in_eval: self.in_eval,
             every: self.every_owner(declared),
             ..Under::default()
         }
@@ -192,8 +192,6 @@ pub(super) fn std_needs(path: &[&str]) -> Option<&'static [&'static str]> {
         ["Http", ..] => &["Net"],
         ["Llm", ..] | ["Ai", ..] => &["Llm"],
         ["Agent", ..] | ["Chat", ..] => &["Llm", "Agent"],
-        ["Score", "Judge", ..] => &["Llm"],
-        ["Dataset", ..] => &["Fs"],
         ["Time", ..] => &["Clock"],
         ["Random", ..] => &["Random"],
         ["Dom", ..] => &["Dom"],
@@ -202,7 +200,6 @@ pub(super) fn std_needs(path: &[&str]) -> Option<&'static [&'static str]> {
         | ["Log", ..]
         | ["Math", ..]
         | ["Assert", ..]
-        | ["Score", ..]
         | ["Schema", ..]
         | ["Task", ..]
         | ["Crypto", ..] => &[],
@@ -303,7 +300,7 @@ impl Checker<'_> {
             what: what.to_string(),
             declared,
             add_at: Some((Span::at(start.start), false)),
-            in_test: true,
+            in_eval: what == "an eval",
             ..Under::default()
         }
     }
@@ -443,11 +440,6 @@ impl Checker<'_> {
         let Some(caps) = std_needs(&names) else {
             return false;
         };
-        // An eval's dataset is read by the runner, from the package's `evals/` folder.
-        let module = names.iter().find(|n| **n != "Std");
-        if module == Some(&"Dataset") && self.ctx.uses.in_test {
-            return true;
-        }
         let caps: Vec<String> = caps.iter().map(|c| c.to_string()).collect();
         let label = names.join(".");
         self.need(&caps, span, Why::Calls(&label));

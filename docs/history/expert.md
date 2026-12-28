@@ -1395,6 +1395,18 @@ Record: [0132](../decisions/0132-files-arguments-and-input.md).
 
 Record: [0133](../decisions/0133-traces-and-costs.md).
 
+### 0134: evals, and a model that was taken over
+
+**Problem.** A changed prompt makes a program better or worse, and nothing could say which. A test passes or fails, and a model that is right 47 times of 50 does neither. The other question had no answer at all: what can the program be made to do, once its model has been talked round?
+
+**Options.** For the answers: from the model each time, or from a recording. For a prompt that was changed: score its old answers, or refuse them. For whether a difference is real: settings for people to choose, or an exact test with nothing to set. For a hostile model: a list of known attacks on a real one, or a stand-in that has lost already.
+
+**Chosen.** `cairn eval` scores a program over a file of examples from recorded answers, free of charge, and says that it measured the program and not the model. Answers to a question that has changed don't count, so a pull request that changes a prompt brings its new recording. `--live` asks the model, says first the most it can cost, and holds each row to what it was worth before with a sign test. Every average has its range. A score may come from the database as well as from a grading model. `[Hostile]` on a test has a stand-in call any tool with anything while the tools are really run, and cuts a run that breaks the test down to the fewest calls.
+
+**Cost.** Decision 0045's stopping early and its settings are gone. A small dataset has a wide range, and the report shows it. The hostile stand-in only calls tools: it can't talk a person into a yes.
+
+Record: [0134](../decisions/0134-evals.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

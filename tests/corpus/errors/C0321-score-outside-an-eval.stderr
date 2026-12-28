@@ -1,0 +1,14 @@
+error[C0321]: `Score.True` is for an `eval`
+  --> errors/C0321-score-outside-an-eval.crn:10:5
+   |
+10 |     Score.True("a", true);
+   |     ^^^^^^^^^^^^^^^^^^^^^ not in one
+   = note: `cairn eval` reads the dataset and adds up the scores, and a program or a test has neither: a function gives its answer, and the eval that calls it scores it
+
+error[C0321]: `Dataset.Csv` is for an `eval`
+  --> errors/C0321-score-outside-an-eval.crn:14:13
+   |
+14 |     let _ = Dataset.Csv<Row>("evals/rows.csv");
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not in one
+   = note: `cairn eval` reads the dataset and adds up the scores, and a program or a test has neither: a function gives its answer, and the eval that calls it scores it
+

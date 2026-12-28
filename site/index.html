@@ -1421,7 +1421,7 @@ const PEBBLES = {
     "$ cairn build examples/02-two-sum.crn"],
   tests: ["<code>test</code> blocks sit next to the code, and each runs on a fresh copy of the program. Runs today.",
     "test \"adds\" {\n    Assert.Equal(1 + 1, 2);\n}"],
-  evals: ["An <code>eval</code> fails CI when quality drops, from recordings, so CI calls no model. Checks today; runs from Phase 7.",
+  evals: ["An <code>eval</code> fails CI when quality drops, from recordings, so CI calls no model.",
     "[Pass(min: 0.9)]\neval \"triage\" foreach (row in Dataset.Csv<Labeled>(\"evals/reviews.csv\")) {"],
 };
 $("#pebbles").onclick = (e) => {

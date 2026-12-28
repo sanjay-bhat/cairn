@@ -985,6 +985,18 @@ impl FnGen<'_, '_> {
         if self.expr_as(iter, &t)? == Ty::Never {
             return Ok(());
         }
+        self.each_of_list(lt, &e, pat, &mut |g| g.expr_as(body, &Ty::Void).map(|_| ()))
+    }
+
+    /// Takes the list on the stack, whose parts are `lt` and whose items are `e`s, and runs
+    /// `body` for each, bound to `pat`.
+    pub(super) fn each_of_list(
+        &mut self,
+        lt: ListTy,
+        e: &Ty,
+        pat: &Pattern,
+        body: &mut dyn FnMut(&mut Self) -> R,
+    ) -> R {
         let l = self.new_local(ref_to(lt.list));
         self.emit(I::LocalSet(l));
         let i = self.new_local(ValType::I32);
@@ -1007,9 +1019,9 @@ impl FnGen<'_, '_> {
         self.emit(I::ArrayGet(lt.array));
         self.emit(I::LocalSet(x));
         let mut binds = Vec::new();
-        let r = self.pattern(pat, x, &e, None, &mut binds).and_then(|_| {
+        let r = self.pattern(pat, x, e, None, &mut binds).and_then(|_| {
             self.bind_all(binds);
-            self.expr_as(body, &Ty::Void)
+            body(self)
         });
         self.scopes.pop();
         r?;

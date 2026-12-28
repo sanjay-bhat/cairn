@@ -76,7 +76,7 @@ async Result<int, ToolError> CountOpen() uses Tracker.Search {
    ```
 
    A `Main` function declares them in its own clause instead.
-6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), `Fs` on a folder of its own ([chapter 7](07-runtime.md#files)), and every other capability refused (`Net`, `Serve`, `Stdin`, `Env`, `Dom`, `Spawn`, `Ffi`) unless a test opts in with an attribute such as `[Allow(Net)]`, which takes one capability or several.
+6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings or, in a `[Hostile]` test, by a stand-in for a model that was taken over (chapter 5), `Db` granted on a fresh database for each test (chapter 8), `Fs` on a folder of its own ([chapter 7](07-runtime.md#files)), and every other capability refused (`Net`, `Serve`, `Stdin`, `Env`, `Dom`, `Spawn`, `Ffi`) unless a test opts in with an attribute such as `[Allow(Net)]`, which takes one capability or several.
 
 Smaller rules:
 

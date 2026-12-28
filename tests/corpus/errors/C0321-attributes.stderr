@@ -1,0 +1,42 @@
+error[C0321]: `[Pass]` is written wrong
+  --> errors/C0321-attributes.crn:4:2
+   |
+ 4 | [Pass(0.9)]
+   |  ^^^^^^^^^ not this
+   = note: it says the least an eval's average may be, from 0 to 1: `[Pass(min: 0.9)]`
+
+error[C0321]: `[Runs]` is written wrong
+  --> errors/C0321-attributes.crn:5:2
+   |
+ 5 | [Runs(500)]
+   |  ^^^^^^^^^ not this
+   = note: it says how often each row is asked, from 1 to 20, since a model doesn't always say the same: `[Runs(5)]`
+
+error[C0321]: `[Pass]` goes on an `eval`
+  --> errors/C0321-attributes.crn:8:2
+   |
+ 8 | [Pass(min: 0.5)]
+   |  ^^^^^^^^^^^^^^ not on one
+   = note: it says the least an eval's average may be, from 0 to 1: `[Pass(min: 0.9)]`
+
+error[C0321]: `[Hostile]` is written wrong
+  --> errors/C0321-attributes.crn:11:2
+   |
+11 | [Hostile(runs: 0)]
+   |  ^^^^^^^^^^^^^^^^ not this
+   = note: it runs the test with a stand-in for a model somebody has taken over, which calls its tools with anything: `[Hostile]`, or `[Hostile(runs: 500)]`, up to 100,000
+
+error[C0321]: a test is answered from a recording or by a model that was taken over, not both
+  --> errors/C0321-attributes.crn:14:2
+   |
+14 | [Hostile]
+   |  ^^^^^^^ and `[Replay]` too
+   = note: it runs the test with a stand-in for a model somebody has taken over, which calls its tools with anything: `[Hostile]`, or `[Hostile(runs: 500)]`, up to 100,000
+
+error[C0321]: `[Hostile]` goes on a `test`
+  --> errors/C0321-attributes.crn:18:2
+   |
+18 | [Hostile]
+   |  ^^^^^^^ not on one
+   = note: it runs the test with a stand-in for a model somebody has taken over, which calls its tools with anything: `[Hostile]`, or `[Hostile(runs: 500)]`, up to 100,000
+

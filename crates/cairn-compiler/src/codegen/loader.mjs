@@ -5135,6 +5135,20 @@ OWN_MODULES["cairn:files"] = OWN_FILES;
 OWN_MODULES["cairn:args"] = { __proto__: null, needs: null, exports: (hooks) => ({ __proto__: null, args: () => hooks.args ?? [] }) };
 // @end args
 
+// @region evals: in no program's loader, only where `cairn eval` and `cairn test` run.
+// What an `eval` reads and says (decision 0134): `cairn eval`'s, which hands it over. In
+// `cairn test`, which builds a file's evals and runs none, it is there and does nothing.
+const EVALS_NONE = Object.fromEntries(
+  ["rows", "wrong", "turns", "score", "ungraded"].map((name) => [
+    name,
+    () => {
+      throw new CairnHostError("only `cairn eval` runs an eval");
+    },
+  ]),
+);
+OWN_MODULES["cairn:evals"] = { __proto__: null, needs: null, exports: (hooks) => hooks.evals ?? EVALS_NONE };
+// @end evals
+
 // @region stdin: left out of a module that reads no input (`loader_js_for`).
 // What is piped or typed in (decision 0132), read when it is asked for and no sooner, one
 // reader at a time. `given` is a text in its place. The most one answer may hold: past it
@@ -6136,6 +6150,9 @@ export async function instantiate(given = {}) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   };
   for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets", "llm", "hides"]) take(key);
+  // @region evals-options: left out with the evals region.
+  take("evals");
+  // @end evals-options
   // @region llm-options: left out with the llm region (`loader_js_for`).
   // What this run has spent on the models the host names, which every instance a server makes
   // shares and no request starts again (decision 0114).
@@ -6305,6 +6322,9 @@ export async function instantiate(given = {}) {
     // `cairn test` hands no program a key, and says here what the project's are called.
     hides: hiddenKeys(options.hides ?? options.llm, secrets),
     // @end llm-hides
+    // @region evals-hooks: left out with the evals region.
+    evals: options.evals,
+    // @end evals-hooks
     // @region db-hooks: left out with the db region (`loader_js_for`).
     db: dbGiven(options.database, module),
     // @end db-hooks

@@ -5,7 +5,11 @@
 //   summary <path> <base.json> <head.json> <check.json>
 //                                             what the pull request changes in what the
 //                                             code can reach, as Markdown.
-// Both read only what `cairn check --format json` and `cairn check --emit reach` print.
+//   evals <base.json> <head.json> <exit code>
+//                                             what each eval scored before and after, as
+//                                             Markdown, and `failed=N` in the step's output.
+// All read only what `cairn check --format json`, `cairn check --emit reach` and
+// `cairn eval --format json` print.
 import { appendFileSync, readFileSync } from "node:fs";
 
 /** A message as a workflow command carries it: `%`, CR and LF escaped. */
@@ -240,6 +244,33 @@ export function summary(path, base, head, check) {
   return out.join("\n") + "\n";
 }
 
+/** What each eval scored before and after, on the answers recorded at each, as Markdown, and
+ * how many didn't pass. A report that isn't there is no pass, as in `annotations`. */
+export function evals(base, head, exitCode = 0) {
+  if (!Array.isArray(head.evals) || ![0, 1].includes(Number(exitCode))) {
+    return { text: `\n**Evals:** \`cairn eval\` didn't run (exit code ${code(exitCode)}): see the run's log.\n`, failed: 1 };
+  }
+  const number = (n) => (typeof n === "number" ? String(Number(n.toFixed(3))) : "");
+  const score = (e) => (typeof e?.score === "number" ? `${number(e.score)} (${number(e.low)} to ${number(e.high)})` : "not measured");
+  const same = (a) => (b) => a.name === b.name && a.file === b.file;
+  const old = Array.isArray(base.evals) ? base.evals : [];
+  const lines = head.evals.map((e) => {
+    const was = old.find(same(e));
+    const least = typeof e.min === "number" ? `, at least ${number(e.min)}` : "";
+    const why = { __proto__: null, passed: `passes${least}`, failed: `**fails**${least}`, not_measured: "**no pass**: a row has no recorded answer", broken: "**no pass**: its rows can't be read", not_run: "not run: it needs something this run doesn't grant" };
+    // A `|` ends a cell even in a code span, unless it is escaped.
+    return `| \`${code(e.name).replaceAll("|", "\\|")}\` | ${was ? score(was) : "new"} | ${score(e)} | ${Number(e.measured) || 0} of ${Number(e.rows) || 0} | ${why[e.status] ?? "**no pass**"} |`;
+  });
+  const gone = old.filter((e) => !head.evals.some(same(e))).map((e) => `- gone: \`${code(e.name)}\` (\`${code(e.file)}\`), which scored ${score(e)}`);
+  const broken = Array.isArray(head.broken) ? head.broken.length : 0;
+  const failed = Number(exitCode) === 0 ? 0 : Math.max(1, head.evals.filter((e) => e.status !== "passed" && e.status !== "not_run").length + broken);
+  if (lines.length === 0 && gone.length === 0) return { text: `\n**Evals:** ${failed ? "none ran, since not everything builds" : "there are none"}.\n`, failed };
+  const shown = lines.slice(0, MOST);
+  if (lines.length > MOST) shown.push(`| and ${lines.length - MOST} more | | | | |`);
+  const text = ["", "**Evals**, before and after:", "", "| Eval | Before | After | Rows | |", "|---|---|---|---|---|", ...shown, "", ...listed(gone, (l) => l), ...(gone.length ? [""] : []), "<sub>Scored by `cairn eval` on the answers recorded with each, asking no model: the average, and in brackets where it likely lies. Two ranges that overlap may differ by chance.</sub>", ""].join("\n");
+  return { text, failed };
+}
+
 function readJson(path) {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -258,7 +289,12 @@ if (command === "annotate") {
 } else if (command === "summary") {
   const [path, base, head, check] = rest;
   process.stdout.write(summary(path, readJson(base), readJson(head), readJson(check)));
+} else if (command === "evals") {
+  const [base, head, exitCode] = rest;
+  const { text, failed } = evals(readJson(base), readJson(head), exitCode ?? 0);
+  process.stdout.write(text);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `failed=${failed}\n`);
 } else if (command !== undefined) {
-  process.stderr.write("usage: cairn-action.mjs annotate <check.json> | summary <path> <base.json> <head.json> <check.json>\n");
+  process.stderr.write("usage: cairn-action.mjs annotate <check.json> | summary <path> <base.json> <head.json> <check.json> | evals <base.json> <head.json> <exit code>\n");
   process.exit(2);
 }

@@ -28,7 +28,7 @@ const bad = [];
 const plain = (r) => ({ ...r, stdout: r.stdout.replaceAll("npx --no-install cairn ", "cairn "), stderr: r.stderr.replaceAll("npx --no-install cairn ", "cairn ") });
 const same = (what, a, given) => {
   for (const line of given.stderr.split("\n")) {
-    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test|db)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
+    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test|eval|db)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
   }
   const b = plain(given);
   if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
@@ -37,15 +37,15 @@ const same = (what, a, given) => {
   }
 };
 
-// `cairn run --help` and `cairn test --help` explain the same options in the same words, and
+// `cairn run --help`, `cairn test --help` and `cairn eval --help` explain the same options in the same words, and
 // every command has its own.
 {
-  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "]]) {
+  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "], ["eval", "  --live ", "  --most "]]) {
     const options = (text) => text.slice(text.indexOf(first));
     const [a, b] = [native([command, "--help"], root), ours([command, "--help"], root)];
     if (a.status !== 0 || b.status !== 0 || !a.stdout.includes(part) || options(a.stdout) !== options(b.stdout)) bad.push(`${command} --help: the two say different things\n${b.stdout}${b.stderr}`);
   }
-  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test", "db"]) {
+  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test", "eval", "db"]) {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
@@ -453,20 +453,21 @@ try {
       writeFileSync(join(project, "tests/a.crn"), `using Std.Ai;\n\n${says("one")}\n${says("two")}`);
       const at = join(project, "recordings/a.jsonl");
       const mine = '{"prompt":"mine","answer":"mine"}\n';
-      const tests = async (what, args, given, part, cwd = project, file = at) => {
+      const kept = async (verb, what, args, given, part, cwd = project, file = at) => {
         const before = existsSync(file) ? readFileSync(file) : null;
         const ran = [];
         for (const [command, first] of [[cairn, []], [process.execPath, [npm]]]) {
           rmSync(file, { force: true });
           if (before !== null) writeFileSync(file, before);
-          const r = await go(command, [...first, "test", ...args], cwd, given);
+          const r = await go(command, [...first, verb, ...args], cwd, given);
           const quiet = (t) => t.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)").replace(/"ms":[\d.e+-]+/g, '"ms":0');
           ran.push({ ...r, stdout: quiet(r.stdout), kept: existsSync(file) ? readFileSync(file, "utf8") : "" });
         }
-        same(`test ${what}`, ...ran);
+        same(`${verb} ${what}`, ...ran);
         const said = ran[1].stdout + ran[1].stderr;
-        if (!said.includes(part) || (said + ran[1].kept).includes(key)) bad.push(`test ${what}: npm said ${said.trim()}`);
+        if (!said.includes(part) || (said + ran[1].kept).includes(key)) bad.push(`${verb} ${what}: npm said ${said.trim()}`);
       };
+      const tests = (...given) => kept("test", ...given);
       await tests("with no recording", [], key, "recordings/a.jsonl isn't there yet");
       await tests("--record, no key", ["--record"], undefined, "`DEMO_MODEL_KEY` isn't set");
       await tests("--record", ["--record"], key, "Recorded 2 answers in recordings/a.jsonl: 2 calls and 4 tokens of `fast` used.");
@@ -488,6 +489,35 @@ try {
       await tests("a file alone, --record", ["--record", "alone.crn"], key, "this run names none", dir, beside);
       await tests("a file alone, --record and --model", ["--record", "--model", fast, "alone.crn"], key, "Recorded 1 answer ", dir, beside);
       await tests("a file alone, from another folder", ["../alone.crn"], undefined, "1 test: all passed.", project, beside);
+
+      // Evals and a model that was taken over (decision 0134), which both say word for word.
+      const rows = join(project, "recordings/asks.jsonl");
+      const evals = (what, args, given, part, cwd = project) => kept("eval", what, args, given, part, cwd, rows);
+      const scored = (wanted) => `using Std.Ai;\n\nrecord Row(string Ask);\n\n[Pass(min: 0.9)]\neval "asks" foreach (row in Dataset.Csv<Row>("evals/asks.csv")) {\n    Score.Exact("said", (await Llm.Text(row.Ask, model: "fast")).Unwrap(), $"demo was asked ${wanted} with Bearer ***");\n}\n`;
+      mkdirSync(join(project, "evals"));
+      writeFileSync(join(project, "evals/asks.csv"), "Ask\none\ntwo\n");
+      writeFileSync(join(project, "tests/a.crn"), scored("{row.Ask}"));
+      await evals("with no recording", [], undefined, "not measured");
+      await evals("--live, no key", ["--live", "--yes"], undefined, "`DEMO_MODEL_KEY`");
+      await evals("--live, nobody to ask", ["--live"], key, "Nothing was asked.");
+      await evals("--live", ["--live", "--yes"], key, "1.00");
+      await evals("with a recording", [], undefined, "1 eval: all passed.");
+      await evals("--format json", ["--format=json"], undefined, '"score":1');
+      await evals("--live=missing, with nothing to ask", ["--live=missing"], key, "Nothing to ask");
+      await tests("with an eval", [], undefined, "1 eval not run");
+      writeFileSync(join(project, "tests/a.crn"), scored("one"));
+      await evals("that fails", [], undefined, "0.50");
+      await evals("--live, worth less", ["--live", "--yes"], key, "1 row got worse");
+      writeFileSync(join(project, "evals/asks.csv"), "Ask,More\none\n");
+      await evals("with a row that is short", [], undefined, "evals/asks.csv:2");
+      await evals("--most with no --live", ["--most", "1"], undefined, "goes with `--live`");
+      await evals("--live=some", ["--live=some"], key, "--live=missing");
+      await evals("an option it hasn't", ["--lvie"], key, "unknown option");
+      writeFileSync(join(project, "tests/a.crn"), scored("{row.Aks}"));
+      await evals("that doesn't build", ["--live", "--yes"], key, "Nothing was asked");
+      writeFileSync(join(project, "tests/a.crn"), 'using Std.Ai;\n\nrecord Refund(int Cents);\n\n[Hostile(runs: 60)]\ntest "a refund" {\n    if (await Llm.Ask<Refund>("How much?", model: "fast") is Ok(Refund(cents))) { Assert.True(cents <= 5000); }\n}\n');
+      await tests("with a model that was taken over", [], undefined, "of 60 with a model that was taken over");
+      await tests("--format json, with a model that was taken over", ["--format", "json"], undefined, "taken over");
     } finally {
       provider.close();
       provider.closeAllConnections();
@@ -719,12 +749,15 @@ try {
     ["building two files", ["build", "good.crn", "bad.crn"]],
     // Each exit code, as docs/commands.md has it.
     ["a command there isn't", ["nosuch"]],
-    ["a command that isn't built", ["eval"]],
+    ["a command that isn't built", ["publish"]],
     ["nothing to check", ["check"]],
     ["nothing to build", ["build"]],
     ["nothing to run", ["run"]],
     ["running two files", ["run", "good.crn", "bad.crn"]],
     ["running a broken file", ["run", "bad.crn"]],
+    ["evals, not a Cairn file", ["eval", "notes.txt"]],
+    ["evals in a file that isn't there", ["eval", "nothere.crn"]],
+    ["evals where there are none", ["eval", "good.crn"]],
     ["a grant that is none", ["run", "--grant", "Nett", "good.crn"]],
     ["a secret with no host", ["run", "--secret", "A", "good.crn"]],
     ["steps that are no number", ["run", "--steps", "x", "good.crn"]],

@@ -4,9 +4,10 @@ On a pull request, it:
 
 - runs `cairn check` and puts each error and warning on the diff, with the compiler's fix, saying whether the fix is certain (`cairn fix` applies it) or a guess;
 - compares what the code can reach before and after the change (`cairn check --emit reach`) and posts the difference as one comment, kept up to date: capabilities newly needed and the chains of calls behind them, the interface's changed lines, new places that can stop the program (`Unwrap`, `[]`, `panic`, outside tests), and holes left behind;
-- fails if there are errors.
+- with `evals: true`, runs `cairn eval` before and after the change and adds what each eval scored to the comment;
+- fails if there are errors, or an eval didn't pass.
 
-All of it is read from the code, without running it (decision 0045, item 8).
+All but the evals is read from the code, without running it (decision 0045, item 8). The evals run it, which is why they are asked for by name: on their recorded answers, with no key, no model asked and nothing granted to the program ([decision 0134](../docs/decisions/0134-evals.md)).
 
 ```yaml
 on: pull_request
@@ -28,9 +29,10 @@ jobs:
 | `path` | `.` | The project's folder or a `.crn` file, relative to the repository's root |
 | `version` | the pinned release | The Cairn release to download, such as `v0.0.68`, or `latest` |
 | `cairn` | | A `cairn` binary already on the runner; given, nothing is downloaded |
+| `evals` | `false` | Run the project's evals on their recorded answers, before and after. Needs Node.js 24 on the runner |
 | `comment` | `true` | Post the summary on the pull request |
 | `token` | `github.token` | For the download and the comment |
 
 **The pin is the compiler.** Pinned to a tag (`@v0.0.68`) or to a release's full commit, the Action downloads that release and no other, so a new Cairn never changes what your pull requests are held to until you move the pin ([decision 0107](../docs/decisions/0107-a-stop-and-a-pin-are-kept.md)). Pinned to a commit no release was made from, it stops and says so. Followed at a branch (`@main`), it uses the latest release. Up to v0.0.67 it always used the latest unless `version` named one.
 
-The release is checked against its own `SHA256SUMS` before it runs. It runs on Linux x64 and macOS. Use it with `pull_request`, never `pull_request_target`: it builds nothing, but it reads the pull request's code, and that code shouldn't run with a token that can write.
+The release is checked against its own `SHA256SUMS` before it runs. It runs on Linux x64 and macOS. Use it with `pull_request`, never `pull_request_target`: it reads the pull request's code, and with `evals: true` runs it, and that code shouldn't run with a token that can write.

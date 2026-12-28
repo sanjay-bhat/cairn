@@ -183,7 +183,7 @@ pub const FIRST_FILE: usize = MAX_USER_FILES;
 
 /// How many there are. The compiler's own tests have one more, which gives them a schema
 /// and reads an answer as `Std.Ai` does.
-const COUNT: usize = if cfg!(test) { 17 } else { 16 };
+const COUNT: usize = if cfg!(test) { 18 } else { 17 };
 
 pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
@@ -318,15 +318,26 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         names: &[],
         always: true,
     },
+    // What an `eval` is written with (decision 0134), which one opens by itself.
+    Namespace {
+        path: EVALS,
+        file: FIRST_FILE + 16,
+        src: include_str!("../std/evals.crn"),
+        names: &["Dataset", "Score"],
+        always: false,
+    },
     #[cfg(test)]
     Namespace {
         path: "Std.SchemaTest",
-        file: FIRST_FILE + 16,
+        file: FIRST_FILE + 17,
         src: crate::schema::tests::LIBRARY,
         names: &["SchemaTest"],
         always: false,
     },
 ];
+
+/// The namespace an `eval` opens (decision 0134).
+pub const EVALS: &str = "Std.Evals";
 
 /// The type that has what is behind `args`, `Console.ReadLine()` and `Console.ReadAll()`, under
 /// the name it is read by (`parsed`), which no program can write.
@@ -363,6 +374,8 @@ pub const CARRIES_JSON: &[(&str, &str)] = &[
     ("Std.Tools", "Add"),
     ("Std.Tools", "AddSome"),
     ("Std.Tools", "Read"),
+    // A dataset's row (decision 0134).
+    ("Std.Evals", "Jsonl"),
 ];
 
 /// Whether the method declared at `at` and called `name` is one of `CARRIES_JSON`.
@@ -406,6 +419,8 @@ pub const MAY_GROW: &[&str] = &[
     "Tool",
     "ToolCall",
     "Mcp",
+    "Dataset",
+    "Score",
 ];
 
 /// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
@@ -421,6 +436,7 @@ pub const NAMES_A_MODEL: &[(&str, &str)] = &[
     ("Std.Ai", "Text"),
     ("Std.Agents", "Run"),
     ("Std.Agents", "Chat"),
+    ("Std.Evals", "Judge"),
 ];
 
 /// Whether what is declared at `at` and called `name` is one of `NAMES_A_MODEL`.
@@ -618,6 +634,12 @@ pub fn not_opened<'a>(
     file: Span,
     declared: impl Iterator<Item = &'a String>,
 ) -> Diagnostic {
+    // A file with an eval has these already, and opening them does nothing for one without.
+    if ns.path == EVALS {
+        return d
+            .with_label(format!("`{name}` is for an `eval`, and this isn't in one"))
+            .with_note("`cairn eval` reads the dataset and adds up the scores, and a program or a test has neither: a function gives its answer, and the eval that calls it scores it");
+    }
     let d = d.with_label(format!("`{name}` is in `{}`", ns.path));
     match kept_out_by(ns, declared) {
         Some(own) => d.with_note(format!(
@@ -653,6 +675,9 @@ pub fn opened_directly<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'s
             match d {
                 TopDecl::Using(path, _) => paths.push(path.to_string()),
                 TopDecl::Item(item) => {
+                    if matches!(item.kind, ItemKind::Eval(_)) {
+                        paths.push(EVALS.to_string());
+                    }
                     if let Some(name) = type_name(&item.kind) {
                         // A project's are under their full names.
                         declared.push(crate::project::short(name).to_string());

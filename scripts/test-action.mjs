@@ -1,12 +1,12 @@
 // Tests the GitHub Action's reports (action/cairn-action.mjs) with no GitHub: the
-// annotations made from `cairn check --format json`, and the summary made from two
-// `cairn check --emit reach` reports. Run by scripts/check.sh and CI.
+// annotations made from `cairn check --format json`, the summary made from two
+// `cairn check --emit reach` reports, and the scores from two of `cairn eval --format json`. Run by scripts/check.sh and CI.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { annotations, code, escapeData, escapeProperty, summary } from "../action/cairn-action.mjs";
+import { annotations, code, escapeData, escapeProperty, evals, summary } from "../action/cairn-action.mjs";
 
 // Workflow commands: a message can't end the command early or forge another one.
 assert.equal(escapeData("50%\nnext"), "50%25%0Anext");
@@ -258,4 +258,23 @@ esac
   }
 }
 
-console.log("action: annotations, summary and the release it installs ok");
+// Evals (decision 0134): each scored before and after, and what is no pass is said to be none.
+{
+  const one = (name, score, status = "passed", more = {}) => ({ file: "tests/a.crn", name, status, score, low: 0.7123456, high: 1, min: 0.9, rows: 12, measured: 12, ...more });
+  const before = { evals: [one("routing", 0.95), one("old", 0.5)] };
+  const after = { evals: [one("routing", 0.8333333, "failed"), one("a|b`c", 1), one("late", null, "not_measured", { measured: 0 })] };
+  const { text, failed } = evals(before, after, 1);
+  assert.equal(failed, 2);
+  for (const part of [
+    "| `routing` | 0.95 (0.712 to 1) | 0.833 (0.712 to 1) | 12 of 12 | **fails**, at least 0.9 |",
+    "| `a\\|b c` | new | 1 (0.712 to 1) | 12 of 12 | passes, at least 0.9 |",
+    "| `late` | new | not measured | 0 of 12 | **no pass**: a row has no recorded answer |",
+    "- gone: `old` (`tests/a.crn`), which scored 0.5",
+  ]) assert.ok(text.includes(part), `${part}\n${text}`);
+  assert.equal(evals({}, { evals: [one("routing", 1)] }, 0).failed, 0);
+  assert.deepEqual([evals({}, { evals: [] }, 0).failed, evals({}, { evals: [], broken: [{}] }, 1).failed], [0, 1]);
+  // No report, or an exit code that is no answer, is never a pass.
+  for (const [report, exit] of [[{}, 0], [{ evals: [] }, 2], [{}, 101]]) assert.equal(evals({}, report, exit).failed, 1);
+}
+
+console.log("action: annotations, summary, scores and the release it installs ok");

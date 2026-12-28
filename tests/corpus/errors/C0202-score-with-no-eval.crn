@@ -1,0 +1,4 @@
+// In a file with no eval these two names are nothing, and no `using` would help.
+test "scores" {
+    Score.True("a", true);
+}

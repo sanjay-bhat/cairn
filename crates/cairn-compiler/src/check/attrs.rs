@@ -17,6 +17,8 @@ pub const KNOWN: &[&str] = &[
     "Allow",
     "Pass",
     "Replay",
+    "Runs",
+    "Hostile",
     // Tools and schemas (chapter 5).
     "Tool",
     "Range",
@@ -38,14 +40,7 @@ pub const KNOWN: &[&str] = &[
 /// Those of them that nothing acts on yet. The build refuses them (C0301), as a limit that
 /// isn't held is worse than none: `[Range(1, 5)]` let 99 through and said nothing
 /// (decision 0109). One leaves this list when it works.
-const WAITING: &[&str] = &[
-    "Pass",
-    "Range",
-    "MaxLength",
-    "Pattern",
-    "Example",
-    "Durable",
-];
+const WAITING: &[&str] = &["Range", "MaxLength", "Pattern", "Example", "Durable"];
 
 /// The attributes in `decls` that nothing acts on yet, with where each is. Those on a test
 /// or an evaluation count only when `tests` are built.
@@ -152,7 +147,7 @@ fn replays(item: &Item, out: &mut Vec<Diagnostic>) {
             };
             if !tested {
                 wrong(
-                    "`[Replay]` goes on a `test`",
+                    "`[Replay]` goes on a `test` or an `eval`",
                     a.span,
                     "asks no model by itself",
                 );
@@ -186,9 +181,133 @@ fn replays(item: &Item, out: &mut Vec<Diagnostic>) {
     });
 }
 
+/// The most `[Runs]` may ask for: past that, a mistyped number is a bill.
+const RUNS: u32 = 20;
+
+/// The least an average may be, in `[Pass(min: 0.9)]`.
+fn least(a: &Attribute) -> Option<f64> {
+    let [arg] = &a.args[..] else { return None };
+    let (ExprKind::Lit(Lit::Float { text, .. }) | ExprKind::Lit(Lit::Int { text, .. })) =
+        &arg.value.kind
+    else {
+        return None;
+    };
+    let min: f64 = text.parse().ok()?;
+    (arg.name.as_ref().is_some_and(|n| n.name == "min") && (0.0..=1.0).contains(&min))
+        .then_some(min)
+}
+
+/// How often each row is asked, in `[Runs(5)]`.
+fn times(a: &Attribute) -> Option<u32> {
+    let [arg] = &a.args[..] else { return None };
+    let ExprKind::Lit(Lit::Int { text, .. }) = &arg.value.kind else {
+        return None;
+    };
+    let n: u32 = text.parse().ok()?;
+    (arg.name.is_none() && (1..=RUNS).contains(&n)).then_some(n)
+}
+
+/// What an `eval`'s attributes ask for, as the check let them through.
+pub fn eval(attrs: &[Attribute]) -> crate::codegen::EvalInfo {
+    let of = |name: &str| attrs.iter().find(|a| a.path.to_string() == name);
+    crate::codegen::EvalInfo {
+        min: of("Pass").and_then(least),
+        runs: of("Runs").and_then(times).unwrap_or(1),
+    }
+}
+
+/// C0321: `[Pass]` or `[Runs]` written wrong, twice, or on something that isn't an `eval`.
+fn evals(item: &Item, out: &mut Vec<Diagnostic>) {
+    let is_eval = matches!(item.kind, ItemKind::Eval(_));
+    let how = [
+        ("Pass", "it says the least an eval's average may be, from 0 to 1: `[Pass(min: 0.9)]`"),
+        ("Runs", "it says how often each row is asked, from 1 to 20, since a model doesn't always say the same: `[Runs(5)]`"),
+    ];
+    each(item, &mut |attrs| {
+        for (name, note) in how {
+            let all = attrs.iter().filter(|a| a.path.to_string() == name);
+            for (i, a) in all.enumerate() {
+                let good = match name {
+                    "Pass" => least(a).is_some(),
+                    _ => times(a).is_some(),
+                };
+                let (what, label) = match (is_eval, i) {
+                    (false, _) => (format!("`[{name}]` goes on an `eval`"), "not on one"),
+                    (true, 1..) => (format!("an eval has one `[{name}]`"), "a second one"),
+                    (true, _) if good => continue,
+                    (true, _) => (format!("`[{name}]` is written wrong"), "not this"),
+                };
+                out.push(
+                    Diagnostic::error("C0321", what, a.span)
+                        .with_label(label)
+                        .with_note(note),
+                );
+            }
+        }
+    });
+}
+
+/// How often `[Hostile]` runs a test if it doesn't say, and the most it may.
+const HOSTILE: u32 = 200;
+const HOSTILE_MOST: u32 = 100_000;
+
+/// How often a test runs with a model that was taken over, in `[Hostile(runs: 500)]`.
+fn hostile_runs(a: &Attribute) -> Option<u32> {
+    let [arg] = &a.args[..] else {
+        return a.args.is_empty().then_some(HOSTILE);
+    };
+    let ExprKind::Lit(Lit::Int { text, .. }) = &arg.value.kind else {
+        return None;
+    };
+    let n: u32 = text.replace('_', "").parse().ok()?;
+    (arg.name.as_ref().is_some_and(|n| n.name == "runs") && (1..=HOSTILE_MOST).contains(&n))
+        .then_some(n)
+}
+
+/// The same of a test's attributes, as the check let them through.
+pub fn hostile(attrs: &[Attribute]) -> Option<u32> {
+    attrs
+        .iter()
+        .find(|a| a.path.to_string() == "Hostile")
+        .and_then(hostile_runs)
+}
+
+/// C0321: `[Hostile]` written wrong, twice, beside `[Replay]`, or on something that isn't a
+/// `test`.
+fn hostiles(item: &Item, out: &mut Vec<Diagnostic>) {
+    let is_test = matches!(item.kind, ItemKind::Test(_));
+    each(item, &mut |attrs| {
+        let replayed = attrs.iter().any(|a| a.path.to_string() == "Replay");
+        let all = attrs.iter().filter(|a| a.path.to_string() == "Hostile");
+        for (i, a) in all.enumerate() {
+            let (what, label) = if !is_test {
+                ("`[Hostile]` goes on a `test`", "not on one")
+            } else if i > 0 {
+                ("a test has one `[Hostile]`", "a second one")
+            } else if replayed {
+                (
+                    "a test is answered from a recording or by a model that was taken over, not both",
+                    "and `[Replay]` too",
+                )
+            } else if hostile_runs(a).is_none() {
+                ("`[Hostile]` is written wrong", "not this")
+            } else {
+                continue;
+            };
+            out.push(
+                Diagnostic::error("C0321", what, a.span)
+                    .with_label(label)
+                    .with_note("it runs the test with a stand-in for a model somebody has taken over, which calls its tools with anything: `[Hostile]`, or `[Hostile(runs: 500)]`, up to 100,000"),
+            );
+        }
+    });
+}
+
 fn item_attrs(item: &Item, out: &mut Vec<Diagnostic>) {
     each(item, &mut |attrs| check(attrs, out));
     replays(item, out);
+    evals(item, out);
+    hostiles(item, out);
     names(item, out);
 }
 

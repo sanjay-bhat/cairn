@@ -1,0 +1,36 @@
+// The films in the database are the file's, in the file's order: so the answers that
+// `answers.crn` holds to the Rust version's are the database's too.
+using Std.Db;
+using Std.Time;
+
+async Db Filled() uses Db, Fs.Read {
+    let db = (await Db.Open()).Unwrap();
+    let films = (await Load("data/films.tsv")).Unwrap();
+    Assert.Equal(await Keep(db, films), Ok(4803));
+    return db;
+}
+
+async List<int> LikedNow(Db db) uses Db.Read => (await Liked(db, Me())).Unwrap().Select(f => f.TmdbId);
+
+test "the database gives back what the file holds, in its order" {
+    let db = await Filled();
+    Assert.Equal(await Kept(db), Ok(4803L));
+    Assert.True((await All(db)).Unwrap() == (await Load("data/films.tsv")).Unwrap());
+}
+
+test "a film is liked once, and no longer" {
+    let db = await Filled();
+    let now = Instant.FromUnixMilliseconds(1_760_000_000_000L);
+    Assert.Equal(await Like(db, Me(), 19995, true, now), Ok(true));
+    Assert.Equal(await Like(db, Me(), 285, true, now.Plus(Duration.Seconds(5L))), Ok(true));
+    Assert.Equal(await Like(db, Me(), 19995, true, now.Plus(Duration.Seconds(9L))), Ok(true));
+    Assert.Equal(await LikedNow(db), [285, 19995]);
+    Assert.Equal(await Like(db, Me(), 285, false, now), Ok(true));
+    Assert.Equal(await LikedNow(db), [19995]);
+}
+
+test "a film that isn't there can't be liked" {
+    let db = await Filled();
+    Assert.Equal(await Like(db, Me(), 1, true, Instant.FromUnixMilliseconds(0L)), Ok(false));
+    Assert.Equal(await LikedNow(db), []);
+}

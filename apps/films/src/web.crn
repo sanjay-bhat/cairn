@@ -1,0 +1,83 @@
+// What the page asks for, and what it is told. A sentence is answered in `answer.crn`.
+
+using Std.Db;
+using Std.Fs;
+using Std.Http;
+using Std.Time;
+
+/// A film as the page shows it.
+public record Shown(int Id, string Title, int Year, double Average, int Votes, string Director, List<string> Genres, bool Liked);
+
+/// What a title came to: the film of that name with five like it, or, where there is none of
+/// that name, the films whose names are nearest.
+public record Found(Shown? Film, List<Shown> Others);
+
+record Likes(int Film, bool Liked);
+
+record Asked(string Words);
+
+/// What this program answers.
+public async Response Answer(Db db, Request request) uses Db, Fs.Read, Clock, Llm, Agent => match (request.Method, request.Path) {
+    ("GET", "/") => await Page("page/index.html", "text/html; charset=utf-8"),
+    ("GET", "/page.css") => await Page("page/page.css", "text/css; charset=utf-8"),
+    ("GET", "/page.js") => await Page("page/page.js", "text/javascript; charset=utf-8"),
+    ("GET", "/films") => match request.Query("like") {
+        Some(title) => Told((await LikeTitle(db, title)).Map(found => Response.Json(found))),
+        None => Response.Text("say which: /films?like=Inception").WithStatus(400),
+    },
+    ("GET", "/liked") => Told((await Favourites(db)).Map(films => Response.Json(films))),
+    ("POST", "/liked") => match request.Json<Likes>() {
+        Ok(asked) => match await Like(db, Me(), asked.Film, asked.Liked, Time.Now()) {
+            Ok(true) => Told((await Favourites(db)).Map(films => Response.Json(films))),
+            Ok(false) => Response.Text("there is no such film").WithStatus(404),
+            Err(why) => Broken($"{why}"),
+        },
+        Err(why) => Response.Invalid(why),
+    },
+    ("POST", "/ask") => match request.Json<Asked>() {
+        Ok(asked) => if (asked.Words.Trim() == "") Response.Text("say something").WithStatus(400) else Response.Events(Answered(db, Me(), asked.Words.Trim())),
+        Err(why) => Response.Invalid(why),
+    },
+    _ => Response.Status(404),
+};
+
+/// A file of the page's. Nothing on it can come from anywhere but here.
+async Response Page(string path, string kind) uses Fs.Read => match await Fs.ReadText(path) {
+    Ok(text) => Response.Text(text, kind)
+        .WithHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        .WithHeader("X-Content-Type-Options", "nosniff")
+        .WithHeader("Referrer-Policy", "no-referrer"),
+    Err(why) => Broken($"{why}"),
+};
+
+Response Told(Result<Response, DbError> answer) => match answer {
+    Ok(said) => said,
+    Err(why) => Broken($"{why}"),
+};
+
+Response Broken(string why) {
+    Log.Error("a request wasn't answered", error: why);
+    return Response.Text("something went wrong here").WithStatus(500);
+}
+
+async Result<Found, DbError> LikeTitle(Db db, string title) uses Db.Read {
+    let films = (await All(db))?;
+    let liked = ((await Liked(db, Me()))?).Select(f => f.TmdbId).ToSet();
+    return Ok(match Named(films, title) {
+        Some(i) => Found(
+            Some(AsShown(films[i], liked)),
+            Recommend(films, i, true, Idf(films)).Select(p => AsShown(films[p.Index], liked))),
+        None => Found(None, Nearest(films, title, 5).Select(i => AsShown(films[i], liked))),
+    });
+}
+
+async Result<List<Shown>, DbError> Favourites(Db db) uses Db.Read {
+    let films = (await Liked(db, Me()))?;
+    let ids = films.Select(f => f.TmdbId).ToSet();
+    return Ok(films.Select(f => AsShown(f, ids)));
+}
+
+/// A film as the page shows it, given which are liked.
+public Shown AsShown(Film f, Set<int> liked) => Shown(
+    f.TmdbId, f.Title, f.Year, f.VoteAverage, f.VoteCount, f.Director,
+    f.Genres.Split("|").Where(g => !g.IsEmpty), liked.Contains(f.TmdbId));

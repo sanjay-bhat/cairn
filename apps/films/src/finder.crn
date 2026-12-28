@@ -1,0 +1,92 @@
+// The agent that answers a sentence: "something like Inception, but older". It can look among
+// the films and at what this person likes, and it can't change anything.
+
+using Std.Agents;
+using Std.Db;
+
+/// What the agent is told of itself. It names a film by its number, so that the page can show
+/// the film itself, and a film that was made up has none to show.
+let Brief = """
+    You help somebody choose a film from a fixed list of 4,803 films, made up to 2016. You know the films only through your tools: use them before you answer, and never recommend a film they didn't give you.
+
+    - When they name a film, find it by its title first. If it isn't in the list, say so in your first sentence, then go by what you know of that film.
+    - "Older" and "newer" are about the year of the film they named.
+    - When they describe a film whose title they don't know, that film is the answer: find it, begin with it and its number, and add one or two like it.
+    - Otherwise recommend three to five films, best first, unless they asked for another number. If they named a film they want more like, leave that one out.
+    - After the title of every film in your answer that is in the list, write its number in square brackets: Memento [77]. Its year and rating are shown beside your answer, so give them only when asked.
+    - Write nothing before you use a tool. Once you have looked, answer in two to four short sentences of plain text: no list, no headings, and no asterisks round a title.
+    """;
+
+/// A film as the agent sees it.
+record Seen(int Id, string Title, int Year, double Rating, int Votes, string Director, List<string> Actors, List<string> Genres);
+
+/// What looking for a title came to.
+record Match(Seen? Film, List<string> NamesLikeIt);
+
+Seen AsSeen(Film f) => Seen(
+    f.TmdbId, f.Title, f.Year, f.VoteAverage, f.VoteCount, f.Director,
+    [f.Actor1, f.Actor2, f.Actor3].Where(a => !a.IsEmpty),
+    f.Genres.Split("|").Where(g => !g.IsEmpty));
+
+/// Find a film by its title. Where the list has none of that title, `film` is missing and
+/// `namesLikeIt` has the titles nearest to it, which may be other films altogether.
+[Tool]
+async Result<Match, DbError> FindFilm(
+    Db db,
+    /// The title alone, as in "The Godfather".
+    string title) uses Db.Read {
+    let films = (await All(db))?;
+    return Ok(match Named(films, title) {
+        Some(i) => Match(Some(AsSeen(films[i])), []),
+        None => Match(None, Nearest(films, title, 5).Select(i => $"{films[i].Title} ({films[i].Year})")),
+    });
+}
+
+/// The films most like one of the list, best first: by its director, its actors, what it is
+/// about and its genres, and by how well they are rated.
+[Tool]
+async Result<List<Seen>, DbError> FilmsLike(
+    Db db,
+    /// The number of the film, as `FindFilm` gives it.
+    int id,
+    /// Only films of this year or later.
+    int? from,
+    /// Only films of this year or earlier.
+    int? to) uses Db.Read {
+    let films = (await All(db))?;
+    let of = films.FindIndex(f => f.TmdbId == id);
+    return Ok(match of {
+        Some(i) => Alike(films, i, 10, f => f.Year >= (from ?? 0) && f.Year <= (to ?? 9999)).Select(AsSeen),
+        None => [],
+    });
+}
+
+/// Search the list, best rated first. Give one or more of these; a film has to fit them all.
+[Tool]
+async Result<List<Seen>, DbError> SearchFilms(
+    Db db,
+    /// One genre, such as "Comedy", "Science Fiction", "Horror", "Animation" or "Thriller".
+    string? genre,
+    /// Somebody who directed it or is one of its three leading actors.
+    string? person,
+    /// A word or two on what it is about, such as "heist" or "time travel".
+    string? about,
+    /// Only films of this year or later.
+    int? from,
+    /// Only films of this year or earlier.
+    int? to) uses Db.Read => (await Search(db, genre ?? "", person ?? "", about ?? "", from ?? 0, to ?? 9999)).Map(films => films.Select(AsSeen));
+
+/// The films this person has said they like, the newest first.
+[Tool]
+async Result<List<Seen>, DbError> LikedFilms(Db db, Person me) uses Db.Read
+    => (await Liked(db, me)).Map(films => films.Select(AsSeen));
+
+/// A conversation with the agent, for one person.
+public Chat Finder(Db db, Person me) uses Db.Read => Chat(
+    tools: [
+        FindFilm with { db = db },
+        FilmsLike with { db = db },
+        SearchFilms with { db = db },
+        LikedFilms with { db = db, me = me },
+    ],
+    system: Brief);

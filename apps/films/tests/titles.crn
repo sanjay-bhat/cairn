@@ -2,22 +2,22 @@
 // does: an edit distance over the longer title's length in UTF-8 bytes.
 
 // `tests/files/data/films.tsv` is a copy of `data/films.tsv`: a test finds its files there.
-async List<Film> All() uses Fs.Read => (await Load("data/films.tsv")).Unwrap();
+async List<Film> InFile() uses Fs.Read => (await Load("data/films.tsv")).Unwrap();
 
 test "a title is found whatever its case and the spaces around it" {
-    let films = await All();
+    let films = await InFile();
     let i = FindByTitle(films, "  the dark knight RISES ") ?? -1;
     Assert.Equal("The Dark Knight Rises", films[i].Title);
 }
 
 test "a title typed with a slip finds the film it is nearest to" {
-    let films = await All();
+    let films = await InFile();
     let i = FindByTitle(films, "Incepton") ?? -1;
     Assert.Equal("Inception", films[i].Title);
 }
 
 test "a title like none of them finds nothing" {
-    Assert.Equal(None, FindByTitle(await All(), "qqqqqqqqqqqqqqqqqqqq"));
+    Assert.Equal(None, FindByTitle(await InFile(), "qqqqqqqqqqqqqqqqqqqq"));
 }
 
 test "how alike two titles are" {
@@ -32,4 +32,12 @@ test "how alike two titles are" {
 test "a sequel is more than half alike" {
     Assert.True(IsSequel("Toy Story", "Toy Story 2"));
     Assert.False(IsSequel("Alien", "Heat"));
+}
+
+test "a film that isn't there is said to be missing, with the names nearest to it" {
+    let films = await InFile();
+    Assert.Equal(None, Named(films, "Heat"));
+    Assert.Equal(["The Heat", "Heist"], Nearest(films, "Heat", 2).Select(i => films[i].Title));
+    Assert.Equal([], Nearest(films, "something like Inception, but older", 5));
+    Assert.Equal([], Nearest(films, "  ", 5));
 }

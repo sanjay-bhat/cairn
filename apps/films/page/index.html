@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Films like it</title>
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Films like it</h1>
+  <p>Name a film you liked. Or say what you're in the mood for.</p>
+  <form id="ask" autocomplete="off">
+    <label for="words">A film, or a sentence</label>
+    <div class="line">
+      <input id="words" name="words" maxlength="400" placeholder="Inception" autofocus>
+      <button>Find</button>
+    </div>
+    <p class="hint">A title is looked up here and costs nothing. A sentence, like <button type="button" class="try">something like Inception, but older</button>, goes to a model, on your key.</p>
+  </form>
+</header>
+<main>
+  <section id="answer" aria-live="polite"></section>
+  <section id="kept" hidden>
+    <h2>Films you like</h2>
+    <ul class="films"></ul>
+  </section>
+</main>
+</body>
+</html>

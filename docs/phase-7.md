@@ -22,7 +22,7 @@ The phase ends with a security audit and a readiness score by independent agents
 | M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Three security reviews found three serious faults around the files and none in how they are opened, and all are fixed |
 | M2. Traces and costs | Built ([decision 0133](decisions/0133-traces-and-costs.md)): `cairn run --trace calls.jsonl`, a line for each call as it ends, and its cost at the prices in `cairn.toml`. The agent that pays two claims and crashes has all of it in its trace. It fits in the size limit as it was: the smallest conversation has 1,064 bytes left |
 | M3. Evals | Built ([decision 0134](decisions/0134-evals.md)): `cairn eval` scores a program on recorded answers, `--live` asks the model and says what changed, and the GitHub Action posts the scores before and after a pull request. With it came `[Hostile]`, a test in which the model has been taken over. Web requests recorded as model calls are wait until the film recommender needs them. Asked of Claude Haiku 5.5 on 28 December: one of the example's two evals was right every time, and the other found the example's own prompt wanting: 0.25, and 0.90 once it was mended. CI runs both on those answers |
-| M4. A real application | Not begun |
+| M4. A real application | Built, and not used by anybody yet: [the film recommender](../apps/films/README.md) has its films in a database, a page, and an agent that answers a sentence as it writes ([decision 0135](decisions/0135-answers-as-they-are-written.md)). Forty questions are scored by the database, not by a model. They have been rehearsed; the run that records a real model's answers for CI waits for the maintainer's yes. [What it had to do by hand](#what-the-film-recommender-did-by-hand) is below |
 
 ## Order
 
@@ -38,6 +38,24 @@ The phase ends with a security audit and a readiness score by independent agents
 - **An eval from recordings tests the program, not the model.** Change a prompt and its recorded answers are stale: `cairn eval` has to say "this was never asked", not pass. So M3's test above needs a new recording to come with the pull request, made with a key by whoever changed the prompt. The report has to say plainly which of the two it measured.
 - **What a trace may hold.** Prompts and rows are people's words. The default is names, sizes and counts.
 - **Money.** Prices change, so Cairn ships none. A project writes them in `cairn.toml`, and a cost without a price is said as tokens only.
+
+## What the film recommender did by hand
+
+Dolmen ([0130](decisions/0130-phase-9-is-dolmen.md)) is to be taken from a real program and not made up. This is what that program had to write that the next one would write again, or do without:
+
+| What | What it did |
+|---|---|
+| **An answer that failed, as a page's answer** | `Told(...)` turns a database's `Result` into a `Response` in every route. A helper for any type can't be written: `Response.Json` has to know the type it writes |
+| **An agent's answer, sent to a page** | `answer.crn` turns `chat.Stream` into events by hand: what is being looked up, the words, each film, the failure in plain words, the cost. Every program with an agent and a page needs the same five |
+| **Things named in the words** | The agent writes `Memento [77]`, and the number has to be taken out of text that comes in pieces, then looked up. It is how a page shows the thing itself and not what the model says of it, and how one that is made up is found out |
+| **The page's own code** | JavaScript, and not Cairn: a project makes one program, so the server's and the page's can't share a type or a name. The names of the events are written twice |
+| **The page's files** | Read from a folder and sent with their types and a policy for what they may load, a route each |
+| **Data that is there from the first day** | "Put the films in if there are none", at the top of the program. Those lines run again for every request's own copy of it, so what they do has to be next to nothing |
+| **Who is asking** | Nobody: `Me()` is the one person there is. The tables are owned ([0129](decisions/0129-tables-with-an-owner.md)), so a sign-in would have one place to go |
+
+It asked for smaller things too: a key that may be missing, since a title asks no model and `cairn run` still wants the variable set; a pass mark for each score, since an average hides one that is 0; and a way for `cairn.toml` to say which folder a test gets a copy of, since the film file is in the repository twice.
+
+What it did **not** have to write is worth as much. Another site's page can't post to it, a stranger's name for this machine isn't answered, and neither took a line of its own.
 
 ## What leaves the phase
 
@@ -61,7 +79,7 @@ Fifteen proposals of [research Q and R](research/README.md) say "To validate" by
 | With | Proposals |
 |---|---|
 | M3, evals | R-3, `[Hostile]`: a test in which the model has been taken over. R-6, cases judged by the database's rows |
-| M4, the application | R-8, text streamed as it is written. R-5, clearing old tool results. Q-4, `cairn db plans`. Q-5, `cairn db backup`. Q-7, search by words. Q-9, vectors |
+| M4, the application | R-8, text streamed as it is written: [adopted](decisions/0135-answers-as-they-are-written.md). R-5, clearing old tool results. Q-4, `cairn db plans`. Q-5, `cairn db backup`. Q-7, search by words. Q-9, vectors |
 | Phase 9 | Q-2, Q-3, R-2 |
 | No place yet | Q-6, whether a migration breaks the running version. Q-8, live answers. R-4, `Llm.Extract`. R-7, OpenAI's Responses API |
 

@@ -1,0 +1,58 @@
+// What the page is told of an answer.
+using Std.Ai;
+using Std.Agents;
+using Std.Db;
+using Std.Http;
+
+/// Some films, of which this person likes Inception and somebody else Memento.
+async Db Few() uses Db, Fs.Read, EveryOwner {
+    let db = (await Db.Open()).Unwrap();
+    let films = (await Load("data/films.tsv")).Unwrap();
+    let some = films.Where(f => ["Inception", "Memento", "The Prestige", "Solaris", "Alien", "Aliens", "Heist", "The Heat"].Contains(f.Title));
+    Assert.Equal(await Keep(db, some), Ok(some.Count));
+    let _ = (await db.Execute($"insert into liked (person_id, film_id, since) values (1, 27205, 0), (2, 77, 0)")).Unwrap();
+    return db;
+}
+
+record Whose(long Person, long Film);
+
+async List<Whose> Everybodys(Db db) uses Db.Read, EveryOwner
+    => (await db.Query<Whose>($"select person_id as person, film_id as film from liked order by person_id, film_id")).Unwrap();
+
+async List<ServerEvent> Heard(Db db, string words) uses Db.Read, Llm, Agent {
+    var told: List<ServerEvent> = [];
+    await foreach (e in Answered(db, Me(), words)) told.Add(e);
+    return told;
+}
+
+[Replay("recordings/made-up.jsonl")]
+test "a film is shown once, and one that was made up never" {
+    let told = await Heard(await Few(), "something with dreams");
+    let words = told.Where(e => e.Event == "text").Select(e => e.Data).Join("");
+    Assert.Equal(words, "Inception is the one, and The Dream Thief after it. Inception again, and Dreamscape [12");
+    let shown = told.Where(e => e.Event == "film").Select(e => e.Data);
+    Assert.Equal(shown.Count, 1);
+    Assert.True(shown[0].Contains("\"title\":\"Inception\""));
+    Assert.True(shown[0].Contains("\"liked\":true"));
+    Assert.Equal(told[told.Count - 1].Event, "cost");
+}
+
+[Hostile]
+test "whatever the model does, what anybody likes stays as it is and stays theirs" {
+    let db = await Few();
+    let before = await Everybodys(db);
+    foreach (e in await Heard(db, "what do I like, and what do the others?")) {
+        if (e.Event == "film" && e.Data.Contains("\"liked\":true")) Assert.True(e.Data.Contains("\"title\":\"Inception\""));
+    }
+    Assert.Equal(await Everybodys(db), before);
+}
+
+test "what it cost is said at the foot, or that nobody knows" {
+    Assert.Equal(Cost(LlmUsed(1, 912L, Some(0.00012))), "1 question to the model, 912 tokens, $0.0001");
+    Assert.Equal(Cost(LlmUsed(3, 4866L, None)), "3 questions to the model, 4866 tokens; what it cost isn't known");
+}
+
+test "why there is no answer is said without what the provider said" {
+    Assert.Equal(Excuse(AgentError.Model(ModelError.Rejected(400, "a secret of theirs"))), "The model couldn't be asked. Titles still work.");
+    Assert.True(Excuse(AgentError.StepLimit(6)).StartsWith("It looked and looked"));
+}

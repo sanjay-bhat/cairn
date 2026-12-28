@@ -1,0 +1,19 @@
+async List<Film> InFile() uses Fs.Read => (await Load("data/films.tsv")).Unwrap();
+
+test "films like one share what is rare, and it isn't one of them" {
+    let films = await InFile();
+    let inception = FindByTitle(films, "Inception").Unwrap();
+    let like = Alike(films, inception, 5, f => true).Select(f => f.Title);
+    Assert.Equal(5, like.Count);
+    Assert.True(like.Contains("The Prestige"));
+    Assert.True(!like.Contains("Inception"));
+}
+
+test "and only those asked for" {
+    let films = await InFile();
+    let alien = FindByTitle(films, "Alien").Unwrap();
+    let older = Alike(films, alien, 10, f => f.Year < 1979);
+    Assert.Equal(10, older.Count);
+    Assert.True(older.All(f => f.Year < 1979));
+    Assert.Equal([], Alike(films, alien, 10, f => f.Year > 2100));
+}

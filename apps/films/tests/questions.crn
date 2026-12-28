@@ -1,0 +1,55 @@
+// How good the answers are, judged by the database and not by the words: every film an answer
+// names is looked up, and has to be what was asked for.
+using Std.Ai;
+using Std.Agents;
+using Std.Db;
+using Std.Time;
+
+/// A question, and what an answer to it has to hold: what each film named has to be, one it
+/// has to leave out, one it has to find, words it has to say, or the film it has to say isn't
+/// here. `Nothing` is for a question that isn't about films.
+record Question(string Words, string? Genre, string? Person, int? From, int? To, string? Not, string? Finds, string? Says, string? Missing, bool? Nothing);
+
+bool Fits(Film f, Question asked) => (asked.Genre is None || f.Genres.Split("|").Contains(asked.Genre ?? ""))
+    && (asked.Person is None || [f.Director, f.Actor1, f.Actor2, f.Actor3].Contains(asked.Person ?? ""))
+    && f.Year >= (asked.From ?? 0) && f.Year <= (asked.To ?? 9999);
+
+/// Whether these words say there is no such film here.
+bool SaysNo(string text) => ["isn't", "is not", "not in", "no film", "doesn't have", "don't have", "couldn't find", "can't find", "not here", "not among"].Any(no => text.Contains(no));
+
+[Pass(min: 0.95)]
+eval "questions" foreach (row in Dataset.Csv<Question>("evals/questions.csv")) {
+    let db = (await Db.Open()).Unwrap();
+    let films = (await Load("data/films.tsv")).Unwrap();
+    let _ = (await Keep(db, films)).Unwrap();
+    let _ = (await Like(db, Me(), 27205, true, Instant.FromUnixMilliseconds(0L))).Unwrap();
+
+    var text = "";
+    var named: List<int> = [];
+    await foreach (step in Ask(db, Me(), row.Words)) {
+        match step {
+            Step.Looking(_) => { }
+            Step.Words(words) => text += words,
+            Step.Names(film) => named.Add(film),
+            Step.Failed(why) => panic($"{why}"),
+        }
+    }
+
+    let found = named.ToSet().ToList().Select(id => films.Find(f => f.TmdbId == id));
+    let there = films.Where(f => named.Contains(f.TmdbId));
+    Score.True("no film is made up", found.All(f => f is Some(_)));
+    Score.True("plain text", !text.Contains("*") && !text.Contains("\n- ") && !text.Contains("#"));
+    if (row.Nothing == Some(true)) {
+        Score.Exact("no films when none were asked for", there.Count, 0);
+        return;
+    }
+    let choosing = row.Genre is Some(_) || row.Person is Some(_) || row.From is Some(_) || row.To is Some(_) || row.Not is Some(_);
+    if (choosing) {
+        let fit = there.Where(f => Fits(f, row)).Count;
+        Score.Of("films that fit", if (there.Count == 0) 0.0 else double(fit) / double(there.Count));
+    }
+    if (row.Not is Some(title)) Score.True("not the one they named", !there.Any(f => f.Title == title));
+    if (row.Finds is Some(title)) Score.True("the film they meant", there.Any(f => f.Title == title));
+    if (row.Says is Some(words)) Score.True("the fact they asked for", text.Contains(words));
+    if (row.Missing is Some(title)) Score.True("says it isn't here", text.Contains(title) && SaysNo(text));
+}

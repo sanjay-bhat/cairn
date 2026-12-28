@@ -117,8 +117,7 @@ const KNOWN: &[(&str, &str)] = &[
 /// Names from the standard library's later phases: modules and types with no signatures
 /// yet (`check/ty.rs`, `STD_VALUES` and `STD_TYPES`).
 const LATER: &[&str] = &[
-    "Dataset", "Schema", "Score", "Std", "Task", "Display", "From", "Iterable", "JsValue",
-    "Stream", "async", "await",
+    "Schema", "Std", "Task", "Display", "From", "Iterable", "JsValue", "Stream", "async", "await",
 ];
 
 // ------------------------------------------------------------------------------ chance

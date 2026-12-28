@@ -593,7 +593,7 @@ Everything below comes after the first release, in the order people ask for it. 
 |---|---|---|
 | 7.1 | Files, arguments and standard input | A program is given a folder, and can read and write there and nowhere else |
 | 7.2 | A trace of every call, with its cost | Each run can say what it called, how long it took, how many tokens it used and what they cost |
-| 7.3 | `eval` blocks | Run a prompt over a file of examples and score each answer. CI answers them from recordings: fast, free, repeatable |
+| 7.3 | `eval` blocks | Run a prompt over a file of examples and score each answer. CI answers them from recordings: fast, free, repeatable. And a test that asks what a program does when its model has turned on it |
 | 7.4 | The film recommender | A real application, with a database, a page and an agent, that the other three are used on |
 
 **Done when:** CI runs the evals offline, from recordings.

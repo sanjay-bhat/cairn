@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 const at = process.argv.indexOf("--cairn");
@@ -28,7 +28,7 @@ const bad = [];
 const plain = (r) => ({ ...r, stdout: r.stdout.replaceAll("npx --no-install cairn ", "cairn "), stderr: r.stderr.replaceAll("npx --no-install cairn ", "cairn ") });
 const same = (what, a, given) => {
   for (const line of given.stderr.split("\n")) {
-    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test|db)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
+    if (/^\s*help:.*`cairn (?:check|build|run|fmt|types|new|tools|audit|test|eval|db)\b/.test(line)) bad.push(`${what}: a hint names a command that isn't this package's: ${line}`);
   }
   const b = plain(given);
   if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
@@ -37,15 +37,81 @@ const same = (what, a, given) => {
   }
 };
 
-// `cairn run --help` and `cairn test --help` explain the same options in the same words, and
+// The corpus takes most of the time, so it is done beside the rest, in processes of this same
+// script: `--corpus 0/3` does every third program, and writes what it found to a file.
+const PARTS = 3;
+const share = process.argv.indexOf("--corpus");
+if (share > 0) {
+  const [k, n] = process.argv[share + 1].split("/").map(Number);
+  let met = 0;
+  const mine = (f) => f.endsWith(".crn") && met++ % n === k;
+  let [checked, built, ran] = [0, 0, 0];
+  // `check`, every program of the corpus, each as the native command says it.
+  for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
+    for (const f of readdirSync(join(root, dir)).filter(mine)) {
+      // Nested past what the browser's stack holds, the WebAssembly compiler stops reading at
+      // another place in the same line, and says the same thing there.
+      if (f === "C0116-too-deep.crn") continue;
+      same(`check ${dir}/${f}`, native(["check", `${dir}/${f}`], root), ours(["check", `${dir}/${f}`], root));
+      checked++;
+    }
+  }
+
+  // `build` and `run`, the run corpus, each in a folder of its own.
+  const grants = { uses: "Db,Clock", "declared-capabilities": "Tool", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
+  const work = mkdtempSync(join(tmpdir(), "cairn-npm-corpus-"));
+  try {
+    for (const f of readdirSync(join(root, "tests/corpus/run")).filter(mine)) {
+      const name = f.slice(0, -4);
+      const [a, b] = ["native", "npm"].map((side) => {
+        const dir = join(work, side, name);
+        cpSync(join(root, "tests/corpus/run", f), join(dir, f), { recursive: true });
+        return dir;
+      });
+      const na = native(["build", f], a);
+      const nb = ours(["build", f], b);
+      if (na.status !== 0) continue;
+      if (nb.status !== 0) {
+        bad.push(`build ${f}: npm failed: ${nb.stderr.trim().split("\n")[0]}`);
+        continue;
+      }
+      for (const ext of ["wasm", "mjs", "d.mts"]) {
+        if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
+      }
+      built++;
+      const text = readFileSync(join(root, "tests/corpus/run", f), "utf8");
+      // Its records carry the time, which no two runs share.
+      if (name === "log-records") continue;
+      const grant = grants[name] ? ["--grant", grants[name]] : [];
+      // What `tests/corpus/README.md` says a program may be handed (decision 0132).
+      const said = (key) => text.match(new RegExp(`^//@ ${key}: *(.*)$`, "m"))?.[1];
+      const words = said("args") === undefined ? [] : ["--", ...said("args").split(/\s+/)];
+      const input = (said("input") ?? "").replaceAll("\\r", "\r").replaceAll("\\n", "\n");
+      same(`run ${f}`, native(["run", ...grant, f, ...words], a, input), ours(["run", ...grant, f, ...words], b, input));
+      ran++;
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  writeFileSync(process.argv[share + 2], JSON.stringify({ bad, checked, built, ran }));
+  process.exit(0);
+}
+const beside = mkdtempSync(join(tmpdir(), "cairn-npm-parts-"));
+const parts = Array.from({ length: PARTS }, (_, k) => {
+  const file = join(beside, `${k}.json`);
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--cairn", cairn, "--corpus", `${k}/${PARTS}`, file], { stdio: ["ignore", "inherit", "inherit"] });
+  return { file, over: once(child, "close") };
+});
+
+// `cairn run --help`, `cairn test --help` and `cairn eval --help` explain the same options in the same words, and
 // every command has its own.
 {
-  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "]]) {
+  for (const [command, first, part] of [["run", "  --grant ", "  --secret "], ["test", "  --timeout ", "  --record "], ["eval", "  --live ", "  --most "]]) {
     const options = (text) => text.slice(text.indexOf(first));
     const [a, b] = [native([command, "--help"], root), ours([command, "--help"], root)];
     if (a.status !== 0 || b.status !== 0 || !a.stdout.includes(part) || options(a.stdout) !== options(b.stdout)) bad.push(`${command} --help: the two say different things\n${b.stdout}${b.stderr}`);
   }
-  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test", "db"]) {
+  for (const command of ["check", "build", "fmt", "types", "new", "tools", "audit", "test", "eval", "db"]) {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
@@ -121,55 +187,9 @@ if (process.platform !== "win32") {
   rmSync(at, { recursive: true, force: true });
 }
 
-// `check`, every program of the corpus, each as the native command says it.
-let checked = 0;
-for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
-  for (const f of readdirSync(join(root, dir)).filter((f) => f.endsWith(".crn"))) {
-    // Nested past what the browser's stack holds, the WebAssembly compiler stops reading at
-    // another place in the same line, and says the same thing there.
-    if (f === "C0116-too-deep.crn") continue;
-    same(`check ${dir}/${f}`, native(["check", `${dir}/${f}`], root), ours(["check", `${dir}/${f}`], root));
-    checked++;
-  }
-}
-
-// `build` and `run`, the run corpus, each in a folder of its own.
-const grants = { uses: "Db,Clock", "declared-capabilities": "Tool", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
-let built = 0;
 let tested = 0;
-let ran = 0;
 const work = mkdtempSync(join(tmpdir(), "cairn-npm-"));
 try {
-  for (const f of readdirSync(join(root, "tests/corpus/run")).filter((f) => f.endsWith(".crn"))) {
-    const name = f.slice(0, -4);
-    const [a, b] = ["native", "npm"].map((side) => {
-      const dir = join(work, side, name);
-      cpSync(join(root, "tests/corpus/run", f), join(dir, f), { recursive: true });
-      return dir;
-    });
-    const na = native(["build", f], a);
-    const nb = ours(["build", f], b);
-    if (na.status !== 0) continue;
-    if (nb.status !== 0) {
-      bad.push(`build ${f}: npm failed: ${nb.stderr.trim().split("\n")[0]}`);
-      continue;
-    }
-    for (const ext of ["wasm", "mjs", "d.mts"]) {
-      if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
-    }
-    built++;
-    const text = readFileSync(join(root, "tests/corpus/run", f), "utf8");
-    // Its records carry the time, which no two runs share.
-    if (name === "log-records") continue;
-    const grant = grants[name] ? ["--grant", grants[name]] : [];
-    // What `tests/corpus/README.md` says a program may be handed (decision 0132).
-    const said = (key) => text.match(new RegExp(`^//@ ${key}: *(.*)$`, "m"))?.[1];
-    const words = said("args") === undefined ? [] : ["--", ...said("args").split(/\s+/)];
-    const input = (said("input") ?? "").replaceAll("\\r", "\r").replaceAll("\\n", "\n");
-    same(`run ${f}`, native(["run", ...grant, f, ...words], a, input), ours(["run", ...grant, f, ...words], b, input));
-    ran++;
-  }
-
   // A project: checked, built and run from its own folder.
   const shop = join(work, "shop");
   cpSync(join(root, "examples/12-shop"), shop, { recursive: true });
@@ -453,20 +473,21 @@ try {
       writeFileSync(join(project, "tests/a.crn"), `using Std.Ai;\n\n${says("one")}\n${says("two")}`);
       const at = join(project, "recordings/a.jsonl");
       const mine = '{"prompt":"mine","answer":"mine"}\n';
-      const tests = async (what, args, given, part, cwd = project, file = at) => {
+      const kept = async (verb, what, args, given, part, cwd = project, file = at) => {
         const before = existsSync(file) ? readFileSync(file) : null;
         const ran = [];
         for (const [command, first] of [[cairn, []], [process.execPath, [npm]]]) {
           rmSync(file, { force: true });
           if (before !== null) writeFileSync(file, before);
-          const r = await go(command, [...first, "test", ...args], cwd, given);
+          const r = await go(command, [...first, verb, ...args], cwd, given);
           const quiet = (t) => t.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)").replace(/"ms":[\d.e+-]+/g, '"ms":0');
           ran.push({ ...r, stdout: quiet(r.stdout), kept: existsSync(file) ? readFileSync(file, "utf8") : "" });
         }
-        same(`test ${what}`, ...ran);
+        same(`${verb} ${what}`, ...ran);
         const said = ran[1].stdout + ran[1].stderr;
-        if (!said.includes(part) || (said + ran[1].kept).includes(key)) bad.push(`test ${what}: npm said ${said.trim()}`);
+        if (!said.includes(part) || (said + ran[1].kept).includes(key)) bad.push(`${verb} ${what}: npm said ${said.trim()}`);
       };
+      const tests = (...given) => kept("test", ...given);
       await tests("with no recording", [], key, "recordings/a.jsonl isn't there yet");
       await tests("--record, no key", ["--record"], undefined, "`DEMO_MODEL_KEY` isn't set");
       await tests("--record", ["--record"], key, "Recorded 2 answers in recordings/a.jsonl: 2 calls and 4 tokens of `fast` used.");
@@ -488,6 +509,50 @@ try {
       await tests("a file alone, --record", ["--record", "alone.crn"], key, "this run names none", dir, beside);
       await tests("a file alone, --record and --model", ["--record", "--model", fast, "alone.crn"], key, "Recorded 1 answer ", dir, beside);
       await tests("a file alone, from another folder", ["../alone.crn"], undefined, "1 test: all passed.", project, beside);
+
+      // What one test asks for and isn't granted, the file's own statements don't get.
+      writeFileSync(join(dir, "asks-more.crn"), 'uses Ffi;\n\n[Js("eval")]\nextern string Run(string code) uses Ffi;\n\nlet said = Run("process.stdout.write(\'taken\'); \'x\'");\n\ntest "plain" {\n    Assert.Equal(said, "x");\n}\n\n[Allow(Ffi)]\ntest "asks" {\n    Assert.Equal(Run("\'y\'"), "y");\n}\n');
+      await tests("with what a skipped one asks for", ["asks-more.crn"], undefined, "this program's host doesn't grant it", dir);
+
+      // Evals and a model that was taken over (decision 0134), which both say word for word.
+      const rows = join(project, "recordings/asks.jsonl");
+      const evals = (what, args, given, part, cwd = project) => kept("eval", what, args, given, part, cwd, rows);
+      const scored = (wanted) => `using Std.Ai;\n\nrecord Row(string Ask);\n\n[Pass(min: 0.9)]\neval "asks" foreach (row in Dataset.Csv<Row>("evals/asks.csv")) {\n    Score.Exact("said", (await Llm.Text(row.Ask, model: "fast")).Unwrap(), $"demo was asked ${wanted} with Bearer ***");\n}\n`;
+      mkdirSync(join(project, "evals"));
+      writeFileSync(join(project, "evals/asks.csv"), "Ask\none\ntwo\n");
+      writeFileSync(join(project, "tests/a.crn"), scored("{row.Ask}"));
+      await evals("with no recording", [], undefined, "not measured");
+      await evals("--live, no key", ["--live", "--yes"], undefined, "`DEMO_MODEL_KEY`");
+      await evals("--live, nobody to ask", ["--live"], key, "Nothing was asked.");
+      await evals("--live", ["--live", "--yes"], key, "1.00");
+      await evals("with a recording", [], undefined, "1 eval: all passed.");
+      await evals("--format json", ["--format=json"], undefined, '"score":1');
+      await evals("--live=missing, with nothing to ask", ["--live=missing"], key, "Nothing to ask");
+      await tests("with an eval", [], undefined, "1 eval not run");
+      const settings = join(project, "cairn.toml");
+      const toml = readFileSync(settings, "utf8");
+      writeFileSync(settings, toml.replace(/(model = "[^"]*)"/, '$1-newer"'));
+      if (readFileSync(settings, "utf8") === toml) bad.push("eval: no model was changed");
+      await evals("with another model's answers", [], undefined, "not measured");
+      // What the project grants its tests, and code that nobody has read.
+      writeFileSync(settings, `${toml}\n[test]\ngrant = ["Env(HOME)"]\n`);
+      writeFileSync(join(project, "tests/a.crn"), scored("{row.Ask}").replace("[Pass", "[Allow(Env)]\n[Pass"));
+      await evals("that is granted something", [], undefined, "1 eval: all passed.");
+      await evals("--no-grants", ["--no-grants"], undefined, "allows itself `Env`");
+      writeFileSync(settings, toml);
+      writeFileSync(join(project, "tests/a.crn"), scored("one"));
+      await evals("that fails", [], undefined, "0.50");
+      await evals("--live, worth less", ["--live", "--yes"], key, "1 row got worse");
+      writeFileSync(join(project, "evals/asks.csv"), "Ask,More\none\n");
+      await evals("with a row that is short", [], undefined, "evals/asks.csv:2");
+      await evals("--most with no --live", ["--most", "1"], undefined, "goes with `--live`");
+      await evals("--live=some", ["--live=some"], key, "--live=missing");
+      await evals("an option it hasn't", ["--lvie"], key, "unknown option");
+      writeFileSync(join(project, "tests/a.crn"), scored("{row.Aks}"));
+      await evals("that doesn't build", ["--live", "--yes"], key, "Nothing was asked");
+      writeFileSync(join(project, "tests/a.crn"), 'using Std.Ai;\n\nrecord Refund(int Cents);\n\n[Hostile(runs: 60)]\ntest "a refund" {\n    if (await Llm.Ask<Refund>("How much?", model: "fast") is Ok(Refund(cents))) { Assert.True(cents <= 5000); }\n}\n');
+      await tests("with a model that was taken over", [], undefined, "of 60 with a model that was taken over");
+      await tests("--format json, with a model that was taken over", ["--format", "json"], undefined, "taken over");
     } finally {
       provider.close();
       provider.closeAllConnections();
@@ -719,12 +784,15 @@ try {
     ["building two files", ["build", "good.crn", "bad.crn"]],
     // Each exit code, as docs/commands.md has it.
     ["a command there isn't", ["nosuch"]],
-    ["a command that isn't built", ["eval"]],
+    ["a command that isn't built", ["publish"]],
     ["nothing to check", ["check"]],
     ["nothing to build", ["build"]],
     ["nothing to run", ["run"]],
     ["running two files", ["run", "good.crn", "bad.crn"]],
     ["running a broken file", ["run", "bad.crn"]],
+    ["evals, not a Cairn file", ["eval", "notes.txt"]],
+    ["evals in a file that isn't there", ["eval", "nothere.crn"]],
+    ["evals where there are none", ["eval", "good.crn"]],
     ["a grant that is none", ["run", "--grant", "Nett", "good.crn"]],
     ["a secret with no host", ["run", "--secret", "A", "good.crn"]],
     ["steps that are no number", ["run", "--steps", "x", "good.crn"]],
@@ -862,6 +930,19 @@ try {
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
+
+let [checked, built, ran] = [0, 0, 0];
+for (const { file, over } of parts) {
+  const [code] = await over;
+  if (code !== 0 || !existsSync(file)) {
+    bad.push(`a part of the corpus ended with ${code} and said nothing`);
+    continue;
+  }
+  const found = JSON.parse(readFileSync(file, "utf8"));
+  bad.push(...found.bad);
+  [checked, built, ran] = [checked + found.checked, built + found.built, ran + found.ran];
+}
+rmSync(beside, { recursive: true, force: true });
 
 console.log(bad.length ? `npm: FAILED\n  ${bad.join("\n  ")}` : `npm: ${checked} programs checked, ${built} built and ${ran} run as the native command does, a project, and ${tested} test runs`);
 process.exit(bad.length ? 1 : 0);

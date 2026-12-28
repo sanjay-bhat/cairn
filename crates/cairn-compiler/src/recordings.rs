@@ -31,6 +31,36 @@ pub struct Asking {
     pub record: Option<Record>,
     /// `--model`, each as it was given. One named here wins over the project's.
     pub models: Vec<Model>,
+    /// The evals are run, and not the tests (decision 0134).
+    pub evals: Option<Evals>,
+}
+
+/// What `cairn eval` was told of a run that asks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Evals {
+    /// `--most 0.50`: the dollars it may cost.
+    pub most: Option<f64>,
+    /// Those that the runs before this one, of the same command, have cost.
+    pub paid: f64,
+}
+
+impl Asking {
+    /// What the next run is told, after `results`: `--most` is for all that a command asks,
+    /// and each project has a run of its own.
+    pub fn after(&self, results: &[(String, crate::testing::FileResult)]) -> Asking {
+        let mut next = self.clone();
+        if let Some(evals) = &mut next.evals {
+            evals.paid = crate::evals::paid(results);
+        }
+        next
+    }
+
+    /// The tests this run runs, and the others.
+    pub fn chosen(&self, tests: Vec<TestInfo>) -> (Vec<TestInfo>, Vec<TestInfo>) {
+        tests
+            .into_iter()
+            .partition(|t| t.eval.is_some() == self.evals.is_some())
+    }
 }
 
 /// What the runner of one module of tests is told of recordings.
@@ -46,6 +76,9 @@ pub struct Asks {
     pub partial: Vec<String>,
     /// What the project's secrets are called.
     pub secrets: Vec<String>,
+    /// The dollars it may cost, where that was said, and those that are gone.
+    pub most: Option<f64>,
+    pub paid: f64,
 }
 
 impl Asks {
@@ -62,6 +95,8 @@ impl Asks {
             record: asking.record,
             partial: Vec::new(),
             secrets: Vec::new(),
+            most: asking.evals.and_then(|e| e.most),
+            paid: asking.evals.map_or(0.0, |e| e.paid),
         }
     }
 
@@ -71,8 +106,21 @@ impl Asks {
         models.chain(self.secrets.iter().map(String::as_str))
     }
 
+    /// Where its files are, and how their names start.
+    pub fn place(&self) -> String {
+        let shown = match self.root.trim_end_matches('/') {
+            "" | "." if !self.root.starts_with('/') => String::new(),
+            root => format!("{}/", root.replace('\\', "/")),
+        };
+        format!(
+            "{{ root: {}, shown: {} }}",
+            json_str(&self.root),
+            json_str(&shown)
+        )
+    }
+
     /// `null`, or what `recordings.mjs` is given.
-    fn js(&self) -> String {
+    pub fn js(&self) -> String {
         let models: Vec<String> = self
             .models
             .iter()
@@ -88,20 +136,28 @@ impl Asks {
                         out.push_str(&format!(", {what}: {}", json_str(value)));
                     }
                 }
+                if let Some(p) = &m.price {
+                    out.push_str(&format!(", price: {{ in: {}, out: {}", p.input, p.output));
+                    for (what, dollars) in
+                        [("cacheRead", p.cache_read), ("cacheWrite", p.cache_write)]
+                    {
+                        if let Some(dollars) = dollars {
+                            out.push_str(&format!(", {what}: {dollars}"));
+                        }
+                    }
+                    out.push_str(" }");
+                }
                 out + &format!(", calls: {}, tokens: {} }}", m.calls, m.tokens)
             })
             .collect();
-        let shown = match self.root.trim_end_matches('/') {
-            "" | "." if !self.root.starts_with('/') => String::new(),
-            root => format!("{}/", root.replace('\\', "/")),
-        };
         let partial: Vec<String> = self.partial.iter().map(|p| json_str(p)).collect();
         format!(
-            "{{ root: {}, shown: {}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], record: {} }}",
-            json_str(&self.root),
-            json_str(&shown),
+            "{{ ...{}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], most: {}, paid: {}, record: {} }}",
+            self.place(),
             models.join(", "),
             partial.join(", "),
+            self.most.map_or("null".into(), |d| d.to_string()),
+            self.paid,
             match self.record {
                 None => "null",
                 Some(Record::Missing) => "\"missing\"",
@@ -114,7 +170,10 @@ impl Asks {
 /// `recordings.mjs` as the runner has it, and what it is told; nothing of it for tests that
 /// name no recording.
 pub fn in_runner(tests: &[TestInfo], asks: &Asks) -> (String, String) {
-    if tests.iter().all(|t| t.replay.is_none()) {
+    if tests
+        .iter()
+        .all(|t| t.replay.is_none() && t.hostile.is_none())
+    {
         return (String::new(), "null".into());
     }
     (

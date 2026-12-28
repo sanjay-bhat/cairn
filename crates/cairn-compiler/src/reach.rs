@@ -25,7 +25,7 @@ const MOST: usize = 200;
 pub struct Holder {
     /// `Load`, `Catalog.Find`, `test "loads"`, or `the program`.
     pub name: String,
-    /// "function", "method", "test", "program" or what else declares it.
+    /// "function", "method", "test", "eval", "program" or what else declares it.
     pub kind: &'static str,
     pub path: String,
     /// Where its name is written: callers are found from here. `None` for the program
@@ -88,10 +88,10 @@ impl<'a> Reader<'a> {
             }
         }
         match found {
-            Some((name, "test", _)) => Holder {
+            Some((name, kind @ ("test" | "eval"), _)) => Holder {
                 line: self.line(path, span.start),
-                name: format!("test \"{name}\""),
-                kind: "test",
+                name: format!("{kind} \"{name}\""),
+                kind,
                 path: path.to_string(),
                 name_span: None,
             },
@@ -354,7 +354,7 @@ pub fn roots(c: &Chain, out: &mut Vec<String>) {
     // A loop and a cut-off list end a chain without starting one.
     if c.from.is_empty() && !matches!(c.holder.kind, "loop" | "more") {
         let r = match c.holder.kind {
-            "program" | "test" => c.holder.name.clone(),
+            "program" | "test" | "eval" => c.holder.name.clone(),
             _ => format!("{} (nothing here calls it)", c.holder.name),
         };
         if !out.contains(&r) {
@@ -425,7 +425,7 @@ pub fn item_sites(it: &Item, path: &str, r: &mut Reader, out: &mut Vec<Value>) {
             None => {}
         },
         // A test that stops on a wrong value is doing its job.
-        ItemKind::Test(_) => {}
+        ItemKind::Test(_) | ItemKind::Eval(_) => {}
         ItemKind::Constructor(c) => {
             walk::block_children(&c.body, &mut |e| sites_in(e, path, r, out))
         }

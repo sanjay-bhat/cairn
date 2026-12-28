@@ -396,6 +396,29 @@ One folder of the program's: `let pages = Fs.In("pages");`. No name given to it 
 - `async Result<void, FsError> Delete(string path) uses Fs.Write`: `Fs.Delete`, in this folder.
 - `Folder In(string folder)`: A folder in this one, held to both.
 
+## Std.Evals
+
+The rows an `eval` runs over and the scores it gives. A file with an `eval` sees it without a `using`, and no other can use it. Asking a judge needs `Llm`.
+
+### Dataset\<T>
+
+Rows with their right answers, from the project's `evals/` folder.
+
+- `static Dataset<U> Csv<U>(string file)`: The rows of a CSV file as records. Its first line names a column for each field, in any order, and a column that is no field's is passed over. A field that may be missing, `int?`, is `None` where its cell is empty. A column that isn't there, or a cell of the wrong type, ends the eval before any model is asked.
+- `static Dataset<U> Jsonl<U>(string file)`: The rows of a JSONL file, one JSON object to a line, as records: for rows with a list in them, or another record.
+- `Dataset<T> Take(int count)`: The first `count` of them.
+- `Dataset<T> Where(Func<T, bool> keep)`: Those that `keep` says yes to.
+
+### Score
+
+What a row was worth. Each has a name, which the report adds up under, and is from 0 to 1. A row is worth the average of its scores.
+
+- `static void Exact<T>(string name, T got, T wanted) where T : Equatable`: 1 where the two are equal, and 0 where they aren't.
+- `static void Within<T>(string name, T got, T wanted, T tolerance)`: 1 where two numbers are no further apart than `tolerance`, and 0 where they are, as they are written: 0.8 is within 0.1 of 0.7.
+- `static void True(string name, bool held)`: 1 where `held` is true, and 0 where it isn't: for what the program can look up itself, such as a row in the database.
+- `static void Of(string name, double value)`: A number the program worked out, from 0 to 1.
+- `static async void Judge(string name, string answer, string rubric = "", string source = "", string model = "default") uses Llm`: Asks a model whether `answer` keeps to a rule: 1 for yes, 0 for no or for can't tell. The rule is `rubric`, or the score's own name where there is none. `source`, if given, is what the answer should rest on. The judge's answer is recorded as any other.
+
 ## Std.Json
 
 Values as JSON and back.

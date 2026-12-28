@@ -1,0 +1,2 @@
+{"message":"I was charged twice","topic":"Billing","urgency":3,"lost":true}
+{"message":"Where is my parcel?","topic":"Shipping","urgency":null,"lost":false}

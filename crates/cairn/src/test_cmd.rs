@@ -245,7 +245,7 @@ pub struct Instead<'a> {
 /// project.
 #[allow(clippy::too_many_arguments)]
 pub fn test_paths(
-    mut paths: Vec<String>,
+    paths: Vec<String>,
     json: bool,
     limit: Option<Duration>,
     doc_tests: bool,
@@ -254,6 +254,47 @@ pub fn test_paths(
     instead: Option<Instead>,
     project_grants: bool,
     within: Option<&Path>,
+) -> Outcome {
+    with_tests(
+        paths,
+        "cairn test",
+        limit,
+        doc_tests,
+        granted,
+        instead,
+        project_grants,
+        within,
+        &mut |once, files| match once(asking) {
+            Ok(results) => {
+                let (stdout, success) = testing::report(&results, files, json);
+                Outcome {
+                    stdout,
+                    success,
+                    ..Outcome::default()
+                }
+            }
+            Err(e) => Outcome::fail(e),
+        },
+    )
+}
+
+/// What every file's tests came to, asking as it is told.
+pub(crate) type Once<'a> =
+    dyn FnMut(&Asking) -> Result<Vec<(String, testing::FileResult)>, String> + 'a;
+
+/// Finds the files of `paths` and their projects, and hands `work` what runs them, which it
+/// may do more than once, and how many files there are.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn with_tests(
+    mut paths: Vec<String>,
+    command: &str,
+    limit: Option<Duration>,
+    doc_tests: bool,
+    granted: &[String],
+    instead: Option<Instead>,
+    project_grants: bool,
+    within: Option<&Path>,
+    work: &mut dyn FnMut(&mut Once, usize) -> Outcome,
 ) -> Outcome {
     if paths.is_empty() {
         // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
@@ -278,7 +319,7 @@ pub fn test_paths(
     };
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     if let Some(problem) = node_problem(&node, crate::RUN_NEEDS) {
-        return Outcome::fail(problem.replace("`cairn run`", "`cairn test`"));
+        return Outcome::fail(problem.replace("`cairn run`", &format!("`{command}`")));
     }
     // A project's files are tested together: it is built once, as one program. Which
     // project each file belongs to, if any, and the path that project knows it by.
@@ -350,16 +391,10 @@ pub fn test_paths(
             Err(why) => Err(why.clone()),
         })
         .collect();
-    let results = match testing::test_all(
-        &files, &member_of, &named, &read, limit, doc_tests, granted, asking, &mut run,
-    ) {
-        Ok(r) => r,
-        Err(e) => return Outcome::fail(e),
+    let mut once = |asking: &Asking| {
+        testing::test_all(
+            &files, &member_of, &named, &read, limit, doc_tests, granted, asking, &mut run,
+        )
     };
-    let (out, success) = testing::report(&results, files.len(), json);
-    Outcome {
-        stdout: out,
-        success,
-        ..Outcome::default()
-    }
+    work(&mut once, files.len())
 }

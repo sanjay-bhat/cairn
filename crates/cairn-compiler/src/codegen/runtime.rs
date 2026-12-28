@@ -1099,7 +1099,11 @@ const HTTP_REGIONS: [(&str, &str); 7] = [
 /// The regions no program's loader has: how a test's model answers from a recording
 /// (decision 0115), and how a test gets a database (decision 0113) and files (decision 0132)
 /// of its own.
-const TEST_REGIONS: [&str; 11] = [
+const TEST_REGIONS: [&str; 15] = [
+    "db-seen",
+    "evals",
+    "evals-options",
+    "evals-hooks",
     "llm-test",
     "llm-kit",
     "llm-asks",
@@ -1509,7 +1513,11 @@ mod loader_tests {
             assert!(has(&full, part) && !has(&every, part), "{part}");
         }
         assert!(!has(&full, "dbCopy") && !has(&full, "const migrate ="));
-        assert!(full.len() - every.len() < 9000);
+        assert!(
+            full.len() - every.len() < 10_000,
+            "{}",
+            full.len() - every.len()
+        );
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",

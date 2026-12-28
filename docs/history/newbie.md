@@ -954,6 +954,16 @@ Two rules about the accountant. First, no gossip. The notebook says that a quest
 
 And when the accountant doesn't know what something cost, it writes "don't know". Not zero, not a guess. There are entire professions that could learn from this.
 
+Decision 134 is a school exam, and the pupil is your prompt. You write fifty questions with the right answers beside them. The program sits the exam, and gets a mark. Change a word in the prompt, sit it again, and you find out whether you improved it or merely enjoyed yourself.
+
+Exams with a real model cost money and give a slightly different mark each time, like most pupils. So the answers are kept, and every later marking is done from the kept ones, for free. Which opens the oldest trick in the school: rewrite the question and hand in last year's answers. Cairn checks. New question, old answers: no mark, and it isn't a pass either.
+
+Then the marks themselves. You had 47 of 50 and now you have 43, so the new prompt is worse? Quite possibly it had a headache. Next to every mark is the range it would likely land in on another day, and next to every comparison is a plain sentence: "that could be chance", or "that is more than chance". It's surprising how many important meetings this sentence would have ended.
+
+The second half of the decision is the lab's favourite. Suppose somebody has already talked your model round. Don't ask how, it always happens. What can it *do* now? We lock the model in a cupboard and put a gremlin in its chair. The gremlin presses every button it was given, in any order, with anything it has read, five hundred times over, and your test says what must still be standing afterwards. If the gremlin cancels Bob's order, you get the shortest list of buttons that does it. We gave it a help desk with one careless button. It needed one try.
+
+And if it finds nothing, the report says "found nothing". It doesn't say "safe". The gremlin is enthusiastic, not clever.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

@@ -1,0 +1,4 @@
+Lost,Message,Topic,Urgency,Note
+true,I was charged twice,Billing,3,first
+false,"Where is my parcel, ""the blue one""?",Shipping,,no urgency said
+false,It broke,Returns,2,one off

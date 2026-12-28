@@ -136,6 +136,8 @@ npx --no-install cairn test
 
 A test is never given a key, and reaches the network only if it says `[Allow(Net)]` and you run `cairn test --grant Net`. Give a function that takes a `Secret<string>` one made with `Secret.Of("anything")`. In a file on its own, with no `cairn.toml`, the program's own statements run before each test, so a program that needs a key fails its tests there: keep the two apart, as here.
 
+Two questions a test can't answer have their own tools, once your program asks a model. Did changing the prompt make it better? [An `eval`](../spec/05-ai.md#evals) scores it over a file of examples, and in CI it costs nothing. What could it be made to do, if somebody talked the model round? [`[Hostile]`](../spec/05-ai.md#a-model-that-was-taken-over) on a test finds out.
+
 ## Files, arguments and what is piped in
 
 A program reads files in the folders you name, and no others. Say `notes/today.txt` has a few lines in it, and `lines.crn` is:

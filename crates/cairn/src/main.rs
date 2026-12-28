@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod eval_cmd;
 mod fmt_cmd;
 mod init;
 mod inside;
@@ -86,7 +87,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
     "check", "build", "run", "test", "db", "fmt", "fix", "why", "new", "init", "audit", "tools",
-    "types", "lsp", "mcp",
+    "types", "lsp", "mcp", "eval",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -140,6 +141,7 @@ fn usage() -> String {
     out.push_str("cairn new <starter> <folder>\n");
     out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--model \"<name>=<who>/<model> key <NAME>\"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder] [-- <what the program is handed>...]\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...\n");
+    out.push_str(&format!("{}\n", cairn_compiler::evals::USAGE));
     out.push_str("cairn db migrate [--apply] [--format text|json] [project folder]\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
@@ -165,6 +167,9 @@ fn usage_of(command: &str) -> Option<String> {
     if command == "test" {
         out.push_str(&format!("\n{}", include_str!("test_help.txt")));
     }
+    if command == "eval" {
+        out.push_str(&format!("\n{}", include_str!("eval_help.txt")));
+    }
     Some(out)
 }
 
@@ -185,6 +190,7 @@ fn run(args: &[String]) -> Outcome {
         Some("build") => build_command(&args[1..]),
         Some("run") => run_command(&args[1..]),
         Some("test") => test_cmd::test_command(&args[1..]),
+        Some("eval") => eval_cmd::eval_command(&args[1..]),
         Some("db") => db_command(&args[1..]),
         Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
         Some("fix") => fix_command(&args[1..]),
@@ -2467,8 +2473,8 @@ mod tests {
         let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
         for (line, code) in [
             (vec!["nosuch"], 2),
-            (vec!["eval"], 2),
             (vec!["add", "x"], 2),
+            (vec!["eval", "--yes"], 2),
             (vec!["check", "--bogus", good], 2),
             (vec!["check", "--format", "xml", good], 2),
             (vec!["build", good, bad], 2),
@@ -2500,9 +2506,9 @@ mod tests {
 
     #[test]
     fn planned_command_names_its_phase() {
-        let out = run(&args(&["eval"]));
+        let out = run(&args(&["publish"]));
         assert!(!out.success);
-        assert!(out.stderr.contains("Phase 7"), "{}", out.stderr);
+        assert!(out.stderr.contains("Phase 8"), "{}", out.stderr);
         // `cairn fmt` rewrites files, so it wants to be told which.
         let out = run(&args(&["fmt"]));
         assert!(
@@ -2767,18 +2773,6 @@ mod tests {
             out.stdout
         );
         assert!(out.stdout.contains("1 file skipped."), "{}", out.stdout);
-        // An evaluation is never run, and a run that has one hasn't passed.
-        let eval = temp_program(
-            "eval.crn",
-            "eval \"x\" foreach (r in [1]) { Assert.Equal(r, 2); }\n",
-        );
-        let out = run(&args(&["test", &eval.to_string_lossy()]));
-        assert!(!out.success, "{}", out.stdout);
-        assert!(
-            out.stdout.contains("not compiled yet: an `eval` block"),
-            "{}",
-            out.stdout
-        );
         let wrong = temp_program("wrong.crn", "test \"typo\" { Assert.Equal(1, \"one\"); }\n");
         let out = run(&args(&["test", &wrong.to_string_lossy()]));
         assert!(!out.success, "{}", out.stdout);
@@ -3928,6 +3922,16 @@ mod tests {
         }
         assert!(init(&["--check"]).success);
         assert!(init(&[]).stdout.contains("already up to date"));
+        // What scores a prompt is named where there is one, with what it costs.
+        assert!(!first.contains("cairn eval"), "{first}");
+        write("tests/scores.crn", "record R(int A);\n\neval \"e\" foreach (r in Dataset.Csv<R>(\"evals/r.csv\")) {\n    Score.Exact(\"a\", r.A, 1);\n}\n");
+        assert!(init(&[]).success);
+        let scored = std::fs::read_to_string(&agents).unwrap();
+        assert!(
+            scored.contains("`cairn eval --live` asks the real model and costs money"),
+            "{scored}"
+        );
+        std::fs::remove_file(dir.join("tests/scores.crn")).unwrap();
         // A team's own lines, above and below, are kept to the byte; the block follows the code.
         let mine = format!(
             "# Acme\n\nOurs, above.\n\n{}\nOurs, below.\n",

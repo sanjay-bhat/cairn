@@ -47,7 +47,7 @@ use wasm_encoder::{
 pub use runtime::{db_command, loader_js, loader_js_for};
 
 /// A `test` block in a module built by `compile_tests`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TestInfo {
     pub name: String,
     /// The function to call to run it.
@@ -62,6 +62,26 @@ pub struct TestInfo {
     pub allows: Vec<String>,
     /// The file its `[Replay(...)]` names, where a model's answers come from (decision 0115).
     pub replay: Option<String>,
+    /// What it asks for, where it is an `eval` and not a `test` (decision 0134).
+    pub eval: Option<EvalInfo>,
+    /// `[Hostile(runs: 500)]`: how often it runs with a model that was taken over.
+    pub hostile: Option<u32>,
+}
+
+/// What an `eval` says of itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EvalInfo {
+    /// `[Pass(min: 0.9)]`: the least its average may be.
+    pub min: Option<f64>,
+    /// `[Runs(5)]`: how often each row is asked.
+    pub runs: u32,
+}
+
+/// A `test` or an `eval`, as it is compiled.
+#[derive(Clone, Copy)]
+enum Tried<'a> {
+    Test(&'a TestDecl),
+    Eval(&'a EvalDecl),
 }
 
 /// A module built for `cairn test`, and the tests in it.
@@ -834,7 +854,7 @@ struct Gen<'a> {
     /// the program's own are: only its own tests want them all.
     whole_library: bool,
     tests: Vec<TestInfo>,
-    test_decls: Vec<&'a TestDecl>,
+    test_decls: Vec<Tried<'a>>,
     /// The function the entry export points at: `Main` for top-level statements, or the
     /// user's `Main` function.
     entry: Option<FuncKey>,
@@ -1239,22 +1259,29 @@ impl<'a> Gen<'a> {
         if self.test_mode {
             for d in &file.decls {
                 let TopDecl::Item(item) = d else { continue };
-                let ItemKind::Test(t) = &item.kind else {
-                    continue;
+                let (tried, name) = match &item.kind {
+                    ItemKind::Test(t) => (Tried::Test(t), &t.name),
+                    ItemKind::Eval(e) => (Tried::Eval(e), &e.name),
+                    _ => continue,
                 };
                 let i = self.test_decls.len() as u32;
-                self.test_decls.push(t);
+                self.test_decls.push(tried);
                 let export = format!("cairn.test.{i}");
                 let key = self.member_key(Member::Test(i));
                 self.func(key);
                 self.host_exports.push((export.clone(), key));
                 self.tests.push(TestInfo {
-                    name: t.name.clone(),
+                    name: name.clone(),
                     export,
                     offset: item.span.start,
                     setup: None,
                     allows: crate::check::uses::allows(&item.attrs, &self.syms.capabilities),
-                    replay: crate::check::attrs::replay(&item.attrs),
+                    replay: crate::check::attrs::replay(&item.attrs).or_else(|| {
+                        matches!(tried, Tried::Eval(_)).then(|| crate::evals::recording(name))
+                    }),
+                    hostile: crate::check::attrs::hostile(&item.attrs),
+                    eval: matches!(tried, Tried::Eval(_))
+                        .then(|| crate::check::attrs::eval(&item.attrs)),
                 });
             }
             if self.names.is_some() {
@@ -1343,14 +1370,6 @@ impl<'a> Gen<'a> {
                     self.entry = Some(FuncKey::User(i));
                 }
                 None => {}
-            }
-        }
-        // An evaluation that is never run would pass whatever it says (decision 0109).
-        for d in &self.file.decls {
-            if let TopDecl::Item(i) = d {
-                if let ItemKind::Eval(e) = &i.kind {
-                    self.unsupported("an `eval` block", AFTER_V0_1, e.source.span);
-                }
             }
         }
         for (name, at) in crate::check::attrs::waiting(self.file.decls.iter(), self.test_mode) {
@@ -1576,10 +1595,19 @@ impl<'a> Gen<'a> {
         let t = *self.test_decls.get(i as usize)?;
         let mut g = FnGen::new(self, Ty::Void, false);
         g.open_owner(false);
-        g.block(&t.body, &Ty::Void).ok()?;
+        let name = match t {
+            Tried::Test(t) => {
+                g.block(&t.body, &Ty::Void).ok()?;
+                format!("test {:?}", t.name)
+            }
+            Tried::Eval(e) => {
+                g.eval_rows(e).ok()?;
+                format!("eval {:?}", e.name)
+            }
+        };
         g.close_owner();
         g.code.push(Instruction::End);
-        Some(g.finish((Vec::new(), Vec::new()), format!("test {:?}", t.name)))
+        Some(g.finish((Vec::new(), Vec::new()), name))
     }
 
     /// Why function `i` can't be the entry point, if it can't.
@@ -3142,9 +3170,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.full(name, Span::at(self.at))
     }
 
-    /// The program's function `name`, as written here.
+    /// The program's function `name`, as written here. The standard library's code has only its
+    /// own: a program may call a function what the library calls a type (`Duration`), and a
+    /// call the library made would then be one nothing declares.
     fn fn_index(&self, name: &str) -> Option<usize> {
-        self.m.fn_names.get(self.full(name).as_str()).copied()
+        let i = *self.m.fn_names.get(self.full(name).as_str())?;
+        let theirs = crate::check::std_ns::is_std(Span::at(self.at));
+        (!theirs || crate::check::std_ns::is_std(self.m.fns[i].decl.name.span)).then_some(i)
     }
 
     /// Does the program have a type `name`, as written here?
@@ -5055,6 +5087,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
             _ => Import::HostRandomDouble,
         });
         Ok(ret)
+    }
+
+    /// An `eval`'s body, for the rows its dataset says are this copy's (decision 0134): the
+    /// one it was made for, or none, where it was only asked which rows there are.
+    fn eval_rows(&mut self, e: &EvalDecl) -> R {
+        let from = self.ty(&e.source);
+        let Some(row) = crate::check::evals::rows_of(&from).cloned() else {
+            return self.unsupported("an eval over this", 0, e.source.span);
+        };
+        if self.expr_as(&e.source, &from)? == Ty::Never {
+            return Ok(());
+        }
+        let key = self
+            .m
+            .member_key(Member::Method(from, "Turns".into(), Vec::new()));
+        self.call(key);
+        let (lt, row) = self.list_parts(&Ty::List(Box::new(row)), e.source.span)?;
+        self.each_of_list(lt, &row, &e.pat, &mut |g| {
+            g.block(&e.body, &Ty::Void).map(|_| ())
+        })
     }
 
     /// `Host.JsonSchema<T>()` and `Host.JsonWrapped<T>()` (decision 0114): what the compiler

@@ -16,6 +16,7 @@ pub mod db_command;
 pub mod deprecated;
 pub mod diag;
 pub mod dts;
+pub mod evals;
 pub mod ide;
 pub mod json;
 pub mod manifest;

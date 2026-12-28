@@ -30,7 +30,7 @@ The compiler is partly built (see the roadmap in `docs/roadmap.html`): `cairn ch
 - **Files** are `Std.Fs`: `(await Fs.ReadText("data/a.csv"))?` with `uses Fs.Read`, `Fs.WriteText` with `Fs.Write`, and `Fs.In("pages")` for a name somebody else chose. The run grants a folder, `--grant "Fs.Read(./data)"`, never plain `Fs`. What follows `--` on the command line is `args`, a `List<string>`; piped input is `await Console.ReadLine()`, a `string?`, with `uses Stdin`.
 - **Rows that belong to somebody** say so in a migration, `-- owned: orders.customer_id by Customer`, where `Customer` is an `opaque record` in a file of its own with what makes one. A statement on such a table then needs `customer_id = {me}`, with a `Customer`, or it doesn't compile (C0319). `EveryOwner` in the `uses` clause is for the few functions that mean everybody's: don't add it to get past the error.
 - **Tests** are `test "name" { ... }` blocks using `Assert.Equal`, `Assert.True`, `Assert.Near`. Tests that call a model need `[Replay("recordings/<name>.jsonl")]`; write its lines by hand, and leave `cairn test --record`, which costs money, to the user.
-- **Evals** are `eval "name" foreach (row in Dataset.Csv<T>("evals/x.csv")) { ... }` with `Score.*` calls and a `[Pass(min: ...)]` threshold.
+- **Evals** are `eval "name" foreach (row in Dataset.Csv<T>("evals/x.csv")) { ... }` with `Score.*` calls (`await Score.Judge(...)` alone asks a model) and a `[Pass(min: ...)]` threshold. Score what the program can look up (`Score.True`, a row in the database) before what a model has to judge. `[Hostile]` on a test asks what a taken-over model could make the tools do.
 - **Naming:** `PascalCase` types, methods, properties and enum cases; `camelCase` locals and parameters.
 
 ## After writing

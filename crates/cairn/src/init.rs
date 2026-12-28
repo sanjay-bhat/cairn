@@ -15,6 +15,7 @@ use crate::why::Loaded;
 use crate::Outcome;
 use cairn_compiler::manifest::Source;
 use cairn_compiler::project::Role;
+use cairn_compiler::syntax::ast::{ItemKind, TopDecl};
 use std::path::{Path, PathBuf};
 
 /// The lines the block sits between. Only the first's start is matched, so its wording can
@@ -283,6 +284,14 @@ fn block(found: &Found) -> Result<String, String> {
         "- `cairn test`: runs the `test` blocks ({}).",
         granted(&found.test_grant)
     ));
+    let evals = |p: &String| {
+        let file = loaded.db.parse(p);
+        let mut items = file.file.decls.iter();
+        items.any(|d| matches!(d, TopDecl::Item(i) if matches!(i.kind, ItemKind::Eval(_))))
+    };
+    if loaded.files.iter().any(evals) {
+        say("- `cairn eval`: scores the `eval` blocks on recorded answers, for nothing. After a change to a prompt, its type or its model they have none, and fail. `cairn eval --live` asks the real model and costs money: leave that to a person, and never write a recorded answer yourself to make one pass.");
+    }
     let entry = members.iter().find(|m| m.role == Role::Entry);
     if let Some(e) = entry {
         say(&format!(

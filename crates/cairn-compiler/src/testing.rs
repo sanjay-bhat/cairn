@@ -10,6 +10,7 @@
 use crate::codegen::{self, TestInfo};
 use crate::db::Database;
 use crate::diag::{json_str, Diagnostic, SourceFile};
+use crate::evals::{self, EvalResult};
 use crate::project::Layout;
 use crate::recordings::{self, Asking, Asks};
 use crate::services::Model;
@@ -128,7 +129,7 @@ pub fn granted_with(
             && one("Fs.Write"))
 }
 
-fn count(n: usize, word: &str) -> String {
+pub(crate) fn count(n: usize, word: &str) -> String {
     if n == 1 {
         format!("1 {word}")
     } else {
@@ -137,7 +138,7 @@ fn count(n: usize, word: &str) -> String {
 }
 
 /// `` `Net` ``, `` `Net` and `Clock` ``: names as a sentence lists them.
-fn listed(names: &[String]) -> String {
+pub(crate) fn listed(names: &[String]) -> String {
     let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
     match quoted.split_last() {
         Some((last, [])) => last.clone(),
@@ -224,8 +225,9 @@ pub fn test_all(
 ) -> Result<Vec<(String, FileResult)>, String> {
     let mut results = Vec::new();
     for unit in units(files, member_of) {
+        let asking = asking.after(&results);
         results.extend(test_unit(
-            &unit, files, projects, read, limit, doc_tests, granted, asking, run,
+            &unit, files, projects, read, limit, doc_tests, granted, &asking, run,
         )?);
     }
     Ok(results)
@@ -262,22 +264,29 @@ pub fn runner(
                 json_str(&missing.join(","))
             };
             let replay = t.replay.as_deref().map_or("null".to_string(), json_str);
+            let eval = t
+                .eval
+                .map_or("null".into(), |e| format!("{{ runs: {} }}", e.runs));
             format!(
-                "[{setup}, {}, {needs}, {replay}, {}]",
+                "[{setup}, {}, {needs}, {replay}, {}, {eval}, {}]",
                 json_str(&t.export),
-                json_str(&t.name)
+                json_str(&t.name),
+                t.hostile.map_or("null".into(), |n| n.to_string())
             )
         })
         .collect();
-    // The module declares what all its tests allow themselves, and starts only if all of it
-    // is granted. `Net` and `Env` are granted for what they name (decision 0100), so those
-    // are the run's own grants, and never more: where the run gives none, the tests that
-    // need one don't run, and the module is started with a name that leads nowhere.
+    // The module declares what all its tests allow themselves. It is given what this run
+    // grants of that and never more, though a test that needs more isn't run: the file's own
+    // statements run before every other test, and would have it too. What isn't granted stops
+    // whoever calls it (the loader's `late`). `Net` and `Env` are granted for what they name
+    // (decision 0100), and with none named, for a name that leads nowhere.
     let named = |c: &str| c == "Net" || c == "Env";
     let mut all: Vec<String> = Vec::new();
     for c in codegen::declared_uses(wasm) {
         if !named(&c) {
-            all.push(json_str(&c));
+            if granted_with(&parents, granted, &c) {
+                all.push(json_str(&c));
+            }
             continue;
         }
         let given: Vec<String> = granted
@@ -307,19 +316,29 @@ pub fn runner(
     if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
         all.push(json_str("Db"));
     }
-    let (recordings, told) = recordings::in_runner(tests, asks);
+    let (mut recordings, told) = recordings::in_runner(tests, asks);
+    let mut ways = "null".to_string();
+    if tests.iter().any(|t| t.eval.is_some()) {
+        recordings.push_str(include_str!("evals.mjs"));
+        ways = format!("evals({})", asks.place());
+    }
     // A test that reaches a service may be shown what a run left there (Phase 6's security
     // audit, 6-1).
+    let memory = database.map_or("undefined".into(), |d| d.for_tests());
+    let mut taken = "null".to_string();
+    if tests.iter().any(|t| t.hostile.is_some()) {
+        recordings.push_str(include_str!("hostile.mjs"));
+        taken = format!("hostile({{ ...{}, memory: {memory} }})", asks.js());
+    }
     let hides: Vec<String> = asks
         .keys()
         .map(|k| format!("{{ key: {} }}", json_str(k)))
         .collect();
     let given = format!(
-        "{{ tests: [{}], grant: [{}], hides: [{}], memory: {}, files: {}, answers: {told} }}",
+        "{{ tests: [{}], grant: [{}], hides: [{}], memory: {memory}, files: {}, answers: {told}, ways: {ways}, taken: {taken} }}",
         exports.join(", "),
         all.join(", "),
         hides.join(", "),
-        database.map_or("undefined".into(), |d| d.for_tests()),
         json_str(match asks.root.as_str() {
             "" => ".",
             root => root,
@@ -374,6 +393,17 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
         out.truncate(out.trim_end().len() - 1);
         out.push_str(&format!(",\"unused_recordings\":[{}]}}\n", list.join(",")));
     }
+    let evals: usize = results
+        .iter()
+        .map(|(_, r)| match r {
+            FileResult::Evals(n) => *n,
+            _ => 0,
+        })
+        .sum();
+    if json && evals > 0 {
+        out.truncate(out.trim_end().len() - 1);
+        out.push_str(&format!(",\"evals_not_run\":{evals}}}\n"));
+    }
     if !json {
         for (file, lines) in &unused {
             let list: Vec<String> = lines.iter().map(|n| n.to_string()).collect();
@@ -398,6 +428,13 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
         }
         if skipped > 0 {
             extra.push_str(&format!(" {} skipped.", count(skipped, "file")));
+        }
+        if evals > 0 {
+            extra.push_str(&format!(
+                " {} not run (`cairn eval` runs {}).",
+                count(evals, "eval"),
+                if evals == 1 { "it" } else { "them" }
+            ));
         }
         let (left_out, caps) = not_run(results);
         if left_out > 0 {
@@ -466,13 +503,15 @@ if (isMainThread) {
 } else {
 // `memory` is the migrations of the project's database, `files` its folder, and `answers` what answers a model's
 // questions, where a test names a recording (decision 0115).
-const { tests, grant, hides, memory, files, answers } = __GIVEN__;
+// `ways` runs them instead where they are evals (decision 0134), and `taken` those whose model
+// was taken over.
+const { tests, grant, hides, memory, files, answers, ways, taken } = __GIVEN__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
 const wrote = (row) => appendFileSync(file, row.map((f) => encodeURIComponent(f)).join("\t") + "\n");
 // One test's row. `asking` answers its questions, from its recording or for one.
-const runOne = async ([setup, name], asking) => {
+const runOne = async ([setup, name], asking, evalHooks) => {
   const start = performance.now();
   // What the test prints stays with the test.
   let printed = "";
@@ -498,7 +537,7 @@ const runOne = async ([setup, name], asking) => {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, files: { test: files, under: new URL(".", import.meta.url) }, input: "", late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), ...(evalHooks ? { evals: evalHooks } : {}), database: memory && { memory }, files: { test: files, under: new URL(".", import.meta.url) }, input: "", late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -537,10 +576,14 @@ const runOne = async ([setup, name], asking) => {
       panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ") || f.includes("(")).join("\n") : "",
     ];
   }
-  if (asking) row = await answers.finish(asking, row);
+  if (asking && !asking.hostile) row = await answers.finish(asking, row);
   const ms = (performance.now() - start).toFixed(2);
   return [...row, ms, printed];
 };
+if (ways !== null) {
+  for (const row of answers.unused(await ways.runAll(tests, answers, runOne, wrote), true)) wrote(row);
+  process.exit(0);
+}
 // The tests that name a recording, where the run records: asked before any other is run, so
 // that what will be asked is said before anything is.
 const replays = [];
@@ -548,14 +591,14 @@ for (const [i, [, , needs, replay, title]] of tests.entries()) if (needs === nul
 const recorded = answers?.records && replays.length > 0 ? await answers.recordAll(replays, (i, asking) => runOne(tests[i], asking)) : new Map();
 const passed = new Set();
 for (const [i, test] of tests.entries()) {
-  const [, , needs, replay, title] = test;
+  const [, , needs, replay, title, , runs] = test;
   // A test that allows itself a capability this run doesn't grant isn't run (decision
   // 0063).
   if (needs !== null) {
     wrote(["skip", needs, "", "", "", "", "0", ""]);
     continue;
   }
-  const row = recorded.get(i) ?? (await runOne(test, replay === null ? null : answers.start(title, replay, false)));
+  const row = runs !== null ? await taken.runAll(runs, (asking) => runOne(test, asking)) : recorded.get(i) ?? (await runOne(test, replay === null ? null : answers.start(title, replay, false)));
   if (row[0] === "ok") passed.add(i);
   wrote(row);
 }
@@ -588,13 +631,16 @@ pub fn decode(field: &str) -> String {
 }
 
 /// A name or message on one line: control characters as Cairn would write them.
-fn one_line(s: &str) -> String {
+pub(crate) fn one_line(s: &str) -> String {
     s.chars()
         .map(|c| match c {
             '\n' => "\\n".to_string(),
             '\r' => "\\r".to_string(),
             '\t' => "\\t".to_string(),
-            c if c.is_control() => format!("\\u{{{:x}}}", c as u32),
+            // Those that turn a line round are as good as a control character.
+            c if c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') => {
+                format!("\\u{{{:x}}}", c as u32)
+            }
             c => c.to_string(),
         })
         .collect()
@@ -629,11 +675,15 @@ pub enum FileResult {
     Ran(Vec<TestResult>),
     /// Not a file of tests but a recording: its lines that no test asked for.
     Unused(Vec<usize>),
+    /// What its evals came to (decision 0134).
+    Evaluated(Vec<EvalResult>),
+    /// How many evals it has, which `cairn test` builds and doesn't run.
+    Evals(usize),
 }
 
 /// The recordings with lines no test asked for. One that two files outside a project name
 /// comes from each, and what either asked for is used.
-fn unused_lines(results: &[(String, FileResult)]) -> Vec<(&str, Vec<usize>)> {
+pub(crate) fn unused_lines(results: &[(String, FileResult)]) -> Vec<(&str, Vec<usize>)> {
     let mut out: Vec<(&str, Vec<usize>)> = Vec::new();
     for (file, result) in results {
         let FileResult::Unused(lines) = result else {
@@ -802,7 +852,7 @@ impl Tested {
 
 /// A frame of a panic, `Name (file:line:col)`, with its place put where the file has it:
 /// `moved` is given the file and the place, and gives the place back.
-fn frame(text: &str, moved: &dyn Fn(&str, usize, usize) -> (usize, usize)) -> String {
+pub(crate) fn frame(text: &str, moved: &dyn Fn(&str, usize, usize) -> (usize, usize)) -> String {
     let placed = text.strip_suffix(')').and_then(|t| t.rsplit_once(" ("));
     let Some((name, at)) = placed else {
         return text.to_string();
@@ -962,20 +1012,37 @@ pub fn test_file(
             return one(FileResult::Broken(file.errors(&errors)));
         }
     };
+    if let Some((_, b)) = evals::alike(&tests).filter(|_| asking.evals.is_some()) {
+        let line = file.test_line(&b.name, b.offset);
+        return one(FileResult::Broken(evals::said_alike(b, line, None)));
+    }
+    let (tests, others) = asking.chosen(tests);
+    let left = left_out(path, &others, asking);
     if tests.is_empty() {
-        return Ok(Vec::new());
+        return Ok(left.into_iter().collect());
     }
     // A file that is no project's keeps its recordings beside it.
     let folder = path.rfind(['/', '\\']).map_or("", |i| &path[..i.max(1)]);
-    let finished = run(
-        &wasm,
-        &tests,
-        granted,
-        &Asks::new(folder, asking, &[]),
-        None,
-    )?;
+    let mut asks = Asks::new(folder, asking, &[]);
+    asks.partial = others.into_iter().filter_map(|t| t.replay).collect();
+    let finished = run(&wasm, &tests, granted, &asks, None)?;
     let place = |offset: u32| (None, file.place(offset));
     let moved = |_: &str, line: usize, col: usize| file.moved(line, col);
+    if asking.evals.is_some() {
+        let line = |t: &TestInfo| file.test_line(&t.name, t.offset);
+        let found = evals::read(
+            &finished,
+            &tests,
+            limit,
+            &line,
+            &|_, o| place(o),
+            &moved,
+            &asks,
+        );
+        let mut out = vec![(path.to_string(), FileResult::Evaluated(found))];
+        out.extend(finished.unused());
+        return Ok(out);
+    }
     let out = tests
         .iter()
         .enumerate()
@@ -985,6 +1052,7 @@ pub fn test_file(
         })
         .collect();
     let mut out = vec![(path.to_string(), FileResult::Ran(out))];
+    out.extend(left);
     out.extend(finished.unused());
     Ok(out)
 }
@@ -1086,9 +1154,27 @@ pub fn test_project(
     // A test's place says which file it is in.
     let file_of = |offset: u32| crate::diag::Span::at(offset).file();
     let local = |offset: u32| crate::diag::Span::at(offset).local().start;
-    let (tests, others): (Vec<TestInfo>, Vec<TestInfo>) = tests
+    if let Some((a, b)) = evals::alike(&tests).filter(|_| asking.evals.is_some()) {
+        let [first, n] = [a, b].map(|t| file_of(t.offset));
+        let line = files[n].test_line(&b.name, local(b.offset));
+        let first = (first != n).then(|| named(&members[first].path));
+        let why = evals::said_alike(b, line, first.as_deref());
+        out.push((named(&members[n].path), FileResult::Broken(why)));
+        return Ok(out);
+    }
+    let (tests, mut others): (Vec<TestInfo>, Vec<TestInfo>) = tests
         .into_iter()
         .partition(|t| is_wanted(file_of(t.offset)));
+    let (tests, unrun) = asking.chosen(tests);
+    for (n, m) in members.iter().enumerate() {
+        let here: Vec<TestInfo> = unrun
+            .iter()
+            .filter(|t| file_of(t.offset) == n)
+            .cloned()
+            .collect();
+        out.extend(left_out(&named(&m.path), &here, asking));
+    }
+    others.extend(unrun);
     if tests.is_empty() {
         return Ok(out);
     }
@@ -1108,6 +1194,33 @@ pub fn test_project(
         Some(f) => f.moved(line, col),
         None => (line, col),
     };
+    if asking.evals.is_some() {
+        let line = |t: &TestInfo| files[file_of(t.offset)].test_line(&t.name, local(t.offset));
+        let place = |t: &TestInfo, offset: u32| {
+            let at = file_of(offset);
+            let other = files.get(at).filter(|_| at != file_of(t.offset));
+            (
+                other.map(|f| named(&f.path)),
+                other
+                    .unwrap_or(&files[file_of(t.offset)])
+                    .place(local(offset)),
+            )
+        };
+        let found = evals::read(&finished, &tests, limit, &line, &place, &moved, &asks);
+        let mut by_file: Vec<(usize, Vec<EvalResult>)> = Vec::new();
+        for (t, result) in tests.iter().zip(found) {
+            let n = file_of(t.offset);
+            match by_file.last_mut() {
+                Some((last, list)) if *last == n => list.push(result),
+                _ => by_file.push((n, vec![result])),
+            }
+        }
+        for (n, results) in by_file {
+            out.push((named(&members[n].path), FileResult::Evaluated(results)));
+        }
+        out.extend(finished.unused());
+        return Ok(out);
+    }
     let mut by_file: Vec<(usize, Vec<TestResult>)> = Vec::new();
     for (i, t) in tests.iter().enumerate() {
         let n = file_of(t.offset);
@@ -1133,6 +1246,12 @@ pub fn test_project(
     }
     out.extend(finished.unused());
     Ok(out)
+}
+
+/// What `cairn test` says of a file's evals, which it doesn't run.
+fn left_out(path: &str, others: &[TestInfo], asking: &Asking) -> Option<(String, FileResult)> {
+    let evals = others.iter().filter(|t| t.eval.is_some()).count();
+    (asking.evals.is_none() && evals > 0).then(|| (path.to_string(), FileResult::Evals(evals)))
 }
 
 /// What a failed assertion's two values are called: the first is what the code gave.
@@ -1173,7 +1292,7 @@ fn first_difference(left: &str, right: &str, words: (&str, &str)) -> Option<Stri
 }
 
 /// `Net,Fs` as a list.
-fn names(list: &str) -> Vec<String> {
+pub(crate) fn names(list: &str) -> Vec<String> {
     list.split(',')
         .filter(|c| !c.is_empty())
         .map(String::from)
@@ -1206,7 +1325,10 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
     let mut out = String::new();
     let (mut passed, mut failed, mut broken) = (0, 0, 0);
     for (path, result) in files {
-        if matches!(result, FileResult::Unused(_)) {
+        if matches!(
+            result,
+            FileResult::Unused(_) | FileResult::Evaluated(_) | FileResult::Evals(_)
+        ) {
             continue;
         }
         out.push_str(path);
@@ -1222,7 +1344,7 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
             FileResult::Skipped(what) => {
                 out.push_str(&format!("  skip  not compiled yet: {what}\n"));
             }
-            FileResult::Unused(_) => {}
+            FileResult::Unused(_) | FileResult::Evaluated(_) | FileResult::Evals(_) => {}
             FileResult::Ran(tests) => {
                 for t in tests {
                     let name = one_line(&t.name);
@@ -1235,7 +1357,13 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                     }
                     if t.ok {
                         passed += 1;
-                        out.push_str(&format!("  ok    {name} ({} ms)\n", t.ms));
+                        // What a passed test has to say is how much it looked at.
+                        let more = if t.message.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {}", t.message)
+                        };
+                        out.push_str(&format!("  ok    {name} ({} ms){more}\n", t.ms));
                         continue;
                     }
                     failed += 1;
@@ -1300,7 +1428,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
             FileResult::Skipped(what) => {
                 error = format!(",\"skipped\":{}", json_str(what));
             }
-            FileResult::Unused(_) => continue,
+            FileResult::Unused(_) | FileResult::Evaluated(_) | FileResult::Evals(_) => continue,
             FileResult::Ran(tests) => {
                 for t in tests {
                     if let Some(needs) = &t.not_run {
@@ -1324,6 +1452,9 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                         format!("\"status\":\"{}\"", if t.ok { "passed" } else { "failed" }),
                         format!("\"ms\":{}", t.ms.parse::<f64>().unwrap_or(0.0)),
                     ];
+                    if t.ok && !t.message.is_empty() {
+                        fields.push(format!("\"message\":{}", json_str(&t.message)));
+                    }
                     if !t.ok {
                         fields.push(format!("\"message\":{}", json_str(&t.message)));
                         if let Some((line, col)) = t.at {
@@ -1384,6 +1515,8 @@ mod tests {
             setup: Some(said.into()),
             allows: vec![said.into()],
             replay: Some(said.into()),
+            eval: None,
+            hostile: None,
         };
         let asks = Asks {
             root: said.into(),
@@ -1400,6 +1533,8 @@ mod tests {
             record: None,
             partial: vec![said.into()],
             secrets: vec![said.into()],
+            most: None,
+            paid: 0.0,
         };
         let migration = (
             "db/0001-a.sql".to_string(),

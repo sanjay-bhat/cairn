@@ -21,7 +21,7 @@ The phase ends with a security audit and a readiness score by independent agents
 |---|---|
 | M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Three security reviews found three serious faults around the files and none in how they are opened, and all are fixed |
 | M2. Traces and costs | Built ([decision 0133](decisions/0133-traces-and-costs.md)): `cairn run --trace calls.jsonl`, a line for each call as it ends, and its cost at the prices in `cairn.toml`. The agent that pays two claims and crashes has all of it in its trace. It fits in the size limit as it was: the smallest conversation has 1,064 bytes left |
-| M3. Evals | Not begun |
+| M3. Evals | Built ([decision 0134](decisions/0134-evals.md)): `cairn eval` scores a program on recorded answers, `--live` asks the model and says what changed, and the GitHub Action posts the scores before and after a pull request. With it came `[Hostile]`, a test in which the model has been taken over. Web requests recorded as model calls are wait until the film recommender needs them. Asked of Claude Haiku 5.5 on 28 December: one of the example's two evals was right every time, and the other found the example's own prompt wanting: 0.25, and 0.90 once it was mended. CI runs both on those answers |
 | M4. A real application | Not begun |
 
 ## Order

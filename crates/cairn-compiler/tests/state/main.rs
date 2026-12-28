@@ -359,6 +359,25 @@ async void F() uses Serve { await Http.Serve(request => Response.Text($"{Use(Beh
     assert!(built.missed.is_empty(), "{:?}", built.missed);
 }
 
+/// The program's own statements may begin with a handler, and what they do after it is theirs
+/// (a changed copy of `bench/serve/service.crn`, seed 2101 of the fuzzer).
+#[test]
+fn the_programs_statements_arent_its_handler() {
+    let held = "var last = \"\";\nvoid Keep(string s) { last = s; }\n";
+    for handler in ["Handle", "r => Response.Status(204)"] {
+        for after in ["let n = 100;", "Keep(\"a\");"] {
+            let text = format!(
+                "using Std.Http;\nuses Serve;\n{}async Response Handle(Request r) => Response.Status(204);\nawait Http.Serve({handler});\n{after}\n",
+                if after.starts_with("Keep") { held } else { "" }
+            );
+            let mut db = Database::new();
+            db.set_file("f.crn", text.as_str());
+            let built = db.unfollowed("f.crn").expect("the program builds");
+            assert!(built.missed.is_empty(), "{text}{:?}", built.missed);
+        }
+    }
+}
+
 fn corpus(dir: &Path, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("can't read {}: {e}", dir.display()))

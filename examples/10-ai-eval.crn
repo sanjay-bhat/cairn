@@ -1,6 +1,6 @@
 // AI 3 of 3: evals. Measure a prompt against a labelled dataset and fail CI if quality drops.
-// `cairn eval` replays recorded model calls, so CI needs no network or API key.
-// `cairn eval --live` makes real calls and reports tokens, cost and score changes.
+// `cairn eval` answers from the last recording, so CI needs no network and no API key.
+// `cairn eval --live` asks the model: it says first what that can cost, and then what changed.
 
 uses Llm;
 
@@ -11,7 +11,7 @@ enum Topic { Billing, Shipping, Returns, Technical, Other }
 record Routed(
     Topic Topic,
     /// 1 is routine, 3 is urgent.
-    [Range(1, 3)] int Urgency);
+    int Urgency);
 
 async Result<Routed, ModelError> Route(string message) uses Llm =>
     await Llm.Ask<Routed>(
@@ -19,8 +19,8 @@ async Result<Routed, ModelError> Route(string message) uses Llm =>
         system: "Urgent means money was lost or the customer can't use the product.",
         model: "fast");
 
-// One row per labelled example. The CSV header must match the field names;
-// a missing or mistyped column is a type error when the dataset loads.
+// One row per labelled example. The CSV's first line has the fields' names; a column that is
+// missing, or a cell that can't fill its field, is an error that names the line.
 record Labelled(string Message, Topic Topic, int Urgency);
 
 [Pass(min: 0.9)]
@@ -30,9 +30,15 @@ eval "routing" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv")) {
     Score.Within("urgency", routed.Urgency, row.Urgency, tolerance: 1);
 }
 
-// A model can grade what plain comparison can't. The judge's own calls are recorded too.
+async Result<string, ModelError> Explain(string message, Topic topic) uses Llm =>
+    await Llm.Text(
+        $"Tell the customer that our {topic} team will help them.\n\n{message}",
+        system: "Write to the customer, in two sentences. Name the team. Say nothing about when it will answer or what it will do, and leave no blanks to fill in.",
+        model: "fast");
+
+// A model can grade what plain comparison can't. What it answered is recorded too.
 [Pass(min: 0.8)]
 eval "explanations are polite" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv").Take(20)) {
-    let reply = (await Llm.Text($"Explain to the customer which team will help: {row.Message}")).Unwrap();
-    Score.Judge("polite and specific", reply, rubric: "Polite, names the team, no promises about timing.", model: "fast");
+    let reply = (await Explain(row.Message, row.Topic)).Unwrap();
+    await Score.Judge("polite and specific", reply, rubric: "Polite, names the team, no promises about timing.", model: "fast");
 }

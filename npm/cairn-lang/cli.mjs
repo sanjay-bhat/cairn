@@ -32,7 +32,7 @@ for (const stream of [process.stdout, process.stderr])
 // someone what to run: a sentence about `cairn build` keeps its name for it.
 const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn /;
 const typed = (s) =>
-  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|db|--help)/g, "$1npx --no-install cairn ") : line));
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
 const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 
@@ -219,11 +219,71 @@ async function ask(command, target, pins = false, extra = {}) {
   return { reply: await c.request({ command, pins, ...extra, ...request, ...(only && command === "check" ? { only: [only] } : {}) }), root };
 }
 
+// Whether the person at the terminal says yes. With nobody there it is no.
+async function agreed(nobody) {
+  if (!process.stdin.isTTY) {
+    err(nobody);
+    return false;
+  }
+  const { createInterface } = await import("node:readline/promises");
+  const asking = createInterface({ input: process.stdin, output: process.stderr });
+  const closed = new Promise((done) => asking.once("close", () => done("")));
+  const said = await Promise.race([asking.question("Go on? [y/N] "), closed]);
+  asking.close();
+  return ["y", "yes"].includes(said.trim().toLowerCase());
+}
+
 // `--steps 1000`: how many steps a run may take (decision 0093), as the native command reads it.
 function stepsOf(value) {
   const n = /^[0-9_]+$/.test(value) ? BigInt(value.replaceAll("_", "")) : -1n;
   if (n < 0n || n >= 2n ** 63n) throw new Usage("error: `--steps` needs how many the run may take, like `--steps 1000000`\n");
   return n;
+}
+
+// The files `cairn test` and `cairn eval` read for these paths, and their projects: each file's
+// project, if it is under one's `src` or `tests`, and the path the project knows it by; the
+// projects' files, read once each.
+function testFiles(paths) {
+  const cwd = realpathSync(process.cwd());
+  const real = (p) => relative(cwd, p).split("\\").join("/");
+  if (paths.length === 0) {
+    // Inside a project, the whole project; elsewhere, this folder.
+    const root = projectAbove(".");
+    paths.push(root ? real(realpathSync(root)) || "." : ".");
+  }
+  const named = collect(paths);
+  const roots = [];
+  const projects = [];
+  const files = [];
+  for (const f of named) {
+    let root = null;
+    let realFile = null;
+    try {
+      realFile = realpathSync(f);
+      const above = projectAbove(f);
+      root = above && realpathSync(above);
+    } catch {}
+    const inside = root && ["src", "tests"].some((top) => within(join(root, top), realFile));
+    if (!inside) {
+      try {
+        files.push({ path: f, text: readFileSync(f, "utf8") });
+      } catch (e) {
+        files.push({ path: f, error: asRust(e) });
+      }
+      continue;
+    }
+    let n = roots.indexOf(root);
+    if (n < 0) {
+      n = roots.push(root) - 1;
+      try {
+        projects.push(project(root, real));
+      } catch (e) {
+        projects.push({ error: e.message });
+      }
+    }
+    files.push({ path: f, project: n, member: real(realFile) });
+  }
+  return { files, projects };
 }
 
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
@@ -240,6 +300,7 @@ cairn new <starter> <folder>
 cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
+cairn eval [--live[=missing]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
 `;
@@ -253,6 +314,19 @@ const TEST_HELP = `  --timeout <seconds>      Stop a file's tests after that lon
   --record=all             Ask everything again. Lines written by hand stay as they are
   --model "<name>=<who>/<model> key <NAME>"
                            A model to record, as \`cairn run --model\` names one
+`;
+
+// What `cairn eval`'s mean, as `eval_help.txt` has them.
+const EVAL_HELP = `  --live                   Ask the real models again, keep their answers, and say what changed.
+                           It costs money, so it says how much at the most, and asks first
+  --live=missing           Ask only what the recordings lack
+  --most <dollars>         Stop before that has been spent. It needs a \`price\` for each model
+  --yes                    Don't ask before asking the models
+  --grant <capability>     Let the evals use it, as \`cairn run --grant\` does
+  --no-grants              Leave out what \`cairn.toml\` grants them: for code you haven't read
+  --model "<name>=<who>/<model> key <NAME>"
+                           A model to ask, as \`cairn run --model\` names one
+  --timeout <seconds>      Stop a file's evals after that long
 `;
 
 // What `cairn run`'s options mean, in the native command's words (`run_help.txt`, which
@@ -729,47 +803,7 @@ const commands = {
         return 2;
       } else paths.push(a);
     }
-    const cwd = realpathSync(process.cwd());
-    const real = (p) => relative(cwd, p).split("\\").join("/");
-    if (paths.length === 0) {
-      // Inside a project, the whole project; elsewhere, this folder.
-      const root = projectAbove(".");
-      paths.push(root ? real(realpathSync(root)) || "." : ".");
-    }
-    const named = collect(paths);
-    // Each file's project, if it is under one's `src` or `tests`, and the path the project
-    // knows it by; the projects' files, read once each.
-    const roots = [];
-    const projects = [];
-    const files = [];
-    for (const f of named) {
-      let root = null;
-      let realFile = null;
-      try {
-        realFile = realpathSync(f);
-        const above = projectAbove(f);
-        root = above && realpathSync(above);
-      } catch {}
-      const inside = root && ["src", "tests"].some((top) => within(join(root, top), realFile));
-      if (!inside) {
-        try {
-          files.push({ path: f, text: readFileSync(f, "utf8") });
-        } catch (e) {
-          files.push({ path: f, error: asRust(e) });
-        }
-        continue;
-      }
-      let n = roots.indexOf(root);
-      if (n < 0) {
-        n = roots.push(root) - 1;
-        try {
-          projects.push(project(root, real));
-        } catch (e) {
-          projects.push({ error: e.message });
-        }
-      }
-      files.push({ path: f, project: n, member: real(realFile) });
-    }
+    const { files, projects } = testFiles(paths);
     const c = await compile();
     const request = { files, projects, grants, record, asked, json, docTests, timeout: limit };
     let reply = await c.test(request);
@@ -781,6 +815,36 @@ const commands = {
       return reply.usage ? 2 : 1;
     }
     out(json ? reply.stdout : typed(reply.stdout));
+    return reply.success ? 0 : 1;
+  },
+
+  // `cairn eval` (decision 0134). What its words mean, what is asked and what is said of it are
+  // the compiler's, so this reads files, starts Node, and asks whoever is here.
+  async eval(args) {
+    const c = await compile();
+    const told = await c.test({ eval: args });
+    const failed = (reply) => {
+      err(reply.stderr.endsWith("\n") ? reply.stderr : `${reply.stderr}\n`);
+      return reply.usage ? 2 : 1;
+    };
+    if (!told.ok) return failed(told);
+    // Which keys there are, by name: what they hold goes to nobody but the runner.
+    const set = Object.keys(process.env).filter((key) => process.env[key].trim() !== "");
+    const request = { eval: args, set, ...testFiles(told.paths) };
+    const all = async (now) => {
+      let reply = await c.test({ ...request, now });
+      while (reply.ok && reply.pending) reply = await c.test({ ...request, now, ran: await runTests(reply, told.timeout) });
+      return reply;
+    };
+    let reply = await all(false);
+    if (reply.plan !== undefined) {
+      err(reply.plan);
+      if (!told.yes && !(await agreed(reply.nobody))) return failed({ stderr: "Nothing was asked.\n" });
+      reply = await all(true);
+    }
+    if (!reply.ok) return failed(reply);
+    err(reply.stderr);
+    out(told.json ? reply.stdout : typed(reply.stdout));
     return reply.success ? 0 : 1;
   },
 
@@ -1047,7 +1111,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
 } else if (Object.hasOwn(commands, command) && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a === "--help" || a === "-h")) {
-  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : command === "test" ? `\n${TEST_HELP}` : ""}`);
+  out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : command === "test" ? `\n${TEST_HELP}` : command === "eval" ? `\n${EVAL_HELP}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {

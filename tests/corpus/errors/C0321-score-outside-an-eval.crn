@@ -1,0 +1,15 @@
+// `cairn eval` adds the scores up, so nothing else has anybody to give one to. The first
+// eval is what brings the two names in.
+record Row(int A);
+
+eval "fine" foreach (row in Dataset.Csv<Row>("evals/rows.csv")) {
+    Score.Exact("a", row.A, 1);
+}
+
+test "scores" {
+    Score.True("a", true);
+}
+
+void Load() {
+    let _ = Dataset.Csv<Row>("evals/rows.csv");
+}

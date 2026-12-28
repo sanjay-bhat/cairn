@@ -141,7 +141,7 @@ async Result<Review, ModelError> Triage(string text) uses Llm =>
     await Llm.Ask<Review>($"Classify this product review.\n\n{text}", model: "fast");
 ```
 
-No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Tests answer from a recording, so they run offline and cost nothing. [An agent](examples/09-ai-agent-tools.crn) that calls your functions, and asks a person before it changes anything once it has read a stranger's words, is under 50 lines. Still to come: evals.
+No schema written by hand, no JSON parsed by hand, and no key in the program: the host names the model, holds its key and says what a run may spend. Tests answer from a recording, so they run offline and cost nothing. [An agent](examples/09-ai-agent-tools.crn) that calls your functions, and asks a person before it changes anything once it has read a stranger's words, is under 50 lines. [An eval](examples/10-ai-eval.crn) scores a prompt over a file of examples, and says whether your change made it better.
 
 </details>
 
@@ -159,7 +159,8 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | Programs of many files, with namespaces and `opaque` types | |
 | **Files, arguments and piped input:** a program reads and writes in the folders you name and nowhere else ([how](docs/your-own-program.md#files-arguments-and-what-is-piped-in)). On Windows, [one thing isn't held](docs/threat-model.md#a-program-with-files) | |
 | **What a run did, and what it cost:** `cairn run --trace calls.jsonl` writes a line for each call of a model, a tool, the database, an address or a file, with nothing in it that anybody asked, was answered or saved ([how](spec/07-runtime.md#what-a-run-did)) | |
-| Tests, in the file with the code or beside it | Evals (Phase 7) |
+| Tests, in the file with the code or beside it | |
+| **Evals:** a prompt scored over a file of examples, free in CI from recorded answers; asking the model again says what changed, and whether it is more than chance ([how](spec/05-ai.md#evals)). And tests in which the model has been taken over ([how](spec/05-ai.md#a-model-that-was-taken-over)) | Evals tried on one real model, Claude Haiku 5.5: 100 calls, just over a cent ([what it found](docs/decisions/0134-evals.md#how-we-know)) |
 | `async` and `await`, tasks that can't outlive their owner, streams | Later: packages (Phase 8) |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |

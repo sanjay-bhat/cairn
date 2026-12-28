@@ -1,0 +1,24 @@
+// An eval runs over a file of rows with their right answers, and the type of a row says what
+// the file has to hold (decision 0134).
+using Std.Ai;
+
+class Held {
+    int A;
+    Held(int a) { A = a; }
+}
+
+record Tagged(string Text, List<string> Tags);
+
+eval "over a list" foreach (n in [1, 2]) {
+    Score.True("odd", n % 2 == 1);
+}
+
+eval "no type of row" foreach (row in Dataset.Csv("evals/rows.csv")) { }
+
+eval "a list in a cell" foreach (row in Dataset.Csv<Tagged>("evals/rows.csv")) { }
+
+eval "a class" foreach (row in Dataset.Jsonl<Held>("evals/rows.jsonl")) { }
+
+eval "words aren't near each other" foreach (row in Dataset.Jsonl<Tagged>("evals/rows.jsonl")) {
+    Score.Within("text", row.Text, "x", tolerance: 1);
+}

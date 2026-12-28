@@ -1,0 +1,7 @@
+error[C0202]: unknown name `Score`
+  --> errors/C0202-score-with-no-eval.crn:3:5
+   |
+ 3 |     Score.True("a", true);
+   |     ^^^^^ `Score` is for an `eval`, and this isn't in one
+   = note: `cairn eval` reads the dataset and adds up the scores, and a program or a test has neither: a function gives its answer, and the eval that calls it scores it
+

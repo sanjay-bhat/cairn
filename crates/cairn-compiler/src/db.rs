@@ -1039,7 +1039,7 @@ fn declared_named(
 fn has_tests(file: &File) -> bool {
     file.decls
         .iter()
-        .any(|d| matches!(d, TopDecl::Item(i) if matches!(i.kind, ItemKind::Test(_))))
+        .any(|d| matches!(d, TopDecl::Item(i) if matches!(i.kind, ItemKind::Test(_) | ItemKind::Eval(_))))
 }
 
 /// Whether a file's text may mark a declaration `[Deprecated]`, or write C#'s `[Obsolete]`:

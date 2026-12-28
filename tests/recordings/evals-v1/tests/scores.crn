@@ -1,0 +1,20 @@
+// What the first version of `cairn eval --live` recorded, from a stand-in for a provider and
+// never a real one. Every later 0.1.x has to read it and come to the same scores: never edit
+// this folder. A judge's words are in here, and people have paid for answers to them.
+record Labelled(string Message, Topic Topic, int? Urgency, bool Lost);
+
+[Pass(min: 0.8), Runs(2)]
+eval "routing" foreach (row in Dataset.Csv<Labelled>("evals/messages.csv")) {
+    let routed = (await Route(row.Message)).Unwrap();
+    Score.Exact("topic", routed.Topic, row.Topic);
+    if (row.Urgency is Some(urgency)) {
+        Score.Within("urgency", routed.Urgency, urgency, tolerance: 0);
+    }
+}
+
+[Pass(min: 0.4), Replay("recordings/judged.jsonl")]
+eval "a judge with a rule, and one with a source" foreach (row in Dataset.Jsonl<Labelled>("evals/messages.jsonl")) {
+    let said = (await Explain(row.Message)).Unwrap();
+    await Score.Judge("names the team", said + " " + row.Message, model: "fast");
+    await Score.Judge("faithful", said, rubric: "Promises nothing.", source: row.Message, model: "fast");
+}

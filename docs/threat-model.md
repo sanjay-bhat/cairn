@@ -95,6 +95,7 @@ What holds:
 - **Nothing runs what a model picks without saying so.** Whoever does declares `Agent`, and no function type without it can hold such a function, wherever its tools came from. What a tool uses is declared by whoever names it, so `cairn why Net` finds that place and `cairn why Agent` the places where a model picks. The host grants each by name.
 - **A conversation doesn't forget that outside text is in,** from one question to the next or when it is saved and opened ([decision 0126](decisions/0126-a-conversation-that-remembers.md)).
 - **Each step counts** against the model's limit in calls and tokens, before it is sent.
+- **You can try it.** A test marked `[Hostile]` puts a stand-in in the model's place that calls your tools with anything it has read, hundreds of times over, and says what broke your asserts ([chapter 5](../spec/05-ai.md#a-model-that-was-taken-over)). A pass says what was tried. It isn't proof.
 - **What was done is written down by the host.** `cairn run --trace` keeps a line for each tool that ran, or was refused, and for what it did ([decision 0133](decisions/0133-traces-and-costs.md)). It can't be in a folder the program was granted, so the program can't write to it, change it or see it, and neither can whoever has talked the model into something.
 
 What isn't claimed:

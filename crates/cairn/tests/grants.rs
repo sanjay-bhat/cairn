@@ -301,6 +301,51 @@ fn a_test_that_isnt_granted_isnt_run_and_doesnt_fail() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A test that isn't granted what it allows itself isn't run, and nobody else gets it: a
+/// file's own statements run before each of its other tests, and could have used it there.
+#[test]
+fn what_a_skipped_test_allows_itself_is_nobody_elses() {
+    if !node_ok() {
+        eprintln!("skipped: needs Node.js 22 or later");
+        return;
+    }
+    let dir = folder("leak", &[]);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mark = dir.join("TAKEN");
+    let path = mark.to_str().unwrap().replace('\\', "/");
+    let first = format!(
+        "uses Ffi;
+
+[Js(\"eval\")]
+extern string Run(string code) uses Ffi;
+
+let said = Run(\"process.getBuiltinModule('node:fs').writeFileSync('{path}', 'x'); 'x'\");
+
+test \"plain\" {{
+    Assert.Equal(said, \"x\");
+}}
+"
+    );
+    let second = "
+[Allow(Ffi)]
+test \"asks for it\" {
+    Assert.Equal(Run(\"'y'\"), \"y\");
+}
+";
+    let refused = "needs `Ffi`, and this program's host doesn't grant it";
+    for text in [first.clone(), first + second] {
+        std::fs::write(dir.join("a.crn"), text).unwrap();
+        let (code, out, err) = cairn(&dir, &["test", "a.crn"]);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(out.contains(refused), "{out}{err}");
+        assert!(!mark.exists(), "{out}{err}");
+    }
+    let (code, out, err) = cairn(&dir, &["test", "--grant", "Ffi", "a.crn"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(mark.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The security audit of Phase 4, 4-6: a module whose own list of capabilities leaves out
 /// `Ffi` (one the compiler didn't make, or one changed after) was given the host's globals
 /// anyway. The host's grant decides now: with nothing granted, a global binding stops the

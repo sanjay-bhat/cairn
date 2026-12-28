@@ -5135,6 +5135,20 @@ OWN_MODULES["cairn:files"] = OWN_FILES;
 OWN_MODULES["cairn:args"] = { __proto__: null, needs: null, exports: (hooks) => ({ __proto__: null, args: () => hooks.args ?? [] }) };
 // @end args
 
+// @region evals: in no program's loader, only where `cairn eval` and `cairn test` run.
+// What an `eval` reads and says (decision 0134): `cairn eval`'s, which hands it over. In
+// `cairn test`, which builds a file's evals and runs none, it is there and does nothing.
+const EVALS_NONE = Object.fromEntries(
+  ["rows", "wrong", "turns", "score", "ungraded"].map((name) => [
+    name,
+    () => {
+      throw new CairnHostError("only `cairn eval` runs an eval");
+    },
+  ]),
+);
+OWN_MODULES["cairn:evals"] = { __proto__: null, needs: null, exports: (hooks) => hooks.evals ?? EVALS_NONE };
+// @end evals
+
 // @region stdin: left out of a module that reads no input (`loader_js_for`).
 // What is piped or typed in (decision 0132), read when it is asked for and no sooner, one
 // reader at a time. `given` is a text in its place. The most one answer may hold: past it
@@ -6136,6 +6150,9 @@ export async function instantiate(given = {}) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   };
   for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets", "llm", "hides"]) take(key);
+  // @region evals-options: left out with the evals region.
+  take("evals");
+  // @end evals-options
   // @region llm-options: left out with the llm region (`loader_js_for`).
   // What this run has spent on the models the host names, which every instance a server makes
   // shares and no request starts again (decision 0114).
@@ -6222,7 +6239,8 @@ export async function instantiate(given = {}) {
   keysKept(options.llm, Array.isArray(options.grant) ? options.grant : []);
   // @end llm-kept
   const parents = parentsOf(module);
-  const missing = ungranted(module, granted);
+  // With `late`, which is `cairn test`'s, whatever calls it is stopped there.
+  const missing = options.late === true ? [] : ungranted(module, granted);
   if (missing.length > 0) {
     const names = missing.map((c) => `\`${c}\``);
     const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names.at(-1);
@@ -6305,6 +6323,9 @@ export async function instantiate(given = {}) {
     // `cairn test` hands no program a key, and says here what the project's are called.
     hides: hiddenKeys(options.hides ?? options.llm, secrets),
     // @end llm-hides
+    // @region evals-hooks: left out with the evals region.
+    evals: options.evals,
+    // @end evals-hooks
     // @region db-hooks: left out with the db region (`loader_js_for`).
     db: dbGiven(options.database, module),
     // @end db-hooks
@@ -6334,9 +6355,9 @@ export async function instantiate(given = {}) {
     // @region calls-hooks: left out with the calls region (`loader_js_for`).
     ...callHooks(options.trace, enders, contextNow),
     // @end calls-hooks
-    // A host that lacks what a module of the loader's own needs is refused where the
-    // module is called, not when the program loads (`cairn test`, where most of a file's
-    // tests never touch it).
+    // A host that lacks what a module of the loader's own needs, or that doesn't grant it, is
+    // refused where the module is called, not when the program loads (`cairn test`, where most
+    // of a file's tests never touch it). So every way out has a check of its own, at the call.
     late: options.late === true,
     // A copy each way, never a view of the module's memory (decision 0068). Neither
     // calls anything a binding could have replaced.

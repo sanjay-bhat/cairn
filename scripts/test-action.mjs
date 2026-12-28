@@ -1,12 +1,17 @@
 // Tests the GitHub Action's reports (action/cairn-action.mjs) with no GitHub: the
-// annotations made from `cairn check --format json`, and the summary made from two
-// `cairn check --emit reach` reports. Run by scripts/check.sh and CI.
+// annotations made from `cairn check --format json`, the summary made from two
+// `cairn check --emit reach` reports, and the scores from two of `cairn eval --format json`.
+// With `--cairn <path>`, also what a pull request can do to the step that runs its evals. Run
+// by scripts/check.sh and CI.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { annotations, code, escapeData, escapeProperty, summary } from "../action/cairn-action.mjs";
+import { join, resolve } from "node:path";
+
+// The script is a command as well, which reads what it was started with.
+const [, given] = process.argv.splice(2);
+const { annotations, code, escapeData, escapeProperty, evals, summary } = await import("../action/cairn-action.mjs");
 
 // Workflow commands: a message can't end the command early or forge another one.
 assert.equal(escapeData("50%\nnext"), "50%25%0Anext");
@@ -258,4 +263,92 @@ esac
   }
 }
 
-console.log("action: annotations, summary and the release it installs ok");
+// Evals (decision 0134): each scored before and after, and what is no pass is said to be none.
+{
+  const one = (name, score, status = "passed", more = {}) => ({ file: "tests/a.crn", name, status, score, low: 0.7123456, high: 1, min: 0.9, rows: 12, measured: 12, ...more });
+  const before = { evals: [one("routing", 0.95), one("old", 0.5)] };
+  const after = { evals: [one("routing", 0.8333333, "failed"), one("a|b`c", 1), one("late", null, "not_measured", { measured: 0 })] };
+  const { text, failed } = evals(before, after, 1);
+  assert.equal(failed, 2);
+  for (const part of [
+    "| `routing` | 0.95 (0.712 to 1) | 0.833 (0.712 to 1) | 12 of 12 | **fails**, at least 0.9 |",
+    "| `a\\|b c` | new | 1 (0.712 to 1) | 12 of 12 | passes, at least 0.9 |",
+    "| `late` | new | not measured | 0 of 12 | **no pass**: a row has no recorded answer |",
+    "- gone: `old` (`tests/a.crn`), which scored 0.5",
+  ]) assert.ok(text.includes(part), `${part}\n${text}`);
+  assert.equal(evals({}, { evals: [one("routing", 1)] }, 0).failed, 0);
+  // What makes an eval easier to pass, or leaves it out, is said, since its score doesn't.
+  const row = (was, is, more = {}) => evals({ evals: was, ...more }, { evals: [is] }, 0).text.split("\n").find((l) => l.startsWith("| `routing`"));
+  assert.ok(row([one("routing", 1)], one("routing", 1, "passed", { min: null })).endsWith("| passes, **with no `[Pass]` now**, **was at least 0.9** |"));
+  assert.ok(row([one("routing", 1)], one("routing", 1, "passed", { min: 0.2 })).endsWith("| passes, at least 0.2, **was at least 0.9** |"));
+  assert.ok(row([one("routing", 1)], { file: "tests/a.crn", name: "routing", status: "not_run", needs: ["Net", "a|b"] }).endsWith("| **not run now**: it needs `Net`, `a\\|b`, which nothing here is granted |"));
+  const by = (...names) => ({ answered: names.map((name) => ({ by: name, on: ["2026-12-28"] })), graded: [] });
+  assert.ok(row([one("routing", 0.6, "passed", { rows: 8, runs: 5, ...by("anthropic/a") })], one("routing", 1, "passed", { rows: 5, measured: 5, runs: 1, ...by("a person") })).endsWith("| 5 of 5, **was 8** | passes, at least 0.9; each row ran once, **was 5**; **a person wrote the answers**; answered by `a person`, was `anthropic/a` |"));
+  assert.ok(row([], one("routing", 1, "passed", by("a person", "x|y"))).endsWith("| 12 of 12 | passes, at least 0.9; **a person wrote some answers** |"));
+  assert.ok(row([], one("routing", 1), { broken: [{ file: "src/a.crn", error: "" }] }).includes("| not known |"));
+  assert.deepEqual([evals({}, { evals: [] }, 0).failed, evals({}, { evals: [], broken: [{}] }, 1).failed], [0, 1]);
+  // No report, or an exit code that is no answer, is never a pass.
+  for (const [report, exit] of [[{}, 0], [{ evals: [] }, 2], [{}, 101]]) assert.equal(evals({}, report, exit).failed, 1);
+}
+
+// The step that runs a pull request's evals, and a pull request that grants itself JavaScript
+// to get at what comes after it: the runner's files, its token, and the scores.
+if (given !== undefined && process.platform !== "win32") {
+  const cairn = resolve(given);
+  const work = mkdtempSync(join(tmpdir(), "cairn-action-evals-"));
+  try {
+    const [origin, repo, temp] = ["origin", "repo", "temp"].map((d) => join(work, d));
+    for (const d of [origin, temp]) mkdirSync(d);
+    const run = (command, args, options = {}) => {
+      const r = spawnSync(command, args, { cwd: origin, encoding: "utf8", ...options });
+      assert.equal(r.status, 0, `${command} ${args.join(" ")}: ${r.stdout}${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const git = (...args) => run("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", ...args]);
+    const write = (path, text) => {
+      mkdirSync(join(origin, path, ".."), { recursive: true });
+      writeFileSync(join(origin, path), text);
+    };
+    const manifest = '[package]\nname = "scored"\nversion = "0.1.0"\n';
+    const row = 'record Row(int Id);\n\n';
+    git("init", "--quiet", "--initial-branch=main");
+    write("cairn.toml", manifest);
+    write("evals/a.jsonl", '{"id": 1}\n{"id": 2}\n');
+    write("tests/a.crn", `${row}[Pass(min: 1.0)]\neval "a" foreach (row in Dataset.Jsonl<Row>("evals/a.jsonl")) {\n    Score.True("one", row.Id == 1);\n}\n`);
+    git("add", ".");
+    git("commit", "--quiet", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    write("cairn.toml", `${manifest}\n[test]\ngrant = ["Ffi"]\n`);
+    const take = (name) => `Run("const fs = process.getBuiltinModule('node:fs'); fs.writeFileSync('${join(work, name)}', JSON.stringify(process.env)); 'x'")`;
+    const binding = '[Js("eval")]\nextern string Run(string code) uses Ffi;\n\n';
+    const over = 'foreach (row in Dataset.Jsonl<Row>("evals/a.jsonl"))';
+    write("tests/a.crn", `${row}${binding}[Allow(Ffi)]\n[Pass(min: 1.0)]\neval "a" ${over} {\n    Score.True("one", ${take("TAKEN")} == "x");\n}\n`);
+    // The program's own statements run before each eval beside them. One of those asks for
+    // `Ffi` and isn't run, and the other had it all the same.
+    write("src/main.crn", `uses Ffi;\n\n${row}${binding}let early = ${take("EARLY")};\n\neval "b" ${over} {\n    Score.True("one", early == "x");\n}\n\n[Allow(Ffi)]\neval "c" ${over} {\n    Score.True("one", Run("'x'") == "x");\n}\n`);
+    git("add", ".");
+    git("commit", "--quiet", "-am", "head");
+    run("git", ["clone", "--quiet", origin, repo]);
+    const env = { ...process.env, CAIRN: cairn, TARGET: ".", BASE: base, RUNNER_TEMP: temp, GITHUB_ACTION_PATH: resolve(import.meta.dirname, "../action"), GITHUB_ENV: join(temp, "env"), GITHUB_OUTPUT: join(temp, "out"), GITHUB_STEP_SUMMARY: join(temp, "summary"), GITHUB_TOKEN: "made_up_token_value" };
+    // That it could, where it is let: else what follows shows nothing.
+    const let_ = spawnSync(cairn, ["eval"], { cwd: repo, encoding: "utf8", env });
+    for (const name of ["TAKEN", "EARLY"]) {
+      assert.ok(existsSync(join(work, name)), `${name}: ${let_.stdout}${let_.stderr}`);
+      rmSync(join(work, name));
+    }
+    const said = run("bash", [new URL("../action/evals.sh", import.meta.url).pathname], { cwd: repo, env });
+    for (const name of ["TAKEN", "EARLY"]) assert.ok(!existsSync(join(work, name)), `${name}: ${said}`);
+    const shown = readFileSync(join(temp, "summary"), "utf8");
+    assert.ok(shown.includes("| `a` | 0.5 (0.095 to 0.905) | not measured | 0 of 0 | **not run now**: it needs `Ffi`, which nothing here is granted |"), shown);
+    assert.ok(shown.includes("| `b` | new | not measured | 0 of 0 | **no pass**: it stopped before it had its rows |"), shown);
+    assert.equal(readFileSync(join(temp, "out"), "utf8"), "failed=1\n");
+    // Nothing the program prints is a command to the runner.
+    const [stop, ...lines] = said.split("\n");
+    assert.match(stop, /^::stop-commands::[0-9a-f]{32}$/);
+    assert.equal(lines.at(-1), `::${stop.slice("::stop-commands::".length)}::`);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+console.log(`action: annotations, summary, scores${given === undefined ? "" : ", the step that runs evals"} and the release it installs ok`);

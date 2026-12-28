@@ -1,0 +1,7 @@
+// An eval is written with the library's `Score`, which a program's own keeps out.
+record Row(int Id);
+record Score(int Points);
+
+eval "points" foreach (row in Dataset.Jsonl<Row>("evals/rows.jsonl")) {
+    Score.Exact("points", Score(row.Id).Points, 1);
+}

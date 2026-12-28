@@ -1,0 +1,14 @@
+using Std.Ai;
+
+public enum Topic { Billing, Shipping, Returns, Other }
+
+public record Routed(
+    Topic Topic,
+    /// 1 is routine, 3 is urgent.
+    int Urgency);
+
+public async Result<Routed, ModelError> Route(string message) uses Llm
+    => await Llm.Ask<Routed>($"Which team? {message}", system: "Urgent means money was lost.", model: "fast");
+
+public async Result<string, ModelError> Explain(string message) uses Llm
+    => await Llm.Text($"Say which team will help: {message}", model: "fast");

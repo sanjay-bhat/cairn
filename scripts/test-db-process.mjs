@@ -78,7 +78,9 @@ test("a statement that runs too long is stopped, and the program goes on meanwhi
   const took = await timed(() => fails(db.query(h, 2, "[]"), "TimedOut", "400"));
   clearInterval(timer);
   yes(took > 380 && took < 1_500, `it was stopped after ${took} ms`);
-  yes(ticks > 30, `a timer due every 5 ms ran ${ticks} times`);
+  // Windows' clock goes in steps of about 15 ms, so 26 of them are all there are. A program that
+  // waited for the statement would have none.
+  yes(ticks > took / 40, `a timer due every 5 ms ran ${ticks} times in ${took} ms`);
   await adds(db, h);
   same(await n(db, h, 1), 1);
   // Its limit is for each statement, not for all of them.

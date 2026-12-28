@@ -785,6 +785,7 @@ pub fn request(input: &str) -> Reply {
 /// starts again.
 pub fn test_request(input: &str) -> Reply {
     use cairn_compiler::codegen::TestInfo;
+    use cairn_compiler::evals;
     use cairn_compiler::json::{self, Value};
     use cairn_compiler::recordings::{self, Asking, Asks};
     use cairn_compiler::testing::{self, Finished, Ran};
@@ -828,12 +829,42 @@ pub fn test_request(input: &str) -> Reply {
             Err(why) => return refuse(format!("error: `--model`: {why}")),
         }
     }
-    let doc_tests = req.get("docTests").as_bool() != Some(false);
+    let mut doc_tests = req.get("docTests").as_bool() != Some(false);
     let json_out = req.get("json").as_bool() == Some(true);
-    let limit = match req.get("timeout") {
+    let mut limit = match req.get("timeout") {
         Value::Num(s) if *s > 0.0 => Some(Duration::from_secs_f64(*s)),
         _ => None,
     };
+    // `cairn eval` (decision 0134): the words after it, which are read here alone. The first
+    // request has no files, and is told which to send.
+    let options = match req.get("eval") {
+        Value::Null => None,
+        args => match evals::Options::read(&strings(args)) {
+            Ok(o) => Some(o),
+            Err(why) => return refuse(why),
+        },
+    };
+    let now = req.get("now").as_bool() == Some(true);
+    if let Some(o) = &options {
+        if req.get("files").is_null() {
+            let paths: Vec<String> = o.paths.iter().map(|p| json_str(p)).collect();
+            return Reply {
+                json: format!(
+                    "{{\"ok\":true,\"paths\":[{}],\"timeout\":{},\"json\":{},\"yes\":{}}}",
+                    paths.join(","),
+                    o.limit
+                        .map_or("null".into(), |l| l.as_secs_f64().to_string()),
+                    o.json,
+                    o.yes
+                ),
+                wasm: Vec::new(),
+            };
+        }
+        doc_tests = false;
+        limit = o.limit;
+        granted = o.granted.clone();
+        asking = o.asking(now);
+    }
     // What the last run wrote, if this request follows one.
     let mut ran = match req.get("ran") {
         Value::Null => None,
@@ -935,7 +966,11 @@ pub fn test_request(input: &str) -> Reply {
             Ok((m, layout)) => Ok(testing::Project {
                 name: &m.name,
                 layout,
-                test_grant: &m.test_grant,
+                test_grant: if options.as_ref().is_some_and(|o| o.no_grants) {
+                    &[]
+                } else {
+                    &m.test_grant
+                },
                 root,
                 models: &m.models,
                 secrets: &m.run_secrets,
@@ -980,6 +1015,7 @@ pub fn test_request(input: &str) -> Reply {
     };
     let units = testing::units(&files, &member_of);
     while let Some(unit) = units.get(step) {
+        let asking = asking.after(&results);
         match testing::test_unit(
             unit, &files, &projects, &read, limit, doc_tests, &granted, &asking, &mut run,
         ) {
@@ -1000,11 +1036,39 @@ pub fn test_request(input: &str) -> Reply {
             wasm,
         };
     }
-    let (stdout, success) = testing::report(&results, files.len(), json_out);
+    let mut stderr = String::new();
+    let (stdout, success) = match &options {
+        None => testing::report(&results, files.len(), json_out),
+        Some(o) => {
+            if let Some(record) = o.live.filter(|_| !now) {
+                // The names of what is set where the command runs, and nothing of what it is.
+                let set = strings(req.get("set"));
+                match evals::plan(&results, record, o.most, &|key| {
+                    set.iter().any(|s| s == key)
+                }) {
+                    Err(why) => return fail(format!("{why}\n")),
+                    Ok(None) => stderr = evals::nothing(&results).to_string(),
+                    // Said, and agreed to, before the request that asks.
+                    Ok(Some(plan)) => {
+                        return Reply {
+                            json: format!(
+                                "{{\"ok\":true,\"plan\":{},\"nobody\":{}}}",
+                                json_str(&plan),
+                                json_str(evals::NOBODY)
+                            ),
+                            wasm: Vec::new(),
+                        };
+                    }
+                }
+            }
+            evals::report(&results, files.len(), o.json, now)
+        }
+    };
     Reply {
         json: format!(
-            "{{\"ok\":true,\"success\":{success},\"stdout\":{}}}",
-            json_str(&stdout)
+            "{{\"ok\":true,\"success\":{success},\"stdout\":{},\"stderr\":{}}}",
+            json_str(&stdout),
+            json_str(&stderr)
         ),
         wasm: Vec::new(),
     }

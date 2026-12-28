@@ -6367,3 +6367,64 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A check that wasn't one.** On the way it turned out that GitHub's fuzzer had never held a program to the rule on state (C0295), though it was given that promise on 24 December: the compiler keeps what it needs in debug builds only, and the fuzzer's was a release build. Only the small round in the ordinary tests looked. It has a build of its own now, and refuses to run in one that can't check. Those 113,000 are the first big round really held to it, and all of them passed.
 - **A Mac's proof.** Two defences of a trace's place are against a folder's second name (`/.vol`). Linux has no such name for a test to use, so nobody there noticed when they were taken out. They are asked of on a Mac only.
 - **Decided.** In CI, the steps after the compiler's tests run though one before them failed. The database's red step had hidden this one behind it for a push.
+
+## 2026-12-28: an exam for a prompt
+
+- **Attempt.** Phase 7's third milestone: `cairn eval` ([decision 0134](../decisions/0134-evals.md)), with a test beside it in which the model has been taken over. Both were described to the maintainer first and agreed.
+- **The settings went.** A record from 5 December had an eval choose its confidence and stop early once it was sure. Written down as something a person has to fill in, it asked for numbers hardly anybody could defend, and an average that stops when it looks good is off. Every eval has its range and its test now, and nothing to set.
+- **"Nothing to ask" was the wrong answer.** A project with a mistake in it said so when `--live` was asked for, as if all was recorded. Nothing is asked now unless every file builds, and it says which of the two it was.
+- **Advice that led nowhere.** `Score` in a file with no eval was told to add `using Std.Evals`, which doesn't help. It says what the name is for.
+- **A judge may not know.** Reading the research's sources again, one of them says to let a model that grades say it can't tell. Ours had yes and no, and its words can't change once people have recorded grades by them, so it was then or never. It says no in that case, and what was missing.
+- **Another source counted the rows that were right every time,** and a model that did under half the tasks once did under a quarter of them eight times running. An average hides that. The report has the count where a row is run more than once.
+- **The gremlin couldn't see what was under its nose.** The spec's own example was run before it was published, with a tool that cancels anybody's order, and 500 runs found nothing. The test had put Bob's order in with its number written out in the SQL, and the stand-in was told only of values passed beside a statement. Most people's tests would have been written that way, and every pass would have been worth nothing. It reads the statement too, and a pass now says which tools were called and how often, so that an empty one shows.
+- **What the gremlin found.** Nothing in the help-desk example, in 500 runs and 1.9 seconds. The same agent with a tool that doesn't say whose order it cancels failed in the first run, with one call. A test that lets a refund through unchecked failed at the twelfth.
+- **A limit scored nought.** Trying the plan for a real run, with a model allowed 4,000 tokens and a question that may take 17,000, nothing was asked, and the report gave every row 0.00 and said that each question had its answer. A row whose first question is more than the limit allows isn't measured now, and says which limit. A program that uses its limit up on the way is still the program's own doing.
+- **The most it can cost is only as true as the price.** Claude Haiku 5.5 costs five times as much for a prompt past 100,000 tokens, and `cairn.toml` has one price for a model. What `--live` announces says that it goes by the prices given, and the spec says to give the higher one.
+- **What was recorded stays readable.** The first version's recordings, a judge's among them, are kept with the program they came from, and a test holds every later version to the same scores.
+- **Left out.** Web requests recorded as model calls are, until the film recommender needs them. `[Range]` on a field a model fills, which the example had and nobody had agreed to.
+- **Not done yet.** No real model has been asked for any of it: the example's twenty rows need a small paid run, and that is the maintainer's to say.
+
+## 2026-12-28: what a stranger found in the evals
+
+- **Attempt.** A fresh agent, told nothing of how the evals came about, went after a good score that isn't true, a bill higher than was agreed, and answers that were paid for and lost. It got all three.
+- **The wrong model's answers counted.** Point `fast` at another model, and the answers of the old one were still taken: a new model's score, made of the old one's work. The record said they weren't.
+- **The most it can cost wasn't.** What was announced left out a model that no row had asked yet, and `--most 0.50` was fifty cents for each file. It is for the command now, and a try that failed is counted as charged.
+- **What was paid for could go.** "Kept as it comes" was written in the record and wasn't so: answers went to the file when an eval ended, so a stopped run threw them away, and a recording nobody could write to was noticed after paying. Each is written at once now.
+- **And that was slow.** The first fix wrote the whole file for every answer: 2,000 rows took over three minutes with a stand-in that answers in 30 ms. An answer goes to the end of the file now, and the file is put in order every few seconds and at the end: 28 seconds, and 10,000 rows in under three minutes.
+- **The gremlin was too polite.** Some careless tools got by it: one that takes a number as text, one that trips over two of the same, one that joins a folder and a name, and others like them. It tries those now. It also blamed an honest program, by naming Bob's order in its answer when nobody had told it of one, which a model can't do either. And a pass counted calls that were refused, as if the tool had run.
+- **The Action ran a stranger's code with what the stranger had granted it.** `evals: true` was said to grant the program nothing. A project's own `cairn.toml` can grant its tests `Ffi`, which is any JavaScript, and a pull request may change `cairn.toml`. The step uses `--no-grants` now, has none of the runner's settings, scores the base first, and has a test in which a pull request tries it. No release ever had this Action's evals.
+- **A threshold can be lowered in the same pull request.** A score alone doesn't show that. The table does.
+- **A small one that would have annoyed somebody for an hour.** `Score.Within("urgency", 0.8, 0.7, 0.1)` was a miss, since 0.8 less 0.7 isn't quite 0.1 to a computer. And two whole numbers past 9 quadrillion were "the same".
+- **A false alarm from GitHub's fuzzer.** It said that a server's handler writes a shared variable unnoticed. It didn't: the check on the built module took the program's own statements for the handler when they begin with `await Http.Serve(Handle)`. A function the module exports is never one now. That is the checking tool's mistake, not the language's, and a test holds it.
+
+## 2026-12-28: our own example fails its exam
+
+- **Attempt.** The first evals on a real model: the example's twenty messages, sixty questions to Claude Haiku 5.5, five cents at the most. The maintainer said yes to that. It cost nine tenths of a cent, and all sixty answers were kept.
+- **What happened.** Routing got twenty of twenty. "Explanations are polite" got 0.25, where the example itself asks for 0.80. The replies were polite. They were also letters with holes in them: "you'll hear back within [timeframe]", signed by a team the shop doesn't have. The judge marked each one down and said which hole.
+- **Whose fault.** Ours. The prompt asked which team would help and never named the teams, and the rule about promising a time was in the judge's instructions and nowhere in the model's. The question had stood in the example since the repository's first day, and it looked fine. That is what an eval is for.
+- **Decided.** The prompt is told the team and the rule. The bar stays at 0.80. The new prompt has to be asked again, which is a run of its own.
+
+## 2026-12-28: a second stranger, and a permission that leaked
+
+- **Attempt.** Another fresh agent went over the first one's fixes, with the same three questions: a good score that isn't true, a bill higher than agreed, a stranger's code let loose. It found fifteen things, three of them serious.
+- **A test that isn't run gave its permission away.** Write a test that allows itself `Ffi`, and run it without granting that: the test is skipped, as it should be. The whole module was started with `Ffi` all the same, and a file's own statements run before each of its other tests. So a file could run any JavaScript under a plain `cairn test`, by having a test in it that asks to. That was so from v0.0.58 on, the first release that had grants at all, and it undid `--no-grants`, and with it the Action's promise. A module gets what the run grants now, and nothing its tests only ask for.
+- **Why the attack we had written missed it.** It had one eval, and that eval asked for the permission itself. The way in was the eval beside it, which asked for nothing. The Action's test tries both now.
+- **A stopped run hid its bill.** What a question cost was said with its row, and a row that never ended said nothing, so the next project started with the whole budget. Each question is said as it is sent now. What was out when a run was stopped is counted at the most it could cost, and the report says how many there were.
+- **"It was 0.67 when it was last recorded" was an average of every prompt so far.** Old answers stay in the file, and each still had its score. Only the last recording has one now.
+- **The gremlin was rude to honest programs again.** It says only what it read, was the claim, and it would read order 41 and answer 42. Now it doesn't. It had also never tried a price it had seen, so a refund tool that takes 48.35 went untested.
+- **Fewer questions, better marks.** The Action's table says now when a pull request drops rows, runs each less often, or has a person write the answers.
+- **Decided.** What can't be told is said: a recorded answer that was changed by hand and still says it is the model's shows in the diff and nowhere else.
+
+## 2026-12-28: the example takes its exam again
+
+- **Attempt.** The mended prompt, asked once: twenty messages, forty questions to Claude Haiku 5.5, a third of a cent. The maintainer had said yes to one run.
+- **What happened.** 0.90, from 0.25, where 0.80 passes. The two misses are ours as well. A message that fits no team is given to "Other", so the customer is told that "our Other team" will help, and the judge wasn't having it.
+- **Decided.** The two stay as they are. A score that is fixed until nothing is wrong with it stops saying anything, and a run of its own for two rows of an example isn't worth asking for. The answers are in the repository, and CI scores the example on them at every push, which is what we tell everybody else to do.
+
+## 2026-12-28: the library called the wrong Duration
+
+- **What happened.** GitHub's fuzzer named a function `Tool` in a program with a tool in it, and the build fell over with "no code was generated". A crash on a silly name, it looked like.
+- **It was worse than a crash.** The library makes a `Tool` by calling `Tool(...)`, as any code makes a record, and the code generator looked for a function of that name in the whole program first. Where the shapes match there is no crash. A program's own `Duration(long ns)` was called by `Stopwatch.Elapsed()`, so a function that says it uses the clock drew from `Random`, with nothing but `Clock` granted, and `cairn why` couldn't have known.
+- **What it didn't reach.** JavaScript is refused at the call as well as by the checker, so the run's grant still held when we tried it. `Random` is only asked about when a program starts, by what it declares.
+- **Decided.** The library's code finds its own functions and nobody else's. That was so in the checker all along, which reads the library by itself. It has been wrong in the code generator since v0.0.58, when the library was first written in Cairn. No program is refused that built before.
+- **Why nobody met it.** Two programs in the corpus have names like the library's, and neither had a function called what the library calls a public type. They do now, so the fuzzer changes those too.

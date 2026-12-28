@@ -54,7 +54,7 @@ error[C0320]: a test has one recording
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a second one
    = note: it names the file a test's model answers from: `[Replay("recordings/route.jsonl")]`
 
-error[C0320]: `[Replay]` goes on a `test`
+error[C0320]: `[Replay]` goes on a `test` or an `eval`
   --> errors/C0320-replay-names-no-recording.crn:32:2
    |
 32 | [Replay("recordings/a.jsonl")]

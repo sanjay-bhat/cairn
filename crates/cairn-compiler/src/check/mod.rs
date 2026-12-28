@@ -8,6 +8,7 @@ pub(crate) mod attrs;
 pub mod consts;
 pub mod db;
 pub mod early;
+pub mod evals;
 pub mod exhaust;
 pub mod externs;
 pub mod fields;
@@ -3757,8 +3758,8 @@ impl Checker<'_> {
                     ..FnCtx::default()
                 };
                 let needed = self.with_ctx(ctx, |c| {
-                    let src_ty = c.value(&e.source, None);
-                    let elem = c.elem_ty(&src_ty);
+                    let from = c.value(&e.source, None);
+                    let elem = c.eval_row(&from, e.source.span);
                     c.push();
                     c.binding_pattern(&e.pat, &elem, false);
                     let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
@@ -10633,6 +10634,12 @@ impl Checker<'_> {
                         .with_note(note),
                 );
             }
+        }
+        let theirs = std_ns::of_span(sig.span).is_some_and(|ns| ns.path == std_ns::EVALS);
+        if theirs && !std_ns::is_std(Span::at(self.base)) {
+            let first = subst.first().map(|(_, t)| t.clone());
+            let written = explicit.and_then(|ts| ts.first());
+            self.eval_call(&sig.name, written, first.as_ref(), span);
         }
         if std_ns::names_a_model(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
             self.model_named(&sig.params, args, label, span);

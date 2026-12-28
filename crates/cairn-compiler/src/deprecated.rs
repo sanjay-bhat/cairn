@@ -571,7 +571,10 @@ fn every_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a crate::syntax::ast::Expr
                 None => {}
             },
             ItemKind::Test(t) => walk::block_children(&t.body, &mut |c| expr(c, f)),
-            ItemKind::Eval(t) => walk::block_children(&t.body, &mut |c| expr(c, f)),
+            ItemKind::Eval(t) => {
+                expr(&t.source, f);
+                walk::block_children(&t.body, &mut |c| expr(c, f));
+            }
             ItemKind::Constructor(c) => walk::block_children(&c.body, &mut |e| expr(e, f)),
             ItemKind::Property(p) => expr(&p.body, f),
             ItemKind::Field(d) => {

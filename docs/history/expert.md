@@ -1345,6 +1345,20 @@ Record: [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md).
 
 Record: [0129](../decisions/0129-tables-with-an-owner.md).
 
+### 0130: Phase 9 is Dolmen
+
+**Problem.** Five phases stood after packages: a notebook, a UI framework, WebGPU, data tables and native phone apps. They were written before anything was built, and nobody had asked for one. The framework, designed in outline by [0044](../decisions/0044-a-framework-for-ai-services.md) and named by [0076](../decisions/0076-names-from-stone.md), was a line at the end of Phase 8.
+
+**Options.** End the numbered phases at 8; make Phase 9 the check of whose rows a query means, for products already on Postgres; or make it Dolmen.
+
+**Chosen.** Dolmen, by the maintainer. A real application comes first, written on the standard library alone, and the framework is what it turns out to repeat. The five others leave the plan, each with what would bring it back.
+
+**How it was nearly lost.** Four reports by independent agents looked at what should follow packages. None gave the framework more than a line, and the advice drawn from them was to plan nothing after Phase 8. The maintainer asked where the framework had gone.
+
+**Cost.** Phase 9 waits for an application that isn't chosen, and for packages. Phones stay with the web view.
+
+Record: [0130](../decisions/0130-phase-9-is-dolmen.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

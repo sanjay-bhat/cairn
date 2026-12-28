@@ -40,7 +40,7 @@ All struct types of a module are in one recursive type group, so they can refer 
 | Bun | Runs, not promised | Bun 1.4.5, waiting | Its engine is Safari's |
 | Wasmtime and other standalone runtimes | After v0.1 | | As a component (`cairn build --component`), each capability an import of the matching WASI interface |
 | iOS and Android, web view | Yes | | A web app, or an app that wraps a web view (Capacitor) |
-| iOS and Android, native apps | Phase 13 | | A Cairn module inside a SwiftUI or Compose app, run by an embedded Wasm runtime (decision 0010) |
+| iOS and Android, native apps | Not planned | | It would be a Cairn module inside a SwiftUI or Compose app, run by an embedded Wasm runtime (decisions 0010 and 0130) |
 | Smart TVs | Device-dependent | | Tizen, webOS and Android TV web apps, where the browser engine supports Wasm GC |
 | Apple TV, smart watches | Not planned | | No Wasm GC engine available to apps |
 

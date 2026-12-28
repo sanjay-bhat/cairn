@@ -590,7 +590,7 @@ def main():
 
     # The home page and the pages it links to.
     wrap("docs/roadmap.html", os.path.join(out, "roadmap/index.html"), "../brand/favicon.ico",
-         "Cairn roadmap: phases 0 to 13",
+         "Cairn roadmap: phases 0 to 9",
          "What each phase of the Cairn language delivers, what it needs, and where the work is now.",
          "roadmap/")
     wrap("brand/logo-sheet.html", os.path.join(out, "brand/index.html"), "favicon.ico",

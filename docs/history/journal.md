@@ -6183,3 +6183,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What came back.** The best candidate is the rule about whose rows a query means, for products that already keep their data in Postgres. The second agent found it weaker than it looked: a small TypeScript package and two research languages do something like it, and the product that was the main example closed its hole with a wrapper and a lint rule.
 - **A sentence of ours didn't hold up.** Decision 0129 calls a query that forgets its owner "the most common hole in programs with a database". Nobody measured that. The rule doesn't rest on it, and the record stays as it was accepted: read it as a guess.
 - **Not decided.** Nothing on the roadmap has changed.
+
+## 2026-12-27: where is the framework?
+
+- **Asked.** What we meant by ending the phases at 8, when the framework had been talked through and named.
+- **What happened.** We had left it out. Two reports and two reviews had looked at what comes after packages. The one on Phase 9 gave Dolmen a line, "not before a real application, as 0044 says", and named it again among what it left out on purpose. Our advice to plan nothing after Phase 8 didn't mention it.
+- **Decided.** Phase 9 is Dolmen, and it starts with that real application ([0130](../decisions/0130-phase-9-is-dolmen.md)). The notebook, the UI framework, WebGPU, data tables and native phone apps leave the plan, with what would bring each back.
+- **Worth remembering.** An answer about what to drop should begin with a list of what was already chosen. The names were in a record of our own.
+- **Also:** the guide still said that v0.1 comes with Phase 8, though 0096 had moved it to Phase 5 on 21 December. It doesn't now.
+- **Three old mistakes, tried on every release since v0.1.0.** The model's key that some programs could read is in v0.1.1 to v0.1.3; the key in a saved conversation and the payment nobody was asked about are in v0.1.3 only. A program built with one of those keeps the mistake until it is built again.

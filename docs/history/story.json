@@ -5196,6 +5196,33 @@
      "sources": [
       "decision:0129"
      ]
+    },
+    {
+     "id": "d0130-dolmen",
+     "title": "Where did we put the big stone?",
+     "scene": "fork",
+     "caption": "Five far-off phases that nobody asked for, and a framework that already has a name. What comes after packages?",
+     "options": [
+      {
+       "label": "Dolmen, the framework, found by building a real application first",
+       "chosen": true
+      },
+      {
+       "label": "Nothing: stop counting at 8"
+      },
+      {
+       "label": "A notebook, a button kit, a graphics card, a spreadsheet and an iPhone"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The maintainer noticed."
+      }
+     ],
+     "sources": [
+      "decision:0130"
+     ]
     }
    ]
   },

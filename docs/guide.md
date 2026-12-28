@@ -103,7 +103,7 @@ You'll see these words everywhere. You don't need to understand them deeply yet;
 
 | Word | What it means |
 |---|---|
-| **Phase** | One big stage of the plan, numbered 0 to 13. Each has a goal and a "done when" test. |
+| **Phase** | One big stage of the plan, numbered 0 to 9. Each has a goal and a "done when" test. |
 | **Milestone** (or **sub-task**) | One piece of a phase, like "M3. Code generation" in Phase 1. |
 | **Decision record** | A short document explaining one design choice and why we made it. They're in [`docs/decisions/`](decisions/README.md). |
 | **Independent review** | Before a milestone is merged, a reviewer who didn't write the code reads it and tries to break it. |
@@ -361,9 +361,9 @@ gitGraph
 
 ## 6. The phases, one by one
 
-There are fourteen phases. Phases 0 to 8 lead to the first public release, **v0.1**. Phases 9 to 13 come after it.
+There are ten phases. Phases 0 to 5 led to the first public release, **v0.1** ([decision 0096](decisions/0096-v0-1-ends-at-phase-5.md)). Phases 6 to 9 come after it.
 
-Some phases depend on others. An arrow points from a phase to the phases that need it: Phase 1 needs Phase 0, and so on. Phases 9 to 13 come after v0.1:
+Some phases depend on others. An arrow points from a phase to the phases that need it: Phase 1 needs Phase 0, and so on.
 
 ```mermaid
 flowchart LR
@@ -375,17 +375,13 @@ flowchart LR
     P5 --> P6["6 AI library"]
     P3 --> P7["7 Evals"]
     P6 --> P7
-    P3 --> P8["8 Packages, v0.1"]
-    P7 --> P8
-    P3 --> P9["9 Notebook"]
-    P4 --> P10["10 UI"]
-    P2 --> P11["11 WebGPU, Rust"]
-    P4 --> P11
-    P6 --> P12["12 Data tables"]
-    P4 --> P13["13 iOS, Android"]
+    P3 --> P8["8 Packages"]
+    P5 --> P8
+    P6 --> P9["9 Dolmen"]
+    P8 --> P9
 ```
 
-The **critical path**, the chain that decides how soon v0.1 can ship, is 0 → 1 → 2 → 4 → 5 → 6 → 7 → 8. Phase 3 can happen alongside 4 to 6.
+The **critical path**, the chain that decided how soon v0.1 could ship, was 0 → 1 → 2 → 4 → 5, with Phase 3 alongside.
 
 Each phase below has:
 
@@ -630,73 +626,25 @@ Everything below comes after the first release, in the order people ask for it. 
 
 ---
 
-### Phases 9 to 13
+### Phase 9: Dolmen (needs Phases 6 and 8)
 
-These don't block the release, and each needs only the phases it names, so they can happen in any order.
-
-#### Phase 9: Notebook (needs Phase 3)
-
-**Goal:** run Cairn in notebook cells, like Jupyter, with rich displays.
+**Goal:** a framework for AI services and agents, so that nobody, person or agent, has to guess where a thing goes.
 
 | # | Step |
 |---|---|
-| 9.1 | A `Display` trait: values show as tables, grids, trees or graphs |
-| 9.2 | Each cell compiles to its own module |
-| 9.3 | Cells re-run when their inputs change |
-| 9.4 | A stop button that actually stops long loops |
-| 9.5 | Start as a JupyterLite plugin |
+| 9.1 | Write a real application in Cairn with the standard library alone: accounts, routes, a database, a model. It needs no packages, so it may start before Phase 8 is done |
+| 9.2 | Take out what it repeats: one place each for routes, tools, agents, evals and background work |
+| 9.3 | Every route says who may call it, or it doesn't compile |
+| 9.4 | A command that makes a new service, with an `AGENTS.md` that says where things go and one passing test |
+| 9.5 | Publish it as a package from a repository of its own, once the maintainer says so |
 
-**Done when:** a LeetCode walkthrough runs as a Cairn notebook on GitHub Pages.
+**Done when:** the application runs on Dolmen, a route that doesn't say who may call it doesn't compile, and a fresh agent with only the public docs adds a route and a tool to a new service.
 
-#### Phase 10: UI with signals (needs Phase 4)
+**You'll learn:** how a framework is found rather than invented. See decisions [0044](decisions/0044-a-framework-for-ai-services.md) and [0130](decisions/0130-phase-9-is-dolmen.md).
 
-**Goal:** build web interfaces in Cairn that update the page directly when data changes.
+### What used to come after
 
-| # | Step |
-|---|---|
-| 10.1 | Signals and view blocks compiled to direct page updates, like Solid or Leptos |
-| 10.2 | Components with typed properties and events |
-| 10.3 | Stay a small library inside the size budget |
-
-**Done when:** a to-do app ships in under 100 KB.
-
-#### Phase 11: WebGPU and Rust interop (needs Phases 2 and 4)
-
-**Goal:** use the graphics card from Cairn, and call libraries written in Rust.
-
-| # | Step |
-|---|---|
-| 11.1 | Typed GPU buffers through `Buffer<T>`; shaders as text first |
-| 11.2 | Load Rust libraries compiled to Wasm with `wasm-bindgen` |
-| 11.3 | Use WebGPU where the browser has it, with a clear error where it doesn't |
-
-**Done when:** the mesher from the chunkfetti project is called from Cairn and its output drawn with WebGPU.
-
-#### Phase 12: Typed data tables (needs Phase 6)
-
-**Goal:** a small, typed table type for data, deliberately not a full pandas.
-
-| # | Step |
-|---|---|
-| 12.1 | `Table<Row>` with a schema read from CSV or Arrow |
-| 12.2 | Typed filter, group and join |
-| 12.3 | Phase 7's eval datasets load as tables |
-
-**Done when:** an eval dataset loads from CSV, and a misspelled column is a type error.
-
-#### Phase 13: Native iOS and Android apps (needs Phase 4)
-
-**Goal:** use Cairn code inside real phone apps whose screens are built with Apple's and Google's own tools.
-
-| # | Step |
-|---|---|
-| 13.1 | First, check which embeddable Wasm runtime supports Wasm GC, and how to run it on iOS (which doesn't let apps generate machine code) |
-| 13.2 | Package Cairn modules as a Swift package and an Android library, each with a small Wasm runtime |
-| 13.3 | Generate Swift and Kotlin bindings: records become structs and data classes, `async` becomes Swift async and coroutines |
-| 13.4 | Capabilities provided by the app: networking, files inside the app's sandbox, AI model settings |
-| 13.5 | Screens stay native: SwiftUI and Jetpack Compose |
-
-**Done when:** a SwiftUI app and a Compose app call the same Cairn function. See [decision 0010](decisions/0010-platform-targets.md).
+A notebook, a UI framework, WebGPU and Rust libraries, a table type, and native iPhone and Android apps were Phases 9 to 13. None was begun, and nobody was waiting for one. [Decision 0130](decisions/0130-phase-9-is-dolmen.md) says what would bring each back.
 
 ---
 

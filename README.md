@@ -202,7 +202,9 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | **6** | **The database, then the AI standard library** ← now | A tool-using agent with typed output in 50 lines |
 | 7 | Evals and replay | CI runs evals offline from recordings |
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
-| 9–13 | Later | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
+| 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
+
+A notebook, a UI framework, WebGPU, a table type and native phone apps used to follow. They left the plan ([decision 0130](docs/decisions/0130-phase-9-is-dolmen.md)), and the roadmap says what would bring each one back.
 
 The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, and [docs/phase-6.md](docs/phase-6.md) where the work stands.
 

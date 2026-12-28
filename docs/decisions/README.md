@@ -133,5 +133,6 @@ Each record states one design decision, the options that were considered and why
 | [0127](0127-a-programs-tools-for-other-agents.md) | `Mcp.Answer`: a program's `[Tool]` functions offered to any agent that speaks the Model Context Protocol, from its own `Http.Serve`, or over its input and output with `--listen stdio` in place of `cairn serve --mcp`; who may call is the program's to check | Accepted (v0) |
 | [0128](0128-what-a-tool-is-given-by-the-program.md) | A tool's parameter that no model could make, a `Db` or an opaque `Customer`, is given by the program where it names the tool, `CancelOrder with { db = db, me = me }`; the model is never told of it, and a missing one is an error | Accepted (v0) |
 | [0129](0129-tables-with-an-owner.md) | A migration says whose a table's rows are, `-- owned: orders.customer_id by Customer`, and a statement that doesn't say whose it means doesn't compile; `EveryOwner` is the capability for reaching everybody's | Accepted (v0) |
+| [0130](0130-phase-9-is-dolmen.md) | Phase 9 is Dolmen, the framework for AI services and agents, extracted from a real application that is written first; the notebook, UI, WebGPU, data tables and native apps leave the plan, each with what would bring it back | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

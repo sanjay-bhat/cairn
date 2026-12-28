@@ -928,6 +928,12 @@ Decision 128 is about what you tell the help. An assistant at a shop's counter c
 
 Decision 129 does the same for the filing cabinet. One line beside a table says whose the rows are, `-- owned: orders.customer_id by Customer`, and from then on a question that forgets to say *whose orders* isn't slow, or risky, or flagged in a review next month. It isn't a program. The compiler points at the word and tells you what to add. You can still ask for everybody's, if you put `EveryOwner` on the label where the whole building can read it. We tested it the rude way: thousands of random questions, two cabinets that were the same except for the neighbours' papers, and any answer that changed with the neighbours was a bug. It found none. Then somebody who hadn't built it walked in and found three, because our random questions had never thought to throw away a folder that had the neighbour's letter stapled to it. They do now.
 
+Decision 130 is about tidying the attic. At the far end of the plan stood five boxes: a notebook, a kit for making buttons, graphics cards, spreadsheets, and iPhone apps. We had carried them there on day one, and nobody had opened one since. We asked two clever strangers what to do with them. Throw them out, both said. Splendid. So we asked two more what to put there instead, they argued it back and forth, and the sensible conclusion was: leave the attic empty.
+
+Then the maintainer looked up and said: where's the *dolmen*? You know. The big one. We picked a name for it and everything.
+
+It had been standing by the stairs the whole time, under a label that said "later", and all four strangers had walked round it. So Phase 9 is Dolmen now, the framework: the thing that says where the doors go, so nobody has to guess. We won't start by drawing it, though. First we build one real house by hand, and see which bit we're sick of building by the end. That bit is the framework. The five boxes went, each with a note saying who'd have to ring the bell to get it back.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

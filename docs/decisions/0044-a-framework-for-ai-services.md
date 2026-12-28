@@ -1,6 +1,6 @@
 # 0044: An official framework for AI services, in its own repository, once packages exist
 
-- Status: accepted (v0)
+- Status: accepted (v0); its name is Dolmen ([0076](0076-names-from-stone.md)), and it is Phase 9 ([0130](0130-phase-9-is-dolmen.md))
 - Date: 2026-12-05
 
 ## Context

@@ -89,8 +89,9 @@ const unlocked = async (root) => {
 };
 const live = new Set();
 const COVERS = { "Db.Read": ["Db.Read"], "Db.Write": ["Db.Read", "Db.Write"], Db: ["Db", "Db.Read", "Db.Write"], none: [] };
-const program = (statements, { grant = "Db.Write", root, file = "app.db", files = FILES, section, processes = args.includes("--processes"), driver = processes ? undefined : open, ...rest } = {}) => {
+const program = (statements, { grant = "Db.Write", root, file = "app.db", files = FILES, section, processes = args.includes("--processes"), driver = processes ? undefined : open, call, ...rest } = {}) => {
   const given = {
+    call,
     granted: (c) => COVERS[grant].includes(c),
     panic: (text) => {
       throw new Error(`panic: ${text}`);

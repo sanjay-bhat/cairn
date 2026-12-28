@@ -7264,10 +7264,13 @@ const traceFile = async (name) => {
   const began = performance.now();
   let fd;
   let text = "";
+  const put = (line) => {
+    writeSync(fd, `${text}${JSON.stringify(line)}\n`);
+    text = "";
+  };
   const write = (line) => {
     try {
-      if (fd !== undefined) writeSync(fd, `${text}${JSON.stringify(line)}\n`);
-      text = "";
+      if (fd !== undefined) put(line);
     } catch (e) {
       fd = undefined;
       console.error(`warning: the trace \`${name}\` ends here: ${e.code}`);
@@ -7286,10 +7289,11 @@ const traceFile = async (name) => {
       // One that was stopped as it wrote.
       if (read(size - 1) !== "\n") text = "\n";
     }
+    // Windows opens a folder, and only says what it is when this is written.
+    put({ trace: 1, program: "__CAIRN_WASM__".slice(0, -5), at: new Date().toISOString() });
   } catch (e) {
     throw new CairnHostError(`the trace can't be written to \`${name}\`: ${e.code ?? e.message}`);
   }
-  write({ trace: 1, program: "__CAIRN_WASM__".slice(0, -5), at: new Date().toISOString() });
   process.on("exit", (exit) => {
     callsLeft();
     write({ ...sum, ms: Math.round(performance.now() - began), exit });

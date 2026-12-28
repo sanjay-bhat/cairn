@@ -1090,7 +1090,13 @@ const defences = async () => {
       console.log(code === 0 ? `STILL PASSES without: ${d.name}` : `ok: without "${d.name}", "${d.by}" ${code === null ? "hangs" : "fails"}`);
     }
   };
-  await Promise.all([some(), some(), some()]);
+  // A test that always fails would seem to need every defence: with nothing taken out, all pass.
+  const whole = () => new Promise((r) => spawn(process.execPath, [self], { stdio: ["ignore", "inherit", "inherit"] }).on("exit", r));
+  const [plain] = await Promise.all([whole(), some(), some(), some()]);
+  if (plain !== 0) {
+    console.log("\nThe tests fail with nothing taken out.");
+    return 1;
+  }
   console.log(kept === 0 ? `\nok: each of ${all.length} defences is needed by its test` : `\n${kept} can be taken out unseen.`);
   return kept === 0 ? 0 : 1;
 };

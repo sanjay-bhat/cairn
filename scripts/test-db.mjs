@@ -456,7 +456,16 @@ const defences = async () => {
       while (left[told]?.told !== undefined) console.log(left[told++].told);
     }
   };
-  await Promise.all([some(), some(), some()]);
+  // A test that always fails would seem to need every defence: with nothing taken out, all pass.
+  const whole = async () => {
+    const { code, out } = await said(spawn(process.execPath, [self, ...(only === undefined ? [] : ["--only", only])], { stdio: ["ignore", "pipe", "ignore"] }));
+    return code === 0 ? undefined : out;
+  };
+  const [wrong] = await Promise.all([whole(), some(), some(), some()]);
+  if (wrong !== undefined) {
+    console.log(`\nWith nothing taken out:\n${wrong}`);
+    return 1;
+  }
   console.log(kept === 0 ? `\nok: each of ${all.length} defences is needed by its test` : `\n${kept} can be taken out unseen.`);
   return kept === 0 ? 0 : 1;
 };

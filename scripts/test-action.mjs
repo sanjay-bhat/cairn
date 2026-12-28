@@ -336,7 +336,7 @@ if (given !== undefined && process.platform !== "win32") {
       assert.ok(existsSync(join(work, name)), `${name}: ${let_.stdout}${let_.stderr}`);
       rmSync(join(work, name));
     }
-    const said = run("bash", [resolve(import.meta.dirname, "../action/evals.sh")], { cwd: repo, env });
+    const said = run("bash", [new URL("../action/evals.sh", import.meta.url).pathname], { cwd: repo, env });
     for (const name of ["TAKEN", "EARLY"]) assert.ok(!existsSync(join(work, name)), `${name}: ${said}`);
     const shown = readFileSync(join(temp, "summary"), "utf8");
     assert.ok(shown.includes("| `a` | 0.5 (0.095 to 0.905) | not measured | 0 of 0 | **not run now**: it needs `Ffi`, which nothing here is granted |"), shown);

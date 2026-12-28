@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 import assert from "node:assert/strict";
 
 const site = resolve(process.argv[2] ?? "target/site");
@@ -75,6 +76,44 @@ Console.Print(args);
 `);
   assert.equal(lines, '{"title":"Heat","year":1995}\nOk(Film(Title: "Ran", Year: 1985))\n1m30s\n[]\n');
   await assert.rejects(run("using Std.Fs;\nuses Fs;\nConsole.Print(await Fs.ReadText(\"a\"));\n"), /uses `Fs`, which its host doesn't grant/);
+});
+
+// Node has files, a console and an input, and a page has none of them: a loader that looked for
+// one before it started any program passed every test here, and v0.1.5's playground ran nothing.
+// So these run where Node's own globals are gone before the loader is read.
+await test("a program runs on a host that has only what a page has", async () => {
+  const page = `
+    const { parentPort, workerData } = await import("node:worker_threads");
+    for (const name of ["process", "Buffer", "global", "setImmediate", "clearImmediate"]) delete globalThis[name];
+    const { instantiate } = await import(workerData.loader);
+    for (const bytes of workerData.programs) {
+      let printed = "";
+      const output = { print: (s) => { printed += s + "\\n"; }, write: (s) => { printed += s; }, flush: () => {} };
+      try {
+        await (await instantiate({ bytes, output })).call("main");
+      } catch (e) {
+        printed += "stopped: " + e.message;
+      }
+      parentPort.postMessage(printed);
+    }`;
+  const programs = {
+    'Console.Print("hi");': "hi\n",
+    'using Std.Json;\nusing Std.Time;\nLog.Info("heard");\nConsole.Print(Json.Write([1, 2]));\nConsole.Print(Duration.Seconds(90));\nConsole.Print(args);': "[1,2]\n1m30s\n[]\n",
+    "async int Two(int n) => n * 2;\nConsole.Print(await Task.All([Two(1), Two(2)]));": "[2, 4]\n",
+    'using Std.Fs;\nuses Fs;\nConsole.Print(await Fs.ReadText("a"));': "stopped: this program uses `Fs`, which its host doesn't grant",
+    "uses Stdin;\nConsole.Print(await Console.ReadLine());": "stopped: this program uses `Stdin`, which its host doesn't grant",
+  };
+  const built = [];
+  for (const source of Object.keys(programs)) {
+    const report = await compiler.build(source);
+    assert.equal(report.built, true, report.text);
+    built.push(report.wasm);
+  }
+  const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(page)}`), { workerData: { loader: at("loader.mjs"), programs: built } });
+  const said = [];
+  worker.on("message", (m) => said.push(m));
+  await new Promise((done, fail) => worker.on("exit", done).on("error", fail));
+  assert.deepEqual(said, Object.values(programs));
 });
 
 await test("a mistake gets the report `cairn check` gives, with positions", async () => {

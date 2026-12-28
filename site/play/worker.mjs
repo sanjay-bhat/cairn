@@ -8,7 +8,7 @@
 //        { id, type: "done", ... }                the last message for a request
 
 import { loadCompiler, CompilerCrash } from "./compiler.mjs";
-import { instantiate, asPanic, cairnFrames } from "./loader.mjs";
+import { instantiate, asPanic, cairnFrames, CairnHostError } from "./loader.mjs";
 
 // What a program may print before it's stopped: a page can't show more anyway.
 const MAX_OUTPUT = 200_000;
@@ -80,6 +80,8 @@ async function runProgram(id, wasm) {
   try {
     instance = await instantiate({ bytes: wasm, output });
   } catch (error) {
+    // What the loader itself refuses, such as files, which a page has none of.
+    if (error instanceof CairnHostError) return { exit: 1, refused: error.message };
     // The compiler's output needs Wasm GC; the compiler itself doesn't.
     return { exit: 1, unsupported: String(error.message ?? error) };
   }

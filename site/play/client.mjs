@@ -129,7 +129,7 @@ export class Playground {
   /**
    * Checks, builds and runs. `onChecked(report)` is called before the program starts and
    * `onOutput(text)` as it prints. Resolves to { report, exit, ms, panic, truncated,
-   * stopped, nothing, unsupported, crash }, whichever apply.
+   * stopped, nothing, refused, unsupported, crash }, whichever apply.
    */
   run(source, name, handlers) {
     return this.send("run", source, name, handlers);

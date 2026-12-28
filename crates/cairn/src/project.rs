@@ -428,6 +428,36 @@ mod tests {
     use super::*;
     use cairn_compiler::manifest::{manifest, Manifest};
 
+    /// Each project of the repository, built: what a function comes to is what the checker
+    /// followed, across its files too, and what it reaches is what it declares.
+    #[test]
+    fn what_a_project_does_is_what_its_files_say() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (mut built, mut wrong) = (0, Vec::new());
+        for of in ["examples", "tests/corpus/projects", "apps", "tests/traces"] {
+            for folder in std::fs::read_dir(repo.join(of)).unwrap() {
+                let root = folder.unwrap().path();
+                let Ok(found) = load(&root) else {
+                    continue;
+                };
+                let members = &found.layout.members;
+                let mut db = cairn_compiler::db::Database::new();
+                db.set_project(found.layout.clone());
+                for m in members {
+                    db.set_file(&m.path, found.read(&m.path).unwrap());
+                }
+                let Some(c) = members.first().and_then(|m| db.unfollowed(&m.path)) else {
+                    continue;
+                };
+                built += 1;
+                let all = c.missed.iter().chain(&c.undeclared);
+                wrong.extend(all.map(|w| format!("{}: {w}", root.display())));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert!(built > 15, "only {built} projects were built");
+    }
+
     #[test]
     fn a_manifest_gives_a_name_and_a_namespace() {
         let m = manifest("[package]\nname = \"acme-support\"  # the package\nversion = \"0.3.0\"\n\n[run]\ngrant = []\n").unwrap();

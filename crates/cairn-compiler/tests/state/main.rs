@@ -374,7 +374,8 @@ fn corpus(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every program there is, built: what each function comes to is what the checker says.
+/// Every program there is, built: what each function comes to is what the checker says, and
+/// what it reaches is what it declares.
 #[test]
 fn what_a_program_does_is_what_the_checker_followed() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -401,7 +402,8 @@ fn what_a_program_does_is_what_the_checker_followed() {
         roots += built.roots;
         calls += built.calls;
         let name = path.strip_prefix(&root).unwrap().display().to_string();
-        missed.extend(built.missed.iter().map(|m| format!("{name}: {m}")));
+        let wrong = built.missed.iter().chain(&built.undeclared);
+        missed.extend(wrong.map(|m| format!("{name}: {m}")));
     }
     assert!(
         missed.is_empty(),

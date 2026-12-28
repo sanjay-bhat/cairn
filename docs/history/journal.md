@@ -6359,3 +6359,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** A `?` that turns one error into another calls that type's `From`, and nothing at the place says so by name. `cairn why Clock` follows names, so it listed such a `From` with "nothing here calls it".
 - **It was worse one step on.** The list of what a public function rests on is found the same way: its unfinished code, its `panic`s, the JavaScript it binds. What only a `?` reached was missing there, and from the summary on a pull request too.
 - **Decided.** The checker keeps where each `?` calls a `From`, and both follow that. Renaming doesn't: there is no name to change.
+
+## 2026-12-28: a program reaches only what it declares, and the fuzzer that wasn't looking
+
+- **Attempt.** The `?` in a lambda had let a program read the clock undeclared from v0.0.58 to v0.1.6. Is there another way like it? The checker can't say, since it is the one that missed it, but the built program can: what a function reaches of its host is in its instructions. So a test reads them, and holds each function to its own `uses`. The old hole, put back for a minute, was found in all three of its forms.
+- **What happened.** Nothing else was found: not in the 370 programs of the repository that build, nor in its projects, nor in 113,000 changed ones.
+- **A check that wasn't one.** On the way it turned out that GitHub's fuzzer had never held a program to the rule on state (C0295), though it was given that promise on 24 December: the compiler keeps what it needs in debug builds only, and the fuzzer's was a release build. Only the small round in the ordinary tests looked. It has a build of its own now, and refuses to run in one that can't check. Those 113,000 are the first big round really held to it, and all of them passed.
+- **A Mac's proof.** Two defences of a trace's place are against a folder's second name (`/.vol`). Linux has no such name for a test to use, so nobody there noticed when they were taken out. They are asked of on a Mac only.
+- **Decided.** In CI, the steps after the compiler's tests run though one before them failed. The database's red step had hidden this one behind it for a push.

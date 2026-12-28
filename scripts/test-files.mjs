@@ -1117,7 +1117,7 @@ const DEFENCES = {
   ],
 };
 // Which can only be seen to be missing on some systems.
-const ONLY = { "the open folder says where it is": process.platform === "linux", "by a Mac's other place for it": process.platform === "darwin", "in a folder with two names": process.platform === "darwin", "nor in what a Mac writes for a dot": process.platform === "darwin", "while it is read, whatever it says it holds": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
+const ONLY = { "the open folder says where it is": process.platform === "linux", "by a Mac's other place for it": process.platform === "darwin", "in a folder with two names": process.platform === "darwin", "by the folder's number": process.platform === "darwin", "and those above it": process.platform === "darwin", "nor in what a Mac writes for a dot": process.platform === "darwin", "while it is read, whatever it says it holds": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
 
 const defences = async () => {
   const src = fs.readFileSync(join(SOURCE, "files.mjs"), "utf8");

@@ -15,12 +15,14 @@
 //!    what the checker says about it.
 //! 5. The editor's questions (outline, hover, definition, references, completion) can be
 //!    asked anywhere without a crash.
+//! 6. What it builds does nothing the checker doesn't know of: every call is one the rule
+//!    on state follows, and nothing is reached that a function doesn't declare (chapter 3).
 //!
 //! A program that breaks one is cut down to the lines that matter and printed with the
 //! seed that made it, so it can be made again:
 //!
 //! ```text
-//! CAIRN_FUZZ_SEED=7 CAIRN_FUZZ_COUNT=20000 cargo test --release --test fuzz -- --nocapture
+//! CAIRN_FUZZ_SEED=7 CAIRN_FUZZ_COUNT=20000 cargo test --profile fuzz --test fuzz -- --nocapture
 //! ```
 //!
 //! With no settings it runs a fixed, small set, so `cargo test` is the same every time.
@@ -505,12 +507,15 @@ fn inspect(text: &str, strict: bool, rng_seed: u64) -> Option<Broken> {
         })
     });
     let strict = strict && !waits;
-    // The rule on state answers for everything the built program does (`tests/state/`).
-    if let Some(missed) = db
-        .unfollowed("f.crn")
-        .and_then(|c| c.missed.into_iter().next())
-    {
-        return broken("the rule on state follows every call", missed);
+    // The rule on state answers for everything the built program does (`tests/state/`), and
+    // so does what each function declares (chapter 3).
+    if let Some(built) = db.unfollowed("f.crn") {
+        if let Some(missed) = built.missed.into_iter().next() {
+            return broken("the rule on state follows every call", missed);
+        }
+        if let Some(reach) = built.undeclared.into_iter().next() {
+            return broken("a program reaches only what it declares", reach);
+        }
     }
     if !diags.iter().any(Diagnostic::is_error) {
         match db.build("f.crn") {
@@ -640,6 +645,10 @@ fn setting(name: &str, default: u64) -> u64 {
 fn changed_programs_keep_the_compilers_promises() {
     let seed = setting("CAIRN_FUZZ_SEED", 1);
     let count = setting("CAIRN_FUZZ_COUNT", 1200);
+    // The sixth promise is checked with what the compiler keeps in debug builds only.
+    if !cfg!(debug_assertions) {
+        panic!("this build can't check every promise: use `--profile fuzz`, not `--release`");
+    }
     // The compiler's own panics are caught and reported below: their default printing
     // would only bury the report.
     let hook = std::panic::take_hook();
@@ -712,7 +721,7 @@ fn changed_programs_keep_the_compilers_promises() {
         return;
     }
     let mut report = format!(
-        "\n{} kinds of broken promise (seed {seed}, count {count}). To make them again:\n  CAIRN_FUZZ_SEED={seed} CAIRN_FUZZ_COUNT={count} cargo test --release -p cairn-compiler --test fuzz -- --nocapture\n",
+        "\n{} kinds of broken promise (seed {seed}, count {count}). To make them again:\n  CAIRN_FUZZ_SEED={seed} CAIRN_FUZZ_COUNT={count} cargo test --profile fuzz -p cairn-compiler --test fuzz -- --nocapture\n",
         found.len()
     );
     for (i, (_, broken, from, small)) in found.iter().enumerate() {

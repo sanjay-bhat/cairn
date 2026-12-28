@@ -450,6 +450,10 @@ impl Checker<'_> {
             let bodies = self.state.kept.bodies.entry(by).or_default();
             bodies.push(key.to_string());
         }
+        if cfg!(debug_assertions) {
+            let declares = self.state.kept.declares.entry(key.to_string()).or_default();
+            declares.extend(sig.uses.iter().cloned());
+        }
         self.note_place(key, written, open);
     }
 

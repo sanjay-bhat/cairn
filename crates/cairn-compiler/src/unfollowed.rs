@@ -1,4 +1,5 @@
-//! Holds the rule on state (C0295, `check/state.rs`) against the program that was built.
+//! Holds the rule on state (C0295, `check/state.rs`), and what each function declares in
+//! `uses` (chapter 3), against the program that was built.
 //!
 //! The checker works out what a function can come to from what it sees written, and has to
 //! know of every way one piece of code can run another. The code generator has the same
@@ -10,13 +11,19 @@
 //! What is called through a value (`call_ref`) isn't in the caller's instructions, but where
 //! the value was made, the function is named (`ref.func`), and the checker answers for it
 //! there. Nothing outside the tests uses this.
+//!
+//! What a function reaches of the host is in the instructions too, as the imports it comes
+//! to. A `?` in a lambda once called a `From` that read the clock, and nobody was told
+//! (v0.0.58 to v0.1.6): this finds a way like it.
 
 use crate::check::state_report::{made_edges, Joined, Kept};
+use crate::check::std_ns;
 use crate::check::symbols::Symbols;
-use crate::codegen::lines;
+use crate::check::ty::Ty;
+use crate::codegen::{self, lines};
 use crate::diag::{file_base, Span};
 use std::collections::{HashMap, HashSet};
-use wasmparser::{Name, NameSectionReader, Operator, Parser, Payload, TypeRef};
+use wasmparser::{ExternalKind, Name, NameSectionReader, Operator, Parser, Payload, TypeRef};
 
 /// A file of the program: its name as the module's lines have it, its text, and what its
 /// check kept.
@@ -35,6 +42,8 @@ pub struct Compared {
     pub calls: usize,
     /// What the built program does that the checker doesn't say: a hole in the rule.
     pub missed: Vec<String>,
+    /// What the built program can reach that its code doesn't declare: a hole in `uses`.
+    pub undeclared: Vec<String>,
     /// The top-level values each handler and tool comes to a write of, in the built program:
     /// what shows that a test's program does what it is there to show.
     pub writes: Vec<String>,
@@ -50,7 +59,12 @@ struct Built {
 }
 
 pub(crate) fn compare(wasm: &[u8], parts: &[Part], syms: &Symbols) -> Compared {
-    let (functions, globals) = read(wasm, parts);
+    let Module {
+        functions,
+        globals,
+        imports,
+        entries,
+    } = read(wasm, parts);
     let kept: Vec<&Kept> = parts.iter().map(|p| p.kept).collect();
     let made = made_edges(syms, &kept);
     let joined = Joined::new(&kept, &made);
@@ -98,28 +112,119 @@ pub(crate) fn compare(wasm: &[u8], parts: &[Part], syms: &Symbols) -> Compared {
             stack.extend(f.calls.iter().filter(|c| seen.insert(**c)));
         }
     }
+    // What has no `uses` of its own, a handler or a field's first value, is in a function that
+    // has, and answers there. The program's statements answer with what the module declares.
+    let mut declared: Vec<(&str, Vec<String>, Vec<u32>)> =
+        vec![("the program", codegen::declared_uses(wasm), entries)];
+    for (key, uses) in kept.iter().flat_map(|k| &k.declares) {
+        let open = |k: &&Kept| k.places.iter().any(|(_, of, open)| of == key && *open);
+        if let Some(starts) = by_key.get(key.as_str()).filter(|_| !kept.iter().any(open)) {
+            declared.push((key, uses.clone(), starts.clone()));
+        }
+    }
+    let named = named_in_types(syms);
+    for (what, uses, mut stack) in declared {
+        let mut seen: HashSet<u32> = stack.iter().copied().collect();
+        while let Some(at) = stack.pop() {
+            if let Some(f) = functions.get(&at) {
+                stack.extend(f.calls.iter().filter(|c| seen.insert(**c)));
+            }
+            for need in imports.get(&at).map_or(Vec::new(), |i| needs(i, syms)) {
+                let mut allowed = uses.iter().map(String::as_str).chain(named.iter().copied());
+                if !allowed.any(|u| syms.capabilities.covers(u, &need)) {
+                    let to = &imports[&at];
+                    out.undeclared.push(format!(
+                        "{what} reaches `{to}` and doesn't declare `{need}`"
+                    ));
+                }
+            }
+        }
+    }
     out.missed.sort();
     out.missed.dedup();
+    out.undeclared.sort();
+    out.undeclared.dedup();
     out.writes.sort();
     out.writes.dedup();
     out
 }
 
-/// The module's functions by number, and the names of the program's top-level values.
-fn read(wasm: &[u8], parts: &[Part]) -> (HashMap<u32, Built>, HashMap<u32, String>) {
+/// The capabilities named in the program's own types, in `Func<Instant> uses Clock`. Who makes
+/// such a function and hands it on doesn't use it, and its instructions don't tell the two
+/// apart, so what a type says somewhere is held against nobody. (A secret's own type says
+/// `Reveal`, so nothing here asks about that.)
+fn named_in_types(syms: &Symbols) -> HashSet<&str> {
+    let defs = || syms.types.values().map(|d| &**d);
+    let methods = defs().flat_map(|d| &d.methods);
+    let held = defs().flat_map(|d| d.fields.iter().map(|f| &f.ty));
+    let sigs = syms.funcs.values().chain(methods);
+    let made = sigs.flat_map(|s| s.params.iter().map(|p| &p.ty).chain([&s.ret]));
+    let mut stack: Vec<&Ty> = held.chain(made).collect();
+    let mut out = HashSet::new();
+    while let Some(t) = stack.pop() {
+        if let Ty::Func(_, _, caps) = t {
+            out.extend(caps.names.iter().map(String::as_str));
+        }
+        stack.extend(t.parts());
+    }
+    out
+}
+
+/// What calling the import `name` takes: what the loader's own function uses, or what the
+/// `extern` it is of declares.
+fn needs(name: &str, syms: &Symbols) -> Vec<String> {
+    // `host_now_nanos` is `Host.NowNanos`, which only the standard library's code can call.
+    if let Some(host) = name.strip_prefix("host_") {
+        let first = |w: &str| w[..1].to_uppercase() + &w[1..];
+        let host: String = host.split('_').map(first).collect();
+        let uses = std_ns::host(&host).map_or("", |h| h.2);
+        return Vec::from_iter((!uses.is_empty()).then(|| uses.to_string()));
+    }
+    // A stream's four are `Name#open` and so on.
+    let name = name.split('#').next().unwrap_or(name);
+    if let Some(sig) = syms.funcs.get(name) {
+        return sig.uses.clone();
+    }
+    let member = name.rsplit_once('.').and_then(|(owner, member)| {
+        let methods = &syms.types.get(owner)?.methods;
+        methods.iter().find(|m| m.name == member)
+    });
+    member.map(|m| m.uses.clone()).unwrap_or_default()
+}
+
+#[derive(Default)]
+struct Module {
+    /// Its functions, by number.
+    functions: HashMap<u32, Built>,
+    /// The names of the program's top-level values.
+    globals: HashMap<u32, String>,
+    /// The names of the functions it takes from its host.
+    imports: HashMap<u32, String>,
+    /// The functions its host can call.
+    entries: Vec<u32>,
+}
+
+fn read(wasm: &[u8], parts: &[Part]) -> Module {
     let places = Places::new(wasm, parts);
-    let mut functions = HashMap::new();
-    let mut globals = HashMap::new();
+    let mut out = Module::default();
     let (mut imported, mut next) = (0, 0);
     for payload in Parser::new(0).parse_all(wasm) {
         match payload.expect("the module was validated") {
             Payload::ImportSection(imports) => {
                 for i in imports.into_imports() {
-                    if let TypeRef::Func(_) = i.expect("an import").ty {
+                    let i = i.expect("an import");
+                    if let TypeRef::Func(_) = i.ty {
+                        out.imports.insert(imported, i.name.to_string());
                         imported += 1;
                     }
                 }
             }
+            Payload::ExportSection(exports) => {
+                let exports = exports.into_iter().map(|e| e.expect("an export"));
+                let functions = exports.filter(|e| e.kind == ExternalKind::Func);
+                out.entries.extend(functions.map(|e| e.index));
+            }
+            Payload::StartSection { func, .. } => out.entries.push(func),
             Payload::CodeSectionEntry(body) => {
                 let range = body.range();
                 let mut f = Built {
@@ -135,7 +240,7 @@ fn read(wasm: &[u8], parts: &[Part]) -> (HashMap<u32, Built>, HashMap<u32, Strin
                         _ => {}
                     }
                 }
-                functions.insert(imported + next, f);
+                out.functions.insert(imported + next, f);
                 next += 1;
             }
             Payload::CustomSection(s) if s.name() == "name" => {
@@ -145,7 +250,7 @@ fn read(wasm: &[u8], parts: &[Part]) -> (HashMap<u32, Built>, HashMap<u32, Strin
                         // The program's, not the code generator's own.
                         let named = names.into_iter().flatten();
                         for n in named.filter(|n| !n.name.starts_with("cairn.")) {
-                            globals.insert(n.index, n.name.to_string());
+                            out.globals.insert(n.index, n.name.to_string());
                         }
                     }
                 }
@@ -153,7 +258,7 @@ fn read(wasm: &[u8], parts: &[Part]) -> (HashMap<u32, Built>, HashMap<u32, Strin
             _ => {}
         }
     }
-    (functions, globals)
+    out
 }
 
 /// Which code each part of the module came from.
@@ -217,5 +322,72 @@ impl<'a> Places<'a> {
             .filter(|(s, _)| has(s, first) && places.iter().all(|at| has(s, *at)))
             .min_by_key(|(s, _)| s.end - s.start)
             .map(|(_, key)| key.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diag::SourceFile;
+
+    /// What `text`, built, reaches and doesn't declare, once `forget` has taken what it says
+    /// it uses from it.
+    fn undeclared(text: &str, forget: bool) -> Vec<String> {
+        let file = crate::syntax::parse_file(text).0;
+        let mut analysis = crate::check::analyze(&file, text);
+        assert!(analysis.diags.is_empty(), "{:?}", analysis.diags);
+        let source = SourceFile::new("f.crn", text);
+        let wasm = codegen::compile_from(&file, &analysis, &source).expect("it builds");
+        if forget {
+            let declares = analysis.state.declares.values_mut();
+            declares.for_each(Vec::clear);
+        }
+        let part = Part {
+            path: "f.crn",
+            text,
+            kept: &analysis.state,
+        };
+        compare(&wasm, &[part], &analysis.syms).undeclared
+    }
+
+    const CLOCK: &str = r#"
+        using Std.Time;
+        [Js("dice", module: "./dice.mjs")]
+        extern double Dice() uses Random;
+        Instant Read() uses Clock => Time.Now();
+        bool Two() uses Clock, Random {
+            let f = () => Read();
+            return f() < Read() && Dice() > 0.5;
+        }
+        void Main() uses Clock, Random { Console.Print(Two()); }
+    "#;
+
+    #[test]
+    fn a_function_that_declares_what_it_reaches_is_passed() {
+        assert_eq!(undeclared(CLOCK, false), Vec::<String>::new());
+    }
+
+    #[test]
+    fn one_that_says_nothing_is_found() {
+        let told = [
+            "Main reaches `Dice` and doesn't declare `Random`",
+            "Main reaches `host_now_nanos` and doesn't declare `Clock`",
+            "Read reaches `host_now_nanos` and doesn't declare `Clock`",
+            "Two reaches `Dice` and doesn't declare `Random`",
+            "Two reaches `host_now_nanos` and doesn't declare `Clock`",
+        ];
+        assert_eq!(undeclared(CLOCK, true), told);
+    }
+
+    #[test]
+    fn a_function_that_is_made_and_handed_on_is_its_callers() {
+        let text = r#"
+            using Std.Time;
+            Func<Instant> uses Clock Later() => () => Time.Now();
+            record Held(Func<Instant> uses Clock Read);
+            Held Hold() => Held(() => Time.Now());
+            void Main() uses Clock { Console.Print(Later()() < Hold().Read()); }
+        "#;
+        assert_eq!(undeclared(text, false), Vec::<String>::new());
     }
 }

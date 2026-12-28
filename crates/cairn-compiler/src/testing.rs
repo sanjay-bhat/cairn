@@ -274,15 +274,18 @@ pub fn runner(
             )
         })
         .collect();
-    // The module declares what all its tests allow themselves, and starts only if all of it
-    // is granted. `Net` and `Env` are granted for what they name (decision 0100), so those
-    // are the run's own grants, and never more: where the run gives none, the tests that
-    // need one don't run, and the module is started with a name that leads nowhere.
+    // The module declares what all its tests allow themselves. It is given what this run
+    // grants of that and never more, though a test that needs more isn't run: the file's own
+    // statements run before every other test, and would have it too. What isn't granted stops
+    // whoever calls it (the loader's `late`). `Net` and `Env` are granted for what they name
+    // (decision 0100), and with none named, for a name that leads nowhere.
     let named = |c: &str| c == "Net" || c == "Env";
     let mut all: Vec<String> = Vec::new();
     for c in codegen::declared_uses(wasm) {
         if !named(&c) {
-            all.push(json_str(&c));
+            if granted_with(&parents, granted, &c) {
+                all.push(json_str(&c));
+            }
             continue;
         }
         let given: Vec<String> = granted

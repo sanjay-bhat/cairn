@@ -6239,7 +6239,8 @@ export async function instantiate(given = {}) {
   keysKept(options.llm, Array.isArray(options.grant) ? options.grant : []);
   // @end llm-kept
   const parents = parentsOf(module);
-  const missing = ungranted(module, granted);
+  // With `late`, which is `cairn test`'s, whatever calls it is stopped there.
+  const missing = options.late === true ? [] : ungranted(module, granted);
   if (missing.length > 0) {
     const names = missing.map((c) => `\`${c}\``);
     const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names.at(-1);
@@ -6354,9 +6355,9 @@ export async function instantiate(given = {}) {
     // @region calls-hooks: left out with the calls region (`loader_js_for`).
     ...callHooks(options.trace, enders, contextNow),
     // @end calls-hooks
-    // A host that lacks what a module of the loader's own needs is refused where the
-    // module is called, not when the program loads (`cairn test`, where most of a file's
-    // tests never touch it).
+    // A host that lacks what a module of the loader's own needs, or that doesn't grant it, is
+    // refused where the module is called, not when the program loads (`cairn test`, where most
+    // of a file's tests never touch it). So every way out has a check of its own, at the call.
     late: options.late === true,
     // A copy each way, never a view of the module's memory (decision 0068). Neither
     // calls anything a binding could have replaced.

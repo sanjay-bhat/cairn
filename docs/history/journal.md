@@ -6420,3 +6420,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Attempt.** The mended prompt, asked once: twenty messages, forty questions to Claude Haiku 5.5, a third of a cent. The maintainer had said yes to one run.
 - **What happened.** 0.90, from 0.25, where 0.80 passes. The two misses are ours as well. A message that fits no team is given to "Other", so the customer is told that "our Other team" will help, and the judge wasn't having it.
 - **Decided.** The two stay as they are. A score that is fixed until nothing is wrong with it stops saying anything, and a run of its own for two rows of an example isn't worth asking for. The answers are in the repository, and CI scores the example on them at every push, which is what we tell everybody else to do.
+
+## 2026-12-28: the library called the wrong Duration
+
+- **What happened.** GitHub's fuzzer named a function `Tool` in a program with a tool in it, and the build fell over with "no code was generated". A crash on a silly name, it looked like.
+- **It was worse than a crash.** The library makes a `Tool` by calling `Tool(...)`, as any code makes a record, and the code generator looked for a function of that name in the whole program first. Where the shapes match there is no crash. A program's own `Duration(long ns)` was called by `Stopwatch.Elapsed()`, so a function that says it uses the clock drew from `Random`, with nothing but `Clock` granted, and `cairn why` couldn't have known.
+- **What it didn't reach.** JavaScript is refused at the call as well as by the checker, so the run's grant still held when we tried it. `Random` is only asked about when a program starts, by what it declares.
+- **Decided.** The library's code finds its own functions and nobody else's. That was so in the checker all along, which reads the library by itself. It has been wrong in the code generator since v0.0.58, when the library was first written in Cairn. No program is refused that built before.
+- **Why nobody met it.** Two programs in the corpus have names like the library's, and neither had a function called what the library calls a public type. They do now, so the fuzzer changes those too.

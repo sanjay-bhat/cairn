@@ -3170,9 +3170,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.full(name, Span::at(self.at))
     }
 
-    /// The program's function `name`, as written here.
+    /// The program's function `name`, as written here. The standard library's code has only its
+    /// own: a program may call a function what the library calls a type (`Duration`), and a
+    /// call the library made would then be one nothing declares.
     fn fn_index(&self, name: &str) -> Option<usize> {
-        self.m.fn_names.get(self.full(name).as_str()).copied()
+        let i = *self.m.fn_names.get(self.full(name).as_str())?;
+        let theirs = crate::check::std_ns::is_std(Span::at(self.at));
+        (!theirs || crate::check::std_ns::is_std(self.m.fns[i].decl.name.span)).then_some(i)
     }
 
     /// Does the program have a type `name`, as written here?

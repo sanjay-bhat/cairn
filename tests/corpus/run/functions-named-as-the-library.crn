@@ -1,0 +1,34 @@
+// A function may have the name of a type the library declares. The library's own code never
+// calls it: `Stopwatch` makes a `Duration`, and `Tool` a tool, whatever the program calls so.
+//@ grant: Clock,Random
+using Std.Agents;
+using Std.Random;
+using Std.Time;
+
+uses Clock, Random;
+
+Duration Duration(long ns) uses Clock, Random {
+    Console.Print($"the program's own was called, {Random.Int(1, 7) > 0}");
+    return Stopwatch.Start().Elapsed();
+}
+
+bool Tool(string request) => request == "";
+
+Bytes Bytes(int count) {
+    Console.Print($"the program's own was called, with {count}");
+    return "ab".ToBytes();
+}
+
+/// It says it reads the clock, so that is all it may do.
+bool Quick() uses Clock => Stopwatch.Start().Elapsed().TotalSeconds < 60.0;
+
+/// The same of what it draws.
+int Drawn() uses Random => Random.Bytes(4).Count;
+
+/// When the shop closes.
+[Tool]
+string Closes() => "six";
+
+let tools: List<Tool> = [Closes];
+Console.Print($"{Quick()} {Tool("")} {tools.Count}");
+Console.Print($"{Drawn()} {Bytes(3).Count}");

@@ -1,0 +1,16 @@
+// `Quick` says it reads the clock, and the run grants nothing else. The library makes the
+// `Duration` it gives, and must not be led to the program's function of that name.
+//@ grant: Clock
+using Std.Random;
+using Std.Time;
+
+uses Clock;
+
+Duration Duration(long ns) uses Clock, Random {
+    Console.Print($"the program's own was called: {Random.Int(1, 7) > 0}");
+    return Stopwatch.Start().Elapsed();
+}
+
+bool Quick() uses Clock => Stopwatch.Start().Elapsed().TotalSeconds < 60.0;
+
+Console.Print($"{Quick()}");

@@ -6215,3 +6215,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What the plan had wrong.** It said that on a Mac one flag, `O_NOFOLLOW_ANY`, was enough. It is, for opening. The first test that took a file away through a linked folder took it away: only the opening had been held. A Mac can also name a folder by its number, `/.vol/<disk>/<number>`, and then it stays that folder whatever is put in its place. Linux does as much through `/proc/self/fd`.
 - **A mistake of ours that looked like an attack.** On systems that can only be asked afterwards, a file saved while it was being read was taken for one swapped by an attacker, and refused. It is looked at again now.
 - **Not known yet.** Linux and Windows. The Mac can play at being Windows, and that isn't Windows: GitHub is asked next.
+
+## 2026-12-27: the playground that couldn't read JSON
+
+- **What happened.** Trying a program with `Std.Json` in the playground, for another reason, we found that it checked, built and then didn't start. So did every program there that used a part of the loader that hello world doesn't.
+- **Why.** The loader, the JavaScript a program ships with, has been cut to what each program uses since hello world got its size limit. The site's build took the one it had just made for hello world and gave it to the playground, for whatever a visitor writes. The playground's tests ran programs that print.
+- **Fixed.** The page gets the compiler's whole loader, 311 KB before it is compressed, and a test runs a program that reads and writes JSON on the page's own files. The site has it wrong until the next merge.

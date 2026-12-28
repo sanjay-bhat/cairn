@@ -410,12 +410,17 @@ def write_playground(data, out, cairn):
     check_program_budget(cairn, "examples/18-help-desk", "a service with a model and a database", SERVICE_BUDGET)
     for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
         shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
-    # The loader every compiled program runs with: the one `cairn build` writes.
-    with tempfile.TemporaryDirectory() as tmp:
-        r = run([cairn, "build", os.path.join(ROOT, "site/play/hello.crn"), "-o", os.path.join(tmp, "program.wasm")])
-        if r.returncode != 0:
-            sys.exit(f"site/play/hello.crn didn't build:\n{r.stdout}{r.stderr}")
-        shutil.copy(os.path.join(tmp, "program.mjs"), os.path.join(out, "play", "loader.mjs"))
+    # The loader with every part in it, since nobody knows what a visitor will write: the one
+    # `cairn build` writes leaves out what its program doesn't reach.
+    r = run(["node", "--input-type=module", "-e", """
+        import { readFileSync, writeFileSync } from "node:fs";
+        import { pathToFileURL } from "node:url";
+        const play = process.argv[1];
+        const { loadCompiler } = await import(pathToFileURL(`${play}/compiler.mjs`));
+        writeFileSync(`${play}/loader.mjs`, (await loadCompiler(readFileSync(`${play}/compiler.wasm`))).loader);
+        """, os.path.join(out, "play")])
+    if r.returncode != 0:
+        sys.exit(f"the playground's loader wasn't written:\n{r.stdout}{r.stderr}")
     examples = [{"id": i, "title": t, "source": read(path)} for i, t, path in PLAYGROUND]
     seen = {x["id"] for x in examples}
     examples += [{"id": d["id"], "title": d["title"], "source": d["source"], "blurb": re.sub(r"`", "", d["blurb"])}

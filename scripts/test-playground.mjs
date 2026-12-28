@@ -59,6 +59,24 @@ await test("every example on the page checks, builds and runs", async () => {
   assert.match(await run(examples[0].source), /3 stones, 29 kg/);
 });
 
+// The page's loader was once the one built for the program it opens with, which leaves out what
+// that program doesn't reach: anything a visitor wrote with JSON in it didn't start.
+await test("a program runs whatever part of the loader it needs", async () => {
+  const lines = await run(`using Std.Json;
+using Std.Time;
+
+record Film(string Title, int Year);
+
+Console.Print(Json.Write(Film("Heat", 1995)));
+Console.Print(Json.Read<Film>("{\\"title\\":\\"Ran\\",\\"year\\":1985}"));
+Log.Info("heard");
+Console.Print(Duration.Seconds(90));
+Console.Print(args);
+`);
+  assert.equal(lines, '{"title":"Heat","year":1995}\nOk(Film(Title: "Ran", Year: 1985))\n1m30s\n[]\n');
+  await assert.rejects(run("using Std.Fs;\nuses Fs;\nConsole.Print(await Fs.ReadText(\"a\"));\n"), /uses `Fs`, which its host doesn't grant/);
+});
+
 await test("a mistake gets the report `cairn check` gives, with positions", async () => {
   const r = await compiler.check('let s = "héllo";\nint? F() {\n    return null;\n}\n');
   assert.equal(r.errors, 1);

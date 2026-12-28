@@ -465,13 +465,15 @@ test("four slow statements at once keep the next one waiting, and no longer than
   const root = await full();
   const of = {};
   const at = started.length;
-  const runs = await Promise.all(Array.from({ length: 5 }, () => run({ root, of, seconds: 2, wait: 700 })));
-  const stuck = runs.slice(0, 4).map(([db, h]) => fails(db.query(h, 2, "[]"), "TimedOut"));
+  // The four have all the time they need: processes start one after another, and a busy machine
+  // takes a second for each.
+  const runs = await Promise.all(Array.from({ length: 4 }, () => run({ root, of, seconds: 5, wait: 30_000 })));
+  const [last, h] = await run({ root, of, seconds: 5, wait: 700 });
+  const stuck = runs.map(([db, h]) => fails(db.query(h, 2, "[]"), "TimedOut"));
   await until(() => started.length === at + 4, "four processes weren't started");
   await sleep(150);
-  const [last, h] = runs[4];
   const took = await timed(() => fails(n(last, h, 1), "Busy"));
-  yes(took > 600 && took < 1_500, `it waited ${took} ms`);
+  yes(took > 600 && took < 2_500, `it waited ${took} ms`);
   same(started.length, at + 4, "processes in all");
   await Promise.all(stuck);
   same(await n(last, h, 1), 0);

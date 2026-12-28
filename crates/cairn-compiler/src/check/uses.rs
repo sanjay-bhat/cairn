@@ -422,6 +422,14 @@ impl Checker<'_> {
         let mut names: Vec<&str> = Vec::new();
         let mut at = callee;
         loop {
+            // `Std.Time.Duration.Seconds(2L)`: a type of the library's written in full, whose
+            // own declarations say what each call needs, as they do when it isn't.
+            if self
+                .std_in_full(at)
+                .is_some_and(|(ns, _)| self.opened_std.contains(&ns.file))
+            {
+                return false;
+            }
             match &at.kind {
                 ExprKind::Generic { base, .. } => at = base,
                 ExprKind::Field { base, name } => {

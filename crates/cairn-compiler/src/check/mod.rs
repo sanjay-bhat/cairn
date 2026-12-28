@@ -2759,7 +2759,7 @@ impl Checker<'_> {
     /// and the namespace, if `e` is such a chain. A namespace's declarations are its own
     /// whether a file opens it or not, so this answers either way and the caller says
     /// what to do about a file that hasn't opened it (decision 0081).
-    fn std_in_full(&self, e: &Expr) -> Option<(&'static std_ns::Namespace, String)> {
+    pub(super) fn std_in_full(&self, e: &Expr) -> Option<(&'static std_ns::Namespace, String)> {
         let (base, name) = match &e.kind {
             ExprKind::Field { base, name } => (base, &name.name),
             _ => return None,

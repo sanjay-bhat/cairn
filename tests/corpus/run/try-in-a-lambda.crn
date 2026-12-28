@@ -3,7 +3,7 @@
 enum Low { Bad }
 
 enum High {
-    Worse(string Was);
+    Worse(string Was),
 
     public static High From(Low e) => High.Worse($"{e}");
 }

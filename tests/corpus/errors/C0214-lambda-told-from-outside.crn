@@ -5,7 +5,7 @@ using Std.Time;
 enum Low { Bad }
 
 enum High {
-    Worse(string At);
+    Worse(string At),
 
     public static High From(Low e) uses Clock {
         let now = Time.Now();

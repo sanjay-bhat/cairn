@@ -3,6 +3,8 @@ error[C0205]: `Ok` takes 1 argument, found 0
    |
  7 |     return Ok();
    |            ^^^^ 
+help: write `()`, the only value of type `void`
+ 7 |     return Ok(());
 
 error[C0205]: `Some` takes 1 argument, found 0
   --> errors/C0205-empty-ok.crn:9:17

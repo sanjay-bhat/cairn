@@ -4242,7 +4242,11 @@ impl Checker<'_> {
                 ),
                 end,
             )
-            .with_label("add a `return` before this"),
+            .with_label(if succeeds_with_nothing(&sig.ret) {
+                "add `return Ok(());` before this"
+            } else {
+                "add a `return` before this"
+            }),
         );
     }
 
@@ -6176,14 +6180,22 @@ impl Checker<'_> {
                         }
                     }
                     (None, Some(r)) if r != Ty::Void && !r.is_vague() => {
-                        self.err(
-                            Diagnostic::error(
-                                "C0213",
-                                format!("this returns `{r}`, so `return` needs a value"),
-                                e.span,
-                            )
-                            .with_label("missing value"),
-                        );
+                        let mut d = Diagnostic::error(
+                            "C0213",
+                            format!("this returns `{r}`, so `return` needs a value"),
+                            e.span,
+                        )
+                        .with_label("missing value");
+                        if succeeds_with_nothing(&r) {
+                            d = d.with_certain_fix(
+                                "say that it worked",
+                                vec![Edit {
+                                    span: e.span,
+                                    replacement: "return Ok(())".into(),
+                                }],
+                            );
+                        }
+                        self.err(d);
                     }
                     (None, None) if self.ctx.infer_returns => {
                         self.returns.push((Ty::Void, e.span, 0))
@@ -10225,11 +10237,21 @@ impl Checker<'_> {
         let one = |c: &mut Self, want: Option<Ty>| -> Ty {
             if args.len() != 1 {
                 let span = args.first().map_or(at, |a| a.value.span);
-                c.err(Diagnostic::error(
+                let mut d = Diagnostic::error(
                     "C0205",
                     format!("`{name}` takes 1 argument, found {}", args.len()),
                     span,
-                ));
+                );
+                if args.is_empty() && want == Some(Ty::Void) {
+                    d = d.with_certain_fix(
+                        "write `()`, the only value of type `void`",
+                        vec![Edit {
+                            span: at,
+                            replacement: format!("{name}(())"),
+                        }],
+                    );
+                }
+                c.err(d);
                 c.args_unknown(args);
                 return want.unwrap_or(Ty::Unknown);
             }
@@ -11964,6 +11986,11 @@ fn some_of(names: &[String]) -> String {
         out.push_str(&format!(" and {} more", names.len() - SHOWN));
     }
     out
+}
+
+/// Whether `Ok(())` is how a function that gives this says that it worked.
+fn succeeds_with_nothing(ret: &Ty) -> bool {
+    matches!(ret, Ty::Result(ok, _) if **ok == Ty::Void)
 }
 
 /// An argument given by a name that none of the parameters has. `alone` is its value, where

@@ -1,5 +1,5 @@
 // An empty `Ok()` is what's wrong, and the error is there, not at the top of the file. A
-// `Result<void, E>` that worked gives `return;`.
+// `Result<void, E>` that worked gives `Ok(())`.
 Result<void, string> Save(bool full) {
     if (full) {
         return Err("no room");

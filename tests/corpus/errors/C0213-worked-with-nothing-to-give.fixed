@@ -1,0 +1,14 @@
+// A `Result<void, E>` says that it worked with `Ok(())`. A `return;` doesn't, and nor does
+// reaching the end, as they would where nothing can fail.
+Result<void, string> Save(int free) {
+    if (free > 0) {
+        return Ok(());
+    }
+    return Err("no room");
+}
+async Result<void, string> SaveAll(int free) {
+    if (free == 0) {
+        return Err("no room");
+    }
+}
+Console.Print($"{Save(1)} {await SaveAll(1)}");

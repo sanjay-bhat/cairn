@@ -156,7 +156,7 @@ async Response Handle(Request request) uses Db, Clock => match request.Path {
 };
 await Http.Serve(Handle);
 "#;
-    let Some(shop) = shop("visitors", "uses Db, Clock, Serve;", 3, main) else {
+    let Some(shop) = shop("visitors", "uses Db, Clock, Serve;", 5, main) else {
         return;
     };
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

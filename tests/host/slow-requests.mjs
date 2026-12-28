@@ -1,6 +1,6 @@
 // A service one of whose pages asks the database something that would take hours, in the project
 // this is run in, with everything after `--` the command that is `cairn` (decision 0123,
-// `crates/cairn/tests/db/limit.rs`). A statement there may run for 3 seconds.
+// `crates/cairn/tests/db/limit.rs`). A statement there may run for 5 seconds.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 
@@ -20,7 +20,9 @@ const serve = async () => {
   const ask = async (path, signal) => {
     const from = performance.now();
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { signal });
-    return { status: r.status, text: await r.text(), took: performance.now() - from };
+    const text = await r.text();
+    const at = performance.now();
+    return { status: r.status, text, took: at - from, at };
   };
   return { child, ended, ask, said: () => err };
 };
@@ -50,11 +52,16 @@ try {
   await sleep(200);
   const others = await Promise.all(Array.from({ length: 100 }, (_, i) => server.ask(i % 5 === 0 ? `/add?email=n${i}` : "/")));
   for (const r of others) assert.equal(r.status, 200, r.text);
-  const longest = Math.max(...others.map((r) => r.took));
-  assert.ok(longest < 2_000, `someone waited ${longest} ms`);
-  for (const r of await Promise.all(slow)) {
+  // Nobody waited for the slow ones, which is to say that everybody was answered before either
+  // of them was. A number of milliseconds would measure how busy this machine is as well.
+  const stopped = await Promise.all(slow);
+  const over = Math.min(...stopped.map((r) => r.at));
+  const late = others.filter((r) => r.at >= over).length;
+  const waits = others.map((r) => r.took).sort((a, b) => a - b).map(Math.round);
+  assert.equal(late, 0, `${late} of ${others.length} were answered after a slow one was stopped; they waited ${waits[0]} to ${waits.at(-1)} ms, half of them under ${waits[50]}`);
+  for (const r of stopped) {
     assert.deepEqual([r.status, r.text], [503, "too slow"]);
-    assert.ok(r.took > 2_900 && r.took < 6_000, `it was stopped after ${r.took} ms`);
+    assert.ok(r.took > 4_900 && r.took < 8_000, `it was stopped after ${r.took} ms`);
   }
   assert.equal((await server.ask("/")).text, "2020");
   // More requests that end in the middle of a transaction than there are processes to ask.

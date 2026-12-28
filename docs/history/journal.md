@@ -6192,3 +6192,18 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Worth remembering.** An answer about what to drop should begin with a list of what was already chosen. The names were in a record of our own.
 - **Also:** the guide still said that v0.1 comes with Phase 8, though 0096 had moved it to Phase 5 on 21 December. It doesn't now.
 - **Three old mistakes, tried on every release since v0.1.0.** The model's key that some programs could read is in v0.1.1 to v0.1.3; the key in a saved conversation and the payment nobody was asked about are in v0.1.3 only. A program built with one of those keeps the mistake until it is built again.
+
+## 2026-12-27: fourteen things, and the one that wasn't there
+
+- **Asked.** A plan for Phase 7, which was to be evals and replay.
+- **What we found.** Fourteen items on its card, two of them built already, two that need things we never built, and fifteen proposals waiting for a verdict. Files, arguments and standard input, which three readiness reports in a row had listed as missing, had no phase at all.
+- **Decided.** Four milestones, each used by the next: files, a trace with its costs, evals, and the film recommender as a real application ([0131](../decisions/0131-phase-7-plan.md)). Phase 6 is marked done: its milestones are merged and both of its reports are in, with nothing open.
+- **Known before we start.** A program with a conversation has 36 bytes left of its size limit, and the trace has to go in it.
+
+## 2026-12-27: a wait of 2.7 seconds that could have been either of two things
+
+- **What happened.** GitHub's check of a commit that changed only documents failed: beside two slow questions to the database, somebody had waited 2,666 ms, and the test allowed 2,000. A visitor held up by a slow question would have waited about as long as that, so "the machine was busy" was a guess.
+- **A wrong turn.** We copied the test's project, measured, and found every save waiting 3.7 seconds. It was our copy: a command that failed had left an empty `shop.db`, and `cairn db migrate` fills such a file in without the mode that lets saves go on beside reads. On a database made as the test makes it, nobody waits more than 0.3 seconds.
+- **What the test asks now.** That everybody else is answered before a slow question is stopped, which is what its name says, however busy the machine is. The spoiled copy was good for one thing: the new test fails on it, and says that 20 of 100 waited.
+- **Fixed on the way.** An empty file in the database's place becomes a new database like any other.
+- **Not known.** Which of the two it was on GitHub. If somebody was held up there, the new test will say so.

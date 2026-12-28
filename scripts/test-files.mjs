@@ -10,7 +10,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
@@ -496,7 +496,6 @@ test("the JavaScript a program is handed is held where an import would find it",
     await handed(text, "free");
   }
   // Asked for by other words, with a comment on the way, or under a name of its own.
-  const fromHere = relative(resolve("."), join(root, "js/lib/a.mjs"));
   const made = 'import { createRequire } from "node:module";\n';
   for (const text of [
     'import(\n  // there or not\n  "./lib/a.mjs");',
@@ -508,13 +507,19 @@ test("the JavaScript a program is handed is held where an import would find it",
     'new Worker(new URL("lib/a.mjs", import.meta.url));',
     `import "FILE${pathToFileURL(join(root, "js/lib/a.mjs")).href.slice(4)}";`,
     "import './l\\x69b/a.mjs';",
-    // Found from where the process was started, which isn't where this is.
-    ...(isAbsolute(fromHere) ? [] : [`new Worker("./${fromHere.replaceAll("\\", "/")}");`]),
     // As Windows writes one.
     ...(windows ? [`require(${JSON.stringify(join(root, "js\\lib\\a.js"))});`, 'require("..\\\\js\\\\lib\\\\a");'] : []),
   ]) {
     await fails(handed(text, "lib"), "Refused", /write what `js.host\.mjs` runs, which names `/, text);
     await handed(text, "free");
+  }
+  // A worker's is found from where the process was started, which isn't where the JavaScript is.
+  const from = process.cwd();
+  process.chdir(root);
+  try {
+    await fails(handed('new Worker("./js/lib/a.mjs");', "lib"), "Refused", /could change its own next run/, "a worker");
+  } finally {
+    process.chdir(from);
   }
   // A path to what isn't code is where its data is, and is no part of it.
   await handed('readFileSync("./lib/rows.csv"); readdirSync("./lib"); new URL("./lib/rows.csv", import.meta.url);', "lib");

@@ -19,7 +19,7 @@ The phase ends with a security audit and a readiness score by independent agents
 
 | Milestone | Status |
 |---|---|
-| M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Two security reviews found three serious faults around the files and none in how they are opened, and all are fixed |
+| M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Three security reviews found three serious faults around the files and none in how they are opened, and all are fixed |
 | M2. Traces and costs | Not begun |
 | M3. Evals | Not begun |
 | M4. A real application | Not begun |

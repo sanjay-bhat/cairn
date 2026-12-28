@@ -527,6 +527,8 @@ runBtn.onclick = async () => {
     line("dim", rep.errors ? "The program has errors, so there's nothing to run. They're under Problems.\n" : "This program checks, but uses something the compiler can't build yet. See Problems.\n");
   } else if (r.nothing) {
     line("dim", "This program has nothing to run: add top-level statements or a `Main` function.\n");
+  } else if (r.refused) {
+    line("e", `The playground can't run this: ${r.refused}\n`);
   } else if (r.unsupported) {
     line("e", `This browser can't run the compiled program (it needs WebAssembly GC): ${r.unsupported}\n`);
   } else {

@@ -6121,17 +6121,21 @@ export async function instantiate(given = {}) {
     throw new CairnHostError(`this program uses ${list}, which its host doesn't grant`, missing);
   }
   // @region files-ready: left out with the files region (`loader_js_for`).
-  // The folders it was granted, found once for every instance a server makes.
-  try {
-    options.filesReady ??= await filesReady(granted, options.files, options.database, import.meta.url);
-  } catch (e) {
-    throw new CairnHostError(e.message);
+  // The folders it was granted, found once for every instance a server makes. A page may have
+  // the whole loader, for whatever a visitor writes: only a program with files looks for them.
+  if (WebAssembly.Module.imports(module).some((i) => i.module === "js:cairn:files")) {
+    try {
+      options.filesReady ??= await filesReady(granted, options.files, options.database, import.meta.url);
+    } catch (e) {
+      throw new CairnHostError(e.message);
+    }
   }
   // @end files-ready
   // @region stdin-ready: left out with the stdin region (`loader_js_for`).
   if (options.serve?.lines !== undefined) throw new CairnHostError("this program reads its input (`Stdin`), which `--listen stdio` keeps for an agent's messages");
   if (options.input !== undefined && typeof options.input !== "string") throw new CairnHostError("`input` is a text for the program to read in place of the process's own input");
-  if (options.input === undefined && HOST === "web") throw new CairnHostError("this program reads its input (`Stdin`), and this host has none: give it a text, as `input`");
+  const reads = WebAssembly.Module.imports(module).some((i) => i.module === "js:cairn:stdin");
+  if (reads && options.input === undefined && HOST === "web") throw new CairnHostError("this program reads its input (`Stdin`), and this host has none: give it a text, as `input`");
   options.reader ??= options.input === undefined ? (ownStdin ??= makeStdin()) : makeStdin(options.input);
   // @end stdin-ready
   // What the program's `extern`s bind, from the modules the host handed over (decision

@@ -2226,7 +2226,29 @@ fn mcp_root(args: &[String]) -> Option<Option<&str>> {
     Some(root)
 }
 
+/// Ends the command without a word where whoever read its output has gone, as `| head` does:
+/// `println!` panics there. The number is the one a shell gives for that, and the one a
+/// program that `cairn run` started ends with (docs/commands.md).
+fn quiet_when_nobody_reads() {
+    let told = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let said = panic.payload().downcast_ref::<String>();
+        // 32 is a broken pipe on Linux and macOS; 109 and 232 are Windows's words for one.
+        let gone = said.is_some_and(|s| {
+            s.starts_with("failed printing to std")
+                && ["32)", "109)", "232)"]
+                    .iter()
+                    .any(|n| s.ends_with(&format!("(os error {n}")))
+        });
+        if gone {
+            std::process::exit(141);
+        }
+        told(panic);
+    }));
+}
+
 fn main() -> ExitCode {
+    quiet_when_nobody_reads();
     // A word that isn't text, as a file's name may be on Linux, is read as Node reads one.
     let args: Vec<String> = std::env::args_os()
         .skip(1)

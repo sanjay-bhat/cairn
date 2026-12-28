@@ -50,6 +50,15 @@ const same = (what, a, given) => {
   }
 }
 
+// Whoever read the output has gone: nothing is said, by the command or by a program it runs.
+if (process.platform !== "win32") {
+  const hello = join(root, "examples/01-hello.crn");
+  for (const args of [["--help"], ["check", "--format", "json", hello], ["run", hello]]) {
+    const r = spawnSync("/bin/sh", ["-c", 'node=$1; shift; { sleep 0.3; "$node" "$@"; echo "exit $?" >&2; } | true', "sh", process.execPath, npm, ...args], { encoding: "utf8" });
+    if (r.stderr !== "exit 141\n") bad.push(`${args[0]} with its reader gone: ${r.stderr}`);
+  }
+}
+
 // A run's trace (decision 0133): what the native command is held to by `crates/cairn/tests/traces.rs`.
 {
   const at = mkdtempSync(join(tmpdir(), "cairn-traces-"));

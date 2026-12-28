@@ -18,6 +18,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
 const out = (s) => process.stdout.write(s);
 const err = (s) => process.stderr.write(typed(s));
+// Whether whoever read what this command prints has gone, as `| head` does. What is left of
+// the work is finished and tidied up, with nobody to tell.
+let gone = false;
+for (const stream of [process.stdout, process.stderr])
+  stream.on("error", (e) => {
+    if (e.code !== "EPIPE" && e.code !== "EOF") throw e;
+    gone = true;
+  });
 // A command to type is said as the pages say it. npm's package called `cairn` is another
 // project's, and `npx cairn` fetches it in a folder that hasn't this one; `npx --no-install`
 // never fetches, and finds this one installed here or globally. Only where a line tells
@@ -1066,3 +1074,7 @@ if (leaving) {
   process.exit(code);
 }
 process.exitCode = code;
+// The number a shell gives for it, as the native command does.
+process.on("exit", () => {
+  if (gone) process.exitCode = 141;
+});

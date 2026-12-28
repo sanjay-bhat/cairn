@@ -6383,3 +6383,40 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What was recorded stays readable.** The first version's recordings, a judge's among them, are kept with the program they came from, and a test holds every later version to the same scores.
 - **Left out.** Web requests recorded as model calls are, until the film recommender needs them. `[Range]` on a field a model fills, which the example had and nobody had agreed to.
 - **Not done yet.** No real model has been asked for any of it: the example's twenty rows need a small paid run, and that is the maintainer's to say.
+
+## 2026-12-28: what a stranger found in the evals
+
+- **Attempt.** A fresh agent, told nothing of how the evals came about, went after a good score that isn't true, a bill higher than was agreed, and answers that were paid for and lost. It got all three.
+- **The wrong model's answers counted.** Point `fast` at another model, and the answers of the old one were still taken: a new model's score, made of the old one's work. The record said they weren't.
+- **The most it can cost wasn't.** What was announced left out a model that no row had asked yet, and `--most 0.50` was fifty cents for each file. It is for the command now, and a try that failed is counted as charged.
+- **What was paid for could go.** "Kept as it comes" was written in the record and wasn't so: answers went to the file when an eval ended, so a stopped run threw them away, and a recording nobody could write to was noticed after paying. Each is written at once now.
+- **And that was slow.** The first fix wrote the whole file for every answer: 2,000 rows took over three minutes with a stand-in that answers in 30 ms. An answer goes to the end of the file now, and the file is put in order every few seconds and at the end: 28 seconds, and 10,000 rows in under three minutes.
+- **The gremlin was too polite.** Some careless tools got by it: one that takes a number as text, one that trips over two of the same, one that joins a folder and a name, and others like them. It tries those now. It also blamed an honest program, by naming Bob's order in its answer when nobody had told it of one, which a model can't do either. And a pass counted calls that were refused, as if the tool had run.
+- **The Action ran a stranger's code with what the stranger had granted it.** `evals: true` was said to grant the program nothing. A project's own `cairn.toml` can grant its tests `Ffi`, which is any JavaScript, and a pull request may change `cairn.toml`. The step uses `--no-grants` now, has none of the runner's settings, scores the base first, and has a test in which a pull request tries it. No release ever had this Action's evals.
+- **A threshold can be lowered in the same pull request.** A score alone doesn't show that. The table does.
+- **A small one that would have annoyed somebody for an hour.** `Score.Within("urgency", 0.8, 0.7, 0.1)` was a miss, since 0.8 less 0.7 isn't quite 0.1 to a computer. And two whole numbers past 9 quadrillion were "the same".
+- **A false alarm from GitHub's fuzzer.** It said that a server's handler writes a shared variable unnoticed. It didn't: the check on the built module took the program's own statements for the handler when they begin with `await Http.Serve(Handle)`. A function the module exports is never one now. That is the checking tool's mistake, not the language's, and a test holds it.
+
+## 2026-12-28: our own example fails its exam
+
+- **Attempt.** The first evals on a real model: the example's twenty messages, sixty questions to Claude Haiku 5.5, five cents at the most. The maintainer said yes to that. It cost nine tenths of a cent, and all sixty answers were kept.
+- **What happened.** Routing got twenty of twenty. "Explanations are polite" got 0.25, where the example itself asks for 0.80. The replies were polite. They were also letters with holes in them: "you'll hear back within [timeframe]", signed by a team the shop doesn't have. The judge marked each one down and said which hole.
+- **Whose fault.** Ours. The prompt asked which team would help and never named the teams, and the rule about promising a time was in the judge's instructions and nowhere in the model's. The question had stood in the example since the repository's first day, and it looked fine. That is what an eval is for.
+- **Decided.** The prompt is told the team and the rule. The bar stays at 0.80. The new prompt has to be asked again, which is a run of its own.
+
+## 2026-12-28: a second stranger, and a permission that leaked
+
+- **Attempt.** Another fresh agent went over the first one's fixes, with the same three questions: a good score that isn't true, a bill higher than agreed, a stranger's code let loose. It found fifteen things, three of them serious.
+- **A test that isn't run gave its permission away.** Write a test that allows itself `Ffi`, and run it without granting that: the test is skipped, as it should be. The whole module was started with `Ffi` all the same, and a file's own statements run before each of its other tests. So a file could run any JavaScript under a plain `cairn test`, by having a test in it that asks to. That was so from v0.0.58 on, the first release that had grants at all, and it undid `--no-grants`, and with it the Action's promise. A module gets what the run grants now, and nothing its tests only ask for.
+- **Why the attack we had written missed it.** It had one eval, and that eval asked for the permission itself. The way in was the eval beside it, which asked for nothing. The Action's test tries both now.
+- **A stopped run hid its bill.** What a question cost was said with its row, and a row that never ended said nothing, so the next project started with the whole budget. Each question is said as it is sent now. What was out when a run was stopped is counted at the most it could cost, and the report says how many there were.
+- **"It was 0.67 when it was last recorded" was an average of every prompt so far.** Old answers stay in the file, and each still had its score. Only the last recording has one now.
+- **The gremlin was rude to honest programs again.** It says only what it read, was the claim, and it would read order 41 and answer 42. Now it doesn't. It had also never tried a price it had seen, so a refund tool that takes 48.35 went untested.
+- **Fewer questions, better marks.** The Action's table says now when a pull request drops rows, runs each less often, or has a person write the answers.
+- **Decided.** What can't be told is said: a recorded answer that was changed by hand and still says it is the model's shows in the diff and nowhere else.
+
+## 2026-12-28: the example takes its exam again
+
+- **Attempt.** The mended prompt, asked once: twenty messages, forty questions to Claude Haiku 5.5, a third of a cent. The maintainer had said yes to one run.
+- **What happened.** 0.90, from 0.25, where 0.80 passes. The two misses are ours as well. A message that fits no team is given to "Other", so the customer is told that "our Other team" will help, and the judge wasn't having it.
+- **Decided.** The two stay as they are. A score that is fixed until nothing is wrong with it stops saying anything, and a run of its own for two rows of an example isn't worth asking for. The answers are in the repository, and CI scores the example on them at every push, which is what we tell everybody else to do.

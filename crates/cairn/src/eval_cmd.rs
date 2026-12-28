@@ -20,7 +20,7 @@ pub fn eval_command(args: &[String]) -> Outcome {
         false,
         &options.granted,
         None,
-        true,
+        !options.no_grants,
         None,
         &mut |once, files| match run(&options, once) {
             Ok((results, asked)) => {
@@ -45,16 +45,12 @@ fn run(options: &Options, once: &mut super::test_cmd::Once) -> Result<(Results, 
     let Some(record) = options.live else {
         return Ok((recorded, false));
     };
-    let Some(plan) = evals::plan(&recorded, record, options.most)? else {
+    let set = |key: &str| std::env::var(key).is_ok_and(|v| !v.trim().is_empty());
+    let Some(plan) = evals::plan(&recorded, record, options.most, &set)? else {
         eprint!("{}", evals::nothing(&recorded));
         return Ok((recorded, false));
     };
-    for (key, model) in &plan.keys {
-        if std::env::var(key).map_or(true, |v| v.trim().is_empty()) {
-            return Err(evals::unset(key, model));
-        }
-    }
-    eprint!("{}", plan.text);
+    eprint!("{plan}");
     if !options.yes && !agreed() {
         return Err("Nothing was asked.\n".into());
     }

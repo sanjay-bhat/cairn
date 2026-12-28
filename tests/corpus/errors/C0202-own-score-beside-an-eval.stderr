@@ -1,0 +1,13 @@
+error[C0202]: unknown name `Dataset`
+  --> errors/C0202-own-score-beside-an-eval.crn:5:31
+   |
+ 5 | eval "points" foreach (row in Dataset.Jsonl<Row>("evals/rows.jsonl")) {
+   |                               ^^^^^^^ `Dataset` is what an `eval` is written with
+   = note: so is `Score`, and a program that declares one of its own can't have an eval: call yours something else
+
+error[C0203]: `Score` has no static method `Exact`
+  --> errors/C0202-own-score-beside-an-eval.crn:6:11
+   |
+ 6 |     Score.Exact("points", Score(row.Id).Points, 1);
+   |           ^^^^^ 
+

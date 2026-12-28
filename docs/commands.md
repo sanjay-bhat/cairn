@@ -44,7 +44,7 @@ It asks a real model, which costs money, so nothing but this option does it. Eve
 ## `cairn eval`
 
 - **0** when every eval was measured and is worth what its `[Pass]` asks, or there were none.
-- **1** when one is worth less, a row's question got no answer, a dataset can't be read, or a file doesn't build. A changed prompt is this one, until it is recorded again. An eval that allows itself what this run doesn't grant is counted as not run, and is no failure.
+- **1** when one is worth less, a row's question got no answer, a dataset can't be read, or a file doesn't build. A changed prompt is this one, until it is recorded again. An eval that allows itself what this run doesn't grant is counted as not run, and is no failure. `--no-grants` leaves out what `cairn.toml` grants, for code you haven't read.
 - **2** when it was asked wrongly.
 
 With `--live` it asks real models, which costs money. It says how much at the most and waits for a `y`. Where nobody can type one, as in CI, it ends with 1 and asks nothing, unless `--yes` was given ([chapter 5](../spec/05-ai.md#from-a-recording-and-from-the-model)).

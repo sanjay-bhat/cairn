@@ -634,14 +634,20 @@ pub fn not_opened<'a>(
     file: Span,
     declared: impl Iterator<Item = &'a String>,
 ) -> Diagnostic {
+    let kept_out = kept_out_by(ns, declared);
     // A file with an eval has these already, and opening them does nothing for one without.
     if ns.path == EVALS {
+        if let Some(own) = kept_out {
+            return d
+                .with_label(format!("`{name}` is what an `eval` is written with"))
+                .with_note(format!("so is `{own}`, and a program that declares one of its own can't have an eval: call yours something else"));
+        }
         return d
             .with_label(format!("`{name}` is for an `eval`, and this isn't in one"))
             .with_note("`cairn eval` reads the dataset and adds up the scores, and a program or a test has neither: a function gives its answer, and the eval that calls it scores it");
     }
     let d = d.with_label(format!("`{name}` is in `{}`", ns.path));
-    match kept_out_by(ns, declared) {
+    match kept_out {
         Some(own) => d.with_note(format!(
             "`{}` has a type `{own}` too, and a program that declares one of its own can't open it: call yours something else",
             ns.path

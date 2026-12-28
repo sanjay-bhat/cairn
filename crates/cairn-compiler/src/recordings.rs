@@ -40,9 +40,21 @@ pub struct Asking {
 pub struct Evals {
     /// `--most 0.50`: the dollars it may cost.
     pub most: Option<f64>,
+    /// Those that the runs before this one, of the same command, have cost.
+    pub paid: f64,
 }
 
 impl Asking {
+    /// What the next run is told, after `results`: `--most` is for all that a command asks,
+    /// and each project has a run of its own.
+    pub fn after(&self, results: &[(String, crate::testing::FileResult)]) -> Asking {
+        let mut next = self.clone();
+        if let Some(evals) = &mut next.evals {
+            evals.paid = crate::evals::paid(results);
+        }
+        next
+    }
+
     /// The tests this run runs, and the others.
     pub fn chosen(&self, tests: Vec<TestInfo>) -> (Vec<TestInfo>, Vec<TestInfo>) {
         tests
@@ -64,8 +76,9 @@ pub struct Asks {
     pub partial: Vec<String>,
     /// What the project's secrets are called.
     pub secrets: Vec<String>,
-    /// The dollars it may cost, where that was said.
+    /// The dollars it may cost, where that was said, and those that are gone.
     pub most: Option<f64>,
+    pub paid: f64,
 }
 
 impl Asks {
@@ -83,6 +96,7 @@ impl Asks {
             partial: Vec::new(),
             secrets: Vec::new(),
             most: asking.evals.and_then(|e| e.most),
+            paid: asking.evals.map_or(0.0, |e| e.paid),
         }
     }
 
@@ -138,11 +152,12 @@ impl Asks {
             .collect();
         let partial: Vec<String> = self.partial.iter().map(|p| json_str(p)).collect();
         format!(
-            "{{ ...{}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], most: {}, record: {} }}",
+            "{{ ...{}, models: {{ {} }}, defaults: {{ calls: {CALLS}, tokens: {TOKENS} }}, partial: [{}], most: {}, paid: {}, record: {} }}",
             self.place(),
             models.join(", "),
             partial.join(", "),
             self.most.map_or("null".into(), |d| d.to_string()),
+            self.paid,
             match self.record {
                 None => "null",
                 Some(Record::Missing) => "\"missing\"",

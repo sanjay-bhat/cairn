@@ -120,7 +120,7 @@ const recLine = (raw) => {
   }
   if (!recIsObject(from)) throw new Error("each line is one object, like `{\"prompt\": \"...\", \"answer\": \"...\"}`");
   const own = (key) => (Object.hasOwn(from, key) ? from[key] : undefined);
-  const line = { raw, asked: {}, test: own("test"), from: own("from"), tokens: own("tokens") ?? 0, used: false, fresh: false };
+  const line = { raw, asked: {}, test: own("test"), from: own("from"), tokens: own("tokens") ?? 0, used: false, fresh: false, filed: undefined };
   for (const [key, kind] of [["on", "string"], ["row", "string"], ["by", "string"], ["worth", "number"], ["cost", "number"]]) if (typeof own(key) === kind) line[key] = own(key);
   for (const key of ["test", "from", "model", "system", "prompt", "tools", "before"]) {
     if (own(key) !== undefined && typeof own(key) !== "string") throw new Error(`\`${key}\` is text`);
@@ -180,7 +180,7 @@ const recRead = (shown, text) => {
           continue;
         }
       }
-      lines.push({ ...recLine(raw), n: i + 1 });
+      lines.push({ ...recLine(raw), n: i + 1, filed: raw });
     } catch (e) {
       throw new Error(`${shown}:${i + 1}: ${e.message}`);
     }
@@ -198,9 +198,13 @@ const recChanged = (line, asked) => {
   if (line.from !== undefined && line.answer !== undefined && line.turn === "" && asked.kept) said.push("kept");
   return said;
 };
-const recFits = (line, asked) => (line.calls === undefined || asked.step !== undefined) && recChanged(line, asked).length === 0;
+const recFits = (line, asked) =>
+  // What mostly tells two apart, first: a file may hold thousands.
+  (line.asked.prompt === undefined || line.asked.prompt === asked.prompt) && (line.calls === undefined || asked.step !== undefined) && recChanged(line, asked).length === 0;
 const recSame = (a, b) => Object.keys(REC_ASKED).every((key) => a.asked[key] === b.asked[key]);
 const recList = (parts) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
+// Dollars as `evals.rs` says them: to the cent, or finer where that would hide what they are.
+const recDollars = (d) => `$${d.toFixed(d >= 0.995 || Math.abs(d * 100 - Math.round(d * 100)) < 1e-9 ? 2 : 4)}`;
 const recCount = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // A piece of a text on one line, with nothing in it that can't be seen.
 const recPiece = (text, from = 0, most = 60) => {
@@ -285,6 +289,15 @@ const recAlone = (path, job) => {
   }
 };
 
+// Which writing of a file this is, so that one that nobody else has touched isn't read again.
+const recMark = (path) => {
+  const s = recFs.statSync(path, { bigint: true, throwIfNoEntry: false });
+  return s === undefined ? "none" : `${s.ino} ${s.size} ${s.mtimeNs}`;
+};
+// How long an eval's answers may stand at the end of the file, before it is written again
+// with each in its place.
+const REC_WHOLE = 5_000;
+
 // Thrown where a question can't be answered or recorded: the test ends there, whatever the
 // program would do with an error.
 class RecStop extends Error {}
@@ -294,22 +307,23 @@ class RecStop extends Error {}
  * project's folder; `shown`, how its paths start; `models`, by name; `defaults`, the calls
  * and tokens of a model that says nothing; `partial`, the recordings that tests outside
  * this run name too; `record`: null, "missing" or "all"; and `most`, the
- * dollars an eval's run may cost, or null.
+ * dollars an eval's run may cost, or null, with `paid`, those the runs before it have.
  */
-const recordings = ({ root, shown, models, defaults, partial, record, most }) => {
+const recordings = ({ root, shown, models, defaults, partial, record, most, paid = 0 }) => {
   const files = new Map();
   const named = Object.keys(models);
   // What a recording has spent of each model, over every test of this run.
   let spent = null;
   // Dollars, spent or set aside, where a run was given the most it may cost.
-  let dollars = 0;
+  let dollars = paid;
   // Questions whose cost isn't known yet, and who waits to hear of one that is.
   const unsettled = { n: 0, told: [] };
+  let sends = 0;
   let kept = 0;
 
   const open = (file) => {
     if (files.has(file)) return files.get(file);
-    const f = { file, shown: `${shown}${file}`, lines: [], broken: null, exists: false };
+    const f = { file, shown: `${shown}${file}`, lines: [], broken: null, exists: false, mark: null };
     files.set(file, f);
     try {
       Object.assign(f, recPlace(root, file, f.shown));
@@ -322,47 +336,93 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
   };
 
   // Puts `group` in the file, in its order, where the test's first line was or else at the
-  // end, and takes out `gone`. The file is read again first, since another command may have
-  // written it, and replaced whole, so that whoever reads it finds the old or the new.
+  // end, and takes out `gone`. The file is read again first, where another command has
+  // written it, and replaced whole, so that whoever reads it finds the old or the new. What
+  // the file has of a line is `filed`.
   const write = (f, test, group, gone) => {
     recFs.mkdirSync(recPath.dirname(f.real), { recursive: true });
     recAlone(f.real, () => writeAlone(f, test, group, gone));
   };
   const writeAlone = (f, test, group, gone) => {
-    const now = recFs.existsSync(f.real) ? recRead(f.shown, recFs.readFileSync(f.real, "utf8")) : [];
+    const ours = f.mark !== null && recMark(f.real) === f.mark;
+    const now = ours ? f.lines.filter((l) => l.filed !== undefined) : recFs.existsSync(f.real) ? recRead(f.shown, recFs.readFileSync(f.real, "utf8")) : [];
+    // What this run has changed of a line that it leaves where it is.
+    const changed = new Map(f.lines.filter((l) => l.filed !== undefined && l.raw !== l.filed).map((l) => [l.filed, l.raw]));
     // Two lines may be the same to the letter, so each is taken out as often as it is here.
-    const moved = [...group.filter((l) => !l.fresh || l.written), ...gone].map((l) => l.raw);
-    const at = now.findIndex((l) => (l.from !== undefined && l.test === test) || moved.includes(l.raw));
+    const moved = new Map();
+    for (const { filed } of [...group, ...gone]) if (filed !== undefined) moved.set(filed, (moved.get(filed) ?? 0) + 1);
+    const at = now.findIndex((l) => (l.from !== undefined && l.test === test) || moved.has(l.filed));
     const rest = now.map((l) => {
-      const i = moved.indexOf(l.raw);
-      if (i >= 0) moved.splice(i, 1);
-      return i < 0 ? [l] : [];
+      const n = moved.get(l.filed) ?? 0;
+      if (n > 0) moved.set(l.filed, n - 1);
+      return n > 0 ? [] : [changed.has(l.filed) && !ours ? { ...l, raw: changed.get(l.filed) } : l];
     });
     if (at < 0) rest.push(group);
     else rest[at].unshift(...group);
     const lines = rest.flat();
     const text = [recHead(lines), ...lines.map((l) => l.raw), ""].join("\n");
     const beside = `${f.real}.${process.pid}.tmp`;
+    // One that is there now is from a command that was stopped in the middle: nobody else
+    // writes this file while this one does.
+    const [folder, name] = [recPath.dirname(f.real), recPath.basename(f.real)];
+    for (const other of recFs.readdirSync(folder)) {
+      if (other.startsWith(`${name}.`) && /^\d+\.tmp$/.test(other.slice(name.length + 1))) recFs.rmSync(recPath.join(folder, other), { force: true });
+    }
+    let mark;
     try {
       recFs.writeFileSync(beside, text, { flag: "wx" });
+      mark = recMark(beside);
       recFs.renameSync(beside, f.real);
     } catch (e) {
       recFs.rmSync(beside, { force: true });
       throw e;
     }
-    // What this run knows of a line stays with it.
-    const known = [...group, ...f.lines.filter((l) => !group.includes(l) && !gone.includes(l))];
-    f.lines = recRead(f.shown, text).map((l) => {
-      const i = known.findIndex((k) => k.raw === l.raw);
-      const [k] = i < 0 ? [l] : known.splice(i, 1);
-      return Object.assign(k, { n: l.n });
+    // What this run knows of a line stays with it. The first line says what the file is.
+    const known = new Map();
+    const placed = new Set([...group, ...gone]);
+    for (const l of ours ? [] : f.lines) {
+      if (l.filed !== undefined && !placed.has(l)) known.set(l.filed, [...(known.get(l.filed) ?? []), l]);
+    }
+    f.lines = lines.map((l, i) => Object.assign(known.get(l.filed)?.shift() ?? l, { n: i + 2, filed: l.raw }));
+    f.mark = mark;
+  };
+
+  // Puts `fresh` at the end of the file, which takes no longer however much is in it. Says
+  // whether it could: not where another command has written it since, nor where these lines
+  // are of a kind that its first line doesn't speak of.
+  const append = (f, fresh) => {
+    if (f.mark === null || recHead(f.lines.filter((l) => l.filed !== undefined)) !== recHead(f.lines)) return false;
+    if (fresh.length === 0) return true;
+    return recAlone(f.real, () => {
+      if (recMark(f.real) !== f.mark) return false;
+      const { size } = recFs.statSync(f.real);
+      try {
+        recFs.appendFileSync(f.real, fresh.map((l) => `${l.raw}\n`).join(""));
+      } catch (e) {
+        // Half a line would make the whole of it unreadable.
+        recFs.truncateSync(f.real, size);
+        f.mark = recMark(f.real);
+        throw e;
+      }
+      let n = f.lines.reduce((most, l) => Math.max(most, l.filed === undefined ? 0 : l.n), 1);
+      for (const l of fresh) Object.assign(l, { n: ++n, filed: l.raw });
+      f.mark = recMark(f.real);
+      return true;
     });
   };
 
+  // Which model a name stands for here, as a line has it, if this run knows.
+  const who = (name) => (named.includes(name) ? `${models[name].provider}/${models[name].model}` : null);
+  // Whether an eval's line is another model's answer: how good one model is says nothing of
+  // the next. A test is about the program, so any answer does there (decision 0115).
+  const theirs = (l, name) => l.from !== undefined && who(name) !== null && l.from !== who(name);
+
   // Why no line answers, as near as can be told: a line of this test's own that no longer
   // fits, or another's with the same prompt.
-  const why = (f, test, asked, used) => {
+  const why = (f, test, asked, used, row) => {
     const model = `\`${asked.model}\` was asked "${recPiece(asked.prompt)}"`;
+    const old = row === null ? undefined : f.lines.find((l) => !used.has(l) && recFits(l, asked) && theirs(l, asked.model));
+    if (old !== undefined) return `the answer in ${f.shown}:${old.n} is from \`${recPiece(old.from)}\`, and \`${asked.model}\` is \`${who(asked.model)}\` now`;
     const again = f.lines.filter((l) => recFits(l, asked)).length;
     if (again > 0) return `this question was asked ${again + 1} times, and ${f.shown} has ${recCount(again, "answer")} to it: ${model}`;
     if (!f.exists) return `${f.shown} isn't there yet, and a model is asked: ${model}`;
@@ -392,13 +452,25 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
    * program it is, whose limits together are the eval's.
    */
   const together = (test, file, rows) => {
-    const worth = new Map();
+    const worths = new Map();
     for (const l of open(file).lines) {
       if (l.test !== test || l.row === undefined || l.worth === undefined) continue;
-      worth.set(l.row, [...(worth.get(l.row) ?? []), l.worth]);
+      worths.set(l.row, [...(worths.get(l.row) ?? []), l]);
     }
-    const was = (row) => (worth.has(row) ? worth.get(row).reduce((sum, w) => sum + w, 0) / worth.get(row).length : null);
-    return { used: new Set(), lines: [], was, rows, spent: null };
+    // Before any of them is written again.
+    const before = new Map([...worths].map(([row, lines]) => [row, lines.reduce((sum, l) => sum + l.worth, 0) / lines.length]));
+    const was = (row) => before.get(row) ?? null;
+    const row = { test, file: open(file), used: new Set(), lines: [], worths, was, rows, spent: null, gone: [], wrote: -Infinity, owed: false };
+    // Once the last row is done: the file as it should stand. Each answer is in it already.
+    const done = () => {
+      if (!row.owed) return;
+      try {
+        whole(row);
+      } catch (e) {
+        tell(`can't write ${row.file.shown}, so its last answers stand at its end: ${e.message}`);
+      }
+    };
+    return Object.assign(row, { done });
   };
 
   /** One test's asking: what the loader asks in the model's place, and what came of it. */
@@ -415,7 +487,10 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
     let out = 0;
     // `models`: those a recording would ask, or has. `llm`: what the loader is told of
     // models, which it reads only to ask one.
-    const own = { test, file: f, row, at, notes: null, llm: live ? models : "test", models: new Set(), missing: false, failed: null, over: false, asked: 0, slots, waiting: [], kit: null };
+    // An eval's row has `about` too, what each of its lines says of it, and `worth`, what it
+    // came to by how it ended; `sent` hears of every question, before it goes and whenever
+    // more is known of it.
+    const own = { test, file: f, row, at, about: null, worth: null, sent: null, llm: live ? models : "test", models: new Set(), missing: false, failed: null, over: false, asked: 0, slots, waiting: [], kit: null };
     const fail = (message) => {
       own.failed ??= message;
       throw new RecStop(message);
@@ -433,12 +508,34 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
       const told = {};
       const { price } = models[model];
       if (most !== null && price === undefined) fail(`\`${model}\` has no \`price\`, so what it costs can't be held to $${most}`);
-      const aside = most === null ? 0 : (kit[way === "ask" ? "once" : "steps"].most(q) * Math.max(...Object.values(price))) / 1e6;
+      const largest = kit[way === "ask" ? "once" : "steps"].most(q);
+      const aside = most === null ? 0 : (largest * Math.max(...Object.values(price))) / 1e6;
       // What is set aside is far more than most questions cost, so one that doesn't fit yet
       // waits for those that are out.
       while (most !== null && dollars + aside > most && unsettled.n > 0) await new Promise((done) => unsettled.told.push(done));
-      if (most !== null && dollars + aside > most) fail(`this run may cost $${most}, and one more question could take it past that: $${dollars.toFixed(4)} is spent or set aside`);
+      if (most !== null && dollars + aside > most) fail(`this run may cost ${recDollars(most)}, and one more question could take it past that: ${recDollars(dollars)} is spent or set aside`);
       dollars += aside;
+      // `tokens` and `cost` are what is known of it, and `whole` says whether that is all.
+      const sent = { n: ++sends, done: false, tokens: 0, cost: null, whole: false, held: aside, kept: false };
+      const hear = () => own.sent?.(sent);
+      // For each try, since one that failed may be paid for as well. The first has its own.
+      let tries = 0;
+      const purse = {
+        short: () => (tries === 0 || dollars + aside <= most ? null : `this run may cost ${recDollars(most)}`),
+        take: () => {
+          if (tries++ > 0) {
+            dollars += aside;
+            sent.held += aside;
+            hear();
+          }
+          return (actual) => {
+            if (actual !== 0) return;
+            dollars -= aside;
+            sent.held -= aside;
+          };
+        },
+      };
+      hear();
       unsettled.n++;
       let answer;
       let error;
@@ -446,23 +543,33 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
       try {
         // Without the program's signal: a question that was sent is paid for, so its answer
         // is kept even if the program stopped waiting, and a replay finds it.
-        answer = await kit.real([all, mine], told)[way](text);
+        answer = await kit.real(most === null ? [all, mine] : [all, mine, purse], told)[way](text);
       } catch (e) {
         error = { kind: e.name, ...JSON.parse(e.message) };
       } finally {
         out--;
+        const used = told.used ?? [];
+        sent.tokens = used.reduce((a, b) => a + b, 0);
         // One whose cost nobody can say stays as dear as it could have been.
-        if (typeof told.cost === "number") dollars += told.cost - aside;
+        if (typeof told.cost === "number") {
+          dollars += told.cost - sent.held;
+          sent.held = sent.cost = told.cost;
+        } else if (price !== undefined && sent.tokens > 0) sent.cost = kit.cost(price, used);
+        sent.whole = told.cost !== null && mine.spent(model).tokens === sent.tokens;
+        sent.done = true;
+        hear();
         unsettled.n--;
         unsettled.told.splice(0).forEach((done) => done());
       }
-      const tokens = mine.spent(model).tokens;
+      // What its answer took. A try before it that failed is no part of that, and with nothing
+      // said of it, it counts for all it could be, as it does in a run of the program.
+      const tokens = sent.tokens > 0 ? sent.tokens : Math.min(mine.spent(model).tokens, largest);
       settle(tokens);
       if (error !== undefined && !REC_KEPT.includes(error.kind)) {
         const said = error.kind === "Spent" ? `this recording has come to a limit: ${error.budget}\nhelp: give \`${model}\` more \`calls\` or \`tokens\`, or name one test file at a time` : `\`${model}\` gave no answer to record: ${error.kind}${error.status > 0 ? ` (${error.status})` : ""}${[error.why, error.message].filter(Boolean).map((w) => `, ${w}`).join("")}\nhelp: to test what the program does with that, write the line by hand: \`"error": {"kind": "${error.kind}", ...}\``;
         fail(said);
       }
-      const line = { test, model, from: `${models[model].provider}/${models[model].model}`, system: asked.system, prompt: asked.prompt, schema: asked.schema, maxTokens: asked.maxTokens, tokens };
+      const line = { test, model, from: who(model), system: asked.system, prompt: asked.prompt, schema: asked.schema, maxTokens: asked.maxTokens, tokens };
       const turn = way === "step" && error === undefined ? JSON.parse(answer) : { text: answer, calls: [] };
       if (way === "step") Object.assign(line, { step: asked.step, tools: asked.tools, given: asked.given === undefined ? undefined : recGiven(q.steps.at(-1).said), before: asked.before });
       if (error !== undefined) line.error = error;
@@ -470,12 +577,25 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
         line.calls = turn.calls.map(({ id, name, input }) => ({ id, tool: name, ...recInput(input) }));
       } else line.answer = recAnswer(turn.text, asked.schema);
       if (error === undefined && turn.raw) line.turn = recParse(turn.raw);
-      if (row !== null) Object.assign(line, { by: told.by, cost: typeof told.cost === "number" ? told.cost : undefined });
+      if (row !== null) Object.assign(line, { by: told.by, cost: sent.cost ?? undefined, ...own.about });
       const raw = JSON.stringify(line);
       if (kit.holds(raw)) fail("the question or its answer holds one of this run's keys, and a recording is a file to share: nothing of it was written");
       slot.line = { ...recLine(raw), fresh: true, used: true };
       used.add(slot.line);
       f.lines.push(slot.line);
+      if (row !== null) {
+        // In the place of one old answer to the same question, where there is one, so that a
+        // run that is stopped halfway leaves as many as there were.
+        const old = f.lines.find((l) => !l.fresh && !l.used && l.from !== undefined && recSame(l, slot.line) && !row.gone.includes(l) && (record === "all" || theirs(l, model)));
+        if (old !== undefined) row.gone.push(old);
+        try {
+          keep(own);
+        } catch (e) {
+          fail(`can't write ${f.shown}, so this answer is lost: ${e.message}`);
+        }
+        sent.kept = true;
+        hear();
+      }
       if (error !== undefined) throw kit.failure(slot.line.error.kind, slot.line.error.carries);
       return slot.line;
     };
@@ -515,14 +635,14 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
         slots.push(slot);
         // Asked for again, a line counts only if a person wrote it or this run just did.
         const stands = (l) => !live || record !== "all" || l.fresh || l.from === undefined;
-        const line = f.lines.find((l) => !used.has(l) && stands(l) && recFits(l, asked));
+        const line = f.lines.find((l) => !used.has(l) && stands(l) && recFits(l, asked) && !(row !== null && theirs(l, model)));
         if (line === undefined || line.from !== undefined) own.models.add(model);
         if (line === undefined) {
           // Said now, whoever still waits for it by the time its turn comes: a question that
           // lost a race was asked all the same, and the recording hasn't got it.
           if (!live) {
             own.missing = true;
-            fail(`${why(f, test, asked, used)}\n${HELP(row)}`);
+            fail(`${why(f, test, asked, used, row)}\n${HELP(row)}`);
           }
           return real(kit, way, text, q, asked, slot, settle);
         }
@@ -562,6 +682,24 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
     return own;
   };
 
+  // Writes the lines of an eval in the order of its rows, whichever was answered first, and
+  // takes out the old ones in whose place they are.
+  const whole = (row) => {
+    write(row.file, row.test, row.lines.flat(), row.gone);
+    Object.assign(row, { gone: [], wrote: performance.now(), owed: false });
+  };
+  // Keeps what a row has so far. Each answer is paid for, so it is in the file as soon as it
+  // comes, whatever becomes of its row or of the run: at the end of it, most of the time.
+  const keep = (own) => {
+    const { row, slots } = own;
+    row.lines[own.at] = slots.map((s) => s.line).filter((l) => l !== null && l.from !== undefined && (l.test === own.test || (l.fresh && l.filed === undefined)));
+    const fresh = row.lines[own.at].filter((l) => l.fresh && l.filed === undefined);
+    // First, even where the whole is written next: a long file takes a while, and a command may
+    // be stopped in it.
+    row.owed = append(own.file, fresh);
+    if (!row.owed || performance.now() - row.wrote >= REC_WHOLE) whole(row);
+  };
+
   /**
    * What a test's result is once its questions are looked at: `row` as it was, or a failure.
    * A test that got all its answers has them written, and one that didn't changes nothing.
@@ -575,34 +713,42 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
     if (own.asked === 0 && row[0] === "ok" && own.row === null) return failed(`this test names ${own.file.shown} and asked no model: take its \`[Replay]\` off, or have it ask`);
     const lines = own.slots.map((s) => s.line).filter((l) => l !== null);
     // This test's own, and one a test before it was given and couldn't keep.
-    const fresh = lines.filter((l) => l.fresh && (l.test === own.test || !l.written));
+    const fresh = lines.filter((l) => l.fresh && (l.test === own.test || l.filed === undefined));
     const f = own.file;
-    let gone = record === "all" ? f.lines.filter((l) => l.from !== undefined && !l.fresh && fresh.some((n) => recSame(n, l))) : [];
-    let group = lines.filter((l) => l.from !== undefined && (l.test === own.test || fresh.includes(l)) && !gone.includes(l));
     if (own.row !== null) {
-      const { worth, ...notes } = own.notes();
-      for (const [i, l] of (fresh.length > 0 ? group : []).entries()) {
+      const mine = lines.filter((l) => l.from !== undefined && l.test === own.test);
+      own.row.lines[own.at] = mine;
+      if (fresh.length === 0 && (record === null || mine.length === 0 || mine.some((l) => l.worth !== undefined))) return row;
+      // What the row was worth goes on the first of its lines, for the next recording to be
+      // held against.
+      const worth = own.worth(row);
+      const says = (l, worth) => {
         const { worth: _, ...said } = recParse(l.raw);
-        const raw = JSON.stringify({ ...said, ...(l.fresh ? notes : {}), ...(i === 0 ? { worth } : {}) });
-        if (raw === l.raw) continue;
-        // The file has it as it was.
-        if (!l.fresh || l.written) gone = [...gone, { raw: l.raw }];
-        Object.assign(l, l.fresh ? notes : {}, { raw, worth: i === 0 ? worth : undefined });
+        Object.assign(l, { raw: JSON.stringify({ ...said, ...(worth === null ? {} : { worth }) }), worth: worth ?? undefined });
+      };
+      for (const [i, l] of mine.entries()) says(l, i === 0 ? worth : null);
+      // An answer to an older prompt stays, but what the row was worth then isn't what it was
+      // when it was last recorded.
+      if (worth !== null) for (const l of own.row.worths.get(own.about.row) ?? []) if (!own.row.used.has(l)) says(l, null);
+      try {
+        keep(own);
+      } catch (e) {
+        own.failed = `can't write ${f.shown}: ${e.message}`;
+        return failed(own.failed);
       }
-      // The whole of the eval's so far, so that its lines stay in the order of its rows.
-      own.row.lines[own.at] = group;
-      group = own.row.lines.flat();
+      return row;
     }
-    if (fresh.some((l) => !l.written)) {
+    // An eval's answers in the same file are its own, whatever a test asked again.
+    const gone = record === "all" ? f.lines.filter((l) => l.from !== undefined && l.row === undefined && !l.fresh && fresh.some((n) => recSame(n, l))) : [];
+    const group = lines.filter((l) => l.from !== undefined && (l.test === own.test || fresh.includes(l)) && !gone.includes(l));
+    const unfiled = fresh.filter((l) => l.filed === undefined).length;
+    if (unfiled > 0) {
       try {
         write(f, own.test, group, gone);
       } catch (e) {
         return failed(`can't write ${f.shown}: ${e.message}`);
       }
-      for (const l of fresh) {
-        if (!l.written) kept++;
-        l.written = true;
-      }
+      kept += unfiled;
       f.wrote = true;
     }
     return row;
@@ -611,31 +757,48 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
   /**
    * After the last test: what is left in each recording that no test asked. A recording
    * takes out those a model answered, where every test that names the file ran and passed.
-   * `tests` is each test with a recording: its name, its file and whether it passed.
+   * `tests` is each test with a recording: its name, its file and whether it passed. An eval's
+   * (`rows`) were paid for by the hundred, and a row left out today is asked again tomorrow:
+   * they go only where everything is asked again, and are said.
    */
-  const unused = (tests) => {
-    const rows = [];
+  const unused = (tests, rows = false) => {
+    const out = [];
     for (const f of files.values()) {
       const mine = tests.filter((t) => t.file === f.file);
       if (f.broken !== null || partial.includes(f.file) || !mine.every((t) => t.ok)) continue;
       const left = () => f.lines.filter((l) => !l.used);
-      const stale = record === null ? [] : left().filter((l) => l.from !== undefined && mine.some((t) => t.test === l.test));
+      const stale = record === null || (rows && record !== "all") ? [] : left().filter((l) => l.from !== undefined && mine.some((t) => t.test === l.test));
       if (stale.length > 0) {
         try {
           write(f, null, [], stale);
+          if (rows) tell(`Took ${recCount(stale.length, "answer")} out of ${f.shown} that no row asks for any more.`);
         } catch {
           // They are said below, as lines nobody used.
         }
       }
-      if (left().length > 0) rows.push(["unused", f.shown, left().map((l) => l.n).join(",")]);
+      if (left().length > 0) out.push(["unused", f.shown, left().map((l) => l.n).join(",")]);
     }
-    return rows;
+    return out;
   };
 
   // Straight to the command's own standard error, which is where the runner's output goes
   // when it records.
   const tell = (text) => {
     recFs.writeSync(1, `${text}\n`);
+  };
+
+  // Why nothing could be kept in a recording, if that can be told before anything is paid for.
+  const unwritable = (file) => {
+    const f = open(file);
+    if (f.broken !== null) return f.broken;
+    for (const path of [f.folder, ...(f.exists ? [f.real] : [])]) {
+      try {
+        recFs.accessSync(path, recFs.constants.W_OK);
+      } catch {
+        return `can't write ${f.shown}: ${path === f.real ? "it" : "its folder"} can't be written to`;
+      }
+    }
+    return null;
   };
 
   /**
@@ -687,5 +850,5 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
     return rows;
   };
 
-  return { records: record !== null, start, finish, unused, recordAll, together, tell };
+  return { records: record !== null, start, finish, unused, unwritable, recordAll, together, tell };
 };

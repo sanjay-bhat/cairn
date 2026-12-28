@@ -414,7 +414,7 @@ Rows with their right answers, from the project's `evals/` folder.
 What a row was worth. Each has a name, which the report adds up under, and is from 0 to 1. A row is worth the average of its scores.
 
 - `static void Exact<T>(string name, T got, T wanted) where T : Equatable`: 1 where the two are equal, and 0 where they aren't.
-- `static void Within<T>(string name, T got, T wanted, T tolerance)`: 1 where two numbers are no further apart than `tolerance`, and 0 where they are.
+- `static void Within<T>(string name, T got, T wanted, T tolerance)`: 1 where two numbers are no further apart than `tolerance`, and 0 where they are, as they are written: 0.8 is within 0.1 of 0.7.
 - `static void True(string name, bool held)`: 1 where `held` is true, and 0 where it isn't: for what the program can look up itself, such as a row in the database.
 - `static void Of(string name, double value)`: A number the program worked out, from 0 to 1.
 - `static async void Judge(string name, string answer, string rubric = "", string source = "", string model = "default") uses Llm`: Asks a model whether `answer` keeps to a rule: 1 for yes, 0 for no or for can't tell. The rule is `rubric`, or the score's own name where there is none. `source`, if given, is what the answer should rest on. The judge's answer is recorded as any other.

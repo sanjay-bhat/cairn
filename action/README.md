@@ -7,7 +7,13 @@ On a pull request, it:
 - with `evals: true`, runs `cairn eval` before and after the change and adds what each eval scored to the comment;
 - fails if there are errors, or an eval didn't pass.
 
-All but the evals is read from the code, without running it (decision 0045, item 8). The evals run it, which is why they are asked for by name: on their recorded answers, with no key, no model asked and nothing granted to the program ([decision 0134](../docs/decisions/0134-evals.md)).
+All but the evals is read from the code, without running it (decision 0045, item 8). The evals run it, which is why they are asked for by name: on their recorded answers, with no key and no model asked ([decision 0134](../docs/decisions/0134-evals.md)). It is the pull request's own code, so:
+
+- **it is granted nothing,** whatever its `cairn.toml` grants its tests: an eval that needs the network, or JavaScript, is said to be "not run";
+- **it is started without the runner's settings:** no token, no secret of an earlier step, and nothing that a later step reads;
+- **the base is scored first,** and what the program prints can't give the runner a command.
+
+An eval's score can be raised by asking less of it, so the table says when a `[Pass]` was lowered or taken off, when there are fewer rows or each is run less often, when the answers are another model's than they were or a person wrote them, and when an eval that ran before the change doesn't after it. It can't say that a recorded answer was changed by hand and still claims to be the model's: that is in the diff of `recordings/`.
 
 ```yaml
 on: pull_request

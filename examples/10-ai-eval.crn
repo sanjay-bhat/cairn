@@ -30,9 +30,15 @@ eval "routing" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv")) {
     Score.Within("urgency", routed.Urgency, row.Urgency, tolerance: 1);
 }
 
+async Result<string, ModelError> Explain(string message, Topic topic) uses Llm =>
+    await Llm.Text(
+        $"Tell the customer that our {topic} team will help them.\n\n{message}",
+        system: "Write to the customer, in two sentences. Name the team. Say nothing about when it will answer or what it will do, and leave no blanks to fill in.",
+        model: "fast");
+
 // A model can grade what plain comparison can't. What it answered is recorded too.
 [Pass(min: 0.8)]
 eval "explanations are polite" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv").Take(20)) {
-    let reply = (await Llm.Text($"Explain to the customer which team will help: {row.Message}")).Unwrap();
+    let reply = (await Explain(row.Message, row.Topic)).Unwrap();
     await Score.Judge("polite and specific", reply, rubric: "Polite, names the team, no promises about timing.", model: "fast");
 }

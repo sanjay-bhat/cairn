@@ -225,8 +225,9 @@ pub fn test_all(
 ) -> Result<Vec<(String, FileResult)>, String> {
     let mut results = Vec::new();
     for unit in units(files, member_of) {
+        let asking = asking.after(&results);
         results.extend(test_unit(
-            &unit, files, projects, read, limit, doc_tests, granted, asking, run,
+            &unit, files, projects, read, limit, doc_tests, granted, &asking, run,
         )?);
     }
     Ok(results)
@@ -580,7 +581,7 @@ const runOne = async ([setup, name], asking, evalHooks) => {
   return [...row, ms, printed];
 };
 if (ways !== null) {
-  for (const row of answers.unused(await ways.runAll(tests, answers, runOne, wrote))) wrote(row);
+  for (const row of answers.unused(await ways.runAll(tests, answers, runOne, wrote), true)) wrote(row);
   process.exit(0);
 }
 // The tests that name a recording, where the run records: asked before any other is run, so
@@ -636,7 +637,10 @@ pub(crate) fn one_line(s: &str) -> String {
             '\n' => "\\n".to_string(),
             '\r' => "\\r".to_string(),
             '\t' => "\\t".to_string(),
-            c if c.is_control() => format!("\\u{{{:x}}}", c as u32),
+            // Those that turn a line round are as good as a control character.
+            c if c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') => {
+                format!("\\u{{{:x}}}", c as u32)
+            }
             c => c.to_string(),
         })
         .collect()
@@ -1008,6 +1012,10 @@ pub fn test_file(
             return one(FileResult::Broken(file.errors(&errors)));
         }
     };
+    if let Some((_, b)) = evals::alike(&tests).filter(|_| asking.evals.is_some()) {
+        let line = file.test_line(&b.name, b.offset);
+        return one(FileResult::Broken(evals::said_alike(b, line, None)));
+    }
     let (tests, others) = asking.chosen(tests);
     let left = left_out(path, &others, asking);
     if tests.is_empty() {
@@ -1146,6 +1154,14 @@ pub fn test_project(
     // A test's place says which file it is in.
     let file_of = |offset: u32| crate::diag::Span::at(offset).file();
     let local = |offset: u32| crate::diag::Span::at(offset).local().start;
+    if let Some((a, b)) = evals::alike(&tests).filter(|_| asking.evals.is_some()) {
+        let [first, n] = [a, b].map(|t| file_of(t.offset));
+        let line = files[n].test_line(&b.name, local(b.offset));
+        let first = (first != n).then(|| named(&members[first].path));
+        let why = evals::said_alike(b, line, first.as_deref());
+        out.push((named(&members[n].path), FileResult::Broken(why)));
+        return Ok(out);
+    }
     let (tests, mut others): (Vec<TestInfo>, Vec<TestInfo>) = tests
         .into_iter()
         .partition(|t| is_wanted(file_of(t.offset)));
@@ -1518,6 +1534,7 @@ mod tests {
             partial: vec![said.into()],
             secrets: vec![said.into()],
             most: None,
+            paid: 0.0,
         };
         let migration = (
             "db/0001-a.sql".to_string(),

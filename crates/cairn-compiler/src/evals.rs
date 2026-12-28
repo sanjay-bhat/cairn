@@ -51,8 +51,14 @@ pub struct EvalResult {
     /// Why there are no rows, if there are none.
     broken: Option<String>,
     cases: Vec<Case>,
-    /// The models a run that asks would ask, or has.
+    /// Every model it may ask: which one it does can turn on what another has answered.
     models: Vec<Model>,
+    /// The names of those it did ask, or would have.
+    known: Vec<String>,
+    /// The questions it sent to a model, whatever came of them or of their row.
+    paid: Vec<Paid>,
+    /// The run was ended before every row was done.
+    stopped: bool,
 }
 
 /// A row, over every time it was run.
@@ -72,6 +78,24 @@ struct Once {
     scores: Vec<(String, f64, String)>,
     printed: String,
     asked: Vec<Answer>,
+}
+
+/// A question that was sent.
+struct Paid {
+    /// Which of the run's it is: the runner says one again when more is known of it.
+    n: u32,
+    /// It has come to an end, with an answer or without.
+    done: bool,
+    /// The tokens that are known, and what they cost, in dollars, where the model has a price.
+    tokens: f64,
+    cost: Option<f64>,
+    /// Whether that is all of it. A try that failed says nothing of what it took, nor do some
+    /// providers of any.
+    whole: bool,
+    /// What it counts for against `--most`: the most it could be, where that isn't known.
+    held: f64,
+    /// Its answer is in the recording.
+    kept: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -152,10 +176,14 @@ impl Case {
         let runs = self.runs.len();
         found
             .into_iter()
-            .map(|(note, times)| match runs {
-                n if n == times => note,
-                _ => format!("{note} ({times} of {runs} times)"),
-            })
+            .map(
+                |(note, times)| match (runs == times, note.split_once('\n')) {
+                    (true, _) => note,
+                    (_, None) => format!("{note} ({times} of {runs} times)"),
+                    // What to do about it comes after.
+                    (_, Some((note, help))) => format!("{note} ({times} of {runs} times)\n{help}"),
+                },
+            )
             .collect()
     }
 }
@@ -237,7 +265,9 @@ impl EvalResult {
     fn answered(&self, graded: bool) -> Vec<(String, Vec<String>)> {
         let mut out: Vec<(String, Vec<String>)> = Vec::new();
         for a in self.answers().filter(|a| a.graded == graded) {
-            let who = match (&a.from, &a.by) {
+            // Whoever sent the recording wrote these.
+            let line = |s: &Option<String>| s.as_deref().map(testing::one_line);
+            let who = match (&line(&a.from), &line(&a.by)) {
                 (None, _) => "a person".to_string(),
                 // Its provider's own name for it, where that says more.
                 (Some(from), Some(by)) if from.rsplit('/').next() != Some(by) => {
@@ -252,7 +282,7 @@ impl EvalResult {
                     &mut out.last_mut().expect("just added").1
                 }
             };
-            days.extend(a.on.clone());
+            days.extend(line(&a.on));
         }
         for (_, days) in &mut out {
             days.sort();
@@ -412,10 +442,25 @@ pub fn read(
                 not_run: None,
                 broken: None,
                 cases: Vec::new(),
-                models: Vec::new(),
+                models: asks.models.clone(),
+                known: Vec::new(),
+                paid: Vec::new(),
+                stopped: false,
             };
-            let mut names: Vec<String> = Vec::new();
-            let mut unasked = false;
+            // Each of its rows, every time it is run, and what came of it.
+            let mut turns: Vec<Option<Once>> = Vec::new();
+            let ran = &finished.ran;
+            let why_stopped = || match limit {
+                Some(l) if ran.timed_out => format!(
+                    "stopped: the file's evals ran for {} seconds without finishing",
+                    l.as_secs_f64()
+                ),
+                _ => {
+                    let why = ran.stderr.lines().find(|l| l.contains("Error"));
+                    let why = why.map_or(String::new(), |l| format!(": {}", l.trim()));
+                    format!("the runner stopped ({}){why}", ran.status)
+                }
+            };
             for v in said
                 .iter()
                 .filter(|v| v.get("i").as_u32() == Some(i as u32))
@@ -428,23 +473,54 @@ pub fn read(
                     out.broken = Some(format!("{why}{}", where_(t, v)));
                     continue;
                 }
+                if let lines @ [_, ..] = v.get("lines").as_array() {
+                    let file = text(v, "file");
+                    out.cases = lines
+                        .iter()
+                        .map(|line| Case {
+                            file: file.clone(),
+                            line: line.as_u32().unwrap_or(0) as usize,
+                            runs: Vec::new(),
+                            was: None,
+                        })
+                        .collect();
+                    turns = (0..lines.len() * out.runs as usize).map(|_| None).collect();
+                    continue;
+                }
+                let number = |v: &Value, key: &str| match v.get(key) {
+                    Value::Num(n) => Some(*n),
+                    _ => None,
+                };
+                let sent = v.get("sent");
+                if let Some(n) = sent.get("n").as_u32() {
+                    let yes = |key: &str| sent.get(key).as_bool() == Some(true);
+                    let now = Paid {
+                        n,
+                        done: yes("done"),
+                        tokens: number(sent, "tokens").unwrap_or(0.0),
+                        cost: number(sent, "cost"),
+                        whole: yes("whole"),
+                        held: number(sent, "held").unwrap_or(0.0),
+                        kept: yes("kept"),
+                    };
+                    match out.paid.iter_mut().rev().find(|p| p.n == n) {
+                        Some(p) => *p = now,
+                        None => out.paid.push(now),
+                    }
+                    continue;
+                }
+                let turn = v.get("turn").as_u32().unwrap_or(u32::MAX) as usize;
                 let ended = match v.get("status").as_str() {
                     Some("scored") => Ended::Scored,
                     Some("failed") => Ended::Failed,
                     Some("unasked") => Ended::Unasked,
                     _ => Ended::Unanswered,
                 };
-                unasked |= ended == Ended::Unasked;
-                names.extend(
-                    v.get("models")
-                        .as_array()
-                        .iter()
-                        .filter_map(|m| m.as_str().map(String::from)),
-                );
-                let number = |v: &Value, key: &str| match v.get(key) {
-                    Value::Num(n) => Some(*n),
-                    _ => None,
-                };
+                for name in v.get("models").as_array().iter().filter_map(|m| m.as_str()) {
+                    if !out.known.iter().any(|k| k == name) {
+                        out.known.push(name.to_string());
+                    }
+                }
                 let once = Once {
                     ended,
                     message: text(v, "message"),
@@ -480,46 +556,37 @@ pub fn read(
                         })
                         .collect(),
                 };
-                let (file, at) = (text(v, "file"), v.get("line").as_u32().unwrap_or(0));
-                if v.get("run").as_u32() == Some(0) {
-                    out.cases.push(Case {
-                        file,
-                        line: at as usize,
-                        runs: Vec::new(),
-                        was: number(v, "was"),
-                    });
+                if let Some(case) = out.cases.get_mut(turn / out.runs.max(1) as usize) {
+                    case.was = number(v, "was");
                 }
-                if let Some(case) = out.cases.last_mut() {
-                    case.runs.push(once);
+                if let Some(place) = turns.get_mut(turn) {
+                    *place = Some(once);
                 }
             }
-            if out.not_run.is_none() && out.broken.is_none() && out.cases.is_empty() {
-                let ran = &finished.ran;
-                out.broken = Some(match limit {
-                    Some(l) if ran.timed_out => format!(
-                        "stopped: the file's evals ran for {} seconds without finishing",
-                        l.as_secs_f64()
-                    ),
-                    _ => {
-                        let why = ran.stderr.lines().find(|l| l.contains("Error"));
-                        let why = why.map_or(String::new(), |l| format!(": {}", l.trim()));
-                        format!("the runner stopped ({}){why}", ran.status)
-                    }
+            if out.not_run.is_none() && out.broken.is_none() {
+                if out.cases.is_empty() {
+                    out.broken = Some(why_stopped());
+                }
+                out.stopped = out.cases.is_empty() || turns.iter().any(Option::is_none);
+            }
+            for (turn, once) in turns.into_iter().enumerate() {
+                let once = once.unwrap_or_else(|| Once {
+                    ended: Ended::Unanswered,
+                    message: why_stopped(),
+                    at: String::new(),
+                    scores: Vec::new(),
+                    printed: String::new(),
+                    asked: Vec::new(),
                 });
+                out.cases[turn / out.runs.max(1) as usize].runs.push(once);
             }
-            out.models = asks
-                .models
-                .iter()
-                .filter(|m| unasked || names.contains(&m.name))
-                .cloned()
-                .collect();
             out
         })
         .collect()
 }
 
 /// `cairn eval`'s line in the usage.
-pub const USAGE: &str = "cairn eval [--live[=missing]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...";
+pub const USAGE: &str = "cairn eval [--live[=missing]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...";
 
 /// What `cairn eval` was told, as both commands read it.
 #[derive(Clone, Debug, Default)]
@@ -527,6 +594,9 @@ pub struct Options {
     pub json: bool,
     pub limit: Option<Duration>,
     pub granted: Vec<String>,
+    /// `--no-grants`: what the project's `[test] grant` gives is left out, since whoever wrote
+    /// the code wrote that too.
+    pub no_grants: bool,
     pub models: Vec<Model>,
     /// `--live`: every question asked again, or what the recordings lack.
     pub live: Option<Record>,
@@ -551,6 +621,10 @@ impl Options {
                 }
                 "--live=missing" => {
                     o.live = Some(Record::Missing);
+                    continue;
+                }
+                "--no-grants" => {
+                    o.no_grants = true;
                     continue;
                 }
                 "--yes" => {
@@ -617,25 +691,31 @@ impl Options {
             models: self.models.clone(),
             evals: Some(Evals {
                 most: self.most.filter(|_| now),
+                paid: 0.0,
             }),
         }
     }
 }
 
-/// What a run that asks would do, said before it does.
-pub struct Plan {
-    pub text: String,
-    /// Each environment variable it needs, and the model it is for.
-    pub keys: Vec<(String, String)>,
+/// The dollars that `results` count for against `--most`: a question whose cost nobody knows,
+/// as one that was out when a run was stopped, for the most it could be.
+pub(crate) fn paid(results: &[(String, FileResult)]) -> f64 {
+    let evals = results.iter().flat_map(|(_, r)| match r {
+        FileResult::Evaluated(evals) => &evals[..],
+        _ => &[],
+    });
+    evals.flat_map(|e| &e.paid).map(|p| p.held).sum::<f64>() + 0.0
 }
 
-/// The plan of `cairn eval --live`, from what a run on the recordings came to: none if there
-/// is nothing to ask, and an error if it can't be asked.
+/// What `cairn eval --live` would do, said before it does, from what a run on the recordings
+/// came to: none if there is nothing to ask, and an error if it can't be asked. `set` says
+/// whether an environment variable is there to be read.
 pub fn plan(
     results: &[(String, FileResult)],
     record: Record,
     most: Option<f64>,
-) -> Result<Option<Plan>, String> {
+    set: &dyn Fn(&str) -> bool,
+) -> Result<Option<String>, String> {
     let evals: Vec<&EvalResult> = results
         .iter()
         .filter_map(|(_, r)| match r {
@@ -649,7 +729,7 @@ pub fn plan(
         .filter(|e| {
             let missing = e.cases.iter().flat_map(|c| &c.runs);
             let missing = missing.filter(|r| r.ended == Ended::Unasked).count();
-            missing > 0 || (record == Record::All && !e.models.is_empty())
+            missing > 0 || (record == Record::All && !e.known.is_empty())
         })
         .collect();
     if asked.is_empty() || broken(results) {
@@ -662,7 +742,8 @@ pub fn plan(
         ));
     }
     let mut text = String::from("This asks the model, and costs what its questions do.\n");
-    let mut models: Vec<(&Model, u64)> = Vec::new();
+    // Each model, for how many runs of the program, and whether one is known to ask it.
+    let mut models: Vec<(&Model, u64, bool)> = Vec::new();
     let mut last = (0usize, 0.0, 0.0, true);
     for e in &asked {
         let times = (e.cases.len() * e.runs as usize) as u64;
@@ -677,9 +758,13 @@ pub fn plan(
             }
         ));
         for m in &e.models {
-            match models.iter_mut().find(|(have, _)| *have == m) {
-                Some((_, n)) => *n += times,
-                None => models.push((m, times)),
+            let known = e.known.contains(&m.name);
+            match models.iter_mut().find(|(have, ..)| *have == m) {
+                Some((_, n, was)) => {
+                    *n += times;
+                    *was |= known;
+                }
+                None => models.push((m, times, known)),
             }
         }
         for a in e.answers().filter(|a| a.from.is_some()) {
@@ -690,14 +775,34 @@ pub fn plan(
         }
     }
     let mut dear = Some(0.0);
-    for (m, times) in &models {
+    for (m, times, known) in &models {
+        // One that nothing here has asked yet may still be, by what another answers. Where it
+        // can't be, that is no reason to ask nothing.
+        let unset_key = m.key.as_deref().filter(|key| !set(key));
+        let unpriced = most.is_some() && m.price.is_none();
+        match (known, unset_key) {
+            (true, Some(key)) => return Err(unset(key, &m.name)),
+            (false, Some(key)) => {
+                text.push_str(&format!("  `{}` isn't asked: `{key}` isn't set\n", m.name));
+                continue;
+            }
+            (false, None) if unpriced => {
+                text.push_str(&format!(
+                    "  `{}` isn't asked: it has no `price` to hold to `--most`\n",
+                    m.name
+                ));
+                continue;
+            }
+            _ => {}
+        }
         text.push_str(&format!(
-            "  `{}` ({}/{}): at most {} calls and {} tokens, its limits for each time\n",
+            "  `{}` ({}/{}): at most {} calls and {} tokens, its limits for each time{}\n",
             m.name,
             m.provider,
             m.model,
             times * m.calls as u64,
-            times * m.tokens
+            times * m.tokens,
+            if *known { "" } else { ", if a row asks it" }
         ));
         let dearest = m.price.map(|p| {
             let kinds = [Some(p.input), Some(p.output), p.cache_read, p.cache_write];
@@ -707,7 +812,7 @@ pub fn plan(
             (Some(sum), Some(d)) => Some(sum + d * (times * m.tokens) as f64 / 1e6),
             _ => None,
         };
-        if most.is_some() && m.price.is_none() {
+        if unpriced {
             return Err(format!(
                 "error: `--most` is in dollars, and `{}` has no `price`\nhelp: in `cairn.toml`, under `[llm.{}]`: `price = {{ in = 1.00, out = 5.00 }}`, what a million tokens cost",
                 m.name, m.name
@@ -737,15 +842,7 @@ pub fn plan(
         (_, None) => "What it can cost isn't known here: `cairn.toml` gives a model no `price`.\n"
             .to_string(),
     });
-    let mut keys: Vec<(String, String)> = Vec::new();
-    for (m, _) in &models {
-        if let Some(key) = &m.key {
-            if !keys.iter().any(|(k, _)| k == key) {
-                keys.push((key.clone(), m.name.clone()));
-            }
-        }
-    }
-    Ok(Some(Plan { text, keys }))
+    Ok(Some(text))
 }
 
 /// What is said where `plan` gives none.
@@ -769,8 +866,30 @@ fn broken(results: &[(String, FileResult)]) -> bool {
 pub const NOBODY: &str = "There is nobody here to ask: `--yes` says to go on.\n";
 
 /// What to say of a key that isn't set, before anything is asked.
-pub fn unset(key: &str, model: &str) -> String {
-    format!("error: `{key}` isn't set where this command runs, and the model `{model}` is asked with it\nhelp: `export {key}=...` first (in PowerShell, `$env:{key} = \"...\"`)\n")
+fn unset(key: &str, model: &str) -> String {
+    format!("error: `{key}` isn't set where this command runs, and the model `{model}` is asked with it\nhelp: `export {key}=...` first (in PowerShell, `$env:{key} = \"...\"`)")
+}
+
+/// The evals of a program that can't be told apart: two of one name with one recording, each of
+/// whose answers would be taken for the other's.
+pub(crate) fn alike(tests: &[TestInfo]) -> Option<(&TestInfo, &TestInfo)> {
+    let evals = || tests.iter().filter(|t| t.eval.is_some());
+    evals().enumerate().find_map(|(i, b)| {
+        let a = evals()
+            .take(i)
+            .find(|a| a.name == b.name && a.replay == b.replay)?;
+        Some((a, b))
+    })
+}
+
+/// What is said of them. `other` is the first one's file, where it isn't the second's.
+pub(crate) fn said_alike(b: &TestInfo, line: usize, other: Option<&str>) -> String {
+    format!(
+        "error: line {line}: {} already has an eval named `{}`, and both would keep their answers in {}, where neither could tell its own\nhelp: give one another name, or a recording of its own: `[Replay(\"...\")]`\n",
+        other.unwrap_or("this file"),
+        testing::one_line(&b.name),
+        b.replay.as_deref().unwrap_or("one file"),
+    )
 }
 
 /// The report of a run over `files` files, as text or as JSON, and whether it passed: every
@@ -807,12 +926,13 @@ pub fn report(
             .flat_map(|e| e.answers())
             .any(|a| a.from.is_some() == model)
     };
-    let kept = evals
-        .iter()
-        .flat_map(|e| e.answers())
-        .any(|a| a.from.is_some() && !a.now);
+    let given = |now: bool| {
+        let mut answers = evals.iter().flat_map(|e| e.answers());
+        answers.any(|a| a.from.is_some() && a.now == now)
+    };
     out.push_str(match (live, from(true), from(false)) {
-        (true, ..) if kept => "On answers the model gave now, and those recorded before: `cairn eval --live` asks for all of them.\n\n",
+        (true, ..) if !given(true) => "No model gave an answer now: this measures nothing of it.\n\n",
+        (true, ..) if given(false) => "On answers the model gave now, and those recorded before: `cairn eval --live` asks for all of them.\n\n",
         (true, ..) => "On answers the model gave now: this measures the model and the program together.\n\n",
         (_, true, _) => "On recorded answers: this measures the program, not the model. `cairn eval --live` asks again.\n\n",
         (_, _, true) => "On answers a person wrote: this measures the program, not a model.\n\n",
@@ -846,21 +966,41 @@ pub fn report(
         ));
     }
     if live {
-        let new: Vec<&Answer> = evals
-            .iter()
-            .flat_map(|e| e.answers())
-            .filter(|a| a.now)
-            .collect();
-        let cost: Option<f64> = new.iter().map(|a| a.cost).sum();
+        let paid: Vec<&Paid> = evals.iter().flat_map(|e| &e.paid).collect();
+        let known: f64 = paid.iter().filter_map(|p| p.cost).sum::<f64>() + 0.0;
         out.push_str(&format!(
-            "Asked and kept: {} and {} tokens{}.\n",
-            count(new.len(), "call"),
-            new.iter().map(|a| a.tokens).sum::<f64>() + 0.0,
-            match cost {
-                Some(cost) if !new.is_empty() => format!(", {}", dollars(cost)),
-                _ => String::new(),
-            }
+            "Asked: {} and {} tokens{}. Kept: {}.\n",
+            count(paid.len(), "call"),
+            paid.iter().map(|p| p.tokens).sum::<f64>() + 0.0,
+            if paid.iter().any(|p| p.cost.is_some()) {
+                format!(", {}", dollars(known))
+            } else {
+                String::new()
+            },
+            count(paid.iter().filter(|p| p.kept).count(), "answer")
         ));
+        // What isn't in that, and, with `--most`, what it counts for there.
+        let mut also = |some: Vec<&&Paid>, does: &str| {
+            if some.is_empty() {
+                return;
+            }
+            let most: f64 = some.iter().map(|p| p.held - p.cost.unwrap_or(0.0)).sum();
+            let most = if most > 0.0 {
+                format!(", {} at most", dollars(most))
+            } else {
+                String::new()
+            };
+            out.push_str(&format!("{} {does}{most}.\n", count(some.len(), "call")));
+        };
+        let (done, out_then): (Vec<&&Paid>, Vec<&&Paid>) = paid.iter().partition(|p| p.done);
+        also(
+            done.into_iter().filter(|p| !p.whole).collect(),
+            "may have cost more than that: a try that failed, or an answer that didn't say what it took",
+        );
+        also(
+            out_then,
+            "had no answer yet when this was stopped, and may be paid for all the same",
+        );
     }
     let mut extra = String::new();
     if broken > 0 {

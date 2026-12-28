@@ -300,7 +300,7 @@ cairn new <starter> <folder>
 cairn tools <server> <tools.json or -> [-o <file.crn or ->]
 cairn audit [--wait <days>] [project folder]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
-cairn eval [--live[=missing]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
+cairn eval [--live[=missing]] [--most <dollars>] [--yes] [--format text|json] [--timeout <seconds>] [--grant <capability>]... [--no-grants] [--model "<name>=<who>/<model> key <NAME>"]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
 `;
@@ -323,6 +323,7 @@ const EVAL_HELP = `  --live                   Ask the real models again, keep th
   --most <dollars>         Stop before that has been spent. It needs a \`price\` for each model
   --yes                    Don't ask before asking the models
   --grant <capability>     Let the evals use it, as \`cairn run --grant\` does
+  --no-grants              Leave out what \`cairn.toml\` grants them: for code you haven't read
   --model "<name>=<who>/<model> key <NAME>"
                            A model to ask, as \`cairn run --model\` names one
   --timeout <seconds>      Stop a file's evals after that long
@@ -827,7 +828,9 @@ const commands = {
       return reply.usage ? 2 : 1;
     };
     if (!told.ok) return failed(told);
-    const request = { eval: args, ...testFiles(told.paths) };
+    // Which keys there are, by name: what they hold goes to nobody but the runner.
+    const set = Object.keys(process.env).filter((key) => process.env[key].trim() !== "");
+    const request = { eval: args, set, ...testFiles(told.paths) };
     const all = async (now) => {
       let reply = await c.test({ ...request, now });
       while (reply.ok && reply.pending) reply = await c.test({ ...request, now, ran: await runTests(reply, told.timeout) });
@@ -835,8 +838,6 @@ const commands = {
     };
     let reply = await all(false);
     if (reply.plan !== undefined) {
-      const unset = reply.keys.find(({ key }) => (process.env[key] ?? "").trim() === "");
-      if (unset !== undefined) return failed({ stderr: unset.unset });
       err(reply.plan);
       if (!told.yes && !(await agreed(reply.nobody))) return failed({ stderr: "Nothing was asked.\n" });
       reply = await all(true);

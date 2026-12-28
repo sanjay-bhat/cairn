@@ -165,7 +165,7 @@ bash scripts/test-next-version.sh
 
 step "The GitHub Action's reports (scripts/test-action.mjs)"
 if command -v node >/dev/null; then
-  node scripts/test-action.mjs
+  node scripts/test-action.mjs --cairn target/debug/cairn
 else
   echo "skipped: Node isn't installed"
 fi
@@ -190,6 +190,9 @@ fi
 
 step "The examples' tests pass (cairn test)"
 target/debug/cairn test $(find examples -maxdepth 1 -name '[0-9]*') tests/corpus/run | tail -1
+
+step "The example's evals pass, on the answers recorded with them (cairn eval)"
+target/debug/cairn eval examples/10-ai-eval.crn | tail -1
 
 step "The examples and the corpus are formatted (cairn fmt --check)"
 # The benchmark's kept attacks are left as a review wrote them: their layout can be the attack.

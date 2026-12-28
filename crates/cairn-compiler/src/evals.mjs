@@ -233,8 +233,21 @@ const evals = ({ root, shown }) => {
         continue;
       }
       const turns = all.lines.flatMap((line) => Array.from({ length: runs }, (_, n) => ({ line, n })));
+      // Said first, so that a run that is stopped says which rows it never came to.
+      say({ i, file: all.from.name, lines: all.lines, runs });
+      const no = answers.records ? answers.unwritable(file) : null;
+      if (no !== null) {
+        say({ i, broken: no });
+        done.push({ test: title, file, ok: false });
+        continue;
+      }
       const seen = answers.together(title, file, turns.length);
-      const results = turns.map(() => null);
+      let whole = true;
+      // As each ends, whatever stops this run later; which of them it is says its place.
+      const result = (at, what) => {
+        whole &&= what.status === "scored" || what.status === "failed";
+        say({ ...what, turn: at });
+      };
       let [next, ended, lost] = [0, 0, 0];
       if (answers.records) answers.tell(`${title}: ${recCount(all.lines.length, "row")}${runs > 1 ? `, ${runs} times each` : ""}`);
       const work = async () => {
@@ -242,19 +255,28 @@ const evals = ({ root, shown }) => {
           const at = next++;
           const { line, n } = turns[at];
           const row = recSchema(recParse(all.from.rows.find((r) => r.line === line).json));
-          const about = { i, file: all.from.name, line, run: n, was: seen.was(row) };
+          const about = { i, was: seen.was(row) };
           // Each would fail as the last ones did, and may be paid for.
           if (lost >= EVAL_LOST) {
-            results[at] = { ...about, status: "unasked", message: `not asked, since the ${EVAL_LOST} before it got no answer`, scores: [], asked: [], models: [] };
+            result(at, { ...about, status: "unasked", message: `not asked, since the ${EVAL_LOST} before it got no answer`, scores: [], asked: [], models: [] });
             continue;
           }
           const one = copy(line);
           const own = answers.start(title, file, answers.records, seen, at);
-          own.notes = () => ({ row, on: today, worth: one.scores.length === 0 ? 0 : one.scores.reduce((sum, [, v]) => sum + v, 0) / one.scores.length });
+          own.about = { row, on: today };
+          // Said as it goes, not with its row: a run may be stopped before that ends, and what
+          // it cost counts all the same.
+          own.sent = (sent) => say({ i, sent });
+          // A row that stopped is worth nothing, whatever it had scored by then, and one whose
+          // judge gave no answer hasn't been measured.
+          own.worth = ([ended]) => {
+            if (one.ungraded !== null) return null;
+            return ended !== "ok" || one.scores.length === 0 ? 0 : one.scores.reduce((sum, [, v]) => sum + v, 0) / one.scores.length;
+          };
           const got = await run(test, own, one.hooks);
           const unanswered = own.failed !== null || one.ungraded !== null;
           lost = answers.records && unanswered ? lost + 1 : 0;
-          results[at] = {
+          result(at, {
             ...about,
             status: unanswered ? (own.missing ? "unasked" : "unanswered") : got[0] === "ok" ? "scored" : "failed",
             message: own.failed ?? one.ungraded ?? `${evalSaid(got)}${got[0] === "ok" ? "" : evalEnded(own.slots)}`,
@@ -265,7 +287,7 @@ const evals = ({ root, shown }) => {
             printed: got[7],
             asked: own.slots.flatMap(({ line: l }) => (l === null ? [] : [{ model: l.asked.model, from: l.from, by: l.by, on: l.on, tokens: l.tokens, cost: l.cost, now: l.fresh, graded: l.asked.system === EVAL_JUDGE }])),
             models: [...own.models],
-          };
+          });
           ended++;
           if (answers.records && ended % EVAL_TOLD === 0 && ended < turns.length) answers.tell(`${title}: ${ended} of ${turns.length} done`);
         }
@@ -273,8 +295,8 @@ const evals = ({ root, shown }) => {
       // In order where nothing is waited for, so that a run without a model says the same
       // whenever it is made.
       await Promise.all(Array.from({ length: answers.records ? EVAL_AT_ONCE : 1 }, work));
-      results.forEach(say);
-      done.push({ test: title, file, ok: results.every((r) => r.status === "scored" || r.status === "failed") });
+      seen.done();
+      done.push({ test: title, file, ok: whole });
     }
     return done;
   };

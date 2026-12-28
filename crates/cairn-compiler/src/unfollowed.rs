@@ -227,8 +227,9 @@ fn read(wasm: &[u8], parts: &[Part]) -> Module {
             Payload::StartSection { func, .. } => out.entries.push(func),
             Payload::CodeSectionEntry(body) => {
                 let range = body.range();
+                let own = out.entries.contains(&(imported + next));
                 let mut f = Built {
-                    key: places.key_in(range.start as u32, range.end as u32),
+                    key: places.key_in(range.start as u32, range.end as u32, own),
                     ..Built::default()
                 };
                 for op in body.get_operators_reader().expect("a body") {
@@ -306,9 +307,9 @@ impl<'a> Places<'a> {
     /// The key of the code that the function at these offsets was made from: the smallest
     /// piece that has the first place it names, and every other that is in some piece. A
     /// function may begin by making a handler, and its first place is then in the handler
-    /// and others aren't. The program's own statements are in no piece, so they aren't what
-    /// a handler written after another of them is.
-    fn key_in(&self, from: u32, to: u32) -> Option<String> {
+    /// and others aren't. The program's own statements are in no piece, and may begin with a
+    /// handler too: what the host calls by name (`entry`) is never one.
+    fn key_in(&self, from: u32, to: u32, entry: bool) -> Option<String> {
         let own = &self.lines[self.lines.partition_point(|l| l.0 < from)..];
         let own = &own[..own.partition_point(|l| l.0 < to)];
         let first = own.first()?.1?;
@@ -319,6 +320,7 @@ impl<'a> Places<'a> {
         places.retain(placed);
         self.kept
             .iter()
+            .filter(|(_, key)| !(entry && key.starts_with("<handler ")))
             .filter(|(s, _)| has(s, first) && places.iter().all(|at| has(s, *at)))
             .min_by_key(|(s, _)| s.end - s.start)
             .map(|(_, key)| key.to_string())

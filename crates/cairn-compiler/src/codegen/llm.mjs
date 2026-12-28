@@ -837,7 +837,14 @@ OWN_MODULES["cairn:llm"] = {
     // @region llm-test: in no program's loader, only where `cairn test` runs.
     // A test with a recording is answered from it (decision 0115, `recordings.mjs`), and one
     // without never asks: it stops, and nothing is spent.
-    if (typeof hooks.asks === "function") return { __proto__: null, ...hooks.asks(llmKit(hooks, over)), ...llmLoop(hooks) };
+    if (typeof hooks.asks === "function") {
+      const [answers, loop] = [hooks.asks(llmKit(hooks, over)), llmLoop(hooks)];
+      const tool = (name, changes, ended) => {
+        if (ended === "") answers.ran?.(name);
+        loop.tool(name, changes, ended);
+      };
+      return { __proto__: null, ...answers, ...loop, tool };
+    }
     if (hooks.llm === "test") {
       throw new CairnHostError("a test never asks a model, and this one names no recording to answer from: put `[Replay(\"recordings/name.jsonl\")]` before the test, then run `cairn test --record` once, or write the answer in that file by hand");
     }
@@ -859,8 +866,10 @@ const llmKit = (hooks, over) => ({
     if (hasOwn(models, name)) one[name] = models[name];
     return llmUnready(one, ["Llm"], ["Llm"]);
   },
+  cost: llmCost,
   // A real question, counted by these limits. `told` is given what it cost, where that is
-  // known, and what the provider calls the model that answered.
+  // known, the tokens its answer was said to take, of each of `LLM_KINDS`, and what the
+  // provider calls the model that answered.
   real: (limits, told) =>
     over(({ send }) => ({
       limits,
@@ -879,6 +888,7 @@ const llmKit = (hooks, over) => ({
           return await (hooks.call ? hooks.call(line, signal, job, by) : job());
         } finally {
           told.cost = line.cost;
+          told.used = LLM_KINDS.map((k) => line[k] ?? 0);
         }
       },
     })),

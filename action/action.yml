@@ -18,7 +18,7 @@ inputs:
     description: A cairn binary already on the runner. Given, nothing is downloaded.
     default: ""
   evals:
-    description: Run the project's evals on their recorded answers, before and after the change, and fail if one fails. This runs the pull request's code, with nothing granted to it. Needs Node.js 24 on the runner.
+    description: Run the project's evals on their recorded answers, before and after the change, and fail if one fails. This runs the pull request's code, with nothing granted to it, whatever its `cairn.toml` grants its tests. Needs Node.js 24 on the runner.
     default: "false"
   comment:
     description: Post the summary as one comment on the pull request, kept up to date. Needs `pull-requests write`; without it, the summary is still on the run's page.
@@ -72,8 +72,8 @@ runs:
         node "$GITHUB_ACTION_PATH/cairn-action.mjs" summary "$TARGET" "$RUNNER_TEMP/cairn-base.json" "$RUNNER_TEMP/cairn-head.json" "$RUNNER_TEMP/cairn-check.json" > "$RUNNER_TEMP/cairn-summary.md"
         cat "$RUNNER_TEMP/cairn-summary.md" >> "$GITHUB_STEP_SUMMARY"
 
-    # The one step that runs the project's code: asked for by name, given no token and no key,
-    # and never asked a model.
+    # The one step that runs the project's code: asked for by name, granted nothing, started
+    # with none of the runner's settings, and never asking a model. `evals.sh` says how.
     - name: Score the evals, before and after
       id: evals
       if: inputs.evals == 'true'
@@ -81,21 +81,7 @@ runs:
       env:
         TARGET: ${{ inputs.path }}
         BASE: ${{ github.event.pull_request.base.sha }}
-      run: |
-        set +e
-        "$CAIRN" eval --format json "$TARGET" > "$RUNNER_TEMP/cairn-evals.json"
-        code=$?
-        set -e
-        echo '{}' > "$RUNNER_TEMP/cairn-evals-base.json"
-        if [ -n "$BASE" ]; then
-          git fetch --no-tags --quiet --depth=1 origin "$BASE"
-          git worktree add --quiet --detach "$RUNNER_TEMP/cairn-evals-base" "$BASE"
-          (cd "$RUNNER_TEMP/cairn-evals-base" && "$CAIRN" eval --format json "$TARGET") > "$RUNNER_TEMP/cairn-evals-base.json" 2>/dev/null || true
-          git worktree remove --force "$RUNNER_TEMP/cairn-evals-base"
-        fi
-        node "$GITHUB_ACTION_PATH/cairn-action.mjs" evals "$RUNNER_TEMP/cairn-evals-base.json" "$RUNNER_TEMP/cairn-evals.json" "$code" > "$RUNNER_TEMP/cairn-evals.md"
-        cat "$RUNNER_TEMP/cairn-evals.md" >> "$GITHUB_STEP_SUMMARY"
-        cat "$RUNNER_TEMP/cairn-evals.md" >> "$RUNNER_TEMP/cairn-summary.md"
+      run: bash "$GITHUB_ACTION_PATH/evals.sh"
 
     - name: Post the summary on the pull request
       if: github.event_name == 'pull_request' && inputs.comment == 'true'

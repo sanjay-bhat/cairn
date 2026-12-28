@@ -68,9 +68,10 @@ public opaque record Score() {
         HostEvalScore(name, if (same) 1.0 else 0.0, if (same) "" else $"said {got}, wanted {wanted}");
     }
 
-    /// 1 where two numbers are no further apart than `tolerance`, and 0 where they are.
+    /// 1 where two numbers are no further apart than `tolerance`, and 0 where they are, as
+    /// they are written: 0.8 is within 0.1 of 0.7.
     public static void Within<T>(string name, T got, T wanted, T tolerance) {
-        let near = Math.Abs(Score.Number($"{got}") - Score.Number($"{wanted}")) <= Score.Number($"{tolerance}");
+        let near = Score.Near($"{got}", $"{wanted}", $"{tolerance}");
         HostEvalScore(name, if (near) 1.0 else 0.0, if (near) "" else $"said {got}, wanted {wanted} give or take {tolerance}");
     }
 
@@ -101,6 +102,28 @@ public opaque record Score() {
             Ok(grade) => HostEvalScore(name, if (grade.Keeps) 1.0 else 0.0, if (grade.Keeps) "" else grade.Why),
             Err(why) => HostEvalUngraded(name, $"{why}"),
         }
+    }
+
+    // Whole numbers to the last digit, and others but for what a `double` loses of them, which
+    // is half of its last digit for each.
+    private static bool Near(string got, string wanted, string tolerance) {
+        let most = Score.Number(tolerance);
+        if (most < 0.0) {
+            panic($"`Score.Within` takes how far apart two numbers may be, which isn't below 0, and this is {tolerance}");
+        }
+        let endless = ["Infinity", "-Infinity"];
+        if (endless.Contains(got) || endless.Contains(wanted)) {
+            return got == wanted;
+        }
+        if ((long.Parse(got), long.Parse(wanted), long.Parse(tolerance)) is (Some(x), Some(y), Some(within))) {
+            let low = Math.Min(x, y);
+            let high = Math.Max(x, y);
+            // Two may be further apart than a `long` can say, and then than any tolerance.
+            return !(low < 0L && high > 9223372036854775807L + low) && high - low <= within;
+        }
+        let a = Score.Number(got);
+        let b = Score.Number(wanted);
+        return Math.Abs(a - b) <= most + (Math.Abs(a) + Math.Abs(b) + most) * 2.3e-16;
     }
 
     private static double Number(string text) => double.Parse(text) ?? panic($"`Score.Within` compares numbers, and this isn't one: {text}");

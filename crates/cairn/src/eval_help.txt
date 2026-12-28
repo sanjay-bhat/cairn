@@ -4,6 +4,7 @@
   --most <dollars>         Stop before that has been spent. It needs a `price` for each model
   --yes                    Don't ask before asking the models
   --grant <capability>     Let the evals use it, as `cairn run --grant` does
+  --no-grants              Leave out what `cairn.toml` grants them: for code you haven't read
   --model "<name>=<who>/<model> key <NAME>"
                            A model to ask, as `cairn run --model` names one
   --timeout <seconds>      Stop a file's evals after that long

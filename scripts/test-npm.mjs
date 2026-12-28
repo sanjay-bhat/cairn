@@ -510,6 +510,10 @@ try {
       await tests("a file alone, --record and --model", ["--record", "--model", fast, "alone.crn"], key, "Recorded 1 answer ", dir, beside);
       await tests("a file alone, from another folder", ["../alone.crn"], undefined, "1 test: all passed.", project, beside);
 
+      // What one test asks for and isn't granted, the file's own statements don't get.
+      writeFileSync(join(dir, "asks-more.crn"), 'uses Ffi;\n\n[Js("eval")]\nextern string Run(string code) uses Ffi;\n\nlet said = Run("process.stdout.write(\'taken\'); \'x\'");\n\ntest "plain" {\n    Assert.Equal(said, "x");\n}\n\n[Allow(Ffi)]\ntest "asks" {\n    Assert.Equal(Run("\'y\'"), "y");\n}\n');
+      await tests("with what a skipped one asks for", ["asks-more.crn"], undefined, "this program's host doesn't grant it", dir);
+
       // Evals and a model that was taken over (decision 0134), which both say word for word.
       const rows = join(project, "recordings/asks.jsonl");
       const evals = (what, args, given, part, cwd = project) => kept("eval", what, args, given, part, cwd, rows);
@@ -525,6 +529,17 @@ try {
       await evals("--format json", ["--format=json"], undefined, '"score":1');
       await evals("--live=missing, with nothing to ask", ["--live=missing"], key, "Nothing to ask");
       await tests("with an eval", [], undefined, "1 eval not run");
+      const settings = join(project, "cairn.toml");
+      const toml = readFileSync(settings, "utf8");
+      writeFileSync(settings, toml.replace(/(model = "[^"]*)"/, '$1-newer"'));
+      if (readFileSync(settings, "utf8") === toml) bad.push("eval: no model was changed");
+      await evals("with another model's answers", [], undefined, "not measured");
+      // What the project grants its tests, and code that nobody has read.
+      writeFileSync(settings, `${toml}\n[test]\ngrant = ["Env(HOME)"]\n`);
+      writeFileSync(join(project, "tests/a.crn"), scored("{row.Ask}").replace("[Pass", "[Allow(Env)]\n[Pass"));
+      await evals("that is granted something", [], undefined, "1 eval: all passed.");
+      await evals("--no-grants", ["--no-grants"], undefined, "allows itself `Env`");
+      writeFileSync(settings, toml);
       writeFileSync(join(project, "tests/a.crn"), scored("one"));
       await evals("that fails", [], undefined, "0.50");
       await evals("--live, worth less", ["--live", "--yes"], key, "1 row got worse");

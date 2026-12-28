@@ -966,7 +966,11 @@ pub fn test_request(input: &str) -> Reply {
             Ok((m, layout)) => Ok(testing::Project {
                 name: &m.name,
                 layout,
-                test_grant: &m.test_grant,
+                test_grant: if options.as_ref().is_some_and(|o| o.no_grants) {
+                    &[]
+                } else {
+                    &m.test_grant
+                },
                 root,
                 models: &m.models,
                 secrets: &m.run_secrets,
@@ -1011,6 +1015,7 @@ pub fn test_request(input: &str) -> Reply {
     };
     let units = testing::units(&files, &member_of);
     while let Some(unit) = units.get(step) {
+        let asking = asking.after(&results);
         match testing::test_unit(
             unit, &files, &projects, &read, limit, doc_tests, &granted, &asking, &mut run,
         ) {
@@ -1036,28 +1041,20 @@ pub fn test_request(input: &str) -> Reply {
         None => testing::report(&results, files.len(), json_out),
         Some(o) => {
             if let Some(record) = o.live.filter(|_| !now) {
-                match evals::plan(&results, record, o.most) {
+                // The names of what is set where the command runs, and nothing of what it is.
+                let set = strings(req.get("set"));
+                match evals::plan(&results, record, o.most, &|key| {
+                    set.iter().any(|s| s == key)
+                }) {
                     Err(why) => return fail(format!("{why}\n")),
                     Ok(None) => stderr = evals::nothing(&results).to_string(),
                     // Said, and agreed to, before the request that asks.
                     Ok(Some(plan)) => {
-                        let keys: Vec<String> = plan
-                            .keys
-                            .iter()
-                            .map(|(key, model)| {
-                                format!(
-                                    "{{\"key\":{},\"unset\":{}}}",
-                                    json_str(key),
-                                    json_str(&evals::unset(key, model))
-                                )
-                            })
-                            .collect();
                         return Reply {
                             json: format!(
-                                "{{\"ok\":true,\"plan\":{},\"nobody\":{},\"keys\":[{}]}}",
-                                json_str(&plan.text),
-                                json_str(evals::NOBODY),
-                                keys.join(",")
+                                "{{\"ok\":true,\"plan\":{},\"nobody\":{}}}",
+                                json_str(&plan),
+                                json_str(evals::NOBODY)
                             ),
                             wasm: Vec::new(),
                         };

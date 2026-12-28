@@ -108,3 +108,29 @@ jobs:
       - name: Not published
         if: env.HAS_TOKEN != 'true'
         run: echo "::warning::CLOUDFLARE_API_TOKEN isn't set, so the site was built but not published."
+
+  # The published playground, opened in a browser as a visitor would. v0.1.5's ran nothing,
+  # with every check green, and only someone trying it by hand found out (28 December 2026).
+  # This can't stop a page that is already out: it makes sure the maintainer hears of it. No
+  # secret is on this machine, and it only reads the site.
+  live:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tests/hosts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Install the pinned browser
+        run: |
+          npm ci --prefix tests/hosts --ignore-scripts --no-audit --no-fund
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          tests/hosts/node_modules/.bin/playwright-core install --with-deps chromium
+      - name: The live playground runs programs
+        run: node scripts/test-play-page.mjs https://cairnlang.ing/ chromium

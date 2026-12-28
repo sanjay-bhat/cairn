@@ -102,6 +102,20 @@ jobs:
         run: python3 scripts/check-words.py target/site/index.html
       - name: The playground's compiler checks, builds, formats and runs programs
         run: node scripts/test-playground.mjs target/site
+      # The page itself, in browsers, with the headers it is published with: v0.1.5's ran
+      # nothing, and every test of its parts in Node had passed.
+      - name: The playground runs programs in Chromium and Firefox
+        timeout-minutes: 10
+        run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-cairn > /dev/null
+          npm ci --prefix tests/hosts --ignore-scripts --no-audit --no-fund
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          for try in 1 2 3; do
+            tests/hosts/node_modules/.bin/playwright-core install --with-deps chromium firefox && break
+            [ "$try" = 3 ] && exit 1
+            sleep 10
+          done
+          node scripts/test-play-page.mjs target/site chromium,firefox
       # The History pages' search runs in the browser: it must never read a query or the
       # index as HTML or as a pattern, and the pages keep the site's Content-Security-Policy.
       - name: The History pages' search finds things and refuses hostile input

@@ -256,7 +256,7 @@ The standard library keeps to one rule ([decision 0041](../docs/decisions/0041-q
 | A value that is there | `Unwrap()` |
 | Saying so | `Assert`, `panic`, `todo` |
 
-A fifth belongs to no line: running out of stack or memory. Nothing else in the library panics. A negative count is none (`"ab".Repeat(-1)` is `""`), and an argument with no harmless answer makes the function a question.
+A fifth belongs to no line: running out of stack or memory. How deep calls can go is the host's: a simple function called itself 10,000 times in Node and in Firefox, and between 5,000 and 6,000 in a worker in Chrome, so a long walk that must run in a page is a loop. Nothing else in the library panics. A negative count is none (`"ab".Repeat(-1)` is `""`), and an argument with no harmless answer makes the function a question.
 
 `x[k]` promises; `x.Get(k)` asks. A panic with a reason is `value ?? panic("why it must be there")`.
 

@@ -6290,3 +6290,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Who else.** Whoever takes `loader` from `cairn-lang/compiler` for a page or an edge worker. It wasn't on npm yet, and the maintainer was asked to leave it there and wait for v0.1.6.
 - **Decided.** The loader asks what a module binds, not what the loader could do, for files and for piped input, which had the same mistake. A test runs programs where Node's own globals are gone before the loader is read, and it says of the old build just what the live page said. The rebuilt page was tried in a browser: its opening program, its eight examples, JSON, and waiting.
 - **And the page blamed the browser.** Whatever the loader refused, it said the browser lacks WebAssembly GC. It says what was refused now.
+
+## 2026-12-28: the playground is opened in a browser
+
+- **The gap.** v0.1.5's playground ran nothing with every check green, because no check opened it. Now one does: `scripts/test-play-page.mjs` serves the built site with the headers it is published with, opens the page in Chromium and Firefox, and runs the program it starts with, five more, and every example. After each publish the same script opens the live page.
+- **It found another fault on its first run.** The example "Linked list" builds a list 10,000 long by recursion, and in Chromium it ended in a stack overflow. It had since the page first offered it, and nobody had looked past its first line, the maintainer's agent included, that same afternoon.
+- **Measured.** A fresh page each time, twice each: Chromium's worker goes 5,000 deep and not 6,000, Firefox 10,000 and not 20,000, Node the same as Firefox. The spec says so now. The example is 1,000 long, and the 10,000 is a test of its own, `deep-list`.
+- **What it can't do.** The check after a publish comes after the publish. It makes a dead page heard of in minutes; it doesn't keep one from going out. The check before a merge is the one that does.

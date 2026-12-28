@@ -260,6 +260,9 @@ const DEFENCES = {
   "nobody who reads holds up one who saves, however long they read": [
     cut("what is saved is written beside the file", 'c.ask("pragma journal_mode = wal");', ""),
   ],
+  "an empty file in the database's place becomes one like any new one": [
+    cut("it is told apart from one that was made before", "if (fs.statSync(path).size === 0) await dbAhead(path, given);", ""),
+  ],
   "a statement that sorts more than there is room for is stopped, and writes no file to do it": [
     cut("the watch looks at the memory", 'if (process.memoryUsage.rss() - before > room) stop("memory");', ""),
     cut("what is sorted stays in memory", 'c.exec("pragma temp_store = 2");', ""),

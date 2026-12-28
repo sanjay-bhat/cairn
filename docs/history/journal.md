@@ -6445,3 +6445,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **"Something like Inception" gave *The Lion King*.** The Rust version's way of comparing films is right for one title and poor as a tool for a model. The agent has its own now, which counts a shared keyword for more the rarer it is.
 - **Fifty calls is seventeen questions.** What a run may ask of a model is counted for as long as the server is up, and the usual limit would have stopped the page the first evening. It has its own.
 - **Found on the way.** A type of a program's own that is called `ChatPart` couldn't be renamed in an editor: with it gone, the library's has its name back, and the rename took that for a change of meaning. The other way round was worse, and nobody had tried it: a type renamed *to* `ChatPart` would have taken over what the file said of the library's.
+
+## 2026-12-28: a real model sits down at the film page
+
+- **Attempt.** The forty questions, asked of Claude Haiku 5.5 itself. The maintainer allowed a dollar for it; the run cost two and a half cents. It was also the first time an answer read in parts came from a real provider: 104 calls, and none broke off.
+- **What happened.** 0.952, where 0.95 passes and the rehearsal had said 1.00. The stand-in, a model on the maintainer's plan told to act the part, had been a better student than the real one.
+- **Its mistakes were mostly ours.** Asked for films like *Parasite*, it searched for "class inequality rich and poor family", and a search that wants the whole phrase found nothing, five times over, until its turns ran out. It put asterisks round titles, which the page would have shown. And it gave the number of the very film it was told to leave out.
+- **Decided.** Two of the three were mended in the program and not in the instructions. The search takes the words one by one and gives the films that have the most of them, and a surname is enough; the asterisks are taken out with the numbers. A tool that says "nothing" to a reasonable question teaches a model to ask again, and we pay for each try.
+- **The fourth needed nothing.** It gave *Insomnia* the number 002, which is no film's. The page shows a film for a number it can find, so it showed seven and not a wrong eighth. That was the reason for the numbers.

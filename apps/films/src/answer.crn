@@ -10,11 +10,12 @@ using Std.Http;
 /// and the end of it that may be the start of a number.
 public record Parted(string Text, List<int> Films, string Rest);
 
-/// Takes the numbers out of an answer: "Memento [77], and" is "Memento, and" and film 77.
+/// Takes the numbers out of an answer: "Memento [77], and" is "Memento, and" and film 77. And
+/// the asterisks that a model puts round a title, which the page would show as they are.
 public Parted Part(string text) {
     var said = "";
     var films: List<int> = [];
-    var rest = text;
+    var rest = text.Replace("*", "");
     while (rest.IndexOf("[") is Some(at)) {
         let after = rest[at + 1..];
         let end = after.IndexOf("]") ?? after.Length;
@@ -47,7 +48,7 @@ public enum Step { Looking(string Tool), Words(string Text), Names(int Film), Fa
 public async Stream<Step> Ask(Db db, Person me, string words) uses Db.Read, Llm, Agent {
     var rest = "";
     // The words are whoever's who has the page open.
-    await foreach (part in Finder(db, me).Stream(words, maxSteps: 6, outside: true, maxTokens: 2_000)) {
+    await foreach (part in Finder(db, me).Stream(words, maxSteps: 8, outside: true, maxTokens: 2_000)) {
         match part {
             Ok(ChatPart.Tool(name)) => yield Step.Looking(name),
             Ok(ChatPart.Text(text)) => {

@@ -44,19 +44,6 @@ public async Result<Film?, DbError> One(Db db, int id) uses Db.Read
         from films where id = {id}
         """)).Map(row => row.Map(FromRow));
 
-/// The films that fit all of what is given, the best rated first, twenty at most. One with few
-/// votes comes after those with many: its rating says little. `""` asks for nothing.
-public async Result<List<Film>, DbError> Search(Db db, string genre, string person, string about, int from, int to) uses Db.Read
-    => (await db.Query<Row>($"""
-        select id, title, genres, keywords, director, actor1, actor2, actor3, year, average, votes
-        from films
-        where year between {from} and {to}
-        and (genres like '%' || {genre} || '%')
-        and (director like {person} || '%' or actor1 like {person} || '%' or actor2 like {person} || '%' or actor3 like {person} || '%')
-        and (keywords like '%' || {about} || '%' or title like '%' || {about} || '%')
-        order by votes >= 200 desc, average desc, place limit 20
-        """)).Map(rows => rows.Select(FromRow));
-
 /// The films somebody likes, the newest first.
 public async Result<List<Film>, DbError> Liked(Db db, Person who) uses Db.Read
     => (await db.Query<Row>($"""

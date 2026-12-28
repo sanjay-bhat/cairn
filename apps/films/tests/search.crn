@@ -1,0 +1,24 @@
+async List<string> Titles(string genre, string person, string about, int from, int to) uses Fs.Read
+    => Search((await Load("data/films.tsv")).Unwrap(), genre, person, about, from, to, 20).Select(f => f.Title);
+
+test "all of what is given has to fit" {
+    let found = await Titles("comedy", "Woody Allen", "", 1970, 1979);
+    Assert.True(found.Contains("Annie Hall"));
+    Assert.True(!found.Contains("Manhattan Murder Mystery"));
+    Assert.Equal(await Titles("Comedy", "Woody Allen", "", 1850, 1860), []);
+}
+
+test "a surname is enough" {
+    let found = await Titles("", "nolan", "", 0, 9999);
+    Assert.True(["Memento", "Insomnia", "Interstellar"].All(t => found.Contains(t)));
+}
+
+test "words it is about are looked for one by one, and the films with the most of them are given" {
+    let travel = await Titles("", "", "time travel", 0, 9999);
+    Assert.Equal(travel[0], "Back to the Future");
+    Assert.True(travel.Contains("Donnie Darko"));
+    Assert.Equal(travel.Count, 20);
+    Assert.True((await Titles("", "", "class inequality rich and poor family", 0, 9999)).Count > 0);
+    Assert.Equal(await Titles("", "", "zzgrombulated", 0, 9999), []);
+    Assert.Equal(await Titles("", "", "%", 0, 9999), []);
+}

@@ -28,6 +28,7 @@ The page is at <http://127.0.0.1:8080>, on your machine and nowhere else. The fi
 | File | What it does |
 |---|---|
 | `src/catalog.crn`, `src/similar.crn`, `src/recommend.crn`, `src/titles.crn` | Films, and how they are compared: the [Rust version](https://github.com/sanjay-bhat/film_recommendation_engine)'s way, and one of its own for the agent (`Alike`) |
+| `src/search.crn` | Finding films by genre, by person or by what they are about |
 | `src/store.crn`, `db/` | The database |
 | `src/finder.crn` | The agent: its instructions, and its four tools, none of which can change anything |
 | `src/answer.crn` | Its answer, turned into what the page is told while it is written |

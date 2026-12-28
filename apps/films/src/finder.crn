@@ -12,7 +12,7 @@ let Brief = """
     - When they name a film, find it by its title first. If it isn't in the list, say so in your first sentence, then go by what you know of that film.
     - "Older" and "newer" are about the year of the film they named.
     - When they describe a film whose title they don't know, that film is the answer: find it, begin with it and its number, and add one or two like it.
-    - Otherwise recommend three to five films, best first, unless they asked for another number. If they named a film they want more like, leave that one out.
+    - Otherwise recommend three to five films, best first, unless they asked for another number. If they named a film they want more like, begin with the first you recommend, and don't recommend the one they named or give its number.
     - After the title of every film in your answer that is in the list, write its number in square brackets: Memento [77]. Its year and rating are shown beside your answer, so give them only when asked.
     - Write nothing before you use a tool. Once you have looked, answer in two to four short sentences of plain text: no list, no headings, and no asterisks round a title.
     """;
@@ -61,20 +61,23 @@ async Result<List<Seen>, DbError> FilmsLike(
     });
 }
 
-/// Search the list, best rated first. Give one or more of these; a film has to fit them all.
+/// Search the list, best rated first, twenty films at most. Give one or more of these; a film
+/// has to fit them all.
 [Tool]
 async Result<List<Seen>, DbError> SearchFilms(
     Db db,
     /// One genre, such as "Comedy", "Science Fiction", "Horror", "Animation" or "Thriller".
     string? genre,
-    /// Somebody who directed it or is one of its three leading actors.
+    /// Somebody who directed it or is one of its three leading actors: the name, or the surname.
     string? person,
-    /// A word or two on what it is about, such as "heist" or "time travel".
+    /// What it is about in a few words, such as "heist" or "time travel". Where no film has all
+    /// of the words, those with the most of them are given.
     string? about,
     /// Only films of this year or later.
     int? from,
     /// Only films of this year or earlier.
-    int? to) uses Db.Read => (await Search(db, genre ?? "", person ?? "", about ?? "", from ?? 0, to ?? 9999)).Map(films => films.Select(AsSeen));
+    int? to) uses Db.Read
+    => (await All(db)).Map(films => Search(films, genre ?? "", person ?? "", about ?? "", from ?? 0, to ?? 9999, 20).Select(AsSeen));
 
 /// The films this person has said they like, the newest first.
 [Tool]

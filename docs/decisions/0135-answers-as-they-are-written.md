@@ -52,4 +52,4 @@ A program that shows half an answer has to know that it is half. Every other des
 ## Open
 
 - Whether `Agent.Run` should. An agent with no conversation can be a `Chat` asked once, which is what the film recommender does.
-- Real providers' own oddities. The formats are from their documentation, and the tests speak them from a stand-in.
+- Real providers' own oddities. The formats are from their documentation, and the tests speak them from a stand-in. Anthropic's was read for real on 28 December 2026, a hundred and some calls to Claude Haiku 5.5 from the film recommender, and none broke off. OpenAI's own hasn't been.

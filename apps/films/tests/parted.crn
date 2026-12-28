@@ -1,6 +1,7 @@
 test "a film's number is taken out of what is said, with the space before it" {
     Assert.Equal(Parted("Memento, then Solaris.", [77, 593], ""), Part("Memento [77], then Solaris [593]."));
     Assert.Equal(Parted("[sic] a [b] [] [1.5]", [], ""), Part("[sic] a [b] [] [1.5]"));
+    Assert.Equal(Parted("Memento, or M", [77], ""), Part("**Memento** [77], or *M*"));
     Assert.Equal(Parted("", [], ""), Part(""));
 }
 

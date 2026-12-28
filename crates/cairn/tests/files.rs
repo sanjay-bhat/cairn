@@ -516,3 +516,65 @@ fn a_visitors_file_does_not_stop_the_next_start() {
     let (code, said) = at.cairn(&[&run[..], &["c.txt"]].concat());
     assert_eq!((code, said.as_str()), (0, "c.txt: true\n"));
 }
+
+/// Runs a program whose input is handed to it in pieces, a while apart.
+fn asked(at: &Folder, file: &str, pieces: &[&[u8]]) -> String {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .current_dir(&at.0)
+        .args(["run", "--grant", "Stdin,Clock", file])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    for (i, piece) in pieces.iter().enumerate() {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(3000));
+        }
+        input.write_all(piece).unwrap();
+        input.flush().unwrap();
+    }
+    drop(input);
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn whoever_loses_a_race_or_gives_up_takes_none_of_the_input() {
+    let Some(_) = node() else { return };
+    let at = Folder::new(
+        "input-kept",
+        &[
+            (
+                "race.crn",
+                "uses Stdin;
+
+async string? Ask() uses Stdin => await Console.ReadLine();
+
+while (await Task.Race([Ask(), Ask(), Ask()]) is Some(line)) {
+    Console.Print(line);
+}
+",
+            ),
+            (
+                "all.crn",
+                "using Std.Time;
+uses Stdin, Clock;
+
+Console.Print($\"{await Console.ReadAll().WithTimeout(Duration.Seconds(1L)) is Ok(_)}\");
+while (await Console.ReadLine() is Some(line)) {
+    Console.Print($\"line: {line}\");
+}
+",
+            ),
+        ],
+    );
+    assert_eq!(
+        asked(&at, "race.crn", &[b"1\n2\n3\n4\n5\n"]),
+        "1\n2\n3\n4\n5\n"
+    );
+    assert_eq!(
+        asked(&at, "all.crn", &[b"one\ntw", b"o\nthree"]),
+        "false\nline: one\nline: two\nline: three\n"
+    );
+}

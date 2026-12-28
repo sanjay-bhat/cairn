@@ -114,55 +114,109 @@ const filesUnder = (path, folder, at) => {
 };
 // One spelling for all that a disk may take for the same name: capitals (`\u017f` is an `s` to
 // Apple's, and `\u1e9e` a small `\u00df`), letters in one piece or two, and characters that show
-// nothing, which HFS+ and exFAT pass over.
-const filesFold = (p) => p.replace(/\p{Default_Ignorable_Code_Point}/gu, "").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
+// nothing, which HFS+ and exFAT pass over. Georgian's old capitals have small letters of their own
+// in Unicode, and HFS+ takes them for the usual ones.
+const filesFold = (p) => p.replace(/\p{Default_Ignorable_Code_Point}/gu, "").toLowerCase().toUpperCase().toLowerCase().replace(/[\u2d00-\u2d25]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x1c30)).normalize("NFC");
 // Whether `at` is the database `k`, or one of the files SQLite keeps beside it.
-const filesDatabaseIs = (k, at) => ["", "-wal", "-shm", "-journal"].some((end) => filesFold(k + end) === filesFold(at));
+const FILES_BESIDE = ["", "-wal", "-shm", "-journal"];
+const filesDatabaseIs = (k, at) => FILES_BESIDE.some((end) => filesFold(k + end) === filesFold(at));
 const filesHidden = (name) => /^[\p{Default_Ignorable_Code_Point}\p{Cc}]*\./u.test(name);
 
-// What a piece of JavaScript asks for by a path, `from "./lib/a.mjs"`, `require("./conf")`, or
-// that has the name of code, as a worker's does.
-const FILES_IMPORT = /\b(?:from|import|require)\s{0,99}\(?\s{0,99}(?:\/\*[^]{0,999}?\*\/\s{0,99})?(["'\x60])((?:\.{0,2}\/|file:)(?:(?!\1)[^\n]){1,999})\1|(["'\x60])((?:\.{0,2}\/|file:)(?:(?!\3)[^\n]){1,999}\.(?:[cm]?[jt]s|wasm|node)(?:[?#](?:(?!\3)[^\n]){0,99})?)\3/g;
+// What a piece of JavaScript asks for by a path: after a word that imports, `from "./lib/a.mjs"`
+// or `require("./conf")`, with the name of code, as a worker's has, or `new URL("a.mjs", ...)`.
+// Windows writes one `C:\\lib\\a.js` too, or `..\\lib\\a.js`.
+const FILES_IMPORT = /(\b(?:from|import|require|(?:require|meta)\s{0,9}\.\s{0,9}resolve)\s{0,99}\(?\s{0,99}(?:(?:\/\*(?:[^*]|\*(?!\/)){0,999}\*\/|\/\/[^\n]{0,999}\n)\s{0,99}){0,9})?(["'\x60])((?:\.{0,2}\/|\.{1,2}\\\\|file:|[a-z]:(?:\/|\\\\))(?:\\.|(?!\2)[^\n\\]){1,999})\2|\bURL\s{0,9}\(\s{0,99}(["'\x60])((?:\\.|(?!\4)[^\n\\]){1,999})\4/gi;
+const FILES_CODE = /\.(?:[cm]?[jt]s|wasm|node)(?:[?#].*)?$/i;
+// JavaScript that has `require` under a name of its own: any path in it may be asked for.
+const FILES_LOOSE = /\bcreateRequire\b|=\s{0,9}require\b(?!\s{0,99}\()|[(,]\s{0,9}require\s{0,9}[,)]/;
+const filesAsked = (text) => {
+  const loose = FILES_LOOSE.test(text);
+  const asked = new Map();
+  for (const [, word, , named, , url] of text.matchAll(FILES_IMPORT)) {
+    const said = (named ?? url).replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|u\{([0-9a-f]{1,5})\}|(.))/gi, (_, a, b, c, d) => d ?? String.fromCodePoint(parseInt(a ?? b ?? c, 16)));
+    if (word !== undefined || FILES_CODE.test(said) || (loose && url === undefined && !/\.[^/.]*$/.test(said))) asked.set(said, asked.get(said) || word === undefined);
+  }
+  return asked;
+};
 // `programs`, and what the JavaScript among them imports by a path: a run's code as well. `places`
 // are the folders those are in, there or not: `require` takes a `conf.js` before a `conf.json`,
-// and an import may put up with a file that isn't there, until it is.
+// and an import may put up with a file that isn't there, until it is. `by` is which JavaScript
+// named each, and how. A folder is read once, since a bundle may name thousands of files.
 const filesImported = async ({ fs, path }, programs) => {
   const { fileURLToPath, pathToFileURL } = await import("node:url");
   const all = new Set(programs);
+  const out = [...programs];
   const places = new Set();
+  const by = new Map();
+  const read = new Map();
+  const names = async (dir) => {
+    if (!read.has(dir)) {
+      const found = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+      read.set(dir, new Map(found.map((e) => [filesFold(e.name), e])));
+    }
+    return read.get(dir);
+  };
   // One added on the way is looked at too.
   for (const at of all) {
-    if (!/\.[cm]?[jt]s$/i.test(at)) continue;
+    const main = by.has(at) && path.basename(at) === "package.json";
+    if (!main && !/\.[cm]?[jt]s$/i.test(at)) continue;
     const real = await fs.realpath(at).catch(() => at);
     const text = await fs.readFile(real, "utf8").catch(() => "");
-    for (const [, , by, , code] of text.matchAll(FILES_IMPORT)) {
-      // An `import` reads an address, where `%20` is a space, and `require` a path.
-      const named = [path.resolve(path.dirname(real), by ?? code)];
+    let asked;
+    try {
+      asked = main ? new Map([[`${JSON.parse(text).main ?? ""}`, false]]) : filesAsked(text);
+    } catch {
+      continue;
+    }
+    for (const [said, bare] of asked) {
+      // An `import` reads an address, where `%20` is a space, and `require` a path. A worker's
+      // is found from where the process was started.
+      const ways = new Set([path.resolve(path.dirname(real), said)]);
+      if (bare) ways.add(path.resolve(said));
       try {
-        named.push(fileURLToPath(new URL(by ?? code, pathToFileURL(real))));
+        ways.add(fileURLToPath(new URL(said, pathToFileURL(real))));
       } catch {}
-      for (const one of named) {
-        places.add(path.dirname(one));
-        for (const end of ["", ".js", ".json", ".node", "/index.js"]) all.add(one + end);
+      for (const one of ways) {
+        const dir = path.dirname(one);
+        if (!by.has(dir)) by.set(dir, { file: at, said });
+        places.add(dir);
+        const take = (p, entry) => {
+          if (all.has(p)) return;
+          by.set(p, { file: at, said });
+          all.add(p);
+          // Of a plain file, the folder says enough.
+          if (!entry.isFile()) out.push(p);
+        };
+        const there = await names(dir);
+        for (const end of ["", ".js", ".json", ".node"]) {
+          const entry = there.get(filesFold(path.basename(one) + end));
+          if (entry === undefined) continue;
+          const p = path.join(dir, entry.name);
+          take(p, entry);
+          if (end !== "" || entry.isFile()) continue;
+          const inside = await names(p);
+          for (const n of ["index.js", "package.json"]) if (inside.has(n)) take(path.join(p, inside.get(n).name), inside.get(n));
+        }
       }
     }
   }
-  return { programs: [...all], places: [...places] };
+  return { programs: out, places: [...places], by };
 };
 
 // The folders of `grants`, each `Fs.Read(./data)`, `Fs.Write(./out)` or `Fs(./both)`, found
 // from `base`. One that a program could write to may hold none of `programs`, which decide
 // what the next run does: the manifest, the sources, the migrations. Nor any of `places`, where
 // one would be found if it were made.
-const filesGrants = async (system, grants, base, programs = [], places = []) => {
+const filesGrants = async (system, grants, base, programs = [], places = [], by = new Map()) => {
   const { fs, path, mac } = system;
   const all = [];
   const home = await fs.realpath(base).catch(() => base);
   // Which folder is which is asked of the disk: one may be written in more ways than one. A
   // folder with a dot before its name, on the way from the granted one, is never reached.
-  const number = async (p) => {
-    const s = await fs.stat(p, { bigint: true });
-    return `${s.dev}:${s.ino}`;
+  const asks = new Map();
+  const number = (p) => {
+    if (!asks.has(p)) asks.set(p, fs.stat(p, { bigint: true }).then((s) => `${s.dev}:${s.ino}`));
+    return asks.get(p);
   };
   const above = async (p, hidden) => {
     const numbers = [];
@@ -177,23 +231,33 @@ const filesGrants = async (system, grants, base, programs = [], places = []) => 
   const held = new Map();
   const hold = async (real, p) => {
     const is = await number(real);
-    for (const n of await above(real, true)) holds.set(n, p);
+    const first = (n) => holds.has(n) || holds.set(n, p);
+    for (const n of await above(real, true)) first(n);
     // macOS keeps what is a person's on a disk of its own, which is somewhere else as well.
     const twin = `/System/Volumes/Data${real}`;
-    if (mac && (await number(twin).catch(() => null)) === is) for (const n of await above(twin, true)) holds.set(n, p);
+    if (mac && (await number(twin).catch(() => null)) === is) for (const n of await above(twin, true)) first(n);
     return is;
   };
   for (const p of programs) {
     const real = await fs.realpath(path.resolve(base, p)).catch(() => null);
     if (real !== null) held.set(await hold(real, p), p);
+    else if (await fs.readlink(path.resolve(base, p)).catch(() => null)) places = [...places, path.resolve(base, p)];
   }
   for (const p of places) {
     // One that isn't there would be made in the nearest folder that is.
-    for (let at = p, real; real === undefined; at = path.dirname(at)) {
-      real = await fs.realpath(at).catch(() => undefined);
-      if (real !== undefined) await hold(real, p);
+    for (let at = p, steps = 0; steps < 1000; steps++) {
+      const real = await fs.realpath(at).catch(() => undefined);
+      if (real !== undefined) {
+        await hold(real, p);
+        break;
+      }
+      // A link to what isn't there yet: it would be made where that leads.
+      const to = await fs.readlink(at).catch(() => undefined);
+      const up = path.dirname(at);
+      if (to !== undefined) at = path.resolve(await fs.realpath(up).catch(() => up), to);
       // This program can't make a name that starts with a dot.
       else if (filesHidden(path.basename(at))) break;
+      else at = up;
     }
   }
   for (const text of grants) {
@@ -210,9 +274,20 @@ const filesGrants = async (system, grants, base, programs = [], places = []) => 
     // A project that was copied brings its links and its grants with it, and whoever runs it
     // reads only the grant: so a folder in it, or in the one a path starts from, really is.
     // What is beside a project came with it too: a path that starts with `..` leads, by its
-    // links, to nothing outside the folder those dots come to.
-    const ups = path.isAbsolute(folder) ? "" : /^(\.\.([\\/]|$))*/.exec(path.relative(base, asked))[0];
-    let out = !path.isAbsolute(folder) && !filesUnder(path, await fs.realpath(path.resolve(base, ups)), found);
+    // links, to nothing outside the folder those dots come to. They may come to one too far up,
+    // and go down again by another way to write the same name: `../../shop/x`, in `Shop/app`.
+    let out = false;
+    if (!path.isAbsolute(folder)) {
+      let top = path.resolve(base, /^(\.\.([\\/]|$))*/.exec(path.relative(base, asked))[0]);
+      const way = await above(home, false);
+      const deep = async (p) => way.indexOf(await number(p));
+      for (const part of path.relative(top, asked).split(path.sep)) {
+        const [is, next] = [await deep(top), await deep(path.join(top, part))];
+        if (next < 0 || (is >= 0 && next >= is)) break;
+        top = path.join(top, part);
+      }
+      out = !(await above(found, false)).includes(await number(top));
+    }
     for (let at = asked, up; at !== up; up = at, at = path.dirname(at)) {
       if (at === base || (await number(path.join(at, "cairn.toml")).catch(() => null)) !== null) out ||= !filesUnder(path, await fs.realpath(at), found);
     }
@@ -224,8 +299,10 @@ const filesGrants = async (system, grants, base, programs = [], places = []) => 
     if (own !== undefined) {
       // By its path from where paths start, which may be written in more ways than one.
       const at = path.resolve(base, own);
-      const it = [base, home].map((b) => path.relative(b, at)).find((p) => !/^\.\.|^$/.test(p) && !path.isAbsolute(p)) ?? at;
-      throw filesFail("Refused", `\`${text}\` lets this program write where \`${it}\` is, which decides what is run: it could change its own next run. Grant a folder that holds only data`);
+      const short = (at) => [base, home].map((b) => path.relative(b, at)).find((p) => !/^\.\.|^$/.test(p) && !path.isAbsolute(p)) ?? at;
+      const js = by.get(own);
+      const what = js === undefined ? `where \`${short(at)}\` is, which decides what is run` : `what \`${short(js.file)}\` runs, which names \`${js.said}\``;
+      throw filesFail("Refused", `\`${text}\` lets this program write ${what}: it could change its own next run. Grant a folder that holds only data`);
     }
     all.push({ asked, real: found, reads: only !== ".Write", writes });
   }
@@ -269,7 +346,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       }
       const at = path.join(g.real, ...parts);
       if (kept.some((k) => filesDatabaseIs(k, at))) throw refused(`\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
-      return { name, real: g.real, parts, itself };
+      return { name, real: g.real, parts, itself, writes };
     }
     if (hidden) throw refused(`a name in \`${name}\` starts with a dot, as those of settings and keys do: only a grant that names it reaches it`);
     const whole = path.join(...inside, name).replaceAll("\\", windows ? "/" : "\\");
@@ -341,6 +418,13 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     }
   };
   const last = (p) => p.parts[p.parts.length - 1];
+  // What settles how a program that starts in this folder is run may not be there yet. A
+  // visitor's file of that name would stop the next one, or be a part of it.
+  const ours = async (folder, n, p) => {
+    if (!p.writes || !FILES_OURS.includes(filesFold(n))) return;
+    const start = await fs.stat(base, { bigint: true }).catch(() => null);
+    if (start !== null && same(start, await fs.stat(folder.of(), { bigint: true }))) throw refused(`\`${p.name}\` would settle how a program started in this folder is run, which is for a person to write`);
+  };
   const above = (p, f) =>
     within(p, p.parts.slice(0, -1), async (folder) => {
       // The database again, and the files SQLite keeps beside it, in a folder with two names.
@@ -348,6 +432,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         const beside = await fs.stat(path.dirname(k), { bigint: true }).catch(() => null);
         if (beside !== null && filesDatabaseIs(path.basename(k), last(p)) && same(beside, await fs.stat(folder.of(), { bigint: true }))) throw refused(`\`${p.name}\` is the project's database, which only \`Std.Db\` reaches`);
       }
+      await ours(folder, last(p), p);
       return f(folder);
     });
 
@@ -357,8 +442,10 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     if (s.isSymbolicLink()) throw linked(p.name);
     if (!s.isFile()) throw refused(`\`${p.name}\` isn't a file`);
     for (const k of kept) {
-      const other = await fs.stat(k, { bigint: true }).catch(() => null);
-      if (other !== null && same(other, s)) throw refused(`\`${p.name}\` is the project's database, which only \`Std.Db\` reaches`);
+      for (const end of FILES_BESIDE) {
+        const other = await fs.stat(k + end, { bigint: true }).catch(() => null);
+        if (other !== null && same(other, s)) throw refused(`\`${p.name}\` is the project's database, which only \`Std.Db\` reaches`);
+      }
     }
   };
   // Opens a file, sees that it is one, and closes it whatever `f` does.
@@ -522,7 +609,18 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       const p = place(name, inside, true);
       if (p.itself) throw refused(`\`${name}\` is a folder`);
       const bytes = sized(content);
-      const add = (flags) => file(p, flags, (h) => put(h, bytes));
+      const add = (flags) =>
+        file(p, flags, async (h, s) => {
+          if (flags === MAKE && signal?.aborted) {
+            // Made for one who has left since, and still empty.
+            await above(p, async (folder) => {
+              const now = await fs.lstat(folder.of(last(p)), { bigint: true });
+              if (same(now, s) && now.size === 0n) await fs.unlink(folder.of(last(p)));
+            });
+          }
+          wanted(signal);
+          await put(h, bytes);
+        });
       for (;;) {
         wanted(signal);
         try {
@@ -541,8 +639,11 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     folder: async (name, inside, signal) => {
       const p = place(name, inside, true);
       for (let i = 0; i < p.parts.length; i++) {
-        wanted(signal);
-        await within(p, p.parts.slice(0, i), (folder) => fs.mkdir(folder.of(p.parts[i])).catch((e) => (e?.code === "EEXIST" ? undefined : CorePromise.reject(e))));
+        await within(p, p.parts.slice(0, i), async (folder) => {
+          await ours(folder, p.parts[i], p);
+          wanted(signal);
+          await fs.mkdir(folder.of(p.parts[i])).catch((e) => (e?.code === "EEXIST" ? undefined : CorePromise.reject(e)));
+        });
       }
       // A file or a link of that name was there already.
       await within(p, p.parts, () => {});
@@ -616,8 +717,15 @@ const filesReady = async (granted, given, database, mine) => {
   const where = (p, from) => (`${p}`.startsWith("file:") ? fileURLToPath(p) : path.resolve(from, `${p}`));
   const base = where(own(given, "folder") ?? ".", "");
   const run = (own(given, "program") ?? []).map((p) => where(p, base));
+  const starts = [base, ...run.map((p) => path.dirname(p))];
   // A loader may have come from no file at all.
-  if (mine.startsWith("file:")) run.push(fileURLToPath(mine));
+  if (mine.startsWith("file:")) {
+    const at = fileURLToPath(mine);
+    run.push(at);
+    // `cairn run` makes a folder for it where the system keeps what is passing, and what is
+    // above that may be anybody's.
+    if (!path.basename(path.dirname(at)).startsWith(".cairn-run")) starts.push(path.dirname(at));
+  }
   const programs = [...FILES_OURS.map((p) => path.join(base, p)), ...run];
   const kept = [];
   const keep = async (root, file) => {
@@ -628,20 +736,23 @@ const filesReady = async (granted, given, database, mine) => {
   const file = own(database, "file");
   if (typeof file === "string") await keep(own(database, "root") ?? base, file);
   const seen = new Set();
-  for (const start of [base, ...run.map((p) => path.dirname(p)), ...wanted.map((g) => path.resolve(base, g.slice(g.indexOf("(") + 1, -1)))]) {
+  for (const start of [...starts, ...wanted.map((g) => path.resolve(base, g.slice(g.indexOf("(") + 1, -1)))]) {
     for (let at = await fs.realpath(start).catch(() => start), up; !seen.has(at); at = up) {
       seen.add(at);
       up = path.dirname(at);
-      const manifest = await fs.readFile(path.join(at, "cairn.toml"), "utf8").catch(() => null);
+      const file = path.join(at, "cairn.toml");
+      // A pipe of that name would be waited for.
+      const manifest = (await fs.stat(file).catch(() => null))?.isFile() ? await fs.readFile(file, "utf8").catch(() => null) : null;
       if (manifest === null) continue;
-      const { database: file, modules } = filesNamed(manifest);
+      const { database: named, modules } = filesNamed(manifest);
       programs.push(...[...FILES_PROJECT, ...modules].map((p) => path.join(at, p)));
-      if (file !== undefined) await keep(at, file);
+      if (named !== undefined) await keep(at, named);
     }
   }
-  const all = await filesImported(system, programs);
-  const grants = await filesGrants(system, wanted, base, all.programs, all.places);
-  return { system, given: { grants, base, kept } };
+  // A run that writes nothing has nothing to be kept from.
+  const all = wanted.every((g) => g.startsWith("Fs.Read(")) ? { programs } : await filesImported(system, programs);
+  const grants = await filesGrants(system, wanted, base, all.programs, all.places, all.by);
+  return { system, given: { grants, base, kept: [...new Set(kept)] } };
 };
 
 // @region files-tests: left out with the files-test region.

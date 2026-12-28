@@ -10,7 +10,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
@@ -62,7 +62,7 @@ if (option("--swap") !== undefined) {
   }
 }
 
-const { filesSystem, filesGrants, makeFiles, filesReady } = await import(pathToFileURL(join(resolve(option("--from") ?? SOURCE), "files.mjs")));
+const { filesSystem, filesGrants, filesImported, makeFiles, filesReady } = await import(pathToFileURL(join(resolve(option("--from") ?? SOURCE), "files.mjs")));
 const system = await filesSystem(option("--way"));
 
 const roots = [];
@@ -384,7 +384,7 @@ test("a name that starts with a dot is reached only where the grant names it", a
   same(await g.text("data/.git/config", []), "KEY=1");
   await fails(g.text("data/.env", []), "Refused", /starts with a dot/);
   // HFS+ and exFAT pass over characters that show nothing: to them these are `.env` as well.
-  for (const p of ["data/\u200c.env", "data/\ufeff.git/config", "data/\u200b\u2060.env", "data/\u0001.env"]) await fails(f.text(p, []), "Refused", /starts with a dot/, p);
+  for (const p of ["data/\u200c.env", "data/\ufeff.git/config", "data/\u200b\u2060.env", "data/\u0001.env"]) await fails(f.text(p, []), "Refused", /starts with a dot|isn't a name a file has on Windows/, p);
   if (!windows) {
     fs.writeFileSync(join(root, "data/\u200c.seen"), "");
     same(await f.list("data", []), ["a.txt", "deep.home/", "deep/"]);
@@ -495,12 +495,99 @@ test("the JavaScript a program is handed is held where an import would find it",
     await fails(handed(text, g), "Refused", /could change its own next run/, text);
     await handed(text, "free");
   }
+  // Asked for by other words, with a comment on the way, or under a name of its own.
+  const fromHere = relative(resolve("."), join(root, "js/lib/a.mjs"));
+  const made = 'import { createRequire } from "node:module";\n';
+  for (const text of [
+    'import(\n  // there or not\n  "./lib/a.mjs");',
+    'require(/* a */ /* b */ "./lib/a");',
+    'require.resolve("./lib/a");',
+    'import.meta.resolve("./lib/a");',
+    `${made}const load = createRequire(import.meta.url);\nload("./lib/a");`,
+    `${made}createRequire(import.meta.url)("./lib/a");`,
+    'new Worker(new URL("lib/a.mjs", import.meta.url));',
+    `import "FILE${pathToFileURL(join(root, "js/lib/a.mjs")).href.slice(4)}";`,
+    "import './l\\x69b/a.mjs';",
+    // Found from where the process was started, which isn't where this is.
+    ...(isAbsolute(fromHere) ? [] : [`new Worker("./${fromHere.replaceAll("\\", "/")}");`]),
+    // As Windows writes one.
+    ...(windows ? [`require(${JSON.stringify(join(root, "js\\lib\\a.js"))});`, 'require("..\\\\js\\\\lib\\\\a");'] : []),
+  ]) {
+    await fails(handed(text, "lib"), "Refused", /write what `js.host\.mjs` runs, which names `/, text);
+    await handed(text, "free");
+  }
+  // A path to what isn't code is where its data is, and is no part of it.
+  await handed('readFileSync("./lib/rows.csv"); readdirSync("./lib"); new URL("./lib/rows.csv", import.meta.url);', "lib");
+  // What a package says is its first file, which asks for another.
+  fs.mkdirSync(join(root, "js/tool/src"), { recursive: true });
+  fs.writeFileSync(join(root, "js/tool/package.json"), '{ "main": "./src/a.js" }');
+  fs.writeFileSync(join(root, "js/tool/src/a.js"), 'require("../../lib/b");');
+  await fails(handed('require("./tool");', "lib"), "Refused", /`js.tool.src.a\.js` runs, which names `\.\.\/\.\.\/lib\/b`/);
+  // Links to what isn't there yet, a file and a folder: it would be made where they lead.
+  if (!windows) {
+    fs.symlinkSync("../lib/late.mjs", join(root, "js/conf/late.mjs"));
+    fs.symlinkSync("../lib/late", join(root, "js/conf/late"));
+    for (const text of ['import "./conf/late.mjs";', 'import "./conf/late/a.mjs";']) await fails(handed(text, "lib"), "Refused", /could change its own next run/, text);
+  }
   // What can't be written there by this program isn't held.
   await handed('await import("./lib/.kept/a.mjs").catch(() => {});', "lib");
   // A long run of spaces is no import, and takes no time.
   const began = performance.now();
   await handed(`from${" ".repeat(200_000)}x`, "free");
   if (performance.now() - began > 2000) throw new Error("a run of spaces took over two seconds");
+});
+
+test("thousands of files may be named, and each folder is read once", async () => {
+  const root = project();
+  fs.mkdirSync(join(root, "js/lib"), { recursive: true });
+  for (let i = 0; i < 50; i++) fs.writeFileSync(join(root, `js/lib/x${i}.js`), "");
+  fs.writeFileSync(join(root, "js/host.mjs"), Array.from({ length: 5000 }, (_, i) => `import "./lib/x${i}.js";`).join("\n"));
+  let calls = 0;
+  const counted = { ...system, fs: new Proxy(system.fs, { get: (of, name) => (calls++, of[name]) }) };
+  const { programs, places, by } = await filesImported(counted, [join(root, "js/host.mjs")]);
+  // Two for each file there is, to look at what it imports.
+  if (calls > 200) throw new Error(`the disk was asked ${calls} times`);
+  await fails(filesGrants(counted, ["Fs(./js/lib)"], root, programs, places, by), "Refused", /could change its own next run/);
+  if (calls > 170) throw new Error(`the disk was asked ${calls} times`);
+  // A run that writes nothing has nothing to be kept from.
+  fs.writeFileSync(join(root, "js/host.mjs"), 'import "./lib/x1.js";');
+  await ready(root, ["Fs.Read(./js/lib)"], { program: ["js/host.mjs"] });
+});
+
+test("what settles a run isn't made in the folder it starts in", async () => {
+  const root = project();
+  fs.rmSync(join(root, "cairn.toml"));
+  const up = join(root, "data");
+  const NO = /settle how a program started in this folder is run/;
+  const f = await ready(up, ["Fs(.)"]);
+  for (const p of ["package.json", "Package.JSON", "./package.json", "package-lock.json", "node_modules", "deep/../package.json"]) {
+    for (const [what, more] of [["write", ["x"]], ["append", ["x"]], ["folder", []], ["remove", []]]) await fails(f[what](p, [], ...more), "Refused", NO, `${what} ${p}`);
+  }
+  await fails(f.folder("node_modules/a", []), "Refused", NO);
+  await fails(f.write("package.json", ["."], "x"), "Refused", NO);
+  same(fs.readdirSync(up).sort(), ["a.txt", "deep", "deep.home"]);
+  // Further down it is a file like others, and so it is where nothing starts.
+  await f.write("deep/package.json", [], "x");
+  await (await ready(root, ["Fs(./data)"])).write("data/package.json", [], "x");
+  same(await f.text("package.json", []), "x");
+});
+
+test("a pipe is no project's settings, nor is what others keep above a program's own folder", async () => {
+  const root = project();
+  const away = project();
+  fs.rmSync(join(away, "cairn.toml"));
+  fs.writeFileSync(join(root, "cairn.toml"), `[database]\nfile = "${join(away, "data/a.txt").replaceAll("\\", "/")}"\n`);
+  const at = (name) => {
+    fs.mkdirSync(join(root, name), { recursive: true });
+    return pathToFileURL(join(root, name, "a.mjs")).href;
+  };
+  const text = async (mine) => makeFiles(system, (await filesReady(["Fs.Read(./data)"], { folder: away }, undefined, mine)).given).text("data/a.txt", []);
+  same(await text(at(".cairn-run-x")), "inside");
+  await fails(text(at("built")), "Refused", /only `Std\.Db` reaches/);
+  if (!windows) {
+    execFileSync("mkfifo", [join(away, "cairn.toml")]);
+    same(await text(at(".cairn-run-x")), "inside");
+  }
 });
 
 test("what a grant may not hold is named from where paths start, however that is written", async () => {
@@ -535,6 +622,47 @@ test("what was given up on changes nothing afterwards", async () => {
   const names = fs.readdirSync(join(root, "data"));
   same([await f.text("data/a.txt", []), names.filter((n) => /new|late|partial/.test(n))], [fs.readFileSync(join(root, "data/a.txt"), "utf8"), []]);
   same((await f.text("data/a.txt", [])).includes("late"), false);
+});
+
+test("nor does what was given up on while it was being done", async () => {
+  const root = project();
+  const grants = await filesGrants(system, ["Fs(./data)"], root);
+  // The one who asked leaves as soon as the disk has done this.
+  const leaves = (after, count = 1) => {
+    const c = new AbortController();
+    let n = 0;
+    const did = async (...given) => {
+      const got = await system.fs[after](...given);
+      if (++n === count) c.abort();
+      return got;
+    };
+    return [makeFiles({ ...system, fs: { ...system.fs, [after]: did } }, { grants, base: root }), c.signal];
+  };
+  const names = () => fs.readdirSync(join(root, "data")).sort();
+  const was = names();
+  for (const count of [1, 2, 3]) {
+    for (const [what, name, ...more] of [["append", "data/a.txt", "late"], ["append", "data/new.txt", "late"], ["write", "data/a.txt", "late"], ["folder", "data/x/y"], ["remove", "data/a.txt"]]) {
+      const [f, signal] = leaves("open", count);
+      const done = async () => {
+        await f[what](name, [], ...more, signal);
+        if (what !== "folder" && signal.aborted) throw new Error(`${what} ${name} was done, ${count}`);
+      };
+      await done().catch((e) => {
+        if (!/given up on/.test(e.why ?? e.message ?? `${e}`)) throw e;
+        // What was made before they left stays; nothing is made after.
+        const made = what === "folder" && count > 1 ? ["x"] : [];
+        same([names(), fs.readFileSync(join(root, "data/a.txt"), "utf8")], [[...was, ...made].sort(), "inside"], `${what} ${name}, ${count}`);
+        if (made.length > 0) same(fs.readdirSync(join(root, "data/x")), []);
+      });
+      // One that was through before is done, and is put back for the next.
+      fs.writeFileSync(join(root, "data/a.txt"), "inside");
+      for (const n of ["new.txt", "x"]) fs.rmSync(join(root, "data", n), { recursive: true, force: true });
+    }
+  }
+  // Between two folders, the second isn't made.
+  const [f, signal] = leaves("mkdir");
+  await fails(f.folder("data/x/y", [], signal), "Failed", /given up on/);
+  same(fs.readdirSync(join(root, "data/x")), []);
 });
 
 test("a path has only so many folders in it", async () => {
@@ -580,6 +708,19 @@ test("a granted folder that is a link leads nowhere its grant doesn't say", asyn
   link(join(copied, "data"), join(copied, "same"));
   for (const g of ["../shared", ".././shared", "../data/../shared"]) await fails(opened(join(copied, "app"), [`Fs.Read(${g})`]), "Refused", /leads out of the folder it is in/, g);
   await opened(join(copied, "app"), ["Fs.Read(../same)"]);
+  // Up past what was copied, and down again by another way to write its name.
+  const again = `${copied}-again`;
+  roots.push(again);
+  link(copied, again);
+  const capital = join(copied, "..", basename(copied).toUpperCase());
+  for (const way of [again, ...(fs.existsSync(capital) ? [capital] : [])]) {
+    await fails(opened(join(copied, "app"), [`Fs.Read(../../${basename(way)}/shared)`]), "Refused", /leads out of the folder it is in/, way);
+    await opened(join(copied, "app"), [`Fs.Read(../../${basename(way)}/data)`]);
+    await fails(opened(join(copied, "app"), [`Fs.Read(../../${basename(way)}/same/../shared)`]), "Refused", /leads out of the folder it is in/, way);
+  }
+  // By way of a link of its own that leads up.
+  link(join(copied, ".."), join(copied, "all"));
+  for (const g of ["../all", `../all/${basename(away)}`, `../../${basename(again)}/all/${basename(away)}`]) await fails(opened(join(copied, "app"), [`Fs.Read(${g})`]), "Refused", /leads out of the folder it is in/, g);
   await fails(opened(root, ["Fs.Read(./near)"]), "Refused", /starts with a dot is reached only where the grant itself has it/);
   // Outside, a link is whoever grants it's own; what hides itself is said even so.
   fs.rmSync(join(away, "cairn.toml"));
@@ -641,6 +782,14 @@ test("the project's database isn't reached, by its name or by another", async ()
     // How a Mac writes a dot, on a disk that can't have one there.
     await fails(f.info("data/\uf029env", []), "Refused", /some disks take for another/);
   }
+  // As Georgian's old capitals, which one kind of disk takes for the usual letters.
+  const g = await opened(root, undefined, { kept: [join(root, "data/\u10d0.db")] });
+  await fails(g.write("data/\u10a0.db-wal", [], "x"), "Refused", /only `Std\.Db` reaches/);
+  // Under a name that no table has: by which file it is.
+  fs.writeFileSync(join(root, "data/kept.db-wal"), "log");
+  fs.linkSync(join(root, "data/kept.db-wal"), join(root, "data/log.txt"));
+  const o = await opened(root, undefined, { kept: [join(root, "data/kept.db")] });
+  await fails(o.text("data/log.txt", []), "Refused", /only `Std\.Db` reaches/);
   // One whose name only begins the same way is another file.
   await s.write("data/shopping.txt", [], "milk");
 });
@@ -800,18 +949,44 @@ const DEFENCES = {
     cut("the migrations", '"tests", "db"', '"tests"'),
   ],
   "the JavaScript a program is handed is the program's, with what that imports": [
-    cut("what it imports", "all.add(one + end);", ""),
+    cut("what it imports", "all.add(p);", ""),
     cut("as an `import` has it", '(`${p}`.startsWith("file:") ? fileURLToPath(p) : path.resolve(from, `${p}`))', "path.resolve(from, `${p}`)"),
   ],
   "the JavaScript a program is handed is held where an import would find it": [
-    cut("the folder it would be in", "places.add(path.dirname(one));", ""),
-    cut("the nearest one that is there", "real === undefined; at = path.dirname(at)", "false; at = path.dirname(at)"),
-    cut("read as the address it is", "named.push(fileURLToPath(new URL(by ?? code, pathToFileURL(real))));", ""),
+    cut("the folder it would be in", "places.add(dir);", ""),
+    cut("the nearest one that is there", "else at = up;", "else break;"),
+    cut("read as the address it is", "ways.add(fileURLToPath(new URL(said, pathToFileURL(real))));", ""),
+    cut("with a comment on the way", "(?:(?:\\/\\*(?:[^*]|\\*(?!\\/)){0,999}\\*\\/|\\/\\/[^\\n]{0,999}\\n)\\s{0,99}){0,9}", ""),
+    cut("where `require` has another name", "const loose = FILES_LOOSE.test(text);", "const loose = false;"),
+    cut("as it is read, not as it is written", "(_, a, b, c, d) => d ??", "(_, a, b, c, d) => _ ??"),
+    cut("from where the process was started", "if (bare) ways.add(path.resolve(said));", ""),
+    cut("what a package starts with", 'for (const n of ["index.js", "package.json"])', 'for (const n of ["index.js"])'),
+    cut("a link to a file that isn't there", "else if (await fs.readlink(path.resolve(base, p)).catch(() => null)) places = [...places, path.resolve(base, p)];", ""),
+    cut("a link to a folder that isn't there", "if (to !== undefined) at = path.resolve(await fs.realpath(up).catch(() => up), to);", "if (false);"),
+    cut("which JavaScript it was is said", "const js = by.get(own);", "const js = undefined;"),
     cut("only what could be made there", "else if (filesHidden(path.basename(at))) break;", ""),
   ],
   "the JavaScript a project's settings name is the project's": [cut("they are read", "said.modules.push(value);", "")],
-  "the project a loader is in is found by the loader": [cut("from its own folder up", "...run.map((p) => path.dirname(p)), ", "")],
+  "the project a loader is in is found by the loader": [cut("from its own folder up", "starts.push(path.dirname(at));", "")],
   "what a grant may not hold is named from where paths start, however that is written": [cut("as it really is", "[base, home].map(", "[base].map(")],
+  "thousands of files may be named, and each folder is read once": [
+    cut("it is read once", "if (!read.has(dir)) {", "{"),
+    cut("a plain file isn't asked about", "if (!entry.isFile()) out.push(p);", "out.push(p);"),
+  ],
+  "what settles a run isn't made in the folder it starts in": [
+    cut("in a file's place", "await ours(folder, last(p), p);", ""),
+    cut("nor a folder's", "await ours(folder, p.parts[i], p);", ""),
+    cut("only there", "if (start !== null && same(start, await fs.stat(folder.of(), { bigint: true }))) throw", "if (true) throw"),
+  ],
+  "a pipe is no project's settings, nor is what others keep above a program's own folder": [
+    cut("what the command made isn't looked above", 'if (!path.basename(path.dirname(at)).startsWith(".cairn-run")) starts', "starts"),
+    cut("the settings are a file", "(await fs.stat(file).catch(() => null))?.isFile()", "true"),
+  ],
+  "nor does what was given up on while it was being done": [
+    cut("before a line is added", "          wanted(signal);\n          await put(h, bytes);", "          await put(h, bytes);"),
+    cut("before a folder is made", "          wanted(signal);\n          await fs.mkdir(", "          await fs.mkdir("),
+    cut("an empty file isn't left", "if (same(now, s) && now.size === 0n) await fs.unlink(folder.of(last(p)));", ""),
+  ],
   "no settings of a project are written, whatever the folder": [cut("the name is looked for", 'if (writes && parts.some((p) => filesFold(p) === "cairn.toml")) throw', "if (false) throw")],
   "what was given up on changes nothing afterwards": [
     cut("it is asked before the change", "if (signal?.aborted) throw", "if (false) throw"),
@@ -820,7 +995,9 @@ const DEFENCES = {
   "a granted folder that is a link leads nowhere its grant doesn't say": [
     cut("it doesn't lead out", "if (out) throw", "if (false) throw"),
     cut("of the project it is in", '(await number(path.join(at, "cairn.toml")).catch(() => null)) !== null', "false"),
-    cut("nor out of what is beside the project", "path.resolve(base, ups)", '"/"'),
+    cut("nor out of what is beside the project", "out = !(await above(found, false)).includes(await number(top));", ""),
+    cut("nor by another way to write its name", "top = path.join(top, part);", ""),
+    cut("nor up again by a link", "(is >= 0 && next >= is)", "false"),
     cut("nor to what is hidden", "if (found.split(path.sep).some((p) => filesHidden(p) && !said.has(p))) throw", "if (false) throw"),
   ],
   "a folder above the granted one, swapped for a link, isn't followed": [
@@ -828,7 +1005,7 @@ const DEFENCES = {
     cut("nothing is asked by its path alone", "await within(p, [], async (folder) => said(await fs.stat(folder.of(), { bigint: true })))", "said(await fs.stat(p.real, { bigint: true }))"),
   ],
   "the database is found by the program's host, or in the project's own settings": [
-    cut("in the settings", "if (file !== undefined) await keep(at, file);", ""),
+    cut("in the settings", "if (named !== undefined) await keep(at, named);", ""),
     cut("with the compiler's spaces", 'manifest.replaceAll("\\u0085", " ")', "manifest"),
     cut("by its host", 'if (typeof file === "string") await keep(own(database, "root") ?? base, file);', ""),
     cut("where it really is", "await fs.realpath(at).catch(() => at));", "at);"),
@@ -847,6 +1024,8 @@ const DEFENCES = {
     cut("in small letters or capitals", ".toLowerCase().toUpperCase().toLowerCase()", ""),
     cut("in letters that have two capitals", ".toLowerCase().toUpperCase().toLowerCase()", ".toLowerCase()"),
     cut("in a capital that has two letters", ".toLowerCase().toUpperCase().toLowerCase()", ".toUpperCase().toLowerCase()"),
+    cut("in Georgian's old capitals", ".replace(/[\\u2d00-\\u2d25]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x1c30))", ""),
+    cut("the log is known by its number", "for (const end of FILES_BESIDE) {", 'for (const end of [""]) {'),
     cut("in a folder with two names", "if (beside !== null && filesDatabaseIs(", "if (false && filesDatabaseIs("),
     cut("nor in what a Mac writes for a dot", "if (mac && /[\\uf000-\\uf0ff]/.test(parts.join(\"\"))) throw", "if (false) throw"),
     cut("with nothing unseen in it", 'p.replace(/\\p{Default_Ignorable_Code_Point}/gu, "")', "p"),

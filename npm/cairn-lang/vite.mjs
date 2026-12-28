@@ -71,13 +71,13 @@ function nearest(start, name) {
 function names(list, what, test) {
   if (list === undefined) return [];
   if (!Array.isArray(list) || !list.every((n) => typeof n === "string" && test(n))) {
-    throw new TypeError(`cairn-lang/vite: \`${what}\` is a list of names, like ${what === "grant" ? '["Net", "Clock"]' : '["canvas-confetti"]'}`);
+    throw new TypeError(`cairn-lang/vite: \`${what}\` is a list of names, like ${what === "grant" ? '["Net", "Fs.Read(./data)"]' : '["canvas-confetti"]'}`);
   }
   return [...new Set(list)];
 }
 
 export default function cairn(options = {}) {
-  const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n) || /^(Net|Env)\([^()\s]+\)$/.test(n) || /^Fs(\.Read|\.Write)?\([^()]+\)$/.test(n));
+  const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n) || /^(Net|Env)\([^()\s]+\)$/.test(n) || /^Fs(\.Read|\.Write)?\([^]+\)$/.test(n));
   const modules = names(options.modules, "modules", (n) => n.length > 0);
   const types = options.types ?? "write";
   if (types !== "write" && types !== "check" && types !== false) {

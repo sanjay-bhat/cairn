@@ -5094,14 +5094,19 @@ const makeStdin = (given) => {
     return text;
   };
   let turn;
+  let asking = 0;
   const inTurn = (f) => async (signal) => {
     const last = turn;
     let done;
     turn = new CorePromise((resolve) => (done = resolve));
+    const waits = asking++ > 0;
     await last;
     try {
+      // Two may have raced for a line: the one that came second hears so before it takes one.
+      if (waits) await new CorePromise((resolve) => (globalThis.setImmediate ?? setTimeout)(resolve));
       return await f(signal);
     } finally {
+      asking--;
       done();
     }
   };
@@ -5123,7 +5128,10 @@ const makeStdin = (given) => {
     }),
     all: inTurn(async (signal) => {
       while (await more(signal, "the input"));
-      return ended && !signal.aborted ? taken() : "";
+      if (ended && !signal.aborted) return taken();
+      // What it had is for whoever asks next, who may ask for a line of it.
+      piece = taken();
+      return "";
     }),
   };
 };

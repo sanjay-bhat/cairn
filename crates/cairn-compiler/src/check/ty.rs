@@ -15,6 +15,8 @@ pub const CAPABILITIES: &[&str] = &[
     "Llm",
     "Agent",
     "Fs",
+    "Fs.Read",
+    "Fs.Write",
     "Env",
     "Clock",
     "Random",
@@ -27,12 +29,17 @@ pub const CAPABILITIES: &[&str] = &[
     "EveryOwner",
     "Tool",
     "Reveal",
+    "Stdin",
 ];
 
 /// Capabilities that came after v0.1.0, each with the namespace that came with it, if one
 /// did. A project may have had a group of that name, `Agent.Mine`, and its own names win over
 /// new ones (`docs/promises.md`): it keeps the group where it doesn't open that namespace.
-pub const NEWER: &[(&str, Option<&str>)] = &[("Agent", Some("Std.Agents")), ("EveryOwner", None)];
+pub const NEWER: &[(&str, Option<&str>)] = &[
+    ("Agent", Some("Std.Agents")),
+    ("EveryOwner", None),
+    ("Stdin", None),
+];
 
 /// The capabilities a project declares (decision 0093), `capability Tracker.Search : Tool;`:
 /// each name, and the capability of the language it is a narrower one of. A name before a

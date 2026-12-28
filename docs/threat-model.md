@@ -105,6 +105,32 @@ What isn't claimed:
 - **That calls made in one turn see each other.** They are judged by what the model had read when it wrote them.
 - **What an `extern` does beyond what it declares.** One that says `uses Clock` and writes a file is a tool that only reads. JavaScript a program binds is its author's word, here as in a grant.
 
+## A program with files
+
+A program granted a folder, `Fs.Read(./data)` or `Fs(./out)` ([decision 0132](decisions/0132-files-arguments-and-input.md), [chapter 7](../spec/07-runtime.md#files)). There are three adversaries: whoever wrote the program, whoever chose a name it is given, and another program on the machine that changes the folder while it works.
+
+What holds:
+
+- **Nothing outside the folders granted is read or listed,** whatever the path says, on every system.
+- **No link is followed** inside one, and a program has no way to make one.
+- **On Linux and macOS a swap gains nothing.** The host has hold of the folder and not of its name, so one that is replaced by a link between the look and the opening is still the first one. Nothing outside is made, changed or taken away.
+- **What names itself hidden stays hidden:** `.env`, `.git`, `.ssh` and all others that start with a dot, unless a grant names one.
+- **A program can't widen its next run.** A grant to write that holds `cairn.toml`, the program, its tests or migrations, its packages or the JavaScript it is handed is refused at the start.
+- **The database is `Std.Db`'s alone,** known by what file it is and not by its name.
+- **Nothing the program is handed is an option.** What follows `--` is words, even `--grant`.
+- **An agent that has read a file, or the input, has read text from outside,** and asks before it changes anything ([above](#an-agent)).
+- **A model's program in code mode has no files and no input.** Give it a tool that reads one.
+
+What isn't claimed:
+
+- **That on Windows nothing is made outside.** There the host compares what it opened with what the path names, before it reads or writes a byte. Another program that swaps folders at that very moment could have an empty file or folder made elsewhere, or a file taken away there. It didn't happen in thousands of tries on GitHub's Windows machine; the same way of working, forced on Linux, did it a few dozen times. A system with no `/proc`, and a Deno that isn't let read it, are held the same way.
+- **A file with two names.** A hard link is the file itself, and a disk mounted inside a granted folder is part of it. Neither is looked for.
+- **What another program does to the same files.** Two that write one file take turns at whole files, and the last one wins. Nothing locks.
+- **That a program can't fill the disk,** a file of 64 MB at a time.
+- **What a file says.** It is text somebody wrote. A program that follows an instruction in one is caught only where that needs something it wasn't granted.
+- **JavaScript that the program binds.** One that says `uses Fs` reads what it likes, as in v0.1. Only `Std.Fs` is held to a folder.
+- **Who may read what a program writes.** A new file has the permissions the system gives one. A file written over keeps those it had.
+
 ## A program with a database
 
 What `Std.Db` holds a program to is in [chapter 8](../spec/08-databases.md#permissions) and [decision 0113](decisions/0113-sqlite-first-and-smaller.md). The adversary is whoever sends the program its values, a model included, and the program itself where its grant is `Db.Read`.

@@ -20,8 +20,9 @@ use crate::syntax::ast::{Attribute, Expr, ExprKind, FnDecl, Ident};
 /// What tests and evals run with (chapter 3's sixth rule): a clock and random numbers made
 /// deterministic, model calls answered from recordings, a fresh database. An agent there runs
 /// the tools the test names, and what those use the test allows by name, like anything else.
-/// The database there is the test's own, so everybody's rows are the test's.
-const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Agent", "Db", EVERY_OWNER];
+/// The database there is the test's own, so everybody's rows are the test's, and so is the
+/// folder its files are in (decision 0132).
+const GRANTED_IN_TESTS: &[&str] = &["Clock", "Random", "Llm", "Agent", "Db", "Fs", EVERY_OWNER];
 
 /// What a function uses that reaches rows of a table with an owner and doesn't say whose
 /// (decision 0129). Not `Db.EveryOwner`: whoever grants or declares `Db` hasn't said this.
@@ -196,6 +197,7 @@ pub(super) fn std_needs(path: &[&str]) -> Option<&'static [&'static str]> {
         ["Time", ..] => &["Clock"],
         ["Random", ..] => &["Random"],
         ["Dom", ..] => &["Dom"],
+        ["Console", "ReadLine" | "ReadAll", ..] => &["Stdin"],
         ["Console", ..]
         | ["Log", ..]
         | ["Math", ..]
@@ -785,7 +787,6 @@ fn with_nothing_yet(dropped: &[&Ident], d: Diagnostic) -> Diagnostic {
         .iter()
         .filter_map(|u| {
             Some(match u.name.split('.').next()? {
-                "Fs" => ("Fs", "files"),
                 "Spawn" => ("Spawn", "other programs"),
                 _ => return None,
             })

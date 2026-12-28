@@ -1,0 +1,11 @@
+// The program's input (decision 0132), a line at a time: each without its line break, an empty
+// one as an empty text, and `None` once it is over, for as long as it is asked.
+//@ grant: Stdin
+//@ input: one\r\n\ntwo\nlast
+uses Stdin;
+
+while (await Console.ReadLine() is Some(line)) {
+    Console.Print($"[{line}]");
+}
+Console.Print(await Console.ReadLine());
+Console.Print($"[{await Console.ReadAll()}]");

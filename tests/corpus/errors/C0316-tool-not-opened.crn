@@ -1,0 +1,11 @@
+// A function marked `[Tool]` is a `Tool` where the file has opened `Std.Agents`, which a server
+// of tools has no other need of: it is told so, and not that a function was found.
+using Std.Http;
+using Std.Mcp;
+
+/// Say what time it is there.
+[Tool]
+string When(string city) => $"noon in {city}";
+
+uses Serve, Agent;
+await Http.Serve(r => await Mcp.Answer(r, [When]));

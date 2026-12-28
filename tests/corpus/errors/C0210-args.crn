@@ -1,0 +1,4 @@
+// `args` is what the program was handed (decision 0132): no line declares it, so there is no
+// `let` to make a `var`.
+args = ["one"];
+Console.Print(args.Count);

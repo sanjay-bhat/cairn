@@ -231,6 +231,23 @@ const attacked = (cmd, argv = []) => async () => {
   const search = await run(cmd, [...argv, resolve("scripts/test-hiding.mjs")], {}, 240_000);
   return search.code === 0 ? "" : `test-hiding: ${(search.err || search.out).trim().split("\n").slice(-3).join(" ")}`;
 };
+// Files, the words after `--` and the input (decision 0132): what `crates/cairn/tests/notes.rs`
+// records from Node, and then every attack on a granted folder, on this host.
+let notesBuilt = false;
+const filed = (cmd, argv = [], all = argv) => async () => {
+  if (!notesBuilt) execFileSync(cairn, ["build", resolve("tests/host/notes.crn"), "-o", join(dir, "notes.wasm")], { stdio: "pipe" });
+  notesBuilt = true;
+  const [script, loader] = [resolve("tests/host/notes.mjs"), join(dir, "notes.mjs")];
+  const want = (name) => readFileSync(resolve(`tests/host/notes-${name}.txt`), "utf8");
+  const [alone, inside, attacks] = await Promise.all([
+    run(process.execPath, [script, "--", cmd, ...argv, loader], {}, 120_000),
+    run(cmd, [...all, script, "inside", loader]),
+    run(cmd, [...all, resolve("scripts/test-files.mjs")], {}, 240_000),
+  ]);
+  const wrong = parts(alone.out + alone.err, want("built")) ?? parts(inside.out + inside.err, want("inside"));
+  if (wrong) return `notes: ${wrong}`;
+  return attacks.code === 0 ? null : `test-files: ${(attacks.err || attacks.out).trim().split("\n").slice(-6).join(" | ")}`;
+};
 // A worker's way: nothing listens, and each `fetch` is handed to `serve.handle`.
 const handed = async () => {
   serveBuild();
@@ -303,9 +320,9 @@ async function serve() {
 const flags = (grant = []) => (grant.length ? ["--grant", grant.join(",")] : []);
 
 const HOSTS = {
-  node: { have: () => true, serve: listens(process.execPath), attack: () => attacked(process.execPath)(), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
-  deno: { have: () => existsSync(bin("deno")), serve: () => listens(denoBin(), ["run", "--allow-read", "--allow-net"])(), attack: () => attacked(denoBin(), ["run", "--allow-read", "--allow-net"])(), run: (p, grant) => run(denoBin(), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
-  bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), attack: () => attacked(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
+  node: { have: () => true, serve: listens(process.execPath), attack: () => attacked(process.execPath)(), files: filed(process.execPath), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
+  deno: { have: () => existsSync(bin("deno")), serve: () => listens(denoBin(), ["run", "--allow-read", "--allow-net"])(), attack: () => attacked(denoBin(), ["run", "--allow-read", "--allow-net"])(), files: () => filed(denoBin(), ["run", "--allow-read", "--allow-write"], ["run", "-A"])(), run: (p, grant) => run(denoBin(), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
+  bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), attack: () => attacked(bunBin())(), files: () => filed(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
   workerd: {
     have: () => existsSync(bin("workerd")),
     serve: handed,
@@ -512,6 +529,11 @@ for (const host of names) {
     const wrong = await h.attack();
     if (wrong) bad.push(`secrets: ${wrong}`);
     served += " and keeps a key";
+  }
+  if (h.files && WAITS[host] && !off) {
+    const wrong = await h.files();
+    if (wrong) bad.push(`files: ${wrong}`);
+    served += " and its files";
   }
   // The page kit: driven in a browser, refused anywhere else.
   let paged = "";

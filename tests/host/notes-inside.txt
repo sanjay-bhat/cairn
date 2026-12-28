@@ -1,0 +1,14 @@
+handed nothing: say what to do
+handed words: one
+two
+three
+handed an input: [a]
+[b]
+then ``
+handed both: kept 11 characters in in.txt
+not granted: CairnHostError: this program uses `Fs` and `Stdin`, which its host doesn't grant
+words that aren't text: CairnHostError: `args` is a list of texts, what the program is handed as it starts
+words that aren't a list: CairnHostError: `args` is a list of texts, what the program is handed as it starts
+an input that isn't text: CairnHostError: `input` is a text for the program to read in place of the process's own input
+a folder that isn't there: CairnHostError: there is no folder for `Fs(./none)` to grant
+what it was handed is the host's still: ["show","a.txt"]

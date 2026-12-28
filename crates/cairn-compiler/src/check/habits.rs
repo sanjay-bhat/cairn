@@ -4,7 +4,7 @@
 //! rest of the habits (C0130) are the parser's, in `syntax/habits.rs`.
 
 use super::*;
-use crate::syntax::parser::{type_name, LOOP, LOOP_TYPE, LOOP_WORD, NODE, NODE_HERE};
+use crate::syntax::parser::{of_node, type_name, FILES, HANDED, LOOP, LOOP_TYPE, LOOP_WORD, TYPED};
 
 /// A place where what the parser read out of habit means something else for the types that are
 /// there, which only the checker knows: its fix isn't certain, and `note` says why.
@@ -121,9 +121,9 @@ fn function_note(name: &str) -> Option<&'static str> {
         "parseInt" | "Number" => "a number is read with `int.Parse(text)`, which gives an `int?`",
         "parseFloat" => "a number is read with `double.Parse(text)`, which gives a `double?`",
         "require" => "a namespace is opened with `using Std.Http;`, and a JavaScript function is declared: `[Js(\"area\", module: \"shapes\")] extern double Area(double r) uses Ffi;`, and run with `--module shapes=./shapes.mjs --grant Ffi`",
-        "readFileSync" | "readFile" | "open" => NODE,
+        "readFileSync" | "readFile" | "writeFileSync" | "writeFile" | "open" => FILES,
         "isinstance" | "typeof" | "nameof" => "a value's type is known when the program is written; which case of an enum it is, a pattern asks: `shape is Circle(r)`",
-        "input" => "a program can't read what is typed: a setting is `Env.Get(\"NAME\")`, after `using Std.Env;`, and a few lines of JavaScript can hand it the rest",
+        "input" | "readline" | "prompt" | "gets" => TYPED,
         "enumerate" => "a list's items with their positions are `xs.Indexed()`: `foreach ((i, x) in xs.Indexed())`",
         "fetch" => "after `using Std.Http;`, a page is read with `await Http.Get(url)`",
         "zip" => "go over the positions: `foreach (i in 0..xs.Count)`",
@@ -132,6 +132,19 @@ fn function_note(name: &str) -> Option<&'static str> {
         "abs" | "min" | "max" | "sqrt" | "pow" | "floor" | "round" => "it is in `Math`: `Math.Max(a, b)`, `Math.Abs(x)`",
         "setTimeout" | "sleep" => "a task waits with `await Time.Sleep(...)`, after `using Std.Time;`",
         "assert" => "a test has `Assert.True(x)` and `Assert.Equal(a, b)`; elsewhere, `if (!ok) { panic(\"why\"); }`",
+        _ => return None,
+    })
+}
+
+/// What another language's name for the files, or for what the program was started with, is
+/// in Cairn (decision 0132).
+fn name_notes(name: &str) -> Option<&'static [&'static str]> {
+    const SETTING: &str = "a setting is `Env.Get(\"PORT\")`, after `using Std.Env;`";
+    Some(match name {
+        "File" | "Directory" | "StreamReader" | "StreamWriter" | "fs" | "Deno" | "Bun" => &[FILES],
+        "Path" | "path" => &["a path is a `string`: `$\"{folder}/{name}\"`"],
+        "Environment" | "process" | "sys" | "os" => &[HANDED, SETTING],
+        "stdin" => &[TYPED],
         _ => return None,
     })
 }
@@ -238,7 +251,14 @@ impl Checker<'_> {
                 );
                 return Some(expected.cloned().unwrap_or(Ty::Unknown));
             }
-            _ => return None,
+            other => {
+                let notes = name_notes(other)?;
+                let what = format!("unknown name `{other}`");
+                let d = Diagnostic::error("C0202", what, id.span)
+                    .with_label("not declared in this scope");
+                self.err(notes.iter().fold(d, |d, n| d.with_note(*n)));
+                return Some(Ty::Unknown);
+            }
         };
         let d = Diagnostic::error(code, format!("Cairn has no `{}`", id.name), id.span)
             .with_label(label);
@@ -446,14 +466,15 @@ impl Checker<'_> {
         }
         let field = !matches!(callee.kind, ExprKind::Name(_));
         let print = field || PRINTS.contains(&name);
-        let node = |a: &Arg| {
-            let text = self.text_of(a.value.span).trim_matches('"');
-            text.starts_with("node:") || text == "fs"
+        // `require("node:fs")`, by what it is for.
+        let node = match args.first() {
+            Some(a) if name == "require" => {
+                let text = self.text_of(a.value.span).trim_matches(['"', '\'', '`']);
+                (text.starts_with("node:") || text == "fs").then(|| of_node(text))
+            }
+            _ => None,
         };
-        let note = match name == "require" && args.first().is_some_and(node) {
-            true => Some(NODE),
-            false => function_note(name),
-        };
+        let note = function_note(name);
         let ty = type_name(name).filter(|_| !field && note.is_none());
         let not = name == "not" && args.len() == 1 && !field;
         if !(not || print || note.is_some() || ty.is_some()) || !self.undeclared(name) {
@@ -480,9 +501,9 @@ impl Checker<'_> {
         }
         if !print {
             self.err(
-                match note {
-                    Some(note) if note == NODE => d.with_note(note).with_note(NODE_HERE),
-                    note => d.with_note(note.unwrap_or_default()),
+                match node {
+                    Some(notes) => notes.into_iter().fold(d, |d, n| d.with_note(n)),
+                    None => d.with_note(note.unwrap_or_default()),
                 }
                 .with_label("not declared in this scope"),
             );

@@ -3,9 +3,6 @@
 // Every 8th film: 599 of them. Left out, because the Rust version's
 // answers for them changed between two runs: 2 (1784, 2704).
 
-let films = Load();
-let idf = Idf(films);
-
 /// Each film's place in the data, and the titles the Rust version recommends for it.
 let cases: List<(int, List<string>)> = [
     (0, ["Interstellar", "Star Trek Into Darkness", "The Fifth Element", "Apocalypto", "Pirates of the Caribbean: On Stranger Tides"]),
@@ -610,6 +607,8 @@ let cases: List<(int, List<string>)> = [
 ];
 
 test "the same five films as the Rust version, film by film" {
+    let films = (await Load("data/films.tsv")).Unwrap();
+    let idf = Idf(films);
     foreach ((i, want) in cases) {
         let got = Recommend(films, i, true, idf).Select(p => p.Title);
         if (got != want) {

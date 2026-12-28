@@ -1,0 +1,35 @@
+// `Console.ReadLine()`, `Console.ReadAll()` and `args` (decision 0132): what a program is
+// handed as it starts, and what is piped or typed into it. A program names none of this
+// file's own: the checker and the code generator put `Console.ReadLine()` and `args` here.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests.
+
+class Input {
+    // The next line of the input, without its end, or `None` after the last.
+    static async string? ReadLine() uses Stdin => match (await HostInputLine()) {
+        Ok(line) => line,
+        Err(e) => panic(e.Message),
+    };
+
+    // All there is of it from here on.
+    static async string ReadAll() uses Stdin => match (await HostInputAll()) {
+        Ok(text) => text,
+        Err(e) => panic(e.Message),
+    };
+
+    // Its first statement is what the code generator puts before the entry file's own.
+    static List<string> Args() {
+        let args = HostArgs();
+        return args;
+    }
+}
+
+// Given up, a line that hasn't come yet stays for whoever asks next.
+[Js("line", module: "cairn:stdin", signal: true)]
+async extern Result<string?, JsError> HostInputLine() uses Stdin;
+
+[Js("all", module: "cairn:stdin", signal: true)]
+async extern Result<string, JsError> HostInputAll() uses Stdin;
+
+[Js("args", module: "cairn:args")]
+extern List<string> HostArgs();

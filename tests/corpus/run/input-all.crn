@@ -1,0 +1,9 @@
+// What is left of the input (decision 0132), after a first line of its own.
+//@ grant: Stdin
+//@ input: name,year\nAlien,1979\r\nHeat,1995\n
+uses Stdin;
+
+let columns = await Console.ReadLine();
+Console.Print(columns);
+Console.Print(await Console.ReadAll());
+Console.Print(await Console.ReadLine());

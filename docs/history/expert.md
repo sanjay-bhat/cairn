@@ -1371,6 +1371,18 @@ Record: [0130](../decisions/0130-phase-9-is-dolmen.md).
 
 Record: [0131](../decisions/0131-phase-7-plan.md).
 
+### 0132: files, arguments and input
+
+**Problem.** A program could keep a database and serve the web, and couldn't open a text file. `Fs` was a capability with nothing behind it, and granted as it stood it meant the whole disk.
+
+**Options.** For what a run is granted: all files, a list of them, or a folder by name. For links inside it: follow those that stay inside, as Go's `os.Root` does, or none. For the input: free, as printing is, or granted.
+
+**Chosen.** A folder by name, `Fs.Read(./data)` or `Fs(./out)`, with no link followed in it, no name that starts with a dot reached, and nothing granted to write that holds the project's settings or the program. The host has hold of the folder that is open and not of its path: `/proc/self/fd` on Linux, `O_NOFOLLOW_ANY` and the folder's number on macOS. `args` is what follows `--`, as in C#, and needs nothing. Reading the input needs `Stdin`, since somebody else wrote it.
+
+**Cost.** Windows has no such call. There the host compares what it opened with what the path names, so nothing outside is read or overwritten, and another program that swaps folders at that moment could have an empty file made elsewhere. A conversation with a model has 62 bytes left of its 160 KB.
+
+Record: [0132](../decisions/0132-files-arguments-and-input.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

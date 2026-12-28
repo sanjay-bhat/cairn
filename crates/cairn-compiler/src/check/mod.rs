@@ -159,6 +159,8 @@ pub struct Types(
     std::collections::HashSet<(u32, u32)>,
     /// The SQL written at a call of `Std.Db`'s (decision 0113), as the host is to prepare it.
     HashMap<(u32, u32), Arc<db::Statement>>,
+    /// Whether the entry file reads `args`, what the program was handed (decision 0132).
+    bool,
 );
 
 impl Types {
@@ -171,6 +173,12 @@ impl Types {
         self.3.extend(other.3.iter().map(|(k, v)| (*k, v.clone())));
         self.4.extend(other.4.iter().copied());
         self.5.extend(other.5.iter().map(|(k, v)| (*k, v.clone())));
+        self.6 |= other.6;
+    }
+
+    /// Whether the entry file reads `args` and has none of its own.
+    pub fn reads_args(&self) -> bool {
+        self.6
     }
 
     /// The statement the string at `span` is, if it is SQL (`db.rs`).
@@ -462,6 +470,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             assigning: None,
             globals: HashMap::new(),
             state: state::StateGraph::default(),
+            args_uses: Vec::new(),
             ctx: FnCtx {
                 top_level: true,
                 // Only the entry file's statements run, so only they can wait.
@@ -887,6 +896,8 @@ struct Checker<'a> {
     /// What the entry file's functions touch and call, for the functions that keep state
     /// (`state.rs`, decision 0072).
     state: state::StateGraph,
+    /// Where the entry file names `args`, what the program was handed (decision 0132).
+    args_uses: Vec<Span>,
     ctx: FnCtx,
     /// Names bound by `is` patterns in the condition being checked.
     is_bindings: Vec<(String, Local)>,
@@ -1694,8 +1705,54 @@ impl Checker<'_> {
         self.call_followed(&sig, &[], explicit, args, &label, span)
     }
 
+    /// `args` (decision 0132): what the program was handed as it started, as if the entry file
+    /// began with `let args: List<string> = ...;`. One that has something of the name keeps it.
+    fn hand_args(&mut self, file: &File) {
+        let mut bound = std::collections::HashSet::new();
+        for d in &file.decls {
+            if let TopDecl::Stmt(Stmt {
+                kind: StmtKind::Let { pat, .. },
+                ..
+            }) = d
+            {
+                early::pattern_names(pat, &mut bound);
+            }
+        }
+        let own = bound.contains(ARGS)
+            || self.func(ARGS).is_some()
+            || self.def(ARGS).is_some()
+            || self.constant(ARGS).is_some();
+        if self.role != Role::Entry || own {
+            return;
+        }
+        let def = Span::at(self.base);
+        self.bind(
+            ARGS,
+            Local {
+                ty: Ty::List(Box::new(Ty::Str)),
+                kind: LocalKind::Let(def),
+                def,
+            },
+        );
+        self.state.tables.insert(def.start);
+    }
+
+    /// `Console.ReadLine()` and `Console.ReadAll()` (decision 0132), which are the library's.
+    fn console_read(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        let input = self.syms.types.get(std_ns::INPUT);
+        let Some(sig) = input.and_then(|d| d.method(&name.name).cloned()) else {
+            self.args_unknown(args);
+            return Ty::Unknown;
+        };
+        let label = format!("Console.{}", name.name);
+        self.call_sig(&sig, &[], None, args, &label, span)
+    }
+
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
     fn console_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        if CONSOLE_READS.contains(&name.name.as_str()) {
+            return self.console_read(name, args, span);
+        }
         for a in args {
             let t = self.value(&a.value, None);
             self.printable(&a.value, &t, "print");
@@ -1745,7 +1802,7 @@ impl Checker<'_> {
             format!("`Console` has no member `{}`", name.name),
             name.span,
         )
-        .with_label("it has `Print` and `Write`");
+        .with_label("it has `Print`, `Write`, `ReadLine` and `ReadAll`");
         let d = self.instead_of_console(name, one, d);
         self.err(d);
         Ty::Unknown
@@ -3317,6 +3374,7 @@ impl Checker<'_> {
         };
         // Top-level statements first: they define the globals that functions and tests see.
         self.scopes.push(HashMap::new());
+        self.hand_args(file);
         for decl in &file.decls {
             if let TopDecl::Stmt(s) = decl {
                 match self.role {
@@ -6634,6 +6692,14 @@ impl Checker<'_> {
         if let Some(t) = self.foreign_name(id, expected) {
             return t;
         }
+        if id.name == ARGS && self.role != Role::Entry {
+            self.err(
+                Diagnostic::error("C0202", "unknown name `args`", id.span)
+                    .with_label("not declared in this scope")
+                    .with_note("only the entry file has `args`, what the program was handed: pass it to a function here as a `List<string>`"),
+            );
+            return Ty::Unknown;
+        }
         let near = self.nearest_name(&id.name);
         // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
         if let Some(ns) = std_ns::declaring(&id.name) {
@@ -6702,6 +6768,9 @@ impl Checker<'_> {
             let def = l.def;
             if !def.is_empty() {
                 self.locals.uses.push((id.span, def));
+            } else if def == Span::at(self.base) && id.name == ARGS {
+                self.types.6 = true;
+                self.args_uses.push(id.span);
             }
             self.touch_value(id, false);
             return;
@@ -7500,6 +7569,7 @@ impl Checker<'_> {
                             id.span,
                         );
                         d = match local.kind {
+                            LocalKind::Let(kw) if kw.is_empty() => d.with_label("what the program was handed").with_note("`args` is declared by no line of the program, so it can't be made a `var`: copy it into one of another name"),
                             LocalKind::Let(kw) => {
                                 d.message = format!("can't assign to `{}`: it was declared with `let`", id.name);
                                 d.with_label("immutable").with_fix("declare it with `var` instead", vec![Edit { span: kw, replacement: "var".into() }])
@@ -9197,8 +9267,12 @@ impl Checker<'_> {
             }
             add(name, &l.ty, &mut out);
         }
-        // Dropped only now, so that what the assigned name hides stays hidden.
-        out.retain(|(n, _)| self.assigning.as_deref() != Some(n));
+        // Dropped only now, so that what the assigned name hides stays hidden. `args` is offered
+        // to a program that has used it: every other would be told of it at each hole.
+        let handed = |n: &str| {
+            n == ARGS && !self.types.6 && self.lookup_local(n).is_some_and(|l| l.def.is_empty())
+        };
+        out.retain(|(n, _)| self.assigning.as_deref() != Some(n) && !handed(n));
         out
     }
 
@@ -11806,7 +11880,11 @@ fn may_have(iface: &str, name: &str) -> bool {
 }
 
 /// What `Console` has.
-const CONSOLE: &[&str] = &["Print", "Write"];
+const CONSOLE: &[&str] = &["Print", "Write", "ReadLine", "ReadAll"];
+/// Those that read, whose code is in `std/console.crn` (decision 0132).
+const CONSOLE_READS: &[&str] = &["ReadLine", "ReadAll"];
+/// What a program was handed as it started (`Checker::hand_args`).
+const ARGS: &str = "args";
 
 fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })

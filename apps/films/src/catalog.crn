@@ -1,7 +1,7 @@
-// The films, read from the data `tools/export.rs` writes into `src/data/`: what the Rust
-// version of the recommender reads from TMDb's CSV files, one film to a line.
+// The films, read from the file `tools/export.rs` writes: what the Rust version of the
+// recommender reads from TMDb's CSV files, one film to a line, its fields between tabs.
 
-using Films.Data;
+using Std.Fs;
 
 /// One film, with the fields the recommender reads.
 public record Film(
@@ -17,26 +17,25 @@ public record Film(
     double VoteAverage,
     int VoteCount);
 
-/// Every film, in the order of the data file.
-public List<Film> Load() {
+/// Every film in the file at `path`, in its order. A line that isn't a film is left out.
+public async Result<List<Film>, FsError> Load(string path) uses Fs.Read {
+    let text = (await Fs.ReadText(path))?;
     var films: List<Film> = [];
-    foreach (piece in Pieces()) {
-        foreach (line in piece.Split("\n")) {
-            if (line.IsEmpty) continue;
-            let f = line.Split("\t");
+    foreach (line in text.Split("\n")) {
+        if (line.Split("\t") is [id, title, genres, words, director, first, second, third, year, average, votes]) {
             films.Add(Film(
-                int.Parse(f[0]) ?? 0,
-                f[1],
-                f[2],
-                f[3],
-                f[4],
-                f[5],
-                f[6],
-                f[7],
-                int.Parse(f[8]) ?? 0,
-                double.Parse(f[9]) ?? 0.0,
-                int.Parse(f[10]) ?? 0));
+                int.Parse(id) ?? 0,
+                title,
+                genres,
+                words,
+                director,
+                first,
+                second,
+                third,
+                int.Parse(year) ?? 0,
+                double.Parse(average) ?? 0.0,
+                int.Parse(votes) ?? 0));
         }
     }
-    return films;
+    return Ok(films);
 }

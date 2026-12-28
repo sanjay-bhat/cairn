@@ -12,7 +12,7 @@ use crate::diag::{Diagnostic, Edit, Span};
 #[path = "habits.rs"]
 mod habits;
 use habits::cast_note;
-pub use habits::{type_name, LOOP, LOOP_TYPE, LOOP_WORD, NODE, NODE_HERE};
+pub use habits::{of_node, type_name, FILES, HANDED, LOOP, LOOP_TYPE, LOOP_WORD, TYPED};
 
 type PResult<T> = Result<T, ()>;
 

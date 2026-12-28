@@ -272,7 +272,7 @@ impl Parser<'_> {
             .map(|t| self.text(t.span).trim_matches(['"', '\'', '`']));
         let module = match module {
             Some(m) if m.starts_with("node:") || NODES.contains(&m) => {
-                return vec![NODE.to_string(), NODE_HERE.to_string()]
+                return of_node(m)
             }
             Some(m) if !m.is_empty() && !m.contains(['"', '\\', '`']) => m,
             _ => {

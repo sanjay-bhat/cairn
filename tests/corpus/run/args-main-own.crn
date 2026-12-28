@@ -1,0 +1,6 @@
+// What `Main` is handed isn't in the way of an `args` of the program's own.
+string args() => "mine";
+
+void Main(List<string> given) {
+    Console.Print($"{given} {args()}");
+}

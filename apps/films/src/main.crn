@@ -1,14 +1,19 @@
 // The plain film recommender, in Cairn: the same answers as the Rust version
 // (github.com/sanjay-bhat/film_recommendation_engine), on the same films.
 //
-// Cairn can't read a file until Phase 5, so the films are compiled in (`src/data/`, made by
-// `tools/export.rs`). It recommends for a few well-known films; `tests/answers.crn` checks
-// its answers against the Rust version's for hundreds more.
+//     cairn run -- Heat "Toy Story"
+//
+// Named no film, it recommends for a few well-known ones. The films are in `data/films.tsv`,
+// made by `tools/export.rs`; `tests/answers.crn` checks its answers against the Rust version's
+// for hundreds of them.
 
-let films = Load();
+uses Fs.Read;
+
+let films = (await Load("data/films.tsv"))?;
 let idf = Idf(films);
+let known = ["The Dark Knight Rises", "Avatar", "Toy Story", "Inception", "The Godfather"];
 
-foreach (title in ["The Dark Knight Rises", "Avatar", "Toy Story", "Inception", "The Godfather"]) {
+foreach (title in if (args.IsEmpty) known else args) {
     match FindByTitle(films, title) {
         Some(i) => Show(films, i, idf),
         None => Console.Print($"Could not find a film matching '{title}'"),

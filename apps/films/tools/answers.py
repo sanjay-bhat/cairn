@@ -58,9 +58,6 @@ def main() -> None:
         f"// answers for them changed between two runs: {len(unstable)}"
         + (f" ({', '.join(map(str, unstable))})." if unstable else "."),
         "",
-        "let films = Load();",
-        "let idf = Idf(films);",
-        "",
         "/// Each film's place in the data, and the titles the Rust version recommends for it.",
         "let cases: List<(int, List<string>)> = [",
     ]
@@ -70,6 +67,8 @@ def main() -> None:
         "];",
         "",
         'test "the same five films as the Rust version, film by film" {',
+        '    let films = (await Load("data/films.tsv")).Unwrap();',
+        "    let idf = Idf(films);",
         "    foreach ((i, want) in cases) {",
         "        let got = Recommend(films, i, true, idf).Select(p => p.Title);",
         "        if (got != want) {",

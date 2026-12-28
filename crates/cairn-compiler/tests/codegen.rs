@@ -780,7 +780,7 @@ fn programs_without_an_entry_point() {
     let errors = build_errors("void Main(int x) {}");
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].0, "C0302");
-    assert!(errors[0].1.contains("no parameters"));
+    assert!(errors[0].1.contains("a `List<string>`"));
 }
 
 #[test]
@@ -834,7 +834,9 @@ fn loader_handles_unusual_file_names() {
 fn main_must_be_plain() {
     for (src, what) in [
         ("void Main<T>() {}", "generic"),
-        ("void Main(int x) {}", "no parameters"),
+        ("void Main(int x) {}", "a `List<string>`"),
+        ("void Main(List<int> x) {}", "a `List<string>`"),
+        ("void Main(List<string> x, int y) {}", "a `List<string>`"),
         ("string Main() => \"x\";", "`void` or `int`"),
     ] {
         let errors = build_errors(src);

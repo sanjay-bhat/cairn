@@ -464,6 +464,12 @@ pub fn extern_modules(wasm: &[u8]) -> Vec<String> {
     out
 }
 
+/// Whether a built module uses files (decision 0132), so that whoever starts it says where
+/// its paths start from, and what it may never write to.
+pub fn uses_files(wasm: &[u8]) -> bool {
+    extern_modules_all(wasm).iter().any(|m| m == "cairn:files")
+}
+
 pub(crate) fn extern_modules_all(wasm: &[u8]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     // Every module a line names: a binding's own, a member's class's (`classModule`), and on
@@ -1184,6 +1190,17 @@ impl<'a> Gen<'a> {
                 self.declare_extend(item);
             }
         }
+        // What the program is handed, before anything of its own.
+        let main = self.syms.funcs.get(&self.full("Main", self.entry_at));
+        let handed = main.is_some_and(|m| !m.params.is_empty()) || self.types.reads_args();
+        let args = crate::check::std_ns::args_statement().filter(|_| handed);
+        if let Some(Stmt {
+            kind: StmtKind::Let { pat, init, .. },
+            ..
+        }) = args
+        {
+            self.declare_global(pat, None, init.as_ref());
+        }
         for d in &file.decls {
             match d {
                 TopDecl::Item(item) => self.declare_item(item),
@@ -1211,17 +1228,14 @@ impl<'a> Gen<'a> {
         // Every method, property and constructor of a type that isn't generic, like every
         // top-level function: their errors are reported even if nothing calls them.
         self.declare_members();
-        let stmts: Vec<&Stmt> = file
-            .decls
-            .iter()
-            .filter_map(|d| match d {
-                // A test starts from the program's globals, not from what the program does.
-                TopDecl::Stmt(s) if !self.test_mode || matches!(s.kind, StmtKind::Let { .. }) => {
-                    Some(s)
-                }
-                _ => None,
-            })
-            .collect();
+        let own = file.decls.iter().filter_map(|d| match d {
+            // A test starts from the program's globals, not from what the program does.
+            TopDecl::Stmt(s) if !self.test_mode || matches!(s.kind, StmtKind::Let { .. }) => {
+                Some(s)
+            }
+            _ => None,
+        });
+        let stmts: Vec<&Stmt> = args.into_iter().chain(own).collect();
         if self.test_mode {
             for d in &file.decls {
                 let TopDecl::Item(item) = d else { continue };
@@ -1248,7 +1262,7 @@ impl<'a> Gen<'a> {
                 // test file's `let` that panics fails its own tests, not everyone's.
                 let mut files: Vec<u32> = Vec::new();
                 for s in &stmts {
-                    let file = self.file_of(s.span.start);
+                    let file = self.home_of(s.span.start);
                     if !files.contains(&file) {
                         files.push(file);
                     }
@@ -1257,7 +1271,7 @@ impl<'a> Gen<'a> {
                     let own: Vec<&Stmt> = stmts
                         .iter()
                         .copied()
-                        .filter(|s| self.file_of(s.span.start) == file)
+                        .filter(|s| self.home_of(s.span.start) == file)
                         .collect();
                     let key = FuncKey::Setup(file);
                     self.func(key);
@@ -1302,7 +1316,7 @@ impl<'a> Gen<'a> {
                             Diagnostic::error("C0302", message, span)
                                 .with_label("the program's entry point")
                                 .with_note(
-                                    "write `void Main()`, or `int Main()` to set the exit code",
+                                    "write `void Main()`, or `int Main()` to set the exit code; either may take `List<string> args`",
                                 ),
                         );
                         None
@@ -1322,7 +1336,7 @@ impl<'a> Gen<'a> {
                     self.diags.push(
                         Diagnostic::error("C0302", message, span)
                             .with_label("the program's entry point")
-                            .with_note("write `void Main()`, or `int Main()` to set the exit code"),
+                            .with_note("write `void Main()`, or `int Main()` to set the exit code; either may take `List<string> args`"),
                     );
                 }
                 None if self.bodies.contains_key(&FuncKey::User(i)) => {
@@ -1495,9 +1509,12 @@ impl<'a> Gen<'a> {
     fn declare_global(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) {
         let t = self.let_type(ty, init);
         self.lets.insert(pat.span.start, self.lets.len() as u32 + 1);
-        let file = self.file_of(pat.span.start);
+        let file = self.home_of(pat.span.start);
+        // Handed to `Main` alone, `args` is no name of the program's.
+        let unnamed = crate::check::std_ns::is_std(pat.span) && !self.types.reads_args();
         for (name, t) in self.top_bindings(pat, &t) {
-            self.add_global(file, &name, t);
+            let name = if unnamed { HANDED } else { name.as_str() };
+            self.add_global(file, name, t);
         }
     }
 
@@ -1525,6 +1542,15 @@ impl<'a> Gen<'a> {
         match self.names {
             Some(_) => Span::at(at).file() as u32,
             None => 0,
+        }
+    }
+
+    /// The file a top-level statement at `at` is one of: the entry file's `let args = ...;` is
+    /// written in the standard library (`std_ns::args_statement`).
+    fn home_of(&self, at: u32) -> u32 {
+        match crate::check::std_ns::is_std(Span::at(at)) {
+            true => self.file_of(self.entry_at.start),
+            false => self.file_of(at),
         }
     }
 
@@ -1561,12 +1587,22 @@ impl<'a> Gen<'a> {
         let f = &self.fns[i];
         if !f.decl.generics.is_empty() {
             Some("`Main` can't be generic")
-        } else if !f.params.is_empty() {
-            Some("`Main` takes no parameters")
+        } else if !self.takes_args(i) {
+            Some("`Main` takes nothing, or what the program was handed: a `List<string>`")
         } else if !matches!(f.ret, Ty::Void | Ty::Int) {
             Some("`Main` must return `void` or `int`")
         } else {
             None
+        }
+    }
+
+    /// Whether the function `i` takes nothing, or one `List<string>`: what a `Main` may take
+    /// (decision 0132).
+    fn takes_args(&self, i: usize) -> bool {
+        match self.fns[i].params.as_slice() {
+            [] => true,
+            [Ty::List(of)] => **of == Ty::Str,
+            _ => false,
         }
     }
 
@@ -1611,6 +1647,16 @@ impl<'a> Gen<'a> {
         }
         let mut results = Vec::new();
         if let Some(i) = then_main {
+            if g.m.takes_args(i) && !g.m.fns[i].params.is_empty() {
+                let name = if g.m.types.reads_args() {
+                    "args"
+                } else {
+                    HANDED
+                };
+                if let Some(args) = g.global(name) {
+                    g.get(&args);
+                }
+            }
             g.call(FuncKey::User(i));
             if g.m.fns[i].ret == Ty::Int {
                 results.push(ValType::I32);
@@ -5263,6 +5309,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                     if b.name == "Console"
                         && self.lookup("Console").is_none()
+                        && matches!(name.name.as_str(), "ReadLine" | "ReadAll")
+                    {
+                        let input = Ty::Named(crate::check::std_ns::INPUT.into(), Vec::new());
+                        return self.method_call(&input, &name.name, args, callee.span, span);
+                    }
+                    if b.name == "Console"
+                        && self.lookup("Console").is_none()
                         && matches!(name.name.as_str(), "Print" | "Write")
                         && args.len() <= 1
                     {
@@ -5769,6 +5822,10 @@ fn dotted(e: &Expr) -> Option<String> {
         _ => None,
     }
 }
+
+/// What the global that holds the program's arguments is called where only `Main` is given
+/// them: a name no program can write.
+const HANDED: &str = "the program's args";
 
 /// The names a pattern binds.
 fn pattern_names(p: &Pattern, out: &mut Vec<String>) {

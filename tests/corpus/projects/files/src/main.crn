@@ -1,0 +1,11 @@
+using Films.Store;
+
+uses Fs.Read;
+
+foreach (film in (await ReadFilms(if (args.Count > 0) args[0] else "data/films.csv"))?) {
+    Console.Print($"{film.Year} {film.Title}");
+}
+
+test "a test is handed nothing" {
+    Assert.Equal(args.Count, 0);
+}

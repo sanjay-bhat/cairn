@@ -691,10 +691,17 @@ pub fn request(input: &str) -> Reply {
             let quoted =
                 |l: Vec<String>| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
             granted.push_str(&format!(
-                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}]",
+                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}],\"files\":{}",
                 quoted(codegen::declared_uses(&wasm)),
                 quoted(codegen::parents_lines(&wasm)),
-                quoted(codegen::extern_modules(&wasm))
+                quoted(codegen::extern_modules(&wasm)),
+                match codegen::uses_files(&wasm) {
+                    true => format!(
+                        "[{}]",
+                        quoted(cairn_compiler::manifest::PROGRAM.map(String::from).to_vec())
+                    ),
+                    false => "null".into(),
+                }
             ));
             let types = cairn_compiler::dts::declarations(
                 &wasm,
@@ -735,7 +742,7 @@ pub fn request(input: &str) -> Reply {
                     let all: Vec<String> = given
                         .iter()
                         .chain(missing)
-                        .map(|c| json_str(if c == "Env" { "Env(NAME)" } else { c }))
+                        .map(|c| json_str(&cairn_compiler::testing::grant_of(c)))
                         .collect();
                     format!(
                         "grant it in the plugin's configuration: `cairn({{ grant: [{}] }})`",

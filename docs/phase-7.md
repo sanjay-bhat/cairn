@@ -19,7 +19,7 @@ The phase ends with a security audit and a readiness score by independent agents
 
 | Milestone | Status |
 |---|---|
-| M1. Files and arguments | Begun (27 December 2026) |
+| M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Its security review is next |
 | M2. Traces and costs | Not begun |
 | M3. Evals | Not begun |
 | M4. A real application | Not begun |
@@ -34,7 +34,7 @@ The phase ends with a security audit and a readiness score by independent agents
 
 ## What has to be settled on the way
 
-- **The size of an AI program.** The three measured ones are 146,139, 162,045 and 163,804 bytes unpacked, of 163,840 allowed ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)). A conversation has 36 bytes left, so M2 can't add its trace to one without taking something out or raising the limit. M2 starts by measuring what can go. If the limit has to move, that is the maintainer's decision, with the numbers beside it.
+- **The size of an AI program.** The three measured ones are 146,113, 162,019 and 163,778 bytes unpacked, of 163,840 allowed ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)). A conversation has 62 bytes left, so M2 can't add its trace to one without taking something out or raising the limit. M2 starts by measuring what can go. If the limit has to move, that is the maintainer's decision, with the numbers beside it.
 - **An eval from recordings tests the program, not the model.** Change a prompt and its recorded answers are stale: `cairn eval` has to say "this was never asked", not pass. So M3's test above needs a new recording to come with the pull request, made with a key by whoever changed the prompt. The report has to say plainly which of the two it measured.
 - **What a trace may hold.** Prompts and rows are people's words. The default is names, sizes and counts.
 - **Money.** Prices change, so Cairn ships none. A project writes them in `cairn.toml`, and a cost without a price is said as tokens only.

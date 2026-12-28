@@ -669,18 +669,22 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
 
 /// The loader, with `llm.mjs` read into it where it says `@join llm` (decision 0114). That
 /// one is a file of its own, whose `export`s are for `scripts/test-llm.mjs`: joined, its names
-/// are the loader's. So is `mcp.mjs` (decision 0127, `tests/host/mcp-server.mjs`). `db.mjs` goes in where it says `@join db` (decision 0113), without what it
+/// are the loader's. So is `mcp.mjs` (decision 0127, `tests/host/mcp-server.mjs`), and
+/// `files.mjs` (decision 0132, `scripts/test-files.mjs`). `db.mjs` goes in where it says `@join db` (decision 0113), without what it
 /// needs only alone and what only `cairn db` uses, and before it, between two `@text` lines, what
 /// a process of its own runs (decision 0123): `as_shipped` makes one string of that.
 fn whole_loader() -> &'static str {
     static WHOLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     WHOLE.get_or_init(|| {
-        let mut out = String::with_capacity(LOADER.len() + LLM.len() + MCP.len());
+        let mut out = String::with_capacity(LOADER.len() + LLM.len() + MCP.len() + FILES.len());
+        let files = joined(&without_region(FILES, "files-alone", ""));
         for line in LOADER.lines() {
             let part = if line.starts_with("// @join llm") {
                 LLM
             } else if line.starts_with("// @join mcp") {
                 MCP
+            } else if line.starts_with("// @join files") {
+                &files
             } else {
                 out.push_str(line);
                 out.push('\n');
@@ -704,6 +708,8 @@ fn whole_loader() -> &'static str {
 const LOADER: &str = include_str!("loader.mjs");
 const LLM: &str = include_str!("llm.mjs");
 const MCP: &str = include_str!("mcp.mjs");
+/// The files' half of the loader (decision 0132), a file of its own too.
+const FILES: &str = include_str!("files.mjs");
 const DB_SQLITE: &str = include_str!("db-sqlite.mjs");
 const DB_ENGINE: &str = include_str!("db-engine.mjs");
 const DB: &str = include_str!("db.mjs");
@@ -756,7 +762,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 17], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 20], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -797,13 +803,18 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
         .any(|l| l.contains("\"export\":"));
     // `Std.Db`'s database (decision 0113).
     let db = own.iter().any(|m| m == "cairn:db");
+    // `Std.Fs`'s files (decision 0132).
+    let files = own.iter().any(|m| m == "cairn:files");
+    // `args`, and what is piped in (decision 0132).
+    let args = own.iter().any(|m| m == "cairn:args");
+    let stdin = own.iter().any(|m| m == "cairn:stdin");
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .entry([
             logs, host, json, http, requests, serve, bindings, crypto, dom, env, llm, steps,
-            db, streams, lends, mcp, offers,
+            db, streams, lends, mcp, offers, files, args, stdin,
         ])
         .or_insert_with(|| {
             let mut src = whole_loader().to_string();
@@ -831,6 +842,17 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                 for region in DB_REGIONS {
                     src = without_region(&src, region, "");
                 }
+            }
+            if !files {
+                for region in FILES_REGIONS {
+                    src = without_region(&src, region, "");
+                }
+            }
+            for region in ARGS_REGIONS.iter().filter(|_| !args) {
+                src = without_region(&src, region, "");
+            }
+            for region in STDIN_REGIONS.iter().filter(|_| !stdin) {
+                src = without_region(&src, region, "");
             }
             if !logs {
                 src = without_region(&src, "logs", "const makeLogs = () => ({});");
@@ -953,6 +975,32 @@ const DB_REGIONS: [&str; 9] = [
     "db-ready",
 ];
 
+/// The regions of the loader only a module that uses files has.
+const FILES_REGIONS: [&str; 10] = [
+    "files-help",
+    "files-both",
+    "files",
+    "files-own",
+    "files-options",
+    "files-ready",
+    "files-hooks",
+    "files-given",
+    "files-flag",
+    "files-give",
+];
+
+/// Those only a module that reads its `args` has.
+const ARGS_REGIONS: [&str; 5] = [
+    "args",
+    "args-options",
+    "args-hooks",
+    "args-flag",
+    "args-give",
+];
+
+/// Those only a module that reads what is piped into it has.
+const STDIN_REGIONS: [&str; 4] = ["stdin", "stdin-options", "stdin-ready", "stdin-hooks"];
+
 /// The regions of the `http` region that only a module with `Std.Http` has, and what stands
 /// in the place of each (decision 0007).
 const HTTP_REGIONS: [(&str, &str); 6] = [
@@ -969,8 +1017,9 @@ const HTTP_REGIONS: [(&str, &str); 6] = [
 ];
 
 /// The regions no program's loader has: how a test's model answers from a recording
-/// (decision 0115), and how a test gets a database of its own (decision 0113).
-const TEST_REGIONS: [&str; 8] = [
+/// (decision 0115), and how a test gets a database (decision 0113) and files (decision 0132)
+/// of its own.
+const TEST_REGIONS: [&str; 11] = [
     "llm-test",
     "llm-kit",
     "llm-asks",
@@ -979,6 +1028,9 @@ const TEST_REGIONS: [&str; 8] = [
     "db-test",
     "db-memory",
     "db-tables",
+    "files-test",
+    "files-tests",
+    "files-late",
 ];
 
 /// Whether the module imports a function of the loader's whose name starts with `prefix`.
@@ -1281,11 +1333,45 @@ mod loader_tests {
         for part in ["const lend =", "hooks.lent(d.fn)"] {
             assert!(has(&lending, part) && !has(&asking, part), "{part}");
         }
+        // Files, `args` and the input each go with a binding of their own module's (decision
+        // 0132).
+        let bind = |module: &str, js: &str| {
+            format!("{{\"name\":\"X\",\"module\":\"cairn:{module}\",\"js\":\"{js}\",\"params\":[],\"ret\":\"void\"}}")
+        };
+        let (text, args, line) = (
+            bind("files", "text"),
+            bind("args", "args"),
+            bind("stdin", "line"),
+        );
+        for (own, parts) in [
+            (
+                &text,
+                &["OWN_FILES", "filesReady(", "--program", "`Fs.${half}`"][..],
+            ),
+            (
+                &args,
+                &[
+                    "OWN_MODULES[\"cairn:args\"]",
+                    "options.args",
+                    "is no option",
+                ],
+            ),
+            (&line, &["makeStdin(", "STDIN_MOST", "options.input"]),
+        ] {
+            for part in parts {
+                assert!(has(&with(&bare, &[own.as_str()]), part), "{part}");
+                for other in [&text, &args, &line].iter().filter(|o| **o != own) {
+                    assert!(!has(&with(&bare, &[other.as_str()]), part), "{part}");
+                }
+                assert!(!has(&asking, part) && !has(&silent, part), "{part}");
+            }
+        }
         // A program that uses every part has the whole loader, but for what is a test's.
         let every = with(
             &all,
             &[
-                send, next, digest, find, get, ask, step, open, read, ticks, each,
+                send, next, digest, find, get, ask, step, open, read, ticks, each, &text, &args,
+                &line,
             ],
         );
         for part in ["llmKit", "options.asks", "hooks.asks", "[Replay("] {
@@ -1326,6 +1412,9 @@ mod loader_tests {
             "mcp-given",
         ]
         .iter()
+        .chain(&FILES_REGIONS)
+        .chain(&ARGS_REGIONS)
+        .chain(&STDIN_REGIONS)
         .chain(&LLM_REGIONS)
         .chain(&AGENT_REGIONS)
         .chain(&STREAM_REGIONS)
@@ -1365,6 +1454,8 @@ mod loader_tests {
             declared(LOADER),
             declared(LLM),
             declared(&joined(&without_region(DB, "db-alone", ""))),
+            declared(&joined(&without_region(FILES, "files-alone", ""))),
+            declared(MCP),
         ];
         // The database's other two are a module of their own.
         let engine = [declared(&joined(DB_SQLITE)), declared(&joined(DB_ENGINE))];

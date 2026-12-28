@@ -938,6 +938,14 @@ Decision 131 is about a to-do list. Phase 7's had fourteen things on it, each pu
 
 So the list was read out loud, slowly, and four things were left. Read a file. Say what you did and what it cost. Mark your own homework honestly. And then build one real thing with all of it: a program that recommends films, for a person who watches films, which has the great advantage over every example so far that somebody will notice when it's wrong.
 
+Decision 132 is the one where Cairn learns to open a file, on a language's hundred-and-thirty-second try. In our defence, opening a file is easy. Opening *only the files you were told you could* is where the bodies are buried.
+
+Picture a night guard with one instruction: visitors may use the reading room, nothing else. The usual guard checks the sign on the door, nods, turns the handle and waves you in. So bring a friend, and have the friend swap the signs while the guard is nodding. This is a real attack with a real name, and we built it in the lab to see whether it works on a guard of the usual kind. On GitHub's Linux machine it worked 456 times before the kettle boiled.
+
+Ours doesn't read signs. It puts a foot in the door and keeps it there. You may swap every sign in the building; the foot is still in the reading room. On Linux and on a Mac, that is the end of the story. On Windows there is no way to keep a foot in a door, so the guard looks at the room again after opening it and before letting anyone touch anything. Nobody reads a page they shouldn't. Somebody very quick could, perhaps, get an empty box left in the corridor. We wrote that down where people will find it, because a guard who says "nothing can ever happen" is the one to worry about.
+
+And one rule nobody asked for: a program may not be given a folder to write in if its own rulebook is in there. We have all seen that film.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

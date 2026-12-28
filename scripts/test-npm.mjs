@@ -19,8 +19,8 @@ const root = resolve(import.meta.dirname, "..");
 const at = process.argv.indexOf("--cairn");
 const cairn = resolve(at > 0 ? process.argv[at + 1] : join(root, "target/release/cairn"));
 const npm = join(root, "npm/cairn-lang/cli.mjs");
-const native = (args, cwd) => spawnSync(cairn, args, { cwd, encoding: "utf8" });
-const ours = (args, cwd) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8" });
+const native = (args, cwd, input) => spawnSync(cairn, args, { cwd, encoding: "utf8", input });
+const ours = (args, cwd, input) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8", input });
 const bad = [];
 // npm's hints say `npx --no-install cairn ...` where the native command's say `cairn ...`:
 // the package called `cairn` on npm is another project's. Nothing else may differ.
@@ -48,6 +48,22 @@ const same = (what, a, given) => {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
+}
+
+// Files, the words after `--` and the input (decision 0132): `tests/host/notes.mjs`, held to
+// what the native command said.
+{
+  const program = join(root, "tests/host/notes.crn");
+  const r = spawnSync(process.execPath, [join(root, "tests/host/notes.mjs"), "--", process.execPath, npm, "run", program], { encoding: "utf8" });
+  const [said, want] = [plain(r).stdout.replaceAll(program.replaceAll("\\", "/"), "notes.crn") + r.stderr, readFileSync(join(root, "tests/host/notes-run.txt"), "utf8")];
+  const line = want.split("\n").findIndex((l, i) => l !== said.split("\n")[i]);
+  if (said !== want) bad.push(`run, files, words and an input, line ${line + 1}: native ${want.split("\n")[line]}, npm ${said.split("\n")[line]}`);
+  const at = mkdtempSync(join(tmpdir(), "cairn-words-"));
+  writeFileSync(join(at, "a.crn"), 'void Main(List<string> args) => Console.Print(args);\n');
+  for (const words of [["a.crn", "--", "--help"], ["a.crn", "b"], ["a.crn", "--", "--grant", "Net"]]) same(`run ${words.join(" ")}`, native(["run", ...words], at), ours(["run", ...words], at));
+  // What follows `--` is never the file, nor an option's value.
+  for (const words of [["--", "a.crn"], ["a.crn", "--grant", "--", "x"]]) for (const [who, r] of [["native", native(["run", ...words], at)], ["npm", ours(["run", ...words], at)]]) if (r.status !== 2 || r.stdout !== "") bad.push(`run ${words.join(" ")}, ${who}: exit ${r.status}: ${r.stdout}${r.stderr}`);
+  rmSync(at, { recursive: true, force: true });
 }
 
 // What granting `Reveal` gives away is said with how to grant it, by both.
@@ -97,11 +113,15 @@ try {
       if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
     }
     built++;
-    const stdin = readFileSync(join(root, "tests/corpus/run", f), "utf8");
+    const text = readFileSync(join(root, "tests/corpus/run", f), "utf8");
     // Its records carry the time, which no two runs share.
-    if (/^\/\/@ (input|args)/m.test(stdin) || name === "log-records") continue;
+    if (name === "log-records") continue;
     const grant = grants[name] ? ["--grant", grants[name]] : [];
-    same(`run ${f}`, native(["run", ...grant, f], a), ours(["run", ...grant, f], b));
+    // What `tests/corpus/README.md` says a program may be handed (decision 0132).
+    const said = (key) => text.match(new RegExp(`^//@ ${key}: *(.*)$`, "m"))?.[1];
+    const words = said("args") === undefined ? [] : ["--", ...said("args").split(/\s+/)];
+    const input = (said("input") ?? "").replaceAll("\\r", "\r").replaceAll("\\n", "\n");
+    same(`run ${f}`, native(["run", ...grant, f, ...words], a, input), ours(["run", ...grant, f, ...words], b, input));
     ran++;
   }
 

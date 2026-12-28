@@ -44,7 +44,7 @@ All struct types of a module are in one recursive type group, so they can refer 
 | Smart TVs | Device-dependent | | Tizen, webOS and Android TV web apps, where the browser engine supports Wasm GC |
 | Apple TV, smart watches | Not planned | | No Wasm GC engine available to apps |
 
-A host provides the imports for the capabilities it grants, chooses model providers for `Llm` and a directory for `Fs`, and refuses to load a program that declares capabilities it won't grant.
+A host provides the imports for the capabilities it grants, chooses model providers for `Llm` and the folders `Fs` reaches, and refuses to load a program that declares capabilities it won't grant.
 
 **A host is promised only when CI runs a program on it** ([decision 0046](../docs/decisions/0046-hosts.md)): one with an `await` and a stream in it, unchanged on each: headless Chrome and Firefox, Safari itself on a macOS runner, Node, Deno and `workerd`. The table's third column is what CI's `hosts` job runs today. Since milestone 5 that program, `tests/corpus/run/streams.crn`, runs on every host but Node 22, with five more that wait, and Node 22 must refuse all six; two programs that are `async` but never pause, one awaiting only calls and one making a stream it never pulls, run on every host, Node 22 included.
 
@@ -174,6 +174,75 @@ Result<Secret<string>, EnvError> Key() uses Env => Env.Secret("STRIPE_KEY");
 
 **What this doesn't promise:** a service that repeats a key in some other form (reversed, in halves, as hex) gets past the host, a key used within its host can do all it can do there, and a binding's JavaScript has the host's whole power.
 
+## Files
+
+Built in Phase 7 ([decision 0132](../docs/decisions/0132-files-arguments-and-input.md)), on Node, Deno and Bun. A browser and an edge worker have no files, and refuse a program that uses them when it loads.
+
+```cairn
+using Std.Fs;
+
+uses Fs;
+
+// cairn run --grant "Fs.Read(./data),Fs.Write(./out)" titles.crn
+let titles: List<string> = [];
+await foreach (line in Fs.Lines("data/films.csv")) {
+    if ((line?).Split(",") is [title, _]) {
+        titles.Add(title);
+    }
+}
+(await Fs.WriteText("out/titles.txt", titles.Join("\n")))?;
+```
+
+- **Reading, `Fs.Read`:** `ReadText` and `ReadBytes` give a whole file, `Lines` a stream of its lines, `List` what is in a folder, by name, and `Info` a file's size and when it changed, or `None`. **Changing, `Fs.Write`:** `WriteText` and `WriteBytes` put a whole file in place of what was there, `AppendText` adds at its end, `MakeFolder` makes one and those above it, and `Delete` takes away a file, or a folder with nothing in it.
+- **Each gives a `Result`,** with `FsError`: `NotFound(Path)`, `Refused(Why)`, `NotText(Path)`, `TooLarge(Limit)` or `Failed(Why)`. Text is UTF-8. A file that isn't is `NotText`, never text with holes in it.
+- **A path** is relative to the project's folder, or to where the command is run for a program that is one file, or absolute. It has to be in a folder the run was granted ([chapter 3](03-permissions.md#at-run-time)).
+- **`Fs.In("pages")` is a `Folder`,** with the same calls. No name given to it leads out: `Fs.In("pages").ReadText(name)` is safe with a `name` that a visitor sent. It grants nothing by itself.
+- **A save takes the old file's place whole.** Whoever reads meanwhile finds the old one or the new one. Its permissions stay as they were.
+- **What isn't reached in a granted folder:**
+  - anything through a link, wherever it leads. The granted folder may be a link itself; where it leads is settled before the program runs;
+  - a name that starts with a dot, unless the grant names it (`Fs.Read(./data/.cache)`), and `List` leaves it out;
+  - what isn't a file or a folder: a pipe, a device. The program isn't made to wait for one;
+  - the project's database, under any name: only `Std.Db` opens it ([chapter 8](08-databases.md));
+  - on Windows, a name the system reads as another: `NUL`, `a.txt:hidden`, `a.txt.`, `ENV~1`.
+- **What a folder granted to write may not hold:** `cairn.toml`, `package.json`, `package-lock.json`, `node_modules`, `.git`, `AGENTS.md`, the project's `src`, `tests` and `migrations`, the program, and the JavaScript it is handed. A program that could change those could change what its next run is granted. Such a run is refused before it starts.
+- **Limits:** 64 MiB for a file read or written whole, 1 MiB for a line, 100,000 names for a folder.
+- **While another program changes the folder:** on Linux and macOS a folder is held by what is open and not by its name, so one that is swapped for a link gives nothing from outside and has nothing changed there. On Windows, what was opened is compared with its name before a byte is read or written: nothing outside is read, listed or overwritten, and a swap at that very moment could have an empty file or folder made elsewhere, or a file taken away. [The threat model](../docs/threat-model.md) says what else isn't held.
+- **In `cairn test`,** each test has a folder of its own, with a copy of the project's `tests/files` in it, where its paths start. No grant is asked for, and what it changes is gone afterwards.
+- **From JavaScript:** `instantiate({ grant: ["Fs.Read(./data)"], files: { folder: "/srv/shop" } })`. `folder` is where paths and grants start, this process's own if it isn't said; `program` is a list of what no grant to write may hold besides the names above.
+
+## What a program is handed
+
+**Its arguments** are what follows `--`, as `args` or as `Main`'s one parameter ([chapter 1](01-syntax.md#source-files)). They need no permission.
+
+```text
+cairn run --grant "Fs.Read(./data)" films.crn -- data/films.csv 1979
+node films.mjs --grant "Fs.Read(./data)" -- data/films.csv 1979
+```
+
+- **Nothing after `--` is read as an option,** by either command or by a built program, whether or not it uses `args`: a script may hand on a text it was given.
+- A built program that uses `args` refuses a word before `--` that is no option (exit code 2), and `cairn run` refuses a second file. A forgotten `--` isn't passed over.
+- From JavaScript: `instantiate({ args: ["data/films.csv"] })`. Every instance a server makes gets a list of its own, and a handler may not change it (C0295).
+- In `cairn test` it is empty.
+
+**Its input** is what is typed or piped in, with `uses Stdin`:
+
+```cairn
+uses Stdin;
+
+var longest = "";
+while (await Console.ReadLine() is Some(line)) {
+    if (line.Length > longest.Length) {
+        longest = line;
+    }
+}
+Console.Print(longest);
+```
+
+- `Console.ReadLine()` gives a `string?`: the next line without its line break, or `None` once there is no more. `Console.ReadAll()` gives all that is left.
+- It is read only when asked for. Two tasks that ask take turns, and a line one of them has given up on (`Time.WithTimeout`) stays for the next.
+- It is UTF-8: a byte that isn't becomes `U+FFFD`, and a mark at its start is left out. A line, or all that is left, of more than 64 MB is a panic.
+- From JavaScript a text can stand in for it: `instantiate({ input: "one\ntwo" })`. A host with no input, as a browser, has to give one. In `cairn test` it is empty.
+
 ## Logs
 
 ```cairn
@@ -259,7 +328,7 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
   | `Std.Crypto` | Hashing, and verifying a signature | none |
   | `Std.Tools` | What the files `cairn tools` generates are written over: a tool's arguments as JSON, its answer read as its type ([chapter 5](05-ai.md#code-mode)); each tool's binding declares its own capability | none |
 
-  `Fs` comes after v0.1.
+  | `Std.Fs` | Files in the folders a grant names ([Files](#files)) | `Fs`, or one of its two |
 - **A namespace is Cairn code over a few of the host's own functions** ([decision 0077](../docs/decisions/0077-time-and-randomness.md)): `Std.Time` and `Std.Random` are files of Cairn carried in the compiler, joined to a program that opens them with `using`. Only their own code reaches the host, through calls no program can write. A file that doesn't open a namespace doesn't see its types (C0202 says which `using` to add), and a program that declares a type of one of its names has its own. In `cairn test` the clock is virtual, starting at 2026-01-01T00:00:00Z and moving only when every task waits, and the generator is seeded, so a test of time or chance gives one answer, at once.
 
   ```cairn

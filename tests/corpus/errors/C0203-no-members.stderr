@@ -32,7 +32,7 @@ error[C0203]: `Console` has no member `Nope`
   --> errors/C0203-no-members.crn:13:13
    |
 13 |     Console.Nope("x");
-   |             ^^^^ it has `Print` and `Write`
+   |             ^^^^ it has `Print`, `Write`, `ReadLine` and `ReadAll`
 
 error[C0203]: `Bytes` has no member `Print`
   --> errors/C0203-no-members.crn:14:11

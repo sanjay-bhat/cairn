@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 use crate::check::symbols::suggest;
 use crate::check::ty::Ty;
 use crate::diag::{file_base, Diagnostic, Edit, Span, MAX_USER_FILES};
-use crate::syntax::ast::{File, ItemKind, TopDecl};
+use crate::syntax::ast::{File, FnBody, ItemKind, TopDecl};
 
 pub struct Namespace {
     /// As a `using` names it: `Std.Time`.
@@ -34,28 +34,14 @@ pub struct Namespace {
 
 /// Namespaces that are designed, or asked for by the roadmap, and aren't there yet: what
 /// each will be for, and what a program does until then.
-const PLANNED: &[(&str, &str, &str)] = &[
-    (
-        "Std.Kv",
-        "a store the host keeps",
-        "JavaScript keeps it and passes in what is needed",
-    ),
-    (
-        "Std.Fs",
-        "files",
-        "JavaScript reads the file and passes its text to a `public` function",
-    ),
-];
+const PLANNED: &[(&str, &str, &str)] = &[(
+    "Std.Kv",
+    "a store the host keeps",
+    "JavaScript keeps it and passes in what is needed",
+)];
 
 /// What other languages, or a guess, call one of those.
-const PLANNED_WORDS: &[(&str, &str)] = &[
-    ("Io", "Std.Fs"),
-    ("File", "Std.Fs"),
-    ("Files", "Std.Fs"),
-    ("FileSystem", "Std.Fs"),
-    ("Path", "Std.Fs"),
-    ("Cache", "Std.Kv"),
-];
+const PLANNED_WORDS: &[(&str, &str)] = &[("Cache", "Std.Kv")];
 
 /// What needs no `using`, by the name someone might look for it under.
 const ALWAYS_THERE: &[&str] = &[
@@ -95,6 +81,11 @@ const HERE_AS: &[(&str, &str)] = &[
     ("Hash", "Std.Crypto"),
     ("Security", "Std.Crypto"),
     ("Html", "Std.Dom"),
+    ("Io", "Std.Fs"),
+    ("File", "Std.Fs"),
+    ("Files", "Std.Fs"),
+    ("FileSystem", "Std.Fs"),
+    ("Path", "Std.Fs"),
     ("Environment", "Std.Env"),
     ("Process", "Std.Env"),
     ("Serialization", "Std.Json"),
@@ -192,7 +183,7 @@ pub const FIRST_FILE: usize = MAX_USER_FILES;
 
 /// How many there are. The compiler's own tests have one more, which gives them a schema
 /// and reads an answer as `Std.Ai` does.
-const COUNT: usize = if cfg!(test) { 15 } else { 14 };
+const COUNT: usize = if cfg!(test) { 17 } else { 16 };
 
 pub static NAMESPACES: [Namespace; COUNT] = [
     Namespace {
@@ -310,15 +301,55 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         names: &["Mcp"],
         always: false,
     },
+    // Files, in the folders a run was granted (decision 0132).
+    Namespace {
+        path: "Std.Fs",
+        file: FIRST_FILE + 14,
+        src: include_str!("../std/fs.crn"),
+        names: &["Fs", "FsError", "FileInfo", "FolderEntry", "Folder"],
+        always: false,
+    },
+    // `args`, `Console.ReadLine()` and `Console.ReadAll()` (decision 0132), which no program
+    // names as anything of this file's.
+    Namespace {
+        path: "Std.Input",
+        file: FIRST_FILE + 15,
+        src: include_str!("../std/console.crn"),
+        names: &[],
+        always: true,
+    },
     #[cfg(test)]
     Namespace {
         path: "Std.SchemaTest",
-        file: FIRST_FILE + 14,
+        file: FIRST_FILE + 16,
         src: crate::schema::tests::LIBRARY,
         names: &["SchemaTest"],
         always: false,
     },
 ];
+
+/// The type that has what is behind `args`, `Console.ReadLine()` and `Console.ReadAll()`, under
+/// the name it is read by (`parsed`), which no program can write.
+pub const INPUT: &str = "the library's Input";
+
+/// `let args = ...;`, the statement the entry file has before its own when it reads `args`
+/// (decision 0132): the first of `Input.Args`'s, whose type its own check found.
+pub fn args_statement() -> Option<&'static crate::syntax::ast::Stmt> {
+    let ns = NAMESPACES.iter().find(|ns| ns.path == "Std.Input")?;
+    parsed(ns).decls.iter().find_map(|d| {
+        let TopDecl::Item(item) = d else { return None };
+        let ItemKind::Class(c) = &item.kind else {
+            return None;
+        };
+        c.members.iter().find_map(|m| match &m.kind {
+            ItemKind::Function(f) if f.name.name == "Args" => match f.body.as_ref()? {
+                FnBody::Block(b) => b.stmts.first(),
+                _ => None,
+            },
+            _ => None,
+        })
+    })
+}
 
 /// The methods of the standard namespaces whose type parameter is a value that is written
 /// as JSON or read from it (decision 0078), by the type they belong to and their name: a
@@ -774,12 +805,19 @@ mod tests {
         );
         assert_eq!(fix("Std.Banana"), ("C0240", None));
         assert_eq!(fix("Std"), ("C0240", None));
-        for path in ["Std.Fs", "Std.Kv", "Std.IO", "Std.Cache"] {
+        for path in ["Std.Kv", "Std.Cache"] {
             let d = said(path).unwrap();
             assert!(crate::codegen::later_phase_gap(&d), "{path}: {d:?}");
             assert!(d.fixes.is_empty(), "{path}");
         }
-        assert_eq!(said("Std.IO").unwrap().message, "`Std.Fs` isn't there yet");
+        assert_eq!(
+            said("Std.Cache").unwrap().message,
+            "`Std.Kv` isn't there yet"
+        );
+        assert_eq!(
+            fix("Std.IO"),
+            ("C0240", Some(("change it to `Std.Fs`".into(), false)))
+        );
         // One that has been built comes off the list of those that aren't there.
         for (path, ..) in PLANNED {
             assert!(NAMESPACES.iter().all(|ns| ns.path != *path), "{path}");

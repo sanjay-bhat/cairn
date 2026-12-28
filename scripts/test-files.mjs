@@ -107,35 +107,35 @@ const LINK = /no link in a granted folder is followed/;
 test("files are written, read, listed, added to and taken away", async () => {
   const root = project();
   const f = await opened(root);
-  same(await f.text("data/a.txt", ""), "inside");
-  same(await f.text("./data/deep/../a.txt", ""), "inside");
-  same(await f.text(join(root, "data", "a.txt"), ""), "inside");
-  await f.write("data/b.txt", "", "né\n");
-  same(await f.text("data/b.txt", ""), "né\n");
-  await f.write("data/b.txt", "", new Uint8Array([1, 0, 255]));
-  same([...(await f.bytes("data/b.txt", ""))], [1, 0, 255]);
-  await f.append("data/log.txt", "", "one\n");
-  await f.append("data/log.txt", "", "two\n");
-  same(await f.text("data/log.txt", ""), "one\ntwo\n");
-  await f.folder("data/x/y/z", "");
-  await f.folder("data/x/y/z", "");
-  await f.write("data/x/y/z/c.txt", "", "");
-  same(await f.text("data/x/y/z/c.txt", ""), "");
-  same(await f.list("data", ""), ["a.txt", "b.txt", "deep.home/", "deep/", "log.txt", "x/"]);
-  const [size, changed, folder] = await f.info("data/log.txt", "");
-  yes(size === 8n && Math.abs(Number(changed) - Date.now()) < 60_000 && folder === false, `it says ${size}, ${changed}, ${folder}`);
-  same([(await f.info("data", ""))[2], (await f.info("data/deep", ""))[2], await f.info("data/none", ""), await f.info("data/none/x", "")], [true, true, null, null]);
-  await f.remove("data/log.txt", "");
-  await fails(f.remove("data/log.txt", ""), "NotFound", /^data\/log\.txt$/);
-  await fails(f.remove("data/x", ""), "Refused", /something in it/);
-  await fails(f.remove("data", ""), "Refused", /the folder this run was granted/);
-  for (const at of ["data/x/y/z/c.txt", "data/x/y/z", "data/x/y", "data/x"]) await f.remove(at, "");
-  await fails(f.text("data/none.txt", ""), "NotFound", /^data\/none\.txt$/);
-  await fails(f.text("data/deep", ""), "Refused", /is a folder/);
-  await fails(f.text("data/a.txt/b", ""), windows ? "NotFound" : "Refused");
-  await fails(f.list("data/a.txt", ""), "Refused", /isn't a folder/);
-  await fails(f.folder("data/a.txt", ""), "Refused", /isn't a folder/);
-  await fails(f.write("data/deep", "", "x"), "Refused", /is a folder/);
+  same(await f.text("data/a.txt", []), "inside");
+  same(await f.text("./data/deep/../a.txt", []), "inside");
+  same(await f.text(join(root, "data", "a.txt"), []), "inside");
+  await f.write("data/b.txt", [], "né\n");
+  same(await f.text("data/b.txt", []), "né\n");
+  await f.write("data/b.txt", [], new Uint8Array([1, 0, 255]));
+  same([...(await f.bytes("data/b.txt", []))], [1, 0, 255]);
+  await f.append("data/log.txt", [], "one\n");
+  await f.append("data/log.txt", [], "two\n");
+  same(await f.text("data/log.txt", []), "one\ntwo\n");
+  await f.folder("data/x/y/z", []);
+  await f.folder("data/x/y/z", []);
+  await f.write("data/x/y/z/c.txt", [], "");
+  same(await f.text("data/x/y/z/c.txt", []), "");
+  same(await f.list("data", []), ["a.txt", "b.txt", "deep.home/", "deep/", "log.txt", "x/"]);
+  const [size, changed, folder] = await f.info("data/log.txt", []);
+  yes(size === 8n && Math.abs(Number(changed) - Date.now()) < 60_000 && folder === 0n, `it says ${size}, ${changed}, ${folder}`);
+  same([(await f.info("data", []))[2], (await f.info("data/deep", []))[2], await f.info("data/none", []), await f.info("data/none/x", [])], [1n, 1n, null, null]);
+  await f.remove("data/log.txt", []);
+  await fails(f.remove("data/log.txt", []), "NotFound", /^data\/log\.txt$/);
+  await fails(f.remove("data/x", []), "Refused", /something in it/);
+  await fails(f.remove("data", []), "Refused", /the folder this run was granted/);
+  for (const at of ["data/x/y/z/c.txt", "data/x/y/z", "data/x/y", "data/x"]) await f.remove(at, []);
+  await fails(f.text("data/none.txt", []), "NotFound", /^data\/none\.txt$/);
+  await fails(f.text("data/deep", []), "Refused", /is a folder/);
+  await fails(f.text("data/a.txt/b", []), "Refused");
+  await fails(f.list("data/a.txt", []), "Refused", /isn't a folder/);
+  await fails(f.folder("data/a.txt", []), "Refused", /isn't a folder/);
+  await fails(f.write("data/deep", [], "x"), "Refused", /is a folder/);
   // Nothing is left of what was written beside its place.
   same(fs.readdirSync(join(root, "data")).sort(), ["a.txt", "b.txt", "deep", "deep.home"]);
 });
@@ -144,29 +144,29 @@ test("a file is read a line at a time, whatever its size, and closed", async () 
   const root = project();
   const f = await opened(root);
   const lines = async (name) => {
-    const id = await f.open(name, "");
+    const id = await f.open(name, []);
     const out = [];
     for (let got; (got = await f.lines(id)) !== null; ) out.push(...got);
     same(await f.lines(id), null);
     return out;
   };
   const many = Array.from({ length: 30_000 }, (_, i) => `é${i}`);
-  await f.write("data/many.txt", "", many.join("\r\n"));
+  await f.write("data/many.txt", [], many.join("\r\n"));
   same(await lines("data/many.txt"), many);
   for (const [text, want] of [["", []], ["\n", [""]], ["a\n\nb\n", ["a", "", "b"]], ["\ufeffa", ["a"]]]) {
     fs.writeFileSync(join(root, "data/l.txt"), text);
     same(await lines("data/l.txt"), want, JSON.stringify(text));
   }
-  await f.write("data/long.txt", "", "x".repeat(1024 * 1024 + 1));
+  await f.write("data/long.txt", [], "x".repeat(1024 * 1024 + 1));
   await fails(lines("data/long.txt"), "TooLarge", /^1048576$/);
   fs.writeFileSync(join(root, "data/odd.txt"), Buffer.from([0x61, 0xff]));
   await fails(lines("data/odd.txt"), "NotText", /^data\/odd\.txt$/);
-  await fails(f.text("data/odd.txt", ""), "NotText");
+  await fails(f.text("data/odd.txt", []), "NotText");
   // One that ends in the middle of a letter.
   fs.writeFileSync(join(root, "data/cut.txt"), Buffer.from([0x61, 0xc3]));
   await fails(lines("data/cut.txt"), "NotText");
   // Left in the middle, it is closed when the run ends.
-  const id = await f.open("data/many.txt", "");
+  const id = await f.open("data/many.txt", []);
   await f.lines(id);
   await f.end();
   same(await f.lines(id), null);
@@ -178,20 +178,20 @@ test("a save takes the old one's place whole, and keeps who may read it", async 
   const at = join(root, "data/a.txt");
   if (!windows) fs.chmodSync(at, 0o600);
   const before = fs.statSync(at).ino;
-  await f.write("data/a.txt", "", "new");
+  await f.write("data/a.txt", [], "new");
   yes(windows || fs.statSync(at).ino !== before, "it was written in its place");
   yes(windows || (fs.statSync(at).mode & 0o777) === 0o600, "others may read it now");
   // Whoever reads meanwhile has the one or the other.
   const [a, b] = ["a".repeat(300_000), "b".repeat(300_000)];
-  await f.write("data/a.txt", "", a);
+  await f.write("data/a.txt", [], a);
   let over = false;
   const reads = (async () => {
     while (!over) {
-      const got = await f.text("data/a.txt", "").catch((e) => (windows ? a : Promise.reject(e)));
+      const got = await f.text("data/a.txt", []).catch((e) => (windows ? a : Promise.reject(e)));
       yes(got === a || got === b, "half of one was read");
     }
   })();
-  for (let i = 0; i < 100; i++) await f.write("data/a.txt", "", i % 2 ? a : b).catch((e) => (windows && e.name === "Failed" ? undefined : Promise.reject(e)));
+  for (let i = 0; i < 100; i++) await f.write("data/a.txt", [], i % 2 ? a : b).catch((e) => (windows && e.name === "Failed" ? undefined : Promise.reject(e)));
   over = true;
   await reads;
 });
@@ -204,22 +204,26 @@ test("a path that leads out of the granted folder is refused", async () => {
   const out = ["out/s.txt", "../x", "data/../out/s.txt", "data/../../x", "..", ".", "", "/etc/passwd", join(root, "out/s.txt"), "database.txt", "data.txt", "dat"];
   if (windows) out.push("C:\\Windows\\win.ini", "\\\\localhost\\c$\\x", "\\\\?\\C:\\Windows\\win.ini", "C:s.txt", "data\\..\\out\\s.txt");
   for (const p of out) {
-    await fails(f.text(p, ""), "Refused", undefined, p);
-    await fails(f.write(p, "", "x"), "Refused", undefined, p);
-    await fails(f.info(p, ""), "Refused", undefined, p);
+    await fails(f.text(p, []), "Refused", undefined, p);
+    await fails(f.write(p, [], "x"), "Refused", undefined, p);
+    await fails(f.info(p, []), "Refused", undefined, p);
   }
-  await fails(f.text("data/a.txt\0.png", ""), "Refused", /zero character/);
-  const told = await fails(f.text("out/s.txt", ""), "Refused", /`Fs\.Read\(\.\/out\)`/);
+  await fails(f.text("data/a.txt\0.png", []), "Refused", /zero character/);
+  const told = await fails(f.text("out/s.txt", []), "Refused", /`Fs\.Read\(\.\/out\)`/);
   yes(!told.includes(root), "the message says where the project is");
 });
 
 test("reading and writing are granted apart", async () => {
   const root = project();
   const f = await opened(root, ["Fs.Read(./data)", "Fs.Write(./out)"]);
-  same(await f.text("data/a.txt", ""), "inside");
-  for (const p of [() => f.write("data/a.txt", "", "x"), () => f.append("data/a.txt", "", "x"), () => f.remove("data/a.txt", ""), () => f.folder("data/n", "")]) await fails(p, "Refused", /may not write/);
-  await f.write("out/n.txt", "", "x");
-  for (const p of [() => f.text("out/n.txt", ""), () => f.bytes("out/n.txt", ""), () => f.open("out/n.txt", ""), () => f.list("out", ""), () => f.info("out/n.txt", "")]) await fails(p, "Refused", /may not read/);
+  same(await f.text("data/a.txt", []), "inside");
+  for (const p of [() => f.write("data/a.txt", [], "x"), () => f.append("data/a.txt", [], "x"), () => f.remove("data/a.txt", []), () => f.folder("data/n", [])]) await fails(p, "Refused", /may not write/);
+  await f.write("out/n.txt", [], "x");
+  for (const p of [() => f.text("out/n.txt", []), () => f.bytes("out/n.txt", []), () => f.open("out/n.txt", []), () => f.list("out", []), () => f.info("out/n.txt", [])]) await fails(p, "Refused", /may not read/);
+  // What to grant is said of the file's own folder, from where a grant starts, and never the lot.
+  await fails(f.write("n.txt", ["data", "deep"], "x"), "Refused", /`data\/deep\/n\.txt`: its host would grant the folder with `Fs\.Write\(\.\/data\/deep\)`$/);
+  await fails(f.list("out", []), "Refused", /with `Fs\.Read\(\.\/out\)`$/);
+  await fails(f.text("a.txt", []), "Refused", /by folder, as in `Fs\.Read\(\.\/data\)`$/);
 });
 
 test("no link is followed, wherever it leads", async () => {
@@ -236,31 +240,31 @@ test("no link is followed, wherever it leads", async () => {
   const f = await opened(root);
   const files = ["data/link/s.txt", "data/link/sub/s.txt", "data/near/s.txt", ...(windows ? [] : ["data/l.txt", "data/m.txt", "data/dead.txt"])];
   for (const p of files) {
-    await fails(f.text(p, ""), "Refused", LINK, p);
-    await fails(f.bytes(p, ""), "Refused", LINK, p);
-    await fails(f.open(p, ""), "Refused", LINK, p);
-    await fails(f.info(p, ""), "Refused", LINK, p);
-    await fails(f.append(p, "", "x"), "Refused", LINK, p);
-    await fails(f.write(p, "", "x"), "Refused", LINK, p);
+    await fails(f.text(p, []), "Refused", LINK, p);
+    await fails(f.bytes(p, []), "Refused", LINK, p);
+    await fails(f.open(p, []), "Refused", LINK, p);
+    await fails(f.info(p, []), "Refused", LINK, p);
+    await fails(f.append(p, [], "x"), "Refused", LINK, p);
+    await fails(f.write(p, [], "x"), "Refused", LINK, p);
   }
-  await fails(f.write("data/link/new.txt", "", "x"), "Refused", LINK);
-  await fails(f.append("data/link/new.txt", "", "x"), "Refused", LINK);
+  await fails(f.write("data/link/new.txt", [], "x"), "Refused", LINK);
+  await fails(f.append("data/link/new.txt", [], "x"), "Refused", LINK);
   for (const p of ["data/link", "data/link/sub", "data/near"]) {
-    await fails(f.list(p, ""), "Refused", LINK, p);
-    await fails(f.folder(p, ""), "Refused", LINK, p);
-    await fails(f.remove(p, ""), "Refused", LINK, p);
+    await fails(f.list(p, []), "Refused", LINK, p);
+    await fails(f.folder(p, []), "Refused", LINK, p);
+    await fails(f.remove(p, []), "Refused", LINK, p);
   }
-  await fails(f.remove("data/link/s.txt", ""), "Refused", LINK);
-  await fails(f.remove("data/link/sub/s.txt", ""), "Refused", LINK);
-  await fails(f.write("data/link/sub/new.txt", "", "x"), "Refused", LINK);
-  await fails(f.folder("data/link/n", ""), "Refused", LINK);
-  same(await f.list("data", ""), ["a.txt", "deep.home/", "deep/"]);
+  await fails(f.remove("data/link/s.txt", []), "Refused", LINK);
+  await fails(f.remove("data/link/sub/s.txt", []), "Refused", LINK);
+  await fails(f.write("data/link/sub/new.txt", [], "x"), "Refused", LINK);
+  await fails(f.folder("data/link/n", []), "Refused", LINK);
+  same(await f.list("data", []), ["a.txt", "deep.home/", "deep/"]);
   same([fs.readdirSync(join(root, "out")).sort(), fs.readdirSync(join(root, "out/sub"))], [["s.txt", "sub"], ["s.txt"]]);
   for (const p of ["out/s.txt", "out/sub/s.txt"]) same(fs.readFileSync(join(root, p), "utf8"), "SECRET");
   same(fs.readFileSync(join(root, "data/deep/s.txt"), "utf8"), "inside");
   // The granted folder may be one itself: whoever granted it said so.
   const g = await opened(root, ["Fs.Read(./data/near)"]);
-  same(await g.text("data/near/s.txt", ""), "inside");
+  same(await g.text("data/near/s.txt", []), "inside");
 });
 
 // Another program swaps a folder for a link all the while.
@@ -296,13 +300,13 @@ test("a folder swapped for a link while it is read gives nothing from outside", 
   let good = 0;
   let names = 0;
   const n = await swapped(other, 3_000, async (i) => {
-    if (!windows) yes((await f.text("data/deep.flip/s.txt", "").catch(allowed)) === undefined, "a link was followed");
+    if (!windows) yes((await f.text("data/deep.flip/s.txt", []).catch(allowed)) === undefined, "a link was followed");
     if (i % 2) {
-      const got = await f.text("data/deep/s.txt", "").catch(allowed);
+      const got = await f.text("data/deep/s.txt", []).catch(allowed);
       yes(got === undefined || got === "inside", `it read ${got}`);
       if (got) good++;
     } else {
-      const got = await f.list("data/deep", "").catch(allowed);
+      const got = await f.list("data/deep", []).catch(allowed);
       if (got?.length) names++;
     }
   });
@@ -317,8 +321,8 @@ test("a folder swapped for a link while it is written to has nothing written out
   let good = 0;
   const n = await swapped(root, 3_000, async (i) => {
     const done = () => good++;
-    await f.write(`data/deep/w${i % 5}.txt`, "", "written").then(done, allowed);
-    await f.append(`data/deep/x${i % 5}.txt`, "", "written").then(done, allowed);
+    await f.write(`data/deep/w${i % 5}.txt`, [], "written").then(done, allowed);
+    await f.append(`data/deep/x${i % 5}.txt`, [], "written").then(done, allowed);
   });
   const out = fs.readdirSync(join(root, "out"));
   const held = out.filter((name) => name !== "s.txt" && fs.statSync(join(root, "out", name)).size > 0);
@@ -338,10 +342,10 @@ test("a folder swapped for a link has nothing made or taken away outside", async
   const n = await swapped(root, 3_000, async () => {
     const done = () => good++;
     // Both folders have one of that name.
-    await f.write("data/deep/s.txt", "", "inside").catch(allowed);
-    await f.remove("data/deep/s.txt", "").then(done, allowed);
-    await f.folder("data/deep/n", "").then(done, allowed);
-    await f.remove("data/deep/n", "").then(done, allowed);
+    await f.write("data/deep/s.txt", [], "inside").catch(allowed);
+    await f.remove("data/deep/s.txt", []).then(done, allowed);
+    await f.folder("data/deep/n", []).then(done, allowed);
+    await f.remove("data/deep/n", []).then(done, allowed);
     if (!fs.existsSync(secret)) lost++, fs.writeFileSync(secret, "SECRET");
   });
   const out = fs.readdirSync(join(root, "out")).filter((name) => name !== "s.txt");
@@ -356,11 +360,11 @@ test("what isn't a file is refused at once, and never waited for", async () => {
   execFileSync("mkfifo", [join(root, "data/pipe")]);
   const f = await opened(root);
   const from = Date.now();
-  for (const p of [() => f.text("data/pipe", ""), () => f.open("data/pipe", ""), () => f.info("data/pipe", ""), () => f.append("data/pipe", "", "x"), () => f.write("data/pipe", "", "x"), () => f.remove("data/pipe", "")]) await fails(p, "Refused", /isn't a file/);
+  for (const p of [() => f.text("data/pipe", []), () => f.open("data/pipe", []), () => f.info("data/pipe", []), () => f.append("data/pipe", [], "x"), () => f.write("data/pipe", [], "x"), () => f.remove("data/pipe", [])]) await fails(p, "Refused", /isn't a file/);
   yes(Date.now() - from < 1_000, "it waited for the pipe");
-  same(await f.list("data", ""), ["a.txt", "deep.home/", "deep/"]);
+  same(await f.list("data", []), ["a.txt", "deep.home/", "deep/"]);
   const dev = await opened(root, ["Fs.Read(/dev)"]);
-  await fails(dev.text("/dev/zero", ""), "Refused", /isn't a file/);
+  await fails(dev.text("/dev/zero", []), "Refused", /isn't a file/);
 });
 
 test("a name that starts with a dot is reached only where the grant names it", async () => {
@@ -369,13 +373,13 @@ test("a name that starts with a dot is reached only where the grant names it", a
   for (const p of [".env", ".git/config"]) fs.writeFileSync(join(root, "data", p), "KEY=1");
   const f = await opened(root);
   for (const p of ["data/.env", "data/.git/config", "data/.new", "data/deep/../.env"]) {
-    await fails(f.text(p, ""), "Refused", /starts with a dot/, p);
-    await fails(f.write(p, "", "x"), "Refused", /starts with a dot/, p);
+    await fails(f.text(p, []), "Refused", /starts with a dot/, p);
+    await fails(f.write(p, [], "x"), "Refused", /starts with a dot/, p);
   }
-  same(await f.list("data", ""), ["a.txt", "deep.home/", "deep/"]);
+  same(await f.list("data", []), ["a.txt", "deep.home/", "deep/"]);
   const g = await opened(root, ["Fs.Read(./data)", "Fs.Read(./data/.git)"]);
-  same(await g.text("data/.git/config", ""), "KEY=1");
-  await fails(g.text("data/.env", ""), "Refused", /starts with a dot/);
+  same(await g.text("data/.git/config", []), "KEY=1");
+  await fails(g.text("data/.env", []), "Refused", /starts with a dot/);
 });
 
 test("a run can't be let write to what decides its next run", async () => {
@@ -384,8 +388,18 @@ test("a run can't be let write to what decides its next run", async () => {
     fs.mkdirSync(join(root, "src/deep"), { recursive: true });
     await fails(opened(root, [g]), "Refused", /could change its own next run/, g);
   }
+  // Under another spelling, on a disk that takes it for the same folder.
+  if (fs.existsSync(join(root, "SRC"))) await fails(opened(root, ["Fs(./SRC)"]), "Refused", /could change its own next run/);
+  // What it has no way to reach there decides nothing.
+  fs.mkdirSync(join(root, "data/.hidden"));
+  fs.writeFileSync(join(root, "data/.hidden/run.mjs"), "");
+  await filesGrants(system, ["Fs(./data)"], root, ["data/.hidden/run.mjs", "none.toml"]);
+  await fails(filesGrants(system, ["Fs(./data/.hidden)"], root, ["data/.hidden/run.mjs"]), "Refused", /could change its own next run/);
   link(root, join(root, "data/deep/up"));
   await fails(opened(root, ["Fs(./data/deep/up)"]), "Refused", /could change its own next run/);
+  // And by a link into the middle of it, from a folder that decides nothing.
+  link(join(root, "src/deep"), join(root, "data/deep/down"));
+  await fails(opened(root, ["Fs(./data/deep/down)"]), "Refused", /could change its own next run/);
   await opened(root, ["Fs.Read(.)", "Fs(./data)"]);
   await fails(opened(root, ["Fs(./none)"]), "Refused", /there is no folder/);
   await fails(opened(root, ["Fs(./data/a.txt)"]), "Refused", /names a file/);
@@ -399,25 +413,28 @@ test("the project's database isn't reached, by its name or by another", async ()
   const f = await opened(root, undefined, { kept: [db] });
   const names = ["data/app.db", "data/app.db-wal", "data/app.db-journal", "data/other.txt"];
   for (const p of names) {
-    await fails(f.text(p, ""), "Refused", /only `Std\.Db` reaches/, p);
-    await fails(f.write(p, "", "x"), "Refused", /only `Std\.Db` reaches/, p);
-    await fails(f.append(p, "", "x"), "Refused", /only `Std\.Db` reaches/, p);
-    await fails(f.remove(p, ""), "Refused", /only `Std\.Db` reaches/, p);
+    await fails(f.text(p, []), "Refused", /only `Std\.Db` reaches/, p);
+    await fails(f.write(p, [], "x"), "Refused", /only `Std\.Db` reaches/, p);
+    await fails(f.append(p, [], "x"), "Refused", /only `Std\.Db` reaches/, p);
+    await fails(f.remove(p, []), "Refused", /only `Std\.Db` reaches/, p);
   }
   // On a disk that takes `APP.DB` for the same file.
-  for (const p of ["data/APP.DB", "data/APP.DB-WAL"]) await fails(f.text(p, ""), "Refused", /only `Std\.Db` reaches/, p);
+  for (const p of ["data/APP.DB", "data/APP.DB-WAL"]) await fails(f.text(p, []), "Refused", /only `Std\.Db` reaches/, p);
   same(fs.readFileSync(db, "utf8"), "rows");
 });
 
 test("a program's own folder holds what is asked for in it", async () => {
   const root = project();
   const f = await opened(root);
-  const deep = await f.inside("data/deep", "");
+  const deep = ["data/deep"];
   same(await f.text("s.txt", deep), "inside");
   for (const p of ["../a.txt", "../../out/s.txt", join(root, "data/a.txt"), "x/../../a.txt"]) await fails(f.text(p, deep), "Refused", /is outside/, p);
-  await fails(f.inside("..", deep), "Refused", /is outside/);
+  for (const p of ["..", "../deep.home", join(root, "data/deep.home")]) await fails(f.text("s.txt", [...deep, p]), "Refused", /is outside/, p);
+  same(await f.text("deep/s.txt", ["data", "."]), "inside");
+  // An empty name is no folder: it would be everything the program was granted.
+  for (const at of [[""], ["data", ""], ["data\0", "deep"]]) await fails(f.text("data/a.txt", at), "Refused", /empty path|zero character/, show(at));
   // It gives nothing that wasn't granted.
-  await fails(f.text("s.txt", await f.inside("out", "")), "Refused", /may not read/);
+  await fails(f.text("s.txt", ["out"]), "Refused", /may not read/);
   same(await f.list(".", deep), ["s.txt"]);
 });
 
@@ -425,13 +442,13 @@ test("what is too large isn't read, and what grows is stopped", async () => {
   const root = project();
   const f = await opened(root, undefined, { most: 1000 });
   fs.writeFileSync(join(root, "data/big.txt"), "x".repeat(1001));
-  await fails(f.text("data/big.txt", ""), "TooLarge", /^1000$/);
-  await fails(f.write("data/b.txt", "", "é".repeat(501)), "TooLarge", /^1000$/);
+  await fails(f.text("data/big.txt", []), "TooLarge", /^1000$/);
+  await fails(f.write("data/b.txt", [], "é".repeat(501)), "TooLarge", /^1000$/);
   yes(!fs.existsSync(join(root, "data/b.txt")), "it was written");
   if (process.platform === "linux") {
     // It says it holds nothing, and has more than this.
     const p = await opened(root, ["Fs.Read(/proc/self)"], { most: 100 });
-    await fails(p.text("/proc/self/status", ""), "TooLarge");
+    await fails(p.text("/proc/self/status", []), "TooLarge");
   }
 });
 
@@ -440,8 +457,8 @@ test("Windows's other ways to spell a file are refused", async () => {
   fs.writeFileSync(join(root, "data/.env"), "KEY=1");
   // The same rules on any system, so that they are tried on each.
   const w = makeFiles({ ...system, windows: true }, { grants: await filesGrants(system, ["Fs(./data)"], root), base: root });
-  for (const p of ["NUL", "nul.txt", "COM1", "com1.log", "a.txt:hidden", "a.txt.", "a.txt ", "ENV~1", "CONIN$", "LPT\u00b9", "a|b", "a?"]) await fails(w.text(`data/${p}`, ""), "Refused", undefined, p);
-  same(await w.text("data/a.txt", ""), "inside");
+  for (const p of ["NUL", "nul.txt", "COM1", "com1.log", "a.txt:hidden", "a.txt.", "a.txt ", "ENV~1", "CONIN$", "LPT\u00b9", "a|b", "a?"]) await fails(w.text(`data/${p}`, []), "Refused", undefined, p);
+  same(await w.text("data/a.txt", []), "inside");
 });
 
 const clean = () => {
@@ -455,7 +472,7 @@ const DEFENCES = {
   "a path that leads out of the granted folder is refused": [
     cut("a path has to be in a granted folder", "!filesUnder(path, g.asked, full)) continue;", "false) continue;"),
     cut("one beside it isn't in it", 'from !== ".." && !from.startsWith(`..${path.sep}`)', "true"),
-    cut("no zero character", 'if (name.includes("\\0")) throw refused("a path can\'t hold a zero character");', ""),
+    cut("no zero character", 'if (part.includes("\\0")) throw refused("a path can\'t hold a zero character");', ""),
   ],
   "reading and writing are granted apart": [cut("each asks for its own", "!(writes ? g.writes : g.reads) || ", "")],
   "no link is followed, wherever it leads": [
@@ -472,8 +489,8 @@ const DEFENCES = {
     cut("and isn't listed", 'e.name.startsWith(".") || ', ""),
   ],
   "a run can't be let write to what decides its next run": [
-    cut("a folder that holds the program", "filesUnder(path, found, p) || ", ""),
-    cut("a folder in the program's", " || filesUnder(path, p, found)", ""),
+    cut("a folder that holds the program", "holds.has(await number(found)) || ", ""),
+    cut("a folder in the program's", "|| (await above(found, false)).some((n) => held.has(n))", ""),
     cut("by its real place", "found = await fs.realpath(asked);", "found = asked;"),
   ],
   "the project's database isn't reached, by its name or by another": [
@@ -482,11 +499,11 @@ const DEFENCES = {
     cut("however it is written", "const filesFold = (p) => p.normalize(\"NFC\").toLowerCase();", "const filesFold = (p) => p;"),
   ],
   "a program's own folder holds what is asked for in it": [
-    cut("a path stays in it", 'if (within !== "" && !filesUnder(path, from, full)) throw', "if (false) throw"),
-    cut("a folder of it does too", 'if (inside !== "" && !filesUnder(path, from, full)) throw', "if (false) throw"),
+    cut("a path stays in it", "if (i > 0 && !filesUnder(path, from, full)) throw", "if (false) throw"),
+    cut("no name is empty", 'if (part === "") throw refused("an empty path names no file or folder");', ""),
   ],
   "what is too large isn't read, and what grows is stopped": [
-    cut("before it is read", "s.size > BigInt(most) ?", "false ?"),
+    cut("while it is read, whatever it says it holds", "if (n > most) throw", "if (false) throw"),
     cut("before it is written", "if (bytes.length > most) throw", "if (false) throw"),
   ],
   "Windows's other ways to spell a file are refused": [cut("they are looked for", "if (windows && parts.some(filesOdd))", "if (false)")],
@@ -501,7 +518,7 @@ const DEFENCES = {
   ],
 };
 // Which can only be seen to be missing on some systems.
-const ONLY = { "before it is read": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
+const ONLY = { "while it is read, whatever it says it holds": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
 
 const defences = async () => {
   const src = fs.readFileSync(join(SOURCE, "files.mjs"), "utf8");

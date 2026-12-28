@@ -1,0 +1,5 @@
+// What follows `--` is the program's (decision 0132), and nothing in it is an option.
+//@ args: sum 3 4 --grant Net --help
+let total = args.Select(a => int.Parse(a)).Select(n => n ?? 0).Sum();
+Console.Print($"{args[0]}: {total}");
+Console.Print(args);

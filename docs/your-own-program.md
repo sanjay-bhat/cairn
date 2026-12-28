@@ -136,38 +136,55 @@ npx --no-install cairn test
 
 A test is never given a key, and reaches the network only if it says `[Allow(Net)]` and you run `cairn test --grant Net`. Give a function that takes a `Secret<string>` one made with `Secret.Of("anything")`. In a file on its own, with no `cairn.toml`, the program's own statements run before each test, so a program that needs a key fails its tests there: keep the two apart, as here.
 
+## Files, arguments and what is piped in
+
+A program reads files in the folders you name, and no others. Say `notes/today.txt` has a few lines in it, and `lines.crn` is:
+
+```cairn
+using Std.Fs;
+
+uses Fs.Read, Stdin;
+
+/// How many of `lines` say something.
+int Full(List<string> lines) => lines.CountWhere(l => !l.Trim().IsEmpty);
+
+foreach (path in args) {
+    let text = (await Fs.ReadText(path))?;
+    Console.Print($"{Full(text.Split("\n"))} {path}");
+}
+if (args.IsEmpty) {
+    Console.Print(Full((await Console.ReadAll()).Split("\n")));
+}
+```
+
+What follows `--` is the program's, as `args`:
+
+```sh
+npx --no-install cairn run --grant "Fs.Read(./notes),Stdin" lines.crn -- notes/today.txt
+```
+
+With nothing after it, this one counts what is piped in:
+
+```sh
+cat notes/today.txt | npx --no-install cairn run --grant "Fs.Read(./notes),Stdin" lines.crn
+```
+
+- **`Fs.Read(./notes)`** lets it read what is in `notes`. **`Fs(./notes)`** lets it change that too: write, add to, take away. In a project, `grant = ["Fs.Read(./notes)"]` under `[run]` in `cairn.toml` says it once.
+- **What it can't reach there:** anything through a link, and names that start with a dot, where keys and settings are kept. Ask for `../service.mjs` and you get `Refused`, not the file.
+- **A folder to write in should hold only data.** Name one with your program or your `cairn.toml` in it and the run is refused: a program that could rewrite those could change what it is allowed next time.
+- **A name that somebody else chose** goes through a folder of the program's own: `Fs.In("notes").ReadText(name)` can't be led out of `notes`, whatever `name` says.
+- **In a test** every path starts in a folder made for that test, with a copy of your `tests/files` in it. It needs no grant, and nothing it does there lasts.
+
+[Chapter 7 of the specification](../spec/07-runtime.md#files) has the rest, and [the standard library](standard-library.md#stdfs) every call.
+
 ## What a program can't do yet
 
-**No files, no command-line arguments, no standard input.** Cairn has nothing of its own for them, and v0.1 won't get it. (A database it does have: [a program that remembers](database.md).) What does for now:
-
-- **Read it in TypeScript, and pass the values in.** The Cairn part then needs no permission at all, and is tested with no file in sight. It suits anything that already has a TypeScript or JavaScript side. Say `lines.crn` is:
-
-  ```cairn
-  /// How many of `lines` say something.
-  public int Full(List<string> lines) => lines.CountWhere(l => !l.Trim().IsEmpty);
-  ```
-
-  Then Node reads the file, or the client of a database that isn't SQLite reads its rows, and Cairn is handed the result. (Node takes the file below as it is once `package.json` says `"type": "module"`: `npm pkg set type=module`.)
-
-  ```ts
-  import { readFileSync } from "node:fs";
-  import { instantiate } from "./lines.mjs"; // `cairn build lines.crn` wrote it, with its types
-
-  const { functions } = await instantiate();
-  console.log(functions.Full(readFileSync("notes.txt", "utf8").split("\n")));
-  ```
-
-  Where the functions read a top-level `let` of the program's, run its statements first: `const { functions, call } = await instantiate(); await call("main");`. A function that needs one refuses until then.
-
-  In a bundler, `import { Full } from "./lines.crn"` does the same ([the package's page](../npm/cairn-lang/README.md#in-a-bundler) says how).
-- **A setting in place of an argument:** `Env.Get("NOTES")?` with `--grant "Env(NOTES)"`, run as `NOTES=notes.txt npx --no-install cairn run ...`.
-- **A few lines of JavaScript** that the program binds and you hand over. Say `files.mjs` is:
+- **Watch a folder, start another program, or open a socket.** A few lines of JavaScript that the program binds and you hand over can. Say `host.mjs` is:
 
   ```js
-  import { readFileSync } from "node:fs";
+  import { cpus } from "node:os";
 
-  export const readText = (path) => readFileSync(path, "utf8");
-  export const standardInput = () => readFileSync(0, "utf8");
+  export const cores = () => cpus().length;
   ```
 
   Then the program declares what it uses of it:
@@ -175,13 +192,14 @@ A test is never given a key, and reaches the network only if it says `[Allow(Net
   ```cairn
   uses Ffi;
 
-  [Js("readText", module: "files")]
-  extern Result<string, JsError> ReadText(string path) uses Ffi;
+  [Js("cores", module: "host")]
+  extern Result<int, JsError> Cores() uses Ffi;
 
-  Console.Print((ReadText("notes.txt")?).Split("\n").Count);
+  Console.Print(Cores()?);
   ```
 
-  and is run with `--module files=./files.mjs --grant Ffi`. That module is yours, and it reads what *it* allows: this one reads any file you can. Give a program you didn't write one that names the file itself.
+  and is run with `--module host=./host.mjs --grant Ffi`. That module is yours, and it can do whatever it likes: Cairn holds the program to what it exports, and nothing holds the module.
+- **Run in a page or on an edge worker with files.** There are none there. Read them in TypeScript and pass the values in: `cairn build` writes `lines.mjs` with its types, and a `public` function of the program's is one of its `functions`. In a bundler, `import { Full } from "./lines.crn"` does the same ([the package's page](../npm/cairn-lang/README.md#in-a-bundler) says how).
 
 ## Without a project
 

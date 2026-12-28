@@ -156,7 +156,8 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | **Tools, agents and conversations:** a model calls the functions you mark `[Tool]`, a chat remembers and can be saved, and the same functions can be offered to other people's agents over MCP ([how](spec/05-ai.md#tools)) | Later: a reply that arrives as it is written, and a limit on how long a conversation gets |
 | **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)). A table can say whose its rows are, and a query that forgets to say whose it means doesn't compile ([how](spec/08-databases.md#whose-rows)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
-| Programs of many files, with namespaces and `opaque` types | Next (Phase 7): reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
+| Programs of many files, with namespaces and `opaque` types | |
+| **Files, arguments and piped input:** a program reads and writes in the folders you name and nowhere else ([how](docs/your-own-program.md#files-arguments-and-what-is-piped-in)). On Windows, [one thing isn't held](docs/threat-model.md#a-program-with-files) | |
 | Tests, in the file with the code or beside it | Evals, and a trace of what a run did and cost (Phase 7) |
 | `async` and `await`, tasks that can't outlive their owner, streams | Later: packages (Phase 8) |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |

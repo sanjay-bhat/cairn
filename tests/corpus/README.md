@@ -33,6 +33,8 @@ Lines at the very top of a `run/` program that start with `//@` say what to expe
 
 Two more: `//@ error: ...` is the first line of stderr for a program its host ends with an error that isn't a panic, and `//@ grant: Db,Clock` is what the host grants the run (decision 0063). Without a `grant` line the host grants nothing, so a program that declares a capability is refused with exit code 2.
 
+What a program is handed (decision 0132): `//@ args: one two` is the words after `--`, and `//@ input: one\ntwo` its input, where `\n` and `\r` are the characters.
+
 ## Adding a program
 
 1. Save the `.crn` file in the right folder. Start it with a comment saying what it shows.

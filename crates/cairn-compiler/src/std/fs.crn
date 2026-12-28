@@ -1,0 +1,207 @@
+// Std.Fs (decision 0132): files, in the folders a run was granted and nowhere else. A path is
+// one the host works out: from the project's folder, or, for a program that is one file, from
+// where it was started. No link in a granted folder is followed.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Fs;`. The `extern`s below reach the loader's own
+// `cairn:files`, which only a file of the standard library may.
+
+using Std.Time;
+
+/// Why something couldn't be done with a file.
+public enum FsError {
+    /// There is nothing at that path.
+    NotFound(string Path),
+    /// The run wasn't granted the folder, or what is there isn't something it may reach: what
+    /// is wrong, and what would change it.
+    Refused(string Why),
+    /// The file isn't text: it holds bytes that aren't UTF-8. `ReadBytes` reads it.
+    NotText(string Path),
+    /// More than the limit: of the bytes of a file read or written whole (`Lines` reads one of
+    /// any size), of a line, or of the names in a folder.
+    TooLarge(long Limit),
+    /// The system couldn't: the disk is full, or it doesn't let this program.
+    Failed(string Why),
+}
+
+/// What is known of a file without reading it.
+public record FileInfo(long Size, Instant Changed, bool IsFolder);
+
+/// Something in a folder: its name, and whether it is a folder itself.
+public record FolderEntry(string Name, bool IsFolder);
+
+/// Files, by their path: `Fs.ReadText("data/films.csv")`. The host grants the folder,
+/// `Fs.Read(./data)`.
+public opaque record Fs() {
+    /// The whole file as text, up to 64 MiB.
+    public static async Result<string, FsError> ReadText(string path) uses Fs.Read => await Folder([]).ReadText(path);
+
+    /// The whole file, up to 64 MiB.
+    public static async Result<Bytes, FsError> ReadBytes(string path) uses Fs.Read => await Folder([]).ReadBytes(path);
+
+    /// The file a line at a time, whatever its size, each without its line break (`\n`, or
+    /// `\r\n`). A line of more than 1 MiB is `TooLarge`, and ends it.
+    public static Stream<Result<string, FsError>> Lines(string path) uses Fs.Read => Folder([]).Lines(path);
+
+    /// What is in the folder, by name. What the program couldn't open isn't there: links, and
+    /// names that start with a dot.
+    public static async Result<List<FolderEntry>, FsError> List(string folder) uses Fs.Read => await Folder([]).List(folder);
+
+    /// Its size, when it was changed and whether it is a folder, or `None` where there is
+    /// nothing.
+    public static async Result<FileInfo?, FsError> Info(string path) uses Fs.Read => await Folder([]).Info(path);
+
+    /// Makes the file, or puts this in place of all it held. Whoever reads it meanwhile finds
+    /// the old one or the new one, whole.
+    public static async Result<void, FsError> WriteText(string path, string text) uses Fs.Write => await Folder([]).WriteText(path, text);
+
+    /// `WriteText`, of bytes.
+    public static async Result<void, FsError> WriteBytes(string path, Bytes bytes) uses Fs.Write => await Folder([]).WriteBytes(path, bytes);
+
+    /// Adds to the end of the file, which is made if there is none.
+    public static async Result<void, FsError> AppendText(string path, string text) uses Fs.Write => await Folder([]).AppendText(path, text);
+
+    /// Makes the folder, and those above it that aren't there. One that is there is left.
+    public static async Result<void, FsError> MakeFolder(string path) uses Fs.Write => await Folder([]).MakeFolder(path);
+
+    /// Takes away a file, or a folder with nothing in it.
+    public static async Result<void, FsError> Delete(string path) uses Fs.Write => await Folder([]).Delete(path);
+
+    /// The same calls, held to one folder: for a name that came from somebody else. It grants
+    /// nothing, and is looked at when it is used.
+    public static Folder In(string folder) => Folder([folder]);
+}
+
+/// One folder of the program's: `let pages = Fs.In("pages");`. No name given to it leads out.
+public opaque record Folder(List<string> At) {
+    /// `Fs.ReadText`, in this folder.
+    public async Result<string, FsError> ReadText(string path) uses Fs.Read
+        => (await HostFilesText(path, At)).MapErr(e => Folder.Failure(e));
+
+    /// `Fs.ReadBytes`, in this folder.
+    public async Result<Bytes, FsError> ReadBytes(string path) uses Fs.Read
+        => (await HostFilesBytes(path, At)).MapErr(e => Folder.Failure(e));
+
+    /// `Fs.Lines`, in this folder.
+    public async Stream<Result<string, FsError>> Lines(string path) uses Fs.Read {
+        let opened = await HostFilesOpen(path, At);
+        if (opened is Err(e)) {
+            yield Err(Folder.Failure(e));
+            return;
+        }
+        let id = opened.Unwrap();
+        Folder.Keep(HostFilesHold(id));
+        while (true) {
+            let next = await HostFilesLines(id);
+            if (next is Err(e)) {
+                yield Err(Folder.Failure(e));
+                return;
+            }
+            if (next.Unwrap() is Some(lines)) {
+                foreach (line in lines) {
+                    yield Ok(line);
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// `Fs.List`, in this folder: `List(".")` is the folder itself.
+    public async Result<List<FolderEntry>, FsError> List(string folder) uses Fs.Read
+        => (await HostFilesList(folder, At)).Map(names => names.Select(n => Folder.Entry(n))).MapErr(e => Folder.Failure(e));
+
+    /// `Fs.Info`, in this folder.
+    public async Result<FileInfo?, FsError> Info(string path) uses Fs.Read
+        => (await HostFilesInfo(path, At)).Map(said => said.Map(i => FileInfo(i[0], Instant.FromUnixMilliseconds(i[1]), i[2] == 1L))).MapErr(e => Folder.Failure(e));
+
+    /// `Fs.WriteText`, in this folder.
+    public async Result<void, FsError> WriteText(string path, string text) uses Fs.Write
+        => Folder.Done(await HostFilesWrite(path, At, text));
+
+    /// `Fs.WriteBytes`, in this folder.
+    public async Result<void, FsError> WriteBytes(string path, Bytes bytes) uses Fs.Write
+        => Folder.Done(await HostFilesWriteBytes(path, At, bytes));
+
+    /// `Fs.AppendText`, in this folder.
+    public async Result<void, FsError> AppendText(string path, string text) uses Fs.Write
+        => Folder.Done(await HostFilesAppend(path, At, text));
+
+    /// `Fs.MakeFolder`, in this folder.
+    public async Result<void, FsError> MakeFolder(string path) uses Fs.Write
+        => Folder.Done(await HostFilesFolder(path, At));
+
+    /// `Fs.Delete`, in this folder.
+    public async Result<void, FsError> Delete(string path) uses Fs.Write
+        => Folder.Done(await HostFilesRemove(path, At));
+
+    /// A folder in this one, held to both.
+    public Folder In(string folder) {
+        let within = At.Slice(0..At.Count);
+        within.Add(folder);
+        return Folder(within);
+    }
+
+    /// A name as the host gives it: a folder's with a `/` after it.
+    private static FolderEntry Entry(string name) {
+        let folder = name.EndsWith("/");
+        return FolderEntry(if (folder) name[0..name.Length - 1] else name, folder);
+    }
+
+    /// Keeps a task to the end of the code that started it, which then cancels it.
+    private static void Keep(Task<int> task) { }
+
+    private static Result<void, FsError> Done(Result<void, JsError> said) {
+        if (said is Err(e)) {
+            return Err(Folder.Failure(e));
+        }
+        return Ok(());
+    }
+
+    /// Why a call failed, from the host's word for it.
+    private static FsError Failure(JsError e) => match e.Name {
+        "NotFound" => FsError.NotFound(e.Message),
+        "Refused" => FsError.Refused(e.Message),
+        "NotText" => FsError.NotText(e.Message),
+        "TooLarge" => FsError.TooLarge(long.Parse(e.Message) ?? 0L),
+        _ => FsError.Failed(e.Message),
+    };
+}
+
+[Js("text", module: "cairn:files")]
+async extern Result<string, JsError> HostFilesText(string path, List<string> inside) uses Fs.Read;
+
+[Js("bytes", module: "cairn:files")]
+async extern Result<Bytes, JsError> HostFilesBytes(string path, List<string> inside) uses Fs.Read;
+
+[Js("open", module: "cairn:files")]
+async extern Result<int, JsError> HostFilesOpen(string path, List<string> inside) uses Fs.Read;
+
+[Js("lines", module: "cairn:files")]
+async extern Result<List<string>?, JsError> HostFilesLines(int id) uses Fs.Read;
+
+// Never settled: it is cancelled when the stream ends, however it ends, and the host then
+// closes the file.
+[Js("hold", module: "cairn:files", signal: true)]
+async extern int HostFilesHold(int id) uses Fs.Read;
+
+[Js("list", module: "cairn:files")]
+async extern Result<List<string>, JsError> HostFilesList(string path, List<string> inside) uses Fs.Read;
+
+[Js("info", module: "cairn:files")]
+async extern Result<List<long>?, JsError> HostFilesInfo(string path, List<string> inside) uses Fs.Read;
+
+[Js("write", module: "cairn:files")]
+async extern Result<void, JsError> HostFilesWrite(string path, List<string> inside, string text) uses Fs.Write;
+
+[Js("write", module: "cairn:files")]
+async extern Result<void, JsError> HostFilesWriteBytes(string path, List<string> inside, Bytes bytes) uses Fs.Write;
+
+[Js("append", module: "cairn:files")]
+async extern Result<void, JsError> HostFilesAppend(string path, List<string> inside, string text) uses Fs.Write;
+
+[Js("folder", module: "cairn:files")]
+async extern Result<void, JsError> HostFilesFolder(string path, List<string> inside) uses Fs.Write;
+
+[Js("remove", module: "cairn:files")]
+async extern Result<void, JsError> HostFilesRemove(string path, List<string> inside) uses Fs.Write;

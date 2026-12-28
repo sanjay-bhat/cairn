@@ -1178,7 +1178,7 @@ impl<'a> Ide<'a> {
             let own = local(name).is_some() || self.analysis.syms.types.contains_key(name);
             let module: &[&str] = match name {
                 _ if own => &[],
-                "Console" => &["Print", "Write"],
+                "Console" => &["Print", "Write", "ReadLine", "ReadAll"],
                 "Log" => crate::check::log::LEVELS,
                 "Math" => stdlib::MATH,
                 "Assert" => stdlib::ASSERT,

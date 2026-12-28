@@ -125,10 +125,10 @@ function parentsOf(module) {
  * or one the project declared under it (`Tool` covers `Tracker.Search`).
  */
 function covers(granted, capability, parents) {
-  // `Net(api.example.com)`, `Env(PORT)` and `Llm(fast)` give their capability, for what
-  // they name (decisions 0100 and 0114): which that is, `cairn:http`, `cairn:env` and
-  // `cairn:llm` hold each call to.
-  granted = granted.replace(/^(Net|Env|Llm)\(.*\)$/, "$1");
+  // `Net(api.example.com)`, `Env(PORT)`, `Llm(fast)` and `Fs.Read(./data)` give their
+  // capability, for what they name (decisions 0100, 0114 and 0132): which that is,
+  // `cairn:http`, `cairn:env`, `cairn:llm` and `cairn:files` hold each call to.
+  granted = granted.replace(/^(Net|Env|Llm|Fs[.\w]*)\(.*\)$/, "$1");
   // As the compiler covers: the dot rule, and `Db.Write`, which includes reading (chapter 3).
   const under = (g, c) => g === c || c.startsWith(g + ".") || (g === "Db.Write" && c === "Db.Read");
   if (under(granted, capability)) return true;
@@ -1297,6 +1297,10 @@ function fieldsIn(fields, v, cx, path, depth) {
 
 export function ungranted(module, granted = []) {
   const parents = parentsOf(module);
+  // @region files-both: left out with the files region (`loader_js_for`).
+  // A folder to read and one to write, granted apart, are what `uses Fs` asks for.
+  if (["Read", "Write"].every((half) => granted.some((g) => covers(g, `Fs.${half}`, parents)))) granted = [...granted, "Fs"];
+  // @end files-both
   return declares(module).filter((c) => !granted.some((g) => covers(g, c, parents)));
 }
 
@@ -5017,6 +5021,107 @@ const dbGiven = (given, module) => {
 };
 // @end db-own
 
+// @join files: `files.mjs`, which is one too.
+
+// @region files-own: left out with the files region (`loader_js_for`).
+OWN_MODULES["cairn:files"] = OWN_FILES;
+// @end files-own
+
+// @region args: left out of a module that reads no arguments (`loader_js_for`).
+// What the program was handed as it started (decision 0132): `args`, a list of its own.
+OWN_MODULES["cairn:args"] = { __proto__: null, needs: null, exports: (hooks) => ({ __proto__: null, args: () => hooks.args ?? [] }) };
+// @end args
+
+// @region stdin: left out of a module that reads no input (`loader_js_for`).
+// What is piped or typed in (decision 0132), read when it is asked for and no sooner, one
+// reader at a time. `given` is a text in its place. The most one answer may hold: past it
+// the program stops, since memory would be next.
+const STDIN_MOST = 64 * 1024 * 1024;
+const makeStdin = (given) => {
+  const decoder = new TextDecoder();
+  // The piece being read, from `at` on, and the parts of a line before it.
+  let piece = given ?? "";
+  let at = 0;
+  let before = [];
+  let held = 0;
+  let ended = given !== undefined;
+  let from;
+  // The next piece, or `null` at the end, or `undefined` if whoever asked has given up: then
+  // nothing is read, and the process is free to end.
+  const next = (signal) =>
+    new CorePromise((resolve, reject) => {
+      if (from.readableEnded || from.destroyed) return resolve(null);
+      const on = { data: (b) => done(resolve, b), end: () => done(resolve, null), close: () => done(resolve, null), error: (e) => done(reject, new Error(`the input couldn't be read (${e?.code ?? e?.message})`)) };
+      const gone = () => done(resolve, undefined);
+      const done = (f, v) => {
+        for (const name of ["data", "end", "close", "error"]) from.off(name, on[name]);
+        signal.removeEventListener("abort", gone);
+        from.pause();
+        f(v);
+      };
+      for (const name of ["data", "end", "close", "error"]) from.on(name, on[name]);
+      signal.addEventListener("abort", gone, { once: true });
+      from.resume();
+    });
+  // Puts what is left of the piece with what came before it, and gets the next: whether there
+  // is one.
+  const more = async (signal, what) => {
+    if (at < piece.length) before.push(at === 0 ? piece : piece.slice(at));
+    held += piece.length - at;
+    piece = "";
+    at = 0;
+    if (held > STDIN_MOST) throw new Error(`${what} is longer than 64 MB, the most one holds`);
+    if (ended) return false;
+    from ??= (await import("node:process")).default.stdin;
+    const got = signal.aborted ? undefined : await next(signal);
+    if (got === undefined) return false;
+    ended = got === null;
+    piece = ended ? decoder.decode() : typeof got === "string" ? got : decoder.decode(got, { stream: true });
+    return true;
+  };
+  const taken = () => {
+    const text = before.join("");
+    before = [];
+    held = 0;
+    return text;
+  };
+  let turn;
+  const inTurn = (f) => async (signal) => {
+    const last = turn;
+    let done;
+    turn = new CorePromise((resolve) => (done = resolve));
+    await last;
+    try {
+      return await f(signal);
+    } finally {
+      done();
+    }
+  };
+  return {
+    __proto__: null,
+    line: inTurn(async (signal) => {
+      for (;;) {
+        const end = piece.indexOf("\n", at);
+        if (end >= 0) {
+          const text = taken() + piece.slice(at, end);
+          at = end + 1;
+          return text.endsWith("\r") ? text.slice(0, -1) : text;
+        }
+        if (await more(signal, "a line of the input")) continue;
+        return ended && held > 0 ? taken() : undefined;
+      }
+    }),
+    all: inTurn(async (signal) => {
+      while (await more(signal, "the input"));
+      return ended ? taken() : "";
+    }),
+  };
+};
+// The process has one input, whatever runs in it.
+let ownStdin;
+OWN_MODULES["cairn:stdin"] = { __proto__: null, needs: "Stdin", exports: (hooks) => hooks.input };
+// @end stdin
+
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript
 // by, in the plain form. A field's third entry is its name in JSON: its `[Name]`, or its
@@ -5906,13 +6011,14 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets", "llm", "hides"]) {
+  const take = (key) => {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
-  }
+  };
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets", "llm", "hides"]) take(key);
   // @region llm-options: left out with the llm region (`loader_js_for`).
   // What this run has spent on the models the host names, which every instance a server makes
   // shares and no request starts again (decision 0114).
-  if (given !== null && typeof given === "object" && Object.hasOwn(given, "spent")) options.spent = given.spent;
+  take("spent");
   try {
     // @region llm-asks: left out with the llm-test region.
     // What answers a test that names a recording (decision 0115).
@@ -5927,8 +6033,25 @@ export async function instantiate(given = {}) {
   // @region db-options: left out with the db region (`loader_js_for`).
   // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop",
   // seconds: 10 }`, a file, the folder it must be in, and how long one statement may run.
-  if (given !== null && typeof given === "object" && Object.hasOwn(given, "database")) options.database = given.database;
+  take("database");
   // @end db-options
+  // @region files-options: left out with the files region (`loader_js_for`).
+  // Where a path of the program's starts from, and what decides how it is run, which it is
+  // never let write to (decision 0132): `{ folder: "/srv/shop", program: ["cairn.toml"] }`.
+  take("files");
+  take("filesReady");
+  // @end files-options
+  // @region args-options: left out with the args region (`loader_js_for`).
+  // What the program is handed as it starts: `["data", "--all"]`, its `args`.
+  take("args");
+  if (options.args !== undefined && !(isArray(options.args) && options.args.every((a) => typeof a === "string"))) throw new CairnHostError("`args` is a list of texts, what the program is handed as it starts");
+  // @end args-options
+  // @region stdin-options: left out with the stdin region (`loader_js_for`).
+  // A text in place of the process's own input, and whoever reads it, which every instance a
+  // server makes shares.
+  take("input");
+  take("reader");
+  // @end stdin-options
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
   // already holds (the playground compiles one in the browser); otherwise it's the .wasm
@@ -5979,6 +6102,20 @@ export async function instantiate(given = {}) {
     const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names.at(-1);
     throw new CairnHostError(`this program uses ${list}, which its host doesn't grant`, missing);
   }
+  // @region files-ready: left out with the files region (`loader_js_for`).
+  // The folders it was granted, found once for every instance a server makes.
+  try {
+    options.filesReady ??= await filesReady(granted, options.files, options.database, import.meta.url);
+  } catch (e) {
+    throw new CairnHostError(e.message);
+  }
+  // @end files-ready
+  // @region stdin-ready: left out with the stdin region (`loader_js_for`).
+  if (options.serve?.lines !== undefined) throw new CairnHostError("this program reads its input (`Stdin`), which `--listen stdio` keeps for an agent's messages");
+  if (options.input !== undefined && typeof options.input !== "string") throw new CairnHostError("`input` is a text for the program to read in place of the process's own input");
+  if (options.input === undefined && HOST === "web") throw new CairnHostError("this program reads its input (`Stdin`), and this host has none: give it a text, as `input`");
+  options.reader ??= options.input === undefined ? (ownStdin ??= makeStdin()) : makeStdin(options.input);
+  // @end stdin-ready
   // What the program's `extern`s bind, from the modules the host handed over (decision
   // 0069). While one of them is running, the program can't be entered again.
   let inJs = 0;
@@ -6041,6 +6178,15 @@ export async function instantiate(given = {}) {
     // @region db-hooks: left out with the db region (`loader_js_for`).
     db: dbGiven(options.database, module),
     // @end db-hooks
+    // @region files-hooks: left out with the files region (`loader_js_for`).
+    files: options.filesReady,
+    // @end files-hooks
+    // @region args-hooks: left out with the args region (`loader_js_for`).
+    args: options.args,
+    // @end args-hooks
+    // @region stdin-hooks: left out with the stdin region (`loader_js_for`).
+    input: options.reader,
+    // @end stdin-hooks
     settings: options.env,
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
@@ -7034,16 +7180,26 @@ export async function run() {
   // @region db-given: left out with the db region (`loader_js_for`).
   const kept = Object.create(null);
   // @end db-given
+  // @region files-given: left out with the files region (`loader_js_for`).
+  const files = { __proto__: null, folder: undefined, program: [] };
+  // @end files-given
   let listen;
   let steps;
   // @region mcp-alone: left out with the mcp region (`loader_js_for`).
   // `--listen stdio`: messages come over the program's input and output, for a program that
   // answers with `Mcp.Answer` (decision 0127). Before any module of the program's is loaded,
   // which may print as it is.
-  const at = args.findLastIndex((a) => /^--listen(=|$)/.test(a));
+  const at = args.slice(0, args.includes("--") ? args.indexOf("--") : undefined).findLastIndex((a) => /^--listen(=|$)/.test(a));
   const lines = (at < 0 ? hostEnv("CAIRN_LISTEN") : args[at] === "--listen" ? args[at + 1] : args[at].slice(9)) === "stdio" ? await mcpAlone() : undefined;
   // @end mcp-alone
-  for (let i = 0; i < args.length; i++) {
+  // What follows `--` is the program's own, and never an option (decision 0132).
+  for (let i = 0; i < args.length && args[i] !== "--"; i++) {
+    // @region args-flag: left out with the args region (`loader_js_for`).
+    if (!args[i].startsWith("-")) {
+      console.error(`error: \`${args[i]}\` is no option: what the program is handed follows \`--\`, as in \`-- ${args[i]}\``);
+      return 2;
+    }
+    // @end args-flag
     const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
     if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
     // `--listen 127.0.0.1:8080`: where a program that serves listens (decision 0072).
@@ -7064,6 +7220,18 @@ export async function run() {
       continue;
     }
     // @end llm-flag
+    // @region files-flag: left out with the files region (`loader_js_for`).
+    // `--files /srv/shop`: the folder a path starts from, which is this one unless it is said,
+    // and `--program src`, as often as it takes: what decides how the program is run.
+    if (args[i] === "--files") {
+      files.folder = args[++i];
+      continue;
+    }
+    if (args[i] === "--program") {
+      files.program.push(args[++i] ?? "");
+      continue;
+    }
+    // @end files-flag
     // @region db-flag: left out with the db region (`loader_js_for`).
     // `--database data/shop.db`: the program's database, and `--project <folder>`: the folder
     // that file must be in, which is this one unless it is said. `--database-seconds 30`: how
@@ -7100,6 +7268,12 @@ export async function run() {
       // @region db-give: left out with the db region (`loader_js_for`).
       database: kept.file === undefined ? undefined : kept,
       // @end db-give
+      // @region files-give: left out with the files region (`loader_js_for`).
+      files,
+      // @end files-give
+      // @region args-give: left out with the args region (`loader_js_for`).
+      args: args.includes("--") ? args.slice(args.indexOf("--") + 1) : [],
+      // @end args-give
       grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
       // @region mcp-given: left out with the mcp region (`loader_js_for`).
       ...(lines === undefined ? {} : { output: lines.output, serve: { listen, lines } }),
@@ -7109,7 +7283,11 @@ export async function run() {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);
     if (error.missing.length > 0) {
-      console.error(`help: grant ${error.missing.length === 1 ? "it" : "them"} with \`--grant ${error.missing.join(",")}\``);
+      let list = error.missing.join(",");
+      // @region files-help: left out with the files region (`loader_js_for`).
+      if (/\bFs\b/.test(list)) list = `"${list.replace(/\bFs(\.\w+)?/g, "$&(FOLDER)")}"`;
+      // @end files-help
+      console.error(`help: grant ${error.missing[1] ? "them" : "it"} with \`--grant ${list}\``);
     }
     return 2;
   }

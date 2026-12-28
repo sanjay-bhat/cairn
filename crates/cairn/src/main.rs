@@ -138,7 +138,7 @@ fn usage() -> String {
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach|logs|wire] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [--steps] [-o <out.wasm>] [file.crn or project folder]\n");
     out.push_str("cairn new <starter> <folder>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--model \"<name>=<who>/<model> key <NAME>\"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder]\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--secret <NAME>=<host>]... [--model \"<name>=<who>/<model> key <NAME>\"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder] [-- <what the program is handed>...]\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...\n");
     out.push_str("cairn db migrate [--apply] [--format text|json] [project folder]\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
@@ -170,7 +170,9 @@ fn usage_of(command: &str) -> Option<String> {
 
 fn run(args: &[String]) -> Outcome {
     if let [command, rest @ ..] = args {
-        if rest.iter().any(|a| a == "--help" || a == "-h") {
+        // What follows `--` is the program's own (decision 0132).
+        let ours = rest.iter().take_while(|a| *a != "--");
+        if ours.clone().any(|a| a == "--help" || a == "-h") {
             if let Some(help) = usage_of(command) {
                 return Outcome::ok(help);
             }
@@ -854,6 +856,8 @@ struct BuildOptions {
     /// `cairn build --steps`: a module that counts its steps (decision 0093). `cairn run
     /// --steps 1000`: that many, and the run stops at the next.
     steps: Option<u64>,
+    /// `cairn run -- data --all`: what the program is handed, its `args` (decision 0132).
+    own: Vec<String>,
 }
 
 /// `--grant=Net` as `--grant Net`, for the options that take a value: the npm command reads
@@ -873,6 +877,11 @@ fn equals_apart(args: &[String]) -> Vec<String> {
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
     let mut o = BuildOptions::default();
     let mut file = None;
+    let (args, own) = match args.iter().position(|a| a == "--").filter(|_| !allow_out) {
+        Some(at) => (&args[..at], &args[at + 1..]),
+        None => (args, &[][..]),
+    };
+    o.own = own.to_vec();
     let args = equals_apart(args);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -942,12 +951,11 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             }
             f if file.is_none() => file = Some(f.to_string()),
             f => {
-                let what = if allow_out {
-                    "`cairn build` builds one `.crn` file"
+                return Err(Outcome::usage(if allow_out {
+                    format!("error: `cairn build` builds one `.crn` file, not `{f}` too")
                 } else {
-                    "`cairn run` takes one `.crn` file (programs can't read arguments yet)"
-                };
-                return Err(Outcome::usage(format!("error: {what}, not `{f}` too")));
+                    format!("error: `cairn run` takes one `.crn` file, not `{f}` too\nhelp: what the program is handed follows `--`: `cairn run {} -- {f}`", file.as_deref().unwrap_or("main.crn"))
+                }));
             }
         }
     }
@@ -1611,7 +1619,7 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
         let quoted: Vec<String> = has
             .iter()
             .chain(missing)
-            .map(|m| format!("\"{}\"", if m == "Env" { "Env(NAME)" } else { m }))
+            .map(|m| format!("\"{}\"", cairn_compiler::testing::grant_of(m)))
             .collect();
         out.push_str(&format!(
             "help: or for every run, in the project's `cairn.toml`:\n      [run]\n      grant = [{}]\n",
@@ -1620,6 +1628,9 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
     }
     if missing.iter().any(|m| m == "Env") {
         out.push_str(cairn_compiler::testing::ENV_HELP);
+    }
+    if missing.iter().any(|m| m == "Fs" || m.starts_with("Fs.")) {
+        out.push_str(cairn_compiler::testing::FS_HELP);
     }
     if missing.iter().any(|m| m == "Llm") {
         out.push_str(cairn_compiler::testing::LLM_HELP);
@@ -1830,9 +1841,7 @@ fn run_command(args: &[String]) -> Outcome {
         .filter(|c| {
             // A secret the host names is one the program may ask for.
             !(c == "Env" && !secrets.is_empty())
-                && !granted
-                    .iter()
-                    .any(|g| cairn_compiler::testing::covers_with(&parents, g, c))
+                && !cairn_compiler::testing::granted_with(&parents, &granted, c)
         })
         .collect();
     if !missing.is_empty() {
@@ -1903,11 +1912,31 @@ fn run_command(args: &[String]) -> Outcome {
         for (name, url) in &handed {
             command.arg("--module").arg(format!("{name}={url}"));
         }
+        if codegen::uses_files(&wasm) {
+            // Where its paths start from, and what no grant lets it write to: what the next
+            // run is made of (decision 0132).
+            if let Some((root, _)) = &modules_from {
+                command.arg("--files").arg(plain_path(root.clone()));
+                for part in cairn_compiler::manifest::PROGRAM {
+                    command.arg("--program").arg(part);
+                }
+            } else {
+                command.arg("--program").arg(&o.file);
+            }
+            for (_, from, base) in &listed {
+                if let Source::File(from) = from {
+                    command.arg("--program").arg(plain_path(base.join(from)));
+                }
+            }
+        }
         if let Some(n) = o.steps {
             command.arg("--steps").arg(n.to_string());
         }
         if let Some(address) = &o.listen {
             command.arg("--listen").arg(address);
+        }
+        if !o.own.is_empty() {
+            command.arg("--").args(&o.own);
         }
         // A program that serves stops when this command is gone (the loader's `run`).
         command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
@@ -2790,7 +2819,7 @@ mod tests {
         assert!(out.stderr.contains("has nothing to run"), "{}", out.stderr);
         assert!(run(&args(&["run", "a.crn", "extra"]))
             .stderr
-            .contains("programs can't read arguments yet"));
+            .contains("follows `--`: `cairn run a.crn -- extra`"));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

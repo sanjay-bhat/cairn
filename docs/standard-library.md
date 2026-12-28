@@ -4,7 +4,7 @@ Every public type and member of the standard library's namespaces, written by `s
 
 `using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown. [Your own program](your-own-program.md) uses some of it, start to end.
 
-There is nothing here for files, command-line arguments or standard input, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.
+What a program is started with needs no namespace: `args` is what follows `--`, and `Console.ReadLine()` and `Console.ReadAll()` read what is piped in, with `Stdin` ([your own program](your-own-program.md#files-arguments-and-what-is-piped-in)).
 
 ## Std.Http
 
@@ -322,6 +322,79 @@ The project's database, or a transaction on it: `let db = (await Db.Open())?;`.
 - `async Result<T?, DbError> First<T>(Sql sql) uses Db.Read`: The first row, or `None` where there is none. SQL that writes needs `Db.Write`.
 - `async Result<long, DbError> Execute(Sql sql) uses Db.Write`: Changes rows, and says how many.
 - `async Result<Result<T, E>, DbError> Transaction<T, E>(Func<Db, Task<Result<T, E>>> work) uses Db.Read`: What `work` does is saved when it gives `Ok`, and undone when it doesn't, however it ends. `work` is handed a `Db` of its own, which ends with it; until then, a statement on this one waits. A transaction inside a transaction is undone alone.
+
+## Std.Fs
+
+Files in the folders the host names. Reading needs `Fs.Read`, changing `Fs.Write`.
+
+### FsError
+
+Why something couldn't be done with a file.
+
+```text
+enum FsError {
+    /// There is nothing at that path.
+    NotFound(string Path),
+    /// The run wasn't granted the folder, or what is there isn't something it may reach: what
+    /// is wrong, and what would change it.
+    Refused(string Why),
+    /// The file isn't text: it holds bytes that aren't UTF-8. `ReadBytes` reads it.
+    NotText(string Path),
+    /// More than the limit: of the bytes of a file read or written whole (`Lines` reads one of
+    /// any size), of a line, or of the names in a folder.
+    TooLarge(long Limit),
+    /// The system couldn't: the disk is full, or it doesn't let this program.
+    Failed(string Why),
+}
+```
+
+### FileInfo
+
+What is known of a file without reading it.
+
+```text
+record FileInfo(long Size, Instant Changed, bool IsFolder)
+```
+
+### FolderEntry
+
+Something in a folder: its name, and whether it is a folder itself.
+
+```text
+record FolderEntry(string Name, bool IsFolder)
+```
+
+### Fs
+
+Files, by their path: `Fs.ReadText("data/films.csv")`. The host grants the folder, `Fs.Read(./data)`.
+
+- `static async Result<string, FsError> ReadText(string path) uses Fs.Read`: The whole file as text, up to 64 MiB.
+- `static async Result<Bytes, FsError> ReadBytes(string path) uses Fs.Read`: The whole file, up to 64 MiB.
+- `static Stream<Result<string, FsError>> Lines(string path) uses Fs.Read`: The file a line at a time, whatever its size, each without its line break (`\n`, or `\r\n`). A line of more than 1 MiB is `TooLarge`, and ends it.
+- `static async Result<List<FolderEntry>, FsError> List(string folder) uses Fs.Read`: What is in the folder, by name. What the program couldn't open isn't there: links, and names that start with a dot.
+- `static async Result<FileInfo?, FsError> Info(string path) uses Fs.Read`: Its size, when it was changed and whether it is a folder, or `None` where there is nothing.
+- `static async Result<void, FsError> WriteText(string path, string text) uses Fs.Write`: Makes the file, or puts this in place of all it held. Whoever reads it meanwhile finds the old one or the new one, whole.
+- `static async Result<void, FsError> WriteBytes(string path, Bytes bytes) uses Fs.Write`: `WriteText`, of bytes.
+- `static async Result<void, FsError> AppendText(string path, string text) uses Fs.Write`: Adds to the end of the file, which is made if there is none.
+- `static async Result<void, FsError> MakeFolder(string path) uses Fs.Write`: Makes the folder, and those above it that aren't there. One that is there is left.
+- `static async Result<void, FsError> Delete(string path) uses Fs.Write`: Takes away a file, or a folder with nothing in it.
+- `static Folder In(string folder)`: The same calls, held to one folder: for a name that came from somebody else. It grants nothing, and is looked at when it is used.
+
+### Folder
+
+One folder of the program's: `let pages = Fs.In("pages");`. No name given to it leads out.
+
+- `async Result<string, FsError> ReadText(string path) uses Fs.Read`: `Fs.ReadText`, in this folder.
+- `async Result<Bytes, FsError> ReadBytes(string path) uses Fs.Read`: `Fs.ReadBytes`, in this folder.
+- `async Stream<Result<string, FsError>> Lines(string path) uses Fs.Read`: `Fs.Lines`, in this folder.
+- `async Result<List<FolderEntry>, FsError> List(string folder) uses Fs.Read`: `Fs.List`, in this folder: `List(".")` is the folder itself.
+- `async Result<FileInfo?, FsError> Info(string path) uses Fs.Read`: `Fs.Info`, in this folder.
+- `async Result<void, FsError> WriteText(string path, string text) uses Fs.Write`: `Fs.WriteText`, in this folder.
+- `async Result<void, FsError> WriteBytes(string path, Bytes bytes) uses Fs.Write`: `Fs.WriteBytes`, in this folder.
+- `async Result<void, FsError> AppendText(string path, string text) uses Fs.Write`: `Fs.AppendText`, in this folder.
+- `async Result<void, FsError> MakeFolder(string path) uses Fs.Write`: `Fs.MakeFolder`, in this folder.
+- `async Result<void, FsError> Delete(string path) uses Fs.Write`: `Fs.Delete`, in this folder.
+- `Folder In(string folder)`: A folder in this one, held to both.
 
 ## Std.Json
 

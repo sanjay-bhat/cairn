@@ -203,6 +203,12 @@ impl Checker<'_> {
                     read.remove(&def.start);
                 }
             }
+            // The same of `args`, which no declaration of the program's is behind.
+            let written =
+                |at: &crate::diag::Span| !reads.contains(&at.start) || changed.contains(&at.start);
+            if self.args_uses.iter().any(written) {
+                read.remove(&self.base);
+            }
         }
         let assigned = std::mem::take(&mut self.state.assigned);
         self.state.kept.excuse(|u| match u {

@@ -1,0 +1,90 @@
+# 0132: files by folder, what a program is handed, and its input
+
+- Status: accepted (v0)
+- Date: 2026-12-27
+
+## Context
+
+A Cairn program could ask a model, keep a database and serve the web, and couldn't open a text file. It had no way to be told which file, either: no arguments, and nothing to read what is piped into it. Decision [0131](0131-phase-7-plan.md) puts all three first in Phase 7, because the application that phase builds begins with a file of films.
+
+`Fs` was a capability already, with nothing behind it. Granted as it stood, it would have been the whole disk, which is what most languages give and what nobody means.
+
+A folder is harder to hold a program to than it looks. The usual way is to work out where a path leads, see that it is inside, and open it. Between the two, another program can put a link where a folder was. Go and Node have each published how that got round them, and [the plan](../research/2026-12-27-files-plan.md) has the sources.
+
+## Options
+
+**For what is granted.** The whole of `Fs`, a list of files, or a folder by name. The first says nothing. The second is out of date as soon as a program makes a file. The folder is what a person can judge: "it may read `data`". Chosen.
+
+**For links.** Follow those that stay inside, as Go's `os.Root` does, or none. The first needs the program to work out where each leads, and that is the moment an attack lives in. "None" is a rule the system itself can be asked to keep. Chosen.
+
+**For arguments.** `Env.Args()`, a parameter of `Main`, or `args` as in C#. `Env` is granted by name, and arguments have none. `args` is what a C# programmer, and a model, writes first. Chosen, with the parameter beside it.
+
+**For the input.** Free, as printing is, or granted. What is printed is the program's own. What is read was written by somebody else, and in an agent's server it is the agent's messages. Granted.
+
+## Decision
+
+```cairn
+using Std.Fs;
+
+uses Fs.Read;
+
+// cairn run --grant "Fs.Read(./notes)" count.crn -- notes/today.txt
+foreach (path in args) {
+    let text = (await Fs.ReadText(path))?;
+    Console.Print($"{text.Split("\n").Count} {path}");
+}
+```
+
+### Files
+
+1. **`Std.Fs` reads, lists, writes, adds to and takes away files,** each call a `Result` with `FsError`. `Fs.Lines` gives a file of any size a line at a time. Text is UTF-8, and a file that isn't is `NotText`, never text with holes in it. A save takes the old file's place whole.
+2. **`Fs` is `Fs.Read` and `Fs.Write` together,** as `Db` is of its two.
+3. **A grant names a folder:** `Fs.Read(./data)`, `Fs(./out)`, on the command line and in `cairn.toml`. A path starts at the project's folder, or where the command is run for a program that is one file. The host that starts a built program says the same: `instantiate({ grant: ["Fs(./data)"], files: { folder } })`. Plain `Fs` still grants what it did in v0.1, the binding of a program's own JavaScript that says `uses Fs`. It names no folder, so a program that uses `Std.Fs` is refused with it.
+4. **No link inside a granted folder is followed,** not even one that stays inside. The granted folder itself may be a link, and where it leads is settled once, before the program runs.
+5. **A name that starts with a dot isn't reached or listed** unless the grant names it: `Fs.Read(./data/.cache)`. That is where settings, keys and a repository's history are kept.
+6. **A grant to write may not hold what decides the next run:** `cairn.toml`, `package.json` and its lock, `node_modules`, `.git`, the project's `src`, `tests` and `migrations`, `AGENTS.md`, the program itself, or the JavaScript it is handed. It is refused at start, and says to name a folder that holds only data. The database's file is refused to a reader too, under any name: only `Std.Db` opens it.
+7. **`Fs.In("pages")` is a folder of the program's own making,** with the same calls, which no name given to it leads out of. It is for a name somebody else chose, and it grants nothing.
+8. **In a test, each has a folder of its own,** with a copy of the project's `tests/files` in it, and needs no grant. Nothing outside is touched.
+
+### What the program is handed
+
+9. **`args` is a `List<string>`: what follows `--`.** It is as if the entry file began with `let args: List<string> = ...;`, so its functions and tests see it, and no other file does. Nothing is declared or granted: whoever typed them gave them. A program that has something of its own called `args` keeps it. `Main` may take the list instead: `void Main(List<string> args)`.
+10. **Nothing after `--` is ever read as an option,** by `cairn run` or by a built program, whether or not it reads `args`. A script that hands on somebody's text after `--` must not be handing them `--grant`.
+
+### Input
+
+11. **`Console.ReadLine()` gives the next line or `None` at the end, and `Console.ReadAll()` the rest,** with a capability of their own, `Stdin`. It is read only when asked for, and a line that is given up on stays for the next to ask. Bytes that aren't UTF-8 become `U+FFFD`, since what is typed or piped can't be opened again as something else. At most 64 MB is held at once.
+12. **It is refused with `--listen stdio`,** where the input is an agent's messages. A host may give a text in its place, and has to where there is no input, as in a browser.
+
+## Why
+
+- **The folder is named by what is open, not by its path.** On Linux each folder on the way is opened in turn through `/proc/self/fd`, refusing links. On macOS the open refuses a link anywhere in the path (`O_NOFOLLOW_ANY`), and the folder then goes by its number on the disk. Nothing put in its place afterwards is what the program has hold of.
+- **A program can't widen that itself.** It has no way to make a link, on any system.
+- **A model's program is the case to design for.** It is granted a folder by a person who hasn't read it. What it can do is then a sentence: read these, change those.
+- **Reading a file, or the input, brings in text from outside.** A tool that `uses Fs.Read` or `Stdin` counts as bringing it ([0125](0125-an-agent-and-when-it-asks.md)), so an agent that has read one asks before it changes anything.
+
+## How we know
+
+`scripts/test-files.mjs` is the plan's list of attacks as sixteen tests of the real code. Another process swaps a folder for a link as fast as it can while the program reads, writes, makes and takes away. The same loop runs a version that looks first and opens afterwards, to show that the attack works at all: on GitHub's Linux machine that version was fooled 456 times, and this one never read, listed or changed anything outside. `--defences` takes each of 26 defences out in turn, and a test fails for each.
+
+Two of the design's sentences were wrong, and only trying them showed it. On macOS, refusing links holds for opening a file, and not for taking one away or making a folder, which went through the link: hence the number. And on Windows there is no such call at all.
+
+`tests/host/notes.crn` is one program run some thirty ways by both commands and as a built program, with files, words and an input.
+
+## Consequences
+
+- **What the compiler says to somebody else's habit** (`File.ReadAllText`, `readFileSync`, `process.argv`, `sys.argv`, `input()`, `Console.ReadKey`) names Cairn's own way. It used to give a few lines of JavaScript to write, or nothing.
+- **On Windows, a moment is left.** What was opened is compared with what the path names before a byte is read or written, so nothing outside is read, listed or overwritten. Another program that swaps folders at that very moment could have an empty file or folder made elsewhere, or a file taken away there. It didn't happen in the test on GitHub's Windows machine. It did on Linux when made to work the same way: 44 empty files, 26 files taken away and 48 folders, over thousands of tries. A system with no `/proc`, and a Deno that isn't let read it, are held the same way.
+- **A hard link isn't seen,** since it is the file under another name, nor a disk mounted inside the folder. Whoever can make either could mostly have read the file.
+- **A folder with a comma in its name can't be granted,** since a comma ends a grant.
+- **A copied project's links stop working** where a program reaches through one. The message says so.
+- **A built program no longer reads an option after `--`,** which it did, by accident. And a program that reads `args` refuses a stray word before the `--`, so that a forgotten `--` is an error and not a word left out.
+- **A server's handler may read `args`, and may not change it,** since every request would see the change (C0295).
+- **Every program's loader grew by the line that stops at `--`.** A conversation with a model, the largest thing held to 160 KB, has 62 bytes left. The rest is left out of a program that doesn't use it.
+- **`FsError` may gain a case in `0.1.x`,** as the library's other errors may.
+
+## Left out
+
+- **Watching a folder, permissions of files, moving one, and links:** none is needed by the application. `Fs.Move` is the likeliest to come.
+- **Writing a file a piece at a time.** `AppendText` adds to one, and a write holds 64 MB.
+- **A library that reads options out of `args`.** Matching on the list does for a few.

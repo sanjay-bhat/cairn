@@ -1,3 +1,6 @@
 [package]
 name = "films"
 version = "0.1.0"
+
+[run]
+grant = ["Fs.Read(./data)"]

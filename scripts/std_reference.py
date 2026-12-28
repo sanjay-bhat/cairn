@@ -24,6 +24,7 @@ NAMESPACES = [
     ("Std.Agents", "agents.crn", "A model that calls the program's own functions. Needs `Llm`, `Agent` and what those use."),
     ("Std.Mcp", "mcp.crn", "The program's own tools, offered to other people's agents. Needs `Agent` and what those use."),
     ("Std.Db", "db.crn", "The project's database, its SQL checked when compiling. Needs `Db`."),
+    ("Std.Fs", "fs.crn", "Files in the folders the host names. Reading needs `Fs.Read`, changing `Fs.Write`."),
     ("Std.Json", "json.crn", "Values as JSON and back."),
     ("Std.Time", "time.crn", "The time, waiting and timeouts. Most of it needs `Clock`."),
     ("Std.Random", "random.crn", "Numbers and choices from the host's generator. Needs `Random`."),
@@ -84,7 +85,8 @@ def declarations(name):
 
 
 def page():
-    unlisted = set(os.listdir(STD)) - {name for _, name, _ in NAMESPACES}
+    # `console.crn` has nothing public: it is `Console`'s, in the built-in types.
+    unlisted = set(os.listdir(STD)) - {name for _, name, _ in NAMESPACES} - {"console.crn"}
     if unlisted:
         sys.exit(f"std_reference.py: NAMESPACES has no line for {', '.join(sorted(unlisted))}")
     out = [
@@ -94,7 +96,7 @@ def page():
         "",
         "`using Std.Http;` opens a namespace. A member that says `uses Net` needs that capability, declared by the program and granted by whoever runs it ([permissions](../spec/03-permissions.md)). A record's fields are part of its signature; what an `opaque` one holds isn't shown. [Your own program](your-own-program.md) uses some of it, start to end.",
         "",
-        "There is nothing here for files, command-line arguments or standard input, since a program can't reach them yet. [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has two ways round: read them in TypeScript and pass the values in, or bind a few lines of JavaScript.",
+        "What a program is started with needs no namespace: `args` is what follows `--`, and `Console.ReadLine()` and `Console.ReadAll()` read what is piped in, with `Stdin` ([your own program](your-own-program.md#files-arguments-and-what-is-piped-in)).",
         "",
     ]
     for path, name, what in NAMESPACES:

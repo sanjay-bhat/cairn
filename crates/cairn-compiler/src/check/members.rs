@@ -510,16 +510,18 @@ fn of_std_type(ty: &str, word: &str) -> Option<Word> {
     })
 }
 
-/// Another language's word for `Console`'s two.
+/// Another language's word for one of `Console`'s.
 fn of_console(word: &str) -> Option<Word> {
     Some(match word {
         "log" | "writeline" | "println" | "printline" | "info" | "debug" | "puts" => Same("Print"),
-        "error" | "warn" | "warning" | "errorln" => {
-            Write("a program says what went wrong in its log: `Log.Error(\"...\")`, `Log.Warn(\"...\")`")
+        "error" | "warn" | "warning" | "errorln" => Write(
+            "a program says what went wrong in its log: `Log.Error(\"...\")`, `Log.Warn(\"...\")`",
+        ),
+        "readln" => Same("ReadLine"),
+        "read" | "readkey" | "in" | "openstandardinput" => {
+            Write("the next line of the input is `await Console.ReadLine()`, and all that is left of it `await Console.ReadAll()`, with `uses Stdin`")
         }
-        "readline" | "read" | "readkey" | "readln" => {
-            Write("a program can't read what someone types yet: JavaScript reads it and passes it in, to a `public` function")
-        }
+        "readtoend" => Same("ReadAll"),
         _ => return None,
     })
 }

@@ -66,13 +66,22 @@ pub const EVERY_OWNER_HELP: &str = "help: `EveryOwner` lets the program reach ro
 pub const LLM_HELP: &str =
     "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
 
-/// Capabilities as a command to type grants them: `Env` is granted by name only (decision
-/// 0100), so it is shown as `Env(NAME)`, in quotes for the shell.
+/// What a refusal for want of `Fs` adds (decision 0132).
+pub const FS_HELP: &str = "help: FOLDER is where the files are, from the project's folder or, for a program that is one file, from this one. `Fs.Read(./data)` lets the program read what is in it, and `Fs(./data)` change it too\n";
+
+/// A capability as a grant writes it: `Env` by the name of a setting (decision 0100), and
+/// `Fs` by folder (decision 0132).
+pub fn grant_of(capability: &str) -> String {
+    match capability {
+        "Env" => "Env(NAME)".into(),
+        "Fs" | "Fs.Read" | "Fs.Write" => format!("{capability}(FOLDER)"),
+        c => c.into(),
+    }
+}
+
+/// Capabilities as a command to type grants them, in quotes where the shell needs them.
 pub fn as_granted(capabilities: &[String]) -> String {
-    let named: Vec<&str> = capabilities
-        .iter()
-        .map(|c| if c == "Env" { "Env(NAME)" } else { c })
-        .collect();
+    let named: Vec<String> = capabilities.iter().map(|c| grant_of(c)).collect();
     let list = named.join(",");
     if list.contains('(') {
         format!("\"{list}\"")
@@ -103,6 +112,20 @@ pub fn covers_with(parents: &crate::check::ty::Declared, granted: &str, capabili
         || parents
             .parent(capability)
             .is_some_and(|p| covers(granted, p))
+}
+
+/// Whether a run's grants cover a capability between them: one of them does, or one gives
+/// `Fs.Read` and another `Fs.Write`, a folder to each, which are what `Fs` is.
+pub fn granted_with(
+    parents: &crate::check::ty::Declared,
+    granted: &[String],
+    capability: &str,
+) -> bool {
+    let one = |c: &str| granted.iter().any(|g| covers_with(parents, g, c));
+    one(capability)
+        || ((capability == "Fs" || parents.parent(capability) == Some("Fs"))
+            && one("Fs.Read")
+            && one("Fs.Write"))
 }
 
 fn count(n: usize, word: &str) -> String {
@@ -230,7 +253,7 @@ pub fn runner(
             let missing: Vec<String> = t
                 .allows
                 .iter()
-                .filter(|c| !granted.iter().any(|g| covers_with(&parents, g, c)))
+                .filter(|c| !granted_with(&parents, granted, c))
                 .cloned()
                 .collect();
             let needs = if missing.is_empty() {
@@ -279,6 +302,8 @@ pub fn runner(
     }
     all.push(json_str("Agent"));
     all.push(json_str("EveryOwner"));
+    // A folder of the test's own, with what the project keeps in `tests/files` in it.
+    all.push(json_str("Fs"));
     if database.is_some() && !all.iter().any(|c| c == "\"Db\"") {
         all.push(json_str("Db"));
     }
@@ -290,11 +315,15 @@ pub fn runner(
         .map(|k| format!("{{ key: {} }}", json_str(k)))
         .collect();
     let given = format!(
-        "{{ tests: [{}], grant: [{}], hides: [{}], memory: {}, answers: {told} }}",
+        "{{ tests: [{}], grant: [{}], hides: [{}], memory: {}, files: {}, answers: {told} }}",
         exports.join(", "),
         all.join(", "),
         hides.join(", "),
         database.map_or("undefined".into(), |d| d.for_tests()),
+        json_str(match asks.root.as_str() {
+            "" => ".",
+            root => root,
+        }),
     );
     let [head, middle, tail] = runner_parts();
     [head, &recordings, middle, &given, tail].concat()
@@ -433,9 +462,9 @@ if (isMainThread) {
   process.stdin.on("end", gone).on("close", gone).on("error", gone);
   process.stdin.resume();
 } else {
-// `memory` is the migrations of the project's database, and `answers` what answers a model's
+// `memory` is the migrations of the project's database, `files` its folder, and `answers` what answers a model's
 // questions, where a test names a recording (decision 0115).
-const { tests, grant, hides, memory, answers } = __GIVEN__;
+const { tests, grant, hides, memory, files, answers } = __GIVEN__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
@@ -467,7 +496,7 @@ const runOne = async ([setup, name], asking) => {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, late: true });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant, hides, llm: asking?.llm ?? "test", ...(asking ? { asks: asking.asks } : {}), database: memory && { memory }, files: { test: files, under: new URL(".", import.meta.url) }, input: "", late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -1385,16 +1414,17 @@ mod tests {
             .and_then(|o| o.strip_suffix(tail))
             .expect("the runner's own text is as it was");
         // The export, its setup, what it needs, its recording and its name; the project's
-        // folder and as it is shown; the model's five; the recording left out; and what the
-        // model's key and the project's secret are called, to keep from what a test reads.
+        // folder, for its files and for its recordings, and as it is shown; the model's five;
+        // the recording left out; and what the model's key and the project's secret are called,
+        // to keep from what a test reads.
         let shown = json_str(&format!("{said}/"));
         assert_eq!(
             given.matches(&quoted).count() + given.matches(&shown).count(),
-            15
+            16
         );
         assert_eq!(
             given.matches("__GIVEN__").count(),
-            16,
+            17,
             "and the migration's"
         );
     }

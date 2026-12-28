@@ -438,11 +438,7 @@ pub fn refused(
 ) -> Option<String> {
     let missing: Vec<String> = uses
         .iter()
-        .filter(|c| {
-            !granted
-                .iter()
-                .any(|g| crate::testing::covers_with(parents, g, c))
-        })
+        .filter(|c| !crate::testing::granted_with(parents, granted, c))
         .cloned()
         .collect();
     if missing.is_empty() {

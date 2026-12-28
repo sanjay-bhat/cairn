@@ -1,5 +1,4 @@
-// `Std.Fs` and `Std.Kv` are planned: the message says that they aren't there yet.
-using Std.Fs;
+// `Std.Kv` is planned: the message says that it isn't there yet.
 using Std.Kv;
 
 Console.Print("hello");

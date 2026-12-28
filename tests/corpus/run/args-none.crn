@@ -1,0 +1,16 @@
+// `args` (decision 0132) is what follows `--`, and an empty list where nothing does. It is as
+// if the entry file began with `let args: List<string> = ...;`: its functions and lambdas see
+// it, and it is one list, however often it is named.
+Console.Print(args);
+bool Any() => args.Count > 0;
+Console.Print(Any());
+args.Add("mine");
+let count = () => args.Count;
+Console.Print($"{count()} {Any()} {args[0]}");
+
+// A parameter, a field and a local of the name are what they were.
+int Twice(int args) => args * 2;
+record Given(int args);
+Console.Print(Twice(4) + Given(1).args);
+foreach (args in [7, 8]) Console.Write($"{args} ");
+Console.Print();

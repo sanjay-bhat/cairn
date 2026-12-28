@@ -375,7 +375,7 @@ Files, by their path: `Fs.ReadText("data/films.csv")`. The host grants the folde
 - `static async Result<FileInfo?, FsError> Info(string path) uses Fs.Read`: Its size, when it was changed and whether it is a folder, or `None` where there is nothing.
 - `static async Result<void, FsError> WriteText(string path, string text) uses Fs.Write`: Makes the file, or puts this in place of all it held. Whoever reads it meanwhile finds the old one or the new one, whole.
 - `static async Result<void, FsError> WriteBytes(string path, Bytes bytes) uses Fs.Write`: `WriteText`, of bytes.
-- `static async Result<void, FsError> AppendText(string path, string text) uses Fs.Write`: Adds to the end of the file, which is made if there is none.
+- `static async Result<void, FsError> AppendText(string path, string text) uses Fs.Write`: Adds to the end of the file, which is made if there is none. A disk that fills may leave a part of it.
 - `static async Result<void, FsError> MakeFolder(string path) uses Fs.Write`: Makes the folder, and those above it that aren't there. One that is there is left.
 - `static async Result<void, FsError> Delete(string path) uses Fs.Write`: Takes away a file, or a folder with nothing in it.
 - `static Folder In(string folder)`: The same calls, held to one folder: for a name that came from somebody else. It grants nothing, and is looked at when it is used.

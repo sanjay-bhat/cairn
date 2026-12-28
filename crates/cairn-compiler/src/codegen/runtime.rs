@@ -982,8 +982,9 @@ const DB_REGIONS: [&str; 6] = ["db-text", "db", "db-own", "db-hooks", "db-flag",
 const KEPT_REGIONS: [&str; 4] = ["kept-options", "kept-given", "kept-flag", "kept-give"];
 
 /// The regions of the loader only a module that uses files has.
-const FILES_REGIONS: [&str; 11] = [
+const FILES_REGIONS: [&str; 12] = [
     "files-help",
+    "files-first",
     "files-both",
     "files",
     "files-own",

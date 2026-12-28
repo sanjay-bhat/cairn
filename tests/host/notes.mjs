@@ -131,7 +131,7 @@ if (process.argv[2] === "inside") {
     Object.entries(groups).map(async ([name, steps]) => {
       const lines = [];
       const at = folder(name);
-      const run = async (given, words, input) => lines.push(`$ ${plain([...given, ...words].map((w) => (/^[\w./-]+$/.test(w) ? w : `'${w}'`)).join(" "))}\n${await once(at, given, words, input)}`);
+      const run = async (given, words, input) => lines.push(`$ ${plain([...given, ...words].map((w) => (/^(<here>)?[\w./-]+$/.test(plain(w)) ? w : `'${w}'`)).join(" "))}\n${await once(at, given, words, input)}`);
       await steps(at, run, (line) => lines.push(line));
       return `== ${name}\n${lines.join("\n")}\n`;
     }),

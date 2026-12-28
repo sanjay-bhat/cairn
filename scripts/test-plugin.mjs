@@ -92,6 +92,16 @@ export const answer = async () =>
   expect("a program's own statements, as it is imported", node(join(work, "spoken/both.js")).stdout.trim().split("\n").slice(0, 2).join(" "), "ready 42");
   expect("a panic in them", /index|range|2/.test(node(join(work, "spoken/both.js")).stdout.trim().split("\n")[2] ?? ""), true);
 
+  // Files, in the folder a bundle for a server is granted (decision 0132), from where it runs.
+  mkdirSync(join(work, "data"), { recursive: true });
+  writeFileSync(join(work, "data/a.txt"), "from a file");
+  writeFileSync(join(work, "reads.crn"), 'using Std.Fs;\n\npublic async string Read(string path) uses Fs.Read => $"{await Fs.ReadText(path)}";\n');
+  writeFileSync(join(work, "reader.mjs"), 'import { Read } from "./reads.crn";\nconsole.log(await Read("data/a.txt"), (await Read("reads.crn")).slice(0, 12));\n');
+  const reads = await rollup.rollup({ input: join(work, "reader.mjs"), plugins: [cairn({ types: false, grant: ["Fs.Read(./data)"] })], ...quiet });
+  await reads.write({ dir: join(work, "reads"), format: "es" });
+  await reads.close();
+  expect("a file, read by a bundle", spawnSync(process.execPath, [join(work, "reads/reader.js")], { cwd: work, encoding: "utf8" }).stdout.trim(), 'Ok("from a file") Err(Refused(');
+
   // What isn't granted or listed stops the build, saying where it is needed.
   await expectError(
     "rollup without Clock",

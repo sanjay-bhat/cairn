@@ -112,23 +112,25 @@ A program granted a folder, `Fs.Read(./data)` or `Fs(./out)` ([decision 0132](de
 What holds:
 
 - **Nothing outside the folders granted is read or listed,** whatever the path says, on every system.
-- **No link is followed** inside one, and a program has no way to make one. A granted folder that is a link itself may not lead out of the project it is in, or to a hidden name: a copied project brings both its links and its grants.
+- **No link is followed** inside one, and a program has no way to make one. A granted folder that is a link itself may not lead out of the project it is in, out of the folder a `../` comes to, or to a hidden name: a copied project brings both its links and its grants, and what was copied beside it.
 - **On Linux and macOS a swap gains nothing.** The host has hold of the folder and not of its name, so one that is replaced by a link between the look and the opening is still the first one, and one above it that is replaced is noticed. Nothing outside is made, changed or taken away.
 - **What names itself hidden stays hidden:** `.env`, `.git`, `.ssh` and all others that start with a dot, unless a grant names one.
-- **A program can't widen its next run.** A grant to write that holds `cairn.toml`, the program, its sources, tests or migrations, its packages, or the JavaScript it is handed and what that imports by a path, is refused at the start. So it is for a built program and a script, wherever a `cairn.toml` says there is a project.
-- **The database is `Std.Db`'s alone,** known by what file it is and not by its name, whether or not the program that asks has a database. For a built program with no `cairn.toml` near it, its host has to say where the database is (`--database`).
+- **A program can't widen its next run.** A grant to write that holds `cairn.toml`, the program, its sources, tests or migrations, its packages, its `[modules]`, or the JavaScript it is handed and what that imports by a path written out in it, is refused at the start, before that JavaScript runs. So it is for a built program and a script, wherever a `cairn.toml` above says there is a project. No program writes a `cairn.toml` anywhere, so a visitor's file can't make a project of a server's uploads.
+- **The database is `Std.Db`'s alone,** known by what file it is and not by its name, whether or not the program that asks has a database. For a built program with no `cairn.toml` above it, its host has to say where the database is (`--database`).
 - **Nothing the program is handed is an option.** What follows `--` is words, even `--grant`. One exception isn't ours to mend: Bun takes a `--` that comes first for its own, so on Bun put an option before it or write it twice.
+- **Whoever leaves early leaves nothing open.** A file being read is closed when its reader goes, even while the host is still opening it, and a save that was given up on doesn't land later.
 - **An agent that has read a file, or the input, has read text from outside,** and asks before it changes anything ([above](#an-agent)).
 - **A model's program in code mode has no files and no input.** Give it a tool that reads one.
 
 What isn't claimed:
 
 - **That on Windows nothing is made outside.** There the host compares what it opened with what the path names, before it reads or writes a byte. Another program that swaps folders at that very moment could have an empty file or folder made elsewhere, or a file taken away there. It didn't happen in thousands of tries on GitHub's Windows machine; the same way of working, forced on Linux, did it a few dozen times. A system with no `/proc`, a Deno that isn't let read it, and an exFAT or FAT disk on a Mac are held the same way.
+- **A project inside a granted folder.** Only those above are looked for. A program granted a folder that holds whole projects may read their databases and change their sources: grant one that holds only data.
 - **A file with two names.** A hard link is the file itself, and a disk mounted inside a granted folder is part of it. Neither is looked for.
 - **What another program does to the same files.** Two that write one file take turns at whole files, and the last one wins. Nothing locks.
 - **That a program can't fill the disk,** a file of 64 MB at a time. A test may write 256 MB. A save cut short by a crash or a killed process leaves a `.cairn-….partial` file, which no program sees.
 - **What a file says.** It is text somebody wrote. A program that follows an instruction in one is caught only where that needs something it wasn't granted.
-- **JavaScript that the program binds.** One that says `uses Fs` reads what it likes, as in v0.1, and a folder's grant lets it run. Only `Std.Fs` is held to the folder. What that JavaScript imports without a path, through `package.json` or an address it makes as it runs, isn't known to be the program's either.
+- **JavaScript that the program binds.** One that says `uses Fs` reads what it likes, as in v0.1, and a folder's grant lets it run. Only `Std.Fs` is held to the folder. What that JavaScript imports without a path, through `package.json` or an address it makes as it runs, isn't known to be the program's either. Nor is what a host hands over from its own code, unless the host lists it (`files.program`).
 - **Who may read what a program writes.** A new file has the permissions the system gives one. A file written over keeps its mode, and loses an access list.
 
 ## A program with a database

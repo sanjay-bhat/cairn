@@ -77,7 +77,7 @@ function names(list, what, test) {
 }
 
 export default function cairn(options = {}) {
-  const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n) || /^(Net|Env)\([^()\s]+\)$/.test(n));
+  const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n) || /^(Net|Env)\([^()\s]+\)$/.test(n) || /^Fs(\.Read|\.Write)?\([^()]+\)$/.test(n));
   const modules = names(options.modules, "modules", (n) => n.length > 0);
   const types = options.types ?? "write";
   if (types !== "write" && types !== "check" && types !== false) {

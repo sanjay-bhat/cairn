@@ -5109,6 +5109,8 @@ const makeStdin = (given) => {
     __proto__: null,
     line: inTurn(async (signal) => {
       for (;;) {
+        // One that has given up leaves the line for whoever asks next.
+        if (signal.aborted) return undefined;
         const end = piece.indexOf("\n", at);
         if (end >= 0) {
           const text = taken() + piece.slice(at, end);
@@ -5121,7 +5123,7 @@ const makeStdin = (given) => {
     }),
     all: inTurn(async (signal) => {
       while (await more(signal, "the input"));
-      return ended ? taken() : "";
+      return ended && !signal.aborted ? taken() : "";
     }),
   };
 };
@@ -7269,7 +7271,7 @@ export async function run() {
     const given = args[i] === "--module" ? (args[++i] ?? "") : args[i].startsWith("--module=") ? args[i].slice(9) : null;
     if (given !== null) {
       const at = given.indexOf("=");
-      if (at > 0) modules.set(given.slice(0, at), await import(given.slice(at + 1)));
+      if (at > 0) modules.set(given.slice(0, at), given.slice(at + 1));
       // @region files-module: left out with the files region (`loader_js_for`).
       if (/^=(file:|\.{0,2}\/)/.test(given.slice(at))) files.program.push(new URL(given.slice(at + 1), import.meta.url).href);
       // @end files-module
@@ -7285,6 +7287,17 @@ export async function run() {
     return 2;
     // @end args-flag
   }
+  // @region files-first: left out with the files region (`loader_js_for`).
+  // Before any JavaScript it is handed is run: what a program could write there is no part of it.
+  let filesReadied;
+  try {
+    filesReadied = await filesReady(grant, files, kept.file === undefined ? undefined : kept, import.meta.url);
+  } catch (error) {
+    console.error("error: " + error.message);
+    return 2;
+  }
+  // @end files-first
+  for (const [name, from] of modules) modules.set(name, await import(from));
   let made;
   try {
     made = await instantiate({
@@ -7295,7 +7308,7 @@ export async function run() {
       database: kept.file === undefined ? undefined : kept,
       // @end kept-give
       // @region files-give: left out with the files region (`loader_js_for`).
-      files,
+      filesReady: filesReadied,
       // @end files-give
       // @region args-give: left out with the args region (`loader_js_for`).
       args: all.slice(args.length + 1),

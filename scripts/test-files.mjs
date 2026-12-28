@@ -143,8 +143,10 @@ test("files are written, read, listed, added to and taken away", async () => {
 test("a file is read a line at a time, whatever its size, and closed", async () => {
   const root = project();
   const f = await opened(root);
+  let ids = 0;
   const lines = async (name) => {
-    const id = await f.open(name, []);
+    const id = ++ids;
+    await f.open(name, [], id);
     const out = [];
     for (let got; (got = await f.lines(id)) !== null; ) out.push(...got);
     same(await f.lines(id), null);
@@ -166,7 +168,8 @@ test("a file is read a line at a time, whatever its size, and closed", async () 
   fs.writeFileSync(join(root, "data/cut.txt"), Buffer.from([0x61, 0xc3]));
   await fails(lines("data/cut.txt"), "NotText");
   // Left in the middle, it is closed when the run ends.
-  const id = await f.open("data/many.txt", []);
+  const id = ++ids;
+  await f.open("data/many.txt", [], id);
   await f.lines(id);
   await f.end();
   same(await f.lines(id), null);
@@ -442,6 +445,93 @@ test("a project's own parts are found, whoever starts the program and from where
   await ready(root, ["Fs(./db)"]);
 });
 
+test("the JavaScript a project's settings name is the project's", async () => {
+  const root = project();
+  for (const d of ["js", "js/lib", "tools"]) fs.mkdirSync(join(root, d));
+  fs.writeFileSync(join(root, "js/host.mjs"), 'export * from "./lib/a.mjs";\n');
+  fs.writeFileSync(join(root, "js/lib/a.mjs"), "");
+  fs.writeFileSync(join(root, "cairn.toml"), '[package]\nname = "a"\n\n[modules]\n"host" = "./js/host.mjs"\nother = { npm = "x" }\n');
+  // Handed to a script of the project, which binds none of it.
+  for (const g of ["js", "js/lib"]) await fails(ready(join(root, "tools"), [`Fs.Write(../${g})`]), "Refused", /could change its own next run/, g);
+  await ready(join(root, "tools"), ["Fs.Write(../data)"]);
+});
+
+test("the project a loader is in is found by the loader", async () => {
+  const root = project();
+  const away = project();
+  fs.writeFileSync(join(root, "data/real.db"), "rows");
+  fs.writeFileSync(join(root, "cairn.toml"), '[database]\nfile = "data/real.db"\n');
+  fs.rmSync(join(away, "cairn.toml"));
+  // It is started from elsewhere, and granted a folder that has the project in it.
+  const { given } = await filesReady([`Fs.Read(${join(root, "..")})`], { folder: away }, undefined, pathToFileURL(join(root, "built/a.mjs")).href);
+  await fails(makeFiles(system, given).text(join(root, "data/real.db"), []), "Refused", /only `Std\.Db` reaches/);
+  // One that came from no file is in no project.
+  await filesReady(["Fs(./data)"], { folder: pathToFileURL(away).href }, undefined, "data:text/javascript,");
+});
+
+test("the JavaScript a program is handed is held where an import would find it", async () => {
+  const root = project();
+  const dirs = ["js", "js/lib", "js/my lib", "js/dave's", "js/conf", "js/free"];
+  for (const d of dirs) fs.mkdirSync(join(root, d));
+  fs.writeFileSync(join(root, "js/conf/c.json"), "{}");
+  const handed = async (text, g) => {
+    fs.writeFileSync(join(root, "js/host.mjs"), text);
+    return await ready(root, [`Fs(./js/${g})`], { program: ["js/host.mjs"] });
+  };
+  for (const [text, g] of [
+    // One that isn't there yet, and one in a folder that isn't.
+    ['await import("./lib/settings.mjs").catch(() => {});', "lib"],
+    ['await import("./lib/new/settings.mjs").catch(() => {});', "lib"],
+    // `require` would take a `c.js` first.
+    ['require("./conf/c")', "conf"],
+    // As an address, and as a path.
+    ['import "./my%20lib/a.mjs";', "my lib"],
+    ['import "./lib/a.mjs?v=2";', "lib"],
+    ['new Worker("./lib/a.mjs?v=2")', "lib"],
+    [`import "${pathToFileURL(join(root, "js/lib/a.mjs"))}";`, "lib"],
+    [`require(${JSON.stringify(join(root, "js/lib/a.js").replaceAll("\\", "/"))})`, "lib"],
+    [`import "./dave's/a.mjs";`, "dave's"],
+  ]) {
+    await fails(handed(text, g), "Refused", /could change its own next run/, text);
+    await handed(text, "free");
+  }
+  // What can't be written there by this program isn't held.
+  await handed('await import("./lib/.kept/a.mjs").catch(() => {});', "lib");
+  // A long run of spaces is no import, and takes no time.
+  const began = performance.now();
+  await handed(`from${" ".repeat(200_000)}x`, "free");
+  if (performance.now() - began > 2000) throw new Error("a run of spaces took over two seconds");
+});
+
+test("no settings of a project are written, whatever the folder", async () => {
+  const root = project();
+  const f = await opened(root);
+  fs.mkdirSync(join(root, "data/inner"));
+  fs.writeFileSync(join(root, "data/inner/cairn.toml"), "[package]");
+  const NO = /settle how a project is run/;
+  for (const p of ["data/cairn.toml", "data/Cairn.TOML", "data/cairn.\u200ctoml", "data/deep/cairn.toml", "data/cairn.toml/x", "data/inner/cairn.toml"]) {
+    for (const [what, more] of [["write", ["x"]], ["append", ["x"]], ["folder", []], ["remove", []]]) await fails(f[what](p, [], ...more), "Refused", NO, `${what} ${p}`);
+  }
+  await fails(f.write("cairn.toml", ["data"], "x"), "Refused", NO);
+  same(await f.text("data/inner/cairn.toml", []), "[package]");
+  await f.write("data/my-cairn.toml", [], "x");
+});
+
+test("what was given up on changes nothing afterwards", async () => {
+  const root = project();
+  const f = await opened(root);
+  const gone = AbortSignal.abort();
+  for (const p of [() => f.write("data/a.txt", [], "late", gone), () => f.write("data/new.txt", [], "late", gone), () => f.append("data/a.txt", [], "late", gone), () => f.append("data/new.txt", [], "late", gone), () => f.remove("data/a.txt", [], gone), () => f.folder("data/late", [], gone)]) await fails(p, "Failed", /given up on/, `${p}`);
+  const names = fs.readdirSync(join(root, "data"));
+  same([await f.text("data/a.txt", []), names.filter((n) => /new|late|partial/.test(n))], [fs.readFileSync(join(root, "data/a.txt"), "utf8"), []]);
+  same((await f.text("data/a.txt", [])).includes("late"), false);
+});
+
+test("a path has only so many folders in it", async () => {
+  const f = await opened(project());
+  await fails(f.folder(`data/${"a/".repeat(101)}`, []), "Refused", /at most 100 folders/);
+});
+
 test("the JavaScript a program is handed is the program's, with what that imports", async () => {
   const root = project();
   for (const d of ["js/lib/deep", "js/far", "js/old", "js/data"]) fs.mkdirSync(join(root, d), { recursive: true });
@@ -465,9 +555,21 @@ test("a granted folder that is a link leads nowhere its grant doesn't say", asyn
   link(join(away, ".ssh"), join(root, "keys"));
   link(join(root, "data/.kept"), join(root, "near"));
   link(join(away, ".ssh"), join(away, "shown"));
+  const copiedFrom = project();
   for (const g of ["Fs.Read(./far)", "Fs(./far)", "Fs.Read(./keys)"]) await fails(opened(root, [g]), "Refused", /leads out of the folder it is in/, g);
   // From another folder of the same project, whose links came with it.
   await fails(opened(join(root, "tools"), ["Fs.Read(../far)"]), "Refused", /leads out of the folder it is in/);
+  // Written whole, as a script writes it.
+  for (const from of [root, copiedFrom]) await fails(opened(from, [`Fs.Read(${join(root, "far")})`]), "Refused", /leads out of the folder it is in/);
+  // From a project in a folder that was copied whole, whose link is beside the project.
+  const copied = project();
+  fs.rmSync(join(copied, "cairn.toml"));
+  fs.mkdirSync(join(copied, "app"));
+  fs.writeFileSync(join(copied, "app/cairn.toml"), "");
+  link(join(away, "out"), join(copied, "shared"));
+  link(join(copied, "data"), join(copied, "same"));
+  for (const g of ["../shared", ".././shared", "../data/../shared"]) await fails(opened(join(copied, "app"), [`Fs.Read(${g})`]), "Refused", /leads out of the folder it is in/, g);
+  await opened(join(copied, "app"), ["Fs.Read(../same)"]);
   await fails(opened(root, ["Fs.Read(./near)"]), "Refused", /starts with a dot is reached only where the grant itself has it/);
   // Outside, a link is whoever grants it's own; what hides itself is said even so.
   fs.rmSync(join(away, "cairn.toml"));
@@ -518,6 +620,17 @@ test("the project's database isn't reached, by its name or by another", async ()
   for (const p of ["data/app.\u200cdb-wal", "data/app.db\ufeff-journal"]) await fails(f.write(p, [], "x"), "Refused", /only `Std\.Db` reaches/, p);
   const s = await opened(root, undefined, { kept: [join(root, "data/shop")] });
   await fails(s.write("data/\u017fhop-wal", [], "x"), "Refused", /only `Std\.Db` reaches/);
+  // One capital that two small letters have, and one that isn't there to be asked about.
+  const d = await opened(root, undefined, { kept: [join(root, "data/stra\u00dfe.db")] });
+  await fails(d.write("data/STRA\u1e9eE.DB-wal", [], "x"), "Refused", /only `Std\.Db` reaches/);
+  // In a folder that has another name as well.
+  if (process.platform === "darwin") {
+    const twin = `/System/Volumes/Data${root}/data`;
+    const t = await opened(root, [`Fs(${twin})`], { kept: [db] });
+    for (const p of ["app.db", "app.db-wal", "app.db-shm"]) await fails(t.write(`${twin}/${p}`, [], "x"), "Refused", /only `Std\.Db` reaches/, p);
+    // How a Mac writes a dot, on a disk that can't have one there.
+    await fails(f.info("data/\uf029env", []), "Refused", /some disks take for another/);
+  }
   // One whose name only begins the same way is another file.
   await s.write("data/shopping.txt", [], "milk");
 });
@@ -536,6 +649,9 @@ test("the database is found by the program's host, or in the project's own setti
   await held(await ready(root, ["Fs(./data)"]), "data/real.db");
   fs.mkdirSync(join(root, "tools"));
   await held(await ready(join(root, "tools"), ["Fs(../data)"]), "../data/real.db");
+  // With a space in it that JavaScript doesn't take for one, and the compiler does.
+  fs.writeFileSync(join(root, "cairn.toml"), '\u0085[database]\u0085\nfile =\u0085"data/real.db"\n');
+  await held(await ready(root, ["Fs(./data)"]), "data/real.db");
   // Its file is a link to one in a granted folder.
   if (!windows) {
     fs.writeFileSync(join(root, "cairn.toml"), "");
@@ -562,6 +678,9 @@ test("a program's own folder holds what is asked for in it", async () => {
   for (const p of [".", "x/.."]) await fails(f.remove(p, [...deep, "empty"]), "Refused", /which nothing in it takes away/, p);
   yes(fs.existsSync(join(root, "data/deep/empty")), "it was taken away");
   await f.remove("empty", deep);
+  // Nor is it saved as a file while it isn't there.
+  for (const p of [".", "./", "x/.."]) for (const how of ["write", "append"]) await fails(f[how](p, [...deep, "empty"], "x"), "Refused", /is a folder/, `${how} ${p}`);
+  yes(!fs.existsSync(join(root, "data/deep/empty")), "a file is in the folder's place");
 });
 
 test("nobody is told to grant the lot", async () => {
@@ -578,7 +697,7 @@ test("a file that is only for reading isn't saved over", async () => {
   fs.chmodSync(at, 0o444);
   await fails(f.write("data/a.txt", [], "x"), "Failed", /doesn't let this program/);
   await fails(f.append("data/a.txt", [], "x"), "Failed", /doesn't let this program/);
-  same([fs.readFileSync(at, "utf8"), fs.readdirSync(join(root, "data"))], ["inside", ["a.txt", "deep", "deep.home"]]);
+  same([fs.readFileSync(at, "utf8"), fs.readdirSync(join(root, "data")).sort()], ["inside", ["a.txt", "deep", "deep.home"]]);
   fs.chmodSync(at, 0o644);
 });
 
@@ -660,23 +779,37 @@ const DEFENCES = {
     cut("and isn't listed", "filesHidden(e.name) || ", ""),
   ],
   "a run can't be let write to what decides its next run": [
-    cut("a folder that holds the program", "holds.has(await number(found)) || ", ""),
-    cut("a folder in the program's", "|| (await above(found, false)).some((n) => held.has(n))", ""),
+    cut("a folder that holds the program", "holds.get(await number(found)) ?? ", ""),
+    cut("a folder in the program's", "?? held.get((await above(found, false)).find((n) => held.has(n)))", ""),
     cut("by its real place", "found = await fs.realpath(asked);", "found = asked;"),
     cut("by a Mac's other place for it", "if (mac && (await number(twin)", "if (false && (await number(twin)"),
   ],
   "a project's own parts are found, whoever starts the program and from where": [
-    cut("by the settings above them", "programs.push(...FILES_PROJECT.map((p) => path.join(at, p)));", ""),
-    cut("above what is granted, too", "for (const start of [base, ...wanted.map(", "for (const start of [base, ...[].map("),
+    cut("by the settings above them", "programs.push(...[...FILES_PROJECT, ...modules].map((p) => path.join(at, p)));", ""),
+    cut("above what is granted, too", "...wanted.map((g) => path.resolve(base, g.slice(", "...[].map((g) => path.resolve(base, g.slice("),
     cut("the migrations", '"tests", "db"', '"tests"'),
   ],
   "the JavaScript a program is handed is the program's, with what that imports": [
-    cut("what it imports", "all.add(path.resolve(path.dirname(real), (by ?? code) + end));", ""),
-    cut("as an `import` has it", 'p.startsWith("file:") ? fileURLToPath(p) : path.resolve(base, p)', "path.resolve(base, p)"),
+    cut("what it imports", "all.add(one + end);", ""),
+    cut("as an `import` has it", '(`${p}`.startsWith("file:") ? fileURLToPath(p) : path.resolve(from, `${p}`))', "path.resolve(from, `${p}`)"),
   ],
+  "the JavaScript a program is handed is held where an import would find it": [
+    cut("the folder it would be in", "places.add(path.dirname(one));", ""),
+    cut("the nearest one that is there", "real === undefined; at = path.dirname(at)", "false; at = path.dirname(at)"),
+    cut("read as the address it is", "named.push(fileURLToPath(new URL(by ?? code, pathToFileURL(real))));", ""),
+    cut("only what could be made there", "else if (filesHidden(path.basename(at))) break;", ""),
+  ],
+  "the JavaScript a project's settings name is the project's": [cut("they are read", "said.modules.push(value);", "")],
+  "the project a loader is in is found by the loader": [cut("from its own folder up", "...run.map((p) => path.dirname(p)), ", "")],
+  "no settings of a project are written, whatever the folder": [cut("the name is looked for", 'if (writes && parts.some((p) => filesFold(p) === "cairn.toml")) throw', "if (false) throw")],
+  "what was given up on changes nothing afterwards": [
+    cut("it is asked before the change", "if (signal?.aborted) throw", "if (false) throw"),
+  ],
+  "a path has only so many folders in it": [cut("they are counted", "if (parts.length > FILES_DEEP) throw", "if (false) throw")],
   "a granted folder that is a link leads nowhere its grant doesn't say": [
     cut("it doesn't lead out", "if (out) throw", "if (false) throw"),
     cut("of the project it is in", '(await number(path.join(at, "cairn.toml")).catch(() => null)) !== null', "false"),
+    cut("nor out of what is beside the project", "path.resolve(base, ups)", '"/"'),
     cut("nor to what is hidden", "if (found.split(path.sep).some((p) => filesHidden(p) && !said.has(p))) throw", "if (false) throw"),
   ],
   "a folder above the granted one, swapped for a link, isn't followed": [
@@ -684,7 +817,8 @@ const DEFENCES = {
     cut("nothing is asked by its path alone", "await within(p, [], async (folder) => said(await fs.stat(folder.of(), { bigint: true })))", "said(await fs.stat(p.real, { bigint: true }))"),
   ],
   "the database is found by the program's host, or in the project's own settings": [
-    cut("in the settings", "if (named !== undefined) await keep(at, named);", ""),
+    cut("in the settings", "if (file !== undefined) await keep(at, file);", ""),
+    cut("with the compiler's spaces", 'manifest.replaceAll("\\u0085", " ")', "manifest"),
     cut("by its host", 'if (typeof file === "string") await keep(own(database, "root") ?? base, file);', ""),
     cut("where it really is", "await fs.realpath(at).catch(() => at));", "at);"),
   ],
@@ -697,15 +831,20 @@ const DEFENCES = {
   ],
   "the project's database isn't reached, by its name or by another": [
     cut("its name, and what SQLite keeps beside it", '["", "-wal", "-shm", "-journal"]', '[""]'),
-    cut("no more than those", "at === filesFold(k + end)", "at.startsWith(filesFold(k + end))"),
+    cut("no more than those", "filesFold(k + end) === filesFold(at)", "filesFold(at).startsWith(filesFold(k + end))"),
     cut("another name of the same file", "if (other !== null && same(other, s))", "if (false)"),
-    cut("in small letters or capitals", ".toUpperCase().toLowerCase()", ""),
-    cut("in letters that have two capitals", ".toUpperCase().toLowerCase()", ".toLowerCase()"),
+    cut("in small letters or capitals", ".toLowerCase().toUpperCase().toLowerCase()", ""),
+    cut("in letters that have two capitals", ".toLowerCase().toUpperCase().toLowerCase()", ".toLowerCase()"),
+    cut("in a capital that has two letters", ".toLowerCase().toUpperCase().toLowerCase()", ".toUpperCase().toLowerCase()"),
+    cut("in a folder with two names", "if (beside !== null && filesDatabaseIs(", "if (false && filesDatabaseIs("),
+    cut("nor in what a Mac writes for a dot", "if (mac && /[\\uf000-\\uf0ff]/.test(parts.join(\"\"))) throw", "if (false) throw"),
     cut("with nothing unseen in it", 'p.replace(/\\p{Default_Ignorable_Code_Point}/gu, "")', "p"),
   ],
   "a program's own folder holds what is asked for in it": [
     cut("a path stays in it", "if (i > 0 && !filesUnder(path, from, full)) throw", "if (false) throw"),
-    cut("it isn't in itself", "if (p.itself) throw", "if (false) throw"),
+    cut("it isn't in itself", "if (p.itself) throw refused(`\\`${name}\\` is \\`${inside", "if (false) throw refused(`\\`${name}\\` is \\`${inside"),
+    cut("nor saved in its own place", "p.parts.length === 0 || p.itself", "p.parts.length === 0"),
+    cut("nor added to", "if (p.itself) throw refused(`\\`${name}\\` is a folder`);", ""),
     cut("no name is empty", 'if (part === "") throw refused("an empty path names no file or folder");', ""),
   ],
   "what is too large isn't read, and what grows is stopped": [
@@ -724,7 +863,7 @@ const DEFENCES = {
   ],
 };
 // Which can only be seen to be missing on some systems.
-const ONLY = { "the open folder says where it is": process.platform === "linux", "by a Mac's other place for it": process.platform === "darwin", "while it is read, whatever it says it holds": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
+const ONLY = { "the open folder says where it is": process.platform === "linux", "by a Mac's other place for it": process.platform === "darwin", "in a folder with two names": process.platform === "darwin", "nor in what a Mac writes for a dot": process.platform === "darwin", "while it is read, whatever it says it holds": process.platform === "linux", "the whole way is held, not its end": process.platform === "darwin" };
 
 const defences = async () => {
   const src = fs.readFileSync(join(SOURCE, "files.mjs"), "utf8");

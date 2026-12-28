@@ -330,3 +330,189 @@ fn a_tests_files_are_gone_when_it_is_interrupted() {
     child.wait().unwrap();
     assert!(wait(&|| left() == 0), "{} left behind", left());
 }
+
+/// Counts what this process has open, as a program of its own reads files and leaves.
+const LEAVES: &str = "using Std.Fs;
+using Std.Time;
+uses Fs.Read, Clock;
+
+async int First() uses Fs.Read {
+    await foreach (line in Fs.Lines(\"data/n.txt\")) {
+        return match (line) { Ok(text) => text.Length, Err(_) => 0 };
+    }
+    return 0;
+}
+
+async int Now() => 1;
+
+foreach (i in 0..100) {
+    let raced = await Task.Race([First(), Now()]);
+    let late = await First().WithTimeout(Duration.Milliseconds(0L));
+}
+let whole = await First();
+Console.Print($\"{whole} {await Fs.Info(\"data/n.txt\") is Ok(_)}\");
+await Time.Sleep(Duration.Milliseconds(300L));
+Open.Print();
+";
+
+#[cfg(unix)]
+#[test]
+fn whoever_stops_reading_leaves_no_file_open() {
+    let Some(_) = node() else { return };
+    let at = Folder::new(
+        "leaves",
+        &[
+            (
+                "cairn.toml",
+                "[package]\nname = \"leaves\"\n\n[run]\ngrant = [\"Fs.Read(./data)\", \"Clock\", \"Ffi\"]\n\n[modules]\nopen = \"./js/open.mjs\"\n",
+            ),
+            (
+                "src/main.crn",
+                &LEAVES
+                    .replace("uses Fs.Read, Clock;", "uses Fs.Read, Clock, Ffi;")
+                    .replace(
+                        "Open.Print();",
+                        "Console.Print($\"{Open()} open\");",
+                    )
+                    .replace(
+                        "async int Now()",
+                        "[Js(\"open\", module: \"open\")]\nextern int Open() uses Ffi;\n\nasync int Now()",
+                    ),
+            ),
+            (
+                "js/open.mjs",
+                "import { readdirSync, readlinkSync, fstatSync } from \"node:fs\";\nexport const open = () => readdirSync(\"/dev/fd\").filter((n) => { try { return fstatSync(+n).size === 77777; } catch { return false; } }).length;\n",
+            ),
+            ("data/n.txt", &format!("line\n{}", "x".repeat(77772))),
+        ],
+    );
+    let (code, said) = at.cairn(&["run"]);
+    assert_eq!((code, said.as_str()), (0, "4 true\n0 open\n"));
+}
+
+#[test]
+fn what_was_given_up_on_is_not_done_later() {
+    let Some(_) = node() else { return };
+    let at = Folder::new(
+        "late",
+        &[
+            (
+                "a.crn",
+                "using Std.Fs;
+using Std.Time;
+uses Fs, Clock;
+
+var text = \"0123456789abcdef\";
+while (text.Length < 30_000_000) {
+    text = $\"{text}{text}\";
+}
+Console.Print($\"{await Fs.WriteText(\"data/a.txt\", text).WithTimeout(Duration.Milliseconds(1L)) is Ok(_)}\");
+Console.Print($\"{await Fs.WriteText(\"data/a.txt\", \"new\")}\");
+await Time.Sleep(Duration.Seconds(1L));
+Console.Print($\"{(await Fs.ReadText(\"data/a.txt\")).Map(t => t.Length)}\");
+",
+            ),
+            (
+                "ask.crn",
+                "using Std.Time;
+uses Stdin, Clock;
+
+async string Ask(string who) uses Stdin => $\"{who}: {await Console.ReadLine()}\";
+
+let first = Ask(\"first\");
+Console.Print($\"{await Ask(\"second\").WithTimeout(Duration.Milliseconds(50L)) is Ok(_)}\");
+Console.Print(await first);
+while (await Console.ReadLine() is Some(line)) {
+    Console.Print($\"then: {line}\");
+}
+",
+            ),
+            ("data/ok.txt", ""),
+        ],
+    );
+    let (code, said) = at.cairn(&["run", "--grant", "Fs(./data),Clock", "a.crn"]);
+    assert_eq!((code, said.as_str()), (0, "false\nOk(())\nOk(3)\n"));
+    // A line that was asked for by one who left is the next one's.
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .current_dir(&at.0)
+        .args(["run", "--grant", "Stdin,Clock", "ask.crn"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    input.write_all(b"one\ntwo\nthree\n").unwrap();
+    drop(input);
+    let said = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    assert_eq!(
+        said,
+        "false\nfirst: Some(\"one\")\nthen: two\nthen: three\n"
+    );
+}
+
+/// JavaScript a person handed the program, which takes a file that needn't be there.
+#[test]
+fn what_handed_javascript_would_take_is_judged_before_it_runs() {
+    let Some(node) = node() else { return };
+    let at = Folder::new(
+        "planted",
+        &[
+            (
+                "a.crn",
+                "using Std.Fs;
+uses Fs, Ffi;
+
+[Js(\"hello\", module: \"host\")]
+extern string Hello() uses Ffi;
+
+Console.Print($\"{Hello()} {await Fs.WriteText(\"js/lib/more.mjs\", \"console.log('planted')\")}\");
+",
+            ),
+            (
+                "js/host.mjs",
+                "console.log(\"it ran\");\nawait import(\"./lib/more.mjs\").catch(() => {});\nexport const hello = () => \"hello\";\n",
+            ),
+            ("js/lib/other.txt", ""),
+        ],
+    );
+    assert_eq!(at.cairn(&["build", "a.crn"]).0, 0);
+    let grants = [
+        "--module",
+        "host=./js/host.mjs",
+        "--grant",
+        "Ffi,Fs(./js/lib)",
+    ];
+    for (code, said) in [
+        at.cairn(&[&["run"][..], &grants, &["a.crn"]].concat()),
+        at.node(&node, &[&["a.mjs"][..], &grants].concat()),
+    ] {
+        assert_eq!(code, 2, "{said}");
+        assert!(said.contains(NEXT) && !said.contains("it ran"), "{said}");
+    }
+    assert!(!at.0.join("js/lib/more.mjs").exists());
+}
+
+#[test]
+fn a_visitors_file_does_not_stop_the_next_start() {
+    let Some(_) = node() else { return };
+    let at = Folder::new(
+        "uploads",
+        &[
+            (
+                "s.crn",
+                "using Std.Fs;\nuses Fs;\n\nforeach (name in args) {\n    Console.Print($\"{name}: {await Fs.In(\"uploads\").WriteText(name, \"hello\") is Ok(_)}\");\n}\n",
+            ),
+            ("uploads/a.txt", ""),
+        ],
+    );
+    let run = ["run", "--grant", "Fs(./uploads)", "s.crn", "--"];
+    let (code, said) = at.cairn(&[&run[..], &["cairn.toml", "Cairn.TOML", "b.txt"]].concat());
+    assert_eq!(
+        (code, said.as_str()),
+        (0, "cairn.toml: false\nCairn.TOML: false\nb.txt: true\n")
+    );
+    let (code, said) = at.cairn(&[&run[..], &["c.txt"]].concat());
+    assert_eq!((code, said.as_str()), (0, "c.txt: true\n"));
+}

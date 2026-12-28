@@ -58,7 +58,8 @@ public opaque record Fs() {
     /// `WriteText`, of bytes.
     public static async Result<void, FsError> WriteBytes(string path, Bytes bytes) uses Fs.Write => await Folder([]).WriteBytes(path, bytes);
 
-    /// Adds to the end of the file, which is made if there is none.
+    /// Adds to the end of the file, which is made if there is none. A disk that fills may leave
+    /// a part of it.
     public static async Result<void, FsError> AppendText(string path, string text) uses Fs.Write => await Folder([]).AppendText(path, text);
 
     /// Makes the folder, and those above it that aren't there. One that is there is left.
@@ -84,13 +85,13 @@ public opaque record Folder(List<string> At) {
 
     /// `Fs.Lines`, in this folder.
     public async Stream<Result<string, FsError>> Lines(string path) uses Fs.Read {
-        let opened = await HostFilesOpen(path, At);
-        if (opened is Err(e)) {
+        // Held before it is opened: whoever reads it may leave while the host opens it.
+        let id = HostFilesReader();
+        Folder.Keep(HostFilesHold(id));
+        if (await HostFilesOpen(path, At, id) is Err(e)) {
             yield Err(Folder.Failure(e));
             return;
         }
-        let id = opened.Unwrap();
-        Folder.Keep(HostFilesHold(id));
         while (true) {
             let next = await HostFilesLines(id);
             if (next is Err(e)) {
@@ -174,8 +175,11 @@ async extern Result<string, JsError> HostFilesText(string path, List<string> ins
 [Js("bytes", module: "cairn:files")]
 async extern Result<Bytes, JsError> HostFilesBytes(string path, List<string> inside) uses Fs.Read;
 
+[Js("reader", module: "cairn:files")]
+extern int HostFilesReader() uses Fs.Read;
+
 [Js("open", module: "cairn:files")]
-async extern Result<int, JsError> HostFilesOpen(string path, List<string> inside) uses Fs.Read;
+async extern Result<void, JsError> HostFilesOpen(string path, List<string> inside, int id) uses Fs.Read;
 
 [Js("lines", module: "cairn:files")]
 async extern Result<List<string>?, JsError> HostFilesLines(int id) uses Fs.Read;
@@ -191,17 +195,17 @@ async extern Result<List<string>, JsError> HostFilesList(string path, List<strin
 [Js("info", module: "cairn:files")]
 async extern Result<List<long>?, JsError> HostFilesInfo(string path, List<string> inside) uses Fs.Read;
 
-[Js("write", module: "cairn:files")]
+[Js("write", module: "cairn:files", signal: true)]
 async extern Result<void, JsError> HostFilesWrite(string path, List<string> inside, string text) uses Fs.Write;
 
-[Js("write", module: "cairn:files")]
+[Js("write", module: "cairn:files", signal: true)]
 async extern Result<void, JsError> HostFilesWriteBytes(string path, List<string> inside, Bytes bytes) uses Fs.Write;
 
-[Js("append", module: "cairn:files")]
+[Js("append", module: "cairn:files", signal: true)]
 async extern Result<void, JsError> HostFilesAppend(string path, List<string> inside, string text) uses Fs.Write;
 
-[Js("folder", module: "cairn:files")]
+[Js("folder", module: "cairn:files", signal: true)]
 async extern Result<void, JsError> HostFilesFolder(string path, List<string> inside) uses Fs.Write;
 
-[Js("remove", module: "cairn:files")]
+[Js("remove", module: "cairn:files", signal: true)]
 async extern Result<void, JsError> HostFilesRemove(string path, List<string> inside) uses Fs.Write;

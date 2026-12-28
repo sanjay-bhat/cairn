@@ -3922,6 +3922,16 @@ mod tests {
         }
         assert!(init(&["--check"]).success);
         assert!(init(&[]).stdout.contains("already up to date"));
+        // What scores a prompt is named where there is one, with what it costs.
+        assert!(!first.contains("cairn eval"), "{first}");
+        write("tests/scores.crn", "record R(int A);\n\neval \"e\" foreach (r in Dataset.Csv<R>(\"evals/r.csv\")) {\n    Score.Exact(\"a\", r.A, 1);\n}\n");
+        assert!(init(&[]).success);
+        let scored = std::fs::read_to_string(&agents).unwrap();
+        assert!(
+            scored.contains("`cairn eval --live` asks the real model and costs money"),
+            "{scored}"
+        );
+        std::fs::remove_file(dir.join("tests/scores.crn")).unwrap();
         // A team's own lines, above and below, are kept to the byte; the block follows the code.
         let mine = format!(
             "# Acme\n\nOurs, above.\n\n{}\nOurs, below.\n",

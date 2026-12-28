@@ -268,14 +268,51 @@ fn money_has_a_limit() {
     assert_eq!(p.asked(), 0);
     p.says(&["eval", "--yes"], 2, &["goes with `--live`"]);
     p.says(&["eval", "--live", "--most", "lots"], 2, &["takes dollars"]);
-    // With no price nobody can say what a question costs.
     let manifest = p.read("cairn.toml");
+    // A model that may take less than one question could: that is no score of the program's.
+    p.write(
+        "cairn.toml",
+        &manifest.replace("tokens = 1000000", "tokens = 4000"),
+    );
+    let said = p.says(
+        &["eval", "--live", "--yes"],
+        1,
+        &[
+            "Nothing was asked. What stopped each row is below.",
+            "routing: not measured",
+            "4000 of its 4000 tokens left",
+            "lower `maxTokens`",
+        ],
+    );
+    assert!(!said.contains("0.00"), "{said}");
+    assert_eq!(p.asked(), 0);
+    // With no price nobody can say what a question costs.
     p.write(
         "cairn.toml",
         &manifest.replace("price = { in = 10, out = 90 }\n", ""),
     );
     p.says(&["eval", "--live", "--yes", "--most", "1"], 1, &["price"]);
     assert_eq!(p.asked(), 0);
+}
+
+/// A program that stops at an `Unwrap()` says nothing of why, so the row does.
+#[test]
+fn a_row_says_how_its_question_ended() {
+    let Some(p) = Project::new("ended") else {
+        return;
+    };
+    p.write(
+        "recordings/routing.jsonl",
+        "{\"cairn\":\"recording\",\"version\":1}\n{\"prompt\":\"Which team? I was charged twice\",\"error\":{\"kind\":\"Refused\",\"why\":\"not my job\"}}\n{\"prompt\":\"Which team? Where is my parcel?\",\"answer\":{\"team\":\"Shipping\"}}\n{\"prompt\":\"Which team? A parcel, \\\"late\\\"\",\"answer\":{\"team\":\"Shipping\"}}\n",
+    );
+    p.says(
+        &["eval"],
+        1,
+        &[
+            "routing: 0.67",
+            "`Unwrap()` on an `Err`; its last question ended in `Refused`: not my job",
+        ],
+    );
 }
 
 #[test]

@@ -22,6 +22,7 @@ npx --no-install cairn build pricing.crn     # pricing.wasm, pricing.mjs and pri
 npx --no-install cairn run --grant "Net(api.example.com)" app.crn
 npx --no-install cairn types pricing.crn     # pricing.crn.d.ts, for a bundler's import
 npx --no-install cairn test                  # every test of the project, each on a fresh instance
+npx --no-install cairn eval                  # what each prompt scores over its examples, on recorded answers
 npx --no-install cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
 ```
 
@@ -172,7 +173,9 @@ A project with a database (SQLite, in a file of its own) needs Node 24.20 or lat
 
 A program can ask a model and get a typed answer: the models, and what a run may spend, are named
 in `cairn.toml` ([how](https://cairnlang.ing/spec/ai/#asking-for-typed-output)). `cairn test`
-answers from recordings and never asks one.
+answers from recordings and never asks one, and `cairn eval`
+([how](https://cairnlang.ing/spec/ai/#evals)) asks one only with `--live`, which says first the most
+it can cost.
 
 - **pnpm, Yarn, Bun or an npm workspace:** a pinned npm module is held to npm's
   `package-lock.json` beside `cairn.toml`, and only that one, for now.

@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 const at = process.argv.indexOf("--cairn");
@@ -36,6 +36,72 @@ const same = (what, a, given) => {
     bad.push(`${what}\n    native ${say(a)}\n    npm    ${say(b)}`);
   }
 };
+
+// The corpus takes most of the time, so it is done beside the rest, in processes of this same
+// script: `--corpus 0/3` does every third program, and writes what it found to a file.
+const PARTS = 3;
+const share = process.argv.indexOf("--corpus");
+if (share > 0) {
+  const [k, n] = process.argv[share + 1].split("/").map(Number);
+  let met = 0;
+  const mine = (f) => f.endsWith(".crn") && met++ % n === k;
+  let [checked, built, ran] = [0, 0, 0];
+  // `check`, every program of the corpus, each as the native command says it.
+  for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
+    for (const f of readdirSync(join(root, dir)).filter(mine)) {
+      // Nested past what the browser's stack holds, the WebAssembly compiler stops reading at
+      // another place in the same line, and says the same thing there.
+      if (f === "C0116-too-deep.crn") continue;
+      same(`check ${dir}/${f}`, native(["check", `${dir}/${f}`], root), ours(["check", `${dir}/${f}`], root));
+      checked++;
+    }
+  }
+
+  // `build` and `run`, the run corpus, each in a folder of its own.
+  const grants = { uses: "Db,Clock", "declared-capabilities": "Tool", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
+  const work = mkdtempSync(join(tmpdir(), "cairn-npm-corpus-"));
+  try {
+    for (const f of readdirSync(join(root, "tests/corpus/run")).filter(mine)) {
+      const name = f.slice(0, -4);
+      const [a, b] = ["native", "npm"].map((side) => {
+        const dir = join(work, side, name);
+        cpSync(join(root, "tests/corpus/run", f), join(dir, f), { recursive: true });
+        return dir;
+      });
+      const na = native(["build", f], a);
+      const nb = ours(["build", f], b);
+      if (na.status !== 0) continue;
+      if (nb.status !== 0) {
+        bad.push(`build ${f}: npm failed: ${nb.stderr.trim().split("\n")[0]}`);
+        continue;
+      }
+      for (const ext of ["wasm", "mjs", "d.mts"]) {
+        if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
+      }
+      built++;
+      const text = readFileSync(join(root, "tests/corpus/run", f), "utf8");
+      // Its records carry the time, which no two runs share.
+      if (name === "log-records") continue;
+      const grant = grants[name] ? ["--grant", grants[name]] : [];
+      // What `tests/corpus/README.md` says a program may be handed (decision 0132).
+      const said = (key) => text.match(new RegExp(`^//@ ${key}: *(.*)$`, "m"))?.[1];
+      const words = said("args") === undefined ? [] : ["--", ...said("args").split(/\s+/)];
+      const input = (said("input") ?? "").replaceAll("\\r", "\r").replaceAll("\\n", "\n");
+      same(`run ${f}`, native(["run", ...grant, f, ...words], a, input), ours(["run", ...grant, f, ...words], b, input));
+      ran++;
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  writeFileSync(process.argv[share + 2], JSON.stringify({ bad, checked, built, ran }));
+  process.exit(0);
+}
+const beside = mkdtempSync(join(tmpdir(), "cairn-npm-parts-"));
+const parts = Array.from({ length: PARTS }, (_, k) => {
+  const file = join(beside, `${k}.json`);
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--cairn", cairn, "--corpus", `${k}/${PARTS}`, file], { stdio: ["ignore", "inherit", "inherit"] });
+  return { file, over: once(child, "close") };
+});
 
 // `cairn run --help`, `cairn test --help` and `cairn eval --help` explain the same options in the same words, and
 // every command has its own.
@@ -121,55 +187,9 @@ if (process.platform !== "win32") {
   rmSync(at, { recursive: true, force: true });
 }
 
-// `check`, every program of the corpus, each as the native command says it.
-let checked = 0;
-for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
-  for (const f of readdirSync(join(root, dir)).filter((f) => f.endsWith(".crn"))) {
-    // Nested past what the browser's stack holds, the WebAssembly compiler stops reading at
-    // another place in the same line, and says the same thing there.
-    if (f === "C0116-too-deep.crn") continue;
-    same(`check ${dir}/${f}`, native(["check", `${dir}/${f}`], root), ours(["check", `${dir}/${f}`], root));
-    checked++;
-  }
-}
-
-// `build` and `run`, the run corpus, each in a folder of its own.
-const grants = { uses: "Db,Clock", "declared-capabilities": "Tool", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
-let built = 0;
 let tested = 0;
-let ran = 0;
 const work = mkdtempSync(join(tmpdir(), "cairn-npm-"));
 try {
-  for (const f of readdirSync(join(root, "tests/corpus/run")).filter((f) => f.endsWith(".crn"))) {
-    const name = f.slice(0, -4);
-    const [a, b] = ["native", "npm"].map((side) => {
-      const dir = join(work, side, name);
-      cpSync(join(root, "tests/corpus/run", f), join(dir, f), { recursive: true });
-      return dir;
-    });
-    const na = native(["build", f], a);
-    const nb = ours(["build", f], b);
-    if (na.status !== 0) continue;
-    if (nb.status !== 0) {
-      bad.push(`build ${f}: npm failed: ${nb.stderr.trim().split("\n")[0]}`);
-      continue;
-    }
-    for (const ext of ["wasm", "mjs", "d.mts"]) {
-      if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
-    }
-    built++;
-    const text = readFileSync(join(root, "tests/corpus/run", f), "utf8");
-    // Its records carry the time, which no two runs share.
-    if (name === "log-records") continue;
-    const grant = grants[name] ? ["--grant", grants[name]] : [];
-    // What `tests/corpus/README.md` says a program may be handed (decision 0132).
-    const said = (key) => text.match(new RegExp(`^//@ ${key}: *(.*)$`, "m"))?.[1];
-    const words = said("args") === undefined ? [] : ["--", ...said("args").split(/\s+/)];
-    const input = (said("input") ?? "").replaceAll("\\r", "\r").replaceAll("\\n", "\n");
-    same(`run ${f}`, native(["run", ...grant, f, ...words], a, input), ours(["run", ...grant, f, ...words], b, input));
-    ran++;
-  }
-
   // A project: checked, built and run from its own folder.
   const shop = join(work, "shop");
   cpSync(join(root, "examples/12-shop"), shop, { recursive: true });
@@ -895,6 +915,19 @@ try {
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
+
+let [checked, built, ran] = [0, 0, 0];
+for (const { file, over } of parts) {
+  const [code] = await over;
+  if (code !== 0 || !existsSync(file)) {
+    bad.push(`a part of the corpus ended with ${code} and said nothing`);
+    continue;
+  }
+  const found = JSON.parse(readFileSync(file, "utf8"));
+  bad.push(...found.bad);
+  [checked, built, ran] = [checked + found.checked, built + found.built, ran + found.ran];
+}
+rmSync(beside, { recursive: true, force: true });
 
 console.log(bad.length ? `npm: FAILED\n  ${bad.join("\n  ")}` : `npm: ${checked} programs checked, ${built} built and ${ran} run as the native command does, a project, and ${tested} test runs`);
 process.exit(bad.length ? 1 : 0);

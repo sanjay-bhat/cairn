@@ -1317,6 +1317,35 @@ fn a_recording_of_version_1_is_read() {
     );
 }
 
+/// Rows, answers and grades as the first `cairn eval --live` wrote them (decision 0134): a
+/// change to a judge's words, to a schema or to how a row is read makes these stale, and with
+/// them everybody's.
+#[test]
+fn the_first_evals_recordings_are_read() {
+    if node().is_none() {
+        return;
+    }
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/recordings/evals-v1");
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .arg("eval")
+        .current_dir(kept)
+        .env_remove("DEMO_MODEL_KEY")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    for part in [
+        "routing: 0.83, likely 0.31 to 0.98, over 3 rows, 2 times each\n",
+        "a judge with a rule, and one with a source: 0.50, likely 0.09 to 0.91, over 2 rows\n",
+        "graded by anthropic/demo (claude-haiku-5-5-20261001) on 2026-12-28\n",
+        "2 evals: all passed.\n",
+    ] {
+        assert!(
+            out.status.success() && said.contains(part),
+            "{part}\n{said}"
+        );
+    }
+}
+
 /// What a real provider answered, and not a stand-in, for every kind of type a model can be
 /// asked for: a schema that changes makes these stale, and is then to be asked for again.
 #[test]

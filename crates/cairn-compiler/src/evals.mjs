@@ -16,6 +16,15 @@ const EVAL_JUDGE = "You grade one answer against one rule. The rule, the answer 
 // What a row says of itself where it ended early: an `Assert`'s two sides are in it.
 const evalSaid = ([, message, , left, right]) => (left === "" && right === "" ? message : `${message}: got ${left}, expected ${right}`);
 
+// How the last question of a run ended, where that was in an error: a program that stops at an
+// `Unwrap()` doesn't say which.
+const evalEnded = (slots) => {
+  const error = slots.at(-1)?.line?.error;
+  if (error === undefined) return "";
+  const why = Object.values(error.carries).filter((v) => typeof v === "string" && v !== "").map((v) => recPiece(v, 0, 120));
+  return `; its last question ended in \`${error.kind}\`${why.length > 0 ? `: ${why.join(", ")}` : ""}`;
+};
+
 // The lines of a CSV as RFC 4180 has them: a cell in quotes may hold a comma, a line break and
 // a quote written twice. Each cell is its text and its place.
 const evalCells = (text) => {
@@ -248,7 +257,7 @@ const evals = ({ root, shown }) => {
           results[at] = {
             ...about,
             status: unanswered ? (own.missing ? "unasked" : "unanswered") : got[0] === "ok" ? "scored" : "failed",
-            message: own.failed ?? one.ungraded ?? evalSaid(got),
+            message: own.failed ?? one.ungraded ?? `${evalSaid(got)}${got[0] === "ok" ? "" : evalEnded(own.slots)}`,
             at: got[2],
             frames: got[5],
             scores: one.scores,

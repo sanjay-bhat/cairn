@@ -506,6 +506,9 @@ const recordings = ({ root, shown, models, defaults, partial, record, most }) =>
         const most = how.most(q);
         const limits = limitsOf(model);
         const over = limits.short(model, most);
+        // A row whose first question is more than the model's limits allow has asked nothing, and
+        // says nothing of the program. Later on it's the program that has used them up.
+        if (over !== null && row !== null && slots.length === 0) fail(`${over}\nhelp: give \`${model}\` more \`tokens\`, or ask with a lower \`maxTokens\``);
         if (over !== null) throw kit.failure("Spent", { budget: over });
         const settle = limits.take(model, most);
         const slot = { line: null };

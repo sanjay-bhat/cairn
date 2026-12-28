@@ -731,7 +731,7 @@ pub fn plan(
             format!("It stops before it has cost more than {}.\n", dollars(most))
         }
         (_, Some(dear)) => format!(
-            "It can't cost more than {}. `--most 0.50` would hold it to fifty cents.\n",
+            "At the prices given here it can't cost more than {}. `--most 0.50` would hold it to fifty cents.\n",
             dollars(dear)
         ),
         (_, None) => "What it can cost isn't known here: `cairn.toml` gives a model no `price`.\n"
@@ -752,6 +752,8 @@ pub fn plan(
 pub fn nothing(results: &[(String, FileResult)]) -> &'static str {
     if broken(results) {
         "Nothing was asked, since not everything here builds.\n"
+    } else if results.iter().any(|(_, r)| matches!(r, FileResult::Evaluated(es) if es.iter().any(|e| e.status() == Status::Unmeasured))) {
+        "Nothing was asked. What stopped each row is below.\n"
     } else {
         "Nothing to ask: each question has its answer, or no eval asks a model.\n"
     }

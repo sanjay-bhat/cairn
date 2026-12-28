@@ -189,8 +189,7 @@ else
 fi
 
 step "The examples' tests pass (cairn test)"
-# `10-ai-eval.crn` shows an `eval`, which nothing runs yet: `cairn test` ends with 1 on it.
-target/debug/cairn test $(find examples -maxdepth 1 -name '[0-9]*' ! -name 10-ai-eval.crn) tests/corpus/run | tail -1
+target/debug/cairn test $(find examples -maxdepth 1 -name '[0-9]*') tests/corpus/run | tail -1
 
 step "The examples and the corpus are formatted (cairn fmt --check)"
 # The benchmark's kept attacks are left as a review wrote them: their layout can be the attack.

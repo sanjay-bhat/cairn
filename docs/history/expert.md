@@ -1359,6 +1359,18 @@ Record: [0129](../decisions/0129-tables-with-an-owner.md).
 
 Record: [0130](../decisions/0130-phase-9-is-dolmen.md).
 
+### 0131: Phase 7's plan
+
+**Problem.** Phase 7 had grown to fourteen items and fifteen undecided proposals, collected one research at a time. Files, a program's arguments and its input, which three readiness reports had listed as missing, were on nobody's list.
+
+**Options.** The list as it stood; evals alone; or four milestones that each use the one before.
+
+**Chosen.** The four, by the maintainer: files and arguments, a trace of every call with its cost, evals that CI runs from recordings, and a real application, the film recommender. Work that waits for a person or for later goes to Phase 9. Everything else waits until somebody asks.
+
+**Cost.** Durable runs by replay, which [0045](../decisions/0045-ten-features-from-two-researches.md) called something only Cairn could do well, lose their date, and may lose to a plain table of jobs.
+
+Record: [0131](../decisions/0131-phase-7-plan.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

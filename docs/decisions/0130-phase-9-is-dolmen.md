@@ -1,6 +1,6 @@
 # 0130: Phase 9 is Dolmen, and it starts with a real application
 
-- Status: accepted (v0); it gives [0044](0044-a-framework-for-ai-services.md)'s framework a phase, and takes the notebook ([0001](0001-focus.md)), native mobile apps ([0010](0010-platform-targets.md)) and [0033](0033-roadmap-after-phase-3.md)'s "Phases 10 and 13 stay where they are" off the plan. What 0044, 0065, 0067 and [0076](0076-names-from-stone.md) say of the framework doesn't change
+- Status: accepted (v0); it gives [0044](0044-a-framework-for-ai-services.md)'s framework a phase, and takes the notebook ([0001](0001-focus.md)), native mobile apps ([0010](0010-platform-targets.md)) and [0033](0033-roadmap-after-phase-3.md)'s "Phases 10 and 13 stay where they are" off the plan. What 0044, 0065, 0067 and [0076](0076-names-from-stone.md) say of the framework doesn't change. [0131](0131-phase-7-plan.md) names the application, starts it in Phase 7 and gives Phase 9 the work that waits
 - Date: 2026-12-27
 
 ## Context

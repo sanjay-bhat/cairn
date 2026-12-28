@@ -224,7 +224,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>v0.1 is out · a database and model calls are built</b></span>
+    <span class="chip"><span class="k">Now</span><b>v0.1 is out · Phase 7: files, traces, evals</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>Phase 7 has a plan</b> (decision 0131): files and arguments, a trace of every call with its cost, evals CI runs from recordings, and the film recommender as the first real application. Work that waits, for a person or for later, goes to Phase 9. Contracts, simulation, shadow replay and the rest wait until somebody asks.</li>
       <li>Draft 6, updated: <b>Phase 9 is Dolmen</b>, the framework for AI services and agents (decision 0130). It starts with a real application written in Cairn, and the framework is what that application turns out to repeat. The notebook, the UI framework, WebGPU, data tables and native phone apps, once Phases 9 to 13, leave the plan; the end of the phases says what would bring each one back.</li>
       <li>Draft 6, updated: <b>whose rows</b>. A tool is handed what only the program has, the database or who is asking, with <code>CancelOrder with { db = db, me = me }</code>, and the model is never told there was anything to choose (decision 0128). And a migration can say whose a table's rows are, <code>-- owned: orders.customer_id by Customer</code>: a query that forgets to say whose orders it means then doesn't compile (0129).</li>
       <li>Draft 6, updated: <b>an agent, and when it asks first</b> (decision 0125). <code>[Tool]</code> makes a function something a model may call, and <code>Agent.Run&lt;T&gt;</code> lets it, step by step, until it has a typed answer. Tools run freely until somebody else's words are in the conversation; after that, each call that could change something needs a yes. Whoever lets a model pick says so with <code>uses Agent</code>. And <b>a conversation that remembers</b> (0126): a <code>Chat</code> goes on from one question to the next, and can be saved and opened again tomorrow. And <b>your tools, for other people's agents</b> (0127): <code>Mcp.Answer</code> offers the ones you list to any agent that speaks the Model Context Protocol, over HTTP or started on the same machine.</li>
@@ -518,7 +519,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <text class="ext" x="165" y="774" text-anchor="middle">needs P5</text>
         <rect class="box post" x="285" y="718" width="210" height="64" rx="8"/>
         <text class="tag" x="390" y="736" text-anchor="middle">PHASE 7</text>
-        <text class="ttl ttl-sm" x="390" y="756" text-anchor="middle">Evals + replay</text>
+        <text class="ttl ttl-sm" x="390" y="756" text-anchor="middle">Files, traces, evals</text>
         <text class="ext" x="390" y="774" text-anchor="middle">needs P3, P6</text>
         <rect class="box post" x="510" y="718" width="210" height="64" rx="8"/>
         <text class="tag" x="615" y="736" text-anchor="middle">PHASE 8</text>
@@ -796,31 +797,26 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
 
     <article class="phase">
       <div class="phase-top"><span class="num">Phase 7</span><span class="track later">After v0.1</span></div>
-      <h3>Evals and replay</h3>
+      <h3>Files, traces, evals and a real application</h3>
       <ul>
-        <li><span class="new">NEW</span> <code>eval</code> blocks: run a prompt over a dataset and score the results</li>
-        <li><span class="new">NEW</span> Record-and-replay for model calls, so tests need no network or API cost</li>
-        <li><span class="new">NEW</span> Token and cost report per run, with what the providers' caches saved (decision 0054)</li>
-        <li><span class="new">NEW</span> From the research (decision 0057): tests and evals cached by the hash of everything they depend on (code, prompts, model, data, recordings), rerun only when one changes, since evals cost money</li>
-        <li><span class="new">NEW</span> Docs generated as <code>llms.txt</code> for coding agents</li>
-        <li><span class="new">NEW</span> Fault-injection replay: a recording run again once per capability call, with that call replaced by each error its type allows (decision 0033)</li>
+        <li><span class="new">NEW</span> Files, a program's arguments and its standard input. A program is granted a folder, <code>Fs(./data)</code>, and reaches nothing outside it</li>
+        <li><span class="new">NEW</span> A trace of what a run did: one line for each model, tool, database and HTTP call, how long it took, how it ended, its tokens, and its cost where the project gives a price. No prompt, answer or row is in it unless asked for</li>
+        <li><code>eval</code> blocks: a prompt run over a file of cases and scored, <code>[Pass(min: 0.9)]</code>. CI runs them from recordings, with no model called and no cost, and a GitHub Action reports what changed; <code>cairn eval --live</code> asks the model</li>
+        <li><span class="new">NEW</span> A real application: the maintainer's film recommender, with its films in <code>Std.Db</code>, a page, and an agent that answers as it writes. What it has to write twice is what Dolmen is taken from (decision 0130)</li>
       </ul>
       <details class="more">
-        <summary aria-label="More of Evals and replay"></summary>
+        <summary aria-label="More of Files, traces, evals and a real application"></summary>
         <ul>
-          <li><span class="new">NEW</span> Resuming a run from its trace: recorded effects replayed up to a crash or pause, then live</li>
-          <li><span class="new">NEW</span> <code>cairn replay --verify</code> (decision 0075): a signed run receipt checked and the run replayed, every output compared</li>
-          <li><span class="new">NEW</span> Every call to the manager is a ticket: the request, the answer and the run's recording are kept, and a denied or failed one can be turned into an eval case with one command, so the complaint becomes a test</li>
-          <li><span class="new">NEW</span> Expect tests: a test prints a value and <code>cairn test</code> writes what it printed into the source beside it; a change shows as a diff, accepted with one command</li>
-          <li><span class="new">NEW</span> Specs that can't go stale, from C++26's contracts and Go's built-in fuzzing: <code>requires</code> and <code>ensures</code> on a function, checked in tests and debug builds, and always at a trust boundary (a <code>[Tool]</code> or a package's <code>public</code> function, release builds included, with no capability used in a condition: decision 0066), and shown on hover and in <code>cairn mcp</code>, so a model sees a function's rules in its signature; and <code>fuzz</code> blocks beside <code>test</code> blocks, their inputs made from the parameters' types by the compiler fuzzer's machinery, the contracts the properties to hold, and failing inputs kept. Decision 0016 set contracts aside; C++ taking them in 2026 reopens it. From Lean (decision 0074): <code>fuzz</code> blocks come in Phase 5, before contracts; a contract is checked when it runs and decided when its values are constants, never by an SMT solver</li>
-          <li>Moved to Phase 6 (decision 0054): code mode, now its demonstration</li>
-          <li><span class="new">NEW</span> Evals in CI as something others can use: a GitHub Action that runs a project's <code>eval</code> blocks from recordings on each pull request, with no model called and no cost, and reports what changed</li>
-          <li><span class="new">NEW</span> From decision 0045: <b>durable runs</b>, where a <code>[Durable]</code> function saves its trace at every capability call and resumes by replaying it after a crash, a deploy or a wait of days, with purity checked by the compiler where other systems ask the developer for it; <b>shadow replay</b>, <code>cairn replay prod.trace --live Llm</code>, which tries a new model or prompt on recorded production inputs with no side effects; evals and tests run several times and passed at a confidence, with baselines; and <code>cairn test --sim</code>, a virtual clock and seeded faults where every failing seed replays exactly</li>
+          <li>Small, if a milestone ends early: expect tests, <code>cairn test</code> by name, operators on bits, a warning for a prompt that holds a stranger's text and doesn't say so</li>
+          <li>To Phase 9 (decision 0131): a yes that comes days later, approving the rows a tool will change, jobs saved with the data, durable runs</li>
+          <li>Until somebody asks: shadow replay, simulation testing, injected faults, checked run receipts, Manager tickets, contracts and <code>fuzz</code> blocks</li>
+          <li>Built already: recorded model calls (Phase 6) and <code>llms.txt</code> (Phase 4)</li>
         </ul>
       </details>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 6</dd></div>
         <div><dt>Done when</dt><dd>CI runs the evals offline from recordings</dd></div>
+        <div><dt>Status</dt><dd>Begun on 27 December 2026. The plan is in <code>docs/phase-7.md</code></dd></div>
       </dl>
     </article>
 
@@ -878,7 +874,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <summary aria-label="More of Dolmen, the framework"></summary>
         <ul>
           <li>Each <code>[Tool]</code> served over both HTTP and MCP; a route's reach is its function's <code>uses</code></li>
-          <li>Jobs as durable functions, and one shape for validation errors</li>
+          <li>Work that waits: a yes that comes days later, and jobs that survive a restart (decision 0131). One shape for validation errors</li>
           <li>Scaffolding that writes the conventions down for agents</li>
           <li>The standard library keeps whatever two frameworks would both need</li>
         </ul>

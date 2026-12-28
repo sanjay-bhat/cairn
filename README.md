@@ -156,8 +156,8 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 | **Tools, agents and conversations:** a model calls the functions you mark `[Tool]`, a chat remembers and can be saved, and the same functions can be offered to other people's agents over MCP ([how](spec/05-ai.md#tools)) | Later: a reply that arrives as it is written, and a limit on how long a conversation gets |
 | **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)). A table can say whose its rows are, and a query that forgets to say whose it means doesn't compile ([how](spec/08-databases.md#whose-rows)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
-| Programs of many files, with namespaces and `opaque` types | No date yet: reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
-| Tests, in the file with the code or beside it | Later: evals, and replay of every call (Phase 7) |
+| Programs of many files, with namespaces and `opaque` types | Next (Phase 7): reading and writing files, command-line arguments, standard input ([what to do meanwhile](docs/your-own-program.md#what-a-program-cant-do-yet)) |
+| Tests, in the file with the code or beside it | Evals, and a trace of what a run did and cost (Phase 7) |
 | `async` and `await`, tasks that can't outlive their owner, streams | Later: packages (Phase 8) |
 | `uses` checked by the compiler; a host gives a program only what it granted, down to which hosts it may reach and which keys it may send without reading | |
 | HTTP out and in (`Std.Http`), JSON from types, the clock, randomness, platform crypto, a page kit, logs and traces | |
@@ -199,14 +199,14 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 3 | Tooling, editors, playground, benchmarks ✅ | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
-| **6** | **The database, then the AI standard library** ← now | A tool-using agent with typed output in 50 lines |
-| 7 | Evals and replay | CI runs evals offline from recordings |
+| 6 | The database, then the AI standard library ✅ | A tool-using agent with typed output in 50 lines |
+| **7** | **Files, traces, evals and a real application** ← now | CI runs evals offline from recordings |
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 
 A notebook, a UI framework, WebGPU, a table type and native phone apps used to follow. They left the plan ([decision 0130](docs/decisions/0130-phase-9-is-dolmen.md)), and the roadmap says what would bring each one back.
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, and [docs/phase-6.md](docs/phase-6.md) where the work stands.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, [docs/phase-6.md](docs/phase-6.md) how the database and the AI library were, and [docs/phase-7.md](docs/phase-7.md) where the work stands.
 
 ## Built by an AI, on a short leash
 

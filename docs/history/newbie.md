@@ -934,6 +934,10 @@ Then the maintainer looked up and said: where's the *dolmen*? You know. The big 
 
 It had been standing by the stairs the whole time, under a label that said "later", and all four strangers had walked round it. So Phase 9 is Dolmen now, the framework: the thing that says where the doors go, so nobody has to guess. We won't start by drawing it, though. First we build one real house by hand, and see which bit we're sick of building by the end. That bit is the framework. The five boxes went, each with a note saying who'd have to ring the bell to get it back.
 
+Decision 131 is about a to-do list. Phase 7's had fourteen things on it, each put there on a day when somebody had read something exciting. Rehearsals with fake earthquakes. Receipts signed by a notary. A time machine. Not on the list, because it is embarrassing: Cairn can't read a file. You could run a taken-over robot through a customer's orders and watch it get nowhere, and you could not open `notes.txt`.
+
+So the list was read out loud, slowly, and four things were left. Read a file. Say what you did and what it cost. Mark your own homework honestly. And then build one real thing with all of it: a program that recommends films, for a person who watches films, which has the great advantage over every example so far that somebody will notice when it's wrong.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

@@ -1,6 +1,6 @@
 # 0045: Ten features, from two independent researches, placed on the roadmap
 
-- Status: accepted (v0)
+- Status: accepted (v0); items 1, 5 and the second half of 10 left Phase 7 with [0131](0131-phase-7-plan.md)
 - Date: 2026-12-05
 
 ## Context

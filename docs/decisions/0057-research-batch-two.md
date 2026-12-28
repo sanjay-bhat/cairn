@@ -1,6 +1,6 @@
 # 0057: Fourteen research proposals validated, seven adopted
 
-- Status: accepted (v0)
+- Status: accepted (v0); evals cached by hash were dropped by [0131](0131-phase-7-plan.md)
 - Date: 2026-12-06
 
 ## Context

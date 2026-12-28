@@ -373,7 +373,7 @@ flowchart LR
     P2 --> P4["4 Runs everywhere"]
     P4 --> P5["5 Permissions"]
     P5 --> P6["6 AI library"]
-    P3 --> P7["7 Evals"]
+    P3 --> P7["7 Traces, evals"]
     P6 --> P7
     P3 --> P8["8 Packages"]
     P5 --> P8
@@ -581,26 +581,26 @@ Everything below comes after the first release, in the order people ask for it. 
 
 ---
 
-### Phase 7: Evals and replay
+### Phase 7: Files, traces, evals and a real application 🚧
 
-**Goal:** measure how good a prompt is, and test AI code without calling a real model every time.
+**Goal:** see what a program did, measure how good its prompts are, and try both on something real.
 
-**Why it matters:** AI answers change. Teams need to know when a change makes answers worse, and tests that call a paid model on every run are slow and expensive.
+**Why it matters:** AI answers change. Teams need to know when a change makes answers worse, and what a run cost. And a language that can't read a file isn't one most programs can be written in.
 
 **Steps**
 
 | # | Step | In plain words |
 |---|---|---|
-| 7.1 | `eval` blocks | Run a prompt over a dataset of examples and score each answer |
-| 7.2 | Record and replay | Save a model's replies once, then replay them in tests: fast, free, repeatable |
-| 7.3 | Token and cost report | Each run says how many tokens it used and what it cost |
-| 7.4 | Docs as `llms.txt` | Documentation in a format AI coding agents read well |
-| 7.5 | Fault-injection replay, and resuming a run | Replay a recording with each outside call failing in turn, to find what breaks; pick a crashed run up where it stopped ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
-| 7.6 | Expect tests | A test prints a value and the tool writes the expected output into your file; when it changes you see a diff and accept it with one command |
+| 7.1 | Files, arguments and standard input | A program is given a folder, and can read and write there and nowhere else |
+| 7.2 | A trace of every call, with its cost | Each run can say what it called, how long it took, how many tokens it used and what they cost |
+| 7.3 | `eval` blocks | Run a prompt over a file of examples and score each answer. CI answers them from recordings: fast, free, repeatable |
+| 7.4 | The film recommender | A real application, with a database, a page and an agent, that the other three are used on |
 
 **Done when:** CI runs the evals offline, from recordings.
 
-**You'll learn:** how to evaluate AI systems and how to make tests deterministic.
+**You'll learn:** how to evaluate AI systems, how to make tests deterministic, and how a program is kept inside one folder.
+
+[The plan](phase-7.md) has the milestones and how far each is. What used to be on this list and isn't is in [decision 0131](decisions/0131-phase-7-plan.md).
 
 ---
 

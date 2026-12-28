@@ -5223,6 +5223,33 @@
      "sources": [
       "decision:0130"
      ]
+    },
+    {
+     "id": "d0131-list",
+     "title": "The list, read out loud",
+     "scene": "fork",
+     "caption": "Fourteen exciting things to do next, and a language that can't open a file. What goes in the phase?",
+     "options": [
+      {
+       "label": "Files, what a run cost, evals, and one real application",
+       "chosen": true
+      },
+      {
+       "label": "Evals alone"
+      },
+      {
+       "label": "All fourteen, starting with the fake earthquakes"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A list isn't a plan."
+      }
+     ],
+     "sources": [
+      "decision:0131"
+     ]
     }
    ]
   },

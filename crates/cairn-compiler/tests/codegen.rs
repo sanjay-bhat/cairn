@@ -622,10 +622,10 @@ fn a_gap_this_phase_or_a_later_one_brings_is_skipped() {
         )
         .with_note(note)
     };
-    assert!(later_phase_gap(&gap("Phase 6 of the roadmap adds this")));
     assert!(later_phase_gap(&gap("Phase 7 of the roadmap adds this")));
+    assert!(later_phase_gap(&gap("Phase 8 of the roadmap adds this")));
     assert!(later_phase_gap(&gap("this is planned for after v0.1")));
-    assert!(!later_phase_gap(&gap("Phase 5 of the roadmap adds this")));
+    assert!(!later_phase_gap(&gap("Phase 6 of the roadmap adds this")));
     assert!(later_phase_gap(&gap(
         "a later phase of the roadmap adds this"
     )));

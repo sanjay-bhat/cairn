@@ -6276,3 +6276,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Streamed lines came much later than the spec said.** In a run whose host holds a key, a line that ends in a letter waits for one that doesn't. The spec said it waits for the next line. With lines of CSV that is 90 lines, or 1.9 seconds where it took 0.1 without a key. Decision 0111 has the 8 KB in it; the spec had lost it.
 - **Decided.** The spec says it as it is, and the code stays. Three attempts to hold fewer lines each let a key out.
 - **The spec said `Net` covers WebSockets.** Nothing in the library opens one. It says so now.
+
+## 2026-12-28: what three reviews missed, a scan found
+
+- **What happened.** The pull request for files was open when GitHub's code scan warned of a pattern in `files.mjs`. It says whether the folder of a refused path is one a host could be told to grant, and it could read the same dots in many ways. 36 dots took 0.6 seconds, and each one more took 1.6 times as long. A server that opens a file by a name its visitor sends would have stood still. It was in no release.
+- **Attempt.** Three agents had attacked this file. They looked at where a path leads, and none asked what it costs to refuse one.
+- **Decided.** Each part of the pattern now ends where the next begins, and 100,000 dots take under a millisecond. A script then found 119 patterns with a repeat in them in the JavaScript we ship, this one among them, and tried each on long runs of repeated text. It sees the old one, and none was slow.

@@ -353,7 +353,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     const folder = listed ? whole : path.posix.dirname(whole);
     const grant = (f) => `\`Fs.${writes ? "Write" : "Read"}(${/^[./]/.test(f) || path.isAbsolute(f) ? f : `./${f}`})\``;
     // For what is in no folder of its own, only an example: nobody is told to grant the lot.
-    throw refused(`this run may not ${writes ? "write" : "read"} \`${whole}\`: ${/^((\.\.?\/?)+|([a-z]:)?\/?)$/i.test(folder) ? `a host grants files by folder, as in ${grant("data")}` : `its host would grant the folder with ${grant(folder)}`}`);
+    throw refused(`this run may not ${writes ? "write" : "read"} \`${whole}\`: ${/^(?:(?:\.\.?\/)*(?:\.\.?)?|(?:[a-z]:)?\/?)$/i.test(folder) ? `a host grants files by folder, as in ${grant("data")}` : `its host would grant the folder with ${grant(folder)}`}`);
   };
 
   const same = (a, b) => a.dev === b.dev && a.ino === b.ino;

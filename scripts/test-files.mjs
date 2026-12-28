@@ -852,6 +852,14 @@ test("nobody is told to grant the lot", async () => {
   for (const p of ["/x.txt", "../x.txt", "../../x.txt", "x.txt"]) await fails(f.text(p, []), "Refused", /as in `Fs\.Read\(\.\/data\)`$/, p);
 });
 
+test("a path of many dots is answered at once", async () => {
+  const f = await opened(project());
+  // What said whether a folder is one to name took 1.6 times as long for each dot more.
+  const from = performance.now();
+  await fails(f.text(`../${".".repeat(42)}x/y`, []), "Refused", /its host would grant/);
+  yes(performance.now() - from < 2000, `${Math.round(performance.now() - from)} ms`);
+});
+
 test("a file that is only for reading isn't saved over", async () => {
   // Whoever runs the machine may write to anything.
   if (process.getuid?.() === 0) return;
@@ -1015,7 +1023,8 @@ const DEFENCES = {
     cut("by its host", 'if (typeof file === "string") await keep(own(database, "root") ?? base, file);', ""),
     cut("where it really is", "await fs.realpath(at).catch(() => at));", "at);"),
   ],
-  "nobody is told to grant the lot": [cut("the folder is one to name", "/^((\\.\\.?\\/?)+|([a-z]:)?\\/?)$/i.test(folder)", 'folder === "."')],
+  "nobody is told to grant the lot": [cut("the folder is one to name", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", 'folder === "."')],
+  "a path of many dots is answered at once": [cut("each part ends where the next begins", "/^(?:(?:\\.\\.?\\/)*(?:\\.\\.?)?|(?:[a-z]:)?\\/?)$/i.test(folder)", "/^((\\.\\.?\\/?)+|([a-z]:)?\\/?)$/i.test(folder)")],
   "a file that is only for reading isn't saved over": [cut("the file is asked", "await fs.access(folder.of(last(p)), 2);", "")],
   "a test has its own files, and only so much room": [
     cut("there is an end to it", "if ((room -= bytes.length) < 0) throw", "if (false) throw"),

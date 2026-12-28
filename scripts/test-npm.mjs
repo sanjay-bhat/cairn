@@ -8,7 +8,8 @@
 //
 //   node scripts/build-npm.mjs && node scripts/test-npm.mjs [--cairn target/release/cairn]
 
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,8 +55,12 @@ const same = (what, a, given) => {
 if (process.platform !== "win32") {
   const hello = join(root, "examples/01-hello.crn");
   for (const args of [["--help"], ["check", "--format", "json", hello], ["run", hello]]) {
-    const r = spawnSync("/bin/sh", ["-c", 'node=$1; shift; { sleep 0.3; "$node" "$@"; echo "exit $?" >&2; } | true', "sh", process.execPath, npm, ...args], { encoding: "utf8" });
-    if (r.stderr !== "exit 141\n") bad.push(`${args[0]} with its reader gone: ${r.stderr}`);
+    const child = spawn(process.execPath, [npm, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.destroy();
+    let said = "";
+    child.stderr.setEncoding("utf8").on("data", (text) => (said += text));
+    const [code, signal] = await once(child, "close");
+    if (code !== 141 || said !== "") bad.push(`${args[0]} with its reader gone: ${signal ?? code}: ${said}`);
   }
 }
 

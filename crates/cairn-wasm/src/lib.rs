@@ -630,9 +630,13 @@ pub fn request(input: &str) -> Reply {
             }
         }
     };
-    let source = name
-        .clone()
-        .unwrap_or_else(|| paths[0].rsplit('/').next().unwrap_or(&paths[0]).to_string());
+    // Whoever asks knows what its system puts between the names of a path, which can't be told
+    // from here: `name` is the file's own.
+    let source = match (&name, req.get("file").get("name").as_str()) {
+        (Some(n), _) => n.clone(),
+        (None, Some(own)) => own.to_string(),
+        (None, None) => paths[0].rsplit('/').next().unwrap_or(&paths[0]).to_string(),
+    };
     let stem = match &name {
         Some(n) => n.clone(),
         None => source.trim_end_matches(".crn").to_string(),
@@ -691,10 +695,11 @@ pub fn request(input: &str) -> Reply {
             let quoted =
                 |l: Vec<String>| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
             granted.push_str(&format!(
-                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}]",
+                ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}],\"files\":{}",
                 quoted(codegen::declared_uses(&wasm)),
                 quoted(codegen::parents_lines(&wasm)),
-                quoted(codegen::extern_modules(&wasm))
+                quoted(codegen::extern_modules(&wasm)),
+                codegen::uses_files(&wasm)
             ));
             let types = cairn_compiler::dts::declarations(
                 &wasm,
@@ -735,7 +740,7 @@ pub fn request(input: &str) -> Reply {
                     let all: Vec<String> = given
                         .iter()
                         .chain(missing)
-                        .map(|c| json_str(if c == "Env" { "Env(NAME)" } else { c }))
+                        .map(|c| json_str(&cairn_compiler::testing::grant_of(c)))
                         .collect();
                     format!(
                         "grant it in the plugin's configuration: `cairn({{ grant: [{}] }})`",
@@ -1193,6 +1198,15 @@ mod tests {
         // Checking alone builds nothing.
         let r = check("main.crn", "Console.Print(1 + 2);\n", false);
         assert!(r.wasm.is_empty() && r.json.contains("\"built\":false"));
+    }
+
+    #[test]
+    fn a_program_is_called_what_its_file_is_on_any_system() {
+        let r = request(
+            r#"{"command":"build","file":{"name":"app.crn","path":"C:\\work\\app.crn","text":"Console.Print(1);\n"}}"#,
+        );
+        assert!(r.json.contains("\"name\":\"app\""), "{}", r.json);
+        assert!(!r.json.contains("work"), "{}", r.json);
     }
 
     #[test]

@@ -392,10 +392,21 @@ test("nobody who reads holds up one who saves, however long they read", async ()
   same(raw(old, "select * from pragma_journal_mode"), [{ journal_mode: "delete" }]);
 });
 
+test("an empty file in the database's place becomes one like any new one", async () => {
+  const root = folder();
+  fs.writeFileSync(join(root, "app.db"), "");
+  same((await migrate({ file: "app.db", root, migrations: FILES, open })).applied.length, FILES.length);
+  same(raw(root, "select * from pragma_journal_mode"), [{ journal_mode: "wal" }]);
+  same(fs.readdirSync(root), ["app.db"]);
+});
+
 test("a lock someone else holds is waited for, with the thread free, and then Busy", async () => {
   const root = older(await ready());
   const [db, h] = await opened([ADD, COUNT], { root, wait: 200 });
   const holder = raw(root);
+  // A process that asks for the lock has it for a moment to look, and a commit that comes just
+  // then is refused, unless it waits.
+  holder.exec("pragma busy_timeout = 2000");
   holder.exec("begin immediate");
   let ticks = 0;
   const timer = setInterval(() => ticks++, 5);

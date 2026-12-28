@@ -1,0 +1,7 @@
+error[C0316]: a function is a `Tool` where `Std.Agents` is opened
+  --> errors/C0316-tool-not-opened.crn:11:44
+   |
+11 | await Http.Serve(r => await Mcp.Answer(r, [When]));
+   |                                            ^^^^ a tool, by its name
+   = note: add `using Std.Agents;` at the top of the file
+

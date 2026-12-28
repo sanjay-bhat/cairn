@@ -479,9 +479,16 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
                         "`{name}` doesn't name a setting: write one as in `Env(PORT)`"
                     ))
                 }
+                "Fs" | "Fs.Read" | "Fs.Write"
+                    if !inside.trim().is_empty() && !inside.contains(char::is_control) => {}
+                "Fs" | "Fs.Read" | "Fs.Write" => {
+                    return Err(format!(
+                        "`{name}` doesn't name a folder: write one as in `Fs.Read(./data)`"
+                    ))
+                }
                 _ => {
                     return Err(format!(
-                        "`{name}`: only `Net`, `Env` and `Llm` are granted for what they name, as in `Net(api.example.com)`, `Env(PORT)` and `Llm(fast)`"
+                        "`{name}`: only `Net`, `Env`, `Fs` and `Llm` are granted for what they name, as in `Net(api.example.com)`, `Env(PORT)`, `Fs.Read(./data)` and `Llm(fast)`"
                     ))
                 }
             }
@@ -492,6 +499,19 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         }
         if name == "Env" {
             return Err("`Env` is granted by name, one setting at a time: `Env(PORT)`. A secret is listed with where it may go, as in `--secret STRIPE_KEY=api.stripe.com` or under `[run.secrets]` in `cairn.toml`".into());
+        }
+        // `Fs` alone is taken here, since a program's own JavaScript may be what uses it, as it
+        // could before there was `Std.Fs`: it names no folder, so it opens no file for that one
+        // (`OWN_FILES` in `files.mjs`).
+        if matches!(name, "Fs.Read" | "Fs.Write") {
+            return Err(format!(
+                "`{name}` is granted by folder: `{name}(./data)`, from the project's folder or, for a program that is one file, from where the command runs"
+            ));
+        }
+        if name.starts_with("Fs") && name.contains('(') {
+            return Err(format!(
+                "`{name}` has no `)`: a folder whose name has a comma in it can't be granted by name, so grant the one it is in"
+            ));
         }
         let id = crate::syntax::ast::Ident {
             name: name.to_string(),

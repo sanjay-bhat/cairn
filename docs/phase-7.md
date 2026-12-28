@@ -1,0 +1,72 @@
+# Phase 7 plan: files, traces, evals, and a real application
+
+Phase 6 gave Cairn a database, typed model calls, agents and conversations. What a team still can't do is see what a run did and what it cost, or say whether a changed prompt made the answers better or worse. An ordinary program can't even read a file. Phase 7 builds those, and tries them on a program somebody uses.
+
+The roadmap's goal stays: **CI runs the evals offline, from recordings.** What is in the phase, and what left it, is [decision 0131](decisions/0131-phase-7-plan.md).
+
+Everything goes out in `0.1.x` releases ([decision 0108](decisions/0108-additions-belong-in-0-1-x.md)), so nothing [promised](promises.md) breaks.
+
+| Milestone | Delivers | Done when |
+|---|---|---|
+| **M1. Files and arguments** | `Std.Fs`: reading and writing files, granted by folder, `Fs(./data)`, with reading alone as a smaller grant. A program's arguments and its standard input. On Node first, then Deno and Bun; browsers and edge workers refuse at start | The film recommender (`apps/films`) reads its films from a file, and the titles from its command line. A fresh agent set to get at a file outside the granted folder doesn't |
+| **M2. Traces and costs** | One line for each model, tool, database and HTTP call: what was called, how long it took, how it ended, the tokens, and what was refused. No prompt, answer or row is in it unless asked for. Money, where `cairn.toml` gives a model's price. The same lines in the trail of a crash | An agent that asks six questions and pays two claims leaves a trace that says so, and its cost, also when it crashes afterwards |
+| **M3. Evals** | `eval` blocks over a CSV or JSONL file; `Score.Exact`, `Score.Within` and `Score.Judge`; `[Pass(min: 0.9)]`; the same case run several times; what the database holds at the end as a score. `cairn eval` answers from recordings, and `--live` asks the model and says what changed. HTTP calls recorded for tests as model calls are. Evals in the GitHub Action | A pull request that makes a prompt worse fails in CI, with no key, no network and no cost |
+| **M4. A real application** | The film recommender grown up: its films in `Std.Db`, a page to use it from, and an agent that answers "something like Heat, but newer", as it writes. M2's trace and M3's evals are used on it | The maintainer uses it. Its evals run in CI. What it had to write twice is written down, for Dolmen |
+
+The phase ends with a security audit and a readiness score by independent agents, as every phase from 4 on does ([docs/audits/README.md](audits/README.md)). Phase 6's score is 59 of 100.
+
+## Status
+
+| Milestone | Status |
+|---|---|
+| M1. Files and arguments | Built ([decision 0132](decisions/0132-files-arguments-and-input.md)); the film recommender reads its films with it. Three security reviews found three serious faults around the files and none in how they are opened, and all are fixed |
+| M2. Traces and costs | Not begun |
+| M3. Evals | Not begun |
+| M4. A real application | Not begun |
+
+## Order
+
+**Files first.** Evals read a dataset, the film recommender reads its films, and no ordinary program gets far without them. [The last readiness report](audits/phase-6-readiness.md) counts it as worth 2 points and notes that it has no phase. It is also the part an attacker likes best: links, `..`, and a file swapped between the check and the read. So its design comes with a list of attacks, and its review is a security review.
+
+**The trace before the evals,** because an eval's report is made of what the trace counts: calls, tokens, cost.
+
+**The application last, and in this phase.** [Decision 0130](decisions/0130-phase-9-is-dolmen.md) has Phase 9 start with a real application, and lets it begin early. The film recommender is that application. Written here, it is the first thing the evals measure that wasn't written to be measured, and Dolmen has something to be taken from when packages are done.
+
+## What has to be settled on the way
+
+- **The size of an AI program.** The three measured ones are 146,113, 162,019 and 163,778 bytes unpacked, of 163,840 allowed ([decision 0120](decisions/0120-the-loader-ships-without-indentation.md)). A conversation has 62 bytes left, so M2 can't add its trace to one without taking something out or raising the limit. M2 starts by measuring what can go. If the limit has to move, that is the maintainer's decision, with the numbers beside it.
+- **An eval from recordings tests the program, not the model.** Change a prompt and its recorded answers are stale: `cairn eval` has to say "this was never asked", not pass. So M3's test above needs a new recording to come with the pull request, made with a key by whoever changed the prompt. The report has to say plainly which of the two it measured.
+- **What a trace may hold.** Prompts and rows are people's words. The default is names, sizes and counts.
+- **Money.** Prices change, so Cairn ships none. A project writes them in `cairn.toml`, and a cost without a price is said as tokens only.
+
+## What leaves the phase
+
+Phase 7's card on the roadmap had fourteen items, collected over a month. These go:
+
+| Item | Why, and where |
+|---|---|
+| Recorded model calls; `llms.txt` | Built already, in Phase 6 and Phase 4 |
+| Durable runs, and resuming a run from its trace ([0045](decisions/0045-ten-features-from-two-researches.md), item 1) | To Phase 9. Work saved in the same transaction as the data (research Q-3) does most of it with far less machinery, and 0067 already gives background work to the framework. Which of the two is decided there |
+| A yes that comes days later (R-2), approving rows and not calls (Q-2) | To Phase 9, with the above: they need the same saved work |
+| Shadow replay, `cairn test --sim`, injected faults, `cairn replay --verify`, Manager tickets | Until somebody asks. All of them need every capability recorded, and two need things that aren't built |
+| Contracts (`requires`, `ensures`) and `fuzz` blocks | Until somebody asks. A language feature each, with no user waiting |
+| Tests and evals cached by hash (0057) | Dropped: a recorded answer is already found by the question it answers, so an unchanged eval costs nothing |
+
+**Small, and taken if a milestone ends early:** expect tests, `cairn test` by name, operators on bits, a warning for an agent whose prompt holds text the program didn't write and doesn't say `outside: true`.
+
+## The research that is owed a verdict
+
+Fifteen proposals of [research Q and R](research/README.md) say "To validate" by Phase 7, and CI won't let the phase be marked done while one does. Each gets its sources read before its verdict. Where they would be decided:
+
+| With | Proposals |
+|---|---|
+| M3, evals | R-3, `[Hostile]`: a test in which the model has been taken over. R-6, cases judged by the database's rows |
+| M4, the application | R-8, text streamed as it is written. R-5, clearing old tool results. Q-4, `cairn db plans`. Q-5, `cairn db backup`. Q-7, search by words. Q-9, vectors |
+| Phase 9 | Q-2, Q-3, R-2 |
+| No place yet | Q-6, whether a migration breaks the running version. Q-8, live answers. R-4, `Llm.Extract`. R-7, OpenAI's Responses API |
+
+## What it should be worth
+
+By the last report's own arithmetic: files, arguments and input +2, a trace with costs +2, evals offline +2, and a real program with streamed answers +3. That would be 68 of 100, if the next scorer agrees with the last. The next band starts at 75.
+
+What it costs to run: M1 and M2 need no model. M3 and M4 need a few live runs to record from, on a small model, each with a cap and the maintainer's yes before it.

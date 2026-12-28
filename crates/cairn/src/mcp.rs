@@ -4850,7 +4850,7 @@ mod tests {
             ("C0101", "`&&`"),
             ("C0114", "`foreach (x in xs)`"),
             ("C0206", "X: 1.0"),
-            ("C0302", "takes no parameters and returns `void` or `int`"),
+            ("C0302", "returns `void` or `int`, its exit code"),
         ] {
             let r = call(&mut s, "explain", &format!(r#"{{"code":"{code}"}}"#)).unwrap();
             let text = r.get("spec").get("text").as_str().unwrap().to_string();

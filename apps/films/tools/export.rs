@@ -8,7 +8,8 @@
 // becomes rows of its own, and those rows are films to it too.
 //
 //   rustc -O apps/films/tools/export.rs -o target/films-export
-//   target/films-export <folder with tmdb_5000_movies.csv and tmdb_5000_credits.csv> apps/films/src/data
+//   target/films-export <folder with tmdb_5000_movies.csv and tmdb_5000_credits.csv> apps/films/data/films.tsv
+//   cp apps/films/data/films.tsv apps/films/tests/files/data/
 //
 // The data comes from TMDb (themoviedb.org) through its Kaggle export, "TMDB 5000 Movie
 // Dataset". This product uses the TMDb API but is not endorsed or certified by TMDb.
@@ -16,7 +17,6 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::io::Write;
 
 fn read_csv(path: &str) -> Result<Vec<HashMap<String, String>>, String> {
     let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -267,11 +267,6 @@ struct Film {
 }
 
 
-/// The most text one Cairn string literal may hold, with room to spare.
-const PIECE: usize = 60 * 1024;
-/// The most a Cairn source file may hold is 2 MB; these stay well under it.
-const PIECES_PER_FILE: usize = 6;
-
 fn field(s: &str) -> &str {
     assert!(
         !s.contains('\t') && !s.contains('\n') && !s.contains("\"\"\""),
@@ -304,38 +299,6 @@ fn main() {
             f.vote_count
         ));
     }
-    let mut pieces: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    for l in lines {
-        if cur.len() + l.len() + 1 > PIECE {
-            pieces.push(std::mem::take(&mut cur));
-        }
-        cur.push_str(&l);
-        cur.push('\n');
-    }
-    pieces.push(cur);
-    fs::create_dir_all(out).unwrap();
-    let files = pieces.chunks(PIECES_PER_FILE).count();
-    for (n, chunk) in pieces.chunks(PIECES_PER_FILE).enumerate() {
-        let mut text = String::from(
-            "// Made by apps/films/tools/export.rs from TMDb's data: don't edit by hand.\n// This product uses the TMDb API but is not endorsed or certified by TMDb.\n",
-        );
-        for (k, piece) in chunk.iter().enumerate() {
-            let index = n * PIECES_PER_FILE + k;
-            text.push_str(&format!("\nlet Part{index:02} = \"\"\"\n{piece}\"\"\";\n"));
-        }
-        let path = format!("{out}/part{n}.crn");
-        fs::File::create(&path).unwrap().write_all(text.as_bytes()).unwrap();
-    }
-    // Every piece, in order.
-    let names: Vec<String> = (0..pieces.len()).map(|i| format!("Part{i:02}")).collect();
-    let all = format!(
-        "// Made by apps/films/tools/export.rs: don't edit by hand.\n\n/// Every film, one to a line, its fields between tabs, in the pieces a string literal can\n/// hold.\nList<string> Pieces() => [{}];\n",
-        names.join(", ")
-    );
-    fs::File::create(format!("{out}/pieces.crn"))
-        .unwrap()
-        .write_all(all.as_bytes())
-        .unwrap();
-    eprintln!("{} films in {} pieces, {} files", films.len(), pieces.len(), files);
+    fs::write(out, lines.join("\n") + "\n").unwrap();
+    eprintln!("{} films in {out}", films.len());
 }

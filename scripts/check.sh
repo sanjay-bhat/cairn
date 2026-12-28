@@ -103,6 +103,8 @@ if command -v node >/dev/null; then
   node scripts/test-sql.mjs --seed "$seed" | tail -3
   node scripts/test-db.mjs | tail -1
   node scripts/test-owners.mjs --seed "$seed" --count 15000 | tail -1
+  # Files, held to the folders a run was granted (decision 0132).
+  node scripts/test-files.mjs | tail -1
 else
   echo "skipped: Node isn't installed"
 fi

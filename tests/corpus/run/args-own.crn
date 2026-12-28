@@ -1,0 +1,5 @@
+// A program that has something called `args` keeps it, before it is declared too.
+int Later() => args + 1;
+let args = 4;
+Console.Print(Later());
+Console.Print(args);

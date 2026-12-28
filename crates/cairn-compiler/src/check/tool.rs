@@ -43,13 +43,15 @@ const ONLY_READS: &[&str] = &[
     "Random",
     "Env",
     "Db.Read",
+    "Fs.Read",
+    "Stdin",
     "EveryOwner",
     "Llm",
     "Agent",
 ];
 
 /// What uses only these gives back what is the program's own: anything else may hold text
-/// that somebody else wrote.
+/// that somebody else wrote, a file as much as an answer.
 const OWN: &[&str] = &[
     "Clock",
     "Random",
@@ -409,6 +411,17 @@ impl Checker<'_> {
             _ => None,
         };
         if maybe.is_none() && !self.wants_tool(wanted) {
+            // `Mcp.Answer(request, [Pay])` in a file that hasn't opened where `Tool` is.
+            let unopened = matches!(wanted, Ty::Named(n, _) if n == TOOL && self.def(n).is_none());
+            if unopened && self.function_named(e).is_some_and(|sig| self.is_tool(&sig)) {
+                self.err(wrong(
+                    "a function is a `Tool` where `Std.Agents` is opened".into(),
+                    e.span,
+                    "a tool, by its name",
+                    "add `using Std.Agents;` at the top of the file",
+                ));
+                return Ty::Unknown;
+            }
             return t;
         }
         let sig = self.function_named(e);

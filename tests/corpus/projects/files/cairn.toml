@@ -1,0 +1,10 @@
+# A program that keeps films in files (decision 0132): `cairn run` lets it use `data`, and each
+# test has a folder of its own, with a copy of `tests/files` in it.
+[package]
+name = "films"
+
+[run]
+grant = ["Fs(./data)"]
+
+[test]
+grant = ["Stdin"]

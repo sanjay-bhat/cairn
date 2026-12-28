@@ -954,14 +954,42 @@ fn what_is_said() {
         (
             "import { readFileSync } from \"node:fs\";",
             &[
-                "readText = (path) => readFileSync(path, \"utf8\")",
-                "uses Ffi",
-                "--module files=./files.mjs --grant Ffi",
+                "`(await Fs.ReadText(\"data/a.txt\"))?`",
+                "`using Std.Fs;`",
+                "Fs.Read(./data)",
             ],
         ),
         (
             "let fs = require(\"fs\");",
-            &["--module files=./files.mjs --grant Ffi"],
+            &["Fs.ReadText", "`uses Fs.Read;`"],
+        ),
+        (
+            "let t = readFileSync(\"a.txt\", \"utf8\");",
+            &["Fs.ReadText"],
+        ),
+        ("let t = File.ReadAllText(\"a.txt\");", &["Fs.ReadText"]),
+        ("let t = open(\"a.txt\").read();", &["Fs.ReadText"]),
+        ("let p = Path.Combine(\"a\", \"b\");", &["{folder}/{name}"]),
+        (
+            "import { cpus } from \"node:os\";",
+            &[
+                "cores = () => cpus().length",
+                "uses Ffi",
+                "--module host=./host.mjs --grant Ffi",
+            ],
+        ),
+        (
+            "let a = process.argv.slice(2);",
+            &["`args`", "follows `--`"],
+        ),
+        ("let a = sys.argv;", &["`args`", "Env.Get"]),
+        ("let a = Environment.GetCommandLineArgs();", &["`args`"]),
+        ("let a = input();", &["Console.ReadLine", "--grant Stdin"]),
+        ("let a = Console.ReadKey();", &["Console.ReadLine"]),
+        ("let a = Console.In.ReadToEnd();", &["Console.ReadAll"]),
+        (
+            "import { createInterface } from \"node:readline\";",
+            &["Console.ReadLine"],
         ),
         (
             "import { a } from \"./js/b.js\";",
@@ -978,7 +1006,6 @@ fn what_is_said() {
         for w in *words {
             assert!(said.contains(w), "{src}\nsays nothing of {w}: {said}");
         }
-        assert!(!said.contains("uses Fs"), "{src}\n{said}");
     }
     // A name of the program's own is its own.
     for src in [

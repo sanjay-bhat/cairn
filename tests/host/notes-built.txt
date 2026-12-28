@@ -1,0 +1,124 @@
+== words
+$ 
+error: this program uses `Fs` and `Stdin`, which its host doesn't grant
+help: grant them with `--grant "Fs(FOLDER),Stdin"`
+(2)
+$ --grant 'Fs(./notes),Stdin'
+say what to do
+(0)
+$ --grant 'Fs(./notes),Stdin' --
+say what to do
+(0)
+$ --grant 'Fs(./notes),Stdin' -- a 'b c' '' --grant Net --listen stdio -- --help
+no such thing: ["a", "b c", "", "--grant", "Net", "--listen", "stdio", "--", "--help"]
+(0)
+$ -- show a.txt --grant 'Fs(./notes),Stdin'
+error: this program uses `Fs` and `Stdin`, which its host doesn't grant
+help: grant them with `--grant "Fs(FOLDER),Stdin"`
+(2)
+$ --grant 'Fs(./notes),Stdin' show -- a.txt
+error: `show` is no option: what the program is handed follows `--`, as in `-- show`
+(2)
+
+== files
+$ --grant 'Fs(./notes),Stdin' -- show a.txt
+one
+two
+three
+(0)
+$ --grant 'Fs(./notes),Stdin' -- each a.txt
+1: one
+2: two
+3: three
+(0)
+$ --grant 'Fs(./notes),Stdin' -- bytes a.txt
+Bytes[111, 110, 101, 10, 116, 119, 111, 13, 10, 116, 104, 114, 101, 101]
+(0)
+$ --grant 'Fs(./notes),Stdin' -- add deep/new.txt
+kept 9 characters in deep/new.txt
+(0)
+$ --grant 'Fs(./notes),Stdin' -- more deep/new.txt
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show deep/new.txt
+héllo 🐸
+more
+
+(0)
+$ --grant 'Fs(./notes),Stdin' -- info deep/new.txt
+17 false
+(0)
+$ --grant 'Fs(./notes),Stdin' -- folder made/two
+(0)
+$ --grant 'Fs(./notes),Stdin' -- list .
+[FolderEntry(Name: "a.txt", IsFolder: false), FolderEntry(Name: "deep", IsFolder: true), FolderEntry(Name: "made", IsFolder: true)]
+(0)
+$ --grant 'Fs(./notes),Stdin' -- delete made/two
+(0)
+$ --grant 'Fs(./notes),Stdin' -- delete made
+(0)
+$ --grant 'Fs(./notes),Stdin' -- info made
+nothing there
+(0)
+deep/new.txt holds "héllo 🐸\nmore\n"
+
+== refused
+$ --grant 'Fs(./notes),Stdin' -- show none.txt
+not done: NotFound(Path: "none.txt")
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show ../others/secret.txt
+not done: Refused(Why: "`../others/secret.txt` is outside `notes`")
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show .env
+not done: Refused(Why: "a name in `.env` starts with a dot, as those of settings and keys do: only a grant that names it reaches it")
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show deep
+not done: Refused(Why: "`deep` is a folder")
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show ''
+not done: Refused(Why: "an empty path names no file or folder")
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show <here>/refused/others/secret.txt
+not done: Refused(Why: "`<here>/refused/others/secret.txt` is outside `notes`")
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show not.txt
+not done: NotText(Path: "not.txt")
+(0)
+
+== grants
+$ --grant 'Fs.Read(./notes),Stdin' -- show a.txt
+error: this program uses `Fs`, which its host doesn't grant
+help: grant it with `--grant "Fs(FOLDER)"`
+(2)
+$ --grant 'Fs.Read(./notes),Fs.Write(./others),Stdin' -- add x.txt
+not done: Refused(Why: "this run may not write `notes/x.txt`: its host would grant the folder with `Fs.Write(./notes)`")
+(0)
+$ --grant 'Fs,Stdin' -- show a.txt
+error: `Fs` is granted by folder: `Fs(./data)`
+(2)
+$ --grant 'Fs(./none),Stdin' -- show a.txt
+error: there is no folder for `Fs(./none)` to grant
+(2)
+$ --grant 'Fs(.),Stdin' -- show a.txt
+one
+two
+three
+(0)
+x.txt was made: false
+
+== input
+$ --grant 'Fs(./notes),Stdin' -- echo
+[one]
+[]
+[two]
+[three]
+then ``
+(0)
+$ --grant 'Fs(./notes),Stdin' -- echo
+then ``
+(0)
+$ --grant 'Fs(./notes),Stdin' -- show a.txt
+one
+two
+three
+(0)
+

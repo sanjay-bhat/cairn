@@ -4,6 +4,5 @@ warning[C0266]: this file declares Fs, Db, and none of its statements, tests or 
  3 | uses Fs, Db;
    |      ^^ not used
    = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
-   = note: nothing in the standard library uses `Fs` yet: today a program reaches files only through JavaScript, with an `extern` that says `uses Fs`
 help: remove Fs, Db
 

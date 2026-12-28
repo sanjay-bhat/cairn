@@ -1,0 +1,18 @@
+using Std.Fs;
+
+public record Film(string Title, int Year);
+
+/// The films of a file, a line each: `Heat,1995`. A line that isn't one is left out.
+public async Result<List<Film>, FsError> ReadFilms(string path) uses Fs.Read {
+    let films: List<Film> = [];
+    await foreach (line in Fs.Lines(path)) {
+        if ((line?).Split(",") is [title, year] && int.Parse(year) is Some(at)) {
+            films.Add(Film(title, at));
+        }
+    }
+    return Ok(films);
+}
+
+/// Adds one at the end of the file.
+public async Result<void, FsError> AddFilm(string path, Film film) uses Fs.Write
+    => await Fs.AppendText(path, $"{film.Title},{film.Year}\n");

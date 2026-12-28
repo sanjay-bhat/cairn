@@ -1345,6 +1345,44 @@ Record: [0128](../decisions/0128-what-a-tool-is-given-by-the-program.md).
 
 Record: [0129](../decisions/0129-tables-with-an-owner.md).
 
+### 0130: Phase 9 is Dolmen
+
+**Problem.** Five phases stood after packages: a notebook, a UI framework, WebGPU, data tables and native phone apps. They were written before anything was built, and nobody had asked for one. The framework, designed in outline by [0044](../decisions/0044-a-framework-for-ai-services.md) and named by [0076](../decisions/0076-names-from-stone.md), was a line at the end of Phase 8.
+
+**Options.** End the numbered phases at 8; make Phase 9 the check of whose rows a query means, for products already on Postgres; or make it Dolmen.
+
+**Chosen.** Dolmen, by the maintainer. A real application comes first, written on the standard library alone, and the framework is what it turns out to repeat. The five others leave the plan, each with what would bring it back.
+
+**How it was nearly lost.** Four reports by independent agents looked at what should follow packages. None gave the framework more than a line, and the advice drawn from them was to plan nothing after Phase 8. The maintainer asked where the framework had gone.
+
+**Cost.** Phase 9 waits for an application that isn't chosen, and for packages. Phones stay with the web view.
+
+Record: [0130](../decisions/0130-phase-9-is-dolmen.md).
+
+### 0131: Phase 7's plan
+
+**Problem.** Phase 7 had grown to fourteen items and fifteen undecided proposals, collected one research at a time. Files, a program's arguments and its input, which three readiness reports had listed as missing, were on nobody's list.
+
+**Options.** The list as it stood; evals alone; or four milestones that each use the one before.
+
+**Chosen.** The four, by the maintainer: files and arguments, a trace of every call with its cost, evals that CI runs from recordings, and a real application, the film recommender. Work that waits for a person or for later goes to Phase 9. Everything else waits until somebody asks.
+
+**Cost.** Durable runs by replay, which [0045](../decisions/0045-ten-features-from-two-researches.md) called something only Cairn could do well, lose their date, and may lose to a plain table of jobs.
+
+Record: [0131](../decisions/0131-phase-7-plan.md).
+
+### 0132: files, arguments and input
+
+**Problem.** A program could keep a database and serve the web, and couldn't open a text file. `Fs` was a capability with nothing behind it, and granted as it stood it meant the whole disk.
+
+**Options.** For what a run is granted: all files, a list of them, or a folder by name. For links inside it: follow those that stay inside, as Go's `os.Root` does, or none. For the input: free, as printing is, or granted.
+
+**Chosen.** A folder by name, `Fs.Read(./data)` or `Fs(./out)`, with no link followed in it, no name that starts with a dot reached, and nothing granted to write that holds the project's settings or the program. The host has hold of the folder that is open and not of its path: `/proc/self/fd` on Linux, `O_NOFOLLOW_ANY` and the folder's number on macOS. `args` is what follows `--`, as in C#, and needs nothing. Reading the input needs `Stdin`, since somebody else wrote it.
+
+**Cost.** Windows has no such call. There the host compares what it opened with what the path names, so nothing outside is read or overwritten, and another program that swaps folders at that moment could have an empty file made elsewhere.
+
+Record: [0132](../decisions/0132-files-arguments-and-input.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

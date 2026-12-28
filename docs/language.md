@@ -204,7 +204,24 @@ async Result<string, HttpError> Fetch(string url) uses Net {
 }
 ```
 
-There are no files or command-line arguments yet; there is [a database](database.md). [What a program can't do yet](your-own-program.md#what-a-program-cant-do-yet) has the way round: read them in JavaScript or TypeScript, and pass the values in.
+Files, what follows `--` on the command line, and what is piped in ([more](your-own-program.md#files-arguments-and-what-is-piped-in)):
+
+```cairn
+using Std.Fs;
+
+uses Fs.Read, Stdin;
+
+// cairn run --grant "Fs.Read(./notes),Stdin" words.crn -- notes/today.txt
+foreach (path in args) {
+    let text = (await Fs.ReadText(path))?;
+    Console.Print($"{text.Split(" ").Count} words in {path}");
+}
+while (await Console.ReadLine() is Some(line)) {
+    Console.Print(line.ToUpper());
+}
+```
+
+A grant names the folder, and the program gets at nothing outside it. There is [a database](database.md) too.
 
 ## Classes
 

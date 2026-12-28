@@ -118,6 +118,6 @@ error[C0203]: `Console` has no member `log`
   --> errors/C0203-foreign-members-more.crn:29:9
    |
 29 | Console.log("done");
-   |         ^^^ it has `Print` and `Write`
+   |         ^^^ it has `Print`, `Write`, `ReadLine` and `ReadAll`
 help: change it to `Print`
 

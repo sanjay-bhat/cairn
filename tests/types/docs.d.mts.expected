@@ -35,6 +35,12 @@ export interface Options {
   llm?: Record<string, { provider: "anthropic" | "openai"; model: string; key?: string; url?: string; calls?: number; tokens?: number }>;
   /** The program's one database: a SQLite file, and the folder it must be in, which is the current one unless it is said. */
   database?: { file: string; root?: string };
+  /** Where the folders that `grant` names start (`Fs.Read(./data)`), the current one unless it is said, and what no grant to write may hold: the program's own files. */
+  files?: { folder?: string; program?: string[] };
+  /** What the program is handed as `args`. */
+  args?: string[];
+  /** A text in place of what is typed or piped in. */
+  input?: string;
   modules?: Record<string, unknown> | Map<string, unknown>;
   output?: { print(text: string): void; write(text: string): void; flush(): void };
   [option: string]: unknown;

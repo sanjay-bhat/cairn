@@ -164,6 +164,9 @@ public class Chat {
     ///
     /// Saved while a question is under way, it says of each call that hasn't been answered
     /// that it may have been made: this conversation may go on to make it.
+    ///
+    /// Two requests that open the same text each save their own, and the last one wins. The
+    /// spec's chapter 5 shows how to let one in at a time.
     public string Save() {
         let steps = Chat.Whole(this.Steps);
         if (this.Asked != this.Ended && steps.Last() is Some(AgentStep(user, raw, said))) {

@@ -3,8 +3,8 @@ import type { Plugin } from "vite";
 
 export interface CairnOptions {
   /**
-   * The capabilities the program may use, by name (`"Net"`, `"Clock"`, `"Db.Read"`). Only
-   * these count: a program that uses another fails the build, naming the chains of calls
+   * The capabilities the program may use, by name (`"Net"`, `"Clock"`, `"Db.Read"`), and files by
+   * their folder (`"Fs.Read(./data)"`), found from where the bundle runs. Only these count: a program that uses another fails the build, naming the chains of calls
    * that need it.
    */
   grant?: string[];

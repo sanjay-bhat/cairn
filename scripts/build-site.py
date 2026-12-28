@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Programs from the test corpus, so CI already checks they build and print the right thing.
 # The current phase's plan: its Status table is the milestone list on the home page.
-PLAN = "docs/phase-6.md"
+PLAN = "docs/phase-7.md"
 
 DEMOS = [
     ("two-sum", "Two Sum", "LeetCode #1: a `Map`, an Option instead of null, and `is` to look inside it."),
@@ -410,12 +410,17 @@ def write_playground(data, out, cairn):
     check_program_budget(cairn, "examples/18-help-desk", "a service with a model and a database", SERVICE_BUDGET)
     for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
         shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
-    # The loader every compiled program runs with: the one `cairn build` writes.
-    with tempfile.TemporaryDirectory() as tmp:
-        r = run([cairn, "build", os.path.join(ROOT, "site/play/hello.crn"), "-o", os.path.join(tmp, "program.wasm")])
-        if r.returncode != 0:
-            sys.exit(f"site/play/hello.crn didn't build:\n{r.stdout}{r.stderr}")
-        shutil.copy(os.path.join(tmp, "program.mjs"), os.path.join(out, "play", "loader.mjs"))
+    # The loader with every part in it, since nobody knows what a visitor will write: the one
+    # `cairn build` writes leaves out what its program doesn't reach.
+    r = run(["node", "--input-type=module", "-e", """
+        import { readFileSync, writeFileSync } from "node:fs";
+        import { pathToFileURL } from "node:url";
+        const play = process.argv[1];
+        const { loadCompiler } = await import(pathToFileURL(`${play}/compiler.mjs`));
+        writeFileSync(`${play}/loader.mjs`, (await loadCompiler(readFileSync(`${play}/compiler.wasm`))).loader);
+        """, os.path.join(out, "play")])
+    if r.returncode != 0:
+        sys.exit(f"the playground's loader wasn't written:\n{r.stdout}{r.stderr}")
     examples = [{"id": i, "title": t, "source": read(path)} for i, t, path in PLAYGROUND]
     seen = {x["id"] for x in examples}
     examples += [{"id": d["id"], "title": d["title"], "source": d["source"], "blurb": re.sub(r"`", "", d["blurb"])}
@@ -590,7 +595,7 @@ def main():
 
     # The home page and the pages it links to.
     wrap("docs/roadmap.html", os.path.join(out, "roadmap/index.html"), "../brand/favicon.ico",
-         "Cairn roadmap: phases 0 to 13",
+         "Cairn roadmap: phases 0 to 9",
          "What each phase of the Cairn language delivers, what it needs, and where the work is now.",
          "roadmap/")
     wrap("brand/logo-sheet.html", os.path.join(out, "brand/index.html"), "favicon.ico",
@@ -790,11 +795,10 @@ def write_pages(data, out, base, more_pages=()):
     todo = [plain(m) for m in data["milestones"] if not finished(m)]
     # The status sign under the headline: what runs today, in a few words (decision 0032).
     by_name = {m["name"].split(".")[0]: finished(m) for m in data["milestones"]}
-    # Phases 1 to 5 are done, and of Phase 6 the database, then the AI library, whose third
-    # milestone is its last.
-    signs = [("language", True), ("modules", True), ("agent tools", True), ("hosts", True),
-             ("permissions", True), ("database", by_name.get("M1", True), "Phase 6"),
-             ("AI library", by_name.get("M3", True), "Phase 6")]
+    # Phases 1 to 6 are done, and of Phase 7 what its plan's table says.
+    signs = [("language", True), ("agent tools", True), ("hosts", True),
+             ("permissions", True), ("database", True), ("AI library", True),
+             ("files", by_name.get("M1", True)), ("evals", by_name.get("M3", True))]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     lines_of = {}
@@ -813,11 +817,11 @@ def write_pages(data, out, base, more_pages=()):
             for name, ok, *rest in signs),
         "today": ("<b>Runs today:</b> numbers, strings, functions, records, classes, enums, generics, interfaces, "
                   "closures, lists, maps, sets and bytes; programs of many files, async code, HTTP and JSON; "
-                  "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on seven hosts"
+                  "permissions checked by the compiler and granted by the host; JavaScript bindings and TypeScript types, on seven hosts; "
+                  "a database, typed model calls, agents and conversations"
                   + (f"; plus {', '.join(done)}. " if done else ". ")
                   + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
-                     else f"Every milestone of Phase {now['n']} is done. ") +
-                  "Evals come later: the compiler reads them and runs none."),
+                     else f"Every milestone of Phase {now['n']} is done. ")),
         "demotabs": "".join(f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{d["id"]}">{esc(d["title"])}</button>' for i, d in enumerate(data["demos"])),
         "demoblurb": ticks(demo["blurb"]),
         "democode": render(demo["source"], "crn"),
@@ -829,7 +833,7 @@ def write_pages(data, out, base, more_pages=()):
                    + '<button class="whytab" role="tab" aria-selected="false" data-id="holes"><b>Holes for agents</b><span>outline.crn</span></button>',
         "whyfile": f'examples/{example["id"]}.crn',
         "whycode": render(example["source"], "crn"),
-        "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"] if p["n"] <= 8),
+        "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"]),
         # One row of names: ✓ tested, ◐ partly, ○ not yet. What each means is on the
         # editors' own page (editors/README.md), where the table is.
         "editors": "".join(

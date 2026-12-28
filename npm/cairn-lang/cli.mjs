@@ -51,7 +51,7 @@ function program(target) {
   if (root === null) {
     if (!existsSync(target)) throw new Error(`can't read ${target}: no such file`);
     // As it was written, as the native command names it.
-    return { request: { file: { path: target, text: readFileSync(target, "utf8") } }, root: null, only: null };
+    return { request: { file: { path: target, name: basename(target), text: readFileSync(target, "utf8") } }, root: null, only: null };
   }
   return { request: { project: project(root, shown) }, root, only: member ? shown(resolve(target)) : null };
 }
@@ -224,7 +224,7 @@ Start each of these with \`npx --no-install\`: \`npx cairn\` alone could fetch a
 
 cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
-cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder]
+cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder] [-- <what the program is handed>...]
 cairn db migrate [--apply] [--format text|json] [project folder]
 cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
@@ -269,6 +269,7 @@ const RUN_HELP = `  --grant <capability>     Let the program use it: \`Serve\`, 
                            that starts the program for its tools (\`Mcp.Answer\`): messages
                            come over its input and output
   --steps <n>              Stop it after that many steps
+  -- <words>...            What the program is handed, its \`args\`: everything after \`--\`
 
 In a project, \`[run]\`, \`[run.secrets]\` and \`[llm.<name>]\` in \`cairn.toml\` say the same for
 every run.
@@ -364,11 +365,14 @@ const commands = {
     return 0;
   },
 
-  async run(args) {
+  async run(all) {
+    // What follows `--` is the program's own (decision 0132).
+    const cut = all.indexOf("--");
+    const [args, own] = cut < 0 ? [all, []] : [all.slice(0, cut), all.slice(cut + 1)];
     if (args.at(-1) === "--steps") stepsOf("");
     const { paths, given } = read("run", args, { valued: ["--grant", "--secret", "--model", "--module", "--listen", "--steps"], inlines: true });
     if (paths.length > 1) {
-      err(`error: \`cairn run\` takes one \`.crn\` file (programs can't read arguments yet), not \`${paths[1]}\` too\n`);
+      err(`error: \`cairn run\` takes one \`.crn\` file, not \`${paths[1]}\` too\nhelp: what the program is handed follows \`--\`: \`cairn run ${paths[0]} -- ${paths[1]}\`\n`);
       return 2;
     }
     for (const [, value] of given.filter(([f]) => f === "--module")) {
@@ -453,18 +457,22 @@ const commands = {
         flags[i + 1] = `${name}=${pathToFileURL(path).href}`;
       }
     }
-    const missing = reply.uses.filter((c) => !granted.some((g) => covers(g, c)));
+    const one = (c) => granted.some((g) => covers(g, c));
+    // `Fs` is reading and writing, and each may be granted a folder of its own.
+    const missing = reply.uses.filter((c) => !(one(c) || ((c === "Fs" || parentOf.get(c) === "Fs") && one("Fs.Read") && one("Fs.Write"))));
     if (missing.length > 0) {
       const it = missing.length === 1 ? "it" : "them";
-      // `Env` is granted by name only (decision 0100), so what to type says so.
-      const named = missing.map((m) => (m === "Env" ? "Env(NAME)" : m));
-      const list = named.includes("Env(NAME)") ? `"${named.join(",")}"` : named.join(",");
+      // `Env` is granted by name only (decision 0100) and `Fs` by folder (0132), so what to
+      // type says so.
+      const named = missing.map((m) => (m === "Env" ? "Env(NAME)" : /^Fs(\.(Read|Write))?$/.test(m) ? `${m}(FOLDER)` : m));
+      const list = named.some((m) => m.includes("(")) ? `"${named.join(",")}"` : named.join(",");
       let said = `error: this program uses ${listed(missing)}, which this run doesn't grant\nhelp: grant ${it} for this run: \`cairn run --grant ${list} ${target}\`\n`;
       if (root) {
         const all = [...reply.run, ...named].map((m) => `"${m}"`).join(", ");
         said += `help: or for every run, in the project's \`cairn.toml\`:\n      [run]\n      grant = [${all}]\n`;
       }
       if (missing.includes("Env")) said += "help: NAME is a setting the program reads. A secret is listed instead, with where it may go: `--secret STRIPE_KEY=api.stripe.com`, or in `cairn.toml`:\n      [run.secrets]\n      STRIPE_KEY = \"api.stripe.com\"\n";
+      if (missing.some((m) => /^Fs(\.|$)/.test(m))) said += "help: FOLDER is where the files are, from the project's folder or, for a program that is one file, from this one. `Fs.Read(./data)` lets the program read what is in it, and `Fs(./data)` change it too\n";
       if (missing.includes("Llm")) said += "help: `Llm` is every model this run names, and `Llm(fast)` only that one\n";
       if (missing.includes("Agent")) said += "help: `Agent` lets a model pick which of the program's tools run. What each of them may use is granted by name, as it is for the rest of the program\n";
       if (missing.includes("EveryOwner")) said += "help: `EveryOwner` lets the program reach rows of a table with an owner without saying whose. `cairn why EveryOwner` lists where it does\n";
@@ -496,6 +504,9 @@ const commands = {
         flags.push("--module", `${name}=${pathToFileURL(path).href}`);
       }
     }
+    // Where its paths start from, and the program itself, which no grant lets it write to
+    // (decision 0132), as the native command says it. The loader finds the rest.
+    if (reply.files) flags.push(...(root ? ["--files", resolve(root)] : ["--program", target]));
     // A program that imports an npm package runs from a fresh folder straight inside the
     // project's `node_modules`, so Node looks in that empty folder's own `node_modules`, then
     // in `node_modules/node_modules`, which no lock may name, then in the project's, where
@@ -513,7 +524,7 @@ const commands = {
       // An interrupt or a request to stop sent to this command is the program's (decision
       // 0084): it is handed on, and this command waits for the program to finish. A
       // program that serves stops when this command is gone (`CAIRN_RUN_PARENT`).
-      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive, CAIRN_RUN_AS: "npx --no-install cairn" } });
+      const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags, ...(own.length > 0 ? ["--", ...own] : [])], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid), CAIRN_RUN_ALIVE: alive, CAIRN_RUN_AS: "npx --no-install cairn" } });
       // Not on Windows, where the console gives Ctrl-C to the program itself and `kill`
       // would end it at once, with no clean stop (as the native command hands signals on
       // only where there are any).
@@ -1020,7 +1031,7 @@ if (command === undefined || command === "help" || command === "--help" || comma
   // Which build it is: the native command's says `cairn x.y.z` alone.
   out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
-} else if (Object.hasOwn(commands, command) && rest.some((a) => a === "--help" || a === "-h")) {
+} else if (Object.hasOwn(commands, command) && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a === "--help" || a === "-h")) {
   out(USAGE.split("\n").filter((l) => l.startsWith(`cairn ${command} `)).join("\n") + `\n${command === "run" ? `\n${RUN_HELP}` : command === "test" ? `\n${TEST_HELP}` : ""}`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {

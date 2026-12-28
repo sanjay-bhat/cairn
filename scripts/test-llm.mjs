@@ -11,8 +11,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const from = resolve(import.meta.dirname, "../crates/cairn-compiler/src/codegen");
-// Without the few lines that hand a program its database, whose files aren't joined here.
-const LOADER = readFileSync(resolve(from, "loader.mjs"), "utf8").replace(/\/\/ @region db-own:[^]*?\/\/ @end db-own\n/, "");
+// Without the few lines that hand a program its database and its files, whose own files aren't
+// joined here.
+const LOADER = readFileSync(resolve(from, "loader.mjs"), "utf8").replace(/\/\/ @region (db|files)-own:[^]*?\/\/ @end \1-own\n/g, "");
 const LLM = readFileSync(resolve(from, "llm.mjs"), "utf8");
 // The loader and the adapters as one module, which is how a program is given them: so two
 // names that clash are found here, and the requests are the loader's.

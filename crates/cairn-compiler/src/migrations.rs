@@ -6,6 +6,10 @@ use crate::broken::Broken;
 use crate::sql::{Migration, Schema};
 use std::sync::Arc;
 
+/// The folder of a project that holds them. `codegen/files.mjs` has it among those a program
+/// is never let write to.
+pub const FOLDER: &str = "db";
+
 /// One file of `db`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MigrationFile {

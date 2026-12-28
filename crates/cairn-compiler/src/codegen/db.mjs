@@ -851,7 +851,11 @@ const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Dat
   try {
     for (;;) {
       const { path, made } = await dbPlace(file, root, true);
-      if (made) return await dbChange(path, given);
+      if (made) {
+        // An empty file is a new database too: a program that only looked can have left it.
+        if (fs.statSync(path).size === 0) await dbAhead(path, given);
+        return await dbChange(path, given);
+      }
       if (files.length === 0) return { applied: [], backup: null };
       if (!fs.existsSync(dirname(path))) {
         // Those that aren't there, innermost first. What `mkdirSync` says it made is spelled

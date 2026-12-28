@@ -62,6 +62,13 @@ jobs:
           # Each of its defences taken out in turn, and a test has to notice.
           node scripts/test-db.mjs --defences
           node scripts/test-llm.mjs --defences
+      # A program is held to the folders it was granted (decision 0132), with another program
+      # swapping a folder for a link all the while; and each defence taken out in turn.
+      - name: Files are held to their folder
+        run: |
+          node scripts/test-files.mjs
+          node scripts/test-files.mjs --way after
+          node scripts/test-files.mjs --defences
       - name: Run the examples that compile, with and without --release
         run: |
           for f in examples/01-hello.crn examples/11-numbers.crn; do
@@ -74,6 +81,9 @@ jobs:
       - name: The examples' and the corpus's test blocks pass
         # `10-ai-eval.crn` shows an `eval`, which nothing runs yet: `cairn test` ends with 1 on it.
         run: cargo run --quiet --locked -- test $(find examples -maxdepth 1 -name '[0-9]*' ! -name 10-ai-eval.crn) tests/corpus/run
+      - name: The film recommender gives the Rust version's answers
+        # It reads its 4,803 films from a file, and its tests from their copy of it (0132).
+        run: cargo run --quiet --locked -- test apps/films
       - name: The examples and the corpus are formatted
         # The benchmark's kept attacks are left as a review wrote them (decision 0095).
         run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site $(find bench -name '*.crn' -not -path '*/attacks/*' | sort)
@@ -138,6 +148,9 @@ jobs:
       # A process is ended another way here, and files that are open can't be removed.
       - name: The database, asked through processes of its own
         run: node scripts/test-db.mjs --processes
+      # The one system here that can only be asked afterwards what it opened.
+      - name: Files are held to their folder
+        run: node scripts/test-files.mjs
 
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The
@@ -270,6 +283,10 @@ jobs:
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable
+      # Asked in a way of this system's own (decision 0132).
+      - name: Files are held to their folder
+        if: matrix.hosts == 'safari'
+        run: node scripts/test-files.mjs
       - name: The programs print the same on each host
         run: node scripts/test-hosts.mjs --cairn target/debug/cairn --hosts "${{ matrix.hosts }}"
 

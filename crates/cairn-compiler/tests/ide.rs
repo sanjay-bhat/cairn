@@ -698,7 +698,7 @@ fn completion_works_after_any_expression_and_not_in_comments_or_text() {
     // The standard library's modules.
     assert_eq!(
         labels(&format!("{head}Console.\n"), "Console."),
-        ["Print", "Write"]
+        ["Print", "Write", "ReadLine", "ReadAll"]
     );
     assert!(labels(&format!("{head}let r = Math.\n"), "Math.").contains(&"Sqrt".to_string()));
     assert!(labels(&format!("{head}Assert.\n"), "Assert.").contains(&"Equal".to_string()));

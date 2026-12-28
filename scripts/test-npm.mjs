@@ -19,8 +19,8 @@ const root = resolve(import.meta.dirname, "..");
 const at = process.argv.indexOf("--cairn");
 const cairn = resolve(at > 0 ? process.argv[at + 1] : join(root, "target/release/cairn"));
 const npm = join(root, "npm/cairn-lang/cli.mjs");
-const native = (args, cwd) => spawnSync(cairn, args, { cwd, encoding: "utf8" });
-const ours = (args, cwd) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8" });
+const native = (args, cwd, input) => spawnSync(cairn, args, { cwd, encoding: "utf8", input });
+const ours = (args, cwd, input) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8", input });
 const bad = [];
 // npm's hints say `npx --no-install cairn ...` where the native command's say `cairn ...`:
 // the package called `cairn` on npm is another project's. Nothing else may differ.
@@ -48,6 +48,44 @@ const same = (what, a, given) => {
     const r = ours([command, "--help"], root);
     if (r.status !== 0 || !r.stdout.startsWith(`cairn ${command} `)) bad.push(`${command} --help: exit ${r.status}: ${r.stdout}${r.stderr}`);
   }
+}
+
+// Files, the words after `--` and the input (decision 0132): `tests/host/notes.mjs`, held to
+// what the native command said.
+{
+  const program = join(root, "tests/host/notes.crn");
+  const r = spawnSync(process.execPath, [join(root, "tests/host/notes.mjs"), "--", process.execPath, npm, "run", program], { encoding: "utf8" });
+  const [said, want] = [plain(r).stdout.replaceAll(program.replaceAll("\\", "/"), "notes.crn") + r.stderr, readFileSync(join(root, "tests/host/notes-run.txt"), "utf8")];
+  const line = want.split("\n").findIndex((l, i) => l !== said.split("\n")[i]);
+  if (said !== want) bad.push(`run, files, words and an input, line ${line + 1}: native ${want.split("\n")[line]}, npm ${said.split("\n")[line]}`);
+  const at = mkdtempSync(join(tmpdir(), "cairn-words-"));
+  writeFileSync(join(at, "a.crn"), 'void Main(List<string> args) => Console.Print(args);\n');
+  for (const words of [["a.crn", "--", "--help"], ["a.crn", "b"], ["a.crn", "--", "--grant", "Net"]]) same(`run ${words.join(" ")}`, native(["run", ...words], at), ours(["run", ...words], at));
+  // What follows `--` is never the file, nor an option's value.
+  for (const words of [["--", "a.crn"], ["a.crn", "--grant", "--", "x"]]) for (const [who, r] of [["native", native(["run", ...words], at)], ["npm", ours(["run", ...words], at)]]) if (r.status !== 2 || r.stdout !== "") bad.push(`run ${words.join(" ")}, ${who}: exit ${r.status}: ${r.stdout}${r.stderr}`);
+  // A file in another folder, its path written as the system writes one.
+  mkdirSync(join(at, "deep/er"), { recursive: true });
+  writeFileSync(join(at, "deep/er/two.crn"), 'Console.Print("two");\n');
+  for (const path of [join("deep", "er", "two.crn"), join(at, "deep", "er", "two.crn")]) {
+    same(`run ${path}`, native(["run", path], at), ours(["run", path], at));
+    if (ours(["run", path], at).stdout !== "two\n") bad.push(`run ${path}: ${ours(["run", path], at).stderr}`);
+    const [made, started] = [ours(["build", path], at), spawnSync(process.execPath, [join(at, "deep/er/two.mjs")], { encoding: "utf8" })];
+    if (made.status !== 0 || started.stdout !== "two\n") bad.push(`build ${path}: ${made.stderr}${started.stdout}${started.stderr}`);
+  }
+  // In a project: its settings reach a program with no use for them, its database is kept from
+  // one that only has files, and so are its own parts.
+  mkdirSync(join(at, "shop/src"), { recursive: true });
+  for (const d of ["db", "data"]) mkdirSync(join(at, "shop", d));
+  writeFileSync(join(at, "shop/data/app.db"), "rows");
+  writeFileSync(join(at, "shop/cairn.toml"), '[package]\nname = "shop"\n\n[database]\ndialect = "sqlite"\nfile = "data/app.db"\nseconds = 5\n\n[llm.fast]\nmodel = "anthropic/claude-haiku-5-5"\nkey = "MY_KEY"\n');
+  writeFileSync(join(at, "shop/src/main.crn"), "Console.Print(args);\n");
+  const words = ["run", "shop", "--", "hello"];
+  same("run a project with settings it has no use for", native(words, at), ours(words, at));
+  if (ours(words, at).stdout !== '["hello"]\n') bad.push(`a project with settings its program has no use for: ${ours(words, at).stderr}`);
+  writeFileSync(join(at, "shop/src/main.crn"), 'using Std.Fs;\nuses Fs;\nConsole.Print($"{await Fs.WriteText("data/app.db", "gone")}");\n');
+  for (const folder of ["data", "db", "src"]) same(`run a project granted ./${folder}`, native(["run", "--grant", `Fs(./${folder})`, "shop"], at), ours(["run", "--grant", `Fs(./${folder})`, "shop"], at));
+  if (readFileSync(join(at, "shop/data/app.db"), "utf8") !== "rows") bad.push("a program with files wrote over the project's database");
+  rmSync(at, { recursive: true, force: true });
 }
 
 // What granting `Reveal` gives away is said with how to grant it, by both.
@@ -97,11 +135,15 @@ try {
       if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
     }
     built++;
-    const stdin = readFileSync(join(root, "tests/corpus/run", f), "utf8");
+    const text = readFileSync(join(root, "tests/corpus/run", f), "utf8");
     // Its records carry the time, which no two runs share.
-    if (/^\/\/@ (input|args)/m.test(stdin) || name === "log-records") continue;
+    if (name === "log-records") continue;
     const grant = grants[name] ? ["--grant", grants[name]] : [];
-    same(`run ${f}`, native(["run", ...grant, f], a), ours(["run", ...grant, f], b));
+    // What `tests/corpus/README.md` says a program may be handed (decision 0132).
+    const said = (key) => text.match(new RegExp(`^//@ ${key}: *(.*)$`, "m"))?.[1];
+    const words = said("args") === undefined ? [] : ["--", ...said("args").split(/\s+/)];
+    const input = (said("input") ?? "").replaceAll("\\r", "\r").replaceAll("\\n", "\n");
+    same(`run ${f}`, native(["run", ...grant, f, ...words], a, input), ours(["run", ...grant, f, ...words], b, input));
     ran++;
   }
 

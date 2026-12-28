@@ -192,7 +192,7 @@ pub fn migrations_now(root: &Path) -> Vec<(String, String)> {
 /// its text. A migration that can't be read is an error: the tables would be others.
 fn migrations(root: &Path, cwd: &Path, manifest: &str) -> Result<Vec<(String, String)>, Broken> {
     let link = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
-    let folder = root.join("db");
+    let folder = root.join(cairn_compiler::migrations::FOLDER);
     if link(&folder) {
         return Err(Broken::new(
             manifest,

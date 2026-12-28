@@ -18,6 +18,7 @@
                            that starts the program for its tools (`Mcp.Answer`): messages
                            come over its input and output
   --steps <n>              Stop it after that many steps
+  -- <words>...            What the program is handed, its `args`: everything after `--`
 
 In a project, `[run]`, `[run.secrets]` and `[llm.<name>]` in `cairn.toml` say the same for
 every run.

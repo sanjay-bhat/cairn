@@ -25,6 +25,9 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [The AI library: a build plan](2026-12-23-ai-library-plan.md) | How should `Std.Ai` be built, what is the smallest useful release, and what in chapter 5 is out of date? (asked 23 December 2026; for after v0.1; it found what [decision 0109](../decisions/0109-a-limit-that-isnt-held-is-refused.md) fixes, and nothing else is decided yet) |
 | [Research Q: the database, next](2026-12-26-database-next.md) | What could be added around `Std.Db` that would make it the reason someone picks Cairn? (asked 26 December 2026, after v0.1.3; nothing decided yet) |
 | [Research R: the AI library, next](2026-12-26-ai-library-next.md) | The same of `Std.Ai` and `Std.Agents`, and of the two libraries together (asked 26 December 2026, after v0.1.3; nothing decided yet) |
+| [Research S: Phases 9 to 13](2026-12-26-later-phases.md), and [its review](2026-12-26-later-phases-review.md) | Realistically, which of the five phases after packages should go, stay or shrink? (asked 26 December 2026; both would drop all five, and [decision 0130](../decisions/0130-phase-9-is-dolmen.md) did) |
+| [Files, arguments and input: a build plan](2026-12-27-files-plan.md) | How can a program be let into one folder and no further, on each system, and how do arguments and piped input reach it? (asked 27 December 2026; accepted the same day, for Phase 7's first milestone) |
+| [Research T: what Phase 9 could be](2026-12-27-phase-9.md), and [its review](2026-12-27-phase-9-review.md) | What could go into Phase 9 instead? (asked 27 December 2026; its proposal, 0129's check for products on Postgres, was neither chosen nor refused, and [decision 0130](../decisions/0130-phase-9-is-dolmen.md) chose the framework) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -80,7 +83,7 @@ Open now: none. Every proposal has its verdict; the last fifteen, report O's, go
 | A-M12 | Idempotency keys for tools that write | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 9 |
 | A-M13 | Tool effect levels worked out from `uses` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 6 |
 | A-M14 | Quarantined extraction (`Llm.Extract<T>`) | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
-| A-M15 | Model text is not markup | Phase 4 | Adopted, Phase 6: `ModelText`, written as text by `Std.Dom`; markup rendering (Phase 10) drops links and images outside the `Net` grant ([0089](../decisions/0089-research-batch-three.md)) |
+| A-M15 | Model text is not markup | Phase 4 | Adopted, Phase 6: `ModelText`, written as text by `Std.Dom`; whatever renders markup one day (Phase 10 was to; it left the plan with [0130](../decisions/0130-phase-9-is-dolmen.md)) drops links and images outside the `Net` grant ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M16 | Typed agents and hand-offs with narrower grants | Phase 4 | The rule adopted, Phase 6: a hand-off is a typed call within the caller's grant and budget; `Agent<TIn, TOut>` is Phase 6's design ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M17 | Images, audio and PDFs in prompts | Phase 4 | Deferred to Phase 6's design, images first if any ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M18 | A queue for people to label traces | Phase 4 | Declined as a tool; the typed file it needs is A-S18 ([0089](../decisions/0089-research-batch-three.md)) |

@@ -544,10 +544,26 @@ fn holds_unknown(ty: &Type) -> bool {
         .any(|word| word == "_")
 }
 
-/// How a program gets at what Node has of its own, `node:fs` above all: the docs' way
-/// (`docs/your-own-program.md`), which gives text and not Node's buffer.
-pub const NODE: &str = "what Node has of its own comes through a few lines of JavaScript you write: in `files.mjs`, `import { readFileSync } from \"node:fs\";` and `export const readText = (path) => readFileSync(path, \"utf8\");`";
-pub const NODE_HERE: &str = "then here, `uses Ffi;` and `[Js(\"readText\", module: \"files\")] extern Result<string, JsError> ReadText(string path) uses Ffi;`, run with `cairn run --module files=./files.mjs --grant Ffi main.crn`";
+/// How a program reads a file, for somebody who wrote another language's way (decision 0132).
+pub const FILES: &str = "a file is read with `(await Fs.ReadText(\"data/a.txt\"))?`: `using Std.Fs;` and `uses Fs.Read;` go at the top of the file, and `cairn run --grant \"Fs.Read(./data)\" main.crn` lets it into the folder";
+/// How a program has what it was started with.
+pub const HANDED: &str = "what a program is handed is `args`, a `List<string>` of what follows `--`: `cairn run main.crn -- a.txt`";
+/// How a program reads what is typed or piped into it.
+pub const TYPED: &str = "a line of the input is `await Console.ReadLine()`, a `string?` that is `None` once there is no more: `uses Stdin;` goes at the top of the file, and `cairn run --grant Stdin main.crn` lets it";
+
+/// How a program gets at what else Node has of its own (`docs/your-own-program.md`).
+pub const NODE: &str = "what Node has of its own comes through a few lines of JavaScript you write: in `host.mjs`, `import { cpus } from \"node:os\";` and `export const cores = () => cpus().length;`";
+pub const NODE_HERE: &str = "then here, `uses Ffi;` and `[Js(\"cores\", module: \"host\")] extern Result<int, JsError> Cores() uses Ffi;`, run with `cairn run --module host=./host.mjs --grant Ffi main.crn`";
+
+/// What to do in place of `import ... from "m"` or `require("m")`, where `m` is Node's own.
+pub fn of_node(module: &str) -> Vec<String> {
+    match module.strip_prefix("node:").unwrap_or(module) {
+        "fs" | "fs/promises" => vec![FILES.into()],
+        "process" => vec![HANDED.into()],
+        "readline" | "readline/promises" => vec![TYPED.into()],
+        _ => vec![NODE.into(), NODE_HERE.into()],
+    }
+}
 
 /// `a.b.c`, and nothing else.
 fn dotted(text: &str) -> bool {

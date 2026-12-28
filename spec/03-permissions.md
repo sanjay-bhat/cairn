@@ -21,11 +21,12 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 
 | Capability | Grants |
 |---|---|
-| `Net` | Outbound HTTP and WebSocket connections, to the hosts a grant names or to any public one ([At run time](#at-run-time)) |
+| `Net` | Outbound HTTP requests, to the hosts a grant names or to any public one ([At run time](#at-run-time)). The library opens no WebSocket yet: a program that needs one binds JavaScript's |
 | `Serve` | Answering HTTP requests the host hands the program ([chapter 7](07-runtime.md#serving-http)). Being reached is a different risk from reaching out, so neither includes the other |
 | `Llm` | Model calls through the host's configured providers |
 | `Agent` | Running tools a model picks ([chapter 5](05-ai.md#agents)): `Agent.Run` and `Chat` need it beside `Llm`, and `Mcp.Answer`, whose model is somebody else's, alone. What each tool may do is what it uses, declared by whoever names it |
-| `Fs` | Files: a host-chosen directory on servers, OPFS in browsers |
+| `Fs` | Files, in the folders a grant names, through `Std.Fs`: reading them (`Fs.Read`) and changing them (`Fs.Write`). `Fs` is both, and neither of the two includes the other ([chapter 7](07-runtime.md#files)) |
+| `Stdin` | Reading what is typed or piped into the program, `Console.ReadLine()` and `Console.ReadAll()` ([chapter 7](07-runtime.md#what-a-program-is-handed)) |
 | `Env` | The settings and secrets the host names, one by one ([chapter 7](07-runtime.md#settings-and-secrets)). Having a secret isn't reading it |
 | `Reveal` | Reading a secret as text, `key.Reveal()`. No other capability covers it |
 | `Clock` | The current time, and timers |
@@ -37,7 +38,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant that names tables or caps rows comes later ([chapter 8](08-databases.md)) |
 | `EveryOwner` | Reaching the rows of every owner, in a table that has one, without saying whose ([chapter 8](08-databases.md#whose-rows)). `Db` doesn't cover it |
 
-`Console.Print` is pure: output goes to a host-provided sink and can't be read back.
+`Console.Print` is pure: output goes to a host-provided sink and can't be read back. So is `args`: whoever starts the program handed it over. Reading the input is neither, since somebody else wrote it.
 
 ## Capabilities a file declares
 
@@ -75,7 +76,7 @@ async Result<int, ToolError> CountOpen() uses Tracker.Search {
    ```
 
    A `Main` function declares them in its own clause instead.
-6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and every other capability refused (`Net`, `Serve`, `Fs`, `Env`, `Dom`, `Spawn`, `Ffi`) unless a test opts in with an attribute such as `[Allow(Net)]`, which takes one capability or several.
+6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), `Fs` on a folder of its own ([chapter 7](07-runtime.md#files)), and every other capability refused (`Net`, `Serve`, `Stdin`, `Env`, `Dom`, `Spawn`, `Ffi`) unless a test opts in with an attribute such as `[Allow(Net)]`, which takes one capability or several.
 
 Smaller rules:
 
@@ -185,7 +186,7 @@ Until the standard library's own files declare what they use, the compiler holds
 - The compiler writes the program's capabilities into a custom section of the Wasm module, `cairn.uses`, one to a line, and turns each one into a set of imports. For each one the project declared, a second section, `cairn.parents`, says what it is a narrower one of (`Tracker.Search Tool`), so that a host granting `Tool`, or the group `Tracker`, covers it. A program that doesn't declare `Net` doesn't import any network function. The list is the entry file's `uses` line and `Main`'s clause, and for a library the clauses of its exported functions; a capability a wider one in the list covers is left out (`Db` and not `Db.Read`).
 - **The host grants capabilities at load time, and grants nothing it isn't told to** ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). If it grants fewer than the program declares, loading fails with an error that names the missing ones, and a host that runs from a command line exits with code 2. Nothing fails halfway through a run. A grant covers what is narrower, as a `uses` clause does: `Db` grants `Db.Read`.
 - **`cairn run` is a host like any other.** It grants nothing by default: `cairn run --grant Net app.crn` grants a capability (the flag can be given more than once, or with a list, `--grant Net,Db.Read`), and so does `[run] grant = ["Net"]` in a project's manifest ([chapter 6](06-modules-and-packages.md#a-package)); the two add up. A program a run doesn't grant enough is refused before it is started, with the command that would run it. A built program started directly takes the same flag: `node app.mjs --grant Net`.
-- **`cairn test` gives every test its five** with no flag: `Clock`, `Random`, `Llm` and `Db`, each a stand-in, and `Agent`, whose tools may use what the test may. (A project with a group of its own called `Agent`, from before there was one, allows it by name.) A test's `[Allow(Net)]` asks for more, and the run has to grant it, with `cairn test --grant Net` or `[test] grant = ["Net"]`. A grant that names hosts or settings holds its tests to them, as it holds a run: a test says `[Allow(Net)]`, and `--grant "Net(localhost:8080)"` says which host, a server on this machine included. A test that asks for a capability the run doesn't grant isn't run: it is named in the report with the flag that would run it, counted in the summary (`"status": "not_run"` and a top-level `"not_run"` in `--format json`), and doesn't fail the run.
+- **`cairn test` gives every test its six** with no flag: `Clock`, `Random`, `Llm`, `Db` and `Fs`, each a stand-in, and `Agent`, whose tools may use what the test may. (A project with a group of its own called `Agent`, from before there was one, allows it by name.) A test's `[Allow(Net)]` asks for more, and the run has to grant it, with `cairn test --grant Net` or `[test] grant = ["Net"]`. A grant that names hosts or settings holds its tests to them, as it holds a run: a test says `[Allow(Net)]`, and `--grant "Net(localhost:8080)"` says which host, a server on this machine included. A test that asks for a capability the run doesn't grant isn't run: it is named in the report with the flag that would run it, counted in the summary (`"status": "not_run"` and a top-level `"not_run"` in `--format json`), and doesn't fail the run.
 - `cairn mcp`'s `run` grants nothing and has no way to.
 - **A grant of `Net` can name hosts** ([decision 0100](../docs/decisions/0100-a-key-is-used-not-read.md)); the program says `uses Net` whichever they are.
 
@@ -199,7 +200,8 @@ Until the standard library's own files declare what they use, the compiler holds
   This machine, private networks and the addresses where a cloud answers a machine about itself are refused, however they are spelled, unless a grant names that very host. The address a name leads to is checked as the connection is made, so a public name for a private address is refused too; the exception is a cloud's own, which only a grant of the address reaches. Every redirect is held to the same rules. The program gets `HttpError.Refused`, whose text says what to grant. In a shell the parentheses need quotes: `--grant "Net(api.example.com)"`.
 - **`Env` is granted by name only,** `Env(PORT)`; plain `Env` isn't a grant. A secret is named with where it may go, `cairn run --secret STRIPE_KEY=api.stripe.com` or `[run.secrets]` in the manifest, and naming it is the grant ([chapter 7](07-runtime.md#settings-and-secrets)).
 - **`Llm` can be granted for one model,** by the name the run gives it: `Llm(fast)`. `Llm` alone is every model the run names, with `--model` or `[llm.<name>]` in the manifest ([chapter 5](05-ai.md#models-and-providers)). Neither gives the program `Net`, or the key.
-- Hosts configure what other capabilities reach, such as which directory `Fs` sees.
+- **`Fs` is granted by folder** ([decision 0132](../docs/decisions/0132-files-arguments-and-input.md)): `--grant "Fs.Read(./data)"` lets the program read what is in `data`, `Fs.Write(./out)` make, change and take away what is in `out`, and `Fs(./shop)` both. The folder is found from the project's, or from where the command is run for a program that is one file, and it has to be there. One to read and one to write are enough for a program that says `uses Fs`. Plain `Fs` lets a binding of the program's own say `uses Fs`, as it did in v0.1, and names no folder: a program that uses `Std.Fs` is refused with it. The other way round, a folder's grant also lets such a binding run, and its JavaScript isn't held to the folder. What a grant to write may not hold, and what a program can't reach inside a folder, is in [chapter 7](07-runtime.md#files).
+- **`Stdin` is refused with `--listen stdio`,** where the program's input is an agent's messages.
 
 ## Budgets
 
@@ -248,6 +250,6 @@ A package's manifest lists the capabilities its public API uses, and the JavaScr
 
 ## Not in v0
 
-- Scoped capabilities in a `uses` clause: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved. A grant names hosts for `Net` ([above](#at-run-time)); the rest comes after v0.1 ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)).
+- Scoped capabilities in a `uses` clause: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved. A grant names hosts for `Net` and folders for `Fs` ([above](#at-run-time)); in a clause they come after v0.1 ([decision 0096](../docs/decisions/0096-v0-1-ends-at-phase-5.md)).
 - Named capability variables (`Func<T, U> uses C f ... uses C`). Borrowed parameters cover a function that is called and not kept; one that is kept names what it uses.
 - Capabilities a package offers others, each a narrower one of the language's (`public capability Stripe.Refund : Net;`), so that a grant can allow a client's reads and refuse its refunds ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)). A project's own files declare them from Phase 5 ([above](#capabilities-a-file-declares)); a package's come with packages.

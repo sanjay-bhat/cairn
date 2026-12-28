@@ -12,8 +12,9 @@ use cairn_compiler::codegen;
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{apply_fix, Diagnostic, Fix, SourceFile};
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// A file that takes longer than this to check and build fails, so a slow case can't creep
@@ -153,7 +154,7 @@ struct Ran {
     code: i32,
 }
 
-fn run(node: &str, wasm: &[u8], rel: &str, grant: Option<&str>) -> Ran {
+fn run(node: &str, wasm: &[u8], rel: &str, text: &str) -> Ran {
     let dir = std::env::temp_dir().join(format!(
         "cairn-corpus-{}-{}",
         std::process::id(),
@@ -169,10 +170,21 @@ fn run(node: &str, wasm: &[u8], rel: &str, grant: Option<&str>) -> Ran {
     command.env("CAIRN_LOG", "off");
     // `//@ grant: Db,Clock`: what the host grants this run (decision 0063). Without the
     // line it grants nothing, as `cairn run` does.
-    if let Some(list) = grant {
+    if let Some(list) = directive(text, "grant") {
         command.arg("--grant").arg(list);
     }
-    let out = command.output().unwrap();
+    // `//@ args: one two` is what follows `--`, and `//@ input: a\nb` what is piped in
+    // (decision 0132).
+    if let Some(words) = directive(text, "args") {
+        command.arg("--").args(words.split_whitespace());
+    }
+    let given = directive(text, "input").unwrap_or_default();
+    let given = given.replace("\\r", "\r").replace("\\n", "\n");
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
+    // A program that reads nothing may be over before it is written.
+    let _ = child.stdin.take().unwrap().write_all(given.as_bytes());
+    let out = child.wait_with_output().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     Ran {
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -278,7 +290,7 @@ fn corpus() {
                 // A program that waits, on a Node that can't: the loader must refuse it
                 // before any of it runs.
                 (Some(wasm), Some(node)) if codegen::waits(wasm) && !node_waits => {
-                    let ran = run(node, wasm, rel, directive(&text, "grant"));
+                    let ran = run(node, wasm, rel, &text);
                     if ran.code != 2 || !ran.stdout.is_empty() || !ran.stderr.contains("waits") {
                         problems.push(format!(
                             "should be refused by a host that can't wait; exit {}, stderr:\n{}",
@@ -287,7 +299,7 @@ fn corpus() {
                     }
                 }
                 (Some(wasm), Some(node)) => {
-                    let ran = run(node, wasm, rel, directive(&text, "grant"));
+                    let ran = run(node, wasm, rel, &text);
                     problems.extend(expect(&path.with_extension("stdout"), &ran.stdout));
                     let code: i32 = directive(&text, "exit").map_or(0, |c| c.parse().unwrap());
                     if ran.code != code {

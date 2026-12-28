@@ -21,6 +21,8 @@ Until the program starts, the table holds. From then on, the code is the program
 - **What `Main` returns**, when it returns an `int`. A `Main` that returns 2 looks like a grant refused, so pick another number for a mistake a script should tell apart.
 - **130 or 143** when Ctrl-C or a request to stop ends it before it could finish cleanly. A service that computes without pausing can't hear either, so `cairn run` ends it ten seconds after the first, or a second after the second, and says so.
 
+**What follows `--` is the program's,** as `args`: `cairn run count.crn -- notes.txt`. Nothing after it is read as an option, so a script can hand on a text it was given. The same holds for a built program: `node count.mjs -- notes.txt`.
+
 ## `cairn db migrate`
 
 - **0** when it said what is applied and what is waiting, even if something is waiting; and with `--apply`, when all of it is applied, or already was.

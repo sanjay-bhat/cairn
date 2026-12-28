@@ -6170,3 +6170,115 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Why.** Between processes nobody keeps a queue. One that waits asks every 50 ms, and one that has just finished begins again at once. With saves made to take 60 ms, one writer here waited until both others were done, 7 seconds and more.
 - **Decided.** That test waits longer now than the other two need for all of theirs. What it holds is that nothing is lost, and it needed luck to get there.
 - **Said, not fixed.** So a program can be `Busy` after its five seconds while others save without a pause, though none of them held the database that long. Within one program there is a queue, and it is fair.
+
+## 2026-12-27: the updates nobody was sent
+
+- **What happened.** Dependabot looks for new versions every Sunday. For the editors' npm packages and the tool that publishes the website it had failed three Sundays running, and nobody had looked: it runs on its own, so no pull request goes red.
+- **Why.** The publishing tool was pinned in `.github/deploy/`. Dependabot made its update, and GitHub refused it: "invalid or unauthorized changes". We take that to be about the folder, the one place in `.github/` it was asked to change. It couldn't patch that folder on 4 December either.
+- **Decided.** The folder is `deploy/` now. Only the Sunday after this reaches `main` can show that it was the reason.
+
+## 2026-12-27: a phase that has to earn its number
+
+- **Asked.** One fresh agent, what Phase 9 could hold. A second, to knock the answer down.
+- **What came back.** The best candidate is the rule about whose rows a query means, for products that already keep their data in Postgres. The second agent found it weaker than it looked: a small TypeScript package and two research languages do something like it, and the product that was the main example closed its hole with a wrapper and a lint rule.
+- **A sentence of ours didn't hold up.** Decision 0129 calls a query that forgets its owner "the most common hole in programs with a database". Nobody measured that. The rule doesn't rest on it, and the record stays as it was accepted: read it as a guess.
+- **Not decided.** Nothing on the roadmap has changed.
+
+## 2026-12-27: where is the framework?
+
+- **Asked.** What we meant by ending the phases at 8, when the framework had been talked through and named.
+- **What happened.** We had left it out. Two reports and two reviews had looked at what comes after packages. The one on Phase 9 gave Dolmen a line, "not before a real application, as 0044 says", and named it again among what it left out on purpose. Our advice to plan nothing after Phase 8 didn't mention it.
+- **Decided.** Phase 9 is Dolmen, and it starts with that real application ([0130](../decisions/0130-phase-9-is-dolmen.md)). The notebook, the UI framework, WebGPU, data tables and native phone apps leave the plan, with what would bring each back.
+- **Worth remembering.** An answer about what to drop should begin with a list of what was already chosen. The names were in a record of our own.
+- **Also:** the guide still said that v0.1 comes with Phase 8, though 0096 had moved it to Phase 5 on 21 December. It doesn't now.
+- **Three old mistakes, tried on every release since v0.1.0.** The model's key that some programs could read is in v0.1.1 to v0.1.3; the key in a saved conversation and the payment nobody was asked about are in v0.1.3 only. A program built with one of those keeps the mistake until it is built again.
+
+## 2026-12-27: fourteen things, and the one that wasn't there
+
+- **Asked.** A plan for Phase 7, which was to be evals and replay.
+- **What we found.** Fourteen items on its card, two of them built already, two that need things we never built, and fifteen proposals waiting for a verdict. Files, arguments and standard input, which three readiness reports in a row had listed as missing, had no phase at all.
+- **Decided.** Four milestones, each used by the next: files, a trace with its costs, evals, and the film recommender as a real application ([0131](../decisions/0131-phase-7-plan.md)). Phase 6 is marked done: its milestones are merged and both of its reports are in, with nothing open.
+- **Known before we start.** A program with a conversation has 36 bytes left of its size limit, and the trace has to go in it.
+
+## 2026-12-27: a wait of 2.7 seconds that could have been either of two things
+
+- **What happened.** GitHub's check of a commit that changed only documents failed: beside two slow questions to the database, somebody had waited 2,666 ms, and the test allowed 2,000. A visitor held up by a slow question would have waited about as long as that, so "the machine was busy" was a guess.
+- **A wrong turn.** We copied the test's project, measured, and found every save waiting 3.7 seconds. It was our copy: a command that failed had left an empty `shop.db`, and `cairn db migrate` fills such a file in without the mode that lets saves go on beside reads. On a database made as the test makes it, nobody waits more than 0.3 seconds.
+- **What the test asks now.** That everybody else is answered before a slow question is stopped, which is what its name says, however busy the machine is. The spoiled copy was good for one thing: the new test fails on it, and says that 20 of 100 waited.
+- **Fixed on the way.** An empty file in the database's place becomes a new database like any other.
+- **Not known.** Which of the two it was on GitHub. If somebody was held up there, the new test will say so.
+
+## 2026-12-27: let into one folder, and no further
+
+- **Accepted.** The maintainer's yes to the plan for files, arguments and piped input ([the plan](../research/2026-12-27-files-plan.md)). The part that opens files was built first, by itself, with the plan's attacks as its tests, since everything else rests on it.
+- **What the usual way is worth.** A program that looks where a path leads and then opens it, with another program changing a link all the while, handed over the secret 83 times in a second and a half. Ours, against the same program: never, in 6,000 tries.
+- **What the plan had wrong.** It said that on a Mac one flag, `O_NOFOLLOW_ANY`, was enough. It is, for opening. The first test that took a file away through a linked folder took it away: only the opening had been held. A Mac can also name a folder by its number, `/.vol/<disk>/<number>`, and then it stays that folder whatever is put in its place. Linux does as much through `/proc/self/fd`.
+- **A mistake of ours that looked like an attack.** On systems that can only be asked afterwards, a file saved while it was being read was taken for one swapped by an attacker, and refused. It is looked at again now.
+- **Not known yet.** Linux and Windows. The Mac can play at being Windows, and that isn't Windows: GitHub is asked next.
+
+## 2026-12-27: the playground that couldn't read JSON
+
+- **What happened.** Trying a program with `Std.Json` in the playground, for another reason, we found that it checked, built and then didn't start. So did every program there that used a part of the loader that hello world doesn't.
+- **Why.** The loader, the JavaScript a program ships with, has been cut to what each program uses since hello world got its size limit. The site's build took the one it had just made for hello world and gave it to the playground, for whatever a visitor writes. The playground's tests ran programs that print.
+- **Fixed.** The page gets the compiler's whole loader, 311 KB before it is compressed, and a test runs a program that reads and writes JSON on the page's own files. The site has it wrong until the next merge.
+
+## 2026-12-27: a program can open a file
+
+- **GitHub's answer.** The part that opens files holds on all three systems. On Linux, a program that looks first and opens afterwards was fooled 456 times by the same attack that never got anything past ours. On Windows, nothing was read, made or taken away outside the folder. Two of the attacks' own tests were wrong about what Windows and Linux say, and are fixed.
+- **Built on it.** `Std.Fs`, grants that name a folder, a folder of its own for each test, `args`, `Console.ReadLine()` and `Console.ReadAll()` with a new capability, `Stdin` ([0132](../decisions/0132-files-arguments-and-input.md)).
+- **A hole that was there before.** A built program read its options wherever they stood, after `--` too. A script that hands on somebody's text, `node app.mjs -- "$TEXT"`, could have been handing on `--grant`. Nothing after `--` is an option any more, in any built program.
+- **Two messages that sent people in a circle.** Refused a file, a program was told to be run with `--grant Fs`, and that is refused as naming no folder. Refused one inside `Fs.In("notes")`, it was told to ask for `Fs.Write(.)`, the project's own folder, which no grant to write may hold. Both name the folder now, and neither suggests the whole project.
+- **Hints that had stopped being true.** To somebody who wrote `readFileSync`, `input()` or `Console.ReadKey()`, the compiler said that a program can't read a file or what is typed, and how to do it in JavaScript. It names `Fs.ReadText`, `args` and `Console.ReadLine()` now, and has a word for `File`, `process.argv`, `sys.argv` and `Environment`, about which it had said nothing. We found them by writing what a newcomer would write.
+- **The film recommender reads its films.** They were four source files of string literals, a megabyte of them. They are `data/films.tsv` now, written out by a Cairn program, and the titles come from the command line. The answers are the same and it takes 1.1 seconds where it took 1.8.
+- **What the app needed and didn't have.** A test finds its files in a folder of its own, filled from `tests/files`, and never in the project's `data`. That is right for a sample, and this app checks itself against the Rust version on every film, so the file is in the repository twice, with a test that the two are the same. If a second program needs that, `cairn.toml` should be able to say which folders a test gets a copy of.
+- **Nobody ran them.** The app's tests, 599 films against the Rust version, were in no check of GitHub's. They are now.
+- **Size.** Stopping at `--` put a conversation with a model 174 bytes over its limit. Eight lines that each said "this is the wrong kind of option" became one function, and it is 62 bytes under. The next thing that every program carries will have to displace something.
+
+## 2026-12-27: the lock held, and the wall beside it didn't
+
+- **The review.** A fresh agent attacked the files for eighteen minutes, on copies of whole projects and on disks of other kinds. It found no way out of a granted folder by a path, by a link in it or by a race. Everything it did find was around that: who decides what the database is, what a project is made of, and what a folder's name leads to. Two serious, six middling, and twelve small. Nothing of this was ever released.
+- **The database was only safe from programs that used it.** The command told every program where the database is, and a program without one had no code to hear it. So a program that said `uses Fs` read the customers' table and wrote "gone" over it. An honest program had the other half of the same fault: in a project with a database or a model, one that read `args` took the setting for a stray word, and refused to run.
+- **We protected a folder that doesn't exist.** The list of what a program may never be let write to had `migrations` on it. Migrations are in `db`. A program could write one that drops a table, and the next `cairn db migrate --apply` ran it. No test had asked with a real project.
+- **A copied project brings its links.** Its settings said `Fs.Read(./data)`, and its `data` was a link to `~/.ssh`. We had allowed that on purpose, since whoever granted it said so. But whoever *wrote* it said so, and whoever ran it read `./data`. A folder in a project has to be in the project now.
+- **Whose list it is.** The two commands each handed over what a project is made of, so a built program started by hand knew none of it. The loader finds it now, by the `cairn.toml` above, whoever starts it. What handed JavaScript imports counts as well.
+- **Names that aren't what they look like.** Disks made for older Macs and for cameras pass over characters that show nothing, so `\u{200c}.env` opens `.env` there. Closing that, we tried Apple's present disks with the old long s: `ſhop.db-wal` opened `shop.db-wal`. Both are refused.
+- **GitHub found two more in the same hour.** Bun swallows a `--` that comes first, so what we say about it isn't true there unless it is written twice: the docs say so. And on Windows the whole test failed through npm's command, before a single file was opened. That command took `sub\app.crn` for the program's name, folders and all, since the compiler it carries knows only `/`. So on Windows `cairn run sub\app.crn` found no program to start, and `cairn build` wrote a loader that looked for a file that isn't there. The releases have it too: our own tests all wrote such a path with `/`, which works.
+- **Size.** Reading options the safe way put a conversation 46 bytes over its limit. Every program carried the code for streams and for groups of tasks, whether it had any or not. It goes only with those that do now, and a conversation is 4 KB under.
+- **Attempt.** Every finding has a test, and each of 51 defences has been taken out to see its test fail. Two of the new ones could be taken out unseen at first, and their tests are better for it.
+
+## 2026-12-27: a second look at the mending
+
+- **The review.** Another fresh agent attacked the fixes, and what the first hadn't tried: a server, disks of three more kinds, a full disk, odd JavaScript. Nothing outside a granted folder was read, changed or taken away. It still found one serious fault, five middling ones and nine small, and two of them were made by the first mending.
+- **Visitors who left kept files open.** A stream asked the host to open its file, and only then said that it was reading. Whoever left in between left the file open for good: 2,000 visitors, 2,000 files, until the server could open nothing. Now a reader says so first, and a file that opens after its reader has gone is closed at once. The same 2,000 leave none.
+- **An upload could stop a server.** We had taught the loader to find a project by the `cairn.toml` above. A visitor who called their upload `cairn.toml` made a project of the uploads, and the next start was refused, as a grant to write to a project. No program writes a file of that name now.
+- **Held too late.** What handed JavaScript imports was judged after that JavaScript had run, and a file that wasn't there yet was passed over: so a program could write it, and the next run took it before anything was refused. A space in a folder's name, a `?v=2` or an apostrophe hid an import too. The grants are judged first now, an import is read as the address it is, and a file that isn't there is held where it would be.
+- **One folder up.** A copied project's link was refused in the project and followed beside it, as `../shared`. It is refused there too.
+- **Small and strange.** `ẞ` is a capital `ß`, and Apple's disks know it: `STRAẞE.DB-wal` opened the log of `straße.db`. A save that was given up on landed a second later, over a newer one. A reader who had given up took a line with them. A visitor's file called `.` was saved in the place of the folder it was meant for.
+- **GitHub, meanwhile.** Windows got through every step with files, and stopped at a quotation mark that the test itself had put there. Bun lists a folder in no order, and a test had counted on one. The next run got one line further on Windows, to a printed path, which has each `\` twice. It also showed a difference that was ours: Windows can write one folder two ways, `RUNNER~1` and `runneradmin`, so npm's command named the whole path where the native one said `db`. Both say `db` now.
+- **Attempt.** Six more tests of the host's half, four of whole programs, and each of 67 defences taken out to see a test fail.
+
+## 2026-12-27: a third look, at the second mending only
+
+- **Why again.** Two of the second review's faults had been made by mending the first's. So a third agent was given one commit, and asked what it had left open. Nothing serious: no file left open, no way to spell `cairn.toml`, and no JavaScript run before the grants were judged. Four neighbours and three small things.
+- **One folder with two names.** `../shared` was held to the folder its dots come to, and the dots were counted on paper. On a Mac `Bundle` is `bundle` too, so `../../bundle/all` came to the folder above, and went down again: a copied project read all that lay beside it. The shared folder is found by its number on the disk now.
+- **Asked too early.** An addition and a new folder were asked about once, before the file was opened, and not again before they were made: of 67 lines given up on, 46 were added all the same. Now 7 of 89 are, which the system had in hand already. The documents had said none.
+- **The next name along.** No upload may be called `cairn.toml`, and `package.json` did the same harm where the program starts in the uploads themselves. It is refused there.
+- **JavaScript has many ways to ask for a file.** Our own record's example, a worker, wasn't held, since Node looks for it from where the process was started. Nor was a `require` by another name, a comment on the way, `new URL("a.mjs", ...)`, or a package's first file. Of 19 ways tried, all are held or refused now. One that is put together as it runs can't be, and the threat model says so.
+- **Slow to start.** A bundle that names 40,000 files took 33 seconds to be judged, since each was asked for in five ways. Each folder is read once now: 1.4 seconds. A run that writes nothing isn't judged at all.
+- **Small.** A reader who lost a race took a line with them: seven lines came out as 1, 3, 5, 7. Another person's `cairn.toml` in a shared `/tmp` was read as ours. And an old Georgian capital opened the database's log on one kind of disk.
+- **Windows passes npm's part.** The fault that kept `cairn run sub\app.crn` from starting is proven gone there. So the tests of files, which come after it there, ran on Windows with both reviews' additions for the first time, and found that `require("C:/lib/a.js")` wasn't seen as a path. It is now.
+
+## 2026-12-28: three faults found by asking about something else
+
+- **Attempt.** The maintainer asked how many of 24 Apache projects a Cairn program can work with. A fresh agent wrote small programs against stand-ins for five of them, and ran one behind the real Apache HTTP Server. The projects' own interfaces gave little trouble. Three things of ours did.
+- **Two requests on one saved conversation lost a turn.** Both opened the same text, both saved, and the last one won. Nothing said so, in the program or in the spec. It is worse than a lost question: what a tool did in that turn is forgotten too, so the model may do it again.
+- **Decided.** Chapter 5 shows how to let one request in at a time, by taking the conversation in the database before asking. A number that goes up with each save was the first idea, and it only finds out afterwards, when the tools have already run. `tests/corpus/projects/kept-chats` runs the code, and against a stand-in model the second tab was told to wait and no turn was lost.
+- **Streamed lines came much later than the spec said.** In a run whose host holds a key, a line that ends in a letter waits for one that doesn't. The spec said it waits for the next line. With lines of CSV that is 90 lines, or 1.9 seconds where it took 0.1 without a key. Decision 0111 has the 8 KB in it; the spec had lost it.
+- **Decided.** The spec says it as it is, and the code stays. Three attempts to hold fewer lines each let a key out.
+- **The spec said `Net` covers WebSockets.** Nothing in the library opens one. It says so now.
+
+## 2026-12-28: what three reviews missed, a scan found
+
+- **What happened.** The pull request for files was open when GitHub's code scan warned of a pattern in `files.mjs`. It says whether the folder of a refused path is one a host could be told to grant, and it could read the same dots in many ways. 36 dots took 0.6 seconds, and each one more took 1.6 times as long. A server that opens a file by a name its visitor sends would have stood still. It was in no release.
+- **Attempt.** Three agents had attacked this file. They looked at where a path leads, and none asked what it costs to refuse one.
+- **Decided.** Each part of the pattern now ends where the next begins, and 100,000 dots take under a millisecond. A script then found 119 patterns with a repeat in them in the JavaScript we ship, this one among them, and tried each on long runs of repeated text. It sees the old one, and none was slow.

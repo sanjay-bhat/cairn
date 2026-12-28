@@ -2,19 +2,19 @@ interface Wire {
     string Fetch(string url) uses Net;
 }
 
-interface Disk {
-    string Read(string path) uses Fs;
+interface Shell {
+    string Run(string line) uses Spawn;
 }
 
-class Canned : Wire, Disk {
+class Canned : Wire, Shell {
     string Fetch(string url) => "canned: " + url;
 
-    string Read(string path) => "empty";
+    string Run(string line) => "empty";
 }
 
 string Get(Wire wire) uses Net => wire.Fetch("/status");
 
-string Load(Disk disk) uses Fs => disk.Read("notes.txt");
+string Start(Shell shell) uses Spawn => shell.Run("ls");
 
 // Needs nothing: it runs whatever is granted.
 test "a stand-in answers" {
@@ -27,10 +27,10 @@ test "the wire is reached" {
     Assert.Equal(Get(Canned()), "canned: /status");
 }
 
-// Nothing grants `Fs`: the test isn't run, the summary names it, and the run still passes.
-[Allow(Fs)]
-test "the disk is read" {
-    Assert.Equal(Load(Canned()), "empty");
+// Nothing grants `Spawn`: the test isn't run, the summary names it, and the run still passes.
+[Allow(Spawn)]
+test "a program is started" {
+    Assert.Equal(Start(Canned()), "empty");
 }
 
 // One of the four every test has: no grant is asked for.

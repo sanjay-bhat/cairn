@@ -19,7 +19,7 @@ struct Unit {
     mentions: HashSet<String>,
 }
 
-fn pattern_names(p: &Pattern, out: &mut HashSet<String>) {
+pub(super) fn pattern_names(p: &Pattern, out: &mut HashSet<String>) {
     match &p.kind {
         PatternKind::Name(id) => {
             out.insert(id.name.clone());

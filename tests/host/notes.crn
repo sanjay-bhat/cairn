@@ -1,0 +1,57 @@
+// Files, what the program was handed and its input (decision 0132), in one small program:
+// `notes.mjs` runs it many ways, on every host that has files.
+using Std.Fs;
+
+uses Fs, Stdin;
+
+/// What the notes are kept in.
+let kept = Fs.In("notes");
+
+async Result<void, FsError> Add(string name) uses Fs, Stdin {
+    let text = await Console.ReadAll();
+    (await kept.WriteText(name, text))?;
+    Console.Print($"kept {text.Length} characters in {name}");
+    return Ok(());
+}
+
+async Result<void, FsError> Each(string name) uses Fs {
+    var n = 0;
+    await foreach (line in kept.Lines(name)) {
+        n = n + 1;
+        Console.Print($"{n}: {line?}");
+    }
+    return Ok(());
+}
+
+async void Echo() uses Stdin {
+    while (await Console.ReadLine() is Some(line)) {
+        Console.Print($"[{line}]");
+    }
+    Console.Print($"then `{await Console.ReadAll()}`");
+}
+
+async Result<void, FsError> Do(string what, string name) uses Fs, Stdin {
+    match (what) {
+        "add" => (await Add(name))?,
+        "each" => (await Each(name))?,
+        "show" => Console.Print((await kept.ReadText(name))?),
+        "bytes" => Console.Print((await kept.ReadBytes(name))?),
+        "more" => (await kept.AppendText(name, "more\n"))?,
+        "list" => Console.Print((await kept.List(name))?),
+        "info" => match ((await kept.Info(name))?) {
+            Some(info) => Console.Print($"{info.Size} {info.IsFolder}"),
+            None => Console.Print("nothing there"),
+        },
+        "folder" => (await kept.MakeFolder(name))?,
+        "delete" => (await kept.Delete(name))?,
+        "echo" => await Echo(),
+        _ => Console.Print($"no such thing: {args}"),
+    }
+    return Ok(());
+}
+
+if (args.Count == 0) {
+    Console.Print("say what to do");
+} else if (await Do(args[0], if (args.Count > 1) args[1] else "") is Err(e)) {
+    Console.Print($"not done: {e}");
+}

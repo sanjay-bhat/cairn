@@ -1,0 +1,26 @@
+using Films.Store;
+using Std.Fs;
+
+test "a file of films is read" {
+    Assert.Equal(await ReadFilms("films/two.csv"), Ok([Film("Ran", 1985), Film("Tampopo", 1985)]));
+}
+
+test "one is added" {
+    Assert.Equal(await AddFilm("films/two.csv", Film("Heat", 1995)), Ok(()));
+    Assert.Equal((await ReadFilms("films/two.csv")).Map(f => f.Count), Ok(3));
+}
+
+// What the test before it wrote is gone: each has its own.
+test "and it isn't there for the next" {
+    Assert.Equal((await ReadFilms("films/two.csv")).Map(f => f.Count), Ok(2));
+}
+
+test "nothing of the project's own is there" {
+    Assert.Equal(await ReadFilms("data/films.csv"), Err(FsError.NotFound("data/films.csv")));
+    Assert.True((await Fs.ReadText("../cairn.toml")) is Err(FsError.Refused(_)));
+}
+
+[Allow(Stdin)]
+test "a test has an empty input" {
+    Assert.Equal(await Console.ReadLine(), None);
+}

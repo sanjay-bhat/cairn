@@ -5196,6 +5196,87 @@
      "sources": [
       "decision:0129"
      ]
+    },
+    {
+     "id": "d0130-dolmen",
+     "title": "Where did we put the big stone?",
+     "scene": "fork",
+     "caption": "Five far-off phases that nobody asked for, and a framework that already has a name. What comes after packages?",
+     "options": [
+      {
+       "label": "Dolmen, the framework, found by building a real application first",
+       "chosen": true
+      },
+      {
+       "label": "Nothing: stop counting at 8"
+      },
+      {
+       "label": "A notebook, a button kit, a graphics card, a spreadsheet and an iPhone"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "The maintainer noticed."
+      }
+     ],
+     "sources": [
+      "decision:0130"
+     ]
+    },
+    {
+     "id": "d0131-list",
+     "title": "The list, read out loud",
+     "scene": "fork",
+     "caption": "Fourteen exciting things to do next, and a language that can't open a file. What goes in the phase?",
+     "options": [
+      {
+       "label": "Files, what a run cost, evals, and one real application",
+       "chosen": true
+      },
+      {
+       "label": "Evals alone"
+      },
+      {
+       "label": "All fourteen, starting with the fake earthquakes"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "A list isn't a plan."
+      }
+     ],
+     "sources": [
+      "decision:0131"
+     ]
+    },
+    {
+     "id": "d0132-folder",
+     "title": "The guard and the sign on the door",
+     "scene": "fork",
+     "caption": "A program may read one folder. Somebody swaps the signs while the guard is looking. What does the guard hold on to?",
+     "options": [
+      {
+       "label": "The room itself, with a foot in the door",
+       "chosen": true
+      },
+      {
+       "label": "The sign, checked very carefully"
+      },
+      {
+       "label": "Nothing: programs may read the whole building"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Granted as it stood, it would have been the whole disk, which is what most languages give and what nobody means."
+      }
+     ],
+     "sources": [
+      "decision:0132"
+     ]
     }
    ]
   },

@@ -928,6 +928,24 @@ Decision 128 is about what you tell the help. An assistant at a shop's counter c
 
 Decision 129 does the same for the filing cabinet. One line beside a table says whose the rows are, `-- owned: orders.customer_id by Customer`, and from then on a question that forgets to say *whose orders* isn't slow, or risky, or flagged in a review next month. It isn't a program. The compiler points at the word and tells you what to add. You can still ask for everybody's, if you put `EveryOwner` on the label where the whole building can read it. We tested it the rude way: thousands of random questions, two cabinets that were the same except for the neighbours' papers, and any answer that changed with the neighbours was a bug. It found none. Then somebody who hadn't built it walked in and found three, because our random questions had never thought to throw away a folder that had the neighbour's letter stapled to it. They do now.
 
+Decision 130 is about tidying the attic. At the far end of the plan stood five boxes: a notebook, a kit for making buttons, graphics cards, spreadsheets, and iPhone apps. We had carried them there on day one, and nobody had opened one since. We asked two clever strangers what to do with them. Throw them out, both said. Splendid. So we asked two more what to put there instead, they argued it back and forth, and the sensible conclusion was: leave the attic empty.
+
+Then the maintainer looked up and said: where's the *dolmen*? You know. The big one. We picked a name for it and everything.
+
+It had been standing by the stairs the whole time, under a label that said "later", and all four strangers had walked round it. So Phase 9 is Dolmen now, the framework: the thing that says where the doors go, so nobody has to guess. We won't start by drawing it, though. First we build one real house by hand, and see which bit we're sick of building by the end. That bit is the framework. The five boxes went, each with a note saying who'd have to ring the bell to get it back.
+
+Decision 131 is about a to-do list. Phase 7's had fourteen things on it, each put there on a day when somebody had read something exciting. Rehearsals with fake earthquakes. Receipts signed by a notary. A time machine. Not on the list, because it is embarrassing: Cairn can't read a file. You could run a taken-over robot through a customer's orders and watch it get nowhere, and you could not open `notes.txt`.
+
+So the list was read out loud, slowly, and four things were left. Read a file. Say what you did and what it cost. Mark your own homework honestly. And then build one real thing with all of it: a program that recommends films, for a person who watches films, which has the great advantage over every example so far that somebody will notice when it's wrong.
+
+Decision 132 is the one where Cairn learns to open a file, on a language's hundred-and-thirty-second try. In our defence, opening a file is easy. Opening *only the files you were told you could* is where the bodies are buried.
+
+Picture a night guard with one instruction: visitors may use the reading room, nothing else. The usual guard checks the sign on the door, nods, turns the handle and waves you in. So bring a friend, and have the friend swap the signs while the guard is nodding. This is a real attack with a real name, and we built it in the lab to see whether it works on a guard of the usual kind. On GitHub's Linux machine it worked 456 times before the kettle boiled.
+
+Ours doesn't read signs. It puts a foot in the door and keeps it there. You may swap every sign in the building; the foot is still in the reading room. On Linux and on a Mac, that is the end of the story. On Windows there is no way to keep a foot in a door, so the guard looks at the room again after opening it and before letting anyone touch anything. Nobody reads a page they shouldn't. Somebody very quick could, perhaps, get an empty box left in the corridor. We wrote that down where people will find it, because a guard who says "nothing can ever happen" is the one to worry about.
+
+And one rule nobody asked for: a program may not be given a folder to write in if its own rulebook is in there. We have all seen that film.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

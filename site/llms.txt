@@ -12,7 +12,7 @@ Install it from npm as `cairn-lang` (plain `cairn` is someone else's package) an
 
 ## Do something with it
 
-- [Your own program](https://cairnlang.ing/your-own-program.md): a project, a request with a key the program can't read, tests, and what a program can't do yet
+- [Your own program](https://cairnlang.ing/your-own-program.md): a project, a request with a key the program can't read, tests, files, arguments and piped input, and what a program can't do yet
 - [A service with a database](https://cairnlang.ing/database.md): SQLite, SQL the compiler checks, migrations, transactions, tests and backups
 - [Quick start](https://cairnlang.ing/quick-start.md): run a program a model wrote, with only the tools you grant
 - [Coding agents](https://cairnlang.ing/docs/agents.md): what to put in `AGENTS.md`, and `cairn mcp`

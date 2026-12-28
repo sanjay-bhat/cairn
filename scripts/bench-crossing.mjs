@@ -14,7 +14,7 @@
 // default the package's own copy (node scripts/build-npm.mjs puts it there).
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -54,20 +54,31 @@ try {
   copyFileSync(join(ROOT, "site/play/compiler.mjs"), join(pkg, "compiler.mjs"));
   const npmCli = join(pkg, "cli.mjs");
 
+  // A large project: a megabyte of source, which is how the recommender had its films before a
+  // program could read a file (decision 0132), so its times go on from the ones before.
+  const compiledIn = (dir) => {
+    const lines = readFileSync(join(dir, "data/films.tsv"), "utf8").trim().split("\n");
+    const pieces = [];
+    for (let i = 0; i < lines.length; i += 200) pieces.push(lines.slice(i, i + 200).join("\n"));
+    writeFileSync(join(dir, "src/pieces.crn"), `${pieces.map((p, i) => `let Part${i} = """\n${p}\n""";\n`).join("\n")}\npublic List<string> Pieces() => [${pieces.map((_, i) => `Part${i}`).join(", ")}];\n`);
+    appendFileSync(join(dir, "src/main.crn"), "Console.Print(Pieces().Count);\n");
+  };
+
   // The compiler: each project in two copies, one for each command, since `build` writes
   // into the project.
   const projects = [
     { id: "shop", title: "examples/12-shop", from: "examples/12-shop" },
-    { id: "films", title: "apps/films, the film recommender", from: "apps/films" },
+    { id: "films", title: "apps/films, the film recommender, with its films compiled in", from: "apps/films", grow: compiledIn },
   ];
   const compile = [];
   for (const p of projects) {
     const [a, b] = ["native", "npm"].map((side) => {
       const dir = join(work, `${p.id}-${side}`);
       cpSync(join(ROOT, p.from), dir, { recursive: true });
+      p.grow?.(dir);
       return dir;
     });
-    const files = spawnSync("find", [join(ROOT, p.from), "-name", "*.crn"], { encoding: "utf8" }).stdout.trim().split("\n");
+    const files = spawnSync("find", [a, "-name", "*.crn"], { encoding: "utf8" }).stdout.trim().split("\n");
     const lines = files.reduce((n, f) => n + readFileSync(f, "utf8").split("\n").length, 0);
     compile.push({
       id: p.id,

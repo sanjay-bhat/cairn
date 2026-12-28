@@ -25,7 +25,7 @@ concurrency:
 jobs:
   # Two jobs, so that the secrets that publish the site are never in the same machine as
   # the tools that build it (cargo, Binaryen, npm): `build` has no secrets, and `deploy`
-  # runs nothing but the publishing tool, which `.github/deploy/package-lock.json` pins
+  # runs nothing but the publishing tool, which `deploy/package-lock.json` pins
   # with everything it depends on.
   build:
     # Not after a release that failed: the site would name one that isn't there.
@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            .github/deploy
+            deploy
             functions
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -97,11 +97,11 @@ jobs:
           path: _site
       # No install scripts run, and no secret is in this step's environment.
       - name: Install the publishing tool
-        run: npm ci --ignore-scripts --prefix .github/deploy
+        run: npm ci --ignore-scripts --prefix deploy
       - name: Publish to Cloudflare Pages
         if: env.HAS_TOKEN == 'true'
         # The Pages project `cairn` was made once by hand in the Cloudflare dashboard.
-        run: .github/deploy/node_modules/.bin/wrangler pages deploy _site --project-name cairn --branch main --commit-dirty=true
+        run: deploy/node_modules/.bin/wrangler pages deploy _site --project-name cairn --branch main --commit-dirty=true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

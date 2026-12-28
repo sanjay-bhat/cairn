@@ -1,0 +1,30 @@
+// Saved conversations, each answered by one request at a time (chapter 5): whoever answers one
+// takes it first, so nobody else's turn is written over, and no tool is run twice for want of
+// knowing that it ran.
+using Std.Db;
+using Std.Time;
+
+public record Row(string Saved);
+public record Taken(long Id, string Saved, long Until);
+
+/// The conversation, for this request alone, or `None` while another has it. It is taken for
+/// longer than a question may last, so one whose request died can be taken again.
+public async Result<Taken?, DbError> Take(Db db, long id, Instant now) uses Db {
+    let until = now.Plus(Duration.Minutes(6L)).UnixMilliseconds;
+    let row = (await db.First<Row>($"""
+        update chats set taken_until = {until}
+        where id = {id} and taken_until < {now.UnixMilliseconds}
+        returning saved
+        """))?;
+    return Ok(row.Map(r => Taken(id, r.Saved, until)));
+}
+
+/// Saves it and lets it go. `false` says it was taken by somebody else since, and nothing is
+/// saved.
+public async Result<bool, DbError> Keep(Db db, Taken chat, string saved) uses Db {
+    let kept = (await db.Execute($"""
+        update chats set saved = {saved}, taken_until = 0
+        where id = {chat.Id} and taken_until = {chat.Until}
+        """))?;
+    return Ok(kept == 1L);
+}

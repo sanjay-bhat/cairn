@@ -1,6 +1,6 @@
 # 0010: Platform targets, and native apps through an embedded runtime
 
-- Status: accepted
+- Status: accepted; native apps (Phase 13) left the plan with [0130](0130-phase-9-is-dolmen.md)
 - Date: 2026-11-28
 
 ## Context

@@ -1,7 +1,7 @@
-error[C0302]: `Main` takes no parameters
+error[C0302]: `Main` takes nothing, or what the program was handed: a `List<string>`
   --> errors/C0302-main-parameters.crn:2:6
    |
  2 | void Main(int x) {
    |      ^^^^ the program's entry point
-   = note: write `void Main()`, or `int Main()` to set the exit code
+   = note: write `void Main()`, or `int Main()` to set the exit code; either may take `List<string> args`
 

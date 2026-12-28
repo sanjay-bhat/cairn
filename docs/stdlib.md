@@ -189,6 +189,8 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 |---|---|---|---|
 | `Console.Print` | `void Print(T value)`: its text and a line break | — | built |
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
+| `Console.ReadLine` | `async string? ReadLine()`: the next line of what is typed or piped in, without its line break, or `None` once there is no more ([chapter 7](../spec/07-runtime.md#what-a-program-is-handed)) | `Stdin` | built |
+| `Console.ReadAll` | `async string ReadAll()`: all that is left of it | `Stdin` | built |
 | `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | built |
 | `Log.With` | `void With(values)`: attributes on every record until the function returns | — | built |
 | `Assert.Equal`, `Near` | `void Equal(T value, T expected)`, `void Near(double value, double expected, double tolerance)`: what the code gave comes first, and a failed test shows the two as `got` and `expected` ([decision 0024](decisions/0024-tests.md)) | saying so | built |
@@ -232,12 +234,12 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Agents` | A model that calls your functions: `Agent.Run<T>` for one job, `Chat` for a conversation, `Tool` for what each may call (`Agent`) ([chapter 5](../spec/05-ai.md#tools), [its names](standard-library.md#stdagents)). `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)), later | built |
 | `Std.Mcp` | The same tools offered to other people's agents: `Mcp.Answer` ([decision 0127](decisions/0127-a-programs-tools-for-other-agents.md), [its names](standard-library.md#stdmcp)) | built |
 | `Std.Db` | The project's database: SQLite, with SQL checked when compiling (`Db`) ([decision 0113](decisions/0113-sqlite-first-and-smaller.md), [chapter 8](../spec/08-databases.md), [below](#stddbs-names)). Postgres later | built, on Node |
-| `Std.Fs` | Files, and a program's arguments ([decision 0096](decisions/0096-v0-1-ends-at-phase-5.md)); [until then](your-own-program.md#what-a-program-cant-do-yet) | after v0.1 |
+| `Std.Fs` | Files in the folders a grant names: reading them (`Fs.Read`) and changing them (`Fs.Write`) ([decision 0132](decisions/0132-files-arguments-and-input.md), [chapter 7](../spec/07-runtime.md#files), [its names](standard-library.md#stdfs)) | built, on Node, Deno and Bun |
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | after v0.1 |
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. A `using` of a name under `Std` that isn't on this list is an error (C0240), and so is one of a namespace that is planned and not there yet, which says so (C0301).
 
-`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Ai`, `Std.Agents`, `Std.Mcp` and `Std.Db` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto`, `Std.Dom`, `Std.Ai`, `Std.Agents`, `Std.Mcp`, `Std.Db` and `Std.Fs` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 
 ### Std.Http's names
 

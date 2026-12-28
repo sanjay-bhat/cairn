@@ -1,0 +1,9 @@
+// `Main` may take what the program was handed, under any name (decision 0132), beside `let`s
+// that read `args`.
+let first = args.Count;
+
+void Main(List<string> given) {
+    Console.Print($"{first} {given}");
+    given.Add("x");
+    Console.Print(args);
+}

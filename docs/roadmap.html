@@ -224,7 +224,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>v0.1 is out · a database and model calls are built</b></span>
+    <span class="chip"><span class="k">Now</span><b>v0.1 is out · Phase 7: files, traces, evals</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -235,6 +235,9 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>files, by the folder</b> (decision 0132). A program reads and writes in the folders a run names, <code>Fs.Read(./data)</code> and <code>Fs(./out)</code>, and reaches nothing outside them: no link is followed, and a folder swapped while it works gains nobody anything on Linux and macOS. What follows <code>--</code> is <code>args</code>, and <code>Console.ReadLine()</code> reads what is piped in, with <code>Stdin</code>. The first milestone of Phase 7.</li>
+      <li>Draft 6, updated: <b>Phase 7 has a plan</b> (decision 0131): files and arguments, a trace of every call with its cost, evals CI runs from recordings, and the film recommender as the first real application. Work that waits, for a person or for later, goes to Phase 9. Contracts, simulation, shadow replay and the rest wait until somebody asks.</li>
+      <li>Draft 6, updated: <b>Phase 9 is Dolmen</b>, the framework for AI services and agents (decision 0130). It starts with a real application written in Cairn, and the framework is what that application turns out to repeat. The notebook, the UI framework, WebGPU, data tables and native phone apps, once Phases 9 to 13, leave the plan; the end of the phases says what would bring each one back.</li>
       <li>Draft 6, updated: <b>whose rows</b>. A tool is handed what only the program has, the database or who is asking, with <code>CancelOrder with { db = db, me = me }</code>, and the model is never told there was anything to choose (decision 0128). And a migration can say whose a table's rows are, <code>-- owned: orders.customer_id by Customer</code>: a query that forgets to say whose orders it means then doesn't compile (0129).</li>
       <li>Draft 6, updated: <b>an agent, and when it asks first</b> (decision 0125). <code>[Tool]</code> makes a function something a model may call, and <code>Agent.Run&lt;T&gt;</code> lets it, step by step, until it has a typed answer. Tools run freely until somebody else's words are in the conversation; after that, each call that could change something needs a yes. Whoever lets a model pick says so with <code>uses Agent</code>. And <b>a conversation that remembers</b> (0126): a <code>Chat</code> goes on from one question to the next, and can be saved and opened again tomorrow. And <b>your tools, for other people's agents</b> (0127): <code>Mcp.Answer</code> offers the ones you list to any agent that speaks the Model Context Protocol, over HTTP or started on the same machine.</li>
       <li>Draft 6, updated: <b>a slow question to the database can be stopped</b> (decision 0123). It is asked from processes of its own, so the rest of the program goes on, and one that takes over 10 seconds is ended with nothing of it saved. <code>seconds</code> in <code>cairn.toml</code> says otherwise.</li>
@@ -426,7 +429,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <tr><td>Browser</td><td class="mono">v0.1</td><td>The main target: Chrome and Edge 119+, Firefox 120+, Safari 18.2+</td></tr>
         <tr><td>Linux, macOS, Windows</td><td class="mono">v0.1</td><td>Node or Deno, with single executables through Deno (Bun once it can wait on a promise); desktop windows through a Tauri or Electron shell</td></tr>
         <tr><td>iOS, Android (web view)</td><td class="mono">v0.1</td><td>A web app, or an app store app that wraps a web view (Capacitor)</td></tr>
-        <tr><td>iOS, Android (native)</td><td class="mono">Phase 13</td><td>Cairn logic inside SwiftUI and Jetpack Compose apps, run by an embedded Wasm runtime</td></tr>
+        <tr><td>iOS, Android (native)</td><td class="mono">Not planned</td><td>Would be Cairn logic inside SwiftUI and Jetpack Compose apps, run by an embedded Wasm runtime (decision 0130)</td></tr>
         <tr><td>Smart TVs</td><td class="mono">v0.1</td><td>Web apps on Samsung (Tizen), LG (webOS) and Android TV, where the TV's browser engine is new enough</td></tr>
         <tr><td>Apple TV</td><td class="mono">Not planned</td><td>tvOS has no web view</td></tr>
         <tr><td>Smart watches</td><td class="mono">Not planned</td><td>No watch platform gives apps a Wasm GC engine</td></tr>
@@ -439,11 +442,11 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="section-head">
     <p class="eyebrow">Figure 1</p>
     <h2>What each phase needs</h2>
-    <p>Read top to bottom. Arrows point from a phase to the phases that depend on it, labeled with what gets handed over. Phases 6–13 sit below the v0.1 release.</p>
+    <p>Read top to bottom. Arrows point from a phase to the phases that depend on it, labeled with what gets handed over. Phases 6–9 sit below the v0.1 release.</p>
   </div>
   <figure>
     <div class="scroll">
-      <svg class="flow" viewBox="20 56 740 836" role="img" aria-label="Dependency flow. Phase 0 spec feeds Phase 1 language core, then Phase 2 heap data, then Phase 3 tooling on the compiler track. Phase 2 also feeds Phase 4 runs everywhere, then Phase 5 permissions and code mode on the runtime track. Phases 3 and 5 feed the v0.1 release. After it: Phase 6 AI library needs Phase 5, Phase 7 evals needs Phases 3 and 6, Phase 8 packages needs Phases 3 and 5, Phase 9 notebooks needs Phase 3, Phase 10 UI needs Phase 4, Phase 11 WebGPU needs Phases 2 and 4, Phase 12 typed data tables needs Phase 6, Phase 13 native mobile apps needs Phase 4.">
+      <svg class="flow" viewBox="20 56 740 836" role="img" aria-label="Dependency flow. Phase 0 spec feeds Phase 1 language core, then Phase 2 heap data, then Phase 3 tooling on the compiler track. Phase 2 also feeds Phase 4 runs everywhere, then Phase 5 permissions and code mode on the runtime track. Phases 3 and 5 feed the v0.1 release. After it: Phase 6 AI library needs Phase 5, Phase 7 evals needs Phases 3 and 6, Phase 8 packages needs Phases 3 and 5, Phase 9, the framework Dolmen, needs Phases 6 and 8.">
         <defs>
           <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path class="ah" d="M0,0 L10,5 L0,10 z"/>
@@ -517,32 +520,16 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <text class="ext" x="165" y="774" text-anchor="middle">needs P5</text>
         <rect class="box post" x="285" y="718" width="210" height="64" rx="8"/>
         <text class="tag" x="390" y="736" text-anchor="middle">PHASE 7</text>
-        <text class="ttl ttl-sm" x="390" y="756" text-anchor="middle">Evals + replay</text>
+        <text class="ttl ttl-sm" x="390" y="756" text-anchor="middle">Files, traces, evals</text>
         <text class="ext" x="390" y="774" text-anchor="middle">needs P3, P6</text>
         <rect class="box post" x="510" y="718" width="210" height="64" rx="8"/>
         <text class="tag" x="615" y="736" text-anchor="middle">PHASE 8</text>
         <text class="ttl ttl-sm" x="615" y="756" text-anchor="middle">Packages</text>
         <text class="ext" x="615" y="774" text-anchor="middle">needs P3, P5</text>
-        <rect class="box post" x="60" y="798" width="124" height="64" rx="8"/>
-        <text class="tag" x="122" y="816" text-anchor="middle">PHASE 9</text>
-        <text class="ttl ttl-sm" x="122" y="836" text-anchor="middle">Notebooks</text>
-        <text class="ext" x="122" y="854" text-anchor="middle">needs P3</text>
-        <rect class="box post" x="194" y="798" width="124" height="64" rx="8"/>
-        <text class="tag" x="256" y="816" text-anchor="middle">PHASE 10</text>
-        <text class="ttl ttl-sm" x="256" y="836" text-anchor="middle">UI with signals</text>
-        <text class="ext" x="256" y="854" text-anchor="middle">needs P4</text>
-        <rect class="box post" x="328" y="798" width="124" height="64" rx="8"/>
-        <text class="tag" x="390" y="816" text-anchor="middle">PHASE 11</text>
-        <text class="ttl ttl-sm" x="390" y="836" text-anchor="middle">WebGPU + Rust</text>
-        <text class="ext" x="390" y="854" text-anchor="middle">needs P2, P4</text>
-        <rect class="box post" x="462" y="798" width="124" height="64" rx="8"/>
-        <text class="tag" x="524" y="816" text-anchor="middle">PHASE 12</text>
-        <text class="ttl ttl-sm" x="524" y="836" text-anchor="middle">Typed data tables</text>
-        <text class="ext" x="524" y="854" text-anchor="middle">needs P6</text>
-        <rect class="box post" x="596" y="798" width="124" height="64" rx="8"/>
-        <text class="tag" x="658" y="816" text-anchor="middle">PHASE 13</text>
-        <text class="ttl ttl-sm" x="658" y="836" text-anchor="middle">Native mobile apps</text>
-        <text class="ext" x="658" y="854" text-anchor="middle">needs P4</text>
+        <rect class="box post" x="285" y="798" width="210" height="64" rx="8"/>
+        <text class="tag" x="390" y="816" text-anchor="middle">PHASE 9</text>
+        <text class="ttl ttl-sm" x="390" y="836" text-anchor="middle">Dolmen, the framework</text>
+        <text class="ext" x="390" y="854" text-anchor="middle">needs P6, P8</text>
       </svg>
     </div>
     <figcaption>The path to v0.1 runs 0 → 1 → 2 → 4 → 5, with Phase 3 alongside. After the release each phase needs only the ones named in its box, so their order can follow what people ask for.</figcaption>
@@ -554,7 +541,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
     <p class="eyebrow">All points, merged</p>
     <h2>Phases 0–5: to v0.1</h2>
     <p>Draft 1's language phases, the review's additions and the AI focus, sorted into phases. Each phase ends on a test you can run. Items marked <span class="new">NEW</span> weren't in draft 1.</p>
-    <p>From Phase 4 on, through Phase 13, every phase also ends with two reports by independent agents: a security audit of the whole project, with every critical and high finding fixed before the phase merges, and a score out of 100 for how far Cairn is from enterprise-grade AI application development, on a fixed scale (<code>docs/audits/README.md</code>), so each phase's score can be set beside the last. The score's report also says how close Cairn is to eight goals, each on a ladder that doesn't move: solving LeetCode's hard problems, creating packages, clients for services such as Stripe, a working AI agent end to end, running code a model wrote safely, models writing it on hard tasks, a real application, and speed against TypeScript. Goals found later are added. CI refuses a phase marked done without both reports.</p>
+    <p>From Phase 4 on, every phase also ends with two reports by independent agents: a security audit of the whole project, with every critical and high finding fixed before the phase merges, and a score out of 100 for how far Cairn is from enterprise-grade AI application development, on a fixed scale (<code>docs/audits/README.md</code>), so each phase's score can be set beside the last. The score's report also says how close Cairn is to eight goals, each on a ladder that doesn't move: solving LeetCode's hard problems, creating packages, clients for services such as Stripe, a working AI agent end to end, running code a model wrote safely, models writing it on hard tasks, a real application, and speed against TypeScript. Goals found later are added. CI refuses a phase marked done without both reports.</p>
   </div>
   <div class="phases">
 
@@ -727,7 +714,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
 <section>
   <div class="section-head">
     <p class="eyebrow">After v0.1</p>
-    <h2>Phases 6–13</h2>
+    <h2>Phases 6–9</h2>
     <p>These come after the v0.1 release. None of them blocks it, and each one only needs the earlier phase it names, so their order can follow what people ask for. The first is the database (decision 0101).</p>
   </div>
   <div class="phases post">
@@ -736,7 +723,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <div class="phase-top"><span class="num">From Phase 5</span><span class="track later">After v0.1</span></div>
       <h3>Every call recorded, files, a database, approvals</h3>
       <ul>
-        <li>Moved past v0.1 by decision 0096, with their designs as they were: record, replay and tracing for every capability, files and arguments (<a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/your-own-program.md#what-a-program-cant-do-yet">the way round until then</a>), the typed model call, <code>Std.Db</code> and <code>Std.Kv</code>, log export, and <code>Manager</code>. <code>Std.Db</code> with SQLite is the first work after v0.1 (decision 0101); each of the others is scheduled when a user or a measurement asks for it</li>
+        <li>Moved past v0.1 by decision 0096, with their designs as they were: record, replay and tracing for every capability, files and arguments (built in this phase), the typed model call, <code>Std.Db</code> and <code>Std.Kv</code>, log export, and <code>Manager</code>. <code>Std.Db</code> with SQLite is the first work after v0.1 (decision 0101); each of the others is scheduled when a user or a measurement asks for it</li>
       </ul>
       <details class="more">
         <summary aria-label="More of what moved from Phase 5"></summary>
@@ -811,31 +798,26 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
 
     <article class="phase">
       <div class="phase-top"><span class="num">Phase 7</span><span class="track later">After v0.1</span></div>
-      <h3>Evals and replay</h3>
+      <h3>Files, traces, evals and a real application</h3>
       <ul>
-        <li><span class="new">NEW</span> <code>eval</code> blocks: run a prompt over a dataset and score the results</li>
-        <li><span class="new">NEW</span> Record-and-replay for model calls, so tests need no network or API cost</li>
-        <li><span class="new">NEW</span> Token and cost report per run, with what the providers' caches saved (decision 0054)</li>
-        <li><span class="new">NEW</span> From the research (decision 0057): tests and evals cached by the hash of everything they depend on (code, prompts, model, data, recordings), rerun only when one changes, since evals cost money</li>
-        <li><span class="new">NEW</span> Docs generated as <code>llms.txt</code> for coding agents</li>
-        <li><span class="new">NEW</span> Fault-injection replay: a recording run again once per capability call, with that call replaced by each error its type allows (decision 0033)</li>
+        <li>Built: files, a program's arguments and its standard input. A program is granted a folder, <code>Fs(./data)</code>, and reaches nothing outside it (decision 0132)</li>
+        <li><span class="new">NEW</span> A trace of what a run did: one line for each model, tool, database and HTTP call, how long it took, how it ended, its tokens, and its cost where the project gives a price. No prompt, answer or row is in it unless asked for</li>
+        <li><code>eval</code> blocks: a prompt run over a file of cases and scored, <code>[Pass(min: 0.9)]</code>. CI runs them from recordings, with no model called and no cost, and a GitHub Action reports what changed; <code>cairn eval --live</code> asks the model</li>
+        <li><span class="new">NEW</span> A real application: the maintainer's film recommender, with its films in <code>Std.Db</code>, a page, and an agent that answers as it writes. What it has to write twice is what Dolmen is taken from (decision 0130)</li>
       </ul>
       <details class="more">
-        <summary aria-label="More of Evals and replay"></summary>
+        <summary aria-label="More of Files, traces, evals and a real application"></summary>
         <ul>
-          <li><span class="new">NEW</span> Resuming a run from its trace: recorded effects replayed up to a crash or pause, then live</li>
-          <li><span class="new">NEW</span> <code>cairn replay --verify</code> (decision 0075): a signed run receipt checked and the run replayed, every output compared</li>
-          <li><span class="new">NEW</span> Every call to the manager is a ticket: the request, the answer and the run's recording are kept, and a denied or failed one can be turned into an eval case with one command, so the complaint becomes a test</li>
-          <li><span class="new">NEW</span> Expect tests: a test prints a value and <code>cairn test</code> writes what it printed into the source beside it; a change shows as a diff, accepted with one command</li>
-          <li><span class="new">NEW</span> Specs that can't go stale, from C++26's contracts and Go's built-in fuzzing: <code>requires</code> and <code>ensures</code> on a function, checked in tests and debug builds, and always at a trust boundary (a <code>[Tool]</code> or a package's <code>public</code> function, release builds included, with no capability used in a condition: decision 0066), and shown on hover and in <code>cairn mcp</code>, so a model sees a function's rules in its signature; and <code>fuzz</code> blocks beside <code>test</code> blocks, their inputs made from the parameters' types by the compiler fuzzer's machinery, the contracts the properties to hold, and failing inputs kept. Decision 0016 set contracts aside; C++ taking them in 2026 reopens it. From Lean (decision 0074): <code>fuzz</code> blocks come in Phase 5, before contracts; a contract is checked when it runs and decided when its values are constants, never by an SMT solver</li>
-          <li>Moved to Phase 6 (decision 0054): code mode, now its demonstration</li>
-          <li><span class="new">NEW</span> Evals in CI as something others can use: a GitHub Action that runs a project's <code>eval</code> blocks from recordings on each pull request, with no model called and no cost, and reports what changed</li>
-          <li><span class="new">NEW</span> From decision 0045: <b>durable runs</b>, where a <code>[Durable]</code> function saves its trace at every capability call and resumes by replaying it after a crash, a deploy or a wait of days, with purity checked by the compiler where other systems ask the developer for it; <b>shadow replay</b>, <code>cairn replay prod.trace --live Llm</code>, which tries a new model or prompt on recorded production inputs with no side effects; evals and tests run several times and passed at a confidence, with baselines; and <code>cairn test --sim</code>, a virtual clock and seeded faults where every failing seed replays exactly</li>
+          <li>Small, if a milestone ends early: expect tests, <code>cairn test</code> by name, operators on bits, a warning for a prompt that holds a stranger's text and doesn't say so</li>
+          <li>To Phase 9 (decision 0131): a yes that comes days later, approving the rows a tool will change, jobs saved with the data, durable runs</li>
+          <li>Until somebody asks: shadow replay, simulation testing, injected faults, checked run receipts, Manager tickets, contracts and <code>fuzz</code> blocks</li>
+          <li>Built already: recorded model calls (Phase 6) and <code>llms.txt</code> (Phase 4)</li>
         </ul>
       </details>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 6</dd></div>
         <div><dt>Done when</dt><dd>CI runs the evals offline from recordings</dd></div>
+        <div><dt>Status</dt><dd>Begun on 27 December 2026. The plan is in <code>docs/phase-7.md</code></dd></div>
       </dl>
     </article>
 
@@ -867,7 +849,6 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
           <li>Docs site and examples; dogfood on your own projects</li>
           <li><span class="new">NEW</span> A course for people new to programming, in the playground: lessons that run in the page, with the compiler's own errors and fixes as the teacher. Later, worked LeetCode problems that run live beside their walkthroughs</li>
           <li>Publish <code>cairn-lang</code> on crates.io (npm is Phase 5's)</li>
-          <li><span class="new">NEW</span> Later, Dolmen, an official framework for AI services and agents, in its own public repository (decisions 0044 and 0076): one place each for routes, tools, agents, evals and migrations; each <code>[Tool]</code> served over both HTTP and MCP; a route's reach is its function's <code>uses</code>; an endpoint or a form that doesn't say who may call it doesn't compile (decision 0065), with anyone-may-call written as a marker and proof of identity as a type (0067); jobs as durable functions; one shape for validation errors; scaffolding that writes the conventions down for agents. It is extracted from the first real application built in Cairn, not designed ahead of one, and the standard library keeps whatever two frameworks would both need</li>
           <li><span class="new">NEW</span> Later, from Rust's Crater: before each compiler release, every published Cairn package is built and tested with it, so a release can't break someone's code unnoticed</li>
           <li><span class="new">NEW</span> Later, from Zig's <code>comptime</code>, the light version: a function without <code>uses</code> is pure, so a call to one with constant arguments (a lookup table, a parsed configuration) can be worked out while compiling and shipped as data. No new syntax; generics stay as they are</li>
           <li><span class="new">NEW</span> Later, once the language has stopped moving: an open-weight coding model tuned on Cairn's spec, corpus and examples, measured on the Phase 3 benchmark. A new language has no training data, and open weights are the only kind that can be given some. Each model's licence is read first</li>
@@ -883,80 +864,48 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
 
     <article class="phase">
       <div class="phase-top"><span class="num">Phase 9</span><span class="track later">After v0.1</span></div>
-      <h3>Notebook front end</h3>
+      <h3>Dolmen, the framework</h3>
       <ul>
-        <li>A <code>Display</code> trait: types render as tables, grids, trees and graphs, sent as MIME type plus JSON to TypeScript renderers</li>
-        <li>Each cell compiles to its own module, using the Phase 0 generics strategy</li>
-        <li>Cells re-run when their inputs change, using a dependency graph between cells</li>
-        <li>A stop button that works through loop checks</li>
-        <li>Starts as a JupyterLite plugin; its own shell later, if ever</li>
+        <li><span class="new">NEW</span> First, a real application written in Cairn on the standard library alone: accounts, routes, a database and a model. It needs no packages, so it may start before Phase 8 is done (decision 0130)</li>
+        <li>Then Dolmen, an official framework for AI services and agents, taken from what that application turns out to repeat (decisions 0044 and 0076). It is a package in a public repository of its own</li>
+        <li>One place each for routes, tools, agents, evals and migrations, so that an agent adding one never guesses where it goes</li>
+        <li>An endpoint or a form that doesn't say who may call it doesn't compile (decision 0065). Anyone-may-call is written as a marker, and proof of identity is a type (0067): the same one a table's rows can belong to (0129)</li>
       </ul>
+      <details class="more">
+        <summary aria-label="More of Dolmen, the framework"></summary>
+        <ul>
+          <li>Each <code>[Tool]</code> served over both HTTP and MCP; a route's reach is its function's <code>uses</code></li>
+          <li>Work that waits: a yes that comes days later, and jobs that survive a restart (decision 0131). One shape for validation errors</li>
+          <li>Scaffolding that writes the conventions down for agents</li>
+          <li>The standard library keeps whatever two frameworks would both need</li>
+        </ul>
+      </details>
       <dl class="meta">
-        <div><dt>Needs</dt><dd>Phase 3</dd></div>
-        <div><dt>Done when</dt><dd>A LeetCode walkthrough runs as a Cairn notebook on GitHub Pages</dd></div>
+        <div><dt>Needs</dt><dd>Phases 6 and 8</dd></div>
+        <div><dt>Done when</dt><dd>The application runs on Dolmen, a route that doesn't say who may call it doesn't compile, and a fresh agent with only the public docs adds a route and a tool to a new service</dd></div>
       </dl>
     </article>
 
-    <article class="phase">
-      <div class="phase-top"><span class="num">Phase 10</span><span class="track later">After v0.1</span></div>
-      <h3>UI with signals</h3>
-      <ul>
-        <li>Signals and <code>view</code> blocks compiled to direct DOM updates, in the style of Solid or Leptos</li>
-        <li>Components with typed props and events</li>
-        <li>Has to stay a library, not a runtime, and stay inside the size budget</li>
-      </ul>
-      <dl class="meta">
-        <div><dt>Needs</dt><dd>Phase 4</dd></div>
-        <div><dt>Done when</dt><dd>A todo app ships in under 100 KB</dd></div>
-      </dl>
-    </article>
+  </div>
+</section>
 
-    <article class="phase">
-      <div class="phase-top"><span class="num">Phase 11</span><span class="track later">After v0.1</span></div>
-      <h3>WebGPU and Rust interop</h3>
-      <ul>
-        <li>Typed GPU buffers through <code>Buffer&lt;T&gt;</code>; WGSL shaders as strings first, a shader DSL maybe later</li>
-        <li>Load Rust libraries compiled to Wasm with wasm-bindgen, passing buffers and handles</li>
-        <li>WebGPU where the browser has it, with a clear error where it doesn't</li>
-        <li><span class="new">NEW</span> A showcase, not a product: a tokenizer and a very small transformer written in Cairn and run on WebGPU. Cairn doesn't port or compete with inference engines (decision 0001); the model's weights stay with the engines built for them</li>
-      </ul>
-      <dl class="meta">
-        <div><dt>Needs</dt><dd>Phases 2 and 4</dd></div>
-        <div><dt>Done when</dt><dd>chunkfetti's mesher is called from Cairn and its output drawn with WebGPU</dd></div>
-      </dl>
-    </article>
-
-    <article class="phase">
-      <div class="phase-top"><span class="num">Phase 12</span><span class="track later">After v0.1</span></div>
-      <h3>Typed data tables</h3>
-      <ul>
-        <li>A small columnar <code>Table&lt;Row&gt;</code> with a schema read from CSV or Arrow</li>
-        <li>Typed filter, group and join</li>
-        <li>Eval datasets from Phase 7 load as tables</li>
-        <li>Deliberately small: it shouldn't try to be pandas</li>
-      </ul>
-      <dl class="meta">
-        <div><dt>Needs</dt><dd>Phase 6</dd></div>
-        <div><dt>Done when</dt><dd>An eval dataset loads from CSV, and a bad column is a type error</dd></div>
-      </dl>
-    </article>
-
-    <article class="phase">
-      <div class="phase-top"><span class="num">Phase 13</span><span class="track later">After v0.1</span></div>
-      <h3>Native iOS and Android apps</h3>
-      <ul>
-        <li>Cairn modules packaged as a Swift package and an Android library, each with a small embedded Wasm runtime</li>
-        <li>Generated Swift and Kotlin bindings: records become structs and data classes, enums become enums and sealed classes, <code>async</code> becomes Swift <code>async</code> and coroutines</li>
-        <li>Capabilities provided by the app: <code>Net</code> through the platform's HTTP stack, <code>Fs</code> inside the app's sandbox, <code>Llm</code> through the app's provider settings</li>
-        <li>The UI stays native: SwiftUI and Jetpack Compose</li>
-        <li>First, check which embeddable runtime fully supports Wasm GC, and how to run it on iOS, which doesn't allow apps to generate machine code at run time (decision 0010)</li>
-      </ul>
-      <dl class="meta">
-        <div><dt>Needs</dt><dd>Phase 4</dd></div>
-        <div><dt>Done when</dt><dd>A SwiftUI app and a Compose app call the same Cairn function</dd></div>
-      </dl>
-    </article>
-
+<section>
+  <div class="section-head">
+    <p class="eyebrow">Off the plan</p>
+    <h2>What used to be Phases 9–13</h2>
+    <p>None of these was begun. Each comes back when what stands beside it happens (decision 0130).</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Was</th><th>Comes back when</th></tr></thead>
+      <tbody>
+        <tr><td>A notebook</td><td>People outside the project ask for something the playground can't do</td></tr>
+        <tr><td>A UI framework with signals</td><td>Two real applications in Cairn repeat the same page code. The name Lintel is kept for it</td></tr>
+        <tr><td>WebGPU and Rust interop</td><td>Somebody's real program is held up by it</td></tr>
+        <tr><td>Typed data tables</td><td>An eval or an application needs grouping that SQL and lists can't do</td></tr>
+        <tr><td>Native iOS and Android apps</td><td>Cairn has a host without JavaScript, and an app team asks</td></tr>
+      </tbody>
+    </table>
   </div>
 </section>
 
@@ -1074,7 +1023,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <tr><td>Compromised dependencies</td><td class="mono">8</td><td>The lockfile records every dependency's permissions, and new permissions need your approval. Packages come from git, so there's no registry of our own to secure.</td></tr>
         <tr><td>Model providers keep changing</td><td class="mono">6</td><td>Keep provider adapters thin and behind one interface; test them against recorded replies.</td></tr>
         <tr><td>Slower than native</td><td class="mono">1, 3</td><td>WebAssembly is somewhat slower than native code, most on heavy allocation. <code>wasm-opt</code> runs on every build, and benchmarks against TypeScript, Kotlin/Wasm and Rust catch regressions (decision 0011).</td></tr>
-        <tr><td>Wasm GC outside browsers</td><td class="mono">4, 13</td><td>Standalone and embeddable runtimes are still adding Wasm GC, and iOS forbids generating machine code at run time. Check before Phase 13 starts; the fallback is a hidden web view.</td></tr>
+        <tr><td>Wasm GC outside browsers</td><td class="mono">4</td><td>Standalone and embeddable runtimes are still adding Wasm GC, and iOS forbids generating machine code at run time. Native phone apps are off the plan (decision 0130); phones use the web view.</td></tr>
         <tr><td>Scope creep</td><td class="mono">all</td><td>The language server, package manager and AI library can each take months. It crept: by December 2026 about a hundred research proposals had a phase before v0.1. Decision 0096 ends v0.1 at Phase 5, and an adopted idea is no longer a scheduled one.</td></tr>
       </tbody>
     </table>

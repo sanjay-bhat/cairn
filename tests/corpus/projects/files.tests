@@ -1,0 +1,9 @@
+./src/main.crn
+  ok    a test is handed nothing
+./tests/films.crn
+  ok    a file of films is read
+  ok    one is added
+  ok    and it isn't there for the next
+  ok    nothing of the project's own is there
+  ok    a test has an empty input
+6 tests: all passed.

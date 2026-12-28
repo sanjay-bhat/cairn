@@ -166,6 +166,17 @@ pub fn why_command(args: &[String]) -> Outcome {
             .iter()
             .map(|(n, _)| n.capability.as_str())
             .find(|c| c.eq_ignore_ascii_case(&capability));
+        // `uses Fs` is reading and writing both, so what reads is under `Fs` and not `Fs.Read`.
+        let wider = all.iter().map(|(n, _)| n.capability.as_str()).find(|c| {
+            capability
+                .strip_prefix(c)
+                .is_some_and(|rest| rest.starts_with('.'))
+        });
+        if let Some(c) = wider {
+            return Outcome::ok(format!(
+                "Nothing here declares `uses {capability}` by itself, but `{c}`, which covers it, is declared: `cairn why {c}` shows by what.\n"
+            ));
+        }
         let hint = near.map_or(String::new(), |c| format!(" Did you mean `{c}`?"));
         return Outcome::ok(format!(
             "Nothing here declares `uses {capability}`, so nothing needs it.{hint}\n"

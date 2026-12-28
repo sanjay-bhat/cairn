@@ -105,6 +105,9 @@ pub struct Analysis {
     /// What its functions touch and call, for the rule on state (C0295): a project's files'
     /// are joined.
     pub(crate) state: state_report::Kept,
+    /// Each `?` that calls a `From`: where it is, and where that is declared. It is a call
+    /// with no name of its own, so nothing that follows names finds it.
+    pub conversions: Vec<(Span, Span)>,
 }
 
 /// A local name: a `let` or `var`, a parameter, a name bound by a pattern, or a function
@@ -506,6 +509,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             lambdas: Vec::new(),
             tests_needed: Vec::new(),
             tests_unsure: false,
+            conversions: Vec::new(),
             undeclared: Vec::new(),
             schemas: crate::schema::Docs::default(),
             spare: Vec::new(),
@@ -559,6 +563,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             locals: c.locals,
             doubts: c.doubts,
             state: c.state.kept,
+            conversions: c.conversions,
         }
     })
 }
@@ -981,6 +986,7 @@ struct Checker<'a> {
     /// A test or an eval has a hole in it, or calls something nothing is known of: what
     /// the file's tests need isn't all known.
     tests_unsure: bool,
+    conversions: Vec<(Span, Span)>,
     /// The schemas made for this file's questions and tools, without what comments say.
     schemas: crate::schema::Docs,
     /// The capabilities that functions, or the file's statements, use and don't declare.
@@ -8294,6 +8300,7 @@ impl Checker<'_> {
             return None;
         }
         if let Some(from) = self.error_from(failed, wanted) {
+            self.conversions.push((span, from.span));
             return Some(from);
         }
         let mut d = Diagnostic::error(

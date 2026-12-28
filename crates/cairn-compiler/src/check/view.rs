@@ -271,6 +271,7 @@ impl Local<'_> {
             locals,
             doubts: Vec::new(),
             state: Default::default(),
+            conversions: Vec::new(),
         }
     }
 }

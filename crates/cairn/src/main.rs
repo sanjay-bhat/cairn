@@ -3400,6 +3400,9 @@ mod tests {
         };
         write("src/net/fetch.crn", "public string Fetch(string url) uses Net => url;\n\npublic record Client(string Base) {\n    public string Get(string path) uses Net => Fetch(Base + path);\n}\n");
         write("src/catalog.crn", "using Acme.Net;\n\npublic List<string> Load() uses Net => [Fetch(\"a\"), Client(\"b\").Get(\"/c\")];\n\nint Unused() uses Llm => 1;\n");
+        // What a `?` calls has no name where it is called.
+        write("src/net/late.crn", "public enum Low {\n    Bad\n}\n\npublic enum Late {\n    At(int Second),\n\n    public static Late From(Low e) uses Clock => Late.At(1);\n}\n");
+        write("src/ask.crn", "using Acme.Net;\n\nResult<int, Low> Small() => Err(Low.Bad);\n\npublic Result<int, Late> Ask() uses Clock => Ok(Small()?);\n\npublic List<Result<int, Late>> Each() uses Clock => [1].Select(n => {\n    let r: Result<int, Late> = Ok(Small()? + n);\n    return r;\n});\n");
         write("src/main.crn", "let films = Acme.Load();\nConsole.Print(films[0]);\nlet one: int? = Some(1);\nConsole.Print(one.Unwrap());\n");
         write(
             "tests/catalog.crn",
@@ -3422,6 +3425,16 @@ mod tests {
         assert!(fetch.contains("\n  ← Client.Get ("), "{fetch}");
         assert!(fetch.contains("\n    ← the program ("), "{fetch}");
         assert!(fetch.contains("\n    ← test \"loads\" ("), "{fetch}");
+        let clock = run(&args(&["why", "Clock", &d]));
+        let from = clock
+            .stdout
+            .split("\n\n")
+            .find(|b| b.starts_with("Late.From "))
+            .unwrap();
+        assert!(
+            from.contains("\n  ← Ask (") && from.contains("\n  ← Each ("),
+            "{from}"
+        );
         let llm = run(&args(&["why", "Llm", &d]));
         assert!(
             llm.stdout.contains("Unused (") && llm.stdout.contains("(nothing here calls it)"),

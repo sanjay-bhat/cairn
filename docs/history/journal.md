@@ -6353,3 +6353,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Left alone.** A function of the program's own JavaScript that throws when it is told to stop ends a crashed program with 1 and not 101. It would end a healthy one, too.
 - **Deno and Bun were slower to say so.** Their test failed on GitHub: a program that let go of a web request had the line for it only later, after other lines. Both say that a request was dropped some time after it was, and the loader waited to be told. It knows without them, and says so at once. Neither runs on the laptop, but a request that never says anything does, under Node, and failed in the same way.
 - **The database's tests failed once, and wouldn't say why.** On GitHub only, in a run beside three others, with nothing printed: the script threw the error away. Twelve runs beside four busy processes here all passed. It says now how a run ended, and in which test.
+
+## 2026-12-28: `cairn why` hears a question mark
+
+- **What happened.** A `?` that turns one error into another calls that type's `From`, and nothing at the place says so by name. `cairn why Clock` follows names, so it listed such a `From` with "nothing here calls it".
+- **It was worse one step on.** The list of what a public function rests on is found the same way: its unfinished code, its `panic`s, the JavaScript it binds. What only a `?` reached was missing there, and from the summary on a pull request too.
+- **Decided.** The checker keeps where each `?` calls a `From`, and both follow that. Renaming doesn't: there is no name to change.

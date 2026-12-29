@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: sanjay-bhat/cairn/action@v0.0.68   # the release it checks with, too
+      - uses: sanjay-bhat/cairn/action@v0.1.9   # the release it checks with, too
         with:
           path: .            # the project's folder, or a .crn file
 ```
@@ -33,12 +33,12 @@ jobs:
 | Input | Default | |
 |---|---|---|
 | `path` | `.` | The project's folder or a `.crn` file, relative to the repository's root |
-| `version` | the pinned release | The Cairn release to download, such as `v0.0.68`, or `latest` |
+| `version` | the pinned release | The Cairn release to download, such as `v0.1.9`, or `latest` |
 | `cairn` | | A `cairn` binary already on the runner; given, nothing is downloaded |
 | `evals` | `false` | Run the project's evals on their recorded answers, before and after. Needs Node.js 24 on the runner |
 | `comment` | `true` | Post the summary on the pull request |
 | `token` | `github.token` | For the download and the comment |
 
-**The pin is the compiler.** Pinned to a tag (`@v0.0.68`) or to a release's full commit, the Action downloads that release and no other, so a new Cairn never changes what your pull requests are held to until you move the pin ([decision 0107](../docs/decisions/0107-a-stop-and-a-pin-are-kept.md)). Pinned to a commit no release was made from, it stops and says so. Followed at a branch (`@main`), it uses the latest release. Up to v0.0.67 it always used the latest unless `version` named one.
+**The pin is the compiler.** Pinned to a tag (`@v0.1.9`) or to a release's full commit, the Action downloads that release and no other, so a new Cairn never changes what your pull requests are held to until you move the pin ([decision 0107](../docs/decisions/0107-a-stop-and-a-pin-are-kept.md)). Pinned to a commit no release was made from, it stops and says so. Followed at a branch (`@main`), it uses the latest release. Up to v0.0.67 it always used the latest unless `version` named one.
 
 The release is checked against its own `SHA256SUMS` before it runs. It runs on Linux x64 and macOS. Use it with `pull_request`, never `pull_request_target`: it reads the pull request's code, and with `evals: true` runs it, and that code shouldn't run with a token that can write.

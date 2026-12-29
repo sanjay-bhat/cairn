@@ -124,7 +124,7 @@ jobs:
         run: |
           git fetch --quiet --no-tags --depth 1 origin "refs/tags/v0.1.*:refs/tags/v0.1.*"
           node scripts/test-older-programs.mjs
-      - name: README.md installs the newest release
+      - name: The pages that install Cairn name the newest release
         if: ${{ !cancelled() }}
         run: python3 scripts/check-install-version.py --remote
       - name: The standard library's page is what its source says

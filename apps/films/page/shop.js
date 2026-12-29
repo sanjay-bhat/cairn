@@ -22,7 +22,11 @@ const open = async () => {
   let pile = [];
   let inHand = null;
   let laid = false;
-  let asking = null;
+  let asking = null; // the answer being written
+  let asked = ""; // what is being looked up or answered
+  let looked = 0; // counts what was looked up: only the last may still do something
+  let before = null; // where the keys were when a tape was taken
+  let typing = 0;
   let touched = performance.now();
 
   // ---- The room, and what is done in it. ----
@@ -40,9 +44,7 @@ const open = async () => {
     },
     toss: (film, kept_) => {
       if (kept_) { at("#keep").getAttribute("aria-pressed") === "true" ? putBack() : at("#keep").click(); return; }
-      inHand = null;
-      card.hidden = true;
-      slip.classList.remove("aside");
+      letGo();
       play.whoosh();
       clerk.mood = "cross";
       hint.textContent = `You threw ${film.title}. It’s on the floor. You pick it up.`;
@@ -80,7 +82,13 @@ const open = async () => {
     at("#keep").textContent = mine ? "On your pile" : "Keep it";
   };
 
-  const hold = (film) => {
+  // Whoever has no pointer is taken along, and back again when there is nothing left there.
+  const goTo = (where) => (where?.isConnected && where !== document.body && where.getClientRects().length > 0 ? where : canvas).focus({ preventScroll: true });
+  // What was being looked up is no longer wanted. An answer that is being written is.
+  const forget = () => { looked++; if (!asking) asked = ""; return looked; };
+  const hold = (film, keys = false) => {
+    forget();
+    const here = document.activeElement;
     inHand = film;
     tag.hidden = true;
     room.hold(film.id);
@@ -90,6 +98,10 @@ const open = async () => {
     card.hidden = false;
     // Your hands are full: the slip waits.
     slip.classList.add("aside");
+    if (keys || slip.contains(here) || card.contains(here)) {
+      if (!card.contains(here)) before = here;
+      goTo(at("#alike"));
+    }
     at("#card h2").textContent = film.title;
     at("#namesake").hidden = true;
     const facts = (cast) => [film.year || "Undated", film.director && `directed by ${film.director}`, cast?.length && `with ${cast.join(", ")}`, film.average && `${film.average.toFixed(1)} out of 10`].filter(Boolean).join(", ");
@@ -107,30 +119,50 @@ const open = async () => {
       }
     }).catch(wrong);
   };
-  const putBack = () => {
+  const letGo = () => {
+    const here = card.contains(document.activeElement);
     inHand = null;
     slip.classList.remove("aside");
     card.hidden = true;
+    if (here) goTo(before);
+  };
+  const putBack = () => {
+    letGo();
     room.hold(null);
     play.clack();
   };
   const clear = () => { laid = false; room.lay([]); play.clack(); };
 
   // ---- The slip. ----
-  const print = (title) => {
+  // What was being looked up or written gives way to what comes next.
+  const stop = () => {
     asking?.abort();
     asking = null;
+    forget();
+    clearTimeout(typing);
+    if (clerk.mood === "looking") clerk.mood = "idle";
+  };
+  const print = (title) => {
+    stop();
+    const here = slip.contains(document.activeElement);
     slip.classList.remove("torn");
     slip.hidden = false;
     at("#slip-title").textContent = title;
     for (const part of ["#doing", "#said", "#named", "#cost"]) { at(part).replaceChildren(); at(part).classList.remove("wrong"); }
+    if (here) goTo(at("#tear"));
     play.print();
   };
+  // What went wrong is said under the counter, and nothing else is touched by it: an answer may
+  // be on its way.
   const wrong = (e) => {
-    if (slip.hidden || slip.classList.contains("aside")) print("That didn’t work");
-    slip.classList.remove("aside");
-    at("#doing").textContent = e.message;
+    hint.textContent = `That didn’t work: ${e.message}`;
+    clerk.mood = "cross";
+  };
+  // An answer that ended early. What there is of it stays.
+  const broke = (why) => {
+    at("#doing").textContent = why;
     at("#doing").classList.add("wrong");
+    if (inHand) hint.textContent = "The clerk stopped halfway. It’s on the slip, behind your tape.";
     clerk.mood = "cross";
   };
   const name = (film) => {
@@ -143,8 +175,8 @@ const open = async () => {
     at("#named").append(li);
   };
   const tear = () => {
-    asking?.abort();
-    asking = null;
+    stop();
+    if (slip.contains(document.activeElement)) goTo(canvas);
     play.tear();
     if (laid) clear();
     if (still) { slip.hidden = true; return; }
@@ -153,11 +185,15 @@ const open = async () => {
   };
 
   const alike = async (film) => {
+    const mine = forget();
     try {
       const found = await about(film);
+      if (mine !== looked) return;
+      const here = card.contains(document.activeElement);
       if (inHand) putBack();
       print(`Five like ${film.title}`);
       found.others.forEach(name);
+      if (here) goTo(at("#named button"));
       at("#cost").textContent = "Worked out here, for nothing.";
       laid = true;
       room.lay(found.others.map((f) => f.id));
@@ -173,6 +209,7 @@ const open = async () => {
     print(`“${question}”`);
     const mine = new AbortController();
     asking = mine;
+    asked = question;
     const only = (f) => (d) => { if (asking === mine) { touched = performance.now(); f(d); } };
     clerk.mood = "looking";
     at("#doing").textContent = "Thinking…";
@@ -190,66 +227,84 @@ const open = async () => {
           at(".paper").scrollTop = 0;
           play.print();
         }),
-        failed: only((d) => wrong(new Error(d))),
+        failed: only(broke),
       }, mine.signal);
-      if (asking === mine && clerk.mood !== "cross") clerk.mood = "happy";
+      if (asking === mine && !at("#doing").classList.contains("wrong")) {
+        clerk.mood = "happy";
+        if (inHand) hint.textContent = "The clerk has an answer for you. It’s behind your tape.";
+      }
     } catch (e) {
-      if (asking === mine) wrong(e);
+      if (asking === mine) broke(`That didn’t work: ${e.message}`);
     }
-    if (asking === mine) asking = null;
+    if (asking === mine) { asking = null; asked = ""; }
+  };
+  const askInstead = (question, label) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+    b.onclick = () => put(question);
+    return b;
   };
 
   // ---- Asking. ----
   const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const wordsOf = (s) => ` ${plain(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  // Letters that stand alone are read together, too: "J.J. Abrams" is also "jj abrams".
+  const both = (s) => { const w = wordsOf(s); return [w, w.replace(/(?<= \p{L}) (?=\p{L} )/gu, "")]; };
   // A word is matched from its start: "heat" is in Heat and not in Cheats.
-  const spelled = new Map(films.map((f) => [f.id, ` ${plain(f.title).replace(/[^\p{L}\p{N}]+/gu, " ")} \n ${plain(f.director)}`]));
-  const matching = (text) => { const t = plain(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim(); return t.length < 2 ? null : (f) => spelled.get(f.id).includes(` ${t}`); };
-  let typing = 0;
+  const spelled = new Map(films.map((f) => [f.id, [f.title, f.director, ...f.cast].flatMap(both).join("\n")]));
+  const matching = (text) => { const t = wordsOf(text).trimEnd(); return t.length < 3 ? null : (f) => spelled.get(f.id).includes(t); };
   words.addEventListener("input", () => {
     touched = performance.now();
     clearTimeout(typing);
     typing = setTimeout(() => {
       const which = matching(words.value);
       const many = room.find(which);
-      hint.textContent = !which ? HINT : many === 0 ? "No tape or director says that. The clerk may know what you mean." : many === 1 ? "One tape says that. It’s the one sticking out." : `${many.toLocaleString("en")} tapes say that. They’re the ones sticking out.`;
+      hint.textContent = !which ? HINT : many === 0 ? "No tape says that. The clerk may know what you mean." : many === 1 ? "One tape says that. It’s the one sticking out." : `${many.toLocaleString("en")} tapes say that. They’re the ones sticking out.`;
       if (many) play.tick();
     }, 110);
   });
   at("#ask").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = words.value.trim();
+    clearTimeout(typing);
     if (!text) return;
-    words.blur();
-    const t = plain(text);
-    const exact = films.filter((f) => plain(f.title) === t).sort((a, b) => b.average - a.average);
+    // A keyboard on the glass is in the way of the shop.
+    if (matchMedia("(pointer: coarse)").matches) words.blur();
+    // Pressed twice, it is one question.
+    if (text === asked) { if (inHand) putBack(); return; }
+    const [t, w] = [plain(text), wordsOf(text)];
+    const exact = films.filter((f) => plain(f.title) === t || (w.length > 2 && wordsOf(f.title) === w)).sort((a, b) => b.average - a.average);
     const some = films.filter(matching(text) ?? (() => false));
     hint.textContent = HINT;
     room.find(null);
-    if (exact.length > 0) { if (laid) clear(); hold(exact[0]); return; }
-    if (some.length > 0 && some.length <= 60) {
+    if (exact.length > 0) { if (laid) clear(); hold(exact[0], true); return; }
+    if (some.length > 0) {
       if (inHand) putBack();
       const best = some.sort((a, b) => b.average - a.average).slice(0, 8);
-      print(some.length > 8 ? `The best of the ${some.length} that say “${text}”` : some.length === 1 ? `One says “${text}”` : `${some.length} say “${text}”`);
+      print(some.length > 8 ? `The best of the ${some.length.toLocaleString("en")} that say “${text}”` : some.length === 1 ? `One says “${text}”` : `${some.length} say “${text}”`);
       best.forEach(name);
-      at("#cost").textContent = "Found here, for nothing.";
+      at("#cost").replaceChildren("Found here, for nothing. ", askInstead(text, "Ask the clerk instead"));
       laid = true;
       room.lay(best.slice(0, 5).map((f) => f.id));
       return;
     }
     if (inHand) putBack();
+    stop();
+    asked = text;
+    clerk.mood = "looking";
+    const mine = looked;
     json(`/films?like=${encodeURIComponent(text)}`).then((found) => {
-      if (found.film) { hold(byId.get(found.film.id)); return; }
+      if (mine !== looked) return;
+      asked = "";
+      if (found.film) { hold(byId.get(found.film.id), true); return; }
       if (found.others.length === 0) { put(text); return; }
       // It reads like a title, and there is none of that name: the clerk isn't asked unless you say so.
       if (laid) clear();
       print(`“${text}” isn’t on the shelves`);
       found.others.forEach(name);
-      const b = Object.assign(document.createElement("button"), { type: "button", textContent: "Ask the clerk about it" });
-      b.onclick = () => put(text);
-      at("#cost").replaceChildren("These have names like it. ", b);
+      at("#cost").replaceChildren("These have names like it. ", askInstead(text, "Ask the clerk about it"));
       laid = true;
       room.lay(found.others.map((f) => f.id));
-    }).catch(wrong);
+    }).catch((e) => { if (mine === looked) { asked = ""; wrong(e); } });
   });
 
   // ---- Your pile. ----
@@ -262,6 +317,8 @@ const open = async () => {
     showKeep();
   };
   at("#mine").onclick = () => {
+    if (inHand) putBack();
+    if (laid) clear();
     print("Your pile");
     pile.forEach(name);
     at("#cost").textContent = pile.length === 1 ? "One tape. No late fees." : `${pile.length} tapes. No late fees.`;
@@ -335,11 +392,13 @@ const open = async () => {
 
   // ---- Keys, for whoever would rather. ----
   canvas.addEventListener("keydown", (e) => {
+    // With another key held it is the browser's: a bigger page, or the one before.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const does = {
       ArrowLeft: () => room.turn(-0.5), ArrowRight: () => room.turn(0.5),
       ArrowUp: () => room.tilt(0.12), ArrowDown: () => room.tilt(-0.12),
       "+": () => room.zoom(-0.3), "=": () => room.zoom(-0.3), "-": () => room.zoom(0.3),
-      Enter: () => { const film = room.ahead(); if (film) hold(film); },
+      Enter: () => { const film = room.ahead(); if (film) hold(film, true); },
     }[e.key];
     if (!does) return;
     e.preventDefault();
@@ -360,6 +419,7 @@ const open = async () => {
   at("#clerk").onclick = () => { clerk.mood = clerk.mood === "cross" ? "shocked" : "cross"; hint.textContent = "Please don’t tap the glass."; };
 
   // Left alone, the clerk nods off and the shop turns by itself.
+  const sideways = matchMedia("(max-height: 520px) and (min-width: 600px)"); // as in shop.css
   let drawn = 0;
   let measured = 0;
   const idle = (now) => {
@@ -370,10 +430,10 @@ const open = async () => {
       // The room keeps what it shows you clear of what is in front of it.
       measured = now;
       const top = (which) => at(which).getBoundingClientRect().top;
-      const narrow = innerWidth <= 760;
+      const narrow = innerWidth <= 760 && !sideways.matches;
       const counter = top("#counter-top");
       const pileFoot = narrow ? counter : at("#mine").hidden ? innerHeight : top("#mine");
-      const foot = Math.min(counter - (narrow ? 0 : 40), slip.hidden || inHand ? 1e9 : top("#slip"), narrow && inHand ? top("#card") : 1e9);
+      const foot = Math.min(counter - (narrow || sideways.matches ? 0 : 40), slip.hidden || inHand ? 1e9 : top("#slip"), narrow && inHand ? top("#card") : 1e9);
       room.band((narrow ? at("#quiet").getBoundingClientRect().bottom + 6 : inHand ? 50 : at("#orders").getBoundingClientRect().bottom + 4) / innerHeight, (foot - 8) / innerHeight, pileFoot / innerHeight);
     }
     clerk.frame(now);
@@ -387,7 +447,7 @@ const open = async () => {
   setTimeout(() => { document.body.classList.remove("shut"); play.lever(); }, still ? 0 : 500);
   words.placeholder = innerWidth < 760 ? "A title, or a mood" : words.placeholder;
   // For whoever is looking under the counter.
-  globalThis.shop = room;
+  globalThis.shop = Object.assign(room, { clerk });
 };
 
 open().catch((e) => {

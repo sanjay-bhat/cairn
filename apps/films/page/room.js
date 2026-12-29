@@ -566,7 +566,7 @@ export const makeRoom = (canvas, films, on) => {
   const quake = () => {
     fallen = true;
     heap.fill(0);
-    shake = 1;
+    shake = still ? 0 : 1;
     saying = null;
     for (let i = 0; i < n; i++) {
       if (mode[i] !== HOME) continue;
@@ -581,6 +581,8 @@ export const makeRoom = (canvas, films, on) => {
     cam.pitchTo = -0.34;
     cam.backTo = 1.15;
     busy = now + 60;
+    // Nobody who asked for less movement sees them fall: they are on the floor by the next picture.
+    if (still) for (const end = now + 12; now < end; now += 0.034) step(0.034);
   };
   const tidy = () => {
     fallen = false;
@@ -614,11 +616,12 @@ export const makeRoom = (canvas, films, on) => {
   let landed = 0;
   const step = (dt) => {
     const turn = 1 - Math.exp(-7 * dt);
-    const quick = bits ? 1 : 1 - Math.exp(-13 * dt);
+    const quick = bits || still ? 1 : 1 - Math.exp(-13 * dt);
     for (let i = 0; i < n; i++) {
       const o = i * 9;
       if (mode[i] === HOME) {
-        let want = gone[i] ? -1 : lit[i] ? 0.85 : 0;
+        // One that is looked for comes back, whatever year the shop was wound to.
+        let want = lit[i] ? 0.85 : gone[i] ? -1 : 0;
         if (bits) want = Math.max(want, shown(slot[i]));
         if (i === hovered) want = 0.7;
         out[i] += (want - out[i]) * quick;
@@ -721,9 +724,9 @@ export const makeRoom = (canvas, films, on) => {
       const mid = h.k - (many - 1) / 2;
       const up = i === hovered;
       x = mid * across;
-      y = mid_ * half * z - Math.abs(mid) * 0.006 + (up ? 0.022 : 0) + Math.sin(now * 1.3 + h.k) * 0.003;
+      y = mid_ * half * z - Math.abs(mid) * 0.006 + (up ? 0.022 : 0) + (still ? 0 : Math.sin(now * 1.3 + h.k) * 0.003);
       z -= up ? 0.1 : 0;
-      q = mul(mul(ry(mid * -0.05 + (up ? Math.sin(now * 2) * 0.12 : 0)), rz(mid * -0.02)), front);
+      q = mul(mul(ry(mid * -0.05 + (up && !still ? Math.sin(now * 2) * 0.12 : 0)), rz(mid * -0.02)), front);
     } else {
       // Your pile, a cairn of tapes. The higher up, the later each hears that you moved.
       const sunk = Math.max(0, pile.length - (narrow ? 4 : 11));
@@ -976,6 +979,7 @@ export const makeRoom = (canvas, films, on) => {
   const lift = (e) => {
     fingers.delete(e.pointerId);
     if (!drag || fingers.size) return;
+    if (still) cam.yawV = spin.vy = 0;
     if (performance.now() - drag.t > 90) { spin.vy = drag.turning ? 0 : spin.vy; if (!drag.turning) cam.yawV = 0; }
     const fast = Math.hypot(drag.vx, drag.vy);
     if (drag.turning && held >= 0 && fast > 900 && performance.now() - drag.t < 90 && under() !== held) {
@@ -1052,12 +1056,13 @@ export const makeRoom = (canvas, films, on) => {
         cam.yaw += cam.yawV * dt;
         if (Math.abs(d) < 0.003 && Math.abs(cam.yawV) < 0.01) { cam.to = null; cam.yawV = 0; }
       }
-    } else if (!drag || drag.turning) { cam.yaw += cam.yawV * dt; cam.yawV *= Math.exp(-0.55 * dt); if (Math.abs(cam.yawV) < 0.004) cam.yawV = 0; }
+    } else if (still) { if (!drag) { cam.yaw += cam.yawV * 0.5; cam.yawV = 0; } } else if (!drag || drag.turning) { cam.yaw += cam.yawV * dt; cam.yawV *= Math.exp(-0.55 * dt); if (Math.abs(cam.yawV) < 0.004) cam.yawV = 0; }
     const ease = still ? 1 : 1 - Math.exp(-5 * dt);
     cam.back += (cam.backTo - cam.back) * ease;
-    if (cam.pitchTo !== null) { cam.pitch += (cam.pitchTo - cam.pitch) * ease * 0.6; if (Math.abs(cam.pitchTo - cam.pitch) < 0.002) cam.pitchTo = null; }
+    if (cam.pitchTo !== null) { cam.pitch += (cam.pitchTo - cam.pitch) * (still ? 1 : ease * 0.6); if (Math.abs(cam.pitchTo - cam.pitch) < 0.002) cam.pitchTo = null; }
     if (!drag?.turning) { spin.y += spin.vy * dt; spin.vy *= Math.exp(-1.6 * dt); if (Math.abs(spin.vy) < 0.25) { spin.goal ??= Math.round(spin.y / Math.PI) * Math.PI; spin.y += (spin.goal - spin.y) * ease * 0.7; spin.x += -spin.x * ease * 0.6; } }
-    const race = Math.abs(cam.yawV) > 2.7 && !fallen && !still && heroes.size - pile.length <= 0;
+    // The horse is for whoever spins it, and not for the shop turning to a tape.
+    const race = Math.abs(cam.yawV) > 2.7 && cam.to === null && !fallen && !still && heroes.size - pile.length <= 0;
     if (race && horse === 0) on.horse?.();
     const was = horse;
     horse = race ? 0.4 : Math.max(0, horse - dt);
@@ -1169,6 +1174,8 @@ export const makeRoom = (canvas, films, on) => {
     zoom: (much) => { cam.backTo = clamp(cam.backTo + much, -1.2, 1.25); },
     quake,
     tidy,
+    /** How fast it turns, in radians a second. */
+    get speed() { return cam.yawV; },
     get fallen() { return fallen; },
     get lights_() { return power === 1; },
   };

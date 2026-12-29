@@ -8,8 +8,9 @@ using Std.Time;
 /// A film as the page shows it, down to the back of its box.
 public record Shown(int Id, string Title, int Year, double Average, int Votes, string Director, List<string> Genres, List<string> Cast, List<string> About, bool Liked);
 
-/// A film as it stands on the shelf: what its spine says, and what it is sorted by.
-public record Spine(int Id, string Title, int Year, double Average, string Director, string Genres);
+/// A film as it stands on the shelf: what its spine says, what it is sorted by, and who is in it,
+/// so that a name finds it with nothing more asked.
+public record Spine(int Id, string Title, int Year, double Average, string Director, string Genres, List<string> Cast);
 
 /// What a title came to: the film of that name with five like it, and any other of the same
 /// name; or, where there is none of that name, the films whose names are nearest.
@@ -99,8 +100,10 @@ async Result<List<Shown>, DbError> Favourites(Db db) uses Db.Read {
 public Shown AsShown(Film f, Set<int> liked) => Shown(
     f.TmdbId, f.Title, f.Year, f.VoteAverage, f.VoteCount, f.Director,
     f.Genres.Split("|").Where(g => !g.IsEmpty),
-    [f.Actor1, f.Actor2, f.Actor3].Where(name => !name.IsEmpty),
+    Cast(f),
     f.PlotKeywords.Split("|").Where(word => !word.IsEmpty),
     liked.Contains(f.TmdbId));
 
-Spine AsSpine(Film f) => Spine(f.TmdbId, f.Title, f.Year, f.VoteAverage, f.Director, f.Genres);
+Spine AsSpine(Film f) => Spine(f.TmdbId, f.Title, f.Year, f.VoteAverage, f.Director, f.Genres, Cast(f));
+
+List<string> Cast(Film f) => [f.Actor1, f.Actor2, f.Actor3].Where(name => !name.IsEmpty);

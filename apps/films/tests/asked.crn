@@ -80,7 +80,7 @@ async Found Got(Db db, string address) uses Db, Fs.Read, Clock, Llm, Agent
 test "the shelf has every film there is, and says of each what its spine does" {
     let shelf = Json.Read<List<Spine>>((await Answer(await Few(), Request.Get("http://localhost/shelf"))).Content).Unwrap();
     Assert.Equal(shelf.Count, 8);
-    Assert.Equal(shelf.Where(f => f.Id == 77), [Spine(77, "Memento", 2000, 8.1, "Christopher Nolan", "Mystery|Thriller")]);
+    Assert.Equal(shelf.Where(f => f.Id == 77), [Spine(77, "Memento", 2000, 8.1, "Christopher Nolan", "Mystery|Thriller", ["Guy Pearce", "Carrie-Anne Moss", "Joe Pantoliano"])]);
 }
 
 test "no address gives a file that isn't the page's" {

@@ -23,12 +23,12 @@ The page is at <http://127.0.0.1:8080>, on your machine and nowhere else. The fi
 The page is a video shop that somebody turned into a zoetrope: a round room, all 4,803 films on its wall as tapes, and you in the middle.
 
 - **Drag to spin it,** scroll to step nearer, click a tape to take it off the shelf. Turn it over, keep it, put it back, or throw it.
-- **Shelve it another way** (year, rating, director, the colour of the box) and every tape flies to its new place. The dial at the foot takes the shop back to 1916.
-- **The clerk is a television.** A title or a name finds a tape and is free. A sentence goes to the agent, and its answer is printed on a slip while the tapes it names come off the wall.
+- **Shelve it another way** (year, rating, director, the colour of the box) and every tape flies to its new place. The dial takes the shop back to 1916, and a tape you look for comes back whatever it says.
+- **The clerk is a television.** A title, or the name of whoever made a film or is in it, finds its tape and is free. A sentence goes to the agent, and its answer is printed on a slip while the tapes it names come off the wall. Take a tape down meanwhile, and the answer goes on.
 - **What you keep** is in a pile by the counter, and is there tomorrow.
 - **There is a red button** that says "Don't".
 
-With the keyboard: the arrows turn you, `+` and `-` step nearer and back, Enter takes the tape in front of you, Escape puts it back. A system set to reduce motion gets a shop that keeps still. Sound is off until you turn it on.
+With the keyboard: the arrows turn you, `+` and `-` step nearer and back, Enter takes the tape in front of you, Escape puts it back. A system set to reduce motion gets a shop that keeps still: a press of an arrow is one step, and what falls is on the floor at once. Sound is off until you turn it on.
 
 Nobody has given us the posters, so each box is drawn from what is known of its film. It is all WebGL and Web Audio written here, with no library, and nothing on the page comes from anywhere else. **<http://127.0.0.1:8080/quiet>** is the same program with a plain page: a box to type in, and films in a list.
 

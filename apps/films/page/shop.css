@@ -101,7 +101,7 @@ h1 b { font-weight: 400; background: var(--red); color: var(--cream); padding: 9
 #named button:hover { background: #ffe9ad; }
 #named span { flex: none; color: #6d5f51; }
 #cost { margin-top: 8px; border-top: 2px dashed #b9ac98; padding-top: 8px; font-size: 13px; }
-#tear { background: none; color: var(--red); font-weight: 700; padding: 0; }
+#tear { position: sticky; bottom: -14px; display: block; width: 100%; text-align: left; background: #fffdf6; color: var(--red); font-weight: 700; padding: 0; }
 #cost button { background: none; color: var(--red); font-weight: 700; padding: 0; }
 .wrong { color: #a3210f; }
 
@@ -169,6 +169,39 @@ body.dark header h1, body.dark #orders { filter: brightness(.55); }
 }
 @media (max-height: 640px) and (min-width: 761px) {
   #deck { top: 14px; right: 260px; }
-  #card { top: 150px; }
+  #card { top: 14px; right: 16px; left: auto; max-height: calc(100vh - 28px); overflow-y: auto; }
   .paper { max-height: 40vh; }
+  /* There isn't room for both, and a tape in your hand comes first. */
+  body:has(#card:not([hidden])) :is(#wall, #deck) { visibility: hidden; }
+}
+/* A phone held sideways: the counter keeps to the left, and what is in your hand has the right. */
+@media (max-height: 520px) and (min-width: 600px) {
+  header { inset: 8px auto auto 12px; }
+  h1 { font-size: 20px; padding: 5px 10px 4px; box-shadow: 3px 3px 0 var(--deep); }
+  h1 b { display: inline-block; padding: 5px 8px 4px; margin: -5px -10px -4px 4px; }
+  #orders { margin-top: 8px; }
+  #orders span { display: none; }
+  #orders button { padding: 0 9px; font-size: 14px; }
+  #wall { top: 8px; right: 12px; gap: 6px; }
+  #deck { display: none; }
+  #counter-top { left: 0; right: auto; margin: 0; width: min(560px, 62vw); grid-template-columns: 82px 1fr; column-gap: 12px; padding: 6px 12px max(4px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-top-width: 5px; }
+  .set { height: 58px; align-self: start; margin-top: 16px; }
+  .set::before { inset: -20px 0 0; }
+  .set::after { display: none; }
+  #clerk { inset: -14px 7px 9px; width: calc(100% - 14px); height: calc(100% + 5px); }
+  #ask label { font-size: 16px; }
+  .line { margin-top: 3px; }
+  .line input { height: 44px; font-size: 16px; padding: 0 10px; }
+  .line button { padding: 0 14px; }
+  #hint { font-size: 12px; margin-top: 3px; }
+  #card { top: 8px; right: 12px; left: auto; bottom: auto; width: min(300px, 36vw); max-height: calc(100vh - 16px); padding: 12px 14px 14px; }
+  #card h2 { font-size: 24px; }
+  .facts { font-size: 14px; margin-top: 4px; }
+  .acts { grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+  .acts button { padding: 0 4px; font-size: 14px; }
+  #slip { left: 12px; right: 12px; }
+  .paper { max-height: calc(100vh - 128px); padding: 18px 16px 10px; }
+  #tear { bottom: -10px; }
+  #quiet { left: auto; right: 12px; top: auto; bottom: 8px; padding: 11px 10px; font-size: 13px; }
+  #mine { right: 12px; bottom: 60px; top: auto; width: auto; }
 }

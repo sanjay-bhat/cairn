@@ -6597,3 +6597,4 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **And two more that lived on.** A test that waits for an endless migration, and a snippet in a loop, when `cairn` was killed.
 - **Checked.** Each fix was taken out again to see its test fail. The slow project ran against the old compiler, and took 43 seconds of the 20 it is allowed.
 - **Accepted.** A grant to write may name `evals` and `recordings`. They are data, and whoever grants them says so by name. The threat model now says what that lets a program change.
+- **A proof that depended on the machine.** GitHub said that a backup's one look at the database could be taken out with no test failing. The test copied a database that somebody saved to without a pause, and expected the copy never to end without the look. On a quick machine it ended between two saves. A new test saves once in the middle of the copy, on any machine, and looks for that row in it.

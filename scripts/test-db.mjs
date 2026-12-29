@@ -386,7 +386,7 @@ const DEFENCES = {
     cut("a copy takes no one's name", 'if (fs.existsSync(to)) throw', 'if (false) throw'),
     cut("a copy that failed isn't left", "if (made) fs.rmSync", "if (false) fs.rmSync"),
   ],
-  "a database somebody saves to without a pause is copied, as it was at one moment": [
+  "what is saved in the middle of a copy isn't in it": [
     cut("one look is held while it is copied", 'from.exec("begin");\n      try {\n        from.ask("select count(*) from sqlite_schema");', "try {"),
   ],
   "a database that keeps a journal is copied too, and one that is locked is waited for": [

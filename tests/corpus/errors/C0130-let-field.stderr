@@ -1,0 +1,44 @@
+error[C0130]: a field has no `let`
+  --> errors/C0130-let-field.crn:3:5
+   |
+ 3 |     let count: int = 0;
+   |     ^^^ a field starts with its type: `int count = 0;`
+help: start with the type
+ 3 |     int count = 0;
+
+error[C0130]: a field has no `var`
+  --> errors/C0130-let-field.crn:4:5
+   |
+ 4 |     var name = "a";
+   |     ^^^ a field starts with its type: `int count = 0;`
+help: start with the type
+ 4 |     string name = "a";
+
+error[C0130]: a field has no `let`
+  --> errors/C0130-let-field.crn:5:13
+   |
+ 5 |     private let seen: string[] = [];
+   |             ^^^ a field starts with its type: `int count = 0;`
+help: start with the type
+ 5 |     private List<string> seen = [];
+
+error[C0130]: a field has no `let`
+  --> errors/C0130-let-field.crn:6:5
+   |
+ 6 |     let int step = 1;
+   |     ^^^ a field starts with its type: `int count = 0;`
+help: start with the type
+ 6 |     int step = 1;
+
+error[C0130]: a field has no `let`
+  --> errors/C0130-let-field.crn:7:5
+   |
+ 7 |     let made = Make();
+   |     ^^^ a field starts with its type: `int count = 0;`
+
+error[C0130]: a field has no `var`
+  --> errors/C0130-let-field.crn:8:5
+   |
+ 8 |     var last;
+   |     ^^^ a field starts with its type: `int count = 0;`
+

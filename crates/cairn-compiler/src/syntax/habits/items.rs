@@ -97,6 +97,69 @@ impl Parser<'_> {
         public
     }
 
+    /// `let count: int = 0;` and `var count = 0;` in a class, at the word: TypeScript's and
+    /// Swift's fields, written as a local is here.
+    pub(in super::super) fn let_field(&mut self) -> PResult<ItemKind> {
+        let at = self.bump().span;
+        let word = self.text(at).to_string();
+        let (first, said) = (self.span().start, self.diags.len());
+        // `let int count = 0;`: only the word is too many.
+        let typed = self.attempt(|p| {
+            let field = (p.ty()?, p.ident()?);
+            match p.at(P::Eq) || p.at(P::Semi) {
+                true => Ok(field),
+                false => Err(()),
+            }
+        });
+        let (ty, name, fix) = match typed {
+            Some((ty, name)) => (Some(ty), name, Some(self.edit(at.start, first, ""))),
+            None => {
+                let name = self.ident()?;
+                let ty = match self.eat(P::Colon) {
+                    true => Some(self.foreign_ty()?),
+                    false => None,
+                };
+                (ty, name, None)
+            }
+        };
+        // `int[]` is in the one fix too.
+        self.diags.truncate(said);
+        let head = self.prev_end();
+        let init = match self.eat(P::Eq) {
+            true => Some(self.expr()?),
+            false => None,
+        };
+        let ty = ty.unwrap_or_else(|| {
+            let plain = match init.as_ref().map(|e| &e.kind) {
+                Some(ExprKind::Lit(Lit::Int { .. })) => "int",
+                Some(ExprKind::Lit(Lit::Float { .. })) => "double",
+                Some(ExprKind::Lit(Lit::Bool(_))) => "bool",
+                Some(ExprKind::Lit(Lit::Str(_))) => "string",
+                _ => {
+                    return Type {
+                        kind: TypeKind::Unknown,
+                        span: name.span,
+                    }
+                }
+            };
+            super::functions::named_type(plain, name.span)
+        });
+        let written = format!("{} {}", crate::syntax::outline::type_str(&ty), name.name);
+        let d = Diagnostic::error("C0130", format!("a field has no `{word}`"), at)
+            .with_label("a field starts with its type: `int count = 0;`");
+        let fix = match holds_unknown(&ty) {
+            true => fix,
+            false => fix.or_else(|| Some(self.edit(at.start, head, written))),
+        };
+        let d = match fix {
+            Some(edit) => self.typed_fix(d, "start with the type", vec![edit]),
+            None => d,
+        };
+        self.habit(d);
+        self.semi();
+        Ok(ItemKind::Field(FieldDecl { ty, name, init }))
+    }
+
     // ---------------------------------------------------------------- types
 
     /// A type with other languages' names for Cairn's changed to Cairn's, inside a

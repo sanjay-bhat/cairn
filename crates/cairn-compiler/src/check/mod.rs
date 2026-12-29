@@ -6481,11 +6481,18 @@ impl Checker<'_> {
                         continue;
                     }
                     if !t.is_integer() {
-                        self.err(Diagnostic::error(
+                        let d = Diagnostic::error(
                             "C0204",
                             format!("a range needs integers, found `{t}`"),
                             en.span,
-                        ));
+                        );
+                        // `[0, ..xs]`, C#'s spread.
+                        self.err(match (start, &t) {
+                            (None, Ty::List(_)) => d
+                                .with_label("nothing is spread into a list")
+                                .with_note("lists are joined with `[[0], xs].SelectMany(x => x)`"),
+                            _ => d,
+                        });
                     } else if let Some(e0) = &elem {
                         if *e0 != t {
                             self.err(

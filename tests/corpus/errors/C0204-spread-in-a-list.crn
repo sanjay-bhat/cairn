@@ -1,0 +1,5 @@
+// C#'s spread: `..` makes a range here, and nothing else.
+let xs = [1, 2];
+let ys = [0, ..xs];
+let zs = [[0], xs].SelectMany(x => x);
+Console.Print($"{ys} {zs}");

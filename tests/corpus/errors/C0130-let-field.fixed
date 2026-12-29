@@ -1,0 +1,22 @@
+// A field written as TypeScript and Swift write one, and as a local is written here.
+class Counter {
+    int count = 0;
+    string name = "a";
+    private List<string> seen = [];
+    int step = 1;
+    let made = Make();
+    var last;
+
+    public void Add() {
+        count += step;
+        seen.Add(name);
+    }
+
+    public int Count() => count + seen.Count;
+}
+
+int Make() => 3;
+
+let c = Counter();
+c.Add();
+Console.Print(c.Count());

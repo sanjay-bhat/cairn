@@ -1145,6 +1145,7 @@ impl<'a> Parser<'a> {
                     body: self.block()?,
                 })
             }
+            TokenKind::Kw(Kw::Let | Kw::Var) if matches!(ctx, Ctx::Type(_)) => self.let_field()?,
             _ => {
                 let at = self.pos;
                 let mut ty = self.ty()?;

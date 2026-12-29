@@ -18,6 +18,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 type Resolutions = HashMap<(u32, u32), Resolved>;
 
+/// `var last;`: a field whose type nobody wrote has been told so, and what to write next to
+/// its name can't be said before that.
+fn untyped(f: &FieldDecl) -> bool {
+    matches!(f.ty.kind, TypeKind::Unknown)
+}
+
 /// Fields declared in a record's or enum's body: nothing would ever set one without an
 /// initialiser, and Cairn has no static state.
 pub fn check_body_fields(name: &str, what: &str, members: &[Item], diags: &mut Vec<Diagnostic>) {
@@ -27,7 +33,7 @@ pub fn check_body_fields(name: &str, what: &str, members: &[Item], diags: &mut V
         };
         if m.is_static {
             diags.push(static_field(f));
-        } else if f.init.is_none() {
+        } else if f.init.is_none() && !untyped(f) {
             diags.push(
                 Diagnostic::error(
                     "C0232",
@@ -123,7 +129,10 @@ pub fn check_class(
         w.unset.remove(&pos);
     }
 
-    let required: Vec<&&FieldDecl> = decls.iter().filter(|f| f.init.is_none()).collect();
+    let required: Vec<&&FieldDecl> = decls
+        .iter()
+        .filter(|f| f.init.is_none() && !untyped(f))
+        .collect();
     let Some(ctor) = ctors.first() else {
         for f in required {
             diags.push(

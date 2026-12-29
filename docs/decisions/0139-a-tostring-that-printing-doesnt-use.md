@@ -1,6 +1,6 @@
 # 0139: a `ToString` that printing doesn't use is warned of
 
-- Status: accepted (v0); it changes nothing in [0015](0015-printing-and-equality.md), whose rule it tells people about
+- Status: accepted (v0); it changes nothing in [0015](0015-printing-and-equality.md), whose rule it tells people about; its warning is an error from `0.2` on ([0141](0141-what-0-2-breaks.md))
 - Date: 2026-12-29
 
 ## Context

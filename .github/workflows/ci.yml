@@ -38,13 +38,16 @@ jobs:
         with:
           node-version: 24
       - uses: ./.github/actions/build
+        id: built
         with:
           components: rustfmt,clippy
           build: "false"
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
       # Fail, rather than skip, the tests that need Node or wasm-opt.
       - run: cargo test --locked --workspace --exclude cairn
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         env:
           CAIRN_REQUIRE_NODE: "1"
           CAIRN_REQUIRE_WASM_OPT: "1"

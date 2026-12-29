@@ -11,12 +11,12 @@ The maintainer took every recommendation on 29 December 2026, and seven more the
 
 ## Decision
 
-**A break is loud.** A program that has to change is refused, with the fix written out. The four places where one still builds and does something else are listed below, and open the release's notes.
+**A break is loud.** A program that has to change is refused, with the fix written out, wherever the compiler can know that it has to. What does something else without a word from the compiler is listed further down, and opens the release's notes.
 
 **Six choices:**
 
 1. **`outside` has no default,** for `Agent.Run` and for `Chat`'s `Ask`, `Text` and `Stream`. Left out, an agent trusted its prompt: a stand-in for a hijacked model made 273 refunds in 200 runs, and none where `outside: true` was said.
-2. **`Json.Write` of a `double` that isn't a number panics** and names the field, as an `int` too large does. `double?` says that there may be none.
+2. **`Json.Write` of a `double` that isn't a number panics** and names the field. `double?` says that there may be none.
 3. **`Db.Write` leaves.** `Db` reads and writes, `Db.Read` reads. To hold SQL to writing alone isn't possible: how many rows an `update` changed says what was there.
 4. **Generic code says what it needs of `T`,** and the call is held to it. `Equatable` is what `==` needs, `Hashable` what a key, a `Set` and `Distinct` need. A type has them by what it is made of and never claims them.
 5. **A program's own member wins over the library's** of the same name, so that the library can grow without breaking anybody.
@@ -32,7 +32,7 @@ The maintainer took every recommendation on 29 December 2026, and seven more the
 - Type arguments that do nothing (C0318), attributes and `where` clauses that mean nothing where they stand, an interface named twice.
 - A library record taken apart by position. Its fields are read by name, so that it can gain one. An enum of the library's may gain a case, but for `Option` and `Result`.
 
-**Seven at the edges,** where only a running program can be told:
+**Seven at the edges.** The compiler refuses the `Instant` and the `version`; the others are told when they happen:
 
 - A JavaScript function that gives a promise to an `extern` without `async` is a failure that says to write `async extern`. It was `Ok(())`, and the promise's own failure then ended the process.
 - A negative `limit` in a query is `DbError.Refused`. SQLite takes it for "every row".
@@ -47,6 +47,8 @@ The maintainer took every recommendation on 29 December 2026, and seven more the
 - `Json.Write` of a `double` that isn't a number (2).
 - An `Instant` keeps and prints every digit that it has. It read nine and kept three.
 - A model's timeout goes where `TimedOut` is matched (6).
+- Of the seven at the edges, the five that the compiler can't see. Each stops, or fails with a reason, where the program was told that all was well.
+- Where a type has a member of the library's name, the type's own is called (5).
 - In the commands' JSON one thing has one name, and `cairn eval --live` asks for what is missing, as `cairn test --record` does. `--live=all` asks everything again.
 
 ## Why
@@ -57,6 +59,6 @@ After packages, each of these would break somebody who never wrote the line at f
 
 - A project that says `cairn = "0.1"` goes on, and is told line by line what to write. `cairn fix` writes what is certain.
 - `scripts/test-older-programs.mjs` lists each program of a `0.1.x` that `0.2` refuses, with this record.
-- **Left as they are:** `Duration.TotalMilliseconds` stays a whole number, since changing it would change sums without a word. `Task.All` over `Result`s still stops at the first `Err`, and in a generic function it goes by the function's own types.
+- **Left as they are:** `Duration.TotalMilliseconds` stays a whole number, since changing it would change sums without a word. `Task.All` over `Result`s still stops at the first `Err`. In a generic function it goes by the function's own types, but for one whose answer is dropped where it stands, which stops at the first `Err` as in every `0.1.x`.
 - **A record keeps two shapes:** its names as written where it crosses to JavaScript, and camelCase, or `[Name]`, in JSON. One shape would change what plain JavaScript reads without a word. A warning for `[Name]` on a type that crosses can come in a `0.1.x`.
 - What turns up later is added to the road's list, with a record of its own if it is a choice.

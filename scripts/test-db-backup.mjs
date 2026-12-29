@@ -215,6 +215,34 @@ test("the database is let go of before the copy is read, and giving up then is h
   same(left.filter((f) => f.endsWith(".partial")), []);
 });
 
+test("who says stop while the copy is read is heard before it has its name", async () => {
+  const root = await ready();
+  const at = join(root, "copy.db");
+  // Asked the moment before, and what it throws leaves nothing.
+  let asked;
+  const over = () => {
+    asked = files(root);
+    throw Object.assign(new Error("the command is gone"), { code: "GONE" });
+  };
+  await copyOf(root, { to: at, naming: over }).then(() => yes(false, "it was named"), () => {});
+  same(asked.filter((f) => f.endsWith(".partial")).length, 1);
+  nothing(root, ["app.db"], "a command that is gone");
+  // A signal comes in while SQLite reads, which lets nothing else run.
+  if (process.platform === "win32") return;
+  let named;
+  const heard = () => (named = fs.existsSync(at));
+  class Told extends Raw {
+    prepare(sql) {
+      if (sql.includes("quick_check")) process.kill(process.pid, "SIGUSR2");
+      return super.prepare(sql);
+    }
+  }
+  process.once("SIGUSR2", heard);
+  await copyOf(root, { to: at, open: () => ({ Database: Told, backup: sqlite.backup }) });
+  await new Promise((go) => setTimeout(go, 20));
+  same(named, false, "it had its name when the signal was heard:");
+});
+
 test("where there is no database, nothing is made", async () => {
   const root = folder();
   await fails(copyOf(root), "Unavailable", /^there is no database yet/);

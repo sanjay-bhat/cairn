@@ -126,9 +126,17 @@ fn a_backup_that_is_stopped_leaves_nothing() {
             std::thread::sleep(Duration::from_millis(1));
         }
     };
+    // All of it is copied, and it is being read: the last moment there is.
+    let size =
+        |name: &str| std::fs::metadata(shop.dir.join("data").join(name)).map_or(0, |m| m.len());
+    let whole = size("app.db");
+    let copied = || {
+        let part = shop.beside().into_iter().find(|n| n.ends_with(".partial"));
+        part.is_none_or(|n| size(&n) >= whole)
+    };
     // Told to stop, as a terminal tells both; and with only the command gone, which is what
     // somebody who ends it by its number does, whose caller is told that it failed.
-    for both in [true, false] {
+    for (both, late) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_cairn"));
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
@@ -139,16 +147,26 @@ fn a_backup_that_is_stopped_leaves_nothing() {
             .spawn()
             .unwrap();
         until("it never began", &partial);
+        if late {
+            until("it was never copied", &copied);
+        }
         let whom = format!("{}{}", if both { "-" } else { "" }, child.id());
         let how = if both { "-TERM" } else { "-KILL" };
-        assert!(Command::new("kill")
+        let told = Command::new("kill")
             .args([how, "--", &whom])
             .status()
-            .unwrap()
-            .success());
-        assert!(!child.wait().unwrap().success());
+            .unwrap();
+        // One that is over already can't be told anything.
+        assert!(told.success() || late);
+        let copy = shop.dir.join("data/copy.db");
+        if child.wait().unwrap().success() {
+            // It was over before it was told, and then it has to have made one.
+            assert!(late && copy.exists(), "both: {both}, late: {late}");
+            std::fs::remove_file(copy).unwrap();
+            continue;
+        }
         until("the half copy is there still", &|| !partial());
         std::thread::sleep(Duration::from_millis(300));
-        assert!(!shop.dir.join("data/copy.db").exists(), "both: {both}");
+        assert!(!copy.exists(), "both: {both}, late: {late}");
     }
 }

@@ -1030,7 +1030,7 @@ const dbCopy = async (backup, connect, path, at) => {
  * database. It takes no file's place, and has its name only when it is whole and was looked
  * over. The migrations aren't asked about: a copy is wanted most when something is wrong.
  */
-const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now, making = () => {} }) => {
+const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now, making = () => {}, naming = () => {} }) => {
   const fs = await import("node:fs");
   const { basename, dirname, join, resolve, sep } = await import("node:path");
   const { pathToFileURL } = await import("node:url");
@@ -1112,8 +1112,10 @@ const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now, ma
     if (said !== "ok") throw dbError("Failed", "the copy doesn't hold together, so the database may be damaged, and the copy wasn't kept");
     copy.close();
     copy = undefined;
-    // Whoever gave up while it was read is heard before it has its name.
-    await new Promise((go) => setImmediate(go));
+    // Whoever gave up while it was read is heard before it has its name. That is two turns of
+    // the loop: what is left of this one may be past the place where a signal is heard.
+    for (let turn = 0; turn < 2; turn++) await new Promise((go) => setImmediate(go));
+    naming();
     if ((mode & 0o600) !== 0o600) placing(() => fs.chmodSync(part, mode & 0o777));
     placing(() => {
       try {

@@ -409,7 +409,11 @@ const DEFENCES = {
   ],
   "the database is let go of before the copy is read, and giving up then is heard": [
     cut("it is let go of at once", "    from.close();\n    from = undefined;\n    // Nobody", "    // Nobody"),
-    cut("whoever says stop is heard", "    await new Promise((go) => setImmediate(go));\n"),
+    cut("whoever says stop is heard", "    for (let turn = 0; turn < 2; turn++) await new Promise((go) => setImmediate(go));\n"),
+  ],
+  "who says stop while the copy is read is heard before it has its name": [
+    cut("whether to go on is asked last", "    naming();\n"),
+    ...(process.platform === "win32" ? [] : [cut("a signal is heard by the second turn", "for (let turn = 0; turn < 2; turn++) await new Promise((go) => setImmediate(go));", "await new Promise((go) => setImmediate(go));")]),
   ],
   "where there is no database, nothing is made": [
     cut("an empty file is no database", "if (size === 0) throw", "if (false) throw"),

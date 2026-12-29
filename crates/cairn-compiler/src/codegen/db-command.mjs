@@ -107,10 +107,12 @@ const dbMigrate = async (asked) => {
 const dbBackup = async (asked) => {
   const { file, root, shown, to, json } = asked;
   let clear = () => {};
+  let done = false;
   // Given up on, it leaves nothing: half a copy holds people's data, and nobody would look for
   // it. That is so too when the command that started this one is gone, whose caller was told
   // that it failed.
   const stop = (code) => {
+    if (done) return;
     clear();
     console.error("Stopped. No copy was made.");
     process.exit(code);
@@ -126,9 +128,11 @@ const dbBackup = async (asked) => {
       return e.code === "ESRCH";
     }
   };
-  setInterval(() => gone() && stop(1), 100).unref();
+  const look = () => gone() && stop(1);
+  setInterval(look, 100).unref();
   try {
-    const { name, whole, within, moved, bytes } = await backUp({ file, root, to, open: dbOpen, making: (undo) => (clear = undo) });
+    const { name, whole, within, moved, bytes } = await backUp({ file, root, to, open: dbOpen, making: (undo) => (clear = undo), naming: look });
+    done = true;
     // As it was typed, with the copy's name after it where that is a folder; or beside the
     // file, which a link may have in another folder than the one shown.
     const beside = () => (moved ? whole : `${shown.slice(0, shown.lastIndexOf("/") + 1)}${name}`);

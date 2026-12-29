@@ -181,6 +181,8 @@ break; continue; return value;
 
 A statement that starts with `match`, `if`, `while`, `for`, `foreach` or `{` ends at its closing brace and needs no `;`, as in Rust. So a following line that starts with `[` or `(` begins a new statement; it doesn't index or call the one before.
 
+**Such a statement may not end in a value** (C0323, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Nothing takes it, and `if (n < 0) { -1 }` in the middle of a function reads as if the function gave `-1` back, where the code after it runs. Write `return -1;` to give it back, `let` before an `if` or a `match` to keep it, or a `;` to drop it: after the value, or after the whole statement. A body that is one statement ends with a `;` of its own, so `foreach (x in xs) seen.Add(x);` is as good as ever.
+
 ## Expressions
 
 A block `{ ... }` is an expression: its value is its last expression, written without a semicolon.

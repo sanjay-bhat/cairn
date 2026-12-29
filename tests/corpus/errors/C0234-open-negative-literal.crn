@@ -6,7 +6,7 @@ Result<int, string> Check(string text) {
         match text.Slice(i..i + 1) {
             "I" => { },
             _ => Err(-1),
-        }
+        };
     }
     return Ok(text.Length);
 }

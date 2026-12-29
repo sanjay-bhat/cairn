@@ -6656,6 +6656,15 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **The warning's gaps.** A failure at the end of a constructor, or of a lambda whose type nobody wrote, went by. And the `?` offered for a whole `if` was written after its closing brace, which doesn't compile. It is offered where each value stands, and not at all beside a plain `Ok`, where it would leave the `Ok` with no error type.
 - **Lesson.** The old compiler was never asked. A fix to what a program *means* is compared with the last release's compiler on programs written for the purpose, before the reviewer does it.
 
+## 2026-12-29: 0.2's first break, a value that goes nowhere
+
+- **Attempt.** `if (n < 0) { -1 }` in the middle of a function: in Rust it is refused, and here it checked, threw `-1` away and went on. The first version refused every value that a statement's branches end in.
+- **What happened.** It refused `foreach (n in all) seen.Add(n);` too, since `Add` says whether the value was new. That line is in half the programs there are. The `;` is the difference: it drops a value wherever it stands, and a body of one statement has one of its own. So only a value with no `;` after it, nor after the whole statement, is refused.
+- **What it says.** Only what would compile where it stands. `return` where the function gives such a value, before the whole `if` when each branch has a value and before the value itself when one doesn't; `let name =` only if there is an `else`; `?` for a failure that the function could pass on.
+- **With it,** a task that is started and dropped behind an `if` (C0259): `if (urgent) Send(note);` started the sending, and the task was cancelled when the function ended. On a line of its own that was always an error.
+- **What it caught.** `_ => Err("isn't a digit")` in a loop, with no `return`: the mistake is found, thrown away, and the function says `Ok`. A corpus program has had that line since 6 December, there for another error, and nobody had read it as the bug it is.
+- **Counted.** None of the repository's own programs, nor the film app, ends a statement in a value. Three programs of the corpus did, each written for another error.
+
 ## 2026-12-29: the release that number 89 stopped
 
 - **What happened.** v0.1.12 was merged and didn't come out. The release runs every check again, and the random queries take the run's number as their seed: 89 made `select * from( select Email , name from users ) t`, which no number before it had. SQLite calls the first column `Email`, as the inner query does, and Cairn called it `email`, as the table does.

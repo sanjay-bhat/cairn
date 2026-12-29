@@ -1,0 +1,64 @@
+error[C0323]: this value goes nowhere
+  --> errors/C0323-value-that-goes-nowhere.crn:6:9
+   |
+ 6 |         -1
+   |         ^^ nothing reads what this `if` gives: the code after it runs next
+   = note: write `return` before it to give it back, or `;` after it to drop it
+help: give it back with `return`
+ 6 |         return -1;
+help: drop it with `;`
+
+error[C0323]: this value goes nowhere
+  --> errors/C0323-value-that-goes-nowhere.crn:13:14
+   |
+13 |         0 => "none",
+   |              ^^^^^^ nothing reads what this `match` gives: the code after it runs next
+   = note: write `return` before the `match` to give it back, `let name = match ...;` to keep it, or `;` after the `match` to drop it
+help: give it back with `return`
+12 |     return match n {
+16 |     };
+help: drop it with `;`
+
+error[C0323]: this value goes nowhere
+  --> errors/C0323-value-that-goes-nowhere.crn:21:18
+   |
+21 |     if (n > 9) { "big" } else if (n > 5) { "middling" } else { "small" }
+   |                  ^^^^^ nothing reads what this `if` gives: the code after it runs next
+   = note: write `return` before the `if` to give it back, `let name = if ...;` to keep it, or `;` after the `if` to drop it
+help: give it back with `return`
+21 |     return if (n > 9) { "big" } else if (n > 5) { "middling" } else { "small" };
+help: drop it with `;`
+
+error[C0323]: this value goes nowhere
+  --> errors/C0323-value-that-goes-nowhere.crn:32:13
+   |
+32 |             Save(n)
+   |             ^^^^^^^ nothing reads what this `if` gives, and an error in it is lost
+   = note: write `;` after it to drop it
+help: drop it with `;`
+
+error[C0323]: this value goes nowhere
+  --> errors/C0323-value-that-goes-nowhere.crn:42:9
+   |
+42 |         Save(n)
+   |         ^^^^^^^ nothing reads what this `if` gives, and an error in it is lost
+   = note: write `?` after it to pass its error on, or `;` after it to drop it
+help: pass the error on with `?`
+help: drop it with `;`
+
+error[C0323]: this value goes nowhere
+  --> errors/C0323-value-that-goes-nowhere.crn:52:18
+   |
+52 |             _ => Err($"`{text.Slice(i..i + 1)}` isn't a digit"),
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing reads what this `match` gives, and an error in it is lost
+   = note: write `return` before it to give it back, or `;` after the `match` to drop it
+help: give it back with `return`
+
+error[C0323]: this value goes nowhere
+  --> errors/C0323-value-that-goes-nowhere.crn:61:9
+   |
+61 |         seen.Add(n)
+   |         ^^^^^^^^^^^ nothing reads what a loop's body ends in
+   = note: write `;` after it to drop it
+help: drop it with `;`
+

@@ -6,12 +6,12 @@ Result<void, string> Save(int n) => if (n > 9) Err("full") else Ok(());
 int Branches(int n) {
     if (n > 0) Save(n);
     if (n > 1) {
-        Save(n)
+        Save(n);
     }
     match n {
         0 => {},
         _ => {
-            Save(n)
+            Save(n);
         }
     }
     n
@@ -21,7 +21,7 @@ Result<int, string> Loops(List<int> all) {
     foreach (n in all) Save(n);
     foreach (n in all) if (n > 1) Save(n);
     for (var i = 0; i < 3; i++) {
-        Save(i)
+        Save(i);
     }
     Ok(1)
 }
@@ -30,7 +30,7 @@ Result<int, string> EachArm(int n) {
     match n {
         0 => Save(1),
         _ => Save(2),
-    }
+    };
     if (n > 3) Save(n) else Save(4);
     // Beside a plain `Ok`, a `?` alone wouldn't do, so none is offered.
     match n {
@@ -75,7 +75,7 @@ async void InTurn(List<int> all, Func<int, Task<void>> f) {
 }
 await InTurn([1], n => {
     foreach (i in [n]) {
-        Save(i)
+        Save(i);
     }
 });
 

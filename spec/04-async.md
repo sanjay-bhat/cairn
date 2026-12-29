@@ -49,7 +49,7 @@ Built so far (milestone 5): `async` functions and methods, through an interface 
 
 ([Decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md), as [decision 0047](../docs/decisions/0047-async.md) amends it.)
 
-- **The compiler refuses a task left unused** (C0259): a call to an `async` function as a statement with no `await`, a `let` or `var` holding a task that nothing reads, and `let _ = ...` of one. For the call alone the fix offered is `await`.
+- **The compiler refuses a task left unused** (C0259): a call to an `async` function as a statement with no `await`, a `let` or `var` holding a task that nothing reads, and `let _ = ...` of one. The call may stand behind an `if`, in a `match` or a loop, or at the end of what gives nothing back (`if (urgent) Send(note);`). For the call alone the fix offered is `await`.
 - **Every task has an owner: the nearest `async` call running when it starts.** A function that isn't `async` owns nothing, so a task started inside `Select`'s lambda belongs to the `async` function that called `Select`.
 - **Where no `async` function is running, the owner is the root**: the entry file's statements, a test, or a call the host made into the program (an exported function, a request's handler, a function handed to a binding).
 - **An owner is made when it is first needed**, by the `async` call (or root) that starts its first task; one that starts none costs nothing more.

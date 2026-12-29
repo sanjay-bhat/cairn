@@ -5182,6 +5182,130 @@ impl Checker<'_> {
         self.lost_in(whole, true);
     }
 
+    /// The value that a branch of a statement ends in, which nothing reads (C0323, decision
+    /// 0141): `if (n < 0) { -1 }` looks as if it gave `-1` back from the function. Not where the
+    /// statement ends with `;`, which drops a value wherever it stands. Whether one was found.
+    fn dropped_ends(&mut self, statement: &Expr) -> bool {
+        let mut ends = Vec::new();
+        ends_of(statement, true, false, None, &mut ends);
+        // Once for the statement: what puts one end right, a `return` or a `let` before the
+        // whole of it, puts them all right. A task has an error of its own (C0259).
+        let mut values = ends.into_iter().filter(|e| !e.ended).filter_map(|e| {
+            let t = self.types.of(e.expr).clone();
+            let nothing = matches!(t, Ty::Void | Ty::Never | Ty::Task(_)) || t.is_vague();
+            e.inside.filter(|_| !nothing).map(|inside| (e, inside, t))
+        });
+        let Some((end, inside, t)) = values.next() else {
+            return false;
+        };
+        let alone = values.next().is_none();
+        drop(values);
+        let of = match &inside.kind {
+            ExprKind::If { .. } => "if",
+            ExprKind::Match { .. } => "match",
+            ExprKind::Block(_) => "block",
+            _ => "loop",
+        };
+        // `return` where the function gives such a value. Straight in a loop's body, the first
+        // time round would be the last.
+        let ret = self.ctx.ret.clone();
+        let back = of != "loop" && ret.as_ref().is_some_and(|r| self.assignable(&t, r));
+        let whole = self.gives_whatever_happens(inside);
+        let mut fixes = Vec::new();
+        let mut ways = Vec::new();
+        if let (Ty::Result(ok, e), Some(Ty::Result(_, wanted))) = (&t, &ret) {
+            if e == wanted && !t.has_unknown() {
+                ways.push("`?` after it to pass its error on".to_string());
+                let and = if **ok == Ty::Void { "?" } else { "?;" };
+                if end.braced || **ok == Ty::Void {
+                    fixes.push((
+                        "pass the error on with `?`",
+                        vec![Edit {
+                            span: Span::at(end.expr.span.end),
+                            replacement: and.into(),
+                        }],
+                    ));
+                }
+            }
+        }
+        if back && whole {
+            ways.push(format!("`return` before the `{of}` to give it back"));
+            if std::ptr::eq(inside, statement) {
+                fixes.push((
+                    "give it back with `return`",
+                    around(statement.span, "return ", ";"),
+                ));
+            }
+        } else if back {
+            ways.push("`return` before it to give it back".into());
+            if end.braced {
+                fixes.push((
+                    "give it back with `return`",
+                    around(end.expr.span, "return ", ";"),
+                ));
+            } else if of == "match" {
+                fixes.push((
+                    "give it back with `return`",
+                    around(end.expr.span, "return ", ""),
+                ));
+            }
+        }
+        if whole {
+            ways.push(format!("`let name = {of} ...;` to keep it"));
+        }
+        // After an arm that is no block, a `;` can't stand; after the whole statement one
+        // drops whatever its ends come to.
+        let here = end.braced && alone;
+        ways.push(if here {
+            "`;` after it to drop it".into()
+        } else {
+            format!("`;` after the `{of}` to drop it")
+        });
+        if here || std::ptr::eq(inside, statement) {
+            let at = if here { end.expr.span } else { statement.span };
+            fixes.push((
+                "drop it with `;`",
+                vec![Edit {
+                    span: Span::at(at.end),
+                    replacement: ";".into(),
+                }],
+            ));
+        }
+        let last = ways.pop().unwrap_or_default();
+        let how = if ways.is_empty() {
+            format!("write {last}")
+        } else {
+            format!("write {}, or {last}", ways.join(", "))
+        };
+        let lost = match t {
+            Ty::Result(..) => ", and an error in it is lost",
+            _ if matches!(of, "if" | "match") => ": the code after it runs next",
+            _ => "",
+        };
+        let mut d = Diagnostic::error("C0323", "this value goes nowhere", end.expr.span)
+            .with_label(match of {
+                "loop" => format!("nothing reads what a loop's body ends in{lost}"),
+                "block" => format!("nothing reads what this block ends in{lost}"),
+                _ => format!("nothing reads what this `{of}` gives{lost}"),
+            })
+            .with_note(how);
+        for (what, edits) in fixes {
+            d = d.with_fix(what, edits);
+        }
+        self.err(d);
+        true
+    }
+
+    /// Whether `e` is an `if` or a `match` that has a value whatever happens, so that a
+    /// `return` or a `let` may stand before it: each `if` has its `else`, and each end a value.
+    fn gives_whatever_happens(&self, e: &Expr) -> bool {
+        let mut ends = Vec::new();
+        ends_of(e, true, false, None, &mut ends);
+        matches!(e.kind, ExprKind::If { .. } | ExprKind::Match { .. })
+            && !may_end_in_nothing(e)
+            && ends.iter().all(|e| self.types.of(e.expr) != Ty::Void)
+    }
+
     /// The same of what stands where no `let` could: the body of `void F() => Save(1);`.
     fn lost_results(&mut self, whole: &Expr) {
         self.lost_in(whole, false);
@@ -5189,13 +5313,18 @@ impl Checker<'_> {
 
     fn lost_in(&mut self, whole: &Expr, braced: bool) {
         let mut ends = Vec::new();
-        ends_of(whole, braced, &mut ends);
+        ends_of(whole, braced, false, None, &mut ends);
+        for end in &ends {
+            let t = self.types.of(end.expr).clone();
+            self.ignored_task(end.expr, &t);
+        }
         // There is no error in an `Ok(...)`, and beside one a `?` would leave it on its own,
         // with nothing to say what its error would be.
         let all = ends.len();
-        ends.retain(|(e, _)| !is_call_of(e, "Ok"));
+        ends.retain(|e| !is_call_of(e.expr, "Ok"));
         let offer = ends.len() == all;
-        for (end, braced) in ends {
+        for end in ends {
+            let (end, braced) = (end.expr, end.braced);
             let mut t = self.types.of(end).clone();
             // `Err("no")` says nothing of what an `Ok` would hold; the whole of it may.
             if t.has_unknown() {
@@ -5369,14 +5498,15 @@ impl Checker<'_> {
                 }
                 Ty::Void
             }
-            StmtKind::Expr { expr, .. } => {
+            StmtKind::Expr { expr, semi } => {
                 let outer = self.stmt_expr.replace(expr.span);
                 let t = self.expr(expr, None);
                 self.stmt_expr = outer;
                 // `Err("x");` on its own: a value nothing takes, of a type nothing says.
                 self.whole_value(expr, &t);
-                self.lost_at_end(expr);
-                self.ignored_task(expr, &t);
+                if *semi || !self.dropped_ends(expr) {
+                    self.lost_at_end(expr);
+                }
                 self.ignored_value(expr, &t);
                 t
             }
@@ -8656,7 +8786,9 @@ impl Checker<'_> {
         let saved_header = std::mem::replace(&mut self.ctx.in_header, false);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
         // A lambda whose body awaits is async, wherever it is written. It yields nothing.
-        let saved_awaits = std::mem::replace(&mut self.ctx.awaits, true);
+        // One that has to give something other than a task can't.
+        let may_await = is_async || exp_ret.as_ref().is_none_or(Ty::is_vague);
+        let saved_awaits = std::mem::replace(&mut self.ctx.awaits, may_await);
         let saved_yields = self.ctx.yields.take();
         let saved_returns = std::mem::take(&mut self.returns);
         let saved_tries = std::mem::take(&mut self.tries);
@@ -8744,7 +8876,9 @@ impl Checker<'_> {
         // settled before what the lambda uses is.
         self.ctx.ret = Some(rt.clone());
         if rt == Ty::Void {
+            let outer = std::mem::replace(&mut self.ctx.awaits, may_await);
             self.lost_results(body);
+            self.ctx.awaits = outer;
         }
         for (span, failed) in tries {
             self.may_leave(span, failed);
@@ -12843,33 +12977,107 @@ fn is_call_of(e: &Expr, name: &str) -> bool {
         if matches!(&callee.kind, ExprKind::Name(id) if id.name == name))
 }
 
-/// The expressions whose value `e` comes to, one for each way through it: `Save(1)` and `Save(2)`
-/// of `if (c) { Save(1) } else Save(2)`. A loop comes to nothing, and what its body ends in is
-/// lost each time round, so that is one too. With each, whether it is the last line of a block,
-/// which `braced` says of `e` itself.
-fn ends_of<'a>(e: &'a Expr, braced: bool, out: &mut Vec<(&'a Expr, bool)>) {
+/// Whether a way through `e` ends with no value written: an `if` with no `else`, `_ => {}`.
+fn may_end_in_nothing(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Block(b) => match b.tail.as_deref() {
+            Some(tail) => may_end_in_nothing(tail),
+            // One that leaves is as good as a value.
+            None => !b.stmts.last().is_some_and(|s| {
+                matches!(&s.kind, StmtKind::Expr { expr, .. }
+                    if matches!(expr.kind, ExprKind::Return(_) | ExprKind::Break | ExprKind::Continue))
+            }),
+        },
+        ExprKind::If {
+            then, otherwise, ..
+        } => {
+            may_end_in_nothing(then)
+                || otherwise.as_deref().is_none_or(may_end_in_nothing)
+        }
+        ExprKind::Match { arms, .. } => arms.iter().any(|a| may_end_in_nothing(&a.body)),
+        ExprKind::While { .. } | ExprKind::For { .. } | ExprKind::Foreach { .. } => true,
+        _ => false,
+    }
+}
+
+/// Where a value that `ends_of` found stands.
+struct End<'a> {
+    expr: &'a Expr,
+    /// The last line of a block, so a `let` or a `;` may stand there.
+    braced: bool,
+    /// A loop's body that is one statement with a `;` of its own (`foreach (x in xs)
+    /// seen.Add(x);`), which drops the value.
+    ended: bool,
+    /// The `if`, `match` or loop that it is a branch, an arm or the body of, or the block that
+    /// it ends where there is none. An `else if` belongs to the first `if`.
+    inside: Option<&'a Expr>,
+}
+
+/// The expressions whose value `e` comes to, however deep: the ends of a statement's branches,
+/// arms and blocks, and of a loop's body, whose value nothing takes.
+fn ends_of<'a>(
+    e: &'a Expr,
+    braced: bool,
+    ended: bool,
+    inside: Option<&'a Expr>,
+    out: &mut Vec<End<'a>>,
+) {
     match &e.kind {
         ExprKind::Block(b) => {
             if let Some(tail) = &b.tail {
-                ends_of(tail, true, out);
+                ends_of(tail, true, false, inside.or(Some(e)), out);
             }
         }
         ExprKind::If {
             then, otherwise, ..
         } => {
-            ends_of(then, false, out);
+            // An `else if` is no `if` of its own, and is called with the one it belongs to.
+            let whole = match inside {
+                Some(o) if chained(o, e) => Some(o),
+                _ => Some(e),
+            };
+            ends_of(then, false, ended, whole, out);
             if let Some(otherwise) = otherwise {
-                ends_of(otherwise, false, out);
+                ends_of(otherwise, false, ended, whole, out);
             }
         }
         ExprKind::Match { arms, .. } => {
             for a in arms {
-                ends_of(&a.body, false, out);
+                ends_of(&a.body, false, ended, Some(e), out);
             }
         }
+        // The `;` is in the loop's span and not in its body's.
         ExprKind::While { body, .. }
         | ExprKind::For { body, .. }
-        | ExprKind::Foreach { body, .. } => ends_of(body, false, out),
-        _ => out.push((e, braced)),
+        | ExprKind::Foreach { body, .. } => {
+            ends_of(
+                body,
+                false,
+                ended || body.span.end != e.span.end,
+                Some(e),
+                out,
+            );
+        }
+        _ => out.push(End {
+            expr: e,
+            braced,
+            ended,
+            inside,
+        }),
     }
+}
+
+/// Whether `e` is an `else if` of the `if` `first`.
+fn chained(first: &Expr, e: &Expr) -> bool {
+    let mut at = first;
+    while let ExprKind::If {
+        otherwise: Some(o), ..
+    } = &at.kind
+    {
+        if std::ptr::eq(&**o, e) {
+            return true;
+        }
+        at = o;
+    }
+    false
 }

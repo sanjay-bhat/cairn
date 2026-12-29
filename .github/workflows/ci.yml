@@ -144,13 +144,16 @@ jobs:
             sleep 10
           done
           node scripts/test-play-page.mjs target/site chromium,firefox
-      # The film app's shop, in the same browsers, with a stand-in for its model.
+      # The film app's shop, in the same browsers, with a stand-in for its model. Chromium
+      # brings what it draws with; Firefox needs a screen and a library that draws without a
+      # graphics card, and shows its visitors the quiet page where it has neither.
       - name: The film app's shop works in Chromium and Firefox
         run: |
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
           node scripts/test-films-page.mjs --cairn target/debug/cairn chromium --share 1/2 > shop-1.txt 2>&1 & one=$!
           node scripts/test-films-page.mjs --cairn target/debug/cairn chromium --share 2/2 > shop-2.txt 2>&1 & two=$!
           status=0
-          node scripts/test-films-page.mjs --cairn target/debug/cairn firefox || status=1
+          xvfb-run -a node scripts/test-films-page.mjs --cairn target/debug/cairn firefox || status=1
           wait $one || status=1
           wait $two || status=1
           cat shop-1.txt shop-2.txt

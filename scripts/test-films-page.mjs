@@ -80,7 +80,8 @@ const liked = async () => (await (await fetch(`${address}/liked`)).json()).map((
  * own way of waiting included, so it is asked from outside. */
 async function until(page, what, limit = software ? 60_000 : 20_000) {
   for (const end = Date.now() + limit; ; await pause(40)) {
-    if (await page.evaluate(what)) return;
+    // One page may be giving way to another just as it is asked.
+    if (await page.evaluate(what).catch((e) => { if (!/context was destroyed/.test(e.message)) throw e; })) return;
     if (Date.now() > end) throw new Error(`never came true: ${what}`);
   }
 }
@@ -95,7 +96,11 @@ async function shop(browser, options = {}, before = null) {
   page.on("console", (m) => { if (m.type() === "error") wrong.push(m.text()); });
   if (before) await page.addInitScript(before);
   await page.goto(address);
-  return { page, wrong, open: () => until(page, "getComputedStyle(document.querySelector('#shutter')).visibility === 'hidden'", 60_000), close: () => context.close() };
+  const open = async () => {
+    await until(page, "location.pathname === '/quiet' || getComputedStyle(document.querySelector('#shutter')).visibility === 'hidden'", 60_000);
+    assert.equal(new URL(page.url()).pathname, "/", "this browser can't draw the shop here");
+  };
+  return { page, wrong, open, close: () => context.close() };
 }
 const put = async (page, words) => {
   await page.fill("#words", words);
@@ -234,9 +239,14 @@ const TESTS = {
     await until(page, "document.querySelector('#slip').hidden");
     // What was looked up before is no longer wanted once something else is asked for.
     const now = asked;
-    await page.route("**/films?like=*", async (route) => { await pause(400); await route.continue(); });
+    // The first is held until the second is on the counter, however slow the machine.
+    let release;
+    const held = new Promise((ok) => { release = ok; });
+    await page.route("**/films?like=*", async (route) => { await held; await route.continue(); });
     await put(page, "Heathers please, or whatever is like it");
     await put(page, "Avatar");
+    await until(page, "document.querySelector('#card h2').textContent === 'Avatar'");
+    release();
     await pause(900);
     assert.equal(await page.textContent("#card h2"), "Avatar");
     assert.equal(asked, now);
@@ -352,8 +362,9 @@ let failed = 0;
 try {
   for (const name of browsers.split(",")) {
     // A machine of GitHub's has no graphics card, and draws in software; a Mac has one.
+    // Firefox draws in software only when told that it may.
     const how = software ? ["--enable-unsafe-swiftshader"] : ["--enable-gpu", "--use-angle=metal"];
-    const browser = await playwright[name].launch(name === "chromium" ? { args: how } : { firefoxUserPrefs: { "webgl.force-enabled": true } });
+    const browser = await playwright[name].launch(name === "chromium" ? { args: how } : { firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.forbid-software": false } });
     for (const [what, test] of Object.entries(TESTS).filter((_, i) => i % shares === share - 1)) {
       const began = Date.now();
       try {

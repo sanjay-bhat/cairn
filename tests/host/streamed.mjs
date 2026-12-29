@@ -76,10 +76,8 @@ const openai = (parts, how) => {
   if (!how.unfinished) events.push(chunk({}, stop), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } });
   return [...events.map((e) => `data: ${JSON.stringify(e)}\n\n`), ...(how.unfinished ? [] : ["data: [DONE]\n\n"])];
 };
-const whole = {
-  "/v1/messages": (parts) => ({ content: [{ type: "text", text: parts.join("") }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } }),
-  "/v1/chat/completions": (parts) => ({ choices: [{ message: { role: "assistant", content: parts.join("") }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
-};
+const claudeWhole = (parts) => ({ content: [{ type: "text", text: parts.join("") }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
+const openaiWhole = (parts) => ({ choices: [{ message: { role: "assistant", content: parts.join("") }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
 const server = createServer(async (q, r) => {
   let text = "";
   for await (const part of q) text += part;
@@ -93,7 +91,7 @@ const server = createServer(async (q, r) => {
   const parts = turns[turn];
   const ends = turn === turns.length - 1 ? how : {};
   if (ends.status) return r.writeHead(ends.status, { "retry-after": "7" }).end('{"error":{"message":"no"}}');
-  if (ends.whole || !body.stream) return r.end(JSON.stringify(whole[q.url](parts)));
+  if (ends.whole || !body.stream) return r.end(JSON.stringify((q.url === "/v1/messages" ? claudeWhole : openaiWhole)(parts)));
   r.on("close", () => {
     if (r.writableFinished) return;
     gone.push(body.messages[asked].content);

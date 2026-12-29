@@ -753,7 +753,7 @@ Record: [0049](../decisions/0049-npm-and-typescript.md). Spec: [chapter 7](../..
 
 **String indexing** (decision 0042) on the host's own string builtins after Cairn's own bounds check; `text[i] == "("` compares two numbers. Half a character is a segment of its own in the syntax tree, since a Rust `String` can't hold one; the record's other idea, every literal as UTF-16 units, would have touched every use of a literal for one rare value. **C0122** for single quotes, widened from C# characters to JavaScript strings while writing it. **The members models expect**, and decision 0041's changes to today's library.
 
-**The application.** The film recommender's Rust version was the reference, chosen because it needs no stemmer or fuzzy-matching library. Exporting its data with its own loading code showed that its JSON reader read no genre, keyword or cast name for any film: after a number value it never read a key again, and it dropped every escape. Both were fixed in the film repository ([PR 100](https://github.com/sanjay-bhat/film_recommendation_engine/pull/100)), checked against Python's `json` on all 4,803 films, and the Cairn version matches the fixed Rust version on all 601 films compared; the Rust version's own answers change from run to run on two of them, so the test holds the other 599. **Cairn can't read a file before Phase 5**, so the data is compiled in, 930 KB of it.
+**The application.** The film recommender's Rust version was the reference, chosen because it needs no stemmer or fuzzy-matching library. Exporting its data with its own loading code showed that its JSON reader read no genre, keyword or cast name for any film: after a number value it never read a key again, and it dropped every escape. Both were fixed in the film repository (its pull request 100; the repository has been private since 29 December 2026), checked against Python's `json` on all 4,803 films, and the Cairn version matches the fixed Rust version on all 601 films compared; the Rust version's own answers change from run to run on two of them, so the test holds the other 599. **Cairn can't read a file before Phase 5**, so the data is compiled in, 930 KB of it.
 
 **Measured.** The JSON benchmark, taking characters with brackets as the TypeScript one does, went from 2.37 to 1.47 times TypeScript's time.
 
@@ -1454,6 +1454,18 @@ Record: [0137](../decisions/0137-the-rest-of-research-q-and-r.md).
 **Cost.** Two weeks shows that a release holds under the project's own checks, and little about what strangers would find, and 1.0 doesn't wait for any: the maintainer was asked, and said that two weeks is enough. The apps wait, though the recommender's module ran unchanged inside a Swift program on a Mac.
 
 Record: [0138](../decisions/0138-the-road-to-1-0.md).
+
+### 0139: a `ToString` that printing doesn't use
+
+**Problem.** Only a `public string ToString()` is a type's text (0015). One without the word is called by name and passed over by `$"{p}"` and `Console.Print(p)`, and nothing said so. People write a `ToString` to leave a field out, so a password in a plain `string` was printed by a type whose author had seen `login.ToString()` hide it.
+
+**Options.** Let one without `public` count, refuse it, or warn. The first two change or break programs that build, which waits for `0.2`.
+
+**Chosen.** A warning, C0322, in records, enums, classes and interfaces, with a fix that writes `public`. One marked `private` gets none.
+
+**Cost.** The two still differ until `0.2`, and a warning is only read by whoever reads warnings. The list for `0.2` gained two neighbours: a `CompareTo` counts without `public`, and a record that holds a function passes for printable if it has a `ToString` of either kind.
+
+Record: [0139](../decisions/0139-a-tostring-that-printing-doesnt-use.md).
 
 ## Where it stands
 

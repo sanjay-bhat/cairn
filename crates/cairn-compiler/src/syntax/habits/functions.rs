@@ -194,7 +194,7 @@ impl Parser<'_> {
         });
         let unsaid = ret.is_none();
         if unsaid && typed && !gives {
-            ret = Some(void_type(start));
+            ret = Some(named_type("void", start));
         }
         // `a + b` last in a block is its value in Rust, and nothing's in Cairn.
         if let FnBody::Block(b) = &mut body {
@@ -309,7 +309,10 @@ impl Parser<'_> {
                 return ty;
             }
         }
-        let inner = args.first().cloned().unwrap_or_else(|| void_type(ty.span));
+        let inner = args
+            .first()
+            .cloned()
+            .unwrap_or_else(|| named_type("void", ty.span));
         let written = match args.first() {
             Some(t) => self.text(t.span).to_string(),
             None => "void".into(),
@@ -617,12 +620,13 @@ impl Parser<'_> {
     }
 }
 
-fn void_type(at: Span) -> Type {
+/// The type called `name`, as if it had been written at `at`.
+pub(super) fn named_type(name: &str, at: Span) -> Type {
     Type {
         kind: TypeKind::Named {
             path: Path {
                 segments: vec![Ident {
-                    name: "void".into(),
+                    name: name.into(),
                     span: at,
                 }],
                 span: at,

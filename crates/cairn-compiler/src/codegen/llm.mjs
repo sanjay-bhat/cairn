@@ -573,7 +573,8 @@ const LLM_STEPS = {
     return asked.keep && read.error === undefined ? { ...read, raw: JSON.stringify(LLM_TURNS[model.provider].whole(whole)) } : read;
   },
   // A text is cleared of keys again, since it is joined from parts, and so are the parts of
-  // the turn that is kept: `Chat.Save` writes it out. A call isn't.
+  // the turn that is kept: `Chat.Save` writes it out. A call came whole, or was cleared once
+  // it was (`llmStreamed`).
   gives: ({ text = "", calls = [], raw = "" }, clear) => {
     const turn = llmExact(raw);
     const parts = [turn?.content ?? turn].flat();
@@ -870,8 +871,10 @@ const llmBroke = (e) => {
   const status = Number.isInteger(code) && code >= 400 && code < 600 ? code : (known ?? 500);
   return { status, headers: status === 503 || status === 529 ? [] : [["x-should-retry", "false"]], text: JSON.stringify(e) };
 };
-// `send`, for an answer that comes in parts. `each` is given the text of each.
-const llmStreamed = (events, provider, each) => async (request) => {
+// `send`, for an answer that comes in parts. `each` is given the text of each. Put together, it
+// is cleared as one sent whole is: a key in a call's arguments, say, came a few letters at a
+// time, and no part of it was one.
+const llmStreamed = ({ events, clear }, provider, each) => async (request) => {
   const speaks = LLM_STREAMS[provider];
   const all = { message: {}, blocks: [], inputs: [], calls: new Map() };
   let began = false;
@@ -894,7 +897,7 @@ const llmStreamed = (events, provider, each) => async (request) => {
     if (instead === null) throw e;
     return instead;
   });
-  return got.text === undefined ? { ...got, text: JSON.stringify(speaks.whole(all)) } : got;
+  return got.text === undefined ? { ...got, text: clear(JSON.stringify(speaks.whole(all))) } : got;
 };
 // Text on its way out, without the run's keys. One may be written over two parts, so what may
 // be the start of one waits: all that follows the last character no key goes on after. That is
@@ -976,7 +979,7 @@ const llmPieced = (own, hooks, over) => {
     const by = model
       ? over((wire) => {
           out = llmLetOut(wire, text);
-          return { send: llmStreamed(wire.events, model.provider, out) };
+          return { send: llmStreamed(wire, model.provider, out) };
         })
       : own;
     const got = await by[how](request, signal);

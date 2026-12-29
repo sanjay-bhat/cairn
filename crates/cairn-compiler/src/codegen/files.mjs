@@ -120,6 +120,9 @@ const filesFold = (p) => p.replace(/\p{Default_Ignorable_Code_Point}/gu, "").toL
 // Whether `at` is the database `k`, or one of the files SQLite keeps beside it.
 const FILES_BESIDE = ["", "-wal", "-shm", "-journal"];
 const filesDatabaseIs = (k, at) => FILES_BESIDE.some((end) => filesFold(k + end) === filesFold(at));
+// Or a copy of it that `cairn db backup` or `cairn db migrate` made there, or is making: it holds
+// everybody's rows as the database does. `dbStamp` and the `part`s in `db.mjs` give the names.
+const filesCopyIs = (k, at) => filesFold(at).startsWith(filesFold(k)) && /^\.(backup-|[0-9a-f-]{36}\.partial)/.test(filesFold(at).slice(filesFold(k).length));
 const filesHidden = (name) => /^[\p{Default_Ignorable_Code_Point}\p{Cc}]*\./u.test(name);
 
 // What a piece of JavaScript asks for by a path: after a word that imports, `from "./lib/a.mjs"`
@@ -317,6 +320,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
   const { fs, path, way, windows, mac, never, READ, FOLDER, MAKE, ADD } = system;
   const refused = (why) => filesFail("Refused", why);
   const keptBack = (name) => refused(`\`${name}\` is the project's database, which only \`Std.Db\` reaches`);
+  const copied = (name) => refused(`\`${name}\` is a copy of the project's database, and beside it no program reaches one: put it in a folder of its own to grant that`);
   const linked = (name) => refused(`\`${name}\` is a link, or is reached through one, and no link in a granted folder is followed`);
 
   // The granted folder `name` is in, and the way there from it, worked out on paper. `inside` is
@@ -432,9 +436,11 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
   const above = (p, f) =>
     within(p, p.parts.slice(0, -1), async (folder) => {
       // The database again, and the files SQLite keeps beside it, in a folder with two names.
+      // And a copy of it, which is one only where the database is.
       for (const k of kept) {
-        const beside = await fs.stat(path.dirname(k), { bigint: true }).catch(() => null);
-        if (beside !== null && filesDatabaseIs(path.basename(k), last(p)) && same(beside, await fs.stat(folder.of(), { bigint: true }))) throw keptBack(p.name);
+        const why = filesDatabaseIs(path.basename(k), last(p)) ? keptBack : filesCopyIs(path.basename(k), last(p)) ? copied : null;
+        const beside = why && (await fs.stat(path.dirname(k), { bigint: true }).catch(() => null));
+        if (beside && same(beside, await fs.stat(folder.of(), { bigint: true }))) throw why(p.name);
       }
       await ours(folder, last(p), p);
       return f(folder);
@@ -449,6 +455,13 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       for (const end of FILES_BESIDE) {
         const other = await fs.stat(k + end, { bigint: true }).catch(() => null);
         if (other !== null && same(other, s)) throw keptBack(p.name);
+      }
+      // A file with one name is known by it. One with more may be a copy under another.
+      if (s.nlink < 2n) continue;
+      const [folder, own] = [path.dirname(k), path.basename(k)];
+      for (const n of await fs.readdir(folder).catch(() => [])) {
+        const copy = filesCopyIs(own, n) ? await fs.stat(path.join(folder, n), { bigint: true }).catch(() => null) : null;
+        if (copy !== null && same(copy, s)) throw copied(p.name);
       }
     }
   };

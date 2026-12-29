@@ -61,6 +61,12 @@ const DEFENCES = {
     cut("the turn is the next one's when one has had its own", "    } finally {\n      if (n.child === null) pass(n);\n    }", "    } finally {\n    }"),
   ],
   "a copy has a backup's name only when it is whole": [cut("a copy half made is named so", "const part = `${to}.partial`;", "const part = to;")],
+  "what is only half made is told of while it is, and that the change is about to be saved": [
+    cut("a new database half made is told of", "  given.half(part);\n"),
+    cut("a copy half made is told of", "    half(part);\n"),
+    cut("a copy whose change isn't saved is told of", "    half(to);\n"),
+    cut("that the change is about to be saved is said", "    if (backup !== null) sure();\n"),
+  ],
   "a migration's line endings may change, as git changes them on Windows": [cut("the hash is of `\\n`", 'text.replaceAll("\\r\\n", "\\n")', "text")],
   "a section that isn't one is refused": [cut("the section's version", "if (given.v !== 1 || given.dialect !== \"sqlite\") throw", "if (false) throw"), cut("a type that isn't one", "if (!DB_TYPES.has(v)) throw", "if (false) throw")],
   "a number that names no statement, or the wrong sort, is refused": [cut("a statement's number", "if (!isInteger(i) || i < 0 || i >= statements.length) throw", "if (false) throw"), cut("`execute` is for a statement that writes", "if (!s.writes) throw dbRefused", "if (false) throw dbRefused")],
@@ -380,7 +386,7 @@ const DEFENCES = {
     cut("a copy takes no one's name", 'if (fs.existsSync(to)) throw', 'if (false) throw'),
     cut("a copy that failed isn't left", "if (made) fs.rmSync", "if (false) fs.rmSync"),
   ],
-  "a database somebody saves to without a pause is copied, as it was at one moment": [
+  "what is saved in the middle of a copy isn't in it": [
     cut("one look is held while it is copied", 'from.exec("begin");\n      try {\n        from.ask("select count(*) from sqlite_schema");', "try {"),
   ],
   "a database that keeps a journal is copied too, and one that is locked is waited for": [

@@ -91,7 +91,7 @@ That is the same package on macOS, Linux and Windows, on Intel and ARM: it is We
 **As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it. The downloads are for macOS 11 or later (Apple silicon and Intel), Linux on x64 with glibc, and Windows on x64; anywhere else, use npm or build it. Apple hasn't been asked to notarise the Mac one, so a Mac may refuse a copy that came through a browser: `xattr -d com.apple.quarantine cairn` lets it run, once you have checked it. `cairn run` and `cairn test` need Node too.
 
 ```bash
-cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.3 cairn
+cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.10 cairn
 ```
 
 The tag is the release to build (without one you get whatever `main` holds that minute), and `--locked` builds it with the dependencies it was tested with.
@@ -153,7 +153,7 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 |---|---|
 | **Code mode:** running a model's program under a grant and a budget, with replay ([quick start](docs/quick-start.md)) | |
 | **Asking a model:** a typed answer from Claude or anything that speaks OpenAI's format, a cap on what a run may spend, and tests that answer from a recording ([how](spec/05-ai.md)). Tried on Claude's own API | OpenAI's own API hasn't been tried: that half is tested against stand-ins |
-| **Tools, agents and conversations:** a model calls the functions you mark `[Tool]`, a chat remembers and can be saved, and the same functions can be offered to other people's agents over MCP ([how](spec/05-ai.md#tools)) | Later: a reply that arrives as it is written, and a limit on how long a conversation gets |
+| **Tools, agents and conversations:** a model calls the functions you mark `[Tool]`, a chat remembers and can be saved, a reply can be read as it is written, and the same functions can be offered to other people's agents over MCP ([how](spec/05-ai.md#tools)) | Later: a limit on how long a conversation gets |
 | **A database:** SQLite, with SQL checked against your tables when compiling ([a program that remembers](docs/database.md)). A table can say whose its rows are, and a query that forgets to say whose it means doesn't compile ([how](spec/08-databases.md#whose-rows)) | Later: Postgres |
 | Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | |
 | Programs of many files, with namespaces and `opaque` types | |

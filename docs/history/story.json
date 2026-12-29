@@ -5439,6 +5439,33 @@
      "sources": [
       "decision:0138"
      ]
+    },
+    {
+     "id": "d0139-the-disguise",
+     "title": "The disguise in the drawer",
+     "scene": "fork",
+     "caption": "A record has a disguise for its password, and prints without it. What should the compiler do?",
+     "options": [
+      {
+       "label": "Say nothing, and let the log find out"
+      },
+      {
+       "label": "Warn, and offer the missing word",
+       "chosen": true
+      },
+      {
+       "label": "Change what old programs print, overnight"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Breaks nothing, and says it where it is written."
+      }
+     ],
+     "sources": [
+      "decision:0139"
+     ]
     }
    ]
   },

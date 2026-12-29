@@ -400,6 +400,39 @@ try {
   ]) same(`tools ${args.join(" ")}`, nativeOn(["tools", ...args]), oursOn(["tools", ...args]));
   if (oursOn(["tools", "tracker", "tracker.json", "-o", "-"]).stdout !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push("tools: not the file kept in tests/tools");
   if (readFileSync(join(tooled, "tracker.tools.crn"), "utf8") !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push("tools: wrote another file than the one kept");
+  // What is made goes into a file of its own, never through a link a copied project brought
+  // (Phase 7's audit, 7-7; `crates/cairn/tests/links.rs`): what it leads to stays as it was.
+  if (process.platform !== "win32") {
+    const mine = "// Written by `cairn` from other.crn\n// Loader written by `cairn build`\n";
+    for (const there of [null, "", "mine\n", mine]) {
+      for (const [args, file] of [
+        ...["p.wasm", "p.mjs", "p.d.mts"].map((f) => [["build", "."], f]),
+        ...["src/main.wasm", "src/main.mjs", "src/main.d.mts"].map((f) => [["build", "one/src/main.crn"], `one/${f}`]),
+        [["types", "src/main.crn"], "src/main.crn.d.ts"],
+        [["tools", "tracker", "tracker.json"], "tracker.tools.crn"],
+        [["tools", "tracker", "tracker.json", "-o", "src/t.crn"], "src/t.crn"],
+      ]) {
+        const told = [[cairn], [process.execPath, npm]].map(([command, ...first]) => {
+          const base = mkdtempSync(join(tmpdir(), "cairn-npm-link-"));
+          for (const own of ["p", "p/one"]) {
+            mkdirSync(join(base, own, "src"), { recursive: true });
+            writeFileSync(join(base, own, "src/main.crn"), "public int F(int a) => a;\n");
+          }
+          writeFileSync(join(base, "p/cairn.toml"), '[package]\nname = "p"\nversion = "0.1.0"\n');
+          cpSync(join(tooled, "tracker.json"), join(base, "p/tracker.json"));
+          if (there !== null) writeFileSync(join(base, "outside"), there);
+          symlinkSync(join(base, "outside"), join(base, "p", file));
+          const r = spawnSync(command, [...first, ...args], { cwd: join(base, "p"), encoding: "utf8", env: dated });
+          const left = existsSync(join(base, "outside")) ? readFileSync(join(base, "outside"), "utf8") : null;
+          if (left !== there) bad.push(`${args.join(" ")}: it wrote through ${file}, a link`);
+          rmSync(base, { recursive: true });
+          return r;
+        });
+        same(`${args.join(" ")}, ${file} a link`, ...told);
+        if (!told[0].stderr.includes(`${file} is a link, and`)) bad.push(`${args.join(" ")}, ${file} a link: ${told[0].stderr}`);
+      }
+    }
+  }
   const piped = spawnSync(process.execPath, [npm, "tools", "tracker", "-", "-o", "-"], { cwd: tooled, encoding: "utf8", env: dated, input: readFileSync(join(tooled, "tracker.json"), "utf8") });
   if (piped.status !== 0 || piped.stdout !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push(`tools, the list on standard input: ${piped.stderr.trim()}`);
 

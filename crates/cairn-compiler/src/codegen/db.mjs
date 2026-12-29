@@ -870,14 +870,15 @@ const dbLook = async (Database, path, wait) => {
  * Applies the migrations a database hasn't had, all or none, and gives
  * `{ applied: [{ number, name }], backup }`: the backup is the name of a copy made beside the
  * file first, or null where there was nothing to copy. `now` gives the time to write down, in
- * milliseconds. What it throws has a `backup` too, if the copy was kept.
+ * milliseconds. What it throws has a `backup` too, if the copy was kept. `half` is told of a
+ * file that is only worth keeping once the change is saved, and `saving` that it is about to be.
  */
-const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Date.now }) => {
+const migrate = async ({ file, root, migrations, open, wait = DB_WAIT, now = Date.now, half = () => {}, saving = () => {} }) => {
   const fs = await import("node:fs");
   const { dirname } = await import("node:path");
   const files = await dbFiles(migrations);
   const sqlite = await dbDriver(open);
-  const given = { Database: dbClass(sqlite), copy: sqlite?.backup, files, wait, now };
+  const given = { Database: dbClass(sqlite), copy: sqlite?.backup, files, wait, now, half, sure: saving };
   let folders = [];
   try {
     for (;;) {
@@ -925,6 +926,7 @@ const dbMake = async (path, given) => {
   } catch {
     throw dbError("Unavailable", "the database's file can't be made: its folder can't be written to");
   }
+  given.half(part);
   try {
     await dbAhead(part, given);
     const done = await dbChange(part, given);
@@ -964,7 +966,7 @@ const dbAhead = async (path, { Database, wait }) => {
 // Applies them to the file at `path`. They run in one transaction that takes the lock before
 // it looks at what was applied. So two of these at once can't both apply one, the copy is of
 // the database as they found it, and a failure in the last undoes the first.
-const dbChange = async (path, { Database, copy, files, wait, now }) => {
+const dbChange = async (path, { Database, copy, files, wait, now, half, sure }) => {
   const connect = (reads) => dbPatient(wait, () => dbConnect(Database, path, { reads, ...DB_CHANGING }));
   const c = await connect(false);
   let backup = null;
@@ -974,8 +976,9 @@ const dbChange = async (path, { Database, copy, files, wait, now }) => {
     const state = dbState(c);
     const pending = await dbPending(state, files);
     if (pending.length === 0) return { applied: [], backup: null };
-    backup = state.schema.length === 0 && state.applied.length === 0 ? null : await dbCopy(copy, connect, path, now());
+    backup = state.schema.length === 0 && state.applied.length === 0 ? null : await dbCopy(copy, connect, path, now(), half);
     await dbApply(c, pending, () => BigInt(now()));
+    if (backup !== null) sure();
     saving = true;
     await dbPatient(wait, () => c.exec("commit"));
     return { applied: pending.map(({ number, name }) => ({ number, name })), backup };
@@ -999,7 +1002,7 @@ const dbStamp = (at) => `.backup-${new Date(at).toISOString().replace(/[-:]/g, "
 // first holds the lock, so that it can't change. The empty file is made first, with the
 // original's permissions, and only if there is none of that name. It gets a backup's name when
 // it is whole: one stopped half way can't be opened, and looked like any other.
-const dbCopy = async (backup, connect, path, at) => {
+const dbCopy = async (backup, connect, path, at, half) => {
   const fs = await import("node:fs");
   const { basename } = await import("node:path");
   const to = `${path}${dbStamp(at)}`;
@@ -1012,9 +1015,11 @@ const dbCopy = async (backup, connect, path, at) => {
     if (fs.existsSync(to)) throw failed();
     fs.closeSync(fs.openSync(part, "wx", fs.statSync(path).mode & 0o777));
     made = true;
+    half(part);
     from = await connect(true);
     await backup(from.made, part);
     fs.renameSync(part, to);
+    half(to);
   } catch {
     if (made) fs.rmSync(part, { force: true });
     throw failed();

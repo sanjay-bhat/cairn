@@ -292,3 +292,138 @@ create table notes (id integer primary key, loan_id integer not null) strict;
         "{said}"
     );
 }
+
+/// A migration that never ends: nine sums of a hundred rows each. All of what it adds is in the
+/// migration, so its tables have rows here too.
+#[cfg(unix)]
+fn endless() -> String {
+    let rows: Vec<String> = (1..=100).map(|i| format!("({i}, {i})")).collect();
+    let more: Vec<String> = (1..8)
+        .map(|i| format!("join t t{i} on t{i}.a >= 0"))
+        .collect();
+    format!(
+        "create table t (id integer primary key, a integer not null) strict;\ninsert into t (id, a) values {};\ncreate table n (c integer not null) strict;\ninsert into n (c) select count(*) from t t0 {};\n",
+        rows.join(", "),
+        more.join(" ")
+    )
+}
+
+/// The processes that `parent` started.
+#[cfg(unix)]
+fn children(parent: u32) -> Vec<String> {
+    let out = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut words = l.split_whitespace();
+            let (own, of) = (words.next()?, words.next()?);
+            (of == parent.to_string()).then(|| own.to_string())
+        })
+        .collect()
+}
+
+/// Nothing outlives the command that started it, whose caller was told that it failed: not one
+/// that works out plans, nor one that changes the database (Phase 7's audit, 7-4).
+#[test]
+#[cfg(unix)]
+fn what_a_command_started_is_over_when_it_is() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let Some(shop) = Shop::new("endless", "") else {
+        return;
+    };
+    let good = shop.beside();
+    shop.write("db/0002-endless.sql", &endless());
+    for args in [["db", "plans"].as_slice(), &["db", "migrate", "--apply"]] {
+        for signal in ["-TERM", "-KILL"] {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_cairn"))
+                .args(args)
+                .current_dir(&shop.dir)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let end = Instant::now() + Duration::from_secs(20);
+            // By then the database was copied, and the migration is running.
+            let copied = || shop.beside().iter().any(|n| n.contains(".db.backup-"));
+            // The version is asked first, of a process of its own. The one that works is the one
+            // that stays.
+            let node = loop {
+                assert!(Instant::now() < end, "{args:?}: it never began");
+                std::thread::sleep(Duration::from_millis(300));
+                let now = children(child.id());
+                let began = args[1] == "plans" || copied();
+                std::thread::sleep(Duration::from_millis(700));
+                if let Some(same) = children(child.id()).into_iter().find(|p| now.contains(p)) {
+                    if began {
+                        break same;
+                    }
+                }
+            };
+            let own = child.id().to_string();
+            assert!(Command::new("kill")
+                .args([signal, &own])
+                .status()
+                .unwrap()
+                .success());
+            child.wait().unwrap();
+            let there = || {
+                let asked = Command::new("ps")
+                    .args(["-o", "stat=", "-p", &node])
+                    .output();
+                let stat = String::from_utf8_lossy(&asked.unwrap().stdout)
+                    .trim()
+                    .to_string();
+                !stat.is_empty() && !stat.starts_with('Z')
+            };
+            let end = Instant::now() + Duration::from_secs(10);
+            while there() {
+                if Instant::now() > end {
+                    let _ = Command::new("kill").args(["-KILL", &node]).status();
+                    panic!("{args:?}: it goes on after {signal}");
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            // SQLite puts its own two right, when the database is next opened.
+            let mut left = shop.beside();
+            left.retain(|n| !n.ends_with("-wal") && !n.ends_with("-shm"));
+            assert_eq!(left, good, "{args:?} left something after {signal}");
+        }
+    }
+}
+
+/// Plans are worked out on tables with nothing in them, so what takes long is a migration.
+#[test]
+#[cfg(unix)]
+fn plans_that_take_too_long_are_given_up_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(shop) = Shop::new("forever", "") else {
+        return;
+    };
+    shop.write("db/0002-endless.sql", &endless());
+    // The same program with a second in place of a minute.
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    shop.write(
+        "sooner.sh",
+        &format!("#!/bin/sh\ncase \"$1\" in --version) exec \"{node}\" --version;; esac\nsed 's/const DB_PLANS_MS = 60_000;/const DB_PLANS_MS = 1_000;/' > sooner.mjs\nexec \"{node}\" sooner.mjs\n"),
+    );
+    let sooner = shop.dir.join("sooner.sh");
+    std::fs::set_permissions(&sooner, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["db", "plans"])
+        .current_dir(&shop.dir)
+        .env("CAIRN_NODE", &sooner)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.starts_with(
+            "error: after 1 seconds `0002-endless` was still running, so this gave up\nhelp: "
+        ),
+        "{said}"
+    );
+}

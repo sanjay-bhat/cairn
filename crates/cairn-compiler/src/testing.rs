@@ -492,8 +492,11 @@ if (isMainThread) {
   const gone = async () => {
     if (leaving) return;
     leaving = true;
-    try { await worker.terminate(); } catch {}
+    // One that is asking SQLite, a migration above all, can't be stopped until it has its
+    // answer, and neither can a process that waits for it.
+    const stopped = await Promise.race([worker.terminate().then(() => true, () => true), new Promise((late) => setTimeout(late, 1000, false))]);
     try { rmSync(new URL("./", import.meta.url), { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch {}
+    if (!stopped) process.kill(process.pid, "SIGKILL");
     process.exit(3);
   };
   process.stdin.on("end", gone).on("close", gone).on("error", gone);

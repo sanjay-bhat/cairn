@@ -17,6 +17,7 @@ use super::lexer::Lexed;
 use super::schema::{same, ForeignKey, Schema, Table};
 use super::{At, Fault, SqlError};
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Whose a table's rows are, as a migration says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +127,57 @@ pub struct Fall {
     /// it needs a `unique` on.
     pub better: Option<(String, String)>,
 }
+
+/// What every foreign key does when a row it refers to goes or changes. It is worked out once,
+/// when a statement first asks, and so is what comes of a change to each table: a schema may have
+/// thousands of keys, and a program thousands of statements that ask (Phase 7's audit, 7-3).
+#[derive(Debug, Default)]
+pub(super) struct Falls {
+    /// Every table's name in small letters, and where it is among them.
+    tables: Vec<String>,
+    places: HashMap<String, usize>,
+    keys: Vec<FallKey>,
+    /// The keys that do something when a row of a table is deleted, by that table.
+    deleted: HashMap<usize, Vec<usize>>,
+    /// And when one of its columns is changed, by both.
+    changed: HashMap<(usize, usize), Vec<usize>>,
+    /// What was found from each table so far: when a row of it is deleted (`None`), or this
+    /// column is changed.
+    found: Mutex<Found>,
+}
+
+type Found = HashMap<(usize, Option<usize>), Option<Fell>>;
+
+/// Which key makes a change fall on rows that may be anybody's, and how it says so.
+#[derive(Clone, Copy, Debug)]
+struct Fell {
+    key: usize,
+    /// The table it refers to.
+    to: usize,
+    does: &'static str,
+    given: bool,
+}
+
+/// One foreign key, its columns by number.
+#[derive(Clone, Debug)]
+struct FallKey {
+    from: usize,
+    /// Which of that table's keys it is.
+    nth: usize,
+    /// Its columns, each with the one it refers to.
+    columns: Vec<(usize, Option<usize>)>,
+    /// Whether the rows it is of are owned, and then whether a row it finds is always the same
+    /// owner's as the one it refers to.
+    held: bool,
+    same: bool,
+    /// Whether `set default` on it gives the row to somebody.
+    gives: bool,
+    on_delete: OnChange,
+    on_update: OnChange,
+}
+
+/// What happens to the rows of a table: they are deleted, or these columns are changed.
+type Change = Option<Vec<usize>>;
 
 /// Each owned table by its name in small letters: which column says whose a row is, what that
 /// column holds, and the owner's type.
@@ -437,6 +489,59 @@ impl Schema {
             self.link(table, &mut links, 0);
         }
         self.links = Some(links);
+        self.falls = OnceLock::new();
+    }
+
+    /// What each of its foreign keys does to other rows, for `owe_falls`.
+    fn all_falls(&self) -> Falls {
+        let mut all = Falls::default();
+        for table in self.tables() {
+            let name = table.name.to_ascii_lowercase();
+            all.places.insert(name.clone(), all.tables.len());
+            all.tables.push(name);
+        }
+        for (from, table) in self.tables().enumerate() {
+            let held = self.held(table);
+            for (nth, key) in table.foreign_keys.iter().enumerate() {
+                let place = all.places.get(&key.table.to_ascii_lowercase()).copied();
+                let Some((place, to)) = place.zip(self.table(&key.table)) else {
+                    continue;
+                };
+                let theirs = match key.to.is_empty() {
+                    true => &to.primary_key,
+                    false => &key.to,
+                };
+                let columns = key.columns.iter().zip(theirs);
+                let columns: Vec<(usize, Option<usize>)> = columns
+                    .filter_map(|(own, name)| Some((table.column(own)?, to.column(name))))
+                    .collect();
+                let n = all.keys.len();
+                if !matches!(key.on_delete, OnChange::NoAction | OnChange::Restrict) {
+                    all.deleted.entry(place).or_default().push(n);
+                }
+                if !matches!(key.on_update, OnChange::NoAction | OnChange::Restrict) {
+                    for theirs in columns.iter().filter_map(|c| c.1).collect::<HashSet<_>>() {
+                        all.changed.entry((place, theirs)).or_default().push(n);
+                    }
+                }
+                let link = held.as_ref().map(|h| h.link);
+                all.keys.push(FallKey {
+                    from,
+                    nth,
+                    held: held.is_some(),
+                    same: held
+                        .as_ref()
+                        .is_some_and(|h| self.same_owner(key, table, h, to)),
+                    gives: link.is_some_and(|l| {
+                        table.columns[l].default && columns.iter().any(|c| c.0 == l)
+                    }),
+                    columns,
+                    on_delete: key.on_delete,
+                    on_update: key.on_update,
+                });
+            }
+        }
+        all
     }
 
     fn link(&self, table: &Table, links: &mut Links, deep: usize) -> Option<(usize, Role, String)> {
@@ -498,18 +603,6 @@ impl Schema {
                 && !to.columns[at].collated
                 && (known || at == other.link && held.role == other.role)
         })
-    }
-
-    /// Each foreign key by the table it refers to, in small letters, with the one it is of.
-    fn referring(&self) -> HashMap<String, Vec<(&Table, &ForeignKey)>> {
-        let mut all: HashMap<String, Vec<(&Table, &ForeignKey)>> = HashMap::new();
-        for from in self.tables() {
-            for key in &from.foreign_keys {
-                let to = all.entry(key.table.to_ascii_lowercase()).or_default();
-                to.push((from, key));
-            }
-        }
-        all
     }
 
     /// The key to have in place of `key`, which would keep a row of `from` and the one of `to`
@@ -832,63 +925,53 @@ impl Checker<'_> {
         }
     }
 
-    /// Notes the owned tables whose rows change with those of `table`, `deleted` or with these
-    /// columns `set`, by what their foreign keys do then, but for rows that are sure to be the
-    /// same owner's. Whose the rows of `table` are is noted already.
+    /// Notes an owned table whose rows change with those of `table`, `deleted` or with these
+    /// columns `set`, by what a foreign key does then, unless they are sure to be the same
+    /// owner's. Whose the rows of `table` are is noted already. The first is enough: nothing
+    /// ties such rows to an owner, so a statement with one is refused, or is everybody's.
     pub(super) fn owe_falls(&mut self, table: &Table, at: Span, set: Option<Vec<usize>>) {
         let schema = self.schema;
-        let referring = schema.referring();
-        let own = schema.held(table).is_some();
-        let mut waiting: Vec<(&Table, Option<Vec<usize>>, bool)> = vec![(table, set, own)];
-        // What has been followed from each table: whether its rows are deleted, and which of
-        // its columns are changed, by any way there.
-        let mut seen: HashMap<(&str, bool), (bool, HashSet<usize>)> = HashMap::new();
-        while let Some((to, set, own)) = waiting.pop() {
-            let known = seen.entry((&to.name, own)).or_default();
-            let set = match set {
-                None if std::mem::replace(&mut known.0, true) => continue,
-                None => None,
-                Some(set) if set.iter().all(|c| known.1.contains(c)) => continue,
-                Some(set) => {
-                    known.1.extend(set);
-                    Some(known.1.iter().copied().collect())
-                }
-            };
-            let keys = referring.get(&to.name.to_ascii_lowercase());
-            for (from, key) in keys.into_iter().flatten().copied() {
-                let Some((changed, does)) = follow(key, from, to, &set) else {
-                    continue;
-                };
-                let Some(held) = schema.held(from) else {
-                    waiting.push((from, changed, false));
-                    continue;
-                };
-                // `set default` on the owner's own column gives the row to that one.
-                let given = does.ends_with("set default")
-                    && from.columns[held.link].default
-                    && changed.as_ref().is_some_and(|c| c.contains(&held.link));
-                if own && !given && schema.same_owner(key, from, &held, to) {
-                    waiting.push((from, changed, true));
-                    continue;
-                }
-                self.note(Tie {
-                    at: self.lx.at(at),
-                    reach: Reach::Falls,
-                    table: from.name.clone(),
-                    column: from.columns[held.link].name.clone(),
-                    through: None,
-                    owner: held.owner.clone(),
-                    holes: Vec::new(),
-                    named: None,
-                    filter: Filter::No,
-                    falls: Some(Fall {
-                        key: format!("{}.{}", from.name, key.columns.join(", ")),
-                        does,
-                        better: schema.better(key, from, &held, to).filter(|_| !given),
-                    }),
-                });
-            }
+        // A migration's own statements are for everybody's rows, and it isn't read to its end.
+        if schema.links.as_ref().is_none_or(|l| l.is_empty()) {
+            return;
         }
+        let falls = schema.falls.get_or_init(|| Arc::new(schema.all_falls()));
+        let Some(&place) = falls.places.get(&table.name.to_ascii_lowercase()) else {
+            return;
+        };
+        let own = schema.held(table).is_some();
+        let fell = match set {
+            None => falls.first(place, None, own),
+            Some(set) => set
+                .into_iter()
+                .find_map(|c| falls.first(place, Some(c), own)),
+        };
+        let Some(fell) = fell else { return };
+        let one = &falls.keys[fell.key];
+        let table = |n: usize| {
+            schema
+                .table(&falls.tables[n])
+                .expect("it is one of its own")
+        };
+        let (from, to) = (table(one.from), table(fell.to));
+        let key = &from.foreign_keys[one.nth];
+        let held = schema.held(from).expect("it is owned");
+        self.note(Tie {
+            at: self.lx.at(at),
+            reach: Reach::Falls,
+            table: from.name.clone(),
+            column: from.columns[held.link].name.clone(),
+            through: None,
+            owner: held.owner.clone(),
+            holes: Vec::new(),
+            named: None,
+            filter: Filter::No,
+            falls: Some(Fall {
+                key: format!("{}.{}", from.name, key.columns.join(", ")),
+                does: fell.does,
+                better: schema.better(key, from, &held, to).filter(|_| !fell.given),
+            }),
+        });
     }
 
     /// `set customer = ...` on an owned table: the row is given to whoever that is.
@@ -960,45 +1043,87 @@ fn written(name: &str) -> String {
     }
 }
 
-/// What `key`, a foreign key of `from`, does when rows of `to` are deleted, or have the columns
-/// `set` changed: which of `from`'s columns that changes (`None`: its rows are deleted), and
-/// how the key says so. `None` if it does nothing.
-#[allow(clippy::type_complexity)]
-fn follow(
-    key: &ForeignKey,
-    from: &Table,
-    to: &Table,
-    set: &Option<Vec<usize>>,
-) -> Option<(Option<Vec<usize>>, &'static str)> {
-    let columns = |names: &[String]| names.iter().map(|n| from.column(n)).collect::<Vec<_>>();
-    let own: Vec<Option<usize>> = columns(&key.columns);
-    let Some(set) = set else {
-        let all = Some(own.iter().flatten().copied().collect());
-        return match key.on_delete {
-            OnChange::NoAction | OnChange::Restrict => None,
-            OnChange::Cascade => Some((None, "on delete cascade")),
-            OnChange::SetNull => Some((all, "on delete set null")),
-            OnChange::SetDefault => Some((all, "on delete set default")),
-        };
-    };
-    let theirs = match key.to.is_empty() {
-        true => &to.primary_key,
-        false => &key.to,
-    };
-    let hit = |name: &String| to.column(name).is_some_and(|c| set.contains(&c));
-    if !theirs.iter().any(hit) {
-        return None;
+impl Falls {
+    /// The first key found by which deleting a row of `table`, or changing `column` of one, falls
+    /// on rows that may be anybody's. `own` says whether that row is known to be its owner's.
+    fn first(&self, table: usize, column: Option<usize>, own: bool) -> Option<Fell> {
+        let asked = (table, column);
+        let found = || self.found.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = found().get(&asked).copied();
+        known.unwrap_or_else(|| {
+            let fell = self.follow(table, column.map(|c| vec![c]), own);
+            found().insert(asked, fell);
+            fell
+        })
     }
-    let all = own.iter().flatten().copied().collect();
-    match key.on_update {
-        OnChange::NoAction | OnChange::Restrict => None,
-        OnChange::Cascade => {
-            let changed = own.iter().zip(theirs).filter(|(_, name)| hit(name));
-            let changed = changed.filter_map(|(c, _)| *c).collect();
-            Some((Some(changed), "on update cascade"))
+
+    fn follow(&self, table: usize, set: Change, own: bool) -> Option<Fell> {
+        let mut waiting: Vec<(usize, Change, bool)> = vec![(table, set, own)];
+        // What has been followed from each table: whether its rows are deleted, and which of
+        // its columns are changed, by any way there. Each is followed once.
+        let mut seen: HashMap<(usize, bool), (bool, HashSet<usize>)> = HashMap::new();
+        while let Some((to, set, own)) = waiting.pop() {
+            let known = seen.entry((to, own)).or_default();
+            let set = match set {
+                None if std::mem::replace(&mut known.0, true) => continue,
+                None => None,
+                Some(mut set) => {
+                    set.retain(|c| known.1.insert(*c));
+                    Some(set)
+                }
+            };
+            for n in self.of(to, &set) {
+                let key = &self.keys[n];
+                let (changed, does) = key.follow(&set);
+                // `set default` on the owner's own column gives the row to that one.
+                let given = key.gives && does.ends_with("set default");
+                if key.held && !(own && key.same && !given) {
+                    return Some(Fell {
+                        key: n,
+                        to,
+                        does,
+                        given,
+                    });
+                }
+                waiting.push((key.from, changed, key.held));
+            }
         }
-        OnChange::SetNull => Some((Some(all), "on update set null")),
-        OnChange::SetDefault => Some((Some(all), "on update set default")),
+        None
+    }
+
+    /// The keys that do something then, in the order the migrations have them.
+    fn of(&self, table: usize, set: &Change) -> Vec<usize> {
+        let Some(set) = set else {
+            return self.deleted.get(&table).cloned().unwrap_or_default();
+        };
+        let by = |c: &usize| self.changed.get(&(table, *c));
+        let mut keys: Vec<usize> = set.iter().filter_map(by).flatten().copied().collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
+}
+
+impl FallKey {
+    /// What this does then to the rows it is of, and how it says so.
+    fn follow(&self, set: &Change) -> (Change, &'static str) {
+        let all = || Some(self.columns.iter().map(|c| c.0).collect());
+        let Some(set) = set else {
+            return match self.on_delete {
+                OnChange::SetNull => (all(), "on delete set null"),
+                OnChange::SetDefault => (all(), "on delete set default"),
+                _ => (None, "on delete cascade"),
+            };
+        };
+        match self.on_update {
+            OnChange::SetNull => (all(), "on update set null"),
+            OnChange::SetDefault => (all(), "on update set default"),
+            _ => {
+                let hit = |c: &&(usize, Option<usize>)| c.1.is_some_and(|c| set.contains(&c));
+                let changed = self.columns.iter().filter(hit).map(|c| c.0).collect();
+                (Some(changed), "on update cascade")
+            }
+        }
     }
 }
 

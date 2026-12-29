@@ -505,6 +505,8 @@ Copied `data/lent.db` to `data/lent.db.backup-monday`: 29 KB, and the copy holds
 
 It changes nothing in the database, and it works when your program doesn't build, which is roughly when you'll want one. The database it copies is the one in the folder you run it in, so run it on the server. If that has only your built program, it needs three things more: Node, `cairn-lang`, and your `cairn.toml` in the folder that `data` is in. It reads nothing else of the project.
 
+No program can open a copy that is beside the database, whatever folder you grant it: a copy is everybody's rows with none of the locks. Put one in another folder and it is a file like any other, so don't grant that folder to anything you wouldn't hand the database.
+
 Then put it on another machine. A backup beside the thing it backs up is company for it, not safety. And nothing here runs it every night: that is `cron`'s job, or a calendar's, and either has a better memory than you.
 
 To go back to one, stop the service, move the database and every file SQLite keeps beside it out of the way, and copy the backup to where the database was. Those files matter: `lent.db-wal` can hold the newest saves, and left where it is, it would add them to the backup:

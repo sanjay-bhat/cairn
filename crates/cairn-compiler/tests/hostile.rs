@@ -324,6 +324,43 @@ fn more_parameters_or_fields_than_an_engine_takes_are_refused_by_the_build() {
     assert_eq!(errors[0].0, "C0301", "{errors:?}");
 }
 
+/// Each statement that deletes asks what falls on others' rows with it, and each of these keys
+/// has to be followed to say so (Phase 7's audit, 7-3).
+#[test]
+fn thousands_of_statements_over_thousands_of_foreign_keys() {
+    let key = |i: usize, j: usize| {
+        let to = (i * 7 + j) % (i + 1);
+        format!(
+            "foreign key (own, a) references t{to} (own, a) on delete cascade on update cascade"
+        )
+    };
+    let table = |i: usize, keys: &str| {
+        format!("create table t{i} (id integer primary key, own integer not null, a integer, unique (own, a){keys}) strict;\n-- owned: t{i}.own by Customer")
+    };
+    let text = table(0, "")
+        + "\n"
+        + &lines(400, |i| {
+            table(i + 1, &format!(", {}", list(6, |j| key(i, j))))
+        });
+    let migration = Migration {
+        number: 1,
+        name: "0001-tables",
+        text: &text,
+    };
+    let schema = Schema::from_migrations(&[migration]).unwrap();
+    let start = Instant::now();
+    for i in 0..4_000 {
+        let sql = match i % 2 {
+            0 => format!("delete from t{} where own = ", i % 5),
+            _ => format!("update t{} set a = {i} where own = ", i % 5),
+        };
+        let parts = [Part::Text(&sql), Part::Hole];
+        assert_eq!(check_query(&schema, &parts).unwrap().owned.len(), 1);
+    }
+    let took = start.elapsed();
+    assert!(took < LIMIT, "{took:?} for 4,000 statements");
+}
+
 #[test]
 fn a_thousand_copies_of_a_long_function_are_refused_by_the_build() {
     let mut source = String::new();

@@ -6561,3 +6561,40 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **And six times it was the test.** It took a table found by an index for each side of an `or` for one read whole, and twice what a query in brackets gives for a table. It didn't know the second wording Cairn has for SQLite's hidden row number, nor that Cairn won't look past a table for an outer one of the same name. And an `update` that joins a column's texts into that same column outgrew the longest text SQLite takes.
 - **Checked.** With the old command put back, the corrected test still fails on 601 and on 625.
 - **Decided.** An index counts only if fewer tables are read whole than before, whichever they are. And a pull request's commit isn't pushed to the working branch by itself again.
+
+## 2026-12-29: what older programs still do
+
+- **Attempt.** Decision 0138 wants the programs of older releases built on every push. The repository has them already: each release's tag holds its corpus, its examples, its film app and its guides. What is the same today is tested today, so only what was changed or taken away since is tried.
+- **What happened.** Nine programs were left of nine releases, and all do what they did. The first run had complaints, and none was a break. Most were from a time when Cairn could check a call to a model and not build one, so nobody can have such a program. One was a test that v0.1.0 skipped, for want of a grant, and that runs and passes now.
+- **What it is really for.** When a change to the compiler breaks a program of the corpus, the easy way out is to change the program. From now on that fails, since the old one is still tried.
+- **Checked.** A stand-in for `cairn` that refuses everything fails it, and so does one that prints something else.
+
+## 2026-12-29: a disguise that stayed in the drawer
+
+- **Attempt.** The list for `0.2` says that a `ToString` without `public` counts when it is called and not when the value is printed, and that a warning could come sooner. It looked like tidying.
+- **What happened.** Then came the question of why anybody writes a `ToString`: often to leave a field out. `record Login(string User, string Password)` with one that says only the user printed the password, and `login.ToString()` had looked right. A `Secret<string>` was never shown.
+- **Decided.** A warning (C0322, decision 0139), with `public` as its fix, and none for one marked `private`. Which of the two gives way is for `0.2`.
+- **Found beside it.** A `CompareTo` without `public` does count. And a record that holds a function can't be printed, except that a `ToString` which printing doesn't use was enough to let it through. Both are on the list for `0.2`.
+
+## 2026-12-29: 68, and a front page that was behind again
+
+- **Attempt.** Phase 7's readiness score, by a fresh agent that used v0.1.9 as a stranger would: a help-desk agent, a tool server, a program for logs, 19 of the LeetCode sample. 68 of 100, from 59.
+- **What happened.** It also read the pages. The README told people to build v0.1.3, which all three published High holes are in. The home page called files and evals "soon", with four milestones built and released. `llms.txt` told coding agents there were no evals.
+- **Why the home page.** It counted a milestone as done when its plan said "Built and reviewed", and Phase 7's said "Built". The score before this one had found the same thing in Phase 6, and the words were put right then, not the rule. The page is made from what is on `main`, so now built is enough.
+- **Why the README.** Nobody looked at the number again. A check does now (`scripts/check-install-version.py`): it has to be the newest release, or the next.
+- **Two messages that sent people the wrong way.** One `let` before a class's field gave an error for itself and one for every use of the field, a dozen in all. It is one error now, with its fix. And `[0, ..xs]` said "a range needs integers", which is true and no help to somebody who wanted two lists joined.
+- **Found beside it.** Seven copies of the film shop had been running on the maintainer's laptop since the evening before. Its test stops the shop in a `finally`, which a script that is stopped from outside never reaches.
+
+## 2026-12-29: the copy beside the vault, and seven more
+
+- **Attempt.** Phase 7's security audit, by a fresh agent: a High, three Mediums, a Low and a note. Nothing got out of a folder it was granted, past a host it was granted, or to another customer's rows through SQL. What failed stood beside those.
+- **The High.** A program may be granted `./data` and not the database in it, and `Std.Fs` holds the database back. It didn't hold back the copies that `cairn db migrate` and `cairn db backup` leave beside it, which hold the same rows. A lock on the vault, and yesterday's vault next to it with the door open. Copies are held back now by the names they are given, for reading, listing, writing and deleting.
+- **A key in pieces, for the fourth time.** A model's service that repeats the key it was sent has it taken out of its answer. In an answer that comes a few letters at a time, no piece holds a key, and the arguments of a tool call were joined afterwards and not looked at again. The whole is looked at now. The test puts a key in every place an answer has, for every way of asking, whole and in pieces of three sizes, so the next way of asking starts with it.
+- **A question asked a million times.** Whether a deletion reaches other people's rows through foreign keys was worked out anew for each statement. 1,000 deletes over 3,000 keys took 32 seconds. The answer depends on the tables and not on the statement, so it is kept: 0.1 seconds.
+- **The new way was held to the old one.** Random projects were given to both compilers, some 30,000 statements in all. The two said the same of each, except which of two keys a message names first.
+- **What outlived its command.** `cairn db plans` ran a project's migrations with no limit, and went on after `cairn` was killed. So did `migrate --apply`, whose caller had been told that it failed. Nothing can interrupt SQLite, so a thread beside it now ends the process. It takes the half-made file along, unless the change is being saved at that moment.
+- **Then what the audit hadn't covered.** A safety check had stopped its agent before it could look at how the commands write their own files. So that was looked at next, and it was the second High. `cairn build` puts `p.wasm` beside a project's `cairn.toml`. A copied project can bring a link of that name, and the build wrote through it, wherever it led. The module holds the project's own text, and a list of SSH keys is read line by line. So a stranger's line in a module can be a stranger's key in the list. No command writes through a link now.
+- **And two more that lived on.** A test that waits for an endless migration, and a snippet in a loop, when `cairn` was killed.
+- **Checked.** Each fix was taken out again to see its test fail. The slow project ran against the old compiler, and took 43 seconds of the 20 it is allowed.
+- **Accepted.** A grant to write may name `evals` and `recordings`. They are data, and whoever grants them says so by name. The threat model now says what that lets a program change.
+- **A proof that depended on the machine.** GitHub said that a backup's one look at the database could be taken out with no test failing. The test copied a database that somebody saved to without a pause, and expected the copy never to end without the look. On a quick machine it ended between two saves. A new test saves once in the middle of the copy, on any machine, and looks for that row in it.

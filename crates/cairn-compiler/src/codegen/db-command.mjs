@@ -53,9 +53,63 @@ const dbHelp = ({ name, message }, given) => {
   return name === "Unavailable" || name === "Refused" ? `the file is \`${given.shown}\`, which \`[database]\` in \`cairn.toml\` names` : undefined;
 };
 
+// What a thread beside this one does, since nothing here can interrupt SQLite. It ends the
+// process when the command that started it is gone, whose caller was told that it failed: a
+// migration would be applied after that, or hold the database for as long as it runs. What it
+// was making goes with it (`half`), but for the copy of a database that is being changed. And
+// after `limit` milliseconds, if there is one, it says why, in `late`, by how many migrations
+// were through. `bell` has that number, and which came first: that the change is being saved
+// (1), or that this ends it (2). Its own text is run, so it can use nothing from outside.
+const dbAttends = () => {
+  const { workerData, parentPort, receiveMessageOnPort } = require("node:worker_threads");
+  const { parent, limit, bell, late } = workerData;
+  const { rmSync, writeSync } = require("node:fs");
+  // Windows keeps the number of a parent that is gone.
+  const gone = () => {
+    if (process.ppid !== parent) return true;
+    try {
+      return !process.kill(parent, 0);
+    } catch (e) {
+      return e.code === "ESRCH";
+    }
+  };
+  const began = performance.now();
+  const still = new Int32Array(new SharedArrayBuffer(4));
+  let half = null;
+  parentPort.postMessage(0);
+  for (;;) {
+    for (let m; (m = receiveMessageOnPort(parentPort)) !== undefined; ) half = m.message;
+    const over = limit !== null && performance.now() - began > limit;
+    if (over || gone()) {
+      try {
+        if (over) writeSync(2, late[Atomics.load(bell, 0)] ?? late.at(-1));
+        if (Atomics.compareExchange(bell, 1, 0, 2) === 1) half = null;
+        for (const left of half === null ? [] : ["", "-journal", "-wal", "-shm"]) rmSync(`${half}${left}`, { force: true });
+      } catch {}
+      process.kill(process.pid, "SIGKILL");
+    }
+    Atomics.wait(still, 0, 0, 100);
+  }
+};
+const dbAttended = async (limit = null, late = []) => {
+  const { Worker } = await import("node:worker_threads");
+  const bell = new Int32Array(new SharedArrayBuffer(8));
+  const watcher = new Worker(`(${dbAttends})()`, { eval: true, env: {}, execArgv: [], workerData: { parent: process.ppid, limit, bell, late } });
+  await new Promise((go) => watcher.once("message", go));
+  // It is no reason to go on once the rest is done.
+  watcher.unref();
+  return {
+    half: (file) => watcher.postMessage(file),
+    next: () => Atomics.add(bell, 0, 1),
+    // It has begun to end this one, and what was made is going.
+    saving: () => void (Atomics.compareExchange(bell, 1, 0, 1) === 2 && Atomics.wait(bell, 1, 2)),
+  };
+};
+
 const dbMigrate = async (asked) => {
   const { file, root, shown, folder, migrations, apply, json } = asked;
-  const given = { file, root, migrations, open: dbOpen };
+  const { half, saving } = await dbAttended();
+  const given = { file, root, migrations, open: dbOpen, half, saving };
   const names = (list) => list.map(({ number, name }) => ({ number, name }));
   const about = (list) => migrations.filter((m) => list.some((other) => other.number === m.number));
   const row = (word, m) => `  ${word}  ${m.name}`;
@@ -152,13 +206,20 @@ const dbBackup = async (asked) => {
 // it plans as it does for a database that was never analysed, which is how a program's is.
 // Its words for a plan are its own, and may change with a version, so this warns and never
 // fails; and an index is only named once SQLite, with it there, no longer reads the table.
+const DB_PLANS_MS = 60_000;
 const dbPlans = async ({ queries, migrations, reserved, json }) => {
+  const after = `${DB_PLANS_MS / 1000} seconds`;
+  const { next } = await dbAttended(DB_PLANS_MS, [
+    ...migrations.map((m) => `error: after ${after} \`${plain(m.name)}\` was still running, so this gave up\nhelp: the migrations are run here in memory, on tables with no rows but those they add: one that takes so long is more than a migration should do\n`),
+    `error: after ${after} not every query had been looked at, so this gave up\n`,
+  ]);
   let c;
   let keyed;
   let bare;
   try {
     const Database = dbClass(await dbDriver(dbOpen));
-    const made = (keys) => dbInMemory(Database, migrations, { reads: false, limits: { attach: 0 }, guard: () => false, keys });
+    const made = (keys) => dbInMemory(Database, migrations, { reads: false, limits: { attach: 0 }, guard: () => false, keys, now: () => (keys && next(), 0n) });
+    // The first time around counts the migrations.
     c = keyed = await made(true);
     // The plan of an `insert` has all of each table that points at the one it adds to, and
     // SQLite reads that only while a row points at one that isn't there. So the tables an

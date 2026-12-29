@@ -1,0 +1,7 @@
+error[C0204]: a range needs integers, found `List<int>`
+  --> errors/C0204-spread-in-a-list.crn:3:16
+   |
+ 3 | let ys = [0, ..xs];
+   |                ^^ nothing is spread into a list
+   = note: lists are joined with `[[0], xs].SelectMany(x => x)`
+

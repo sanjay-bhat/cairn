@@ -1199,6 +1199,8 @@ fn not_ours(wasm: &Path) -> Option<PathBuf> {
         .or_else(|| unmarked(wasm.with_extension("d.mts"), "// Written by `cairn` from "))
 }
 
+const BUILD: &str = "cairn build";
+
 /// Writes `<name>.wasm` and its loader `<name>.mjs`, optimising with `wasm-opt` if it's
 /// installed. Returns the path of the loader.
 fn write_program(
@@ -1208,7 +1210,12 @@ fn write_program(
     docs: &dts::Docs,
     notes: &mut String,
 ) -> Result<PathBuf, String> {
-    let fail = |e: std::io::Error, p: &Path| format!("error: can't write {}: {e}", p.display());
+    // Before any of them is looked at, since looking follows a link.
+    for end in ["wasm", "mjs", "d.mts", "lines-in.map", "lines-out.map"] {
+        if let Some(why) = inside::is_link(&wasm_path.with_extension(end), BUILD) {
+            return Err(why);
+        }
+    }
     // A release build ships without its lines, as it does without its functions' names.
     let stripped;
     let wasm = if o.release {
@@ -1223,7 +1230,7 @@ fn write_program(
             theirs.display()
         ));
     }
-    std::fs::write(wasm_path, wasm).map_err(|e| fail(e, wasm_path))?;
+    inside::write(wasm_path, BUILD, wasm)?;
     if !o.no_opt {
         let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
         if let Some(note) = wasm_opt(wasm_path, o.release, &tool)? {
@@ -1235,18 +1242,15 @@ fn write_program(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let loader = wasm_path.with_extension("mjs");
-    std::fs::write(&loader, codegen::loader_js_for(&name, wasm)).map_err(|e| fail(e, &loader))?;
+    inside::write(&loader, BUILD, codegen::loader_js_for(&name, wasm))?;
     // The loader's types, `name.d.mts`, which TypeScript reads for `import "./name.mjs"`
     // (decisions 0049 and 0086).
     let types = wasm_path.with_extension("d.mts");
     let source = Path::new(&o.file)
         .file_name()
         .map_or(o.file.clone(), |f| f.to_string_lossy().into_owned());
-    std::fs::write(
-        &types,
-        dts::declarations(wasm, &source, dts::Shape::Loader, docs),
-    )
-    .map_err(|e| fail(e, &types))?;
+    let written = dts::declarations(wasm, &source, dts::Shape::Loader, docs);
+    inside::write(&types, BUILD, written)?;
     Ok(loader)
 }
 
@@ -1437,13 +1441,17 @@ fn tools_command(args: &[String]) -> Outcome {
     };
     let day = cairn_compiler::tools::day(seconds_now());
     let path = out.unwrap_or_else(|| format!("{server}.tools.crn"));
+    // Before what is there is read, since reading follows a link.
+    if let Some(why) = inside::is_link(Path::new(&path), "cairn tools").filter(|_| path != "-") {
+        return Outcome::fail(why);
+    }
     let exists = Path::new(&path).exists();
     let there = std::fs::read_to_string(&path).ok();
     match cairn_compiler::tools::command(server, &text, &day, &path, exists, there.as_deref()) {
         Ok((source, _)) if path == "-" => Outcome::ok(source),
-        Ok((source, said)) => match std::fs::write(&path, &source) {
+        Ok((source, said)) => match inside::write(Path::new(&path), "cairn tools", &source) {
             Ok(()) => Outcome::ok(said),
-            Err(e) => Outcome::fail(format!("error: can't write {path}: {e}")),
+            Err(why) => Outcome::fail(why),
         },
         Err(e) => Outcome::fail(format!("error: {e}")),
     }
@@ -1546,9 +1554,9 @@ fn types_command(args: &[String]) -> Outcome {
             )),
         };
     }
-    match std::fs::write(&path, written) {
+    match inside::write(Path::new(&path), "cairn types", written) {
         Ok(()) => Outcome::ok(format!("{notes}Wrote {path}.")),
-        Err(e) => Outcome::fail(format!("error: can't write {path}: {e}")),
+        Err(why) => Outcome::fail(notes + &why),
     }
 }
 

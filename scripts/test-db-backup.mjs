@@ -56,6 +56,24 @@ test("a database somebody saves to without a pause is copied, as it was at one m
   yes(then >= 40_000 && then < now, `the copy has ${then} rows, and the database ${now}`);
 });
 
+// The same with one save, made in the middle whatever the machine: on a quick one the copy
+// above can be done between two saves, and then says nothing of the look it is made by.
+test("what is saved in the middle of a copy isn't in it", async () => {
+  const root = await ready();
+  raw(root, "insert into people (name) with n (i) as (select 1 union all select i + 1 from n where i < 200) select hex(zeroblob(500)) from n");
+  let saves = 0;
+  const midway = (from, to) =>
+    sqlite.backup(from, to, {
+      rate: 5,
+      progress: () => {
+        if (saves++ === 0) raw(root, "insert into people (name) values ('late')");
+      },
+    });
+  const { name } = await copyOf(root, { open: copying(midway) });
+  yes(saves > 1, "the copy was made in one go, so nothing was saved in the middle");
+  same([people(root, name), people(root)], [200, 201]);
+});
+
 test("a database that keeps a journal is copied too, and one that is locked is waited for", async () => {
   const root = older(await ready());
   raw(root, "insert into people (name) values ('ann')");

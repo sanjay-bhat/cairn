@@ -7,11 +7,12 @@ use super::ast::{
 };
 use super::check::{no_column, Checker};
 use super::lexer::{lex, Lexed, HOLE};
-use super::owner::{Links, Owner};
+use super::owner::{Falls, Links, Owner};
 use super::parser::Parser;
 use super::{At, SqlError, MAX_COLUMNS, MAX_INDEXES, MAX_MIGRATION, MAX_TABLES};
 use crate::check::symbols::suggest;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, OnceLock};
 
 /// One file of `db/`.
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +90,8 @@ pub struct Schema {
     indexes: BTreeMap<String, Index>,
     /// Whose each owned table's rows are, once a migration has been read to its end.
     pub(super) links: Option<Links>,
+    /// What its foreign keys do to other rows, from the first statement that asks.
+    pub(super) falls: OnceLock<Arc<Falls>>,
     /// What was said of each table that had an owner in some migration, by its name then. One
     /// made anew by that name, however much later, says it again.
     once: HashMap<String, String>,

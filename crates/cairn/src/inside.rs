@@ -29,6 +29,31 @@ pub fn leads_out(e: &Error) -> bool {
     e.get_ref().is_some_and(|e| e.is::<LeadsOut>())
 }
 
+/// What to say of a link where `command` would write a file.
+pub fn is_link(path: &Path, command: &str) -> Option<String> {
+    let there = std::fs::symlink_metadata(path).ok()?;
+    there.file_type().is_symlink().then(|| {
+        format!(
+            "error: {} is a link, and `{command}` writes only a file of its own: take the link away",
+            path.display()
+        )
+    })
+}
+
+/// Writes what `command` made to `path`, and never through a link. A copied project brings its
+/// links with it, and one named as the file made of it could lead to `~/.ssh/authorized_keys`:
+/// what is written holds text that the project's author chose (Phase 7's audit, 7-7).
+pub fn write(
+    path: &Path,
+    command: &str,
+    made: impl AsRef<[u8]>,
+) -> std::result::Result<(), String> {
+    if let Some(why) = is_link(path, command) {
+        return Err(why);
+    }
+    std::fs::write(path, made).map_err(|e| format!("error: can't write {}: {e}", path.display()))
+}
+
 /// The text of the file at `path`, which has to be inside `folder`.
 pub fn read(folder: &Path, path: &Path) -> Result<String> {
     let mut text = String::new();

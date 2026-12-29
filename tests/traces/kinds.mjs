@@ -175,8 +175,10 @@ const CASES = {
       for (let id = 100; id < 340; id++) {
         const from = lines.length;
         await f.AddIn(id, BigInt(1 + (id % 3)), id % 2 === 0);
-        for (let i = 0; i < 100 && !lines.slice(from).some((l) => l.db === (id % 2 === 0 ? "insert" : "transaction")); i++) await new Promise((ok) => setTimeout(ok, 1));
+        // Its line comes when the database has answered, which takes a busy machine its time.
+        for (let i = 0; i < 5000 && !lines.slice(from).some((l) => l.db === (id % 2 === 0 ? "insert" : "transaction")); i++) await new Promise((ok) => setTimeout(ok, 1));
         const last = lines.slice(from).findLast((l) => l.db !== "select");
+        assert.ok(last, `nothing was said of ${id}`);
         said.set(id, last);
       }
       await settled();

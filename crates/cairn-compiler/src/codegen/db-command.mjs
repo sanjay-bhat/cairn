@@ -232,6 +232,8 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
       return out;
     };
     const same = (a, b) => a.kind === b.kind && a.called === b.called;
+    // How many tables or their indexes it reads from end to end, whatever for.
+    const whole = ({ sql }) => plan(sql).filter((r) => /^SCAN \w+/.test(r.detail) && !/ VIRTUAL TABLE /.test(r.detail)).length;
 
     const name = (n) => (reserved.includes(` ${low(n)} `) ? `"${n}"` : n);
     const index = (table, cols) => {
@@ -282,6 +284,9 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
       const is = (f) => same(f, wrong);
       const picked = [];
       let now = before;
+      let read = whole(q);
+      // Sorted by an index, it is still a read of the whole, and it stops early.
+      const fewer = !["sort", "made", "end"].includes(wrong.kind);
       c.exec("savepoint cairn_tries");
       try {
         for (const set of tries(q.looks, wrong)) {
@@ -292,20 +297,24 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
             c.exec(makes.at(-1));
           }
           const then = found(q);
-          const better = then.length < now.length && then.every((f) => now.some((b) => same(b, f))) && then.filter(is).length < now.filter(is).length;
+          const reads = whole(q);
+          // An index on one table can make SQLite read all of another, which is no better.
+          const better = then.length < now.length && then.every((f) => now.some((b) => same(b, f))) && then.filter(is).length < now.filter(is).length && (fewer ? reads < read : reads <= read);
           if (!better) c.exec("rollback to cairn_try");
           c.exec("release cairn_try");
           if (!better) continue;
           picked.push(...makes);
           now = then;
+          read = reads;
           if (!now.some(is)) break;
         }
         if (now.some(is)) return [];
-        // Of several, one may have been there for nothing.
+        // Of several, one may have been there for nothing: without it, nothing comes back.
         return picked.filter((makes) => {
           if (picked.length === 1) return true;
           c.exec(`drop index ${/^create index (\w+)/.exec(makes)[1]}`);
-          if (found(q).length <= now.length) return false;
+          const without = found(q);
+          if (without.every((f) => now.some((b) => same(b, f))) && without.length <= now.length && whole(q) <= read) return false;
           c.exec(makes);
           return true;
         });

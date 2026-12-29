@@ -148,7 +148,9 @@ fn an_index_is_named_only_where_it_ends_the_work_and_no_slow_query_is_called_qui
         "create table people (id integer primary key, name text not null, email text not null, town text not null, age integer not null) strict;
 create table loans (id integer primary key, person_id integer not null references people (id), made integer not null, what text not null) strict;
 create table notes (id integer primary key, loan_id integer not null references loans (id)) strict;
+create table bans (id integer primary key, person_id integer not null) strict;
 create index people_by_town_age on people (town, age);
+create index bans_by_person on bans (person_id);
 ",
     );
     let one = |on: &str| format!("`create index {on};` ends that");
@@ -199,6 +201,11 @@ create index people_by_town_age on people (town, age);
             "select id from loans where what = 'a' order by made limit 5",
             one("loans_by_what_made on loans (what, made)"),
         ),
+        // With one on both of its columns, SQLite reads every ban there is, each time.
+        (
+            "select id from loans where what = 'b' and person_id in (select person_id from bans)",
+            one("loans_by_what on loans (what)"),
+        ),
     ];
     let quick = [
         "select id from people where town = 'a' order by age limit 5",
@@ -248,7 +255,40 @@ create index people_by_town_age on people (town, age);
     shop.write("db/0002-indexes.sql", &indexes.join("\n"));
     let (_, said) = shop.cairn(&["db", "plans"]);
     assert!(
-        said.contains("19 queries, and 2 do more work") && !said.contains("create index"),
+        said.contains("20 queries, and 2 do more work") && !said.contains("create index"),
+        "{said}"
+    );
+}
+
+/// Two indexes may each end a thing of their own. One was once left out because the query had
+/// as much wrong without it as with it, and what was wrong was what that index had ended.
+#[test]
+fn an_index_is_left_out_only_if_nothing_comes_back_without_it() {
+    let Some(shop) = Shop::new("two", "") else {
+        return;
+    };
+    shop.write(
+        "db/0001-tables.sql",
+        "create table people (id integer primary key, name text not null, age integer not null) strict;
+create table loans (id integer primary key, person_id integer not null, what text not null) strict;
+create table notes (id integer primary key, loan_id integer not null) strict;
+",
+    );
+    let sql =
+        "select n.id from loans l left join people p on l.what = 'a' join notes n on p.age > 5";
+    shop.write("src/shared.crn", "");
+    shop.write(
+        "src/main.crn",
+        &format!("using Std.Db;\nuses Db;\n\nrecord Id(long Id);\nlet db = (await Db.Open())?;\nlet _ = await db.Query<Id>(\"{sql}\");\n"),
+    );
+    let (code, said) = shop.cairn(&["db", "plans"]);
+    assert_eq!(code, Some(0), "{said}");
+    let made =
+        "warning: this query makes an index of `loans` each time it runs, and throws it away\n";
+    let at = said.find(made).unwrap_or_else(|| panic!("{said}"));
+    assert_eq!(
+        said[at..].lines().nth(3),
+        Some("   = help: `create index loans_by_what on loans (what);` and `create index people_by_age on people (age);` end that"),
         "{said}"
     );
 }

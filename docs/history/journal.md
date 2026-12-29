@@ -6551,3 +6551,13 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **So it was tried.** The film shop's module, unchanged, in a small Swift program on a Mac with no web page: ready in 40 ms, a question in 0.17 seconds, and 1.6 with the engine's compiler off. A Mac isn't an iPhone, and nothing has run on one.
 - **A list with a mistake in it.** Each thing on the list was tried before it was written down. A record's own `ToString` seemed to be ignored, until the test was read again: it didn't say `public`. With `public` it works. Without it, calling it and printing the value give two different texts and nothing says so, and that is what went on the list. `Equals` is ignored with the word and without.
 - **Decided.** Phase 7, `0.2`, packages, Dolmen, `0.3`, two quiet weeks, 1.0, then the apps. No date.
+
+## 2026-12-29: number 601
+
+- **Attempt.** The pull request for `cairn db backup` and `cairn db plans` was green and approved, and couldn't be merged. The same commit had been pushed to the working branch too, the next push there cancelled that second run, and GitHub counts a cancelled check that is required as one that failed. So the cancelled one was started again.
+- **What happened.** It failed, on code that had passed. The test of `db plans` makes up its queries from the number of the run, and this run's number, 601, made two that no run before it had.
+- **It was right.** For "today's visits by people who are banned" the command named an index on the day and the person. With it SQLite finds the visits at once, and reads every ban there is to do so. One table read whole had become another. An index on the day alone does what was wanted.
+- **More numbers were tried on purpose.** 123 of them, 602 to 724. Number 625 found one more fault of the command: of two indexes it left one out as spare, because the query had as many things wrong without it as with it. They weren't the same things. Now an index is left out only if nothing comes back without it.
+- **And six times it was the test.** It took a table found by an index for each side of an `or` for one read whole, and twice what a query in brackets gives for a table. It didn't know the second wording Cairn has for SQLite's hidden row number, nor that Cairn won't look past a table for an outer one of the same name. And an `update` that joins a column's texts into that same column outgrew the longest text SQLite takes.
+- **Checked.** With the old command put back, the corrected test still fails on 601 and on 625.
+- **Decided.** An index counts only if fewer tables are read whole than before, whichever they are. And a pull request's commit isn't pushed to the working branch by itself again.

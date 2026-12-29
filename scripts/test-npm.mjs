@@ -412,7 +412,7 @@ try {
         [["tools", "tracker", "tracker.json"], "tracker.tools.crn"],
         [["tools", "tracker", "tracker.json", "-o", "src/t.crn"], "src/t.crn"],
       ]) {
-        const told = [nativeOn, oursOn].map((on) => {
+        const told = [[cairn], [process.execPath, npm]].map(([command, ...first]) => {
           const base = mkdtempSync(join(tmpdir(), "cairn-npm-link-"));
           for (const own of ["p", "p/one"]) {
             mkdirSync(join(base, own, "src"), { recursive: true });
@@ -422,7 +422,7 @@ try {
           cpSync(join(tooled, "tracker.json"), join(base, "p/tracker.json"));
           if (there !== null) writeFileSync(join(base, "outside"), there);
           symlinkSync(join(base, "outside"), join(base, "p", file));
-          const r = on(args, join(base, "p"));
+          const r = spawnSync(command, [...first, ...args], { cwd: join(base, "p"), encoding: "utf8", env: dated });
           const left = existsSync(join(base, "outside")) ? readFileSync(join(base, "outside"), "utf8") : null;
           if (left !== there) bad.push(`${args.join(" ")}: it wrote through ${file}, a link`);
           rmSync(base, { recursive: true });

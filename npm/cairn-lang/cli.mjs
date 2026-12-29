@@ -36,6 +36,13 @@ const typed = (s) =>
 // A path as the native command reports it: from where it was run, with `/`.
 const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 
+// Whether a link is where `command` would write a file of its own, and says so if one is.
+const isLink = (path, command, named = path) => {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  err(`error: ${named} is a link, and \`${command}\` writes only a file of its own: take the link away\n`);
+  return true;
+};
+
 let compiler;
 const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));
 
@@ -435,6 +442,11 @@ const commands = {
     err(reply.stderr);
     // A project's module goes in its folder, under the package's name; a file's beside it.
     const base = root ? join(root, reply.name) : join(dirname(resolve(target)), basename(target, ".crn"));
+    // A copied project brings its links with it, and one named as a file made of it could lead
+    // anywhere (Phase 7's audit, 7-7).
+    for (const end of ["wasm", "mjs", "d.mts"]) {
+      if (isLink(`${base}.${end}`, "cairn build", shown(`${base}.${end}`))) return 1;
+    }
     // Nor over a file that no build wrote, as the native command doesn't. A small module that
     // `wasm-opt` has been over may not say `cairn` anywhere: its loader beside it does.
     const loader = existsSync(`${base}.mjs`) && statSync(`${base}.mjs`).size > 0;
@@ -1016,6 +1028,8 @@ const commands = {
     const epoch = /^\s*-?\d+\s*$/.test(process.env.SOURCE_DATE_EPOCH ?? "") ? Number(process.env.SOURCE_DATE_EPOCH) : Math.floor(Date.now() / 1000);
     const day = new Date(epoch * 1000).toISOString().slice(0, 10);
     path ??= `${server}.tools.crn`;
+    // Before what is there is read, since reading follows a link.
+    if (path !== "-" && isLink(path, "cairn tools")) return 1;
     const exists = path !== "-" && existsSync(path);
     let there = null;
     try {
@@ -1060,6 +1074,7 @@ const commands = {
       err(`${reply.stderr}error: ${path} ${there === null ? "doesn't exist" : "is out of date"}: run \`cairn types ${target}\`\n`);
       return 1;
     }
+    if (isLink(path, "cairn types")) return 1;
     writeFileSync(path, reply.types);
     err(`${reply.stderr}Wrote ${path}.\n`);
     return 0;

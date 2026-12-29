@@ -43,15 +43,60 @@ const own = (o, k) => o !== null && typeof o === "object" && Object.hasOwn(o, k)
 
 /** What `run` takes. */
 const RUN_OPTIONS = ["grant", "budget", "inline", "record", "approve"];
-/**
- * Refuses an option that nobody reads. Each of these holds a program to something, so a misspelt
- * one held it to nothing and said so to nobody: with `aprove`, every call was made and no one
- * was asked (found on 29 December 2026).
- */
-function known(what, given, names) {
-  for (const key of Object.keys(given ?? {})) {
-    if (!names.includes(key)) throw new TypeError(`${what} has no \`${key}\`: it takes ${names.map((n) => `\`${n}\``).join(", ").replace(/, (?=[^,]*$)/, " and ")}`);
+/** What each of a runner's `tools` has. */
+const SERVER = ["declarations", "call", "live"];
+/** Whether `o` is `Object.prototype`, whichever realm's. */
+const root = (o) => Object.hasOwn(o, "isPrototypeOf");
+/** Every name an object has: its own, and those it has from a class or another object. */
+function namesOf(given) {
+  const names = new Set();
+  for (let o = given; o !== null && !root(o); o = Object.getPrototypeOf(o)) {
+    for (const name of Object.getOwnPropertyNames(o)) if (name !== "constructor" || o === given) names.add(name);
   }
+  return names;
+}
+
+/**
+ * What an object has by name, each read once, an inherited one too, since `given.steps` finds
+ * that. A `Map`, a list, a number or a promise nobody waited for has none of the names it seems
+ * to hold, so it is refused.
+ */
+function parts(what, given, like) {
+  const out = Object.create(null);
+  if (given === undefined || given === null) return out;
+  const tag = Object.prototype.toString.call(given);
+  // `import * as options` is `[object Module]`.
+  if (typeof given !== "object" || !["[object Object]", "[object Module]"].includes(tag) || typeof given.then === "function") {
+    throw new TypeError(`${what} takes an object, like \`${like}\``);
+  }
+  for (const name of namesOf(given)) out[name] = given[name];
+  return out;
+}
+
+/**
+ * The options in `given`, and an error for one that nobody reads. Each of these holds a program to
+ * something, so a misspelt one held it to nothing and said so to nobody: with `aprove`, every
+ * call was made and no one was asked (found on 29 December 2026). One that is `undefined` says
+ * nothing, whatever its name.
+ */
+function known(what, given, names, like) {
+  const out = parts(what, given, like);
+  for (const key of Object.keys(out)) {
+    if (names.includes(key)) continue;
+    if (out[key] !== undefined) throw new TypeError(`${what} has no \`${key}\`: it takes ${listed(names)}`);
+    delete out[key];
+  }
+  return out;
+}
+const listed = (names) => names.map((n) => `\`${n}\``).join(", ").replace(/, (?=[^,]*$)/, " and ");
+
+/** Whether `a` is `b` but for its case and one letter: left out, put in, changed or swapped. */
+function near(a, b) {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i++;
+  const rest = (s, by) => s.slice(i + by);
+  return x === y || rest(x, 1) === rest(y, 1) || rest(x, 1) === rest(y, 0) || rest(x, 0) === rest(y, 1) || (x[i] === y[i + 1] && x[i + 1] === y[i] && rest(x, 2) === rest(y, 2));
 }
 const day = () => {
   const e = process.env.SOURCE_DATE_EPOCH;
@@ -204,8 +249,7 @@ const pascal = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].t
  * work things out and print, and reach nothing.
  */
 export async function createRunner(options = {}) {
-  known("`createRunner`", options, ["tools", "checkMs"]);
-  const { tools, checkMs = CHECK_MS } = options;
+  const { tools, checkMs = CHECK_MS } = known("`createRunner`", options, ["tools", "checkMs"], "{ tools: {} }");
   if (!Number.isSafeInteger(checkMs) || checkMs < 1 || checkMs > MAX_MS) throw new TypeError(`\`checkMs\` is a whole number of milliseconds, from 1 to ${MAX_MS}`);
   // A `Map`, or a promise nobody waited for, has no keys either, and would be read as "no
   // tools". One from another realm (a test runner's) is a plain object of that realm.
@@ -216,7 +260,15 @@ export async function createRunner(options = {}) {
   for (const server of Object.keys(tools)) {
     const t = tools[server];
     if (typeof t?.declarations !== "string") throw new TypeError(`\`tools.${server}.declarations\` is the file \`cairn tools\` generated, as text`);
-    known(`\`tools.${server}\``, t, ["declarations", "call", "live"]);
+    // `live` holds each tool to what its server says now, and misspelt it held none. An object
+    // of a class of the host's may have parts of its own, which are left unread, so there only
+    // what looks like `live` is taken for a mistake.
+    const above = Object.getPrototypeOf(t);
+    const written = above === null || root(above);
+    for (const key of namesOf(t)) {
+      if (SERVER.includes(key) || !(written || near(key, "live")) || t[key] === undefined) continue;
+      throw new TypeError(`\`tools.${server}\` has no \`${key}\`: it takes ${listed(SERVER)}`);
+    }
     // Without one a runner checks and replays, which call nothing.
     if (t.call !== undefined && typeof t.call !== "function") throw new TypeError(`\`tools.${server}.call\` makes a tool call: (tool, argumentsJson) => answerJson`);
     servers.push({ server, owner: pascal(server), source: t.declarations, call: t.call, live: t.live, pins: pinsOf(t.declarations) });
@@ -260,8 +312,7 @@ export async function createRunner(options = {}) {
    * step it was made at, which `replay` answers from.
    */
   async function run(code, options = {}) {
-    known("`run`", options, RUN_OPTIONS);
-    return go(code, options, null);
+    return go(code, known("`run`", options, RUN_OPTIONS, '{ grant: ["Tracker"] }'), null);
   }
 
   /**
@@ -271,8 +322,7 @@ export async function createRunner(options = {}) {
    * refused, unless `changed` asks to try a changed program against the recorded answers.
    */
   async function replay(code, trace, options = {}) {
-    known("`replay`", options, ["changed", "inline"]);
-    const { changed = false, inline = false } = options;
+    const { changed = false, inline = false } = known("`replay`", options, ["changed", "inline"], "{ changed: true }");
     if (trace?.cairnTrace !== TRACE_VERSION || !Array.isArray(trace.calls)) {
       throw new TypeError(`replay takes a trace a run recorded (version ${TRACE_VERSION})`);
     }
@@ -297,8 +347,8 @@ export async function createRunner(options = {}) {
     for (const g of grant) {
       if (!grantable(g)) throw new TypeError(`\`${g}\` isn't a tool's capability, a server's or \`Tool\`: a code-mode program is granted tools and nothing else`);
     }
-    known("`budget`", budget, Object.keys(DEFAULT_BUDGET));
-    const limits = { ...DEFAULT_BUDGET, ...budget };
+    const asked = known("`budget`", budget, Object.keys(DEFAULT_BUDGET), "{ steps: 100000 }");
+    const limits = { ...DEFAULT_BUDGET, ...asked };
     for (const k of ["steps", "ms", "memoryMb", "output", "sent"]) {
       if (!Number.isSafeInteger(limits[k]) || limits[k] < 0) throw new TypeError(`\`budget.${k}\` is a whole number, 0 or more`);
     }
@@ -306,10 +356,10 @@ export async function createRunner(options = {}) {
     // 2 MB ended the host itself, and 2^31 ms ended the run at once).
     if (limits.memoryMb < MIN_MEMORY_MB) throw new TypeError(`\`budget.memoryMb\` is at least ${MIN_MEMORY_MB}`);
     if (limits.ms > MAX_MS) throw new TypeError(`\`budget.ms\` is at most ${MAX_MS}`);
-    const given = own(budget, "calls") ? budget.calls : {};
+    if ("calls" in asked && (asked.calls === null || asked.calls === undefined)) throw new TypeError("`budget.calls` is an object: a capability to a number of calls");
+    const given = parts("`budget.calls`", asked.calls, '{ "Tracker.AddLabel": 1 }');
     // A limit of calls names what a grant can (a tool, a server or \`Tool\`) and is a whole
     // number: a misspelt one was no limit at all (review of 20 December 2026).
-    if (given === null || typeof given !== "object" || Array.isArray(given)) throw new TypeError("`budget.calls` is an object: a capability to a number of calls");
     for (const [key, limit] of Object.entries(given)) {
       if (!grantable(key)) throw new TypeError(`\`budget.calls\` names \`${key}\`, which isn't a tool's capability, a server's or \`Tool\``);
       if (!Number.isSafeInteger(limit) || limit < 0) throw new TypeError(`\`budget.calls["${key}"]\` is a whole number, 0 or more`);

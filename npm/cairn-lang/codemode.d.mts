@@ -63,6 +63,7 @@ export interface Asked {
   step: number;
 }
 
+/** An option that isn't here is refused by name (a `TypeError`): a misspelt `approve` or limit would hold a program to nothing. The same goes for `Budget`, `Server` and what `createRunner` and `replay` take. */
 export interface RunOptions {
   /** Capabilities granted: tools only, as `Tracker.SearchIssues`, `Tracker` or `Tool`. */
   grant?: string[];

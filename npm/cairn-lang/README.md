@@ -149,6 +149,8 @@ const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker
 
 `run(code, { record: true })` keeps a trace of every tool call; `runner.replay(code, result.trace)` runs it again exactly, its answers in the order they came, calling nothing, which is how a failure seen once is seen again. A trace holds whatever your tools returned.
 
+An option that Cairn doesn't know is refused by name, before anything runs. So `aprove` is an error, and not a program that nobody was asked about.
+
 `run(code, { grant, approve })` asks you before each call, with the tool and the arguments as they will be sent: `approve: async ({ tool, arguments: args }) => tool !== "close_issue" || (await askSomeone(tool, args))`. Only `true` is a yes, and a text is a no with that reason, which the program reads. The run's time doesn't run out while someone thinks. Show the arguments as text: a model wrote them, and they are exactly what is sent (a call whose arguments could be read two ways, or hold a number JavaScript can't, isn't made). A program can ask as often as its budget of calls allows, and two of its tasks can ask at once.
 
 A whole example, with a server, a planted instruction and a replay, is [`examples/16-code-mode`](https://github.com/sanjay-bhat/cairn/tree/main/examples/16-code-mode).

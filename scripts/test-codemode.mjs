@@ -146,8 +146,33 @@ await test("an option nobody reads is refused, not passed over: a misspelt `appr
     await assert.rejects(runner.run(LABEL, options), (e) => e instanceof TypeError && says.test(e.message), JSON.stringify(options));
   }
   assert.equal(seen.length, 0, "nothing was called");
+  // Nor is what only looks like options: each of these has a limit in it that nobody would read.
+  const steps = new Map([["steps", 50]]);
+  for (const budget of [50, true, "50", [], [50], steps, Promise.resolve({ steps: 50 }), new Date()]) {
+    await assert.rejects(runner.run(LABEL, { grant, budget }), /`budget` takes an object, like `\{ steps: 100000 \}`$/);
+  }
+  for (const calls of [1, [], new Map([["Tracker", 1]]), "Tracker"]) {
+    await assert.rejects(runner.run(LABEL, { grant, budget: { calls } }), /`budget.calls` takes an object/);
+  }
+  for (const options of [["Tracker"], "Tracker", new Map([["grant", grant]]), Promise.resolve({ grant })]) {
+    await assert.rejects(runner.run(LABEL, options), /`run` takes an object/);
+  }
+  // One of a class, or made from another object, is read as `options.approve` would be.
+  class Asks { grant = grant; approve() { return "not today"; } }
+  class Misspelt { grant = grant; aprove() { return false; } }
+  assert.equal((await runner.run(LABEL, new Asks())).failures.length > 0, true);
+  await assert.rejects(runner.run(LABEL, new Misspelt()), /`run` has no `aprove`/);
+  await assert.rejects(runner.run(LABEL, Object.defineProperty({ grant }, "aprove", { value: () => false })), /`run` has no `aprove`/);
+  const loop = "var n = 0;\nwhile (true) { n += 1; }\n";
+  for (const budget of [Object.create({ steps: 50 }), new (class { get steps() { return 50; } })()]) {
+    assert.deepEqual((await runner.run(loop, { budget })).budget, { limit: "steps", max: 50, line: 2 });
+  }
+  assert.equal(seen.length, 0, "nothing was called, still");
+  await runner.run(LABEL, { grant, budget: { calls: Object.create({ Tracker: 1 }) } });
+  assert.equal(seen.length, 1, "an inherited limit of one call is a limit of one call");
+  seen.length = 0;
   // What says nothing is no mistake.
-  for (const options of [undefined, {}, { budget: undefined }, { budget: {}, approve: undefined }]) {
+  for (const options of [undefined, null, {}, { budget: undefined }, { budget: null }, { budget: {}, approve: undefined }, { timeout: undefined }]) {
     assert.equal((await runner.run("Console.Print(1);\n", options)).outcome, "finished");
   }
   const { trace } = await runner.run(LABEL, { grant, record: true });
@@ -157,6 +182,11 @@ await test("an option nobody reads is refused, not passed over: a misspelt `appr
   assert.equal(stale.refused[0].reason, "stale trace");
   // `live` holds each tool to what its server says now: misspelt, it held none.
   await assert.rejects(runnerWith(tracker(), { Live: [] }), /`tools.tracker` has no `Live`: it takes `declarations`, `call` and `live`$/);
+  // An object of the host's own class may have more in it, but nothing that looks like `live`.
+  class Connected { calls = 0; client = {}; declarations = declarations; get broken() { throw new Error("read"); } async call() { return "{}"; } }
+  await createRunner({ tools: { tracker: new Connected() } });
+  await assert.rejects(createRunner({ tools: { tracker: new (class extends Connected { Live = []; })() } }), /has no `Live`/);
+  await assert.rejects(createRunner({ tools: { tracker: new (class extends Connected { get lvie() { return []; } })() } }), /has no `lvie`/);
   await assert.rejects(createRunner({ tools: {}, checkMS: 100 }), /`createRunner` has no `checkMS`: it takes `tools` and `checkMs`$/);
 });
 

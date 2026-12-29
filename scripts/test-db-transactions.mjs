@@ -758,6 +758,25 @@ test("a copy has a backup's name only when it is whole", async () => {
   same(during, ["app.db.backup-20260101T000000-000Z.partial"]);
   same(fs.readdirSync(root).filter((f) => f.includes("backup")), [made.backup]);
 });
+// So that whoever ends this one from outside, `cairn db`'s watch, knows what to take with it.
+test("what is only half made is told of while it is, and that the change is about to be saved", async () => {
+  const root = folder();
+  const { basename } = await import("node:path");
+  const other = () => raw(root, "select count(*) as n from _cairn_migrations")[0].n;
+  let told = [];
+  // Each as it was when it was told of: whether the file was there, and what was saved.
+  const given = {
+    file: "app.db", root, open, now: () => Date.UTC(2026, 0, 1),
+    half: (file) => told.push([basename(file).replace(/[0-9a-f-]{36}/, "ID"), fs.existsSync(file)]),
+    saving: () => told.push(["saving", other()]),
+  };
+  await migrate({ ...given, migrations: FILES.slice(0, 1) });
+  same(told, [["app.db.ID.partial", true]]);
+  told = [];
+  await migrate({ ...given, migrations: FILES });
+  const copy = "app.db.backup-20260101T000000-000Z";
+  same(told, [[`${copy}.partial`, true], [copy, true], ["saving", 1]]);
+});
 test("a migration's line endings may change, as git changes them on Windows", async () => {
   const root = folder();
   const lines = (end) => [{ number: 1, name: "0001-a", text: `create table a (${end}  id integer primary key${end}) strict;${end}` }];

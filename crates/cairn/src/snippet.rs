@@ -49,21 +49,39 @@ fn drain(mut from: impl Read + Send + 'static) -> std::thread::JoinHandle<(Vec<u
     })
 }
 
+/// Beside the snippet, a thread that ends it when whoever started it has gone, since then
+/// nothing holds it to its limit, and one that loops would go on for ever. It clears up too.
+const WATCH: &str = r#"import { Worker } from "node:worker_threads";
+const watch = () => {
+  const { workerData } = require("node:worker_threads");
+  const still = new Int32Array(new SharedArrayBuffer(4));
+  // Windows keeps the number of a parent that is gone.
+  const gone = () => {
+    if (process.ppid !== workerData.parent) return true;
+    try {
+      return !process.kill(workerData.parent, 0);
+    } catch (e) {
+      return e.code === "ESRCH";
+    }
+  };
+  while (!gone()) Atomics.wait(still, 0, 0, 100);
+  try {
+    require("node:fs").rmSync(workerData.folder, { recursive: true, force: true });
+  } catch {}
+  process.kill(process.pid, "SIGKILL");
+};
+new Worker(`(${watch})()`, { eval: true, env: {}, execArgv: [], workerData: { parent: process.ppid, folder: import.meta.dirname } }).unref();
+"#;
+
 /// Runs `wasm` with Node, stopping it after `limit`.
 pub fn run(node: &str, wasm: &[u8], limit: Duration) -> Result<Ran, String> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "cairn-snippet-{}-{stamp}-{run}",
-        std::process::id()
-    ));
+    // Made new for this run, and only its owner's to open, as a test's is.
+    let dir = crate::fresh_folder(std::env::temp_dir(), "cairn-snippet")
+        .map_err(|e| e.trim_end().to_string())?;
     let fail = |e: std::io::Error| format!("can't write to {}: {e}", dir.display());
-    std::fs::create_dir_all(&dir).map_err(fail)?;
     let ran = std::fs::write(dir.join("p.wasm"), wasm)
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
+        .and_then(|()| std::fs::write(dir.join("watch.mjs"), WATCH))
         .map_err(fail)
         .and_then(|()| run_in(node, &dir, limit));
     let _ = std::fs::remove_dir_all(&dir);
@@ -76,6 +94,8 @@ fn run_in(node: &str, dir: &std::path::Path, limit: Duration) -> Result<Ran, Str
         .arg(format!("--max-old-space-size={HEAP_MB}"))
         // Pages of 64 KiB: a buffer past the cap can't be made.
         .arg(format!("--wasm-max-mem-pages={}", HEAP_MB * 16))
+        .arg("--import")
+        .arg(crate::file_url(&dir.join("watch.mjs")))
         .arg(dir.join("p.mjs"))
         .current_dir(dir)
         .stdin(Stdio::null())

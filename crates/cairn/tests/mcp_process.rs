@@ -150,30 +150,85 @@ fn bytes_that_are_not_text_are_answered_and_the_server_carries_on() {
 #[cfg(unix)]
 #[test]
 fn killing_the_command_stops_the_tests_it_was_running() {
+    let loops = "test \"spins\" { var i = 0; while (true) { i = (i + 1) % 7; } }\n";
+    nothing_is_left("test", &[("spins.crn", loops)], &["test", "spins.crn"], "");
+}
+
+/// SQLite can't be interrupted, so a migration that is applied for a test goes on whatever its
+/// thread is told (Phase 7's audit, 7-8).
+#[cfg(unix)]
+#[test]
+fn killing_the_command_stops_the_migration_a_test_was_waiting_for() {
+    let rows: Vec<String> = (1..=100).map(|i| format!("({i}, {i})")).collect();
+    let joins: Vec<String> = (1..8)
+        .map(|i| format!("join t t{i} on t{i}.a >= 0"))
+        .collect();
+    let endless = format!(
+        "create table t (id integer primary key, a integer not null) strict;\ninsert into t (id, a) values {};\ncreate table n (c integer not null) strict;\ninsert into n (c) select count(*) from t t0 {};\n",
+        rows.join(", "),
+        joins.join(" ")
+    );
+    nothing_is_left(
+        "migration",
+        &[
+            (
+                "cairn.toml",
+                "[package]\nname = \"p\"\nversion = \"0.1.0\"\n[database]\ndialect = \"sqlite\"\nfile = \"p.db\"\n",
+            ),
+            ("db/0001-endless.sql", &endless),
+            ("src/main.crn", "Console.Print(\"hi\");\n"),
+            (
+                "tests/opens.crn",
+                "using Std.Db;\n\n[Allow(Db.Read)]\ntest \"opens\" {\n    let db = (await Db.Open()).Unwrap();\n    Assert.Equal(1, 1);\n}\n",
+            ),
+        ],
+        &["test", "."],
+        "",
+    );
+}
+
+/// A snippet has a limit, which the server holds it to; it has none once the server has gone.
+#[cfg(unix)]
+#[test]
+fn killing_the_server_stops_the_snippet_it_was_running() {
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run","arguments":{"code":"var i = 0;\nwhile (true) { i = (i + 1) % 7; }","timeoutSeconds":60}}}"#;
+    nothing_is_left("snippet", &[], &["mcp"], &format!("{call}\n"));
+}
+
+/// Runs `cairn` with `args` in a folder of `files`, kills it once it has started Node, and
+/// waits for that to be over too, with no folder left behind.
+#[cfg(unix)]
+fn nothing_is_left(name: &str, files: &[(&str, &str)], args: &[&str], input: &str) {
     if Command::new("node").arg("--version").output().is_err() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("cairn-kill-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("cairn-kill-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("spins.crn");
-    std::fs::write(
-        &file,
-        "test \"spins\" { var i = 0; while (true) { i = (i + 1) % 7; } }\n",
-    )
-    .unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_cairn"))
-        .args(["test", file.to_str().unwrap()])
+    for (path, text) in files {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(args)
+        .current_dir(&dir)
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .expect("cairn starts");
+    // Held until the test ends: a server that is told no more leaves by itself.
+    let mut told = child.stdin.take().unwrap();
+    told.write_all(input.as_bytes()).unwrap();
+    told.flush().unwrap();
     // The test it runs never ends, so whatever happens here, the command and its runner are
     // stopped when this test ends: one that failed before its own `kill` left Node spinning
     // for two days (21 December 2026), since a `Child` isn't killed when it is dropped.
     let mut child = Stopped(child);
     let child = &mut child.0;
     // The runner's folder is named after the command's process.
-    let mark = format!("cairn-test-{}-", child.id());
+    let what = if input.is_empty() { "test" } else { "snippet" };
+    let mark = format!("cairn-{what}-{}-", child.id());
     let _runners = KillOnDrop(format!("{}", child.id()));
     let runners = || {
         let out = Command::new("pgrep")
@@ -192,6 +247,9 @@ fn killing_the_command_stops_the_tests_it_was_running() {
         false
     };
     assert!(wait_for(1), "the runner never started");
+    // Until it is in the middle of it.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert_eq!(runners(), 1, "it was over by itself");
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(
@@ -228,7 +286,7 @@ struct KillOnDrop(String);
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
         let _ = Command::new("pkill")
-            .args(["-f", &format!("cairn-test-{}-", self.0)])
+            .args(["-f", &format!("cairn-(test|snippet)-{}-", self.0)])
             .status();
         let _ = Command::new("pkill")
             .args(["-f", &format!(".cairn-run-{}-", self.0)])

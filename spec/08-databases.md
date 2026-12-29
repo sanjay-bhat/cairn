@@ -163,7 +163,8 @@ db/
 
 **`cairn db migrate`** says which migrations are applied, which are waiting, and what those would take from the rows there are: a table or a column destroyed, and rows deleted or changed. It changes nothing, and makes no file. (SQLite makes one, its `-shm`, beside a `-wal` that was copied here without it.) **`cairn db migrate --apply`** applies all that are waiting, or none:
 
-- The database is copied first, beside itself, as `<file>.backup-` and the time, and the copy is named in the answer. It is the owner's to delete. A new database has nothing to copy.
+- The database is copied first, beside itself, as `<file>.backup-` and the time, and the copy is named in the answer. It is the owner's to delete. A new database has nothing to copy. No program reaches a copy that is beside the database, whatever folder it was granted ([chapter 7](07-runtime.md)).
+- It ends when the command does. A command that is stopped before the change is being saved has changed nothing, and leaves no copy.
 - One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole. It is in SQLite's WAL mode, so nobody who reads holds up one who saves; one made before v0.1.2 keeps the mode it has.
 - A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand, and one that has tables and no migration of the project's: it is most likely another program's.
 - It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered, some get a `503`, and the log says why (`http.instance.failed`). Stop it first.
@@ -172,6 +173,7 @@ db/
 **`cairn db backup`** copies the database, at any moment, a program saving to it included ([decision 0137](../docs/decisions/0137-the-rest-of-research-q-and-r.md)). `--to` names a file, or a folder to put one in; without it the copy goes beside the database, as `<file>.backup-` and the time.
 
 - The copy is the database as it was at one moment, and SQLite has read it through before it is given its name. One that fails leaves no file of that name. It never replaces a file that is there.
+- Put elsewhere with `--to`, it is a file like any other, and a program granted that folder can read it.
 - It changes nothing in the database, and reads neither the program nor the migrations, so it works in a project that doesn't build.
 - `--format json` gives `database`, `backup` and `bytes`.
 
@@ -179,6 +181,7 @@ db/
 
 - Each query is told once, with every place it is written, and with an index that ends it: one it has tried, and never a guess. A query with no `where` wants every row, and is let be.
 - It is a warning. The exit code is 0 with or without one, since SQLite's words for a plan may change with its version. It is 1 for a project with an error.
+- It gives up after a minute, and names the migration that was running, if one was: with no rows but those they add, migrations take a moment.
 - `--format json` gives `queries`, how many there are, and `warnings`, each with its `message`, `table`, `sql`, `at` (`file`, `line`, `column`) and `indexes`.
 
 A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch, `insert ... on conflict ... do update` included, by the names those had before the migration, whatever it calls them on its way.

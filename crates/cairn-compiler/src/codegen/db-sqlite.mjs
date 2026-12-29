@@ -730,7 +730,7 @@ const dbTests = new WeakMap();
 // program gets its own limits, reads only if it may only read, has its references checked,
 // and has its own guard. A program with a file never has a migration's rights at all.
 // For twelve tables, each with an index, this takes 1.5 ms a test.
-const dbInMemory = async (Database, migrations, { reads, limits, guard, keys }) => {
+const dbInMemory = async (Database, migrations, { reads, limits, guard, keys, now = () => 0n }) => {
   if (!dbTests.has(migrations)) dbTests.set(migrations, dbFiles(migrations));
   const files = await dbTests.get(migrations);
   const c = dbConnect(Database, ":memory:", { reads: false, limits: { attach: 0 }, guard: dbMigrationGuard, keys: false });
@@ -738,7 +738,7 @@ const dbInMemory = async (Database, migrations, { reads, limits, guard, keys }) 
     // 100 MB of its pages. All of it is in memory, and a migration can write more than it reads.
     c.exec("pragma max_page_count = 25600");
     c.exec("begin");
-    await dbApply(c, files, () => 0n);
+    await dbApply(c, files, now);
     c.exec("commit");
     for (const name of Object.keys(limits)) c.made.limits[name] = limits[name];
     c.exec(`pragma query_only = ${reads ? "on" : "off"}`);

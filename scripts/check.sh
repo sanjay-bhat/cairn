@@ -91,6 +91,9 @@ cargo fmt --all --check
 step "Lints (cargo clippy)"
 cargo clippy --all-targets --locked -- -D warnings
 
+step "The film recommender, a repository of its own (scripts/fetch-films.sh)"
+bash scripts/fetch-films.sh
+
 step "Tests (cargo test)"
 cargo test --locked --quiet
 

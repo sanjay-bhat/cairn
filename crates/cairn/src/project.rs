@@ -435,7 +435,13 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let (mut built, mut wrong) = (0, Vec::new());
         for of in ["examples", "tests/corpus/projects", "apps", "tests/traces"] {
-            for folder in std::fs::read_dir(repo.join(of)).unwrap() {
+            let folders = match std::fs::read_dir(repo.join(of)) {
+                Ok(folders) => folders,
+                // The film recommender, which `scripts/fetch-films.sh` brings, as CI does.
+                Err(_) if of == "apps" && std::env::var_os("CI").is_none() => continue,
+                Err(why) => panic!("{of}: {why}"),
+            };
+            for folder in folders {
                 let root = folder.unwrap().path();
                 let Ok(found) = load(&root) else {
                     continue;

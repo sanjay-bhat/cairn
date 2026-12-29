@@ -5358,6 +5358,33 @@
      "sources": [
       "decision:0135"
      ]
+    },
+    {
+     "id": "d0136-moving-out",
+     "title": "Moving out",
+     "scene": "fork",
+     "caption": "The film app has a database, an agent and a video shop in its luggage, and it still lives in its parents' house.",
+     "options": [
+      {
+       "label": "Let it stay. It hardly eats anything"
+      },
+      {
+       "label": "A place of its own, and it comes home to be tested",
+       "chosen": true
+      },
+      {
+       "label": "Two of it, one in each house"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "It keeps the language's repository about the language."
+      }
+     ],
+     "sources": [
+      "decision:0136"
+     ]
     }
    ]
   },

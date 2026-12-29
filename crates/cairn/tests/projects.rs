@@ -221,16 +221,17 @@ fn fmt_with_no_path_formats_the_projects_files_and_no_others() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Every project in `examples/` and `apps/` checks with nothing to say, runs, and passes its
-/// tests: what milestone 1 of Phase 4 promised (a program of several files in two
-/// namespaces), and milestone 3's application, the film recommender.
+/// Every project in `examples/` checks with nothing to say, runs, and passes its tests: what
+/// milestone 1 of Phase 4 promised (a program of several files in two namespaces). The film
+/// recommender, milestone 3's application, is held to the same where it has been fetched.
 #[test]
 fn the_example_projects_check_run_and_pass_their_tests() {
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut found = 0;
     let dirs = ["examples", "apps"]
         .iter()
-        .flat_map(|d| std::fs::read_dir(top.join(d)).unwrap())
+        .filter_map(|d| std::fs::read_dir(top.join(d)).ok())
+        .flatten()
         .map(|e| e.unwrap().path());
     for dir in dirs {
         if !dir.join("cairn.toml").is_file() {
@@ -274,5 +275,5 @@ fn the_example_projects_check_run_and_pass_their_tests() {
             dir.display()
         );
     }
-    assert!(found >= 2, "no project in examples/ or apps/");
+    assert!(found >= 2, "no project in examples/");
 }

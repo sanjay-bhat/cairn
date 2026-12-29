@@ -2,7 +2,7 @@
 
 `string`, `List`, `Map`, `Option`, `Result` and the rest of what every program has without a `using`, each member with its signature, and then what each namespace of the standard library is for. For the namespaces' own members, written out from their source, see [the standard library](standard-library.md); to see these at work, [the language in one page](language.md).
 
-This page is also the list that decides what the library has. The v0.1 standard library's list ([decision 0041](decisions/0041-questions-and-promises.md)), set by what the film recommender in `apps/films/` reaches for, by what the model benchmark's failed answers reached for, and by the members accepted onto the roadmap. A member that isn't here isn't added in passing: the list changes by changing this page, in a decision record.
+This page is also the list that decides what the library has. The v0.1 standard library's list ([decision 0041](decisions/0041-questions-and-promises.md)), set by what the [film recommender](https://github.com/sanjay-bhat/film_recommendation_engine_cairn) reaches for, by what the model benchmark's failed answers reached for, and by the members accepted onto the roadmap. A member that isn't here isn't added in passing: the list changes by changing this page, in a decision record.
 
 ## The rule
 

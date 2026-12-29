@@ -977,6 +977,8 @@ await foreach (part in Llm.Stream("Three sentences on tides.")) {
 
 The clever bit is what happens when the line does go dead. Four words that stop look exactly like four words that are finished. So every piece comes in a box marked `Ok` or `Err`, and if the answer breaks off, the last box says so. You can't get at the words without opening the box.
 
+Decision 136 is the child leaving home. The film app had grown up inside the language's own folder, and by now it had a database, an agent and a video shop in its luggage. So it got a repository of its own, where people can find it. But it still comes home for its check-up: a small script fetches it, at one exact version written down in Cairn, and every test runs on it as before. One exact version, because "whatever is newest" means that somebody else's Tuesday can break your Wednesday.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

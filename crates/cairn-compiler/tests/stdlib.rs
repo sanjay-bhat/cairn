@@ -429,6 +429,11 @@ fn the_recommender_uses_only_what_is_written_down() {
         }
     }
     let src = root().join("apps/films/src");
+    if !src.is_dir() {
+        // A repository of its own (decision 0136): CI fetches it, and has to.
+        assert!(std::env::var_os("CI").is_none(), "scripts/fetch-films.sh");
+        return eprintln!("needs scripts/fetch-films.sh: skipped");
+    }
     let mut own = BTreeSet::new();
     let mut called = BTreeSet::new();
     for entry in std::fs::read_dir(&src).unwrap() {
@@ -474,7 +479,7 @@ fn the_recommender_uses_only_what_is_written_down() {
         .collect();
     assert!(
         missing.is_empty(),
-        "apps/films calls members docs/stdlib.md doesn't list: {missing:?}"
+        "the film recommender calls members docs/stdlib.md doesn't list: {missing:?}"
     );
 }
 

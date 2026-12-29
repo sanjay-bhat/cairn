@@ -56,6 +56,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: cargo build --release --locked -p cairn
+      - name: Fetch the film recommender, which the benchmarks compile (decision 0136)
+        run: bash scripts/fetch-films.sh
       - name: Build the site
         run: python3 scripts/build-site.py --cairn target/release/cairn --out _site
         env:

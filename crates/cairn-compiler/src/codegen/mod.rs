@@ -5199,11 +5199,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             self.valtype(&t, span)?;
             self.plain_out(&t);
-            // An argument's descriptor goes over as `!k`, a negative number (`json_write`).
-            let k = k as i32;
-            let k = if name == "JsonArgument" { !k } else { k };
-            self.emit(Instruction::I32Const(k));
-            self.import(Import::JsonWrite);
+            self.emit(Instruction::I32Const(k as i32));
+            // A tool's argument is refused by who reads it, so that the call is what fails
+            // (decision 0112).
+            let checked = name == "JsonWrite" && self.m.holds_double(k);
+            self.import(if checked {
+                Import::JsonFinite
+            } else {
+                Import::JsonWrite
+            });
             return Ok(Ty::Str);
         }
         for (a, want) in args.iter().zip([Ty::Str, Ty::Bool]) {

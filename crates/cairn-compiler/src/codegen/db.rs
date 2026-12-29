@@ -150,9 +150,9 @@ impl FnGen<'_, '_> {
                 return Err(());
             };
             self.emit(I::LocalGet(values));
-            // As a tool's arguments go, by `!k`: a number JSON hasn't got is refused, and not
-            // written as `null`, which would be another value (decision 0112).
-            self.emit(I::I32Const(!(k as i32)));
+            // As a tool's arguments go: a number JSON hasn't got is refused where it is read,
+            // as `DbError.Refused` (decision 0112).
+            self.emit(I::I32Const(k as i32));
             self.import(Import::JsonWrite);
         }
         let made = self.m.struct_index(&t);

@@ -457,7 +457,7 @@ record JsonError(string Path, string Wanted, string Found)
 
 JSON text, written and read.
 
-- `static string Write<T>(T value)`: `value` as JSON text. A number JSON can't hold (not finite) is written `null`.
+- `static string Write<T>(T value)`: `value` as JSON text. JSON has no `NaN` and no infinity, so a `double` that is one is a panic that says where: write `None` of a `double?` for a number that may not be there.
 - `static Result<T, JsonError> Read<T>(string text, bool strict = true)`: `text` read as a `T`. Exactly, unless `strict: false`: a property the type doesn't have is an `Err` that names it, as is one given twice. With `strict: false`, as a client reads an API it doesn't own: a property fills the field of its name whatever its case, `_` or `-`, and one the type doesn't have is passed over. Either way, a field whose property isn't there is an `Err`, even one with a default value: a default is for whoever makes a `T` in a program. For one that may be left out, write a type with `?` (`bool? Member`), which is then `None`, and say what that means where you use it: `r.Member ?? false`.
 
 ## Std.Time

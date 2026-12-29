@@ -28,9 +28,12 @@ const option = (name, or) => {
 const cairn = resolve(option("cairn", join(root, "target/debug/cairn")));
 const all = process.argv.includes("--all");
 
-/** Programs that a release refuses on purpose, each with the decision that says why: a security
-    fix may do that, and nothing else in a `0.1.x`. One that is taken after all fails this. */
-const REFUSED = new Map([]);
+/** Programs that a release refuses or stops on purpose, each with the decision that says why and
+    what is said to it: a security fix may do that in a `0.1.x`, and `0.2` where decision 0141
+    has it. One that is taken after all fails this, and one that is told something else. */
+const REFUSED = new Map([
+  ["v0.1.0 tests/corpus/run/std-json", { why: "0141, choice 2", says: "`$[0]` is `Infinity`, and JSON has no number for that" }],
+]);
 
 /** What checked in a release that couldn't build it yet: parts of the AI library, which came
     with v0.1.1 to v0.1.7, and had other names while they were only a plan. */
@@ -175,10 +178,10 @@ await Promise.all(Array.from({ length: 4 }, async () => {
   for (let u = queue.shift(); u !== undefined; u = queue.shift()) {
     const name = `${u.tag} ${u.at}`;
     const problem = await wrong(u, u.dir);
-    const why = REFUSED.get(name);
-    if (why !== undefined ? problem !== null : problem === null) continue;
+    const meant = REFUSED.get(name);
+    if (meant !== undefined ? problem?.includes(meant.says) : problem === null) continue;
     failures++;
-    console.log(why !== undefined ? `FAIL ${name} is taken, and REFUSED says it isn't: ${why}` : `FAIL ${name}: ${problem}`);
+    console.log(meant === undefined ? `FAIL ${name}: ${problem}` : `FAIL ${name} should be told "${meant.says}" (${meant.why}): ${problem ?? "it is taken"}`);
   }
 }));
 for (const name of REFUSED.keys()) if (!work.some((u) => `${u.tag} ${u.at}` === name)) (failures++, console.log(`FAIL ${name} is in REFUSED, and isn't one of the programs tried`));

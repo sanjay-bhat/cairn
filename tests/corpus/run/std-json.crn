@@ -51,8 +51,6 @@ Console.Print(Json.Read<Order>(text) == Ok(order));
 
 // How names are written.
 Console.Print(Json.Write(Naming(1, "ok", "x", 0.5, "n")));
-// What JSON has no number for.
-Console.Print(Json.Write([1.0 / 0.0, 2.5]));
 // `Patch`: left out, `null`, a value.
 Console.Print(Json.Write(Change("A-1", Patch.Keep, Patch.Set(3))));
 Console.Print(Json.Read<Change>("{\"id\": \"A-1\", \"coupon\": null, \"qty\": 4}"));

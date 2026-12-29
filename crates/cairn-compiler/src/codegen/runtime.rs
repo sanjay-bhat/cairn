@@ -172,6 +172,9 @@ pub(super) enum Import {
     /// strict) -> plain`: a text read as a value, a `Result` in the plain form (decision
     /// 0078).
     JsonWrite,
+    /// The same of a value that may hold a number JSON hasn't got, which is a panic (decision
+    /// 0141).
+    JsonFinite,
     JsonRead,
     /// `(event) -> bool`: whether a `Log` event is on (decision 0073).
     LogOn,
@@ -288,6 +291,7 @@ impl Import {
             Import::HostRandomInt => ("cairn", "host_random_int"),
             Import::HostRandomDouble => ("cairn", "host_random_double"),
             Import::JsonWrite => ("cairn", "json_write"),
+            Import::JsonFinite => ("cairn", "json_finite"),
             Import::JsonRead => ("cairn", "json_read"),
             Import::LogOn => ("cairn", "log_on"),
             Import::Log => ("cairn", "log"),
@@ -358,7 +362,7 @@ impl Import {
             ),
             Import::HostRandomInt => (vec![ValType::I32, ValType::I32], vec![ValType::I32]),
             Import::HostRandomDouble => (vec![], vec![ValType::F64]),
-            Import::JsonWrite => (
+            Import::JsonWrite | Import::JsonFinite => (
                 vec![ValType::EXTERNREF, ValType::I32],
                 vec![ValType::EXTERNREF],
             ),
@@ -1041,7 +1045,8 @@ const FILES_REGIONS: [&str; 12] = [
 
 /// Functions the loader hands a module that few programs call: the region that holds each,
 /// and the imports that ask for it.
-const ASKED_FOR: [(&str, &[&str]); 12] = [
+const ASKED_FOR: [(&str, &[&str]); 13] = [
+    ("asked-finite", &["json_finite"]),
     ("asked-parse", &["parse_ok"]),
     ("asked-assert", &["assert_fail"]),
     ("asked-buffers", &["track", "untrack", "kept"]),

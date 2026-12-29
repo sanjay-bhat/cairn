@@ -134,6 +134,42 @@ fn panics(src: &str, before: &str, message: &str) {
     }
 }
 
+/// Wherever the number is: alone, in a list, a tuple, an enum's case, a `Some`, a map's value
+/// or its key, behind a name that has JSON's own signs in it (decision 0141).
+#[test]
+fn a_number_json_has_not_got_is_a_panic_that_says_where() {
+    for (value, says) in [
+        ("0.0 / zero", "the value is `NaN`"),
+        ("-1.0 / zero", "the value is `-Infinity`"),
+        ("[1.0, 2.0, 1.0 / zero]", "`$[2]` is `Infinity`"),
+        ("(1, (true, 0.0 / zero))", "`$[1][1]` is `NaN`"),
+        (
+            "[Shape.Dot, Shape.Round(1.0 / zero)]",
+            "`$[1].r` is `Infinity`",
+        ),
+        (
+            "[\"a\": Odd(None), \"b,]:\\\"\": Odd(Some(0.0 / zero))]",
+            "`$.b,]:\".x: [y` is `NaN`",
+        ),
+        ("[1.5: 1, 1.0 / zero: 2]", "`$[1][0]` is `Infinity`"),
+        (
+            "[[[]], [[1.0], [2.0, 0.0 / zero]]]",
+            "`$[1][1][1]` is `NaN`",
+        ),
+        ("(\"NaN\", 0.0f / 0.0f)", "`$[1]` is `NaN`"),
+    ] {
+        panics(
+            &format!(
+                "using Std.Json;\nenum Shape {{ Round(double R), Dot }}\n\
+                 record Odd([Name(\"x: [y\")] double? X);\nlet zero = 0.0;\n\
+                 Console.Print(Json.Write({value}));\n"
+            ),
+            "",
+            &format!("{says}, and JSON has no number for that"),
+        );
+    }
+}
+
 fn lines(items: &[&str]) -> String {
     items.iter().map(|s| format!("{s}\n")).collect()
 }

@@ -31,7 +31,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | | What changes | Built |
 |---|---|---|
 | 1 | `outside` is said each time an agent or a conversation is given text | |
-| 2 | `Json.Write` stops at a `double` that isn't a number, where it wrote `null` | |
+| 2 | `Json.Write` stops at a `double` that isn't a number, where it wrote `null` | Yes |
 | 3 | `Db.Write` leaves: `Db` reads and writes, `Db.Read` reads | |
 | 4 | Generic code asks for `Equatable` and `Hashable`, and the call is held to it. A type has them by what it is made of | |
 | 5 | A program's own member wins over the library's, so the library can grow | |

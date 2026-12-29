@@ -13,7 +13,7 @@ use super::{Body, FnGen, Gen};
 use crate::check::symbols::DefKind;
 use crate::check::ty::Ty;
 use crate::diag::Span;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use wasm_encoder::{BlockType, HeapType, Instruction as I, ValType};
 
 /// A map's key and value types, or a set's key type and no value.
@@ -299,6 +299,24 @@ impl Gen<'_> {
                 self.json_descs.len() as u32 - 1
             }
         })
+    }
+
+    /// Whether what descriptor `k` describes may hold a `double` or a `float`, which can be a
+    /// number that JSON hasn't got. A field of that name counts too, which costs a check.
+    pub(super) fn holds_double(&self, k: u32) -> bool {
+        let mut seen = HashSet::new();
+        let mut todo = vec![self.json_descs[k as usize].as_str()];
+        while let Some(d) = todo.pop() {
+            if d.contains("\"double\"") || d.contains("\"float\"") {
+                return true;
+            }
+            for (name, inner) in &self.json_types {
+                if d.contains(&json_str(name)) && seen.insert(name) {
+                    todo.push(inner);
+                }
+            }
+        }
+        false
     }
 
     /// The `cairn.json` section's lines: a descriptor each, then the types they name.

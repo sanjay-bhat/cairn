@@ -109,7 +109,7 @@ Built ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)) on 
 
   | Cairn | JSON |
   |---|---|
-  | `int`, `byte`, `long`, `float`, `double` | A number. A `long` keeps every digit, read and written; a number that isn't finite is written `null` |
+  | `int`, `byte`, `long`, `float`, `double` | A number. A `long` keeps every digit, read and written. JSON has no `NaN` and no infinity: writing one is a panic that says where it is (from `0.2`, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md); it was written `null`), and a `double?` says that there may be no number |
   | `bool`, `string` | `true` or `false`; a string |
   | A record | An object, a property for each field. A `None` is left out |
   | An enum's case | Where no case of the enum carries data, its name: `"Red"`. Where any does, every case is an object whose `kind` is its name, beside its fields: `{"kind": "Car", "doors": 4}`, and `{"kind": "Bicycle"}` for one with none |

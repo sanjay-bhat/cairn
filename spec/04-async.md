@@ -86,8 +86,9 @@ A task has that one method and no other member. It is work, not a value: a membe
 
 `Stream<T>` is an async sequence. Model output, server-sent events and file lines are streams.
 
-<!-- unchecked: `Llm.Stream` isn't built yet -->
 ```cairn
+using Std.Ai;
+
 async Result<void, ModelError> PrintAnswer(string question) uses Llm {
     await foreach (item in Llm.Stream(question)) {
         Console.Write(item?);
@@ -108,7 +109,7 @@ async Result<void, ModelError> PrintAnswer(string question) uses Llm {
 - A host's streams (a response's body, server-sent events, a button's clicks) arrive as `Stream<T>`, and a `Stream<T>` handed to JavaScript is an async iterable.
 - `Where`, `Select` and `Take` are members of a stream, each making a new one that pulls from it. **`Select` with a function that starts a task** (an `async` function, or a lambda that awaits) is a stream of what each task produced, awaited one at a time as items are pulled. `Take(n)` stops the stream it pulls from after `n` items; below 0 is 0. Others wait for the standard library's list (decision 0041).
 
-Built in milestone 5: everything above but a host's streams and a stream handed to JavaScript, which come with the bindings (milestone 6), and `Llm.Stream` (Phase 6).
+Built in milestone 5: everything above but a host's streams and a stream handed to JavaScript, which came with the bindings (milestone 6), and `Llm.Stream`, which came in Phase 7 ([decision 0135](../docs/decisions/0135-answers-as-they-are-written.md)).
 
 ## Workers
 

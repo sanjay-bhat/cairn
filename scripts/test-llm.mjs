@@ -284,6 +284,24 @@ async function cases(made, first = false, only = "") {
         const twice = run(provider, [sends([...first, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }]), sends(make(["one"]))], { cfg: { price } });
         same(`${provider}: too busy at first`, [await twice.reads(), twice.tries(), twice.used().Dollars], [[["one"], "one"], 2, 0.00007]);
       }
+      // Only one that is too busy is: what no wait mends is said the first time, and as what
+      // its status would have said.
+      for (const [error, says_, tries] of [
+        [{ type: "invalid_request_error", code: null }, ["Rejected", 400], 1],
+        [{ type: "authentication_error" }, ["Rejected", 401], 1],
+        [{ type: "invalid_request_error", code: "model_not_found" }, ["Rejected", 404], 1],
+        [{ type: "insufficient_quota", code: "insufficient_quota" }, ["Rejected", 429], 1],
+        [{ type: "BadRequestError", code: 400 }, ["Rejected", 400], 1],
+        [{ type: "rate_limit_error" }, ["Busy", undefined], 1],
+        [{ type: "request_too_large" }, ["TooLong", undefined], 1],
+        [{ type: "api_error" }, ["Rejected", 500], 1],
+        [{ message: "no" }, ["Rejected", 500], 1],
+        [{ type: "x", code: 503 }, "one", 2],
+      ]) {
+        const no = run(provider, [sends([{ type: "error", error: { message: "no", ...error } }]), sends(make(["one"]))], { cfg: { price } });
+        const [, end] = await no.reads();
+        same(`${provider}: ${JSON.stringify(error)} at first`, [Array.isArray(end) ? [end[0], end[1].status] : end, no.tries()], [says_, tries]);
+      }
       const late = run(provider, [sends([make([])[0], { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }]), sends(make(["one"]))]);
       same(`${provider}: too busy once it had begun`, [(await late.reads())[1][0], late.tries()], ["Busy", 1]);
 
@@ -294,13 +312,16 @@ async function cases(made, first = false, only = "") {
       same(`${provider}: counted while it is answered`, [seenOf[0], now.used().Calls, now.used().Dollars], [[1, true], 1, 0.00007]);
 
       // What nobody will read isn't kept.
-      const left = run(provider, sends(make(["a ", "b ", "c"])));
+      const asker = { root: {}, talk: {} };
+      const left = run(provider, sends(make(["a ", "b ", "c"])), { hooks: { context: () => asker } });
       const [place, going] = [left.built.pieces(), new AbortController()];
       await left.built.ask(JSON.stringify({ model: "fast", prompt: "p", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, pieces: place }), going.signal);
       const ending = left.built.whole(place, going.signal);
       const firstOf = await left.built.piece(place, new AbortController().signal);
       going.abort();
       await ending;
+      // As the loader does, when the task that asked is over.
+      asker.left();
       same(`${provider}: left once it had all come`, [firstOf.Text, await left.built.piece(place, new AbortController().signal)], ["a ", undefined]);
 
       // Its form can't be read, and it has been answered all the same.
@@ -364,12 +385,19 @@ async function cases(made, first = false, only = "") {
       ["calls with no number", [call(undefined, "t1", { name: "Look", arguments: '{"at"' }), call(undefined, undefined, { arguments: ":1}" }), call(undefined, "t2", { name: "Look", arguments: '{"at":2}' })]],
       ["two calls of one number", [call(0, "t1", { name: "Look", arguments: '{"at"' }), call(0, undefined, { arguments: ":1}" }), call(0, "t2", { name: "Look", arguments: '{"at"' }), call(0, undefined, { arguments: ":2}" })]],
       ["no number, and a name with every part", [call(undefined, "t1", { name: "Look", arguments: '{"at"' }), call(undefined, "t1", { name: "Look", arguments: ":1}" }), call(undefined, "t2", { name: "Look", arguments: '{"at":2}' })]],
+      ["an id of its own with every part", [call(0, "t1", { name: "Look", arguments: "" }), call(0, "x1", { arguments: '{"at"' }), call(0, "x2", { arguments: ":1}" }), call(1, "t2", { name: "Look", arguments: '{"at"' }), call(1, "x3", { arguments: ":2}" })]],
+      ["the same, and no number", [call(undefined, "t1", { name: "Look", arguments: '{"at"' }), call(undefined, "x1", { arguments: ":1}" }), call(undefined, "t2", { name: "Look", arguments: '{"at":2}' })]],
+      ["two calls of one number, side by side", [call(0, "t1", { name: "Look", arguments: '{"at"' }), call(0, "t2", { name: "Look", arguments: '{"at"' }), call(0, "t1", { arguments: ":1}" }), call(0, "t2", { arguments: ":2}" })]],
       ["names said with every part", [call(0, "t1", { name: "Look", arguments: '{"at"' }), call(0, "t1", { name: "Look", arguments: ":1}" }), call(1, "t2", { name: "Look", arguments: '{"at":2}' })]],
     ]) {
       const [got, end] = await run("openai", sends([chunk({ role: "assistant", content: null }), ...calls, ...ended("tool_calls")])).reads({}, { how: "step" });
       same(what, [got, end.calls], [[], [{ id: "t1", name: "Look", input: '{"at":1}' }, { id: "t2", name: "Look", input: '{"at":2}' }]]);
     }
     same("a call that belongs to none", (await run("openai", sends([call("length", "t1", { name: "Look", arguments: "{}" }), ...ended("tool_calls")])).reads({}, { how: "step" }))[1], ["Unreachable", { why: "a call in the answer can't be read" }]);
+    // Cut where one part ends and the next begins, and counted in every part: it said less
+    // than it used.
+    const counted = run("openai", sends([chunk({ content: "one two" }, null, { usage: { prompt_tokens: 10, completion_tokens: 2 } })]), { cfg: { price } });
+    same("a count with every part, and no end", [(await counted.reads())[1][0], counted.used().Dollars], ["Unreachable", undefined]);
     // A name a program's objects could be reached by is a name like any other.
     await run("openai", sends(['data: {"choices":[{"index":0,"delta":{"__proto__":{"bad":1},"content":"ok"}}]}', ...ended()])).reads();
     ok("no prototype written", {}.bad === undefined);
@@ -1041,8 +1069,8 @@ const DEFENCES = [
 // Of answers read as they are written, which have cases of their own.
 const OF_PARTS = [
   ["a key over two parts of an answer kept back", "const to = ends.at(-1 - most) ?? 0;", "const to = held.length;"],
-  ["what was kept back given at the end", "out?.();\n      if (!said)", "if (!said)"],
-  ["what was kept back not given when it broke off", "return got;\n    } finally {\n      if (signal?.aborted) places", "return got;\n    } catch (e) {\n      out?.();\n      throw e;\n    } finally {\n      if (signal?.aborted) places"],
+  ["what was kept back given at the end", "out?.();\n    if (!said)", "if (!said)"],
+  ["what was kept back not given when it broke off", "const got = await by[how](request, signal);", "const got = await by[how](request, signal).catch((e) => (out?.(), Promise.reject(e)));"],
   ["a word that no key goes on after let out", "ends.push(held.length + from);", ""],
   ["half a character kept for the other", "\\x7f-\\ud7ff\\udc00-\\uffff]/g", "\\x7f-\\uffff]/g"],
   ["a character that is nothing no end", "const LLM_ENDS = /[\\x01-", "const LLM_ENDS = /[\\x00-"],
@@ -1058,12 +1086,20 @@ const OF_PARTS = [
   ["a count that is said to be nothing as it was", "(v ?? all[k]);\n  return all;", "v;\n  return all;"],
   ["a count that only goes up", "Math.max(v, all[k])", "v"],
   ["words of no block no answer", 'if (block === undefined) throw llmUnread("a part of the answer belongs to nothing in it");', 'if (block === undefined) return "";'],
-  ["two calls of one number two calls", "(index == null || said.tool_calls[at]?.id)) at = next;", "index == null) at = next;"],
+  ["two calls of one number two calls", "(index == null || had)) {", "index == null) {"],
+  ["a call without a number the next", "(index == null || had)) {", "had) {"],
+  ["the rest of a call the rest of it, whatever its id", "fn?.name || !had", "true"],
+  ["the first id kept", "else call.id = had;", ""],
+  ["a call by its id", "if (same >= 0) at = same;\n          else if", "if"],
+  ["what no wait mends asked once", 'status === 503 || status === 529 ? [] : [["x-should-retry", "false"]]', "[]"],
+  ["an error known by what it says it is", "known ?? 500", "500"],
+  ["an error known by its number", "Number.isInteger(code) && code >= 400 && code < 600", "false"],
+  ["what one with no end used isn't known", "usage: stop ? usage : null", "usage"],
   ["the rest of a call by the number it was given", "all.calls.set(index, at);", ""],
   ["an answer nobody can read an answer all the same", '"Refused" && !e.sent) e.unsent = true;\n        throw e;\n      }\n      const { response', '"Refused") e.unsent = true;\n        throw e;\n      }\n      const { response'],
   ["one under way counted", "to.open.add(line);", ""],
-  ["what nobody will read not kept", "      places.delete(n);\n    },\n  };\n};\n// @end llm-pieces", "    },\n  };\n};\n// @end llm-pieces"],
-  ["too busy in the middle told from broken", '/overloaded/.test(kind) ? 529', '/overloaded/.test(kind) ? 500'],
+  ["what nobody will read not kept", "ctx.left = () => places.delete(n);", "ctx.left = () => {};"],
+  ["too busy in the middle told from broken", '[/overloaded/, 529]', '[/overloaded/, 500]'],
   ["what came known as events", 'if (e === undefined) throw llmUnread("the answer isn\'t in the form a model\'s is");\n    if', "if (e === undefined) return;\n    if"],
   ["what an answer that stopped used isn't known", "...(stop === null ? { usage: null } : {})", "...{}"],
   ["parts in their order", "if (i !== all.blocks.length) throw", "if (false) throw"],
@@ -1071,7 +1107,6 @@ const OF_PARTS = [
   ["every digit of a call's input", '(typeof llmExact === "function" ? llmExact : llmParse)(inputs[i])', "llmParse(inputs[i])"],
   ["a signature kept", 'if (what === "signature_delta") block.signature = more("signature");', ""],
   ["what it used asked for", ',"stream_options":{"include_usage":true}', ""],
-  ["a call without a number the next", "(index == null || said.tool_calls[at]?.id)) at = next;", "said.tool_calls[at]?.id) at = next;"],
   ["a name said twice one name", "if (LLM_NAMES.includes(k)) into[k] = v || had;\n    else if", "if"],
   ["a call that belongs to none refused", "if (!(Number.isSafeInteger(at) && at >= 0 && at <= next)) throw", "if (false) throw"],
   ["redirects not followed, in parts", 'undefined, "", timeoutMs, 0, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent', 'undefined, "", timeoutMs, 5, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent'],

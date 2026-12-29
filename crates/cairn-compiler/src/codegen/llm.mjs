@@ -834,10 +834,17 @@ const LLM_STREAMS = {
       for (const { index, function: fn, ...call } of Array.isArray(calls) ? calls : []) {
         said.tool_calls ??= [];
         // Some servers number none of them, or give two the same: one with an id of its own is
-        // the next, and what follows by its number is the rest of it.
+        // the next, and what follows by its number is the rest of it. Some give each part an id
+        // of its own: the rest of a call has no name, and the first id is the one it keeps.
         const next = said.tool_calls.length;
         let at = index == null ? next - 1 : (all.calls.get(index) ?? index);
-        if (call.id && said.tool_calls[at]?.id !== call.id && (index == null || said.tool_calls[at]?.id)) at = next;
+        const had = said.tool_calls[at]?.id;
+        if (call.id && had !== call.id && (index == null || had)) {
+          const same = said.tool_calls.findIndex((c) => c.id === call.id);
+          if (same >= 0) at = same;
+          else if (fn?.name || !had) at = next;
+          else call.id = had;
+        }
         if (!(Number.isSafeInteger(at) && at >= 0 && at <= next)) throw llmUnread("a call in the answer can't be read");
         all.calls.set(index, at);
         const known = (said.tool_calls[at] ??= { __proto__: null, function: { __proto__: null } });
@@ -850,13 +857,18 @@ const LLM_STREAMS = {
       all.stop = llmGet(choice, "finish_reason") ?? all.stop;
       return typeof delta.content === "string" ? delta.content : llmText(Array.isArray(delta.content) ? delta.content : []);
     },
-    whole: ({ message, usage, model, stop }) => ({ model, choices: [{ message, finish_reason: stop }], usage }),
+    whole: ({ message, usage, model, stop }) => ({ model, choices: [{ message, finish_reason: stop }], usage: stop ? usage : null }),
   },
 };
-// An error that came with a 200, as the answer it would have been without one.
+// An error that came with a 200, as the answer it would have been without one. Only a provider
+// that is too busy is asked again (decision 0135): of the rest it says what no wait mends, or
+// nothing that says one would.
+const LLM_SAYS = [[/overloaded/, 529], [/rate_limit|insufficient_quota/, 429], [/authentication|invalid_api_key/, 401], [/billing/, 402], [/permission/, 403], [/not_found/, 404], [/too_large/, 413], [/invalid_request|context_length/, 400]];
 const llmBroke = (e) => {
-  const kind = [llmGet(e, "error", "type"), llmGet(e, "error", "code")].join();
-  return { status: /overloaded/.test(kind) ? 529 : /rate_limit/.test(kind) ? 429 : 500, headers: [], text: JSON.stringify(e) };
+  const [type, code] = [llmGet(e, "error", "type"), llmGet(e, "error", "code")];
+  const known = LLM_SAYS.find(([kind]) => kind.test([type, code].join()))?.[1];
+  const status = Number.isInteger(code) && code >= 400 && code < 600 ? code : (known ?? 500);
+  return { status, headers: status === 503 || status === 529 ? [] : [["x-should-retry", "false"]], text: JSON.stringify(e) };
 };
 // `send`, for an answer that comes in parts. `each` is given the text of each.
 const llmStreamed = (events, provider, each) => async (request) => {
@@ -952,7 +964,11 @@ const llmPieced = (own, hooks, over) => {
       said = true;
       if (Text !== "") put({ Text, Tool: undefined });
     };
-    const { talk } = hooks.context();
+    const ctx = hooks.context();
+    const { talk } = ctx;
+    // What nobody will read isn't kept. Whoever reads it may leave while a tool runs, or while
+    // someone is asked whether it may, so it goes with the task that asks.
+    ctx.left = () => places.delete(n);
     // What the model asks for next is part of the answer too.
     if (how === "step") talk.asks = (Tool) => put({ Text: undefined, Tool });
     let out = null;
@@ -963,20 +979,16 @@ const llmPieced = (own, hooks, over) => {
           return { send: llmStreamed(wire.events, model.provider, out) };
         })
       : own;
-    try {
-      const got = await by[how](request, signal);
-      out?.();
-      if (!said) {
-        // A server that sent it whole all the same, or a test.
-        const { text: whole, raw } = how === "step" ? llmParse(got) : { text: got };
-        const turn = raw ? llmParse(raw) : null;
-        const said = whole || (typeof turn?.content === "string" ? turn.content : llmText([turn?.content ?? turn ?? []].flat()));
-        for (const word of said.match(/\s*\S+(?:\s+$)?|^\s+$/g) ?? []) text(word);
-      }
-      return got;
-    } finally {
-      if (signal?.aborted) places.delete(n);
+    const got = await by[how](request, signal);
+    out?.();
+    if (!said) {
+      // A server that sent it whole all the same, or a test.
+      const { text: whole, raw } = how === "step" ? llmParse(got) : { text: got };
+      const turn = raw ? llmParse(raw) : null;
+      const said = whole || (typeof turn?.content === "string" ? turn.content : llmText([turn?.content ?? turn ?? []].flat()));
+      for (const word of said.match(/\s*\S+(?:\s+$)?|^\s+$/g) ?? []) text(word);
     }
+    return got;
   };
   return {
     __proto__: null,
@@ -1001,12 +1013,11 @@ const llmPieced = (own, hooks, over) => {
         });
       }
       if (place.items.length > 0 && !signal.aborted) return place.items.shift();
-      places.delete(n);
       place.read();
       return undefined;
     },
-    // Waits until they have been read, or whoever read them has left: what nobody will read
-    // isn't kept.
+    // Waits until they have been read, or whoever read them has left: the task that asked goes
+    // with that, and they with it.
     whole: async (n, signal) => {
       const place = places.get(n);
       if (place === undefined) return;
@@ -1017,7 +1028,6 @@ const llmPieced = (own, hooks, over) => {
         signal.addEventListener("abort", resolve, { once: true });
         if (signal.aborted) resolve();
       });
-      places.delete(n);
     },
   };
 };

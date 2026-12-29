@@ -31,6 +31,8 @@ garbage: This |<Unreachable(Why: "the answer isn't in the form a model's is")>  
 never read: nothing was asked 0
 the first two: Ok("word ")|Ok("word ")
 who left: 1
+left while a tool ran, and nothing kept of it: yes
+still there: Ok("Hi ")
 -- a conversation, claude
 hello: ["Hi |there, |Ana."], then Ok("Hi there, Ana.")
 where is order one: ["Let me look. |[GetOrder]|It |is a |lid."], then Ok("Hi there, Ana.")
@@ -49,7 +51,7 @@ never stops: ["[GetOrder]|[GetOrder]|<StepLimit(Steps: 3)>"], then Ok("Hi there,
 too busy half way, where is order one: ["This |<Model(Why: Busy(RetryAfter: None))>", "Let me look. |[GetOrder]|It |is a |lid."], then Ok("Hi there, Ana.")
 left after one part: ["Let me look. "], then Ok("Hi there, Ana.")
 kept: [{"role":"assistant","content":"Let me look. ","refusal":null,"tool_calls":[{"function":{"name":"GetOrder","arguments":"{\"id\":1}"},"id":"call_N_0","type":"function"}]},{"role":"tool","tool_call_id":"call_N_0","content":"\"order 1 is a lid\""},{"role":"assistant","content":"It is a lid.","refusal":null}]
-no grant: this program uses `Agent` and `Llm`, which its host doesn't grant
+no grant: this program uses `Agent`, `Clock` and `Llm`, which its host doesn't grant
 the trace: {"Busy":6,"CutOff":2,"Refused":2,"Unreachable":10,"answer":36,"stopped":3,"tools":14}
 asked: 73
 a key in what was sent or traced: false

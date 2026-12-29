@@ -2,6 +2,8 @@
 // answer in parts, and break off in the middle in every way they can. No real key, and nothing
 // leaves this machine.
 import { createServer } from "node:http";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 const KEY = "sk_demo_not_a_real_key_0123456789";
 const sent = [];
@@ -29,6 +31,7 @@ const SCENES = {
   "a long story": [Array(400).fill("word "), { slow: 5 }],
   "where is order one": [["Let me look. ", order], ["It is", " a lid."]],
   "look, then break": [[order], ["It"], { drop: true }],
+  "much, then the helper": [[...Array(40).fill("w".repeat(49_999) + " "), { call: ["Helper", { job: "a long story" }] }], ["Done."]],
   "ask the helper": [[{ call: ["Helper", { job: "hello" }] }], ["He says", " hi."]],
   "never stops": [[order], [order], [order], [order]],
 };
@@ -119,7 +122,8 @@ const quiet = { output: { print() {}, write() {}, flush() {} }, log() {}, env: {
 const price = { in: 1, out: 2 };
 const one = { provider: "anthropic", model: "claude-demo", url: `http://${host}`, key: "KEY", calls: 200, price };
 const two = { provider: "openai", model: "gpt-demo", url: `http://${host}/v1`, key: "KEY", calls: 200 };
-const start = async (grant = ["Llm", "Agent"]) => (await instantiate({ ...quiet, llm: { claude: one, openai: two }, grant, trace: (line) => lines.push(line) })).functions;
+const start = async (grant = ["Llm", "Agent", "Clock"], more = {}, trace = (line) => lines.push(line)) =>
+  (await instantiate({ ...quiet, llm: { claude: { ...one, ...more }, openai: { ...two, ...more } }, grant, trace })).functions;
 const say = (what, got) => console.log(`${what}: ${String(got).replaceAll(host, "HOST")}`);
 
 for (const model of ["claude", "openai"]) {
@@ -138,6 +142,24 @@ for (const model of ["claude", "openai"]) {
   say("the first two", await f.First("a long story", "claude", 2));
   await away;
   say("who left", gone.filter((g) => g === "a long story").length);
+}
+{
+  // Two million characters each that nobody read. How far each had come is the clock's to
+  // say, so what they asked is in no count.
+  const asked = sent.length;
+  setFlagsFromString("--expose-gc");
+  const held = async () => {
+    for (let i = 0; i < 3; i++) { runInNewContext("gc")(); await pause(10); }
+    return process.memoryUsage().heapUsed / 1e6;
+  };
+  const f = await start(undefined, { tokens: 10_000_000 }, () => {});
+  await f.Busy("much, then the helper", "claude");
+  const before = await held();
+  await Promise.all(Array.from({ length: 12 }, (_, i) => f.Busy("much, then the helper", i % 2 ? "claude" : "openai")));
+  const kept = (await held()) - before;
+  say("left while a tool ran, and nothing kept of it", kept < 6 ? "yes" : `no, ${kept.toFixed(1)} MB`);
+  say("still there", await f.First("hello", "claude", 1));
+  sent.splice(asked);
 }
 for (const model of ["claude", "openai"]) {
   console.log(`-- a conversation, ${model}`);

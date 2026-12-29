@@ -45,6 +45,17 @@ public string Unread() uses Llm {
 }
 
 /// A conversation, each question streamed, then one that isn't, and what is kept of it.
+/// Reads the first of an answer and is busy with it until the model's tool runs, then leaves:
+/// what else had come by then goes too.
+public async int Busy(string prompt, string model) uses Llm, Agent, Clock {
+    let chat = Chat(tools: [Helper], model: model);
+    await foreach (_ in chat.Stream(prompt)) {
+        await Time.Sleep(Duration.Milliseconds(400L));
+        break;
+    }
+    return 1;
+}
+
 public async string Talk(List<string> prompts, string model, int leaveAfter) uses Llm, Agent {
     let chat = Chat(tools: [GetOrder, Helper], model: model);
     var all: List<string> = [];

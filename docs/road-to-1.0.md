@@ -6,7 +6,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 
 | | Step | Where it stands |
 |---|---|---|
-| 1 | Finish [Phase 7](phase-7.md): files, traces, evals and a real application | Now. The security audit and the readiness score are left |
+| 1 | Finish [Phase 7](phase-7.md): files, traces, evals and a real application | Now. Both closing reviews are in: [68 of 100](audits/phase-7-readiness.md), and [what the audit found](audits/phase-7-security.md) is fixed. What is left is that its maintainer uses the film shop |
 | 2 | `0.2`: everything that has to break, in one release | The list is below |
 | 3 | Packages, their rules first, and people outside the project using Cairn | Not begun |
 | 4 | [Dolmen](decisions/0130-phase-9-is-dolmen.md), the framework, then `0.3` with what it shows to be wrong | Not begun |

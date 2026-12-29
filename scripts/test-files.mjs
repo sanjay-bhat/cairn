@@ -840,6 +840,40 @@ test("the project's database isn't reached, by its name or by another", async ()
   await s.write("data/shopping.txt", [], "milk");
 });
 
+test("a copy of the database beside it isn't reached either", async () => {
+  const root = project();
+  const db = join(root, "data/app.db");
+  const stamp = "backup-20261229T163942-731Z";
+  const part = "0b8f7a52-5a0e-4c0e-9d5e-0d7a3f1f2b11.partial";
+  const copies = [`app.db.${stamp}`, `app.db.${stamp}.partial`, `app.db.${stamp}-wal`, "app.db.backup-monday", `app.db.${part}`, `app.db.${part}-journal`];
+  for (const p of ["app.db", ...copies]) fs.writeFileSync(join(root, "data", p), "rows");
+  fs.linkSync(join(root, "data", copies[0]), join(root, "data/other.txt"));
+  const f = await opened(root, undefined, { kept: [db] });
+  const held = /a copy of the project's database/;
+  for (const p of [...copies, "other.txt", "APP.DB.BACKUP-MONDAY"].map((p) => `data/${p}`)) {
+    await fails(f.text(p, []), "Refused", held, p);
+    await fails(f.open(p, [], 1), "Refused", held, p);
+    await fails(f.info(p, []), "Refused", held, p);
+    await fails(f.write(p, [], "x"), "Refused", held, p);
+    await fails(f.append(p, [], "x"), "Refused", held, p);
+    await fails(f.remove(p, []), "Refused", held, p);
+  }
+  // Nor is one made that the next person would take for a copy.
+  for (const p of ["data/app.db.backup-20270101T000000-000Z", `data/app.db.${part.replace("0", "1")}`]) await fails(f.write(p, [], "x"), "Refused", held, p);
+  for (const p of copies) same(fs.readFileSync(join(root, "data", p), "utf8"), "rows");
+  if (process.platform === "darwin") {
+    const twin = `/System/Volumes/Data${root}/data`;
+    const t = await opened(root, [`Fs(${twin})`], { kept: [db] });
+    await fails(t.text(`${twin}/${copies[0]}`, []), "Refused", held);
+  }
+  // One that a person put in a folder of its own is a file like any other there, and so is one
+  // that only sounds like it.
+  fs.mkdirSync(join(root, "data/kept"));
+  fs.copyFileSync(join(root, "data", copies[0]), join(root, "data/kept", copies[0]));
+  same(await f.text(`data/kept/${copies[0]}`, []), "rows");
+  for (const p of ["data/app.db.txt", "data/app.db.partial", "data/app.backup-1", "data/my-app.db.backup-1", "data/own.db.backup-1"]) await f.write(p, [], "mine");
+});
+
 test("the database is found by the program's host, or in the project's own settings", async () => {
   const root = project();
   fs.writeFileSync(join(root, "data/real.db"), "rows");
@@ -1090,9 +1124,17 @@ const DEFENCES = {
     cut("in a capital that has two letters", ".toLowerCase().toUpperCase().toLowerCase()", ".toUpperCase().toLowerCase()"),
     cut("in Georgian's old capitals", ".replace(/[\\u2d00-\\u2d25]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x1c30))", ""),
     cut("the log is known by its number", "for (const end of FILES_BESIDE) {", 'for (const end of [""]) {'),
-    cut("in a folder with two names", "if (beside !== null && filesDatabaseIs(", "if (false && filesDatabaseIs("),
+    cut("in a folder with two names", "if (beside && same(beside,", "if (false && same(beside,"),
     cut("nor in what a Mac writes for a dot", "if (mac && /[\\uf000-\\uf0ff]/.test(parts.join(\"\"))) throw", "if (false) throw"),
     cut("with nothing unseen in it", 'p.replace(/\\p{Default_Ignorable_Code_Point}/gu, "")', "p"),
+  ],
+  "a copy of the database beside it isn't reached either": [
+    cut("a finished one", "(backup-|[0-9a-f-]{36}", "([0-9a-f-]{36}"),
+    cut("and one being made", "(backup-|[0-9a-f-]{36}\\.partial)", "(backup-)"),
+    cut("only beside the database", "if (beside && same(beside,", "if (beside || same(beside,"),
+    cut("under another name", "if (s.nlink < 2n) continue;", "continue;"),
+    cut("the database's own copies only", "filesFold(at).startsWith(filesFold(k)) && ", ""),
+    cut("in small letters or capitals", ".toLowerCase().toUpperCase().toLowerCase()", ""),
   ],
   "a program's own folder holds what is asked for in it": [
     cut("a path stays in it", "if (i > 0 && !filesUnder(path, from, full)) throw", "if (false) throw"),

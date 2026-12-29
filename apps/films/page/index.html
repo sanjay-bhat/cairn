@@ -2,30 +2,83 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Films like it</title>
-<link rel="stylesheet" href="/page.css">
-<script src="/page.js" defer></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Round the Clock Video</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/shop.css">
+<script type="module" src="/shop.js"></script>
 </head>
-<body>
+<body class="shut">
+<canvas id="room" tabindex="0" aria-label="A round video shop. Left and right turn you, up and down tilt your head, plus and minus step nearer or back, Enter takes the tape in front of you, Escape puts it back."></canvas>
+
 <header>
-  <h1>Films like it</h1>
-  <p>Name a film you liked. Or say what you're in the mood for.</p>
-  <form id="ask" autocomplete="off">
-    <label for="words">A film, or a sentence</label>
-    <div class="line">
-      <input id="words" name="words" maxlength="400" placeholder="Inception" autofocus>
-      <button>Find</button>
-    </div>
-    <p class="hint">A title is looked up here and costs nothing. A sentence, like <button type="button" class="try">something like Inception, but older</button>, goes to a model, on your key.</p>
-  </form>
+  <h1><span>Round the Clock</span> <b>Video</b></h1>
+  <div id="orders" role="group" aria-label="Put the shop in order">
+    <span>Shelved by</span>
+    <button type="button" data-by="kind" aria-pressed="true">kind</button>
+    <button type="button" data-by="year" aria-pressed="false">year</button>
+    <button type="button" data-by="rating" aria-pressed="false">rating</button>
+    <button type="button" data-by="director" aria-pressed="false">director</button>
+    <button type="button" data-by="color" aria-pressed="false">box colour</button>
+  </div>
 </header>
-<main>
-  <section id="answer" aria-live="polite"></section>
-  <section id="kept" hidden>
-    <h2>Films you like</h2>
-    <ul class="films"></ul>
-  </section>
+
+<aside id="wall" aria-label="Things on the wall">
+  <button type="button" id="lights" class="switch" aria-pressed="true"><i></i><span>Lights</span></button>
+  <button type="button" id="sound" class="switch" aria-pressed="false"><i></i><span>Sound</span></button>
+  <div class="danger">
+    <button type="button" id="dont" aria-describedby="since"><i></i><span>Don’t</span></button>
+    <p id="since"></p>
+  </div>
+</aside>
+
+<div id="deck">
+  <label for="rewind">Tapes up to</label>
+  <output id="counter" for="rewind">2017</output>
+  <input type="range" id="rewind" min="1916" max="2017" value="2017">
+</div>
+
+<section id="card" aria-live="polite" hidden>
+  <h2></h2>
+  <p class="facts"></p>
+  <div class="acts">
+    <button type="button" id="alike" class="go">Five like it</button>
+    <button type="button" id="keep" aria-pressed="false">Keep it</button>
+    <button type="button" id="turn">Turn it over</button>
+    <button type="button" id="back">Put it back</button>
+  </div>
+  <p id="namesake" hidden></p>
+</section>
+
+<p id="tag" aria-hidden="true" hidden></p>
+
+<main id="counter-top">
+  <article id="slip" hidden>
+    <div class="paper">
+      <h2 id="slip-title"></h2>
+      <p id="doing" role="status"></p>
+      <p id="said" aria-live="polite"></p>
+      <ul id="named"></ul>
+      <p id="cost"></p>
+      <button type="button" id="tear">Tear it off</button>
+    </div>
+  </article>
+  <div class="set"><canvas id="clerk" aria-hidden="true"></canvas></div>
+  <form id="ask" autocomplete="off">
+    <label for="words">Ask the clerk</label>
+    <div class="line">
+      <input id="words" name="words" maxlength="400" placeholder="A title, a name, or what you’re in the mood for">
+      <button>Ask</button>
+    </div>
+    <p id="hint">Finding a tape is free. A whole sentence goes to a model, on your key.</p>
+  </form>
+  <button type="button" id="mine" hidden></button>
 </main>
+
+<div id="shutter">
+  <p><b>Round the Clock Video</b><span id="opening">Opening up…</span></p>
+</div>
+<noscript><p class="plain">The shop needs JavaScript.</p></noscript>
+<a id="quiet" href="/quiet">The quiet version</a>
 </body>
 </html>

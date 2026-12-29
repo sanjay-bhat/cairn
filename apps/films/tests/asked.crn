@@ -77,6 +77,20 @@ test "why an answer broke off is the last thing said of it" {
 async Found Got(Db db, string address) uses Db, Fs.Read, Clock, Llm, Agent
     => Json.Read<Found>((await Answer(db, Request.Get(address))).Content).Unwrap();
 
+test "the shelf has every film there is, and says of each what its spine does" {
+    let shelf = Json.Read<List<Spine>>((await Answer(await Few(), Request.Get("http://localhost/shelf"))).Content).Unwrap();
+    Assert.Equal(shelf.Count, 8);
+    Assert.Equal(shelf.Where(f => f.Id == 77), [Spine(77, "Memento", 2000, 8.1, "Christopher Nolan", "Mystery|Thriller")]);
+}
+
+test "no address gives a file that isn't the page's" {
+    let db = await Few();
+    foreach (path in ["/shop.jsx", "/page/shop.js", "/../cairn.toml", "/cairn.toml", "/data/films.tsv", "/quiet/", ""]) {
+        Assert.Equal(PageFile(path), None);
+    }
+    Assert.Equal((await Answer(db, Request.Get("http://localhost/cairn.toml"))).StatusCode, 404);
+}
+
 test "a film is found by its number where another has its title, and says that there is one" {
     let db = (await Db.Open()).Unwrap();
     let _ = (await Keep(db, (await Load("data/films.tsv")).Unwrap())).Unwrap();

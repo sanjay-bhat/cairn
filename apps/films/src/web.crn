@@ -5,8 +5,11 @@ using Std.Fs;
 using Std.Http;
 using Std.Time;
 
-/// A film as the page shows it.
-public record Shown(int Id, string Title, int Year, double Average, int Votes, string Director, List<string> Genres, bool Liked);
+/// A film as the page shows it, down to the back of its box.
+public record Shown(int Id, string Title, int Year, double Average, int Votes, string Director, List<string> Genres, List<string> Cast, List<string> About, bool Liked);
+
+/// A film as it stands on the shelf: what its spine says, and what it is sorted by.
+public record Spine(int Id, string Title, int Year, double Average, string Director, string Genres);
 
 /// What a title came to: the film of that name with five like it, and any other of the same
 /// name; or, where there is none of that name, the films whose names are nearest.
@@ -18,9 +21,7 @@ record Asked(string Words);
 
 /// What this program answers.
 public async Response Answer(Db db, Request request) uses Db, Fs.Read, Clock, Llm, Agent => match (request.Method, request.Path) {
-    ("GET", "/") => await Page("page/index.html", "text/html; charset=utf-8"),
-    ("GET", "/page.css") => await Page("page/page.css", "text/css; charset=utf-8"),
-    ("GET", "/page.js") => await Page("page/page.js", "text/javascript; charset=utf-8"),
+    ("GET", "/shelf") => Told((await All(db)).Map(films => Response.Json(films.Select(AsSpine)))),
     ("GET", "/films") => match (request.Query("id").AndThen(id => int.Parse(id)), request.Query("like")) {
         (None, None) => Response.Text("say which: /films?like=Inception or /films?id=27205").WithStatus(400),
         (id, title) => Told((await FilmsLikeIt(db, id, title ?? "")).Map(found => Response.Json(found))),
@@ -40,13 +41,25 @@ public async Response Answer(Db db, Request request) uses Db, Fs.Read, Clock, Ll
             else Response.Events(Answered(db, Me(), asked.Words.Trim())),
         Err(why) => Response.Invalid(why),
     },
+    ("GET", path) => match PageFile(path) {
+        Some((file, kind)) => await Page(file, kind),
+        None => Response.Status(404),
+    },
     _ => Response.Status(404),
 };
+
+/// The files the shop and the quiet page are made of, and what each is.
+(string, string)? PageFile(string path) => if (path == "/") Some(("page/index.html", "text/html; charset=utf-8"))
+    else if (path == "/quiet") Some(("page/quiet.html", "text/html; charset=utf-8"))
+    else if (path == "/icon.svg") Some(("page/icon.svg", "image/svg+xml"))
+    else if (["/shop.css", "/quiet.css"].Contains(path)) Some(($"page{path}", "text/css; charset=utf-8"))
+    else if (["/shop.js", "/room.js", "/tape.js", "/clerk.js", "/sound.js", "/talk.js", "/quiet.js"].Contains(path)) Some(($"page{path}", "text/javascript; charset=utf-8"))
+    else None;
 
 /// A file of the page's. Nothing on it can come from anywhere but here.
 async Response Page(string path, string kind) uses Fs.Read => match await Fs.ReadText(path) {
     Ok(text) => Response.Text(text, kind)
-        .WithHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        .WithHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         .WithHeader("X-Content-Type-Options", "nosniff")
         .WithHeader("Referrer-Policy", "no-referrer"),
     Err(why) => Broken($"{why}"),
@@ -85,4 +98,9 @@ async Result<List<Shown>, DbError> Favourites(Db db) uses Db.Read {
 /// A film as the page shows it, given which are liked.
 public Shown AsShown(Film f, Set<int> liked) => Shown(
     f.TmdbId, f.Title, f.Year, f.VoteAverage, f.VoteCount, f.Director,
-    f.Genres.Split("|").Where(g => !g.IsEmpty), liked.Contains(f.TmdbId));
+    f.Genres.Split("|").Where(g => !g.IsEmpty),
+    [f.Actor1, f.Actor2, f.Actor3].Where(name => !name.IsEmpty),
+    f.PlotKeywords.Split("|").Where(word => !word.IsEmpty),
+    liked.Contains(f.TmdbId));
+
+Spine AsSpine(Film f) => Spine(f.TmdbId, f.Title, f.Year, f.VoteAverage, f.Director, f.Genres);

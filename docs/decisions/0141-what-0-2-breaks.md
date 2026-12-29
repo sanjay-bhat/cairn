@@ -7,7 +7,7 @@
 
 `0.2` is the one release before 1.0 that may stop a program from building ([0138](0138-the-road-to-1-0.md)). It comes before packages, while no program depends on somebody else's. Each line of the road's list was tried, and a fresh reader looked for what it lacked. Most of what turned up is one fault in many places: Cairn accepts something and then doesn't do it.
 
-The maintainer took every recommendation on 29 December 2026.
+The maintainer took every recommendation on 29 December 2026, and seven more the same day, from a second reader who looked at the parts the first never reached.
 
 ## Decision
 
@@ -32,6 +32,16 @@ The maintainer took every recommendation on 29 December 2026.
 - Type arguments that do nothing (C0318), attributes and `where` clauses that mean nothing where they stand, an interface named twice.
 - A library record taken apart by position. Its fields are read by name, so that it can gain one. An enum of the library's may gain a case, but for `Option` and `Result`.
 
+**Seven at the edges,** where only a running program can be told:
+
+- A JavaScript function that gives a promise to an `extern` without `async` is a failure that says to write `async extern`. It was `Ok(())`, and the promise's own failure then ended the process.
+- A negative `limit` in a query is `DbError.Refused`. SQLite takes it for "every row".
+- An `Instant` put straight into one of SQLite's date functions is refused by the compiler. They count seconds and a stored `Instant` is milliseconds, so the answer was nothing.
+- Code mode that can't start says so, as an outcome of its own. It was the program's panic, which tells a model to rewrite a good program. The outcomes, the reasons for a refusal and the limits may grow from here on.
+- `DbError.TooLarge` is a case for each thing that can be too large, since `100000` doesn't say whether it counts rows or bytes.
+- A built module's `instantiate` refuses an option that it doesn't know: `{ step: 5 }` was no limit at all.
+- `version` in `cairn.toml` is three numbers, `1.2.3`, before packages need it to be.
+
 **Changed without a word from the compiler,** so said first in the notes:
 
 - `Json.Write` of a `double` that isn't a number (2).
@@ -48,4 +58,5 @@ After packages, each of these would break somebody who never wrote the line at f
 - A project that says `cairn = "0.1"` goes on, and is told line by line what to write. `cairn fix` writes what is certain.
 - `scripts/test-older-programs.mjs` lists each program of a `0.1.x` that `0.2` refuses, with this record.
 - **Left as they are:** `Duration.TotalMilliseconds` stays a whole number, since changing it would change sums without a word. `Task.All` over `Result`s still stops at the first `Err`, and in a generic function it goes by the function's own types.
-- What the parts looked at last turn up is added to the road's list, not to this record.
+- **A record keeps two shapes:** its names as written where it crosses to JavaScript, and camelCase, or `[Name]`, in JSON. One shape would change what plain JavaScript reads without a word. A warning for `[Name]` on a type that crosses can come in a `0.1.x`.
+- What turns up later is added to the road's list, with a record of its own if it is a choice.

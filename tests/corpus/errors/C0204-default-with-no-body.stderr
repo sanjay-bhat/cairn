@@ -1,0 +1,12 @@
+error[C0204]: expected `int`, found `string`
+  --> errors/C0204-default-with-no-body.crn:5:43
+   |
+ 5 | [Js("String")] extern string Text(int n = "no") uses Ffi;
+   |                                           ^^^^ this is `string`
+
+error[C0204]: expected `double`, found `string`
+  --> errors/C0204-default-with-no-body.crn:8:32
+   |
+ 8 |     double Area(double scale = "one");
+   |                                ^^^^^ this is `string`
+

@@ -6641,3 +6641,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Found,** while building `0.2`'s first change, which refuses the value of an `if` that nothing reads. `Save(note);` on its own line has warned since 3 December that a failure in it is lost. `if (changed) Save(note);` never did, nor `foreach (n in notes) Save(n);`, nor a `void` function that ends in `Save(note)`. Most saves stand behind an `if`, so the warning was missing where it was worth most.
 - **Decided.** The warning (C0238) now follows a value to where it is dropped: through branches, arms and loops, and to the end of a `void` function, a `void` lambda, a test and an eval. It is a warning, so it goes into a `0.1.x`. The same hole for a task that is started and dropped is an error's (C0259), and closes with `0.2`.
 - **Counted.** None of the repository's own programs, nor the film app, loses a failure that way.
+
+## 2026-12-29: defaults that nobody read
+
+- **Found,** from a small line in the second reader's list: a binding with `int? x = None` couldn't be built. The reason was larger. A function's defaults are checked along with its body, and what has no body, an `extern` or an interface's method, never had its defaults looked at. `extern string F(int n = "no")` checked, and then the build ended in invalid WebAssembly and a note asking to report a bug in Cairn, which it was.
+- **What the fuzzer missed.** Its chief promise is that a program with no errors builds. It changes the programs we have, and not one of them has a binding with a default. One has now.
+- **Decided.** They are checked where they stand. An interface's default of the wrong type is refused from here on, though a program with one could run while nothing used it: `docs/promises.md` lets a fix refuse what built only because of a bug, and the release's notes name it.

@@ -4207,7 +4207,10 @@ impl Checker<'_> {
     }
 
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
-        let Some(body) = &f.body else { return };
+        let Some(body) = &f.body else {
+            self.bodyless_defaults(f, sig);
+            return;
+        };
         self.ctx.awaits = f.is_async;
         // An `async Stream<T>` function yields its items and returns nothing.
         let produced = match &sig.ret {
@@ -4335,6 +4338,19 @@ impl Checker<'_> {
         }
         self.pop();
         self.unused(f, Span::new(f.params_end as usize, body_end as usize));
+    }
+
+    /// The defaults of what has no body, a binding or an interface's method: nothing else would
+    /// look at them, and a caller that leaves the argument out is given one.
+    fn bodyless_defaults(&mut self, f: &FnDecl, sig: &FnSig) {
+        self.push();
+        for (p, written) in sig.params.iter().zip(&f.params) {
+            if let Some(d) = &written.default {
+                let found = self.value(d, Some(&p.ty));
+                self.expect_expr(d, &found, &p.ty);
+            }
+        }
+        self.pop();
     }
 
     fn missing_return(&mut self, f: &FnDecl, sig: &FnSig, b: &Block) {
@@ -4719,6 +4735,11 @@ impl Checker<'_> {
         };
         self.note_bodyless(&sig);
         self.check_signature(f, &sig);
+        let ctx = FnCtx {
+            uses: self.under_function(f, &sig.uses),
+            ..FnCtx::default()
+        };
+        self.with_ctx(ctx, |c| c.bodyless_defaults(f, &sig));
         // Each name in its `uses` clause was checked when the declarations were collected
         // (`symbols::declared`), as every function's is: checking them here too said each
         // mistake twice (found by research L, 11 December 2026).
@@ -4832,6 +4853,11 @@ impl Checker<'_> {
         };
         self.note_bodyless(&sig);
         self.check_signature(f, &sig);
+        let ctx = FnCtx {
+            uses: self.under_function(f, &sig.uses),
+            ..FnCtx::default()
+        };
+        self.with_ctx(ctx, |c| c.bodyless_defaults(f, &sig));
         let name = &f.name;
         let host = self.syms.hosts.get(owner).cloned().unwrap_or_default();
         let shown = crate::project::short(owner).to_string();

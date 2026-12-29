@@ -316,13 +316,20 @@ async function cases(made, first = false, only = "") {
       const left = run(provider, sends(make(["a ", "b ", "c"])), { hooks: { context: () => asker } });
       const [place, going] = [left.built.pieces(), new AbortController()];
       await left.built.ask(JSON.stringify({ model: "fast", prompt: "p", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, pieces: place }), going.signal);
-      const ending = left.built.whole(place, going.signal);
       const firstOf = await left.built.piece(place, new AbortController().signal);
       going.abort();
-      await ending;
-      // As the loader does, when the task that asked is over.
+      // As the loader does, when the task that asked is over: here while a tool runs, so that it
+      // never came to saying that there is no more.
       asker.left();
-      same(`${provider}: left once it had all come`, [firstOf.Text, await left.built.piece(place, new AbortController().signal)], ["a ", undefined]);
+      same(`${provider}: left before the end of it`, [firstOf.Text, await left.built.piece(place, new AbortController().signal)], ["a ", undefined]);
+
+      // Nor is the place of one that nobody was asked.
+      const no = run(provider, [], { hooks: { context: () => ({ root: {}, talk: {} }) } }).built;
+      const [empty, stays] = [no.pieces(), new AbortController().signal];
+      const told = no.whole(empty, stays);
+      const none = await no.piece(empty, stays);
+      await told;
+      same(`${provider}: refused before it was asked`, [none, await Promise.race([no.whole(empty, stays).then(() => "gone"), new Promise((ok) => setTimeout(ok, 50, "kept"))])], [undefined, "gone"]);
 
       // Its form can't be read, and it has been answered all the same.
       const packed = run(provider, sends(make(["one"]), { headers: { "content-encoding": "zstd" } }), { cfg: { price } });
@@ -1098,6 +1105,7 @@ const OF_PARTS = [
   ["the rest of a call by the number it was given", "all.calls.set(index, at);", ""],
   ["an answer nobody can read an answer all the same", '"Refused" && !e.sent) e.unsent = true;\n        throw e;\n      }\n      const { response', '"Refused") e.unsent = true;\n        throw e;\n      }\n      const { response'],
   ["one under way counted", "to.open.add(line);", ""],
+  ["the place of a question nobody was asked not kept", "places.delete(n);\n    },\n  };", "},\n  };"],
   ["what nobody will read not kept", "ctx.left = () => places.delete(n);", "ctx.left = () => {};"],
   ["too busy in the middle told from broken", '[/overloaded/, 529]', '[/overloaded/, 500]'],
   ["what came known as events", 'if (e === undefined) throw llmUnread("the answer isn\'t in the form a model\'s is");\n    if', "if (e === undefined) return;\n    if"],

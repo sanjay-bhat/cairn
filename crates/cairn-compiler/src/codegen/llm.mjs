@@ -1028,6 +1028,8 @@ const llmPieced = (own, hooks, over) => {
         signal.addEventListener("abort", resolve, { once: true });
         if (signal.aborted) resolve();
       });
+      // A question refused before anyone was asked has no task to go with.
+      places.delete(n);
     },
   };
 };

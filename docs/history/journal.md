@@ -6575,3 +6575,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** Then came the question of why anybody writes a `ToString`: often to leave a field out. `record Login(string User, string Password)` with one that says only the user printed the password, and `login.ToString()` had looked right. A `Secret<string>` was never shown.
 - **Decided.** A warning (C0322, decision 0139), with `public` as its fix, and none for one marked `private`. Which of the two gives way is for `0.2`.
 - **Found beside it.** A `CompareTo` without `public` does count. And a record that holds a function can't be printed, except that a `ToString` which printing doesn't use was enough to let it through. Both are on the list for `0.2`.
+
+## 2026-12-29: 68, and a front page that was behind again
+
+- **Attempt.** Phase 7's readiness score, by a fresh agent that used v0.1.9 as a stranger would: a help-desk agent, a tool server, a program for logs, 19 of the LeetCode sample. 68 of 100, from 59.
+- **What happened.** It also read the pages. The README told people to build v0.1.3, which all three published High holes are in. The home page called files and evals "soon", with four milestones built and released. `llms.txt` told coding agents there were no evals.
+- **Why the home page.** It counted a milestone as done when its plan said "Built and reviewed", and Phase 7's said "Built". The score before this one had found the same thing in Phase 6, and the words were put right then, not the rule. The page is made from what is on `main`, so now built is enough.
+- **Why the README.** Nobody looked at the number again. A check does now (`scripts/check-install-version.py`): it has to be the newest release, or the next.
+- **Two messages that sent people the wrong way.** One `let` before a class's field gave an error for itself and one for every use of the field, a dozen in all. It is one error now, with its fix. And `[0, ..xs]` said "a range needs integers", which is true and no help to somebody who wanted two lists joined.
+- **Found beside it.** Seven copies of the film shop had been running on the maintainer's laptop since the evening before. Its test stops the shop in a `finally`, which a script that is stopped from outside never reaches.

@@ -1,6 +1,6 @@
 # Threat model: code mode
 
-What a host running a model's program through `cairn-lang/codemode` can rely on, what that rests on, and what it doesn't claim ([decision 0095](decisions/0095-ideas-from-rattle.md), after Rattle's threat model). Code mode is [decision 0093](decisions/0093-code-modes-runner.md); the spec's account is [chapter 5](../spec/05-ai.md#code-mode). This page covers Phase 5's first three milestones, as built on 22 December 2026. Every search for holes so far has found something, so expect more.
+What a host running a model's program through `cairn-lang/codemode` can rely on, what that rests on, and what it doesn't claim ([decision 0095](decisions/0095-ideas-from-rattle.md), after Rattle's threat model). Code mode is [decision 0093](decisions/0093-code-modes-runner.md); the spec's account is [chapter 5](../spec/05-ai.md#code-mode). It began with Phase 5's code mode, and has grown with what came after: a program with the network, an agent, files, a database or a server has a section of its own below. Every search for holes so far has found something, so expect more.
 
 ## The adversary and the promise
 

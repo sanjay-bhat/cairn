@@ -124,6 +124,9 @@ jobs:
         run: |
           git fetch --quiet --no-tags --depth 1 origin "refs/tags/v0.1.*:refs/tags/v0.1.*"
           node scripts/test-older-programs.mjs
+      - name: README.md installs the newest release
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-install-version.py --remote
       - name: The standard library's page is what its source says
         if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: python3 scripts/std_reference.py --check

@@ -170,6 +170,9 @@ else
   echo "skipped: Node isn't installed"
 fi
 
+step "README.md installs the newest release (scripts/check-install-version.py)"
+python3 scripts/check-install-version.py
+
 step "The version a release gets (scripts/test-next-version.sh)"
 bash scripts/test-next-version.sh
 

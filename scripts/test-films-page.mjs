@@ -62,6 +62,10 @@ const env = { ...process.env, ANTHROPIC_API_KEY: "sk_demo_films" };
 const made = spawnSync(cairn, ["db", "migrate", "--apply"], { cwd: folder, env, encoding: "utf8" });
 assert.equal(made.status, 0, made.stderr);
 const app = spawn(cairn, ["run", "--listen", "127.0.0.1:0", "--model", `default=anthropic/claude-haiku-5-5 url http://127.0.0.1:${model.address().port} price in=0.10,out=0.50`], { cwd: folder, env, stdio: ["ignore", "pipe", "pipe"] });
+// Stopped from outside, this script never reaches its `finally`, and a server outlives whoever started it: seven were
+// still running the next morning.
+process.on("exit", () => app.kill());
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGALRM"]) process.once(signal, () => process.exit(1));
 let log = "";
 const address = await new Promise((ok, no) => {
   const read = (d) => {

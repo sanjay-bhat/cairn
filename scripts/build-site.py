@@ -782,8 +782,9 @@ def pebble_labels(data):
 
 
 def finished(m):
-    """A milestone that is done: "Done", "Merged" or "Built and reviewed", as the phase's plan says."""
-    return m["status"].lower().startswith(("done", "merged", "built and reviewed"))
+    """A milestone that runs: "Done", "Merged" or "Built", as the phase's plan says. The site is built from what is on
+    `main`, so built is released: two phases' readiness reports found the page calling "soon" what anybody could run."""
+    return m["status"].lower().startswith(("done", "merged", "built")) and not m["status"].lower().startswith("built in part")
 
 
 def write_pages(data, out, base, more_pages=()):

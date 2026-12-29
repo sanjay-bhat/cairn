@@ -259,15 +259,17 @@ impl Checker<'_> {
                 Item::Expr(e, alias, span) => {
                     let want = wants.and_then(|w| w.get(outs.len()).copied());
                     let val = self.expr(e, want.unwrap_or_default());
-                    let (mut name, mut column) = (None, None);
+                    let (mut name, mut written, mut column) = (None, None, None);
                     if let ExprKind::Column(table, n) = &e.kind {
                         if let Some((l, s, c)) = self.find(table.as_ref(), n) {
                             name = Some(self.levels[l].sources[s].columns.list[c].0.clone());
+                            written = Some(n.text.clone());
                             column = (l == last).then_some((s, c));
                         }
                     }
                     outs.push(Out {
                         name: alias.as_ref().map(|a| a.text.clone()).or(name),
+                        written: alias.as_ref().map(|a| a.text.clone()).or(written),
                         alias: alias.is_some(),
                         span: *span,
                         val,
@@ -302,7 +304,8 @@ impl Checker<'_> {
             for (s, c, name, val) in found {
                 self.bare(last, s, c, &name, span);
                 outs.push(Out {
-                    name: Some(name),
+                    name: Some(name.clone()),
+                    written: Some(name),
                     alias: false,
                     span,
                     val,

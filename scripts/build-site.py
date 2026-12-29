@@ -722,7 +722,7 @@ def main():
         # "← now" first: a phase whose work is done stays the current one until its last
         # pull request merges, and its row says both (README.md, the Phase 4 row).
         state = "now" if "← now" in cell else "done" if "✅" in cell else "later"
-        data["phases"].append({"n": int(n), "name": names.get(n, cell), "state": state})
+        data["phases"].append({"n": int(n), "name": names.get(n, cell), "state": state, "done": "✅" in cell})
     if not any(p["state"] == "now" for p in data["phases"]):
         sys.exit("couldn't find the current phase in README.md's roadmap table")
 
@@ -834,7 +834,7 @@ def write_pages(data, out, base, more_pages=()):
                    + '<button class="whytab" role="tab" aria-selected="false" data-id="holes"><b>Holes for agents</b><span>outline.crn</span></button>',
         "whyfile": f'examples/{example["id"]}.crn',
         "whycode": render(example["source"], "crn"),
-        "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"]),
+        "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["done"] else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"]),
         # One row of names: ✓ tested, ◐ partly, ○ not yet. What each means is on the
         # editors' own page (editors/README.md), where the table is.
         "editors": "".join(

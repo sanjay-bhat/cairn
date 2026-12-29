@@ -6605,3 +6605,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** The first way of writing the count put the smallest conversation 148 bytes over its size limit. The second is shorter: each model's count carries the day it began on, and is made anew when it is first asked for on a later one. It leaves 89 bytes.
 - **A test that proved nothing.** What was asked before midnight and answered after it has to be charged to the day it was asked on. The test for that passed with the rule taken out, since nobody had asked anything on the new day yet. Taking each rule out in turn is what showed it.
 - **Decided.** A clock put back gives nothing back. And a test or an eval has no day at all: an eval says what it may cost before it asks, and a run across midnight would have been allowed twice that.
+
+## 2026-12-29: Phase 7 closes with a video shop
+
+- **What was left.** The phase's fourth milestone asked for one thing that nobody can build: that the maintainer uses the film recommender. They tried the shop today. Their review, in full: "Love it love it love it".
+- **So the phase is done.** Files, traces, evals and a real application, each used by the next. It was planned on 27 December. Its readiness score is 68 of 100, from 59.
+- **What comes next isn't a phase.** `0.2` is one release with everything that has to break ([the road to 1.0](../road-to-1.0.md)). So the README keeps "← now" on Phase 7, beside its tick, until Phase 8 begins.
+- **Found on the way.** The roadmap still said "Now" on Phase 6, the guide had Phase 3 under construction, and the spec promised two ideas in Phase 7 that decision 0131 had moved out of it. All of it is put right.

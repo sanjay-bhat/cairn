@@ -205,7 +205,7 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
 | 6 | The database, then the AI standard library ✅ | A tool-using agent with typed output in 50 lines |
-| **7** | **Files, traces, evals and a real application** ← now | CI runs evals offline from recordings |
+| **7** | **Files, traces, evals and a real application** ✅ ← now, with `0.2` next | CI runs evals offline from recordings |
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 

@@ -232,10 +232,10 @@ A replayed run makes no model calls or network requests and behaves exactly as t
 
 Decision 0045 adds to this, each built in the phase named:
 
-- **Shadow replay** (Phase 7): `cairn replay run.trace --live Llm` answers every capability from the recording except those named, which run for real. A new model or prompt meets recorded inputs with no side effects.
-- **Durable runs** (Phase 7): a `[Durable]` function saves its trace at each capability call and resumes by replaying it, after a crash or a wait of days. A function without `uses` that keeps no state is pure, so what runs between calls is the same each time; the trace holds a hash of the function's code, and resuming on changed code is an error.
+- **Shadow replay** (once somebody asks for it, [decision 0131](../docs/decisions/0131-phase-7-plan.md)): `cairn replay run.trace --live Llm` answers every capability from the recording except those named, which run for real. A new model or prompt meets recorded inputs with no side effects.
+- **Durable runs** (Phase 9, if work saved with the data doesn't do instead, [decision 0131](../docs/decisions/0131-phase-7-plan.md)): a `[Durable]` function saves its trace at each capability call and resumes by replaying it, after a crash or a wait of days. A function without `uses` that keeps no state is pure, so what runs between calls is the same each time; the trace holds a hash of the function's code, and resuming on changed code is an error.
 - **A key for each write** (the trace format, after v0.1): the runtime gives each write a key made from the run and the call's place in it, and a resumed run doesn't send again a write that was recorded as sent.
-- **Where a value came from** (Phases 5 to 7): the host tags values that came from `Net`, `Fs`, a tool or a model, and a grant's policy can refuse a tagged value at a call ("the `to` of `SendEmail` may not come from fetched content").
+- **Where a value came from** (not placed yet): the host tags values that came from `Net`, `Fs`, a tool or a model, and a grant's policy can refuse a tagged value at a call ("the `to` of `SendEmail` may not come from fetched content").
 - **Spans** (Phases 5 and 6): the same layer emits OpenTelemetry spans for every capability call, with secrets redacted.
 
 ## Tools and agents

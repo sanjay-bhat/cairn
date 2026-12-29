@@ -3198,15 +3198,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// `Std.Ai.LlmUsed`, a type of the library's written in full: what it goes by here, as the
-    /// checker's `std_in_full` has it.
+    /// checker's `std_in_full` has it. Where `Std` is something of the program's own, a type, a
+    /// member or a local, the checker read `Std.Ai` as a part of that and gave it a type, which
+    /// a namespace never has.
     fn std_in_full(&self, e: &Expr) -> Option<String> {
         let ExprKind::Field { base, name } = &e.kind else {
             return None;
         };
+        let outer = base;
         let ExprKind::Field { base, name: ns } = &base.kind else {
             return None;
         };
-        let std = matches!(&base.kind, ExprKind::Name(id) if id.name == "Std" && self.lookup("Std").is_none());
+        let std = matches!(&base.kind, ExprKind::Name(id) if id.name == "Std")
+            && self.m.types.at(outer.span) == Ty::Unknown;
         let known = |name: &str| self.m.syms.types.contains_key(name);
         std.then(|| crate::check::std_ns::in_full(&format!("Std.{}", ns.name), &name.name, known))?
             .filter(|name| known(name))
@@ -5342,13 +5346,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.unsupported(&format!("`{}`", id.name), phase, callee.span)
             }
             ExprKind::Field { base, name } => {
-                if let Some(full) = self
-                    .written_in_full(callee)
-                    .or_else(|| self.std_in_full(callee))
-                {
-                    if let Some(&i) = self.m.fn_names.get(&full) {
-                        return self.user_call(i, args, span);
-                    }
+                let own = self.written_in_full(callee);
+                // The library in full is a type of its, and never a function of the program's
+                // that has the same name.
+                if let Some(&i) = own.as_ref().and_then(|full| self.m.fn_names.get(full)) {
+                    return self.user_call(i, args, span);
+                }
+                if let Some(full) = own.or_else(|| self.std_in_full(callee)) {
                     if let Some(def) = self.m.syms.types.get(&full) {
                         if matches!(def.kind, DefKind::Record | DefKind::Class) {
                             let ty = match &here {

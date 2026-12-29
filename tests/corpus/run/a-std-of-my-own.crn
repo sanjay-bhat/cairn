@@ -1,0 +1,14 @@
+// A program may have a `Std` of its own, and what it writes after it is a part of that.
+using Std.Http;
+
+enum Std { Http, Other; public string ServerEvent(string s) => $"{this} of mine, {s}"; }
+
+record Deep(string Name) {
+    public string Std => Name;
+    public string Say() => $"{Std.Length}, {Std.ToUpper()}";
+}
+
+Console.Print(Std.Http.ServerEvent("x"));
+Console.Print(Std.Other.ServerEvent("y"));
+Console.Print(Deep("abc").Say());
+Console.Print(ServerEvent("the library's"));

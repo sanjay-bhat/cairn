@@ -1,0 +1,16 @@
+// The library's type gave way to this program's own of that name, and is still the library's:
+// it can't be extended, and a message calls it what the program can.
+using Std.Agents;
+
+enum ChatPart { Mine }
+
+extend Std.Agents.ChatPart {
+    public bool IsText() => this is Text(_);
+}
+
+string Said(Std.Agents.ChatPart part) => match part {
+    ChatPart.Mine => "mine",
+    _ => "theirs",
+};
+
+Console.Print(Said(ChatPart.Mine));

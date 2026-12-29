@@ -394,7 +394,12 @@ impl<'a> Gen<'a> {
             return;
         };
         if let TypeKind::Named { path, .. } = &x.target.kind {
-            let target = self.full(&path.to_string(), path.span);
+            let target = self.full(&path.to_string(), path.span).to_string();
+            // `extend Std.Time.Duration` is the type the checker took it for.
+            let known = |name: &str| self.syms.types.contains_key(name);
+            let target = crate::check::symbols::std_in_full(&target, known)
+                .filter(|short| known(short))
+                .unwrap_or(target);
             if let Some(ast) = self.type_asts.get_mut(&target) {
                 ast.members.extend(&x.members);
                 return;

@@ -1,0 +1,23 @@
+// `extend Std.Time.Duration` is the same type as `extend Duration`, as it is everywhere else
+// (decision 0081): its methods, its properties, what it implements and what is `static`.
+using Std.Http;
+using Std.Time;
+
+interface ILoud { string Loud(); }
+
+extend Std.Time.Duration : ILoud {
+    public string Loud() => $"{this}!";
+    public static Duration Beat() => Duration.Milliseconds(500L);
+}
+
+extend Std.Http.ServerEvent : ILoud {
+    public string Loud() => $"{this.Data}!";
+    public int Size => this.Data.Length;
+}
+
+string Twice(ILoud l) => l.Loud() + l.Loud();
+
+Console.Print(Duration.Seconds(3L).Loud());
+Console.Print(Twice(Duration.Beat()));
+Console.Print(Twice(ServerEvent("abc")));
+Console.Print(ServerEvent("abc").Size);

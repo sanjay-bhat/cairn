@@ -8,7 +8,7 @@ help: add the catch-all
 10 |     _ => panic("not handled yet"),
 11 | };
 
-error[C0204]: expected `the library's ChatPart`, found `ChatPart`
+error[C0204]: expected `Std.Agents.ChatPart`, found `ChatPart`
   --> errors/C0209-part-of-an-answer.crn:12:20
    |
 12 | Console.Print(Said(ChatPart.Opening));

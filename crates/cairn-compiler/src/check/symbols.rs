@@ -402,7 +402,7 @@ impl Symbols {
 
 /// `Std.Json.JsonError` written in full: the name it goes by here (`JsonError`). `None` for
 /// anything else (decision 0081).
-fn std_in_full(written: &str, known: impl Fn(&str) -> bool) -> Option<String> {
+pub(crate) fn std_in_full(written: &str, known: impl Fn(&str) -> bool) -> Option<String> {
     let (path, name) = written.rsplit_once('.')?;
     super::std_ns::in_full(path, name, known)
 }
@@ -1464,7 +1464,9 @@ fn collect_all(
         };
         // One of the library's that may gain a member in a later `0.1.x`, which a program's
         // own of that name would stand in the way of (decision 0114).
-        if super::std_ns::may_grow(def.span, &def.name) && !super::std_ns::is_std(x.target.span) {
+        let short = def.name.strip_prefix(super::std_ns::UNSAID);
+        let short = short.unwrap_or(&def.name);
+        if super::std_ns::may_grow(def.span, short) && !super::std_ns::is_std(x.target.span) {
             diags.push(
                 Diagnostic::error(
                     "C0307",

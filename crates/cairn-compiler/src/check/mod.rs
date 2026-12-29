@@ -556,6 +556,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             }
         }
         let mut diags = c.diags;
+        diags.iter_mut().for_each(Diagnostic::said_in_full);
         diags.sort_by_key(|d| d.span.start);
         Analysis {
             diags,

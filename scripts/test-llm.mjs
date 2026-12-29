@@ -412,6 +412,66 @@ async function cases(made, first = false, only = "") {
     const r = run("anthropic", sends([...think.slice(0, 7), block(1, { type: "tool_use", id: "t1", name: "Look", input: {} }), ...over("tool_use")]));
     same("no words of its own", (await r.reads({}, { how: "step" }))[0], []);
 
+    // The key in every place an answer has, sent whole and a few letters at a time, for each way
+    // of asking: a fourth way in had none of what holds the other three (Phase 7's audit, 7-2).
+    const holds = (x) => {
+      if (typeof x === "string") {
+        if (x.includes(KEY)) return true;
+        const inner = /^[[{"]/.test(x) ? llmParsed(x) : undefined;
+        return inner !== undefined && holds(inner);
+      }
+      return typeof x === "object" && x !== null && Object.entries(x).some((e) => e.some(holds));
+    };
+    const llmParsed = (text) => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return undefined;
+      }
+    };
+    const told = `it is ${KEY} there`;
+    const input = { word: told, list: [{ [KEY]: KEY }] };
+    const bits = (text, n) => text.match(new RegExp(`.{1,${n}}`, "gs"));
+    const inPlaces = {
+      anthropic: (stops, n) => {
+        const content = [{ type: "thinking", thinking: told, signature: KEY }, { type: "redacted_thinking", data: KEY }, { type: "text", text: told }, ...(stops ? [{ type: "tool_use", id: `t-${KEY}`, name: "Look", input }] : [])];
+        const delta = (index, type, of, all) => bits(all, n).map((v) => ({ type: "content_block_delta", index, delta: { type, [of]: v } }));
+        const events = content.flatMap((b, i) => [
+          block(i, b.type === "thinking" ? { ...b, thinking: "", signature: "" } : b.type === "text" ? { ...b, text: "" } : b.type === "tool_use" ? { ...b, input: {} } : b),
+          ...(b.type === "thinking" ? [...delta(i, "thinking_delta", "thinking", told), { type: "content_block_delta", index: i, delta: { type: "signature_delta", signature: KEY } }] : []),
+          ...(b.type === "text" ? delta(i, "text_delta", "text", told) : []),
+          ...(b.type === "tool_use" ? delta(i, "input_json_delta", "partial_json", JSON.stringify(input)) : []),
+        ]);
+        const stop = stops ? "tool_use" : "end_turn";
+        return [says(claude({ content, stop_reason: stop })), sends([start(), ...events, ...over(stop)])];
+      },
+      openai: (stops, n) => {
+        const fn = { name: "Look", arguments: JSON.stringify(input) };
+        const message = { role: "assistant", content: told, reasoning_content: told, ...(stops ? { tool_calls: [{ id: `t-${KEY}`, type: "function", function: fn }] } : {}) };
+        const events = ["content", "reasoning_content"].flatMap((k) => bits(told, n).map((v) => chunk({ [k]: v })));
+        const calls = stops ? [call(0, `t-${KEY}`, { name: "Look", arguments: "" }), ...bits(fn.arguments, n).map((v) => call(0, undefined, { arguments: v }))] : [];
+        const stop = stops ? "tool_calls" : "stop";
+        return [says(chat(message, {}, { finish_reason: stop })), sends([chunk({ role: "assistant", content: "" }), ...events, ...calls, ...ended(stop)])];
+      },
+    };
+    for (const [provider, make] of Object.entries(inPlaces)) {
+      for (const stops of [true, false]) {
+        for (const n of [1, 5, 1000]) {
+          for (const [sent, server] of [["whole", make(stops, n)[0]], [`${n} at a time`, make(stops, n)[1]]]) {
+            for (const [way, asks] of [
+              ["a step read as it is written", (r) => r.reads({ keep: true }, { how: "step" })],
+              ...(sent === "whole" ? [["a step", (r) => r.step({ keep: true })]] : []),
+              ...(stops ? [] : [["a question read as it is written", (r) => r.reads()], ...(sent === "whole" ? [["a question", (r) => r.fails()]] : [])]),
+            ]) {
+              const got = await asks(run(provider, server));
+              const text = JSON.stringify(got);
+              ok(`${provider}: ${way}, sent ${sent}: it is answered, and without the key`, text.includes("***") && !holds(got) && (!stops || text.includes('"calls":[{')), text.slice(0, 600));
+            }
+          }
+        }
+      }
+    }
+
     // What each request used is its own.
     const roots = [{}, {}];
     let at = 0;
@@ -1087,6 +1147,7 @@ const OF_PARTS = [
   ["a key with spaces not cut where it is whole", "if (most > 0 && now + clear(rest) !== clear(held)) return;", ""],
   ["the key cleared from a part", "[clear(held.slice(0, to)), held.slice(to)]", "[held.slice(0, to), held.slice(to)]"],
   ["an error in the middle told", 'if (llmGet(e, "type") === "error" || llmGet(e, "error") != null) {', "if (false) {"],
+  ["the key cleared from what the parts come to", "text: clear(JSON.stringify(speaks.whole(all)))", "text: JSON.stringify(speaks.whole(all))"],
   ["too busy at first asked again", "if (!began) instead = broke;", ""],
   ["too busy in the middle not asked again", "if (!began) instead = broke;", "instead = broke;"],
   ["a ping no part of an answer", 'began ||= llmGet(e, "type") !== "ping";', "began = true;"],

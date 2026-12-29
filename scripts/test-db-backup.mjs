@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import * as sqlite from "node:sqlite";
 import { join } from "node:path";
-import { backUp, fails, folder, migrate, open, raw, ready, older, same, test, yes } from "./test-db-kit.mjs";
+import { backUp, fails, folder, migrate, open, Raw, raw, ready, older, same, test, yes } from "./test-db-kit.mjs";
 
 const copyOf = (root, more = {}) => backUp({ file: "app.db", root, to: null, open, ...more });
 const people = (root, file) => raw(root, "select count(*) as n from people", file)[0].n;
@@ -191,7 +191,7 @@ test("the database is let go of before the copy is read, and giving up then is h
   const at = join(root, "copy.db");
   const order = [];
   let named;
-  class Watched extends sqlite.DatabaseSync {
+  class Watched extends Raw {
     prepare(sql) {
       if (sql.includes("quick_check")) {
         order.push("read");
@@ -205,7 +205,7 @@ test("the database is let go of before the copy is read, and giving up then is h
     }
   }
   let undo;
-  await copyOf(root, { to: at, open: () => ({ ...sqlite, DatabaseSync: Watched }), making: (f) => (undo = f) });
+  await copyOf(root, { to: at, open: () => ({ Database: Watched, backup: sqlite.backup }), making: (f) => (undo = f) });
   same(order.slice(0, 2), ["close", "read"]);
   same(named, false, "it had its name before anybody could say stop:");
   // What a command does that is told to stop half way.

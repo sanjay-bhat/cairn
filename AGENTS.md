@@ -50,6 +50,7 @@ The language your model writes and your product can safely run (decision 0032): 
 - `brand/`: the locked v1 logo. Don't redesign it unless asked.
 - `docs/research/`: research done by independent agents, kept as it was handed back, and `README.md`, a row for every proposal in it with its verdict. **Every proposal is validated by the end of the phase its row names** (sources opened and read, weighed, then adopted, declined or deferred in a record); `scripts/check-audits.py` fails a phase marked done with a row still "To validate".
 - `docs/road-to-1.0.md`: the order of releases to 1.0, what is settled before it, and the list of what `0.2` has to break (decision 0138). Whatever can't be put right in a `0.1.x` without breaking a program goes on that list, tried first, and comes off when it is done.
+- `scripts/test-older-programs.mjs`: the programs of every `0.1.x` release, taken from its tag, build today and do what they did (decision 0138). Only those that differ from today's are tried, so a program of the corpus that is changed because the compiler no longer takes it fails here: put the compiler right, or, where a security fix refuses it on purpose, name it in `REFUSED` with its decision. CI fetches the tags for it.
 - `docs/references.md`: open-source languages to study for each part of the build (Gleam is the closest match). Check it before starting a phase or milestone.
 
 ## Rules

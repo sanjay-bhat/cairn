@@ -21,7 +21,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 | Nothing is accepted and then ignored | No: see the list |
 | Packages have their rules, and can say that an enum may grow | No: Phase 8 |
 | A way to change the language later (an edition), or a decision that there is none | No |
-| Every push builds older releases' programs, and they do what they did | No: [0104](decisions/0104-what-v0-1-promises.md) left it open |
+| Every push builds older releases' programs, and they do what they did | Yes, since 29 December 2026: `scripts/test-older-programs.mjs` tries the corpus, the examples, the film app and the guides' code as each `0.1.x` had them |
 | Two security audits in a row find no new High | Not yet |
 
 ## What `0.2` has to break

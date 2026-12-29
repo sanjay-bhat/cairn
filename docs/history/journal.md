@@ -6561,3 +6561,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **And six times it was the test.** It took a table found by an index for each side of an `or` for one read whole, and twice what a query in brackets gives for a table. It didn't know the second wording Cairn has for SQLite's hidden row number, nor that Cairn won't look past a table for an outer one of the same name. And an `update` that joins a column's texts into that same column outgrew the longest text SQLite takes.
 - **Checked.** With the old command put back, the corrected test still fails on 601 and on 625.
 - **Decided.** An index counts only if fewer tables are read whole than before, whichever they are. And a pull request's commit isn't pushed to the working branch by itself again.
+
+## 2026-12-29: what older programs still do
+
+- **Attempt.** Decision 0138 wants the programs of older releases built on every push. The repository has them already: each release's tag holds its corpus, its examples, its film app and its guides. What is the same today is tested today, so only what was changed or taken away since is tried.
+- **What happened.** Nine programs were left of nine releases, and all do what they did. The first run had complaints, and none was a break. Most were from a time when Cairn could check a call to a model and not build one, so nobody can have such a program. One was a test that v0.1.0 skipped, for want of a grant, and that runs and passes now.
+- **What it is really for.** When a change to the compiler breaks a program of the corpus, the easy way out is to change the program. From now on that fails, since the old one is still tried.
+- **Checked.** A stand-in for `cairn` that refuses everything fails it, and so does one that prints something else.

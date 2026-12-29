@@ -138,6 +138,13 @@ python3 scripts/history_site.py --check
 step "Every code block in the spec, the guide and the primer checks (scripts/check-spec-code.py)"
 python3 scripts/check-spec-code.py target/debug/cairn
 
+step "Programs of older releases build, and do what they did (scripts/test-older-programs.mjs)"
+if command -v node > /dev/null; then
+  node scripts/test-older-programs.mjs
+else
+  echo "skipped: Node isn't installed"
+fi
+
 step "The journal has an entry for work on the compiler, the spec or the decisions (scripts/check-journal.py)"
 python3 scripts/check-journal.py
 

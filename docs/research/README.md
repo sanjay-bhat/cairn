@@ -438,7 +438,7 @@ Its examples of what is accepted and then ignored were run again the same day. T
 | U-4 | The rules for packages before their tooling, and a decision on editions | Phase 7 | Adopted, for Phase 8 ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-5 | CI builds and runs older releases' programs on every push | Phase 7 | Adopted, before `0.2` ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-6 | Six months without a breaking release | Phase 7 | Declined by the maintainer, who chose two weeks ([0138](../decisions/0138-the-road-to-1-0.md)) |
-| U-7 | Five projects by people nobody asked, before 1.0 | Phase 7 | Deferred: whether 1.0 waits for them is the maintainer's to say ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-7 | Five projects by people nobody asked, before 1.0 | Phase 7 | Declined by the maintainer: two weeks is enough. Looking for people stays a step on the way ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-8 | Two audits in a row with no new High, and a public challenge to steal a key | Phase 7 | The audits adopted. The challenge is deferred: it needs the maintainer's word ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-9 | The AI library, agents, MCP, the page library, Dolmen and trace formats are a preview in 1.0 | Phase 7 | Deferred until 1.0 is near ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | U-10 | Who could publish if the maintainer couldn't, and which versions get fixes | Phase 7 | Deferred until 1.0 is near ([0138](../decisions/0138-the-road-to-1-0.md)) |

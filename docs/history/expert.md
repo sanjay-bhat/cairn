@@ -1451,7 +1451,7 @@ Record: [0137](../decisions/0137-the-rest-of-research-q-and-r.md).
 
 **Chosen.** Phase 7, `0.2` with everything that has to break, packages, Dolmen and `0.3`, two weeks in which nothing breaks, 1.0, and the apps after it. There is no date. Six things are settled before 1.0, among them that the library can grow without breaking a program and that nothing is accepted and then ignored. No app framework, unless two real apps repeat the same screen code.
 
-**Cost.** Two weeks shows that a release holds under the project's own checks, and little about what strangers would find. Whether 1.0 also waits for strangers is open. The apps wait, though the recommender's module ran unchanged inside a Swift program on a Mac.
+**Cost.** Two weeks shows that a release holds under the project's own checks, and little about what strangers would find, and 1.0 doesn't wait for any: the maintainer was asked, and said that two weeks is enough. The apps wait, though the recommender's module ran unchanged inside a Swift program on a Mac.
 
 Record: [0138](../decisions/0138-the-road-to-1-0.md).
 

@@ -32,7 +32,7 @@ The maintainer chose the order and the two weeks on 29 December 2026. The checks
    | 5 | Two weeks in which nothing breaks, then `1.0` | |
    | 6 | Apps for phones and TVs | |
 
-2. **1.0 comes when two weeks have passed since the last release that could break a program.** Another such release starts the two weeks again.
+2. **1.0 comes when two weeks have passed since the last release that could break a program.** Another such release starts the two weeks again. It doesn't wait for people outside the project to use Cairn: the report would have five projects by people nobody asked, and the maintainer, asked about it, said that two weeks is enough. Looking for people is a step on the way all the same.
 3. **No date is given.** A step is finished when it is finished.
 4. **1.0 promises that programs keep building and keep meaning the same, so whatever would make that false is settled first:**
    - The library can grow without breaking a program that has added a member of the same name itself.
@@ -66,6 +66,5 @@ So a host without JavaScript, which 0130 asked for before native apps could come
 
 ## Open
 
-- **Whether 1.0 also waits for people outside the project to use Cairn.** The report would have five projects by people nobody asked. With two weeks in place of six months this matters more, and the maintainer hasn't said.
 - **What 1.0 calls a preview.** The report would leave out what still moves: the AI library, agents, MCP, the page library, Dolmen, trace formats. The AI library is what Cairn is for, so that is a choice for when 1.0 is near.
 - Who could publish a fix if the maintainer couldn't, and which versions get one.

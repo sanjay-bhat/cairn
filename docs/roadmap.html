@@ -806,7 +806,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <li>Built: files, a program's arguments and its standard input. A program is granted a folder, <code>Fs(./data)</code>, and reaches nothing outside it (decision 0132)</li>
         <li>Built: a trace of what a run did, <code>cairn run --trace calls.jsonl</code>: one line for each model, tool, database, web and file call, how long it took, how it ended, its tokens, and its cost where the project gives a price. No prompt, answer or row is in it (decision 0133)</li>
         <li>Built: <code>eval</code> blocks, a prompt run over a file of cases and scored, <code>[Pass(min: 0.9)]</code>. CI runs them from recordings, with no model called and no cost, and a GitHub Action reports what changed; <code>cairn eval --live</code> asks the model. And <code>[Hostile]</code>, a test in which the model has been taken over (decision 0134)</li>
-        <li><span class="new">NEW</span> A real application: the maintainer's film recommender, with its films in <code>Std.Db</code>, a page, and an agent that answers as it writes. What it has to write twice is what Dolmen is taken from (decision 0130)</li>
+        <li>Built: a real application, the maintainer's film recommender, with its films in <code>Std.Db</code>, a page, and an agent that answers as it writes. What it has to write twice is what Dolmen is taken from (decision 0130)</li>
       </ul>
       <details class="more">
         <summary aria-label="More of Files, traces, evals and a real application"></summary>

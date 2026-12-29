@@ -112,7 +112,7 @@ Built ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)) on 
   | `int`, `byte`, `long`, `float`, `double` | A number. A `long` keeps every digit, read and written; a number that isn't finite is written `null` |
   | `bool`, `string` | `true` or `false`; a string |
   | A record | An object, a property for each field. A `None` is left out |
-  | An enum's case | Where no case of the enum carries data, its name: `"Red"`. Where any does, every case is an object whose `kind` is its name, beside its fields: `{"kind": "Car", "Doors": 4}`, and `{"kind": "Bicycle"}` for one with none |
+  | An enum's case | Where no case of the enum carries data, its name: `"Red"`. Where any does, every case is an object whose `kind` is its name, beside its fields: `{"kind": "Car", "doors": 4}`, and `{"kind": "Bicycle"}` for one with none |
   | `T?` | The value, or nothing: a property left out, or `null` |
   | `List<T>`, `Set<T>`, a tuple | An array. A set given an item twice is an `Err` |
   | `Map<string, V>` | An object. Any other `Map<K, V>`: an array of pairs |

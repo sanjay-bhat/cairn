@@ -3810,6 +3810,9 @@ impl Checker<'_> {
                     let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&ctor.body, None);
                     c.own_depth = depth;
+                    if let Some(tail) = &ctor.body.tail {
+                        c.lost_at_end(tail);
+                    }
                     c.pop();
                 });
             }
@@ -3823,6 +3826,9 @@ impl Checker<'_> {
                     let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&t.body, None);
                     c.own_depth = depth;
+                    if let Some(tail) = &t.body.tail {
+                        c.lost_at_end(tail);
+                    }
                     (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
                 self.tests_needed.extend(needed.0);
@@ -3842,6 +3848,9 @@ impl Checker<'_> {
                     let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&e.body, None);
                     c.own_depth = depth;
+                    if let Some(tail) = &e.body.tail {
+                        c.lost_at_end(tail);
+                    }
                     c.pop();
                     (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
@@ -4201,7 +4210,10 @@ impl Checker<'_> {
     }
 
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
-        let Some(body) = &f.body else { return };
+        let Some(body) = &f.body else {
+            self.bodyless_defaults(f, sig);
+            return;
+        };
         self.ctx.awaits = f.is_async;
         // An `async Stream<T>` function yields its items and returns nothing.
         let produced = match &sig.ret {
@@ -4270,6 +4282,9 @@ impl Checker<'_> {
         match body {
             FnBody::Expr(e) => {
                 let found = self.value(e, Some(&sig.ret));
+                if sig.ret == Ty::Void && self.ctx.yields.is_none() {
+                    self.lost_results(e);
+                }
                 if sig.ret != Ty::Void {
                     self.expect_expr(e, &found, &sig.ret);
                 }
@@ -4303,6 +4318,9 @@ impl Checker<'_> {
                 let depth = std::mem::replace(&mut self.own_depth, self.block_ends.len() + 1);
                 let found = self.block(b, if open_if { None } else { expected });
                 self.own_depth = depth;
+                if let (Ty::Void, Some(tail)) = (&sig.ret, &b.tail) {
+                    self.lost_at_end(tail);
+                }
                 match &b.tail {
                     // Whatever its branches hold, the chain can fall through.
                     Some(_) if open_if && returns_value => self.missing_return(f, sig, b),
@@ -4323,6 +4341,19 @@ impl Checker<'_> {
         }
         self.pop();
         self.unused(f, Span::new(f.params_end as usize, body_end as usize));
+    }
+
+    /// The defaults of what has no body, a binding or an interface's method: nothing else would
+    /// look at them, and a caller that leaves the argument out is given one.
+    fn bodyless_defaults(&mut self, f: &FnDecl, sig: &FnSig) {
+        self.push();
+        for (p, written) in sig.params.iter().zip(&f.params) {
+            if let Some(d) = &written.default {
+                let found = self.value(d, Some(&p.ty));
+                self.expect_expr(d, &found, &p.ty);
+            }
+        }
+        self.pop();
     }
 
     fn missing_return(&mut self, f: &FnDecl, sig: &FnSig, b: &Block) {
@@ -4707,6 +4738,11 @@ impl Checker<'_> {
         };
         self.note_bodyless(&sig);
         self.check_signature(f, &sig);
+        let ctx = FnCtx {
+            uses: self.under_function(f, &sig.uses),
+            ..FnCtx::default()
+        };
+        self.with_ctx(ctx, |c| c.bodyless_defaults(f, &sig));
         // Each name in its `uses` clause was checked when the declarations were collected
         // (`symbols::declared`), as every function's is: checking them here too said each
         // mistake twice (found by research L, 11 December 2026).
@@ -4820,6 +4856,11 @@ impl Checker<'_> {
         };
         self.note_bodyless(&sig);
         self.check_signature(f, &sig);
+        let ctx = FnCtx {
+            uses: self.under_function(f, &sig.uses),
+            ..FnCtx::default()
+        };
+        self.with_ctx(ctx, |c| c.bodyless_defaults(f, &sig));
         let name = &f.name;
         let host = self.syms.hosts.get(owner).cloned().unwrap_or_default();
         let shown = crate::project::short(owner).to_string();
@@ -5132,7 +5173,41 @@ impl Checker<'_> {
     /// A `Result` used as a statement is thrown away, and with it any error it holds: in a
     /// language with no exceptions, the easiest way to lose a failure (decision 0037). An
     /// `Option` isn't: dropping one, as `list.RemoveLast();` does, is ordinary.
-    fn ignored_result(&mut self, expr: &Expr, t: &Ty) {
+    ///
+    /// It is said of each place the value comes from: a statement's branches and its loop's
+    /// body (`if (n > 0) Save(n);`), and the end of a `void` function, a test or a `void`
+    /// lambda. `whole` stands where nothing reads its value and a `let` could stand: a
+    /// statement, or the last line of a block.
+    fn lost_at_end(&mut self, whole: &Expr) {
+        self.lost_in(whole, true);
+    }
+
+    /// The same of what stands where no `let` could: the body of `void F() => Save(1);`.
+    fn lost_results(&mut self, whole: &Expr) {
+        self.lost_in(whole, false);
+    }
+
+    fn lost_in(&mut self, whole: &Expr, braced: bool) {
+        let mut ends = Vec::new();
+        ends_of(whole, braced, &mut ends);
+        // There is no error in an `Ok(...)`, and beside one a `?` would leave it on its own,
+        // with nothing to say what its error would be.
+        let all = ends.len();
+        ends.retain(|(e, _)| !is_call_of(e, "Ok"));
+        let offer = ends.len() == all;
+        for (end, braced) in ends {
+            let mut t = self.types.of(end).clone();
+            // `Err("no")` says nothing of what an `Ok` would hold; the whole of it may.
+            if t.has_unknown() {
+                t = self.types.of(whole).clone();
+            }
+            self.lost_result(end, &t, braced, offer);
+        }
+    }
+
+    /// `braced`: whether a `let` may stand where `expr` does. `offer`: whether a `?` there
+    /// would do.
+    fn lost_result(&mut self, expr: &Expr, t: &Ty, braced: bool, offer: bool) {
         let Ty::Result(_, err) = t else {
             return;
         };
@@ -5146,11 +5221,14 @@ impl Checker<'_> {
             expr.span,
         )
         .with_label("nothing uses this result")
-        .with_note("pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose");
+        .with_note(format!(
+            "pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{}` to drop it on purpose",
+            if braced { "let _ = ...;" } else { "{ let _ = ...; }" }
+        ));
         // `?` is the fix only where it compiles as it stands: in a function that returns a
         // `Result` with the same error type.
         if let Some(Ty::Result(_, ret_err)) = &self.ctx.ret {
-            if ret_err == err {
+            if ret_err == err && offer {
                 d = d.with_fix(
                     "pass the error on with `?`",
                     vec![Edit {
@@ -5297,7 +5375,7 @@ impl Checker<'_> {
                 self.stmt_expr = outer;
                 // `Err("x");` on its own: a value nothing takes, of a type nothing says.
                 self.whole_value(expr, &t);
-                self.ignored_result(expr, &t);
+                self.lost_at_end(expr);
                 self.ignored_task(expr, &t);
                 self.ignored_value(expr, &t);
                 t
@@ -8665,6 +8743,9 @@ impl Checker<'_> {
         // What a `?` turns its error into, and what that uses, is the lambda's own doing: it is
         // settled before what the lambda uses is.
         self.ctx.ret = Some(rt.clone());
+        if rt == Ty::Void {
+            self.lost_results(body);
+        }
         for (span, failed) in tries {
             self.may_leave(span, failed);
         }
@@ -10298,10 +10379,13 @@ impl Checker<'_> {
                         }
                     }
                     // A stream's `Select` with a function that starts a task awaits each, so
-                    // the stream is of what the tasks produce (decision 0060).
+                    // the stream is of what the tasks produce (decision 0060). `Where` and
+                    // `Take` of a stream of tasks wait for none of them.
                     if let (Ty::Stream(_), Ty::Stream(inner)) = (&bt, &made) {
                         if let Ty::Task(produced) = &**inner {
-                            made = Ty::Stream(produced.clone());
+                            if name.name == "Select" {
+                                made = Ty::Stream(produced.clone());
+                            }
                         }
                     }
                     self.check_keys(&made, name.span);
@@ -12751,4 +12835,41 @@ fn around(span: Span, before: &str, after: &str) -> Vec<Edit> {
             replacement: after.into(),
         },
     ]
+}
+
+/// Whether `e` calls what is written `name`: `Ok(1)`.
+fn is_call_of(e: &Expr, name: &str) -> bool {
+    matches!(&e.kind, ExprKind::Call { callee, .. }
+        if matches!(&callee.kind, ExprKind::Name(id) if id.name == name))
+}
+
+/// The expressions whose value `e` comes to, one for each way through it: `Save(1)` and `Save(2)`
+/// of `if (c) { Save(1) } else Save(2)`. A loop comes to nothing, and what its body ends in is
+/// lost each time round, so that is one too. With each, whether it is the last line of a block,
+/// which `braced` says of `e` itself.
+fn ends_of<'a>(e: &'a Expr, braced: bool, out: &mut Vec<(&'a Expr, bool)>) {
+    match &e.kind {
+        ExprKind::Block(b) => {
+            if let Some(tail) = &b.tail {
+                ends_of(tail, true, out);
+            }
+        }
+        ExprKind::If {
+            then, otherwise, ..
+        } => {
+            ends_of(then, false, out);
+            if let Some(otherwise) = otherwise {
+                ends_of(otherwise, false, out);
+            }
+        }
+        ExprKind::Match { arms, .. } => {
+            for a in arms {
+                ends_of(&a.body, false, out);
+            }
+        }
+        ExprKind::While { body, .. }
+        | ExprKind::For { body, .. }
+        | ExprKind::Foreach { body, .. } => ends_of(body, false, out),
+        _ => out.push((e, braced)),
+    }
 }

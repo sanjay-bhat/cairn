@@ -1,0 +1,15 @@
+// A default is held to its parameter's type where there is no body, too: in a binding, and in
+// an interface's method.
+uses Ffi;
+
+[Js("String")] extern string Text(int n = "no") uses Ffi;
+
+interface Shape {
+    double Area(double scale = "one");
+}
+
+record Square(double Side) : Shape {
+    public double Area(double scale = 1.0) => Side * Side * scale;
+}
+
+Console.Print($"{Text()} {Square(2.0).Area()}");

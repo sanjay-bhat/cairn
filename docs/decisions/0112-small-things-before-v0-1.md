@@ -1,6 +1,6 @@
 # 0112: seven small things before v0.1
 
-- Status: accepted (v0)
+- Status: accepted (v0); what `Json.Write` makes of a number that JSON hasn't got is superseded, from `0.2` on, by [0141](0141-what-0-2-breaks.md)
 - Date: 2026-12-24
 
 ## Context

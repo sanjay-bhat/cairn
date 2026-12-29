@@ -11,7 +11,7 @@
 //
 //   node scripts/build-npm.mjs && node scripts/spike-workerd.mjs [--check]
 //
-// With `--check` (CI's hosts job) it fails unless it finds what it found on 20 December 2026:
+// With `--check` (CI's `npm` job) it fails unless it finds what it found on 20 December 2026:
 // the compiler loads as a module and builds the program, bytes can't be compiled, and the
 // program runs in a loaded worker, taking the steps it takes on Node, with no network.
 

@@ -1,6 +1,6 @@
 # 0126: a conversation that remembers
 
-- Status: accepted (v0); it builds the conversation of [chapter 5](../../spec/05-ai.md#a-conversation), over the agent of [0125](0125-an-agent-and-when-it-asks.md). The budget for how much of one is sent ([0054](0054-context-is-a-budget.md)) isn't built
+- Status: accepted (v0); it builds the conversation of [chapter 5](../../spec/05-ai.md#a-conversation), over the agent of [0125](0125-an-agent-and-when-it-asks.md). The budget for how much of one is sent ([0054](0054-context-is-a-budget.md)) isn't built; that `outside` has a default is superseded, from `0.2` on, by [0141](0141-what-0-2-breaks.md)
 - Date: 2026-12-26
 
 ## Context

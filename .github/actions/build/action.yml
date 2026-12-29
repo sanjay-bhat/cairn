@@ -1,0 +1,35 @@
+name: Build the command
+description: The pinned Rust, Binaryen's wasm-opt, the film recommender, and `cairn` itself. The parts of the `compiler` check each begin with it, after Node.
+inputs:
+  components:
+    description: What Rust is installed with besides the compiler, such as `rustfmt,clippy`.
+    default: ""
+  build:
+    description: Whether to build `cairn` here. A part that runs `cargo test` builds it itself.
+    default: "true"
+# Nothing of somebody else's is used here with `uses:`. Dependabot doesn't look inside `.github/`
+# (.github/dependabot.yml), so what is pinned by its commit stays in the workflow, where it does.
+runs:
+  using: composite
+  steps:
+    # The WebAssembly target is for the playground: the compiler itself, built for the browser.
+    - shell: bash
+      env:
+        COMPONENTS: ${{ inputs.components }}
+      run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal ${COMPONENTS:+--component "$COMPONENTS"} && rustup default "$(cat .github/rust-version)" && rustup target add wasm32-unknown-unknown
+    # For the optimised builds.
+    - name: Install Binaryen (wasm-opt)
+      shell: bash
+      run: |
+        curl -sSfL -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
+        echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  binaryen.tar.gz" | sha256sum -c -
+        tar xzf binaryen.tar.gz
+        echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+    - shell: bash
+      run: wasm-opt --version && node --version
+    - name: Fetch the film recommender, a repository of its own (decision 0136)
+      shell: bash
+      run: bash scripts/fetch-films.sh
+    - if: inputs.build == 'true'
+      shell: bash
+      run: cargo build --locked -p cairn

@@ -1,0 +1,104 @@
+// A `Result` is lost wherever nothing reads the value it stands as: in a branch, in a loop's
+// body, and at the end of what gives nothing back. It is said where each comes from, so that
+// what is offered stands where it can.
+Result<void, string> Save(int n) => if (n > 9) Err("full") else Ok(());
+
+int Branches(int n) {
+    if (n > 0) Save(n);
+    if (n > 1) {
+        Save(n)
+    }
+    match n {
+        0 => {},
+        _ => {
+            Save(n)
+        }
+    }
+    n
+}
+
+Result<int, string> Loops(List<int> all) {
+    foreach (n in all) Save(n);
+    foreach (n in all) if (n > 1) Save(n);
+    for (var i = 0; i < 3; i++) {
+        Save(i)
+    }
+    Ok(1)
+}
+
+Result<int, string> EachArm(int n) {
+    match n {
+        0 => Save(1),
+        _ => Save(2),
+    }
+    if (n > 3) Save(n) else Save(4);
+    // Beside a plain `Ok`, a `?` alone wouldn't do, so none is offered.
+    match n {
+        0 => Save(1),
+        _ => Ok(()),
+    };
+    Ok(n)
+}
+
+class Store {
+    int Kept;
+    public Store(int n) {
+        Kept = n;
+        if (n > 0) {
+            Save(n)
+        }
+    }
+    public int Count => Kept;
+}
+
+void AtTheEnd(int n) {
+    Save(n)
+}
+
+void AsOneLine(int n) => Save(n);
+
+void Each(List<int> all, Func<int, void> f) {
+    foreach (n in all) f(n);
+}
+
+Each([1], n => Save(n));
+
+// A lambda that gives nothing back, whether or not somebody says so.
+let quietly = (int n) => {
+    if (n > 1) {
+        Save(n)
+    }
+};
+quietly(1);
+async void InTurn(List<int> all, Func<int, Task<void>> f) {
+    await Task.All(all, f, max: 1);
+}
+await InTurn([1], n => {
+    foreach (i in [n]) {
+        Save(i)
+    }
+});
+
+test "saves" {
+    Save(1)
+}
+
+// Each of these says what it does with the failure.
+Result<int, string> Fine(List<int> all) {
+    foreach (n in all) Save(n)?;
+    if (all.Count > 3) {
+        let _ = Save(4);
+    }
+    let keep = (int n) => Save(n);
+    if (all.Count > 5) {
+        return Err("too many");
+    }
+    match keep(1) {
+        Ok(()) => Ok(1),
+        Err(e) => Err(e),
+    }
+}
+
+Console.Print($"{Branches(1)} {Loops([1])} {EachArm(1)} {Store(1).Count} {Fine([1])}");
+AtTheEnd(1);
+AsOneLine(1);

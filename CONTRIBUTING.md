@@ -65,7 +65,7 @@ The `cairn-spec` Claude Code skill walks through these steps.
 
 ## Building and testing
 
-`scripts/check.sh` runs what CI's compiler job runs: formatting, lints, every test, the website and its size budgets, the editors, and the checks of the docs. `scripts/check.sh --quick` runs the fast part: formatting, lints, the compiler's and the CLI's own tests, the corpus, and the docs, journal and history checks. On a laptop both hold cargo to four jobs.
+`scripts/check.sh` runs what the parts of CI's `compiler` check run: formatting, lints, every test, the website and its size budgets, the editors, and the checks of the docs. `scripts/check.sh --quick` runs the fast part: formatting, lints, the compiler's and the CLI's own tests, the corpus, and the docs, journal and history checks. On a laptop both hold cargo to four jobs.
 
 ```bash
 scripts/check.sh --quick

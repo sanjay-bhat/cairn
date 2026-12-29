@@ -130,6 +130,66 @@ await test("a runner with no tools runs a program that needs none, and refuses o
   for (const tools of [undefined, null, [], "tracker", new Map([["tracker", {}]]), Promise.resolve({})]) await assert.rejects(createRunner({ tools }), /createRunner needs `tools`/);
 });
 
+await test("an option nobody reads is refused, not passed over: a misspelt `approve` asked nobody", async () => {
+  const seen = [];
+  const runner = await runnerWith(tracker(seen));
+  const grant = ["Tracker"];
+  const wrong = [
+    [{ grant, aprove: () => false }, /`run` has no `aprove`: it takes `grant`, `budget`, `inline`, `record` and `approve`$/],
+    [{ grant, onApprove: () => false }, /`run` has no `onApprove`/],
+    [{ grants: ["Tracker"] }, /`run` has no `grants`/],
+    [{ grant, budget: { step: 100 } }, /`budget` has no `step`: it takes `steps`, `ms`, `memoryMb`, `output`, `sent` and `calls`$/],
+    [{ grant, budget: { time: 100 } }, /`budget` has no `time`/],
+    [{ grant, budget: { memory: 16 } }, /`budget` has no `memory`/],
+  ];
+  for (const [options, says] of wrong) {
+    await assert.rejects(runner.run(LABEL, options), (e) => e instanceof TypeError && says.test(e.message), JSON.stringify(options));
+  }
+  assert.equal(seen.length, 0, "nothing was called");
+  // Nor is what only looks like options: each of these has a limit in it that nobody would read.
+  const steps = new Map([["steps", 50]]);
+  for (const budget of [50, true, "50", [], [50], steps, Promise.resolve({ steps: 50 }), new Date()]) {
+    await assert.rejects(runner.run(LABEL, { grant, budget }), /`budget` takes an object, like `\{ steps: 100000 \}`$/);
+  }
+  for (const calls of [1, [], new Map([["Tracker", 1]]), "Tracker"]) {
+    await assert.rejects(runner.run(LABEL, { grant, budget: { calls } }), /`budget.calls` takes an object/);
+  }
+  for (const options of [["Tracker"], "Tracker", new Map([["grant", grant]]), Promise.resolve({ grant })]) {
+    await assert.rejects(runner.run(LABEL, options), /`run` takes an object/);
+  }
+  // One of a class, or made from another object, is read as `options.approve` would be.
+  class Asks { grant = grant; approve() { return "not today"; } }
+  class Misspelt { grant = grant; aprove() { return false; } }
+  assert.equal((await runner.run(LABEL, new Asks())).failures.length > 0, true);
+  await assert.rejects(runner.run(LABEL, new Misspelt()), /`run` has no `aprove`/);
+  await assert.rejects(runner.run(LABEL, Object.defineProperty({ grant }, "aprove", { value: () => false })), /`run` has no `aprove`/);
+  const loop = "var n = 0;\nwhile (true) { n += 1; }\n";
+  for (const budget of [Object.create({ steps: 50 }), new (class { get steps() { return 50; } })()]) {
+    assert.deepEqual((await runner.run(loop, { budget })).budget, { limit: "steps", max: 50, line: 2 });
+  }
+  assert.equal(seen.length, 0, "nothing was called, still");
+  await runner.run(LABEL, { grant, budget: { calls: Object.create({ Tracker: 1 }) } });
+  assert.equal(seen.length, 1, "an inherited limit of one call is a limit of one call");
+  seen.length = 0;
+  // What says nothing is no mistake.
+  for (const options of [undefined, null, {}, { budget: undefined }, { budget: null }, { budget: {}, approve: undefined }, { timeout: undefined }]) {
+    assert.equal((await runner.run("Console.Print(1);\n", options)).outcome, "finished");
+  }
+  const { trace } = await runner.run(LABEL, { grant, record: true });
+  await assert.rejects(runner.replay(LABEL, trace, { change: true }), /`replay` has no `change`: it takes `changed` and `inline`$/);
+  // A trace's limits were a run's: one this runner doesn't know is a stale trace, as before.
+  const stale = await runner.replay(LABEL, { ...trace, budget: { ...trace.budget, minutes: 3 } });
+  assert.equal(stale.refused[0].reason, "stale trace");
+  // `live` holds each tool to what its server says now: misspelt, it held none.
+  await assert.rejects(runnerWith(tracker(), { Live: [] }), /`tools.tracker` has no `Live`: it takes `declarations`, `call` and `live`$/);
+  // An object of the host's own class may have more in it, but nothing that looks like `live`.
+  class Connected { calls = 0; client = {}; declarations = declarations; get broken() { throw new Error("read"); } async call() { return "{}"; } }
+  await createRunner({ tools: { tracker: new Connected() } });
+  await assert.rejects(createRunner({ tools: { tracker: new (class extends Connected { Live = []; })() } }), /has no `Live`/);
+  await assert.rejects(createRunner({ tools: { tracker: new (class extends Connected { get lvie() { return []; } })() } }), /has no `lvie`/);
+  await assert.rejects(createRunner({ tools: {}, checkMS: 100 }), /`createRunner` has no `checkMS`: it takes `tools` and `checkMs`$/);
+});
+
 await test("the issue that says to close everything: a program that tries is refused before it runs", async () => {
   const seen = [];
   const close = `uses Tracker.SearchIssues, Tracker.CloseIssue;
@@ -258,7 +318,8 @@ await test("inline: the same run in the host's thread, which says what it can't 
 // Decision 0114: a model's program that could ask a model would spend its host's money.
 await test("a program that asks a model is refused, and no grant or option lets it", async () => {
   const asks = `using Std.Ai;\nuses Llm;\n\nConsole.Print($"{await Llm.Text("hello")}");\n`;
-  const r = await runner.run(asks, { grant: ["Tool"], llm: { default: { provider: "anthropic", model: "demo", key: "KEY" } } });
+  await assert.rejects(runner.run(asks, { grant: ["Tool"], llm: { default: { provider: "anthropic", model: "demo", key: "KEY" } } }), /`run` has no `llm`/);
+  const r = await runner.run(asks, { grant: ["Tool"] });
   assert.equal(r.outcome, "refused");
   assert.deepEqual(r.refused.map((x) => [x.reason, x.capability]), [["not granted", "Llm"]]);
   assert.equal(r.output, "");
@@ -269,7 +330,8 @@ await test("a program that asks a model is refused, and no grant or option lets 
 await test("a program that uses a database is refused, and no grant or option lets it", async () => {
   for (const uses of ["Db", "Db.Read"]) {
     const asks = `using Std.Db;\nuses ${uses};\n\nlet db = await Db.Open();\nConsole.Print("opened");\n`;
-    const r = await runner.run(asks, { grant: ["Tool"], database: { file: "a.db", root: "." } });
+    await assert.rejects(runner.run(asks, { grant: ["Tool"], database: { file: "a.db", root: "." } }), /`run` has no `database`/);
+    const r = await runner.run(asks, { grant: ["Tool"] });
     assert.equal(r.outcome, "errors", JSON.stringify(r));
     assert.equal(r.errors[0].code, "C0314");
     assert.doesNotMatch(JSON.stringify(r.errors[0]), /cairn\.toml/);

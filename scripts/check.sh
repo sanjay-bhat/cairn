@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the same checks as CI (.github/workflows/ci.yml); run it by hand any time.
 #
-#   bash scripts/check.sh          everything CI's compiler job runs, and the editors
+#   bash scripts/check.sh          everything the parts of CI's `compiler` check run, and the editors
 #   bash scripts/check.sh --quick  what the pre-push hook runs: formatting, lints, the
 #                                  compiler's and the CLI's own tests, the corpus, and the
 #                                  checks of the docs, the journal and the histories

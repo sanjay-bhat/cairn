@@ -1,6 +1,6 @@
 # 0125: an agent, and when it asks first
 
-- Status: accepted (v0); it builds the first part of [chapter 5](../../spec/05-ai.md#tools)'s tools and agents, and holds [0033](0033-roadmap-after-phase-3.md)'s rule about text from outside until [0045](0045-ten-features-from-two-researches.md)'s item 2 replaces it
+- Status: accepted (v0); it builds the first part of [chapter 5](../../spec/05-ai.md#tools)'s tools and agents, and holds [0033](0033-roadmap-after-phase-3.md)'s rule about text from outside until [0045](0045-ten-features-from-two-researches.md)'s item 2 replaces it; that `outside` has a default is superseded, from `0.2` on, by [0141](0141-what-0-2-breaks.md)
 - Date: 2026-12-26
 
 ## Context

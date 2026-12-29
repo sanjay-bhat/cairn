@@ -1,0 +1,12 @@
+// A binding's defaults are given to JavaScript when a caller leaves them out: `None`,
+// and a whole number for a `double`, among them.
+//@ grant: Ffi
+uses Ffi;
+
+[Js("String")] extern string Text(int? n = None) uses Ffi;
+[Js("JSON.stringify")] extern string Json(List<int> all, int? unused = None, long? indent = None) uses Ffi;
+[Js("Math.max")] extern double Most(double a = 1, double b = 2.5) uses Ffi;
+
+Console.Print($"{Text()} {Text(None)} {Text(Some(3))}");
+Console.Print($"{Json([])} {Json([1, 2])}");
+Console.Print($"{Most()} {Most(4.0)}");

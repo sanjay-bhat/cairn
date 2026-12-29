@@ -235,7 +235,7 @@ The `?` calls `From` on the way out, so what `From` uses is asked of the functio
 
 **In a lambda, `?` leaves the lambda**, never what is around it, so the lambda has to give an `Option` or a `Result` of its own: `xs.Select(x => Some(x? + 1))`. What it fails with comes from its body, or from what is around it. When only what is around it says, a `From` that uses something is refused (C0214), since the lambda has been handed on by then as one that doesn't: convert the error in the lambda, with `.MapErr(...)`.
 
-**A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
+**A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. So does a `Result` in a branch or a loop's body that nothing reads, as in `if (changed) Save(note);`, or at the end of a `void` function or lambda. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
 
 **A value thrown away from something that changes nothing is a warning**, C0293 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a statement that is only a call to a member of `string`, one of `List`'s members that give a new value (`Where`, `Select`, `Slice` and the like), `Map`, `AndThen`, `OrElse` or `MapErr`, or a `with`. Strings never change, so `name.Trim();` does nothing. `[MustUse("why")]` on a type or a function asks the same of a program's own, with its reason in the warning. `let _ = ...;` drops a value on purpose and says nothing.
 
@@ -325,7 +325,7 @@ public interface Display {
 - A type implements an interface on its declaration (`record Point(...) : Display`) or in an `extend` block in the same package as the type or the interface.
 - Interfaces can have default method bodies.
 - **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.
-- An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection.
+- An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
 
 Standard interfaces: `Equatable<T>`, `Comparable<T>`, `Hashable`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
 

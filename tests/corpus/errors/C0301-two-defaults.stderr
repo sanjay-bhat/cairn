@@ -1,0 +1,7 @@
+error[C0301]: leaving out `hour`, which two interfaces of `Walk` give different defaults, can't be compiled to WebAssembly yet
+  --> errors/C0301-two-defaults.crn:5:43
+   |
+ 5 | int Early<T>(T walk) where T : Morning => walk.Go();
+   |                                           ^^^^^^^ not supported by `cairn build` yet
+   = note: no phase of the roadmap has taken this on yet
+

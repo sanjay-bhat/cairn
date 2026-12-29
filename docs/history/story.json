@@ -5493,6 +5493,33 @@
      "sources": [
       "decision:0140"
      ]
+    },
+    {
+     "id": "d0141-the-waiter-who-nods",
+     "title": "The waiter who nods",
+     "scene": "fork",
+     "caption": "Cairn takes an order it won't bring. What should it do, in the one release that may break things?",
+     "options": [
+      {
+       "label": "Go on nodding"
+      },
+      {
+       "label": "Refuse, and write the line that works",
+       "chosen": true
+      },
+      {
+       "label": "Quietly bring something else"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "What is refused can be allowed in any 0.2.x, and what is allowed can't be taken back."
+      }
+     ],
+     "sources": [
+      "decision:0141"
+     ]
     }
    ]
   },

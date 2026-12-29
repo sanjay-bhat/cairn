@@ -1,0 +1,6 @@
+// Two interfaces, two defaults for the same parameter, and a method with none of its own.
+interface Morning { int Go(int hour = 7); }
+interface Evening { int Go(int hour = 19); }
+record Walk(string Where) : Morning, Evening { public int Go(int hour) => hour; }
+int Early<T>(T walk) where T : Morning => walk.Go();
+Console.Print(Early(Walk("park")));

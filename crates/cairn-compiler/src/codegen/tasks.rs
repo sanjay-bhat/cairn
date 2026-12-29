@@ -178,8 +178,15 @@ impl Gen<'_> {
     /// finishes, keeping what it produced in its place in the list. For `Result`s, the
     /// first `Err` cancels the rest and is the answer. With `f`, the function's type: it is
     /// called on each input, at most `max` at a time, the next as one finishes.
-    pub(super) fn task_all_body(&mut self, t: &Ty, f: Option<&Ty>) -> Option<Body> {
-        let r = t.all_of();
+    ///
+    /// `each`: what every task produced is kept as it is, a `Result` like anything else.
+    /// Generic code asks for that, whose signature says `List<T>` whatever `T` turns out to be.
+    pub(super) fn task_all_body(&mut self, t: &Ty, f: Option<&Ty>, each: bool) -> Option<Body> {
+        let r = if each {
+            Ty::List(Box::new(t.clone()))
+        } else {
+            t.all_of()
+        };
         let inputs = match f {
             Some(Ty::Func(ps, _, _)) => Ty::List(Box::new(ps.first()?.clone())),
             Some(_) => return None,
@@ -204,7 +211,7 @@ impl Gen<'_> {
         g.emit(I::LocalSet(n));
         // Where what each produced goes, unless they produce nothing.
         let produced = match t {
-            Ty::Result(ok, _) => Some((**ok).clone()),
+            Ty::Result(ok, _) if !each => Some((**ok).clone()),
             Ty::Void => None,
             t => Some(t.clone()),
         };
@@ -300,7 +307,7 @@ impl Gen<'_> {
                 let vt = g.vt(t)?;
                 let v = g.new_local(vt);
                 g.emit(I::LocalSet(v));
-                if matches!(t, Ty::Result(..)) {
+                if !each && matches!(t, Ty::Result(..)) {
                     // An `Err`: the rest are cancelled, and it is the answer.
                     g.has_value(t, v);
                     g.emit(I::I32Eqz);
@@ -343,7 +350,7 @@ impl Gen<'_> {
             g.emit(I::LocalGet(*a));
             g.emit(I::LocalGet(n));
             g.emit(I::StructNew(lout.list));
-            if matches!(t, Ty::Result(..)) {
+            if !each && matches!(t, Ty::Result(..)) {
                 g.wrap_case(&r, 0, &Ty::List(Box::new(p.clone())), span)
                     .ok()?;
             }
@@ -483,13 +490,13 @@ impl Gen<'_> {
                 give(&mut g);
                 g.emit(I::End);
             }
-            (1, Some(base), Ty::Func(_, r, _)) => {
+            (1 | 3, Some(base), Ty::Func(_, r, _)) => {
                 g.emit(I::LocalGet(1));
                 unbox(&mut g);
                 g.call_local(base, 1);
                 match &**r {
                     // A function that starts a task: each is awaited as its item is pulled.
-                    Ty::Task(_) => {
+                    Ty::Task(_) if op == 1 => {
                         g.emit(I::GlobalGet(task));
                         g.pause(Import::TaskAwait);
                         g.cancelled_check();
@@ -519,7 +526,11 @@ impl Gen<'_> {
         g.scoped.clear();
         g.close_owner();
         g.emit(I::End);
-        let name = ["Stream.Where", "Stream.Select", "Stream.Take"][op as usize];
+        let name = match op {
+            0 => "Stream.Where",
+            2 => "Stream.Take",
+            _ => "Stream.Select",
+        };
         Some(g.finish((vec![ValType::EXTERNREF, wvt], Vec::new()), name.into()))
     }
 }
@@ -601,6 +612,13 @@ impl FnGen<'_, '_> {
         let max = args.iter().find(|a| a.name.is_some());
         let first = given.first().ok_or(())?;
         let lt = self.ty(&first.value);
+        // The checker says what comes back. In a generic function it knew no more of what the
+        // tasks produce than `T`, and promised a list of those. Two things it says nothing of:
+        // tasks that produce nothing have no list to keep it in, and where nobody reads the
+        // list the first `Err` still ends the batch, as it did in every `0.1.x` before this
+        // was told apart (`docs/promises.md`).
+        let unread = self.unread.take() == Some((span.start, span.end));
+        let each = |t: &Ty| !unread && *t != Ty::Void && matches!(&*r, Ty::List(e) if **e == *t);
         let mut stack = vec![self.valtype(&lt, span)?.ok_or(())?];
         let member = if given.len() == 1 {
             let Ty::List(inner) = &lt else {
@@ -614,7 +632,7 @@ impl FnGen<'_, '_> {
             }
             match name.name.as_str() {
                 "Race" => Member::TaskRace((**t).clone()),
-                _ => Member::TaskAll((**t).clone(), None),
+                _ => Member::TaskAll((**t).clone(), None, each(t)),
             }
         } else {
             let f = given.get(1).ok_or(())?;
@@ -649,7 +667,8 @@ impl FnGen<'_, '_> {
                 // No limit: every input starts at once.
                 None => self.emit(I::I32Const(i32::MAX)),
             }
-            Member::TaskAll(t, Some(fty.clone()))
+            let each = each(&t);
+            Member::TaskAll(t, Some(fty.clone()), each)
         };
         let key = self.m.member_key(member);
         self.m.func(key);
@@ -736,7 +755,13 @@ impl FnGen<'_, '_> {
         };
         let (op, with) = match (name.name.as_str(), args) {
             ("Where", [f]) => (0, self.ty(&f.value)),
-            ("Select", [f]) => (1, self.ty(&f.value)),
+            ("Select", [f]) => {
+                let f = self.ty(&f.value);
+                // A stream of the tasks themselves, where that is what the checker says comes
+                // back: in a generic function, which knows no more of what `f` gives than `U`.
+                let as_is = matches!(&f, Ty::Func(_, r, _) if **r == *out);
+                (if as_is { 3 } else { 1 }, f)
+            }
             ("Take", [_]) => (2, Ty::Int),
             (other, _) => return self.unsupported(&format!("`Stream.{other}`"), 4, name.span),
         };

@@ -989,6 +989,8 @@ Decision 139 is about a disguise that only worked if you asked for it by name. Y
 
 Decision 140 is about pocket money. A program that asks an AI model gets an allowance, so that a bug at midnight can't order four thousand answers on your credit card. Sensible. But the allowance was for life. A shopkeeper who had to answer customers for months got fifty questions, used them up before lunch, and then stood there like a wax figure until somebody unplugged the shop and plugged it in again. Now you can write `every = "day"`, and the envelope is full again each midnight. Leftovers don't roll over, because an allowance you can hoard isn't an allowance, it's a plan.
 
+Decision 141 is about a waiter who nods. You order something that isn't on the menu, the waiter nods, writes it down, and never brings it. Cairn did that in more places than anybody liked. You could promise that a type compares itself your way, and be ignored. You could write `if (n < 0) { -1 }`, sure you had returned something, and have it dropped on the way to the kitchen. You could forget to mention that a letter came from a stranger, and the shop's helpful robot would refund whatever the letter asked for. Version 0.2 is the one release allowed to break things before 1.0, so it stops nodding. What it can't do it refuses, out loud, with the line you should have written. Expect to be corrected. It's cheaper than expecting the soup.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

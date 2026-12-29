@@ -6612,3 +6612,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **So the phase is done.** Files, traces, evals and a real application, each used by the next. It was planned on 27 December. Its readiness score is 68 of 100, from 59.
 - **What comes next isn't a phase.** `0.2` is one release with everything that has to break ([the road to 1.0](../road-to-1.0.md)). So the README keeps "← now" on Phase 7, beside its tick, until Phase 8 begins.
 - **Found on the way.** The roadmap still said "Now" on Phase 6, the guide had Phase 3 under construction, and the spec promised two ideas in Phase 7 that decision 0131 had moved out of it. All of it is put right.
+
+## 2026-12-29: twenty-three minutes for one green tick
+
+- **The question.** The maintainer, looking at a pull request with 19 green checks and one still going: "how long does this take". 19 to 26 minutes, each time, and once more for each release.
+- **Why.** The `compiler` check was 28 steps in a row on one machine: the compiler's tests, the database against the real SQLite, a video shop in two browsers. Few of them need each other.
+- **Decided.** Five parts side by side, each of which builds the compiler for itself. The `hosts` check was the next longest at 14 minutes, half of it the npm package, which is a job of its own now. No test was taken out or made smaller: a script moved the steps, and another compared the commands before and after.
+- **The trap.** `main` asks for a check named `compiler`. GitHub takes a required check that was skipped for one that passed, and a job is skipped when one that it needs has failed. Written the obvious way, the split would have let a pull request in because its tests had failed. The job of that name runs whatever happened and looks at each part. Tried with a part that failed, one skipped, one cancelled and no parts at all: it says no to each.

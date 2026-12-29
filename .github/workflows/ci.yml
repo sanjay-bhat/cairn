@@ -20,38 +20,70 @@ permissions:
 # Every job has a time limit: without one, a script that never ended sat for six hours looking
 # like a run still going (22 December 2026).
 jobs:
-  compiler:
+  # What `main` asks for by the name `compiler` is the job of that name, further down. These five
+  # are its parts, side by side: one after the other they took 19 to 26 minutes. A part builds the
+  # compiler for itself, which is half a minute. From its build on, each step of a part runs though
+  # one before it failed, so one run says all that is wrong. A new part goes in `compiler`'s `needs`.
+
+  # The compiler's own tests, and those of any crate that isn't the command.
+  tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # The WebAssembly target is for the playground: the compiler itself, built for the browser.
-      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal --component rustfmt,clippy && rustup default "$(cat .github/rust-version)" && rustup target add wasm32-unknown-unknown
-      - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      # Wasm GC and JS String Builtins for the tests that run programs, and Binaryen's
-      # wasm-opt for the optimised builds.
+      # Wasm GC and JS String Builtins, for the tests that run programs.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-      - name: Install Binaryen (wasm-opt)
-        run: |
-          curl -sSfL -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
-          echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  binaryen.tar.gz" | sha256sum -c -
-          tar xzf binaryen.tar.gz
-          echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
-      - run: wasm-opt --version && node --version
-      - name: Fetch the film recommender, a repository of its own (decision 0136)
-        run: bash scripts/fetch-films.sh
+      - uses: ./.github/actions/build
+        with:
+          components: rustfmt,clippy
+          build: "false"
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
       # Fail, rather than skip, the tests that need Node or wasm-opt.
-      - run: cargo test --locked
-        id: built
+      - run: cargo test --locked --workspace --exclude cairn
         env:
           CAIRN_REQUIRE_NODE: "1"
           CAIRN_REQUIRE_WASM_OPT: "1"
-      # From here on a step runs though one before it failed, so one run says all that is wrong.
+
+  # The tests of the `cairn` command, which run whole projects.
+  command:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Wasm GC and JS String Builtins, for the tests that run programs.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/build
+        with:
+          build: "false"
+      # Fail, rather than skip, the tests that need Node or wasm-opt.
+      - run: cargo test --locked -p cairn
+        env:
+          CAIRN_REQUIRE_NODE: "1"
+          CAIRN_REQUIRE_WASM_OPT: "1"
+
+  # What holds a program to its grant: the database, files, and the trace of a run.
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Wasm GC and JS String Builtins, for the tests that run programs.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/build
+        id: built
       # Decision 0113: what the compiler takes for SQL, the real SQLite prepares, with the
       # rows and the nulls it said; and the host holds a database to its grant. The queries
       # are others on each run: the seed is printed, and makes them again.
@@ -66,7 +98,6 @@ jobs:
           node scripts/test-db.mjs
           # Each of its defences taken out in turn, and a test has to notice.
           node scripts/test-db.mjs --defences
-          node scripts/test-llm.mjs --defences
       # A program is held to the folders it was granted (decision 0132), with another program
       # swapping a folder for a link all the while; and each defence taken out in turn.
       - name: Files are held to their folder
@@ -87,6 +118,21 @@ jobs:
           "$here/target/debug/cairn" db migrate --apply
           "$here/target/debug/cairn" build -o out/kinds.wasm
           node "$here/tests/traces/kinds.mjs" out/kinds.mjs . --defences
+
+  # The programs in this repository, the pages that quote them, and what is asked of a model.
+  programs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Wasm GC and JS String Builtins, for the tests that run programs.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/build
+        id: built
       - name: Run the examples that compile, with and without --release
         if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: |
@@ -130,6 +176,40 @@ jobs:
       - name: The standard library's page is what its source says
         if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: python3 scripts/std_reference.py --check
+      # What asks a model, the same way: against stand-ins, with each defence taken out in turn.
+      - name: A model's key, its limits and its answers are held
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-llm.mjs --defences
+      # Milestone 9's tasks and harness, with stand-ins for the models: nothing is paid for.
+      - name: The model benchmark's tasks pass their own tests, and the harness works
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-bench-models.mjs --cairn target/debug/cairn
+      - name: What models get wrong is asked for within its limits, and judged right
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-model-habits.mjs --cairn target/debug/cairn
+      - name: The GitHub Action's annotations and summary
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-action.mjs --cairn target/debug/cairn
+      # The landscape's real sky: /sky rounds the place and keeps nothing; the sun and moon
+      # land where they really are.
+      - name: The home page's real sky (/sky and the sun and moon)
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-sky.mjs
+
+  # The website and what runs on it, in real browsers.
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Wasm GC and JS String Builtins, for the tests that run programs.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/build
+        id: built
       # The home page's demos, errors and fixes all come from running the compiler.
       # Building it also builds the compiler for the browser and checks the size budgets
       # (decision 0007).
@@ -138,27 +218,30 @@ jobs:
         run: python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
       # Decision 0058: the home page says each thing in few words; this counts them.
       - name: The home page keeps to its word budget
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: python3 scripts/check-words.py target/site/index.html
       - name: The playground's compiler checks, builds, formats and runs programs
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: node scripts/test-playground.mjs target/site
+      # The History pages' search runs in the browser: it must never read a query or the
+      # index as HTML or as a pattern, and the pages keep the site's Content-Security-Policy.
+      - name: The History pages' search finds things and refuses hostile input
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-history.mjs target/site
+      - name: Install the pinned runtimes and browsers
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        timeout-minutes: 10
+        uses: ./.github/actions/browsers
       # The page itself, in browsers, with the headers it is published with: v0.1.5's ran
       # nothing, and every test of its parts in Node had passed.
       - name: The playground runs programs in Chromium and Firefox
-        timeout-minutes: 10
-        run: |
-          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-cairn > /dev/null
-          npm ci --prefix tests/hosts --ignore-scripts --no-audit --no-fund
-          sudo rm -f /etc/apt/sources.list.d/microsoft*
-          for try in 1 2 3; do
-            tests/hosts/node_modules/.bin/playwright-core install --with-deps chromium firefox && break
-            [ "$try" = 3 ] && exit 1
-            sleep 10
-          done
-          node scripts/test-play-page.mjs target/site chromium,firefox
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-play-page.mjs target/site chromium,firefox
       # The film app's shop, in the same browsers, with a stand-in for its model. Chromium
       # brings what it draws with; Firefox needs a screen and a library that draws without a
       # graphics card, and shows its visitors the quiet page where it has neither.
       - name: The film app's shop works in Chromium and Firefox
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         run: |
           sudo apt-get install -y --no-install-recommends xvfb libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
           node scripts/test-films-page.mjs --cairn target/debug/cairn chromium --share 1/2 > shop-1.txt 2>&1 & one=$!
@@ -169,21 +252,22 @@ jobs:
           wait $two || status=1
           cat shop-1.txt shop-2.txt
           exit $status
-      # The History pages' search runs in the browser: it must never read a query or the
-      # index as HTML or as a pattern, and the pages keep the site's Content-Security-Policy.
-      - name: The History pages' search finds things and refuses hostile input
-        run: node scripts/test-history.mjs target/site
-      # Milestone 9's tasks and harness, with stand-ins for the models: nothing is paid for.
-      - name: The model benchmark's tasks pass their own tests, and the harness works
-        run: node scripts/test-bench-models.mjs --cairn target/debug/cairn
-      - name: What models get wrong is asked for within its limits, and judged right
-        run: node scripts/test-model-habits.mjs --cairn target/debug/cairn
-      - name: The GitHub Action's annotations and summary
-        run: node scripts/test-action.mjs --cairn target/debug/cairn
-      # The landscape's real sky: /sky rounds the place and keeps nothing; the sun and moon
-      # land where they really are.
-      - name: The home page's real sky (/sky and the sun and moon)
-        run: node scripts/test-sky.mjs
+
+  # The check that `main` can't be merged into without. GitHub takes a required check that was
+  # skipped for one that passed, and a job whose `needs` failed is skipped: so this one runs
+  # whatever happened, and looks for itself.
+  compiler:
+    needs: [tests, command, database, programs, site]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          PARTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$PARTS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$PARTS" > /dev/null
 
   # The npm package on Windows (research N, item 3): its paths and its plugin, against the
   # native command built there. Node only; the browsers run on Linux.
@@ -219,6 +303,62 @@ jobs:
       - name: Files are held to their folder
         run: node scripts/test-files.mjs
 
+  # The package on npm, and what a new user is told to do with it, on Linux. It was half of the
+  # `hosts` job, which took 14 minutes with it.
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install "$(cat .github/rust-version)" --profile minimal && rustup default "$(cat .github/rust-version)"
+      - run: cargo build --locked -p cairn
+      - name: Install the pinned runtimes
+        id: built
+        timeout-minutes: 10
+        uses: ./.github/actions/browsers
+      # What `cairn build` and `cairn types` tell TypeScript, checked with the pinned `tsc`
+      # in strict mode (decisions 0049 and 0086): the `command` job has no TypeScript, so the
+      # test there only compares the declarations with the recorded ones.
+      - name: TypeScript checks the declarations
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: cargo test --locked -p cairn --test types
+      # `cairn` from npm (decisions 0049 and 0086) says and builds what the native one does.
+      - name: The npm package matches the native command
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: |
+          rustup target add wasm32-unknown-unknown
+          node scripts/build-npm.mjs
+          node scripts/test-npm.mjs --cairn target/debug/cairn
+      # Its plugin, in the pinned Rollup and Vite, and a Vite page in Chromium.
+      - name: The plugin builds in Rollup and Vite
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-plugin.mjs
+      # Code mode's runner (decision 0093): every outcome, every refusal, every limit.
+      - name: The code-mode runner keeps its promises
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-codemode.mjs
+      # The quick start followed word for word from a packed package (decision 0096), and the
+      # tasks the shipped primer is measured on, with known answers and no model.
+      - name: The quick start works as it is written
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: |
+          node scripts/test-quick-start.mjs
+          node scripts/test-database-guide.mjs
+          node scripts/measure-primer.mjs --validate
+      # Decision 0090's spike: the runner on workerd, through a worker loader.
+      - name: A code-mode program built in a worker runs in a loaded one
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/spike-workerd.mjs --check
+      # `cairn new edge` both ways, served under workerd, and examples/15-shared-rules.
+      - name: The starter and the shared-rules example work
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: node scripts/test-starters.mjs --cairn target/debug/cairn
+
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The
   # runtimes and browsers are pinned in tests/hosts/, installed with their scripts off.
@@ -250,60 +390,8 @@ jobs:
       - run: cargo build --locked -p cairn
       - name: Install the pinned runtimes
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        working-directory: tests/hosts
-        # Thirty seconds, normally. A mirror that stopped answering held it for over twelve
-        # minutes, and a release with it (23 December 2026): a download is tried again after
-        # 20 seconds of nothing, and the step gives up.
         timeout-minutes: 10
-        run: |
-          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-cairn > /dev/null
-          npm ci --ignore-scripts --no-audit --no-fund
-          # The runner's Microsoft apt sources have answered 403 for days at a time, which
-          # fails `apt-get update` and so the whole install; none of these packages come
-          # from them, so drop them, and give a flaky mirror two more tries.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*
-          for try in 1 2 3; do
-            npx playwright-core install --with-deps chromium firefox && break
-            [ "$try" = 3 ] && exit 1
-            sleep 20
-          done
-      # What `cairn build` and `cairn types` tell TypeScript, checked with the pinned `tsc`
-      # in strict mode (decisions 0049 and 0086): the compiler job has no TypeScript, so the
-      # test there only compares the declarations with the recorded ones.
-      - name: TypeScript checks the declarations
-        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        run: cargo test --locked -p cairn --test types
-      # `cairn` from npm (decisions 0049 and 0086) says and builds what the native one does.
-      - name: The npm package matches the native command
-        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        run: |
-          rustup target add wasm32-unknown-unknown
-          node scripts/build-npm.mjs
-          node scripts/test-npm.mjs --cairn target/debug/cairn
-      # Its plugin, in the pinned Rollup and Vite, and a Vite page in Chromium.
-      - name: The plugin builds in Rollup and Vite
-        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        run: node scripts/test-plugin.mjs
-      # Code mode's runner (decision 0093): every outcome, every refusal, every limit.
-      - name: The code-mode runner keeps its promises
-        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        run: node scripts/test-codemode.mjs
-      # The quick start followed word for word from a packed package (decision 0096), and the
-      # tasks the shipped primer is measured on, with known answers and no model.
-      - name: The quick start works as it is written
-        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        run: |
-          node scripts/test-quick-start.mjs
-          node scripts/test-database-guide.mjs
-          node scripts/measure-primer.mjs --validate
-      # Decision 0090's spike: the runner on workerd, through a worker loader.
-      - name: A code-mode program built in a worker runs in a loaded one
-        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        run: node scripts/spike-workerd.mjs --check
-      # `cairn new edge` both ways, served under workerd, and examples/15-shared-rules.
-      - name: The starter and the shared-rules example work
-        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
-        run: node scripts/test-starters.mjs --cairn target/debug/cairn
+        uses: ./.github/actions/browsers
       # Python's Monty, for the code-mode comparison's Python arm (decision 0090): wheels
       # only, each pinned by its hash in tests/monty/requirements.txt.
       - name: Install Monty, pinned by hash
@@ -314,12 +402,12 @@ jobs:
       # The model benchmark's code-mode set (decisions 0090 and 0092): every task's references
       # pass their hidden tests in Cairn, in TypeScript and in Python under Monty, with
       # TypeScript and Monty pinned here, and each answer that oversteps is caught. The
-      # compiler job runs the Cairn arm.
+      # `programs` job runs the Cairn arm.
       - name: The code-mode tasks hold in Cairn, TypeScript and Python
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/bench-models.mjs --validate --set codemode
       # Every attack a review ran on the judges, held to how it ended (decision 0095, P-3).
-      # Here, where TypeScript and Monty are: the compiler job has neither, and skips them.
+      # Here, where TypeScript and Monty are: the `programs` job has neither, and skips them.
       - name: The benchmark's kept attacks still fail
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-bench-models.mjs --cairn target/debug/cairn --require-attacks

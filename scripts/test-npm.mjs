@@ -812,7 +812,7 @@ try {
   sameTest("--timeout 1", ["--timeout", "1", "forever.crn", "fails.crn"], failing);
   sameTest("a file that isn't there", ["nothere.crn", "fails.crn"], failing);
   sameTest("a folder", ["."], failing);
-  for (const args of [["--format", "xml"], ["--timeout", "0"], ["--timeout", "x"], ["--bogus"], ["--grant"], ["--grant", "nope", "fails.crn"]]) sameTest(args.join(" "), args, failing);
+  for (const args of [["--format", "xml"], ["--timeout", "0"], ["--timeout", "x"], ["--bogus"], ["--grant"], ["--grant", "nope", "fails.crn"], ["--grant=nope", "fails.crn"], ["--grant=Net", "fails.crn"]]) sameTest(args.join(" "), args, failing);
 
   // How the two read their arguments (milestone 7's review found the npm command took the
   // first path and dropped the rest, and took any option): the same answer, word for word.

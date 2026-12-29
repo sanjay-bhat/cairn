@@ -798,6 +798,7 @@ const commands = {
       if (a === "--record" || a.startsWith("--record=")) record.push(a);
       else if (a === "--model") asked.push(args[++i] ?? "");
       else if (a.startsWith("--model=")) asked.push(a.slice("--model=".length));
+      else if (a.startsWith("--grant=")) grants.push(a.slice("--grant=".length));
       else if (a === "--grant") {
         if (args[i + 1] === undefined) {
           err("error: `--grant` needs a capability, like `--grant Net`\n");

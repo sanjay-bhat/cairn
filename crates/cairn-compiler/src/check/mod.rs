@@ -3810,6 +3810,9 @@ impl Checker<'_> {
                     let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&ctor.body, None);
                     c.own_depth = depth;
+                    if let Some(tail) = &ctor.body.tail {
+                        c.lost_at_end(tail);
+                    }
                     c.pop();
                 });
             }
@@ -5170,33 +5173,41 @@ impl Checker<'_> {
     /// A `Result` used as a statement is thrown away, and with it any error it holds: in a
     /// language with no exceptions, the easiest way to lose a failure (decision 0037). An
     /// `Option` isn't: dropping one, as `list.RemoveLast();` does, is ordinary.
-    fn ignored_result(&mut self, expr: &Expr, t: &Ty) {
-        self.lost_result(expr, t, true);
+    ///
+    /// It is said of each place the value comes from: a statement's branches and its loop's
+    /// body (`if (n > 0) Save(n);`), and the end of a `void` function, a test or a `void`
+    /// lambda. `whole` stands where nothing reads its value and a `let` could stand: a
+    /// statement, or the last line of a block.
+    fn lost_at_end(&mut self, whole: &Expr) {
+        self.lost_in(whole, true);
     }
 
-    /// The same of what stands where nothing reads its value: a statement's branches and its
-    /// loop's body (`if (n > 0) Save(n);`), and the end of a `void` function, a test or a
-    /// `void` lambda. `whole` is what stands there.
+    /// The same of what stands where no `let` could: the body of `void F() => Save(1);`.
     fn lost_results(&mut self, whole: &Expr) {
         self.lost_in(whole, false);
-    }
-
-    /// The same of the last line of a block whose value nothing reads.
-    fn lost_at_end(&mut self, tail: &Expr) {
-        self.lost_in(tail, true);
     }
 
     fn lost_in(&mut self, whole: &Expr, braced: bool) {
         let mut ends = Vec::new();
         ends_of(whole, braced, &mut ends);
+        // There is no error in an `Ok(...)`, and beside one a `?` would leave it on its own,
+        // with nothing to say what its error would be.
+        let all = ends.len();
+        ends.retain(|(e, _)| !is_call_of(e, "Ok"));
+        let offer = ends.len() == all;
         for (end, braced) in ends {
-            let t = self.types.of(end).clone();
-            self.lost_result(end, &t, braced);
+            let mut t = self.types.of(end).clone();
+            // `Err("no")` says nothing of what an `Ok` would hold; the whole of it may.
+            if t.has_unknown() {
+                t = self.types.of(whole).clone();
+            }
+            self.lost_result(end, &t, braced, offer);
         }
     }
 
-    /// `braced`: whether a `let` may stand where `expr` does.
-    fn lost_result(&mut self, expr: &Expr, t: &Ty, braced: bool) {
+    /// `braced`: whether a `let` may stand where `expr` does. `offer`: whether a `?` there
+    /// would do.
+    fn lost_result(&mut self, expr: &Expr, t: &Ty, braced: bool, offer: bool) {
         let Ty::Result(_, err) = t else {
             return;
         };
@@ -5217,7 +5228,7 @@ impl Checker<'_> {
         // `?` is the fix only where it compiles as it stands: in a function that returns a
         // `Result` with the same error type.
         if let Some(Ty::Result(_, ret_err)) = &self.ctx.ret {
-            if ret_err == err {
+            if ret_err == err && offer {
                 d = d.with_fix(
                     "pass the error on with `?`",
                     vec![Edit {
@@ -5364,11 +5375,7 @@ impl Checker<'_> {
                 self.stmt_expr = outer;
                 // `Err("x");` on its own: a value nothing takes, of a type nothing says.
                 self.whole_value(expr, &t);
-                if matches!(t, Ty::Result(..)) {
-                    self.ignored_result(expr, &t);
-                } else {
-                    self.lost_results(expr);
-                }
+                self.lost_at_end(expr);
                 self.ignored_task(expr, &t);
                 self.ignored_value(expr, &t);
                 t
@@ -8666,9 +8673,6 @@ impl Checker<'_> {
         let depth = std::mem::replace(&mut self.own_depth, self.block_ends.len() + 1);
         let body_ty = self.expr(body, body_expected);
         self.own_depth = depth;
-        if exp_ret == Some(Ty::Void) {
-            self.lost_results(body);
-        }
         let returned = std::mem::replace(&mut self.returns, saved_returns);
         let tries = std::mem::replace(&mut self.tries, saved_tries);
         self.value_ctx = saved_value;
@@ -8739,6 +8743,9 @@ impl Checker<'_> {
         // What a `?` turns its error into, and what that uses, is the lambda's own doing: it is
         // settled before what the lambda uses is.
         self.ctx.ret = Some(rt.clone());
+        if rt == Ty::Void {
+            self.lost_results(body);
+        }
         for (span, failed) in tries {
             self.may_leave(span, failed);
         }
@@ -12828,6 +12835,12 @@ fn around(span: Span, before: &str, after: &str) -> Vec<Edit> {
             replacement: after.into(),
         },
     ]
+}
+
+/// Whether `e` calls what is written `name`: `Ok(1)`.
+fn is_call_of(e: &Expr, name: &str) -> bool {
+    matches!(&e.kind, ExprKind::Call { callee, .. }
+        if matches!(&callee.kind, ExprKind::Name(id) if id.name == name))
 }
 
 /// The expressions whose value `e` comes to, one for each way through it: `Save(1)` and `Save(2)`

@@ -1,73 +1,133 @@
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:6:16
+  --> errors/C0238-lost-at-an-end.crn:7:16
    |
- 6 |     if (n > 0) Save(n);
+ 7 |     if (n > 0) Save(n);
    |                ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:8:9
+  --> errors/C0238-lost-at-an-end.crn:9:9
    |
- 8 |         Save(n)
+ 9 |         Save(n)
    |         ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:13:13
+  --> errors/C0238-lost-at-an-end.crn:14:13
    |
-13 |             Save(n)
+14 |             Save(n)
    |             ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:20:24
+  --> errors/C0238-lost-at-an-end.crn:21:24
    |
-20 |     foreach (n in all) Save(n);
+21 |     foreach (n in all) Save(n);
    |                        ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
 help: pass the error on with `?`
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:21:35
+  --> errors/C0238-lost-at-an-end.crn:22:35
    |
-21 |     foreach (n in all) if (n > 1) Save(n);
+22 |     foreach (n in all) if (n > 1) Save(n);
    |                                   ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
 help: pass the error on with `?`
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:23:9
+  --> errors/C0238-lost-at-an-end.crn:24:9
    |
-23 |         Save(i)
+24 |         Save(i)
    |         ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 help: pass the error on with `?`
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:29:5
+  --> errors/C0238-lost-at-an-end.crn:31:14
    |
-29 |     Save(n)
+31 |         0 => Save(1),
+   |              ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+help: pass the error on with `?`
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:32:14
+   |
+32 |         _ => Save(2),
+   |              ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+help: pass the error on with `?`
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:34:16
+   |
+34 |     if (n > 3) Save(n) else Save(4);
+   |                ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+help: pass the error on with `?`
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:34:29
+   |
+34 |     if (n > 3) Save(n) else Save(4);
+   |                             ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+help: pass the error on with `?`
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:37:14
+   |
+37 |         0 => Save(1),
+   |              ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:48:13
+   |
+48 |             Save(n)
+   |             ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:55:5
+   |
+55 |     Save(n)
    |     ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:32:26
+  --> errors/C0238-lost-at-an-end.crn:58:26
    |
-32 | void AsOneLine(int n) => Save(n);
+58 | void AsOneLine(int n) => Save(n);
    |                          ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:38:16
+  --> errors/C0238-lost-at-an-end.crn:64:16
    |
-38 | Each([1], n => Save(n));
+64 | Each([1], n => Save(n));
    |                ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
-  --> errors/C0238-lost-at-an-end.crn:41:5
+  --> errors/C0238-lost-at-an-end.crn:69:9
    |
-41 |     Save(1)
+69 |         Save(n)
+   |         ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:78:9
+   |
+78 |         Save(i)
+   |         ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:83:5
+   |
+83 |     Save(1)
    |     ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 

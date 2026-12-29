@@ -1,0 +1,7 @@
+error[C0202]: unknown name `LlmUsed`
+  --> errors/C0202-made-in-full.crn:3:12
+   |
+ 3 | let used = Std.Ai.LlmUsed(1, 2L, None);
+   |            ^^^^^^^^^^^^^^ `LlmUsed` is in `Std.Ai`
+help: add `using Std.Ai;` at the top of the file
+

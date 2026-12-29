@@ -1395,6 +1395,12 @@ fn collect_all(
             },
             _ => String::new(),
         };
+        // `extend Std.Time.Duration`: the same type as by its short name (decision 0081).
+        let known = |name: &str| type_names.contains_key(name);
+        let name = match std_in_full(&name, known) {
+            Some(short) if known(&short) => short,
+            _ => name,
+        };
         let Some(def) = symbols.types.get_mut(&name) else {
             if type_names.contains_key(&name) {
                 continue;

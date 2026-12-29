@@ -1,0 +1,6 @@
+// Another file of the project has the namespace open, so its `Agent` is the library's own, and
+// this file is told to open it too, not that the project has an `Agent` in the way.
+using Std.Agents;
+
+let chat = Chat();
+Console.Print(Greeting());

@@ -22,5 +22,6 @@ string Said(Std.Agents.ChatPart part) => match part {
 Console.Print($"{After(ChatPart.Opening)} {LlmUsed("Ana")}");
 Console.Print(Said(Std.Agents.ChatPart.Text("hello")) + Said(Std.Agents.ChatPart.Tool("GetOrder")));
 Console.Print($"{Std.Agents.ChatPart.Tool("GetOrder")}");
+Console.Print($"{Std.Ai.LlmUsed(1, 2L, None)}");
 let why = AgentError.StepLimit(3);
 Console.Print($"{why}");

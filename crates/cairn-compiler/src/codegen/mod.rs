@@ -3197,6 +3197,21 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.global_names.get(&key).map(|&i| Var::Global(i))
     }
 
+    /// `Std.Ai.LlmUsed`, a type of the library's written in full: what it goes by here, as the
+    /// checker's `std_in_full` has it.
+    fn std_in_full(&self, e: &Expr) -> Option<String> {
+        let ExprKind::Field { base, name } = &e.kind else {
+            return None;
+        };
+        let ExprKind::Field { base, name: ns } = &base.kind else {
+            return None;
+        };
+        let std = matches!(&base.kind, ExprKind::Name(id) if id.name == "Std" && self.lookup("Std").is_none());
+        let known = |name: &str| self.m.syms.types.contains_key(name);
+        std.then(|| crate::check::std_ns::in_full(&format!("Std.{}", ns.name), &name.name, known))?
+            .filter(|name| known(name))
+    }
+
     /// A declaration of the project written in full, `Acme.Orders.Find`: its full name, if
     /// `e` is such a chain of names and no local has the first of them.
     fn written_in_full(&self, e: &Expr) -> Option<String> {
@@ -5327,7 +5342,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.unsupported(&format!("`{}`", id.name), phase, callee.span)
             }
             ExprKind::Field { base, name } => {
-                if let Some(full) = self.written_in_full(callee) {
+                if let Some(full) = self
+                    .written_in_full(callee)
+                    .or_else(|| self.std_in_full(callee))
+                {
                     if let Some(&i) = self.m.fn_names.get(&full) {
                         return self.user_call(i, args, span);
                     }

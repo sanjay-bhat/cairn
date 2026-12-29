@@ -1,0 +1,10 @@
+// Written by `cairn` from gives-way.crn: the types of its `public` functions, read from what
+// the loader checks them against (decision 0049). Don't edit it: build again instead.
+
+export type Std_Agents_ChatPart = { kind: "Text"; Text: string } | { kind: "Tool"; Name: string };
+export interface ChatPart {
+  Page: number;
+}
+
+export declare function Same(part: Std_Agents_ChatPart): Std_Agents_ChatPart;
+export declare function Next(part: ChatPart): ChatPart;

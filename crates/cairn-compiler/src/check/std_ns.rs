@@ -598,6 +598,14 @@ fn unsaid(name: &str) -> String {
     format!("{UNSAID}{name}")
 }
 
+/// A type as a program would write it: one of the library's that gave way to the program's own
+/// is written in full, `Std.Ai.LlmUsed`.
+pub fn said_in_full(ty: &str) -> String {
+    ADDED.iter().fold(ty.to_string(), |said, (path, name)| {
+        said.replace(&unsaid(name), &format!("{path}.{name}"))
+    })
+}
+
 /// What the type written in full as `path.name` is called here: its name, or, where the
 /// program has a type of its own by that name and the library's gave way, what it goes by.
 /// `None` for one the namespace doesn't have (decision 0081).
@@ -728,7 +736,10 @@ pub fn not_opened<'a>(
 ) -> Diagnostic {
     let gave_way = ADDED.contains(&(ns.path, name))
         && declared.clone().any(|n| crate::project::short(n) == name);
-    let kept_out = kept_out_by(ns, declared);
+    // Where another file has it open, its types are among those declared, and nothing keeps
+    // it out: the `Agent` there is the library's own. A project's have their namespace on.
+    let open_elsewhere = declared.clone().any(|n| n == name);
+    let kept_out = kept_out_by(ns, declared).filter(|_| !open_elsewhere);
     // A file with an eval has these already, and opening them does nothing for one without.
     if ns.path == EVALS {
         if let Some(own) = kept_out {

@@ -9122,6 +9122,19 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Unknown;
                 }
+                // `Std.Ai.LlmUsed(1, 2L, None)`: one of the library's made by its full name,
+                // which is the only one it has beside a type of the program's own.
+                if let Some((ns, full)) = self.std_in_full(callee) {
+                    self.locals
+                        .names
+                        .push((name.span, Named::Type(full.clone())));
+                    if !self.opened_std.contains(&ns.file) {
+                        self.needs_using(ns, &full, callee.span);
+                        self.args_unknown(args);
+                        return Ty::Unknown;
+                    }
+                    return self.construct(&full, None, args, expected, span, name.span);
+                }
                 if self.is_std(base, "Console") {
                     return self.console_call(name, args, span);
                 }

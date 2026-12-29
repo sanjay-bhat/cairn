@@ -1,0 +1,6 @@
+[package]
+name = "asks"
+
+[llm.default]
+model = "anthropic/claude-haiku-5-5"
+key = "ANTHROPIC_API_KEY"

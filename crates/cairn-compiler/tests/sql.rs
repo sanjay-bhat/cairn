@@ -777,6 +777,8 @@ fn what_each_part_looks_for() {
             all.extend(l.filtered.then(|| "where".into()));
             all.extend(one(&l.equal, "="));
             all.extend(one(&l.range, "<"));
+            all.extend(one(&l.either, "?"));
+            all.extend(l.sorted.then(|| "sorted".into()));
             all.extend(one(&l.order, " sorts"));
             all.extend(l.limited.then(|| "limit".into()));
             all.join(", ")
@@ -787,12 +789,16 @@ fn what_each_part_looks_for() {
         ("select id from users", &["users users"][..]),
         (
             "select id from users u where u.name = {} and id > 3 order by email limit 2",
-            &["users u, where, u.name=, id<, email sorts, limit"],
+            &["users u, where, u.name=, id<, sorted, email sorts, limit"],
         ),
-        // Either side of an `or` may be the one, so neither is held to anything.
+        // Either side of an `or` may be the one.
         (
-            "select id from users where name = 'a' or email = 'b'",
-            &["users users, where"],
+            "select id from users where name = 'a' or email = 'b' and id > 3",
+            &["users users, where, name?, email?, id?"],
+        ),
+        (
+            "select id from users where name like 'a%' order by lower(name) limit 1",
+            &["users users, where, name<, sorted, limit"],
         ),
         (
             "select id from users where not name = 'a'",
@@ -802,6 +808,38 @@ fn what_each_part_looks_for() {
             "select max(name) as m from users",
             &["users users, name sorts"],
         ),
+        (
+            "select coalesce(max(name), '') as m from users",
+            &["users users, name sorts"],
+        ),
+        // What groups are sorted by, no index has.
+        (
+            "select name from users group by name order by count(*) limit 3",
+            &["users users, limit"],
+        ),
+        // What is asked of a query that is read as a table is asked of the table in it.
+        (
+            "select x.n from (select name as n, id from users u) as x where x.n = 'a' order by id limit 1",
+            &[
+                "users u, where, name=, sorted, id sorts, limit",
+                "where, x.n=, sorted, id sorts, limit",
+            ],
+        ),
+        (
+            "with x as (select * from users), y as (select id, email as e from x) select id from y as z where z.e > 'a'",
+            &["users users, where, email<", "x x, where, email<", "y z, where, z.e<"],
+        ),
+        // Not of one that takes its first few, or groups them: those are others' rows.
+        (
+            "select n from (select name as n from users limit 3) as x where n = 'a'",
+            &["users users, limit", "where, n="],
+        ),
+        // Only how two are joined, and nothing at all.
+        (
+            "select u.id from users u, orders o where o.user_id = u.id",
+            &["users u, orders o, o.user_id=, u.id="],
+        ),
+        ("select id from users where 1 = 1", &["users users"]),
         (
             "select id from users where name in ('a', 'b') and id between 1 and 9",
             &["users users, where, name=, id<"],

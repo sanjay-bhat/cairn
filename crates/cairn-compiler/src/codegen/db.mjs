@@ -1030,9 +1030,9 @@ const dbCopy = async (backup, connect, path, at) => {
  * database. It takes no file's place, and has its name only when it is whole and was looked
  * over. The migrations aren't asked about: a copy is wanted most when something is wrong.
  */
-const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now }) => {
+const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now, making = () => {} }) => {
   const fs = await import("node:fs");
-  const { basename, dirname, join, resolve } = await import("node:path");
+  const { basename, dirname, join, resolve, sep } = await import("node:path");
   const { pathToFileURL } = await import("node:url");
   const { randomUUID } = await import("node:crypto");
   const no = (why) => dbError("Unavailable", why);
@@ -1043,31 +1043,44 @@ const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now }) 
   const { size, mode } = fs.statSync(path);
   if (size === 0) throw no("the database is an empty file, so there is nothing to copy");
   const name = `${basename(path)}${dbStamp(now())}`;
+  const nowhere = () => no("the folder for the copy isn't there");
+  const taken = () => no("there is something under that name already, and it was left as it is");
+  // What the system says of the copy's place, which isn't said of the database.
+  const placing = (f) => {
+    try {
+      return f();
+    } catch (e) {
+      if (typeof e?.syscall !== "string") throw e;
+      if (e.code === "ENOENT") throw nowhere();
+      if (e.code === "EEXIST") throw taken();
+      const denied = "its folder can't be written to";
+      const why = { ENOTDIR: "what would be its folder is a file", ENAMETOOLONG: "its name is too long", ENOSPC: "the disk is full", EACCES: denied, EPERM: denied, EROFS: denied }[e.code] ?? "the system refused it";
+      throw no(`the copy can't be put there: ${why}`);
+    }
+  };
   const there = (p) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
   // Whole, or SQLite would read one that begins with `file:` as an address with options.
   let at = to === null ? join(dirname(path), name) : resolve(to);
-  if (to !== null && fs.statSync(at, { throwIfNoEntry: false })?.isDirectory()) at = join(at, name);
-  let folder;
-  try {
-    folder = fs.realpathSync.native(dirname(at));
-  } catch {
-    throw no("the folder for the copy isn't there");
-  }
+  const within = to !== null && placing(() => fs.statSync(at, { throwIfNoEntry: false })?.isDirectory() === true);
+  if (within) at = join(at, name);
+  // A folder on a disk that isn't there today, say. A file of its name would look like a copy.
+  else if (to !== null && (to.endsWith("/") || to.endsWith(sep))) throw nowhere();
+  const folder = placing(() => fs.realpathSync.native(dirname(at)));
   // SQLite would take a file of such a name for the database's own unfinished writes.
   const own = ["-journal", "-wal", "-shm"].map((end) => `${path}${end}`.toLowerCase());
   if (own.includes(join(folder, basename(at)).toLowerCase())) throw no("SQLite keeps a file of its own under that name, beside the database");
-  const taken = () => no("there is something under that name already, and it was left as it is");
-  if (there(at)) throw taken();
+  if (placing(() => there(at))) throw taken();
   const part = join(folder, `${basename(path)}.${randomUUID()}.partial`);
+  const undo = () => {
+    for (const left of ["", "-journal", "-wal", "-shm"]) fs.rmSync(`${part}${left}`, { force: true });
+  };
   const connect = (place) => dbPatient(wait, () => dbConnect(Database, place, { reads: true, limits: { attach: 0 }, guard: () => false, keys: true }));
   let from;
   let copy;
   try {
-    try {
-      fs.closeSync(fs.openSync(part, "wx", mode & 0o777));
-    } catch {
-      throw no("the copy can't be made: its folder can't be written to");
-    }
+    // Its owner may write to it until it is whole, and then it is as the database is.
+    placing(() => fs.closeSync(fs.openSync(part, "wx", (mode & 0o777) | 0o600)));
+    making(undo);
     from = await connect(path);
     // One look at the database, held until the copy is made. Without it, each save by somebody
     // else would make SQLite begin the copy again, and a busy database would never be copied.
@@ -1080,7 +1093,17 @@ const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now }) 
         throw e;
       }
     });
-    await sqlite.backup(from.made, part);
+    try {
+      await sqlite.backup(from.made, part);
+    } catch (e) {
+      // It has two files open, and says which failed of neither. It writes to one of them.
+      const why = { 8: "it can't be written to", 10: "a disk failed", 13: "its disk is full", 14: "it can't be opened" }[e?.errcode & 0xff];
+      throw why === undefined ? e : no(`the copy couldn't be made: ${why}`);
+    }
+    // Let go of before the copy is read, which takes as long again: until then the database
+    // can't tidy what is saved to it, and one that keeps a journal lets nobody save.
+    from.close();
+    from = undefined;
     // Nobody else has it, so it is read with nothing made beside it.
     const itself = pathToFileURL(part);
     itself.search = "immutable=1";
@@ -1088,21 +1111,27 @@ const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now }) 
     const [[said]] = copy.ask("pragma quick_check(1)");
     if (said !== "ok") throw dbError("Failed", "the copy doesn't hold together, so the database may be damaged, and the copy wasn't kept");
     copy.close();
-    try {
-      // A link takes no file's place, as a rename would.
-      fs.linkSync(part, at);
-    } catch (e) {
-      if (e?.code === "EEXIST" || there(at)) throw taken();
-      // A disk with no links, as most that are carried about.
-      fs.renameSync(part, at);
-    }
-    return { name: basename(at), bytes: fs.statSync(at).size };
+    copy = undefined;
+    // Whoever gave up while it was read is heard before it has its name.
+    await new Promise((go) => setImmediate(go));
+    if ((mode & 0o600) !== 0o600) placing(() => fs.chmodSync(part, mode & 0o777));
+    placing(() => {
+      try {
+        // A link takes no file's place, as a rename would.
+        fs.linkSync(part, at);
+      } catch (e) {
+        if (e?.code === "EEXIST" || there(at)) throw taken();
+        // A disk with no links, as most that are carried about.
+        fs.renameSync(part, at);
+      }
+    });
+    return { name: basename(at), whole: at, within, moved: dirname(path) !== fs.realpathSync.native(dirname(resolve(root, file))), bytes: fs.statSync(at).size };
   } catch (e) {
-    throw typeof e?.syscall === "string" ? no("the copy can't be put in its place") : dbFailure(e);
+    throw dbFailure(e);
   } finally {
     copy?.close();
     from?.close();
-    for (const left of ["", "-journal", "-wal", "-shm"]) fs.rmSync(`${part}${left}`, { force: true });
+    undo();
   }
 };
 // @end db-migrate

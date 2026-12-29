@@ -29,10 +29,12 @@
 It copies the database while programs use it, beside itself or to the file or folder that `--to` names.
 
 - **The copy is the database at one moment.** It is made inside one read. SQLite's own backup, as the guide's script used it, begins again each time another process saves: on a database of 47 MB, with one saving without a pause, it wasn't done after 15 seconds. Inside one read it took 0.17.
-- **It has its name only once SQLite has read it through** (`quick_check`). Until then it is `<database>.<letters>.partial`, and one that fails leaves nothing under the name that was asked for.
+- **It has its name only once SQLite has read it through** (`quick_check`). Until then it is `<database>.<letters>.partial`, and one that fails leaves nothing. Neither does one that is stopped, by a signal or because the command that began it is gone: half a copy holds people's data. Only `kill -9` and a power cut can leave one.
+- **The database is let go of before the copy is read**, which takes as long again. SQLite can't tidy a WAL that somebody reads, and in a database that keeps a journal nobody could save.
 - **It never takes a file's place**, one that appears while it works included, and it refuses the names SQLite keeps files of its own under.
 - **It reads the migrations no more than the program.** A project that doesn't build is one whose owner may want a copy, so neither is looked at. The database isn't changed.
-- It asks for the project's folder. A server with only the built program has to have the project too, or copy with SQLite's own tools.
+- It asks for the project's folder, and reads only `cairn.toml` in it. A server with only the built program needs that file beside the database's folder, or copies with SQLite's own tools.
+- **`quick_check` doesn't compare an index with its table.** `integrity_check` does, for several times the wait, and the guide names it.
 
 It isn't on a clock, and it sends the copy nowhere: `cron` and the owner's own storage do that, and a schedule inside a command is one nobody sees fail.
 
@@ -41,7 +43,9 @@ It isn't on a clock, and it sends the copy nowhere: `cron` and the owner's own s
 It says which of a program's queries do more work the more rows there are: one that reads a whole table to find a few rows, reads it again for each row it is joined to, sorts all of it to give the first few, or has a foreign key looked for in every row. It opens no database. The tables are made in memory by the migrations, and SQLite is asked how it would run each query there.
 
 - **It warns and never fails.** SQLite says its wording of a plan is for people and may change with any version. So the exit code is 0, and a SQLite that words a plan it is known to make in another way stops the command, rather than having it say that all is well.
-- **An index is named only if it was tried.** Each is made in that memory, and the query asked about again. If no index of the columns the query names ends it, that is what is said.
+- **An index is named only if it was tried.** Each is made in that memory, and the query asked about again. If none that was tried ends it, that is what is said. Two are tried together where neither helps alone, as for the sides of an `or`.
+- **An index that is read whole ends nothing.** SQLite's plan says `USING INDEX` of one it reads from end to end and then sorts, so what is looked at is whether it still sorts, not whether an index is used.
+- **What it can't tell of, it doesn't call well.** It looks through a plain query in brackets or in a `with`, and not through one that groups, or takes its first few. Nor does it speak of a sorted `union`. So it says that it found none, not that there is none.
 - **A query that wants every row is let be**: with no `where`, or none but `true`, reading them all is the job.
 - **It is about shape, not time.** It can't know that a table will only ever have twenty rows, and says so.
 

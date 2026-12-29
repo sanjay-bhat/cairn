@@ -35,6 +35,7 @@ A script that wants to know whether anything is waiting asks for `--format json`
 
 - **0** when the copy is made, and SQLite has read it through.
 - **1** when there is none: a file is there already under that name, the folder isn't there or can't be written to, there is no database yet, or something is wrong with it. Nothing is left under the name you gave.
+- **Stopped by a signal**, it ends as anything stopped by one does, and takes its half copy with it.
 - **2** when it was asked wrongly.
 
 A script that runs it at night should mind the 1. It is the only one who will.

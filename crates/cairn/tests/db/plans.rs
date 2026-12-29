@@ -98,7 +98,7 @@ fn a_query_that_reads_a_whole_table_is_told_of_with_the_index_that_ends_it() {
     for part in [
         "makes an index of `loans` each time it runs, and throws it away\n",
         "reads all of `loans` to find the rows there that point at what it changes\n  --> src/asks.crn:14:31\n   | delete from things where id = ?1\n   = help: `create index loans_by_thing_id on loans (thing_id);` ends that\n",
-        "   | select id from things where title like ?1\n   = help: no index of the columns it names ends that\n",
+        "   | select id from things where title like ?1\n   = help: no index that this tried ends that\n",
         "   = help: `create index order_by_group_at on \"order\" (\"group\", at);` ends that\n",
         "\n19 queries, and 9 do more work the more rows there are. That is fine while a table is small.\nAn index goes in a new migration,",
     ] {
@@ -132,6 +132,123 @@ fn a_query_that_reads_a_whole_table_is_told_of_with_the_index_that_ends_it() {
     let said = plans(&[], 1);
     assert!(
         said.contains("  --> src/more.crn:1:") && said.ends_with("error: the project has 1 error, and its queries have no plan until it is put right\n"),
+        "{said}"
+    );
+}
+
+/// An index that SQLite uses isn't one that helps: read whole and sorted, an index is a table.
+/// And what isn't told of is told to be well.
+#[test]
+fn an_index_is_named_only_where_it_ends_the_work_and_no_slow_query_is_called_quick() {
+    let Some(shop) = Shop::new("named", "") else {
+        return;
+    };
+    shop.write(
+        "db/0001-tables.sql",
+        "create table people (id integer primary key, name text not null, email text not null, town text not null, age integer not null) strict;
+create table loans (id integer primary key, person_id integer not null references people (id), made integer not null, what text not null) strict;
+create table notes (id integer primary key, loan_id integer not null references loans (id)) strict;
+create index people_by_town_age on people (town, age);
+",
+    );
+    let one = |on: &str| format!("`create index {on};` ends that");
+    let two = |a: &str, b: &str| format!("`create index {a};` and `create index {b};` end that");
+    let none = "no index that this tried ends that".to_string();
+    let slow = [
+        (
+            "select p.id from people p join loans l on l.person_id = p.id order by l.made desc limit 5",
+            one("loans_by_made on loans (made)"),
+        ),
+        (
+            "select id from people order by age limit 5",
+            one("people_by_age on people (age)"),
+        ),
+        (
+            "select id from people where name = 'a' or email = 'b'",
+            two("people_by_name on people (name)", "people_by_email on people (email)"),
+        ),
+        (
+            "select coalesce(max(made), 0) as id from loans",
+            one("loans_by_made on loans (made)"),
+        ),
+        (
+            "select coalesce(max(made), 0) as id from loans where person_id = 3",
+            one("loans_by_person_id_made on loans (person_id, made)"),
+        ),
+        (
+            "select id from people where name glob 'abc*'",
+            one("people_by_name on people (name)"),
+        ),
+        // Neither of them helps without the other.
+        (
+            "select n.id from people p join loans l on l.person_id = p.id join notes n on n.loan_id = l.id where p.id = 3",
+            two("notes_by_loan_id on notes (loan_id)", "loans_by_person_id on loans (person_id)"),
+        ),
+        // Read through a query that is read as a table.
+        (
+            "select id from (select id, name from people) as x where x.name = 'a'",
+            one("people_by_name on people (name)"),
+        ),
+        (
+            "with x as (select id, name as called from people) select y.id from x as y where y.called = 'a'",
+            one("people_by_name on people (name)"),
+        ),
+        ("select id from people order by lower(name) limit 5", none.clone()),
+        ("select id from people order by name collate nocase limit 5", none),
+        (
+            "select id from loans where what = 'a' order by made limit 5",
+            one("loans_by_what_made on loans (what, made)"),
+        ),
+    ];
+    let quick = [
+        "select id from people where town = 'a' order by age limit 5",
+        "select id from people where town = 'a' order by name limit 5",
+        "select b.id from people a, loans b where b.person_id = a.id",
+        "select id from people where 1 = 1",
+        "select count(*) as id from people group by town order by count(*) desc limit 5",
+    ];
+    // SQLite lists a table that points at this one, and reads it only while a row is without
+    // what it points at.
+    let adds = [
+        "insert into people (name, email, town, age) values ('a', 'a', 'a', 1), ('b', 'b', 'b', 2)",
+        "insert into people (name, email, town, age) select what, what, what, 1 from loans",
+    ];
+    let mut main = String::from(
+        "using Std.Db;\nuses Db;\n\nrecord Id(long Id);\nlet db = (await Db.Open())?;\n",
+    );
+    for sql in slow.iter().map(|(sql, _)| sql).chain(&quick) {
+        main.push_str(&format!("let _ = await db.Query<Id>(\"{sql}\");\n"));
+    }
+    for sql in adds {
+        main.push_str(&format!("let _ = await db.Execute(\"{sql}\");\n"));
+    }
+    shop.write("src/shared.crn", "");
+    shop.write("src/main.crn", &main);
+    let (code, said) = shop.cairn(&["db", "plans"]);
+    assert_eq!(code, Some(0), "{said}");
+    for (sql, help) in &slow {
+        // A long one is cut short.
+        let shown: String = sql.chars().take(100).collect();
+        let at = said.find(&format!("   | {shown}"));
+        let at = at.unwrap_or_else(|| panic!("nothing is said of {sql}\n{said}"));
+        let help = format!("   = help: {help}");
+        assert_eq!(said[at..].lines().nth(1), Some(help.as_str()), "{sql}");
+    }
+    for sql in quick.iter().chain(&adds) {
+        assert!(!said.contains(&format!("   | {sql}")), "{sql}\n{said}");
+    }
+
+    // With all of them there, what is left is what no index ends, and it isn't called quick.
+    let mut indexes: Vec<&str> = said
+        .split('`')
+        .filter(|part| part.starts_with("create index "))
+        .collect();
+    indexes.sort_unstable();
+    indexes.dedup();
+    shop.write("db/0002-indexes.sql", &indexes.join("\n"));
+    let (_, said) = shop.cairn(&["db", "plans"]);
+    assert!(
+        said.contains("19 queries, and 2 do more work") && !said.contains("create index"),
         "{said}"
     );
 }

@@ -1437,9 +1437,9 @@ Record: [0136](../decisions/0136-the-film-app-has-its-own-repository.md).
 
 **Options.** For slow queries: a warning of `cairn check`, which would appear on every save and depend on the SQLite that is there; or a command that asks SQLite. The time limit of 0123 is there already, and says so once it is too late. For copies: a promise to work with Litestream, or a command that makes one. The script in the guide never ended on a database somebody saves to without a pause.
 
-**Chosen.** Two commands. `cairn db backup` copies inside one read, checks the copy, and only then gives it its name, never another file's. `cairn db plans` makes the tables in memory from the migrations, asks SQLite how it would run each query, and names an index only after trying it. Of the other ten, three are adopted for later phases, five wait, and two are declined.
+**Chosen.** Two commands. `cairn db backup` copies inside one read, checks the copy, and only then gives it its name, never another file's. `cairn db plans` makes the tables in memory from the migrations, asks SQLite how it would run each query, and names an index only after trying it. Trying means that SQLite no longer reads and sorts the whole table, not that it uses the index: a review found it naming one that was read from end to end. Of the other ten, three are adopted for later phases, five wait, and two are declined.
 
-**Cost.** SQLite's words for a plan aren't a promise, so `plans` can only warn, and stops if it doesn't know them. It knows the shape of a query, and not how many rows there will be. A backup needs the project's folder and Node.
+**Cost.** SQLite's words for a plan aren't a promise, so `plans` can only warn, and stops if it doesn't know them. It knows the shape of a query, and not how many rows there will be. A backup needs Node, and the project's `cairn.toml` in the folder it is run in.
 
 Record: [0137](../decisions/0137-the-rest-of-research-q-and-r.md).
 

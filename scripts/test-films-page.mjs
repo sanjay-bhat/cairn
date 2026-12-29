@@ -371,6 +371,7 @@ try {
     // A machine of GitHub's has no graphics card, and draws in software; a Mac has one.
     // Firefox draws in software only when told that it may.
     const how = software ? ["--enable-unsafe-swiftshader"] : ["--enable-gpu", "--use-angle=metal"];
+    asked = left = 0;
     const browser = await playwright[name].launch(name === "chromium" ? { args: how } : { firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.forbid-software": false } });
     for (const [what, test] of Object.entries(TESTS).filter((_, i) => i % shares === share - 1)) {
       const began = Date.now();

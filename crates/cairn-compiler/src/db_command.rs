@@ -250,12 +250,14 @@ pub fn plans(asked: &Asked, project: &Project, db: &Database) -> Result<String, 
         };
         let looks = list(looks, |l| {
             format!(
-                "{{\"from\":{},\"filtered\":{},\"limited\":{},\"equal\":{},\"range\":{},\"order\":{}}}",
+                "{{\"from\":{},\"filtered\":{},\"limited\":{},\"sorted\":{},\"equal\":{},\"range\":{},\"either\":{},\"order\":{}}}",
                 list(&l.from, |(called, table)| format!("[{},{}]", json_str(called), json_str(table))),
                 l.filtered,
                 l.limited,
+                l.sorted,
                 columns(&l.equal),
                 columns(&l.range),
+                columns(&l.either),
                 columns(&l.order)
             )
         });

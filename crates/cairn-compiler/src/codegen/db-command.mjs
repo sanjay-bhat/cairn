@@ -106,11 +106,33 @@ const dbMigrate = async (asked) => {
 
 const dbBackup = async (asked) => {
   const { file, root, shown, to, json } = asked;
+  let clear = () => {};
+  // Given up on, it leaves nothing: half a copy holds people's data, and nobody would look for
+  // it. That is so too when the command that started this one is gone, whose caller was told
+  // that it failed.
+  const stop = (code) => {
+    clear();
+    console.error("Stopped. No copy was made.");
+    process.exit(code);
+  };
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.on(signal, () => stop(code));
+  const parent = process.ppid;
+  const gone = () => {
+    if (process.ppid !== parent) return true;
+    try {
+      process.kill(parent, 0);
+      return false;
+    } catch (e) {
+      return e.code === "ESRCH";
+    }
+  };
+  setInterval(() => gone() && stop(1), 100).unref();
   try {
-    const { name, bytes } = await backUp({ file, root, to, open: dbOpen });
-    // As it was typed, with the copy's name after it where that is a folder; or beside the file.
-    const beside = () => `${shown.slice(0, shown.lastIndexOf("/") + 1)}${name}`;
-    const at = to === null ? beside() : to.split(/[/\\]/).at(-1) === name ? to : `${to.replace(/[/\\]+$/, "")}/${name}`;
+    const { name, whole, within, moved, bytes } = await backUp({ file, root, to, open: dbOpen, making: (undo) => (clear = undo) });
+    // As it was typed, with the copy's name after it where that is a folder; or beside the
+    // file, which a link may have in another folder than the one shown.
+    const beside = () => (moved ? whole : `${shown.slice(0, shown.lastIndexOf("/") + 1)}${name}`);
+    const at = to === null ? beside() : within ? `${to.replace(/[/\\]+$/, "")}/${name}` : to;
     const size = bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
     if (json) console.log(JSON.stringify({ database: shown, backup: at, bytes }));
     else console.log(`Copied \`${shown}\` to \`${plain(at)}\`: ${size}, and the copy holds together.`);
@@ -128,9 +150,16 @@ const dbBackup = async (asked) => {
 // fails; and an index is only named once SQLite, with it there, no longer reads the table.
 const dbPlans = async ({ queries, migrations, reserved, json }) => {
   let c;
+  let keyed;
+  let bare;
   try {
     const Database = dbClass(await dbDriver(dbOpen));
-    c = await dbInMemory(Database, migrations, { reads: false, limits: { attach: 0 }, guard: () => false, keys: true });
+    const made = (keys) => dbInMemory(Database, migrations, { reads: false, limits: { attach: 0 }, guard: () => false, keys });
+    c = keyed = await made(true);
+    // The plan of an `insert` has all of each table that points at the one it adds to, and
+    // SQLite reads that only while a row points at one that isn't there. So the tables an
+    // `insert` is asked about have no such rules.
+    if (queries.some((q) => q.does === "insert")) bare = await made(false);
     // What it does, in its order, and what each is a part of.
     const plan = (sql) => c.ask(`explain query plan ${sql}`).map(([id, parent, , detail]) => ({ id, parent, detail: String(detail) }));
     const words = (sql, shape) => plan(sql).some((r) => shape.test(r.detail));
@@ -141,6 +170,12 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
     const tables = new Map(c.ask("select name from sqlite_schema where type = 'table'").map(([name]) => [low(name), name]));
     const columns = new Map();
     for (const [key, name] of tables) columns.set(key, new Set(c.ask("select name from pragma_table_info(?)", name).map(([n]) => low(n))));
+    // The column that is a row's own number, which every index of its table ends with anyway.
+    const number = new Map();
+    for (const [key, name] of tables) {
+      const own = c.ask("select name, type from pragma_table_info(?) where pk > 0", name);
+      if (own.length === 1 && low(own[0][1]) === "integer") number.set(key, low(own[0][0]));
+    }
 
     // What there is to say of a plan: `[{ kind, called, tables }]`.
     const found = ({ sql, does, looks }) => {
@@ -148,7 +183,8 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
       const by = new Map(rows.map((r) => [r.id, r]));
       const of = (called) => looks.filter((l) => l.from.some(([n, t]) => low(n) === called && tables.has(low(t))));
       const own = (called) => [...new Set(of(called).flatMap((l) => l.from.filter(([n]) => low(n) === called).map(([, t]) => low(t))))];
-      const sorts = rows.some((r) => r.detail === "USE TEMP B-TREE FOR ORDER BY");
+      // Which parts of the plan sort all that they read, whatever they read it by.
+      const sorts = new Set(rows.filter((r) => r.detail === "USE TEMP B-TREE FOR ORDER BY").map((r) => r.parent));
       const out = [];
       // How many parts of the statement with a `where` read a table by this name.
       const left = new Map();
@@ -165,7 +201,7 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
         looped.add(r.parent);
         const say = (kind, of) => out.push({ kind, called, tables: of });
         // What a changed row makes SQLite look for in other tables, for their foreign keys.
-        const key = r.parent === 0n && (does === "insert" ? of(called).length === 0 : does !== "select" && later);
+        const key = r.parent === 0n && does !== "select" && does !== "insert" && later;
         if (key) {
           if (how === "SCAN" && tables.has(called)) say("key", [called]);
           continue;
@@ -186,7 +222,7 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
           if (n > 0) {
             left.set(called, n - 1);
             say("where", mine);
-          } else if (sorts && !/USING/.test(rest) && of(called).some((l) => l.limited && l.order.length > 0)) say("sort", mine);
+          } else if (sorts.has(r.parent) && of(called).some((l) => l.limited && l.sorted)) say("sort", mine);
         }
       }
       return out;
@@ -200,47 +236,75 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
       for (let i = 2; taken(own); i++) own = `${tables.get(table)}_by_${cols.join("_")}_${i}`;
       return `create index ${own} on ${name(tables.get(table))} (${cols.map(name).join(", ")});`;
     };
-    // The columns an index might be of, the likeliest first.
-    const maybe = (looks, { kind, called, tables: of }) => {
-      const all = [];
-      for (const table of of) {
-        if (kind === "key") {
+    // The indexes to try, one at a time and then a few at once, the likeliest first.
+    const tries = (looks, { kind, called, tables: of }) => {
+      const one = [];
+      const sides = [];
+      if (kind === "key") {
+        for (const table of of) {
           const keys = new Map();
           for (const [id, col] of c.ask('select id, "from" from pragma_foreign_key_list(?) order by id, seq', tables.get(table))) keys.set(id, [...(keys.get(id) ?? []), col]);
-          for (const cols of keys.values()) all.push([table, cols]);
-          continue;
+          for (const cols of keys.values()) one.push([table, cols]);
         }
-        const here = (list) => list.filter(([t, col]) => (t === null || low(t) === called) && columns.get(table).has(low(col))).map(([, col]) => col);
-        for (const l of looks.filter((l) => l.from.some(([n, t]) => low(n) === called && low(t) === table))) {
-          const [equal, range, order] = [here(l.equal), here(l.range), here(l.order)];
-          for (const cols of [[...equal, ...range.slice(0, 1)], [...equal, ...order], equal, ...equal.map((x) => [x]), ...range.map((x) => [x]), order]) all.push([table, cols]);
+      } else {
+        const parts = looks.filter((l) => l.from.some(([n, t]) => low(n) === called && of.includes(low(t))));
+        // Its own columns, then those of what it is read with: with an index there, SQLite may
+        // begin at that table instead.
+        for (const own of [true, false]) {
+          for (const l of parts) {
+            for (const [n, t] of l.from) {
+              const table = low(t);
+              if ((low(n) === called) !== own || !tables.has(table)) continue;
+              const here = (list) => list.filter(([q, col]) => (q === null || low(q) === low(n)) && columns.get(table).has(low(col))).map(([, col]) => col);
+              const [equal, range, either, order] = [here(l.equal), here(l.range), here(l.either), here(l.order)];
+              const first = (l.limited || kind === "end") && order.length > 0 ? [[...equal, ...order]] : [];
+              for (const cols of [...first, [...equal, ...range.slice(0, 1)], [...equal, ...order], equal, ...[...equal, ...range, ...either].map((x) => [x]), order]) one.push([table, cols]);
+              // Each side of an `or` is found by an index of its own.
+              const each = [...new Set(either.map(low))].filter((x) => x !== number.get(table));
+              if (each.length > 1 && each.length <= 4) sides.push(each.map((x) => [table, [either.find((y) => low(y) === x)]]));
+            }
+          }
         }
       }
       const seen = new Set();
-      return all
-        .map(([table, cols]) => [table, cols.filter((x, i) => cols.findIndex((y) => low(y) === low(x)) === i)])
+      const alone = one
+        .map(([table, cols]) => [table, cols.filter((x, i) => low(x) !== number.get(table) && cols.findIndex((y) => low(y) === low(x)) === i)])
         .filter(([table, cols]) => cols.length > 0 && cols.length <= 4 && !seen.has(`${table} ${low(cols.join())}`) && seen.add(`${table} ${low(cols.join())}`));
+      const pairs = alone.flatMap((a, i) => alone.slice(i + 1).filter((b) => b[0] !== a[0]).map((b) => [a, b]));
+      return [...alone.map((a) => [a]), ...sides, ...pairs.slice(0, 60)];
     };
     // The indexes with which it no longer does this, and does nothing of the kind instead.
     const ends = (q, wrong, before) => {
+      const is = (f) => same(f, wrong);
       const picked = [];
       let now = before;
       c.exec("savepoint cairn_tries");
       try {
-        for (const [table, cols] of maybe(q.looks, wrong)) {
-          const makes = index(table, cols);
+        for (const set of tries(q.looks, wrong)) {
           c.exec("savepoint cairn_try");
-          c.exec(makes);
+          const makes = [];
+          for (const [table, cols] of set) {
+            makes.push(index(table, cols));
+            c.exec(makes.at(-1));
+          }
           const then = found(q);
-          const better = then.length < now.length && then.every((f) => now.some((b) => same(b, f))) && then.filter((f) => same(f, wrong)).length < now.filter((f) => same(f, wrong)).length;
+          const better = then.length < now.length && then.every((f) => now.some((b) => same(b, f))) && then.filter(is).length < now.filter(is).length;
           if (!better) c.exec("rollback to cairn_try");
           c.exec("release cairn_try");
           if (!better) continue;
-          picked.push(makes);
+          picked.push(...makes);
           now = then;
-          if (!now.some((f) => same(f, wrong))) return picked;
+          if (!now.some(is)) break;
         }
-        return [];
+        if (now.some(is)) return [];
+        // Of several, one may have been there for nothing.
+        return picked.filter((makes) => {
+          if (picked.length === 1) return true;
+          c.exec(`drop index ${/^create index (\w+)/.exec(makes)[1]}`);
+          if (found(q).length <= now.length) return false;
+          c.exec(makes);
+          return true;
+        });
       } finally {
         c.exec("rollback to cairn_tries; release cairn_tries");
       }
@@ -249,6 +313,7 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
     const warnings = [];
     let slow = 0;
     for (const q of queries) {
+      c = q.does === "insert" ? bare : keyed;
       const all = found(q);
       if (all.length > 0) slow++;
       for (const [i, f] of all.entries()) {
@@ -263,14 +328,14 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
     }
     const lines = warnings.flatMap(({ kind, table, sql, at, indexes }) => [
       `warning: this query ${DB_SLOW[kind](table)}`,
-      ...at.map(({ file, line, column }) => `  --> ${file}:${line}:${column}`),
+      ...at.map(({ file, line, column }) => `  --> ${plain(file)}:${line}:${column}`),
       `   | ${plain(sql.length > 120 ? `${sql.slice(0, 117)}...` : sql)}`,
-      `   = help: ${indexes.length > 0 ? `${indexes.map((i) => `\`${i}\``).join(" and ")} ${indexes.length > 1 ? "end" : "ends"} that` : "no index of the columns it names ends that"}`,
+      `   = help: ${indexes.length > 0 ? `${indexes.map((i) => `\`${i}\``).join(" and ")} ${indexes.length > 1 ? "end" : "ends"} that` : "no index that this tried ends that"}`,
       "",
     ]);
     const count = queries.length === 1 ? "1 query" : `${queries.length} queries`;
     if (queries.length === 0) lines.push("The program asks its database nothing yet.");
-    else if (slow === 0) lines.push(`${count}, and none reads a whole table to find a few rows.`);
+    else if (slow === 0) lines.push(`${count}, and this found none that reads a whole table to find a few rows.`);
     else {
       lines.push(`${count}, and ${queries.length === 1 ? "it does" : `${slow} ${slow === 1 ? "does" : "do"}`} more work the more rows there are. That is fine while a table is small.`);
       if (warnings.some((w) => w.indexes.length > 0)) lines.push("An index goes in a new migration, and each makes saving to its table a little slower.");
@@ -282,7 +347,8 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
     console.error(`error: ${plain(message)}`);
     return 1;
   } finally {
-    c?.close();
+    keyed?.close();
+    bare?.close();
   }
 };
 const DB_SLOW = {

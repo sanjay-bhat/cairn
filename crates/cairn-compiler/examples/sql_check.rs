@@ -107,8 +107,10 @@ fn checked(c: &Checked) -> Value {
             ("from", Value::Arr(from.collect())),
             ("filtered", Value::Bool(l.filtered)),
             ("limited", Value::Bool(l.limited)),
+            ("sorted", Value::Bool(l.sorted)),
             ("equal", columns(&l.equal)),
             ("range", columns(&l.range)),
+            ("either", columns(&l.either)),
             ("order", columns(&l.order)),
         ])
     });

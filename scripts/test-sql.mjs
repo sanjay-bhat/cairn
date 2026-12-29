@@ -372,7 +372,7 @@ for (const [sql, said, is] of [
 const tally = new Map();
 let taken = 0;
 let refused = 0;
-const told = { warnings: 0, indexes: 0 };
+const told = { warnings: 0, indexes: 0, proved: 0 };
 /**
  * What `cairn db plans` says of queries the checker takes (decision 0137): it has something to
  * say of each, whatever it is, and every index it names is one a migration may make.
@@ -393,6 +393,36 @@ function plans(texts, queries, reserved) {
     if (answer.errors) fail(makes[i], `Cairn: ${first(answer)}`);
     const { error } = open([...texts, makes[i]]);
     if (error) fail(makes[i], `SQLite: ${error}`);
+  }
+  // SQLite's plan again, read here by itself: with the indexes there, what was said to end has
+  // ended; and where nothing was said, nothing is read whole that plainly need not be.
+  const { db } = open(texts);
+  const plan = (sql) => db.prepare(`explain query plan ${sql}`).all();
+  const scans = (rows) => rows.filter((r) => /^SCAN \w+/.test(r.detail) && !/ VIRTUAL TABLE /.test(r.detail));
+  // How many parts of it sort what they read, beginning at a table read whole.
+  const sorts = (rows) => rows.filter((r) => r.detail === "USE TEMP B-TREE FOR ORDER BY" && scans(rows).includes(rows.find((s) => s.parent === r.parent && /^(SCAN|SEARCH) /.test(s.detail)))).length;
+  const builds = (rows) => rows.filter((r) => /AUTOMATIC/.test(r.detail)).length;
+  for (const { sql, message, indexes } of said.warnings.filter((w) => w.indexes.length > 0)) {
+    const { sql: full, looks } = queries.find((q) => q.sql.replace(/\s+/g, " ").trim() === sql);
+    const called = new Set(looks.flatMap((l) => l.from.map(([name]) => name.toLowerCase())));
+    const before = plan(full);
+    db.exec(`begin; ${indexes.join(" ")}`);
+    const after = plan(full);
+    const count = /^reads and sorts/.test(message) ? sorts : /^makes an index/.test(message) ? builds : /greatest/.test(message) ? (rows) => rows.filter((r) => /^SEARCH \w+$/.test(r.detail) && called.has(r.detail.slice(7).toLowerCase())).length : (rows) => scans(rows).length;
+    const still = count(after) >= count(before);
+    if (still) fail(sql, `it ${message}, and ${indexes.join(" ")} doesn't end that: ${after.map((r) => r.detail).join("; ")}`);
+    told.proved++;
+    db.exec("rollback");
+  }
+  const heard = new Set(said.warnings.map((w) => w.sql));
+  for (const { sql, does, looks } of queries) {
+    if (does !== "select" || heard.has(sql.replace(/\s+/g, " ").trim())) continue;
+    if (looks.length !== 1 || / (group by|having|union|intersect|except) /i.test(sql.replace(/\s+/g, " "))) continue;
+    const rows = plan(sql);
+    if (/\blimit\b/i.test(sql) && sorts(rows) > 0) fail(sql, `nothing is said of it, and it sorts all it reads: ${rows.map((r) => r.detail).join("; ")}`);
+    // One table, and a condition on a column of it.
+    const [{ from, equal, range, either }] = looks;
+    if (from.length === 1 && scans(rows).length > 0 && equal.length + range.length + either.length > 0) fail(sql, `nothing is said of it: ${rows.map((r) => r.detail).join("; ")}`);
   }
 }
 for (const [n, database] of databases.entries()) {
@@ -427,7 +457,7 @@ for (const [n, database] of databases.entries()) {
   plans(n ? wide : shop, read, reserved);
 }
 
-console.log(`${told.warnings} of the ${taken} read more the more rows there are, and ${told.indexes} indexes end that`);
+console.log(`${told.warnings} of the ${taken} read more the more rows there are, and ${told.indexes} indexes end that, which SQLite's own plan said ${told.proved} times`);
 console.log(`${known.length} known queries (${good.length} taken, ${bad.length} refused by both, ${strict.length + holes.length} refused on purpose), ${3 + goodMigrations.length - 1 + badMigrations.length + strictMigrations.length} sets of migrations`);
 console.log(`${taken + refused} made at random with seed ${seed}: ${taken} taken, ${refused} refused, of which SQLite takes ${[...tally.values()].reduce((a, b) => a + b, 0)}`);
 console.log(`${ran} runs, ${stopped} more stopped by a constraint or a pattern; ${seenRows} values looked at`);

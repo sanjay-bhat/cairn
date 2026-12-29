@@ -30,9 +30,9 @@ for (const stream of [process.stdout, process.stderr])
 // project's, and `npx cairn` fetches it in a folder that hasn't this one; `npx --no-install`
 // never fetches, and finds this one installed here or globally. Only where a line tells
 // someone what to run: a sentence about `cairn build` keeps its name for it.
-const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn /;
+const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn |^ {7}cairn db /;
 const typed = (s) =>
-  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|--help)/g, "$1npx --no-install cairn ") : line));
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: |^ {7})cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
 const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 

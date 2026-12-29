@@ -93,7 +93,62 @@ fn a_backup_is_the_database_and_takes_nothing_s_place() {
     );
     assert_eq!(shop.run(), "1\n");
 
+    // A folder on a disk that isn't there today.
+    said(
+        &["--to", "gone/"],
+        1,
+        &["the folder for the copy isn't there", "No copy was made."],
+    );
+    assert!(!shop.dir.join("gone").exists());
+
     std::fs::remove_dir_all(shop.dir.join("data")).unwrap();
     said(&[], 1, &["there is no database yet", "No copy was made."]);
     assert!(!shop.dir.join("data").exists(), "it made the folder");
+}
+
+/// Half a copy holds people's data, and nobody would look for it.
+#[test]
+#[cfg(unix)]
+fn a_backup_that_is_stopped_leaves_nothing() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let Some(shop) = Shop::new("stopped", ADDS) else {
+        return;
+    };
+    shop.run();
+    // Some 60 MB, so that there is time to stop it in.
+    shop.by_hand("create table big (x text); insert into big with n (i) as (select 1 union all select i + 1 from n where i < 60000) select hex(randomblob(500)) from n");
+    let partial = || shop.beside().iter().any(|n| n.ends_with(".partial"));
+    let until = |what: &str, is: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !is() {
+            assert!(Instant::now() < end, "{what}: {:?}", shop.beside());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    // Told to stop, as a terminal tells both; and with only the command gone, which is what
+    // somebody who ends it by its number does, whose caller is told that it failed.
+    for both in [true, false] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_cairn"));
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command
+            .args(["db", "backup", "--to", "data/copy.db"])
+            .current_dir(&shop.dir)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        until("it never began", &partial);
+        let whom = format!("{}{}", if both { "-" } else { "" }, child.id());
+        let how = if both { "-TERM" } else { "-KILL" };
+        assert!(Command::new("kill")
+            .args([how, "--", &whom])
+            .status()
+            .unwrap()
+            .success());
+        assert!(!child.wait().unwrap().success());
+        until("the half copy is there still", &|| !partial());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!shop.dir.join("data/copy.db").exists(), "both: {both}");
+    }
 }

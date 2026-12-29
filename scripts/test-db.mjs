@@ -387,10 +387,11 @@ const DEFENCES = {
     cut("a look that failed is given up", '        from.exec("rollback");\n        throw e;', "        throw e;"),
   ],
   "a backup is all there was, what is still beside the file included, and changes nothing": [
-    cut("a backup is as private as the file", 'fs.openSync(part, "wx", mode & 0o777)', 'fs.openSync(part, "wx")'),
+    cut("a backup is as private as the file", 'fs.openSync(part, "wx", (mode & 0o777) | 0o600)', 'fs.openSync(part, "wx")'),
   ],
   "a backup goes where it is told, and takes nothing's place": [
     cut("a backup's name is given by a link", "fs.linkSync(part, at);", "fs.renameSync(part, at);"),
+    cut("a folder that isn't there is no file's name", 'else if (to !== null && (to.endsWith("/") || to.endsWith(sep))) throw nowhere();'),
   ],
   "a backup never has a name that SQLite would read as the database's own": [
     cut("SQLite's own names", "if (own.includes(", "if (false && own.includes("),
@@ -400,7 +401,15 @@ const DEFENCES = {
   ],
   "a copy that doesn't hold together isn't kept, nor one that stopped half way": [
     cut("a backup is looked over", 'if (said !== "ok") throw', "if (false) throw"),
-    cut("one that failed isn't left", 'for (const left of ["", "-journal", "-wal", "-shm"]) fs.rmSync(`${part}${left}`, { force: true });\n  }\n};\n// @end', "}\n};\n// @end"),
+    cut("one that failed isn't left", "    undo();\n  }\n};\n// @end", "  }\n};\n// @end"),
+  ],
+  "a database that may only be read has a copy that may only be read": [
+    cut("a copy is written before it is only read", "(mode & 0o777) | 0o600", "mode & 0o777"),
+    cut("and is then as the database is", "if ((mode & 0o600) !== 0o600) placing(", "if (false) placing("),
+  ],
+  "the database is let go of before the copy is read, and giving up then is heard": [
+    cut("it is let go of at once", "    from.close();\n    from = undefined;\n    // Nobody", "    // Nobody"),
+    cut("whoever says stop is heard", "    await new Promise((go) => setImmediate(go));\n"),
   ],
   "where there is no database, nothing is made": [
     cut("an empty file is no database", "if (size === 0) throw", "if (false) throw"),

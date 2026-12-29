@@ -475,7 +475,7 @@ warning: this query reads all of `history` to find what its `where` asks for
 An index goes in a new migration, and each makes saving to its table a little slower.
 ```
 
-It reads the SQL in your program and the tables your migrations make, never your database, and asks SQLite how it would go about each query. One that reads a whole table to find a few rows gets a warning, with the line it is on and an index that ends it, if one does. It tried that index first.
+It reads the SQL in your program and the tables your migrations make, never your database, and asks SQLite how it would go about each query. One that reads a whole table to find a few rows gets a warning, with the line it is on and an index that ends it, if one that it tried does. It isn't guessing: it made that index and asked SQLite again. It doesn't see everything, though. The sorting of a `union` is one thing it won't tell you of.
 
 A warning isn't a fault, and the command ends well with or without them. Twenty spoons can be read whole every time, for ever, and an index makes each save a little slower. It is a list of what will hurt when you are popular.
 
@@ -501,9 +501,9 @@ npx --no-install cairn db backup --to data/lent.db.backup-monday
 Copied `data/lent.db` to `data/lent.db.backup-monday`: 29 KB, and the copy holds together.
 ```
 
-"Holds together" means SQLite read the copy from end to end before it was given its name. If something goes wrong half way, there is no file with that name, rather than a bad one you find out about in March. It never writes over a file that is there, so last Monday's is safe from this Monday's. Name a folder, and each copy in it is named by its time; say nothing, and it goes beside the database.
+"Holds together" means SQLite read the copy from end to end before it was given its name. (It doesn't hold each index against its table. SQLite's `pragma integrity_check` does that, and takes its time.) If something goes wrong half way, or you press Ctrl-C, there is no file with that name, rather than a bad one you find out about in March. Only a power cut, or its kin `kill -9`, can leave a file ending in `.partial`. That is half of everybody's data, so delete it. It never writes over a file that is there, so last Monday's is safe from this Monday's. Name a folder, and each copy in it is named by its time; say nothing, and it goes beside the database.
 
-It changes nothing in the database, and it works when your program doesn't build, which is roughly when you'll want one. It does need Node and the project's folder, so on a server that has only the built program, run it where the project is.
+It changes nothing in the database, and it works when your program doesn't build, which is roughly when you'll want one. The database it copies is the one in the folder you run it in, so run it on the server. If that has only your built program, it needs three things more: Node, `cairn-lang`, and your `cairn.toml` in the folder that `data` is in. It reads nothing else of the project.
 
 Then put it on another machine. A backup beside the thing it backs up is company for it, not safety. And nothing here runs it every night: that is `cron`'s job, or a calendar's, and either has a better memory than you.
 

@@ -598,7 +598,7 @@ try {
     typed("run, a database that isn't made", ["run"], "`npx --no-install cairn db migrate --apply` applies it");
     compared("db migrate, before there is a database", ["db", "migrate"], 0, "  pending  0001-users");
     compared("db backup, before there is a database", ["db", "backup"], 1, "there is no database yet");
-    compared("db plans, before there is a database", ["db", "plans"], 0, "1 query, and none reads a whole table to find a few rows.");
+    compared("db plans, before there is a database", ["db", "plans"], 0, "1 query, and this found none that reads a whole table to find a few rows.");
     typed("db migrate, before there is a database", ["db", "migrate"], "help: `npx --no-install cairn db migrate --apply` makes it");
     if (compared("db migrate --format json, before there is a database", ["db", "migrate", "--format", "json"], 0, '"made":false') !== before) bad.push("db migrate: it made something without `--apply`");
     if (!compared("db migrate --apply, the first time", ["db", "migrate", "--apply"], 0, "Made `data/keeps.db`").includes("data/keeps.db")) bad.push("db migrate --apply: made no database");

@@ -89,6 +89,9 @@ test("a backup goes where it is told, and takes nothing's place", async () => {
     yes(!fs.existsSync(join(to, "nowhere")), "it wrote where a link pointed");
   }
   await fails(copyOf(root, { to: join(to, "no", "such") }), "Unavailable", "the folder for the copy isn't there");
+  // A folder by its name, on a disk that isn't there today: a file would look like the copy.
+  await fails(copyOf(root, { to: `${join(to, "disk")}/` }), "Unavailable", "the folder for the copy isn't there");
+  yes(!fs.existsSync(join(to, "disk")), "it made a file of the folder's name");
   // Made while the copy was: whoever made it keeps it.
   const late = join(to, "late");
   const meanwhile = copying(async (...a) => (await sqlite.backup(...a), fs.writeFileSync(late, "theirs")));
@@ -141,8 +144,75 @@ test("a copy that doesn't hold together isn't kept, nor one that stopped half wa
     fs.writeFileSync(to, whole.subarray(0, 50_000));
     throw Object.assign(new Error("database or disk is full"), { errcode: 13 });
   });
-  await fails(copyOf(root, { open: half }), "Unavailable");
+  await fails(copyOf(root, { open: half }), "Unavailable", "the copy couldn't be made: its disk is full");
   nothing(root, was, "a full disk");
+});
+
+test("what is wrong with the copy's place is said of that, and not of the database", async () => {
+  const root = await ready();
+  const was = files(root);
+  fs.writeFileSync(join(root, "note"), "mine");
+  // Windows says of all these that there is no such place.
+  const says = (why) => (process.platform === "win32" ? /^the (copy can't be put there: |folder for the copy isn't there)/ : `the copy can't be put there: ${why}`);
+  await fails(copyOf(root, { to: join(root, "note", "copy.db") }), "Unavailable", says("what would be its folder is a file"));
+  await fails(copyOf(root, { to: join(root, "x".repeat(300)) }), "Unavailable", says("its name is too long"));
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    fs.mkdirSync(join(root, "shut"), 0o500);
+    await fails(copyOf(root, { to: join(root, "shut") }), "Unavailable", "the copy can't be put there: its folder can't be written to");
+    fs.rmdirSync(join(root, "shut"));
+  }
+  fs.rmSync(join(root, "note"));
+  nothing(root, was, "a place it can't be put");
+});
+
+test("a database that may only be read has a copy that may only be read", async () => {
+  const root = await ready();
+  fs.chmodSync(join(root, "app.db"), 0o444);
+  const { name } = await copyOf(root);
+  if (process.platform !== "win32") same(fs.statSync(join(root, name)).mode & 0o777, 0o444);
+  same(people(root, name), 0);
+  for (const f of ["app.db", name]) fs.chmodSync(join(root, f), 0o644);
+});
+
+test("a database that a link has in another folder is copied beside itself, and that is said", async () => {
+  if (process.platform === "win32") return;
+  const root = await ready();
+  same((await copyOf(root)).moved, false);
+  fs.mkdirSync(join(root, "far"));
+  for (const f of fs.readdirSync(root).filter((f) => /^app\.db(-wal|-shm)?$/.test(f))) fs.renameSync(join(root, f), join(root, "far", f));
+  fs.symlinkSync(join("far", "app.db"), join(root, "app.db"));
+  const { name, whole, moved } = await copyOf(root);
+  same(moved, true);
+  same(fs.realpathSync(whole), fs.realpathSync(join(root, "far", name)));
+});
+
+test("the database is let go of before the copy is read, and giving up then is heard", async () => {
+  const root = await ready();
+  const at = join(root, "copy.db");
+  const order = [];
+  let named;
+  class Watched extends sqlite.DatabaseSync {
+    prepare(sql) {
+      if (sql.includes("quick_check")) {
+        order.push("read");
+        setImmediate(() => (named = fs.existsSync(at)));
+      }
+      return super.prepare(sql);
+    }
+    close() {
+      order.push("close");
+      super.close();
+    }
+  }
+  let undo;
+  await copyOf(root, { to: at, open: () => ({ ...sqlite, DatabaseSync: Watched }), making: (f) => (undo = f) });
+  same(order.slice(0, 2), ["close", "read"]);
+  same(named, false, "it had its name before anybody could say stop:");
+  // What a command does that is told to stop half way.
+  let left;
+  const stopped = copying(async (...a) => (await sqlite.backup(...a), undo(), (left = files(root))));
+  await copyOf(root, { to: join(root, "two.db"), open: stopped, making: (f) => (undo = f) }).catch(() => {});
+  same(left.filter((f) => f.endsWith(".partial")), []);
 });
 
 test("where there is no database, nothing is made", async () => {

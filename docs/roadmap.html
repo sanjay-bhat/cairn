@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>what 0.2 breaks</b> (decision 0141). Cairn took some things and then didn't do them: an interface nothing calls, the value of an <code>if</code> nobody reads. <code>0.2</code> refuses them and writes out the fix. An agent has to be told whether its prompt came from a stranger, and a method of your own wins over a new one of the library's.</li>
       <li>Draft 6, updated: <b>a budget by the day</b> (decision 0140). A server that had spent what it may on its model answered nothing more until somebody started it again. With <code>every = "day"</code> in <code>cairn.toml</code> it has the whole budget again at midnight, UTC, and the most a day can cost stays a number you chose.</li>
       <li>Draft 6, updated: <b>the road to 1.0</b> (decision 0138). Phase 7, then a <code>0.2</code> with everything that has to break, packages, Dolmen and a <code>0.3</code>, two weeks in which nothing breaks, and 1.0. It has no date. Apps for phones and TVs come after it, with Cairn as the part that thinks and each system's own screens.</li>
       <li>Draft 6, updated: <b>two chores for a database</b> (decision 0137). <code>cairn db backup</code> copies one while a program is saving to it, and checks the copy before it is given its name. <code>cairn db plans</code> says which queries read a whole table to find a few rows, and names an index it has tried. The other ten proposals of the research on the database and the AI library have their verdicts: three are for Phases 8 and 9, five wait, two are declined.</li>
@@ -902,7 +903,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="section-head">
     <p class="eyebrow">Stable</p>
     <h2>The road to 1.0</h2>
-    <p>1.0 is the version that promises not to break your programs. It has no date; <code>docs/road-to-1.0.md</code> says where it stands and what <code>0.2</code> has to break (decision 0138).</p>
+    <p>1.0 is the version that promises not to break your programs. It has no date; <code>docs/road-to-1.0.md</code> says where it stands and what <code>0.2</code> breaks (decisions 0138 and 0141).</p>
   </div>
   <div class="table-wrap">
     <table>

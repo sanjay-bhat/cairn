@@ -144,5 +144,6 @@ Each record states one design decision, the options that were considered and why
 | [0138](0138-the-road-to-1-0.md) | The road to 1.0: Phase 7, a `0.2` for what has to break, packages, Dolmen and a `0.3`, two weeks in which nothing breaks, then 1.0, with no date; apps for phones and TVs after it, with no app framework of Cairn's own |
 | [0139](0139-a-tostring-that-printing-doesnt-use.md) | A `ToString` without `public` is warned of (C0322), since a call uses it and printing doesn't, so a field it leaves out is shown all the same; `private` says it is meant |
 | [0140](0140-a-budget-by-the-day.md) | `every = "day"` under `[llm.<name>]` makes a model's `calls` and `tokens` a day's, whole again at midnight, UTC, so a server that spent them answers again the next day; without the line they are for the whole run, as before | Accepted (v0) |
+| [0141](0141-what-0-2-breaks.md) | What `0.2` breaks: whatever was accepted and then not done is refused, with the fix written out; `outside` is always said, `Db.Write` leaves, generic code says what it needs of `T`, a program's own member wins over the library's, one failure has one name; four changes that no compiler can point at open the notes | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

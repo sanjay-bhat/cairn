@@ -24,14 +24,24 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 | Every push builds older releases' programs, and they do what they did | Yes, since 29 December 2026: `scripts/test-older-programs.mjs` tries the corpus, the examples, the film app and the guides' code as each `0.1.x` had them |
 | Two security audits in a row find no new High | Not yet |
 
-## What `0.2` has to break
+## What `0.2` breaks
 
-Each was checked on 29 December 2026, by running it or in the spec. Add to the list when something turns up; what a `0.1.x` can fix without breaking a program doesn't belong on it.
+Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 2026, after each was tried. **A break is loud:** a program that has to change is refused, with the fix written out. What a `0.1.x` can fix without breaking a program doesn't belong here. A line is ticked when it is built, tested and in the spec.
 
-- **The standard interfaces are taken at their word.** A record or a class with a `public Equals` of its own builds, and `==` never calls it. A class that is `Hashable` still can't be a key of a `Map`, and no `foreach` goes over one that is `Iterable`. An empty class may say that it is any of them, or `Comparable`. Each has to work or be refused.
-- **A `ToString` without `public` counts when it is called and not when the value is printed,** so `p.ToString()` and `$"{p}"` differ. The compiler warns of it (C0322, [0139](decisions/0139-a-tostring-that-printing-doesnt-use.md)), and `0.2` has to make the two agree, or refuse it. A `CompareTo` without `public` does count. And a record that holds a function can't be printed, unless it has a `ToString`, even one that printing doesn't use.
-- **`extend string : Anything { }` builds** when there is no interface called `Anything`.
-- **`Db.Write` includes reading, and `Fs.Write` doesn't.** One word, two meanings.
-- **`Json.Write` writes a `double` that isn't a number as `null`,** and `Json.Read<double>` then refuses it.
-- **Type arguments that do nothing are a warning** (C0318, `xs.Contains<string>(2)`), and should be an error.
-- **The library's enums that aren't errors, and its records, can't gain a case or a field.** Whoever uses one has to be told which may grow, as is done for errors ([0110](decisions/0110-the-librarys-errors-may-grow.md)).
+| | What changes | Built |
+|---|---|---|
+| 1 | `outside` is said each time an agent or a conversation is given text | |
+| 2 | `Json.Write` stops at a `double` that isn't a number, where it wrote `null` | |
+| 3 | `Db.Write` leaves: `Db` reads and writes, `Db.Read` reads | |
+| 4 | Generic code asks for `Equatable` and `Hashable`, and the call is held to it. A type has them by what it is made of | |
+| 5 | A program's own member wins over the library's, so the library can grow | |
+| 6 | One failure, one name: `BudgetExceeded`, `Mismatch`, a model's `TimedOut`, `StatusCode`, `Ed25519PublicKey` | |
+| 7 | Interfaces are held to: one without its method, one that doesn't exist and one that nothing calls are refused, and so is an `Equals` that `==` never asked | |
+| 8 | `ToString` and `CompareTo` are `public`, or `private` on purpose | |
+| 9 | The value of an `if` or a `match` that stands as a statement can't be dropped | |
+| 10 | A top-level name is declared once, and read after its `let` | |
+| 11 | A default is the one in the interface | |
+| 12 | Type arguments, attributes and `where` clauses that do nothing are refused | |
+| 13 | A library record is read by name, and an enum of the library's may gain a case, but for `Option` and `Result` | |
+| 14 | An `Instant` keeps and prints every digit it has | |
+| 15 | One thing has one name in the commands' JSON, and `--live` asks for what is missing, as `--record` does | |

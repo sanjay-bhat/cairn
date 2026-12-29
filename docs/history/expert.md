@@ -1479,6 +1479,18 @@ Record: [0139](../decisions/0139-a-tostring-that-printing-doesnt-use.md).
 
 Record: [0140](../decisions/0140-a-budget-by-the-day.md).
 
+### 0141: what 0.2 breaks
+
+**Problem.** `0.2` is the one release before 1.0 that may break programs. The road's list had seven lines. Tried, most were worse than written, and a fresh reader found ten more, nearly all one fault: Cairn takes something and then doesn't do it.
+
+**Options.** For each: make it work, refuse it, or leave it. What is refused can be allowed later, and what is allowed can't be taken back, so refusing comes first.
+
+**Chosen.** Every break is loud, with the fix written out. `outside` is said each time, since an agent that trusted its prompt made 273 refunds in 200 hostile runs. `Json.Write` stops at a number JSON hasn't got. `Db.Write` leaves, for SQL can't be held to writing alone. Generic code asks for `Equatable` and `Hashable`, which a type has by what it is made of. A program's own member wins over the library's. One failure has one name. And a list of things that were accepted and ignored is refused, from an interface nothing calls to the value of an `if` that nobody reads.
+
+**Cost.** Most programs with an agent, a database or a generic `==` change a line. Four changes can't be pointed at by a compiler, so they open the release's notes. A type still can't choose its own `==`.
+
+Record: [0141](../decisions/0141-what-0-2-breaks.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

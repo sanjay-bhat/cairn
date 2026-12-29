@@ -6568,3 +6568,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** Nine programs were left of nine releases, and all do what they did. The first run had complaints, and none was a break. Most were from a time when Cairn could check a call to a model and not build one, so nobody can have such a program. One was a test that v0.1.0 skipped, for want of a grant, and that runs and passes now.
 - **What it is really for.** When a change to the compiler breaks a program of the corpus, the easy way out is to change the program. From now on that fails, since the old one is still tried.
 - **Checked.** A stand-in for `cairn` that refuses everything fails it, and so does one that prints something else.
+
+## 2026-12-29: a disguise that stayed in the drawer
+
+- **Attempt.** The list for `0.2` says that a `ToString` without `public` counts when it is called and not when the value is printed, and that a warning could come sooner. It looked like tidying.
+- **What happened.** Then came the question of why anybody writes a `ToString`: often to leave a field out. `record Login(string User, string Password)` with one that says only the user printed the password, and `login.ToString()` had looked right. A `Secret<string>` was never shown.
+- **Decided.** A warning (C0322, decision 0139), with `public` as its fix, and none for one marked `private`. Which of the two gives way is for `0.2`.
+- **Found beside it.** A `CompareTo` without `public` does count. And a record that holds a function can't be printed, except that a `ToString` which printing doesn't use was enough to let it through. Both are on the list for `0.2`.

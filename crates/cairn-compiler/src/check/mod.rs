@@ -3512,6 +3512,43 @@ impl Checker<'_> {
         });
     }
 
+    /// A `ToString` that printing doesn't use, since only a `public` one is a type's text
+    /// (decision 0015): somebody who wrote one to leave a field out would see it printed. A
+    /// warning (decision 0139), and none where `private` is written, which says it is meant.
+    fn unprinted(&mut self, item: &Item, f: &FnDecl, sig: &FnSig, owner: &str) {
+        let is_text = f.name.name == "ToString"
+            && f.params.is_empty()
+            && f.body.is_some()
+            && !f.is_async
+            && sig.generics.is_empty()
+            && sig.ret == Ty::Str;
+        if !is_text || item.public || item.private || item.is_static {
+            return;
+        }
+        let shows = match self.def(owner).map(|d| d.kind) {
+            Some(DefKind::Class) => "a value of it shows its type's name and no more",
+            Some(DefKind::Interface) => "a value that has this from here is shown without it",
+            _ => "a value of it shows every field",
+        };
+        let at = f.ret.span.start;
+        self.err(
+            Diagnostic::warning(
+                "C0322",
+                "`ToString` isn't `public`, so printing doesn't use it",
+                f.name.span,
+            )
+            .with_label("only a call by name gives this text")
+            .with_note(format!("printed, or in `$\"...\"`, {shows}"))
+            .with_fix(
+                "make it public",
+                vec![Edit {
+                    span: Span { start: at, end: at },
+                    replacement: "public ".to_string(),
+                }],
+            ),
+        );
+    }
+
     /// Checks an item's bodies. `owner` is the type whose body it's in.
     fn item(&mut self, item: &Item, owner: Option<&str>) {
         match &item.kind {
@@ -3526,6 +3563,9 @@ impl Checker<'_> {
                         let key = self.full(&sig.name);
                         self.note_tool(key, f.name.span);
                         self.tool_declared(item, f, &sig);
+                    }
+                    if let Some(owner) = owner {
+                        self.unprinted(item, f, &sig, owner);
                     }
                     self.function(f, &sig, owner, item.is_static);
                 }

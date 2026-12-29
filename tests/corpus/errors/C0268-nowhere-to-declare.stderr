@@ -26,6 +26,14 @@ error[C0268]: a property calls `Store.Count`, which uses Db.Read, and has nowher
    |                 ^^^^^^^^^^^^^^^^^^^^ uses Db.Read
    = note: only a function, a method and the entry file's statements declare what they use; do this in one of them
 
+warning[C0322]: `ToString` isn't `public`, so printing doesn't use it
+  --> errors/C0268-nowhere-to-declare.crn:34:12
+   |
+34 |     string ToString() uses Db.Read => $"{store.Count("pages")} pages";
+   |            ^^^^^^^^ only a call by name gives this text
+   = note: printed, or in `$"..."`, a value of it shows its type's name and no more
+help: make it public
+
 error[C0268]: `ToString` can't declare what it uses: the language calls it itself
   --> errors/C0268-nowhere-to-declare.crn:34:28
    |

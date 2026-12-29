@@ -1,0 +1,32 @@
+// Only a `public` `ToString` is a type's text (decision 0015). Without the word, a call by name
+// gives what it says and printing doesn't: here, the password. A warning (decision 0139), and
+// none where `private` says that it is meant.
+record Login(string User, string Password) {
+    public string ToString() => $"login of {User}";
+}
+
+enum Door {
+    Open, Shut;
+    public string ToString() => "a door";
+}
+
+class Box {
+    int n = 1;
+    public string ToString() => $"a box of {n}";
+}
+
+interface Named {
+    string Name();
+    public string ToString() => Name();
+}
+
+record Meant(int X) {
+    private string ToString() => "for this file";
+}
+
+record Said(int X) {
+    public string ToString() => $"<{X}>";
+}
+
+Console.Print(Login("ana", "hush"));
+Console.Print($"{Door.Open} {Box()} {Meant(1)} {Said(2)}");

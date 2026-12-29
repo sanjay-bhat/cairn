@@ -45,7 +45,7 @@ Any of the three can be `opaque`: outside the file that declares it, nothing suc
 
 `==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015).
 
-A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text.
+A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text. One without `public` is a method like any other, which printing doesn't use, and gets a warning (C0322, [decision 0139](../docs/decisions/0139-a-tostring-that-printing-doesnt-use.md)); `private` says it is meant, and gets none.
 
 ```cairn
 record Point(int X, int Y);

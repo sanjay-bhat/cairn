@@ -985,6 +985,8 @@ The second is the phone book problem. To find everyone called Ana in a book sort
 
 Decision 138 answers the question every young language gets asked at parties: so when is it finished? Version 1.0 is the promise that your programs won't be broken by an update, and it comes after two weeks in which no release has broken anything. Before that there are two that may. `0.2` pulls out every bad tooth in one visit, while hardly anybody has teeth, and `0.3` gets whatever Dolmen, the framework, turns up. There is no date, because a date is a promise made by somebody who hasn't started. The film shop's apps for phones and televisions come after 1.0. We did check that the shop's Cairn code runs inside an app with no web page anywhere: on a Mac it does. On a phone nobody has tried.
 
+Decision 139 is about a disguise that only worked if you asked for it by name. You can tell a type how to print itself with `public string ToString()`. Forget the word `public`, and Cairn would nod politely, use your text when you called it, and print the whole thing, password included, everywhere else. The mustache was in the drawer the entire time. Now the compiler says so while you are still typing, and offers to write the word for you. If you meant it, write `private`, and it will mind its own business.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

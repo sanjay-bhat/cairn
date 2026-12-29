@@ -1455,6 +1455,18 @@ Record: [0137](../decisions/0137-the-rest-of-research-q-and-r.md).
 
 Record: [0138](../decisions/0138-the-road-to-1-0.md).
 
+### 0139: a `ToString` that printing doesn't use
+
+**Problem.** Only a `public string ToString()` is a type's text (0015). One without the word is called by name and passed over by `$"{p}"` and `Console.Print(p)`, and nothing said so. People write a `ToString` to leave a field out, so a password in a plain `string` was printed by a type whose author had seen `login.ToString()` hide it.
+
+**Options.** Let one without `public` count, refuse it, or warn. The first two change or break programs that build, which waits for `0.2`.
+
+**Chosen.** A warning, C0322, in records, enums, classes and interfaces, with a fix that writes `public`. One marked `private` gets none.
+
+**Cost.** The two still differ until `0.2`, and a warning is only read by whoever reads warnings. The list for `0.2` gained two neighbours: a `CompareTo` counts without `public`, and a record that holds a function passes for printable if it has a `ToString` of either kind.
+
+Record: [0139](../decisions/0139-a-tostring-that-printing-doesnt-use.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

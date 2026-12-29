@@ -142,5 +142,6 @@ Each record states one design decision, the options that were considered and why
 | [0136](0136-the-film-app-has-its-own-repository.md) | The film recommender moves out of `apps/films` to a repository of its own; `scripts/fetch-films.sh` brings it back at a fixed commit, and Cairn's checks run it as before |
 | [0137](0137-the-rest-of-research-q-and-r.md) | `cairn db backup` copies a database that is in use; `cairn db plans` says which queries read a whole table to find a few rows, and an index that ends it; the verdicts on the ten other proposals of the database's and the AI library's research |
 | [0138](0138-the-road-to-1-0.md) | The road to 1.0: Phase 7, a `0.2` for what has to break, packages, Dolmen and a `0.3`, two weeks in which nothing breaks, then 1.0, with no date; apps for phones and TVs after it, with no app framework of Cairn's own |
+| [0139](0139-a-tostring-that-printing-doesnt-use.md) | A `ToString` without `public` is warned of (C0322), since a call uses it and printing doesn't, so a field it leaves out is shown all the same; `private` says it is meant |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

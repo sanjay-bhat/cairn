@@ -6628,3 +6628,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Fixed now, since nothing breaks.** Three programs that should have built or run and didn't. Two had one cause: in a generic function the checker says once what a line gives, for `T`, and the builder worked it out again when `T` was a `Result` or a task, and got another answer. It reads the checker's now. Trying that on harder programs found a third: `Take` of a stream of tasks was typed as if it waited for them.
 - **Left for `0.2`.** A name read before its `let` is `0` for a number, nothing at all for a text and "a bug in the compiler" for the rest. One rule for all of them changes what the first two do.
 - **Decided.** The maintainer: "Yes, all of it". Decision 0141 has the choices, and [the road to 1.0](../road-to-1.0.md) a list to tick. The rule over all of them: refuse before making work, since what is refused can be allowed later and not the other way round.
+
+## 2026-12-29: the guard nobody called
+
+- **Found.** A second fresh agent looked at the parts the first never reached, before `0.2` closes the door. In code mode it wrote `aprove: () => false`, one letter short. The run finished, the tool was called, and nobody had been asked. `budget: { step: 100 }` ran a million steps. `Live` for `live` held no tool to what its server says now.
+- **Decided.** An option that nobody reads is a `TypeError` that names what there is, for `run`, `replay`, `createRunner`, the budget and each server. It is a security fix, so it goes into a `0.1.x`, though a host that passes extra options is refused from then on. A misspelt grant under `budget.calls` was already refused, since a review found that one in December: the same hole had been open one level up all along.
+- **What it cost.** Two of our own tests passed an option that doesn't exist, to show that it opens nothing. They expect the refusal now.

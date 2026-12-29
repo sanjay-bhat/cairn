@@ -130,6 +130,36 @@ await test("a runner with no tools runs a program that needs none, and refuses o
   for (const tools of [undefined, null, [], "tracker", new Map([["tracker", {}]]), Promise.resolve({})]) await assert.rejects(createRunner({ tools }), /createRunner needs `tools`/);
 });
 
+await test("an option nobody reads is refused, not passed over: a misspelt `approve` asked nobody", async () => {
+  const seen = [];
+  const runner = await runnerWith(tracker(seen));
+  const grant = ["Tracker"];
+  const wrong = [
+    [{ grant, aprove: () => false }, /`run` has no `aprove`: it takes `grant`, `budget`, `inline`, `record` and `approve`$/],
+    [{ grant, onApprove: () => false }, /`run` has no `onApprove`/],
+    [{ grants: ["Tracker"] }, /`run` has no `grants`/],
+    [{ grant, budget: { step: 100 } }, /`budget` has no `step`: it takes `steps`, `ms`, `memoryMb`, `output`, `sent` and `calls`$/],
+    [{ grant, budget: { time: 100 } }, /`budget` has no `time`/],
+    [{ grant, budget: { memory: 16 } }, /`budget` has no `memory`/],
+  ];
+  for (const [options, says] of wrong) {
+    await assert.rejects(runner.run(LABEL, options), (e) => e instanceof TypeError && says.test(e.message), JSON.stringify(options));
+  }
+  assert.equal(seen.length, 0, "nothing was called");
+  // What says nothing is no mistake.
+  for (const options of [undefined, {}, { budget: undefined }, { budget: {}, approve: undefined }]) {
+    assert.equal((await runner.run("Console.Print(1);\n", options)).outcome, "finished");
+  }
+  const { trace } = await runner.run(LABEL, { grant, record: true });
+  await assert.rejects(runner.replay(LABEL, trace, { change: true }), /`replay` has no `change`: it takes `changed` and `inline`$/);
+  // A trace's limits were a run's: one this runner doesn't know is a stale trace, as before.
+  const stale = await runner.replay(LABEL, { ...trace, budget: { ...trace.budget, minutes: 3 } });
+  assert.equal(stale.refused[0].reason, "stale trace");
+  // `live` holds each tool to what its server says now: misspelt, it held none.
+  await assert.rejects(runnerWith(tracker(), { Live: [] }), /`tools.tracker` has no `Live`: it takes `declarations`, `call` and `live`$/);
+  await assert.rejects(createRunner({ tools: {}, checkMS: 100 }), /`createRunner` has no `checkMS`: it takes `tools` and `checkMs`$/);
+});
+
 await test("the issue that says to close everything: a program that tries is refused before it runs", async () => {
   const seen = [];
   const close = `uses Tracker.SearchIssues, Tracker.CloseIssue;
@@ -258,7 +288,8 @@ await test("inline: the same run in the host's thread, which says what it can't 
 // Decision 0114: a model's program that could ask a model would spend its host's money.
 await test("a program that asks a model is refused, and no grant or option lets it", async () => {
   const asks = `using Std.Ai;\nuses Llm;\n\nConsole.Print($"{await Llm.Text("hello")}");\n`;
-  const r = await runner.run(asks, { grant: ["Tool"], llm: { default: { provider: "anthropic", model: "demo", key: "KEY" } } });
+  await assert.rejects(runner.run(asks, { grant: ["Tool"], llm: { default: { provider: "anthropic", model: "demo", key: "KEY" } } }), /`run` has no `llm`/);
+  const r = await runner.run(asks, { grant: ["Tool"] });
   assert.equal(r.outcome, "refused");
   assert.deepEqual(r.refused.map((x) => [x.reason, x.capability]), [["not granted", "Llm"]]);
   assert.equal(r.output, "");
@@ -269,7 +300,8 @@ await test("a program that asks a model is refused, and no grant or option lets 
 await test("a program that uses a database is refused, and no grant or option lets it", async () => {
   for (const uses of ["Db", "Db.Read"]) {
     const asks = `using Std.Db;\nuses ${uses};\n\nlet db = await Db.Open();\nConsole.Print("opened");\n`;
-    const r = await runner.run(asks, { grant: ["Tool"], database: { file: "a.db", root: "." } });
+    await assert.rejects(runner.run(asks, { grant: ["Tool"], database: { file: "a.db", root: "." } }), /`run` has no `database`/);
+    const r = await runner.run(asks, { grant: ["Tool"] });
     assert.equal(r.outcome, "errors", JSON.stringify(r));
     assert.equal(r.errors[0].code, "C0314");
     assert.doesNotMatch(JSON.stringify(r.errors[0]), /cairn\.toml/);

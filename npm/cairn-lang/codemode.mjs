@@ -40,6 +40,19 @@ const MAX_MS = 2 ** 31 - 1;
 const CHECK_MS = 10_000;
 
 const own = (o, k) => o !== null && typeof o === "object" && Object.hasOwn(o, k);
+
+/** What `run` takes. */
+const RUN_OPTIONS = ["grant", "budget", "inline", "record", "approve"];
+/**
+ * Refuses an option that nobody reads. Each of these holds a program to something, so a misspelt
+ * one held it to nothing and said so to nobody: with `aprove`, every call was made and no one
+ * was asked (found on 29 December 2026).
+ */
+function known(what, given, names) {
+  for (const key of Object.keys(given ?? {})) {
+    if (!names.includes(key)) throw new TypeError(`${what} has no \`${key}\`: it takes ${names.map((n) => `\`${n}\``).join(", ").replace(/, (?=[^,]*$)/, " and ")}`);
+  }
+}
 const day = () => {
   const e = process.env.SOURCE_DATE_EPOCH;
   const s = e !== undefined && /^\s*-?\d+\s*$/.test(e) ? Number(e) : Math.floor(Date.now() / 1000);
@@ -190,7 +203,9 @@ const pascal = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].t
  * otherwise stop the host (Phase 5's security audit, 5-1). With `tools: {}` a program can
  * work things out and print, and reach nothing.
  */
-export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
+export async function createRunner(options = {}) {
+  known("`createRunner`", options, ["tools", "checkMs"]);
+  const { tools, checkMs = CHECK_MS } = options;
   if (!Number.isSafeInteger(checkMs) || checkMs < 1 || checkMs > MAX_MS) throw new TypeError(`\`checkMs\` is a whole number of milliseconds, from 1 to ${MAX_MS}`);
   // A `Map`, or a promise nobody waited for, has no keys either, and would be read as "no
   // tools". One from another realm (a test runner's) is a plain object of that realm.
@@ -201,6 +216,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
   for (const server of Object.keys(tools)) {
     const t = tools[server];
     if (typeof t?.declarations !== "string") throw new TypeError(`\`tools.${server}.declarations\` is the file \`cairn tools\` generated, as text`);
+    known(`\`tools.${server}\``, t, ["declarations", "call", "live"]);
     // Without one a runner checks and replays, which call nothing.
     if (t.call !== undefined && typeof t.call !== "function") throw new TypeError(`\`tools.${server}.call\` makes a tool call: (tool, argumentsJson) => answerJson`);
     servers.push({ server, owner: pascal(server), source: t.declarations, call: t.call, live: t.live, pins: pinsOf(t.declarations) });
@@ -244,6 +260,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
    * step it was made at, which `replay` answers from.
    */
   async function run(code, options = {}) {
+    known("`run`", options, RUN_OPTIONS);
     return go(code, options, null);
   }
 
@@ -253,7 +270,9 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
    * the two parted (`diverged`). A trace of another program, compiler or tool definition is
    * refused, unless `changed` asks to try a changed program against the recorded answers.
    */
-  async function replay(code, trace, { changed = false, inline = false } = {}) {
+  async function replay(code, trace, options = {}) {
+    known("`replay`", options, ["changed", "inline"]);
+    const { changed = false, inline = false } = options;
     if (trace?.cairnTrace !== TRACE_VERSION || !Array.isArray(trace.calls)) {
       throw new TypeError(`replay takes a trace a run recorded (version ${TRACE_VERSION})`);
     }
@@ -278,6 +297,7 @@ export async function createRunner({ tools, checkMs = CHECK_MS } = {}) {
     for (const g of grant) {
       if (!grantable(g)) throw new TypeError(`\`${g}\` isn't a tool's capability, a server's or \`Tool\`: a code-mode program is granted tools and nothing else`);
     }
+    known("`budget`", budget, Object.keys(DEFAULT_BUDGET));
     const limits = { ...DEFAULT_BUDGET, ...budget };
     for (const k of ["steps", "ms", "memoryMb", "output", "sent"]) {
       if (!Number.isSafeInteger(limits[k]) || limits[k] < 0) throw new TypeError(`\`budget.${k}\` is a whole number, 0 or more`);

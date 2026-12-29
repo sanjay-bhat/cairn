@@ -420,8 +420,18 @@ impl<'a> Ide<'a> {
         // Types named in annotations (`List<Cell>`, `Cell c`): a name that is a type of
         // this file, isn't something else already, isn't after a dot (a member), isn't
         // where a parameter, field or label is being named, and isn't inside something
-        // generic over a parameter of that name.
+        // generic over a parameter of that name. Nor is it a part of a namespace's, in the
+        // line that opens it: a type may be called `Std`.
         let types = &analysis.syms.types;
+        let opens: Vec<Span> = self
+            .file
+            .decls
+            .iter()
+            .filter_map(|d| match d {
+                TopDecl::Using(_, at) => Some(*at),
+                _ => None,
+            })
+            .collect();
         for (i, t) in self.tokens.iter().enumerate() {
             let TokenKind::Ident(name) = &t.kind else {
                 continue;
@@ -437,7 +447,10 @@ impl<'a> Ide<'a> {
             let generic = found.generic_scopes.iter().any(|(scope, g)| {
                 g == name && scope.start <= t.span.start && t.span.end <= scope.end
             });
-            if !after_dot && !generic {
+            let opened = opens
+                .iter()
+                .any(|at| at.start <= t.span.start && t.span.end <= at.end);
+            if !after_dot && !generic && !opened {
                 add(t.span, Target::Type(name.clone()), &mut out);
             }
         }

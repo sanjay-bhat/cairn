@@ -613,8 +613,12 @@ impl FnGen<'_, '_> {
         let first = given.first().ok_or(())?;
         let lt = self.ty(&first.value);
         // The checker says what comes back. In a generic function it knew no more of what the
-        // tasks produce than `T`, and promised a list of those.
-        let each = |t: &Ty| matches!(&*r, Ty::List(e) if **e == *t);
+        // tasks produce than `T`, and promised a list of those. Two things it says nothing of:
+        // tasks that produce nothing have no list to keep it in, and where nobody reads the
+        // list the first `Err` still ends the batch, as it did in every `0.1.x` before this
+        // was told apart (`docs/promises.md`).
+        let unread = self.unread.take() == Some((span.start, span.end));
+        let each = |t: &Ty| !unread && *t != Ty::Void && matches!(&*r, Ty::List(e) if **e == *t);
         let mut stack = vec![self.valtype(&lt, span)?.ok_or(())?];
         let member = if given.len() == 1 {
             let Ty::List(inner) = &lt else {

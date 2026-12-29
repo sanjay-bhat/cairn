@@ -9,6 +9,20 @@ record Bare(string Name) : Shop {
         percent
     }
 }
+// So may one whose default is below zero in two interfaces alike, or is the `None` of a type
+// the interface was told: neither is the caller's `T`.
+interface Early { int From(int hour = -1); }
+interface Late { int From(int hour = -1); }
+interface Finder<T> { string Find(T? near = None); }
+record Walk(string Name) : Early, Late, Finder<int> {
+    public int From(int hour) => hour;
+    public string Find(int? near) => $"{Name} near {near}";
+}
+int Start<T>(T walk) where T : Early, Late => walk.From();
+string Found<T>(T walk) where T : Finder<int> => walk.Find();
+Console.Print(Start(Walk("The ridge")));
+Console.Print(Found(Walk("The ridge")));
+
 int Usual<T>(T shop) where T : Shop => shop.Discount();
 int Named<T>(T shop) where T : Shop => shop.Discount(why: "a birthday");
 int Seven<T>(T shop) where T : Shop => shop.Discount(7);

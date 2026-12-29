@@ -29,6 +29,18 @@ await foreach (t in MapIt(Numbers(), Twice).Take(2)) { Console.Print($"and of {a
 await foreach (n in MapIt(Numbers(), (int n) => n + 1)) { Console.Print(n); }
 await foreach (n in MapWaited(Numbers(), (int n) => Twice(n))) { Console.Print(n); }
 
+// A list nobody reads is as it always was: jobs that give nothing back have none, and the first
+// `Err` ends a batch, so the third is never started.
+async void Print(int n) { Console.Print($"job {n}"); }
+async Result<int, string> Send(int n) { Console.Print($"sending {n}"); if (n == 2) Err("down") else Ok(n) }
+async void ForEach<T, U>(List<T> xs, Func<T, Task<U>> job) { await Task.All(xs, job, max: 1); }
+async void Drop<T>(List<Task<T>> tasks) => await Task.All(tasks);
+async void Unread<T, U>(List<T> xs, Func<T, Task<U>> job) { let _ = await Task.All(xs, job, max: 1); }
+await ForEach([1, 2], n => Print(n));
+await Drop([Print(3), Print(4)]);
+await ForEach([1, 2, 3], n => Send(n));
+await Unread([1, 2, 3], n => Send(n));
+
 // `Take` and `Where` of a stream of tasks wait for none of them; `Select` does.
 async Stream<Task<int>> Started() { yield Twice(10); yield Twice(20); yield Twice(30); }
 await foreach (t in Started().Take(2)) { Console.Print(await t); }

@@ -353,6 +353,10 @@ fn same_default(a: &Expr, b: &Expr) -> bool {
     match (&a.kind, &b.kind) {
         (ExprKind::Lit(a), ExprKind::Lit(b)) => a == b,
         (ExprKind::Name(a), ExprKind::Name(b)) => a.name == b.name,
+        // `-1`.
+        (ExprKind::Unary { op: x, expr: a }, ExprKind::Unary { op: y, expr: b }) => {
+            x == y && same_default(a, b)
+        }
         _ => false,
     }
 }

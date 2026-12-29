@@ -1,0 +1,20 @@
+// A method called on a `T` that is only known to be a `Shop` may leave out what `Shop` gives a
+// default, though the record's own method gives it none.
+interface Shop {
+    int Discount(int percent = 10, string why = "a sale");
+}
+record Bare(string Name) : Shop {
+    public int Discount(int percent, string why) {
+        Console.Print($"{Name}: {why}");
+        percent
+    }
+}
+int Usual<T>(T shop) where T : Shop => shop.Discount();
+int Named<T>(T shop) where T : Shop => shop.Discount(why: "a birthday");
+int Seven<T>(T shop) where T : Shop => shop.Discount(7);
+
+Console.Print(Usual(Bare("Ann's")));
+Console.Print(Named(Bare("Ann's")));
+Console.Print(Seven(Bare("Ann's")));
+let shop: Shop = Bare("Bob's");
+Console.Print(shop.Discount());

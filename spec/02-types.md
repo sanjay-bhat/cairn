@@ -325,7 +325,7 @@ public interface Display {
 - A type implements an interface on its declaration (`record Point(...) : Display`) or in an `extend` block in the same package as the type or the interface.
 - Interfaces can have default method bodies.
 - **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.
-- An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection.
+- An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
 
 Standard interfaces: `Equatable<T>`, `Comparable<T>`, `Hashable`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
 

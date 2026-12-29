@@ -1,0 +1,35 @@
+// What a generic function promises holds whatever its `T` turns out to be: it knows no more of
+// what tasks produce than `T`, so `Task.All` gives it one for each, a `Result` like anything
+// else, and `Select` gives it the tasks its function starts.
+async Result<int, string> Fine(int n) => Ok(n);
+async Result<int, string> Bad() => Err("no");
+async int Twice(int n) => n * 2;
+async Stream<int> Numbers() { yield 1; yield 2; yield 3; }
+
+async List<T> Every<T>(List<Task<T>> tasks) => await Task.All(tasks);
+async List<U> EveryOf<T, U>(List<T> xs, Func<T, Task<U>> f) => await Task.All(xs, f, max: 2);
+async Result<List<T>, E> Sure<T, E>(List<Task<Result<T, E>>> tasks) => await Task.All(tasks);
+Stream<U> MapIt<T, U>(Stream<T> s, Func<T, U> f) => s.Select(f);
+Stream<U> MapWaited<T, U>(Stream<T> s, Func<T, Task<U>> f) => s.Select(f);
+
+Console.Print(await Every([Fine(1), Bad(), Fine(3)]));
+Console.Print(await Every([Twice(1), Twice(2)]));
+Console.Print(await EveryOf([1, 2, 3], n => Fine(n)));
+Console.Print(await EveryOf([1, 2, 3], n => Twice(n)));
+let later = Every([Fine(7), Bad()]);
+Console.Print(await later);
+
+// One that says it is given `Result`s has the first `Err`, as code that isn't generic does.
+Console.Print(await Sure([Fine(1), Bad()]));
+Console.Print(await Sure([Fine(1), Fine(2)]));
+Console.Print(await Task.All([Fine(1), Bad(), Fine(3)]));
+
+await foreach (t in MapIt(Numbers(), (int n) => Twice(n))) { Console.Print($"a task of {await t}"); }
+await foreach (t in MapIt(Numbers(), Twice).Take(2)) { Console.Print($"and of {await t}"); }
+await foreach (n in MapIt(Numbers(), (int n) => n + 1)) { Console.Print(n); }
+await foreach (n in MapWaited(Numbers(), (int n) => Twice(n))) { Console.Print(n); }
+
+// `Take` and `Where` of a stream of tasks wait for none of them; `Select` does.
+async Stream<Task<int>> Started() { yield Twice(10); yield Twice(20); yield Twice(30); }
+await foreach (t in Started().Take(2)) { Console.Print(await t); }
+await foreach (n in Started().Where(t => true).Select(t => t)) { Console.Print(n); }

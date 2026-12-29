@@ -37,6 +37,7 @@ use crate::check::symbols::{CaseSig, DefKind, FnSig, ParamSig, Resolver, Symbols
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 use wasm_encoder::{
@@ -113,14 +114,16 @@ pub(super) enum Member {
     /// `(value, arguments) -> result`. An `async` method's task is started from this.
     IfaceCall(Ty, String),
     /// `Task.All` over tasks that produce the type: of a list of tasks, or with the type of
-    /// the function it calls on each input (decision 0059).
-    TaskAll(Ty, Option<Ty>),
+    /// the function it calls on each input (decision 0059). And whether what each produced
+    /// is kept as it is, a `Result` too.
+    TaskAll(Ty, Option<Ty>, bool),
     /// `Task.Race` over tasks that produce the type.
     TaskRace(Ty),
     /// The body of an `async Stream<T>` function or method, given by the key its maker has
     /// (`Fn` or `Method`): what the stream's producer runs (decision 0060).
     ProducerBody(Box<Member>),
-    /// A stream's `Where` (0), `Select` (1) or `Take` (2), over a stream of the first type,
+    /// A stream's `Where` (0), `Select` (1; 3 where a task it is given isn't waited for) or
+    /// `Take` (2), over a stream of the first type,
     /// with what it is given (the function's type, or `int`): a producer that pulls from
     /// the stream it was made from (decision 0060).
     StreamOp(u8, Ty, Ty),
@@ -343,6 +346,16 @@ pub(super) fn ref_to(idx: u32) -> ValType {
 }
 
 // -------------------------------------------------------------------------------- the module
+
+/// Whether two parameters have the same default, as far as one that can be built shows: a
+/// literal, or `None`.
+fn same_default(a: &Expr, b: &Expr) -> bool {
+    match (&a.kind, &b.kind) {
+        (ExprKind::Lit(a), ExprKind::Lit(b)) => a == b,
+        (ExprKind::Name(a), ExprKind::Name(b)) => a.name == b.name,
+        _ => false,
+    }
+}
 
 impl<'a> Gen<'a> {
     pub(super) fn declare_type(&mut self, item: &'a Item) {
@@ -989,6 +1002,25 @@ impl<'a> Gen<'a> {
             .or_else(|| self.own_decl(&self.default_from(t, name)?, name))
     }
 
+    /// The defaults that the interfaces of `t` give parameter `k` of their method `name`.
+    fn interface_defaults(&self, t: &Ty, name: &str, k: usize) -> Vec<&'a Expr> {
+        let own;
+        let implements = match self.syms.ext(t) {
+            Some(added) => &added.implements,
+            None => {
+                own = self.def_of(t).map(|d| d.implements.clone());
+                match &own {
+                    Some(them) => them,
+                    None => return Vec::new(),
+                }
+            }
+        };
+        implements
+            .iter()
+            .filter_map(|i| self.own_decl(i, name)?.1.params.get(k)?.default.as_ref())
+            .collect()
+    }
+
     /// Whether the type chooses its own text with `public string ToString()`.
     pub(super) fn own_to_string(&self, t: &Ty) -> bool {
         self.method_sig(t, "ToString").is_some_and(|m| {
@@ -1070,7 +1102,7 @@ impl<'a> Gen<'a> {
             Member::Fn(i, targs) => self.fn_body(i, &targs),
             Member::Thunk(t, iface, name) => self.thunk_body(&t, &iface, &name),
             Member::IfaceCall(iface, name) => self.iface_call_body(&iface, &name),
-            Member::TaskAll(t, f) => self.task_all_body(&t, f.as_ref()),
+            Member::TaskAll(t, f, each) => self.task_all_body(&t, f.as_ref(), each),
             Member::TaskRace(t) => self.task_race_body(&t),
             Member::StreamOp(op, t, with) => self.stream_op_body(op, &t, &with),
             Member::ProducerBody(of) => match *of {
@@ -2009,7 +2041,8 @@ impl FnGen<'_, '_> {
         let targs = self.type_args(&sig.generics, call, span)?;
         let subst: Vec<(String, Ty)> = sig.generics.iter().cloned().zip(targs.clone()).collect();
         let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.subst(&subst)).collect();
-        if !self.call_args(&decl.params, &params, args)? {
+        let given = self.with_defaults(owner, name, &decl.params, args, span)?;
+        if !self.call_args(&given, &params, args)? {
             return Ok(Ty::Never);
         }
         let key = self
@@ -2029,6 +2062,46 @@ impl FnGen<'_, '_> {
             self.unwind_check();
         }
         Ok(ret)
+    }
+
+    /// A method's parameters as a call of it fills them in. One that is left out and has no
+    /// default here has its interface's: the checker read that where the method is called on
+    /// a `T` that is only known to be a `Shop` (`where T : Shop`).
+    fn with_defaults<'p>(
+        &mut self,
+        owner: &Ty,
+        name: &str,
+        params: &'p [Param],
+        args: &[Arg],
+        span: Span,
+    ) -> R<Cow<'p, [Param]>> {
+        let unnamed = args.iter().filter(|a| a.name.is_none()).count();
+        let left_out = |k: usize, p: &Param| {
+            k >= unnamed
+                && p.default.is_none()
+                && !args
+                    .iter()
+                    .any(|a| a.name.as_ref().is_some_and(|n| n.name == p.name.name))
+        };
+        let mut out = Cow::Borrowed(params);
+        for (k, p) in params.iter().enumerate().filter(|(k, p)| left_out(*k, p)) {
+            let found = self.m.interface_defaults(owner, name, k);
+            let Some((first, rest)) = found.split_first() else {
+                continue;
+            };
+            if !rest.iter().all(|d| same_default(first, d)) {
+                return self.unsupported(
+                    &format!(
+                        "leaving out `{}`, which two interfaces of `{owner}` give different defaults,",
+                        p.name.name
+                    ),
+                    2,
+                    span,
+                );
+            }
+            out.to_mut()[k].default = Some((*first).clone());
+        }
+        Ok(out)
     }
 
     /// The types a generic function's or method's parameters stand for at the call at

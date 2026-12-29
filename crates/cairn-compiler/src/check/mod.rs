@@ -10298,10 +10298,13 @@ impl Checker<'_> {
                         }
                     }
                     // A stream's `Select` with a function that starts a task awaits each, so
-                    // the stream is of what the tasks produce (decision 0060).
+                    // the stream is of what the tasks produce (decision 0060). `Where` and
+                    // `Take` of a stream of tasks wait for none of them.
                     if let (Ty::Stream(_), Ty::Stream(inner)) = (&bt, &made) {
                         if let Ty::Task(produced) = &**inner {
-                            made = Ty::Stream(produced.clone());
+                            if name.name == "Select" {
+                                made = Ty::Stream(produced.clone());
+                            }
                         }
                     }
                     self.check_keys(&made, name.span);

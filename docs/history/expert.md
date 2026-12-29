@@ -1443,6 +1443,18 @@ Record: [0136](../decisions/0136-the-film-app-has-its-own-repository.md).
 
 Record: [0137](../decisions/0137-the-rest-of-research-q-and-r.md).
 
+### 0138: the road to 1.0
+
+**Problem.** Nothing written down said when Cairn is 1.0. What v0.1 promises ended at `0.2`, the roadmap at Phase 9, and what would have to break was spread over the records' open questions. Then the film recommender was wanted on phones and a TV, and put off until Cairn is "stable", which needed a meaning.
+
+**Options.** To break things after packages, or before there are any. Six months without a breaking release before 1.0, as an independent report would have it, or two weeks. For the apps: a framework of Cairn's own, a web page in a wrapper, or Cairn inside apps with native screens.
+
+**Chosen.** Phase 7, `0.2` with everything that has to break, packages, Dolmen and `0.3`, two weeks in which nothing breaks, 1.0, and the apps after it. There is no date. Six things are settled before 1.0, among them that the library can grow without breaking a program and that nothing is accepted and then ignored. No app framework, unless two real apps repeat the same screen code.
+
+**Cost.** Two weeks shows that a release holds under the project's own checks, and little about what strangers would find. Whether 1.0 also waits for strangers is open. The apps wait, though the recommender's module ran unchanged inside a Swift program on a Mac.
+
+Record: [0138](../decisions/0138-the-road-to-1-0.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

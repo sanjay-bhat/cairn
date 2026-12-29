@@ -37,6 +37,7 @@ In the order they are worth reading. Every page is on the website under <https:/
 | Page | What it is for |
 |---|---|
 | [What v0.1 promises](promises.md) | What stays as it is in every 0.1.x release, and what may change |
+| [The road to 1.0](road-to-1.0.md) | What comes before a version that doesn't break your programs, and what `0.2` will break |
 | [The threat model](threat-model.md) | What a run of somebody else's program guarantees, what that rests on, and what it doesn't claim |
 | [The roadmap](roadmap.html) | What is built, what is next, and what is a long way off |
 

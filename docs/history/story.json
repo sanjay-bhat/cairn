@@ -5412,6 +5412,33 @@
      "sources": [
       "decision:0137"
      ]
+    },
+    {
+     "id": "d0138-hold-still",
+     "title": "Hold still",
+     "scene": "fork",
+     "caption": "The stack wants to be called finished. What does it have to do first?",
+     "options": [
+      {
+       "label": "Name a date, and put it on a slide"
+      },
+      {
+       "label": "Go two weeks without a stone falling on anybody",
+       "chosen": true
+      },
+      {
+       "label": "Declare itself finished and see who screams"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "1.0 comes when two weeks have passed since the last release that could break a program."
+      }
+     ],
+     "sources": [
+      "decision:0138"
+     ]
     }
    ]
   },

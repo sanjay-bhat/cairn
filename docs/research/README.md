@@ -28,6 +28,8 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research S: Phases 9 to 13](2026-12-26-later-phases.md), and [its review](2026-12-26-later-phases-review.md) | Realistically, which of the five phases after packages should go, stay or shrink? (asked 26 December 2026; both would drop all five, and [decision 0130](../decisions/0130-phase-9-is-dolmen.md) did) |
 | [Files, arguments and input: a build plan](2026-12-27-files-plan.md) | How can a program be let into one folder and no further, on each system, and how do arguments and piped input reach it? (asked 27 December 2026; accepted the same day, for Phase 7's first milestone) |
 | [Research T: what Phase 9 could be](2026-12-27-phase-9.md), and [its review](2026-12-27-phase-9-review.md) | What could go into Phase 9 instead? (asked 27 December 2026; its proposal, 0129's check for products on Postgres, was neither chosen nor refused, and [decision 0130](../decisions/0130-phase-9-is-dolmen.md) chose the framework) |
+| [Research U: when is Cairn 1.0?](2026-12-29-road-to-1-0.md) | What has to be true before 1.0, and is the plan the right one? (asked 29 December 2026; [decision 0138](../decisions/0138-the-road-to-1-0.md) took its order and its checks, and two weeks in which nothing breaks where it had six months) |
+| [Research V: native apps](2026-12-29-native-apps.md), and [a framework for them](2026-12-29-native-apps-framework.md) | What would native apps on phones and Google TV take, and should Cairn have a framework for them, as C# has .NET MAUI? (asked 29 December 2026; both are against a framework, and [decision 0138](../decisions/0138-the-road-to-1-0.md) puts the apps after 1.0) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -423,3 +425,32 @@ What both reports lean on was opened and read again the same day: how often peop
 | R-6 | Cases judged by the database's rows, each run several times | Phase 7 | Adopted and built ([0134](../decisions/0134-evals.md)) |
 | R-7 | OpenAI's Responses API | Phase 7 | Adopted for Phase 8 ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
 | R-8 | Text streamed as it is written | Phase 7 | Adopted as [0135](../decisions/0135-answers-as-they-are-written.md) |
+
+## Report U: when is Cairn 1.0?
+
+Its examples of what is accepted and then ignored were run again the same day. They hold, and one more turned up beside them: a `ToString` without `public`.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| U-1 | A program's own member wins over a new one of the library's | Phase 7 | Adopted, before 1.0 ([0138](../decisions/0138-the-road-to-1-0.md)); its design is still open |
+| U-2 | Nothing is accepted and then ignored: the standard interfaces work or are refused | Phase 7 | Adopted, for `0.2` ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-3 | A list of what has to break, a breaking release before packages and another after Dolmen | Phase 7 | Adopted ([0138](../decisions/0138-the-road-to-1-0.md)); the list is in [the road to 1.0](../road-to-1.0.md) |
+| U-4 | The rules for packages before their tooling, and a decision on editions | Phase 7 | Adopted, for Phase 8 ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-5 | CI builds and runs older releases' programs on every push | Phase 7 | Adopted, before `0.2` ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-6 | Six months without a breaking release | Phase 7 | Declined by the maintainer, who chose two weeks ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-7 | Five projects by people nobody asked, before 1.0 | Phase 7 | Deferred: whether 1.0 waits for them is the maintainer's to say ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-8 | Two audits in a row with no new High, and a public challenge to steal a key | Phase 7 | The audits adopted. The challenge is deferred: it needs the maintainer's word ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-9 | The AI library, agents, MCP, the page library, Dolmen and trace formats are a preview in 1.0 | Phase 7 | Deferred until 1.0 is near ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| U-10 | Who could publish if the maintainer couldn't, and which versions get fixes | Phase 7 | Deferred until 1.0 is near ([0138](../decisions/0138-the-road-to-1-0.md)) |
+
+## Report V: native apps
+
+Two agents, and neither saw the other's work. What was opened and read again the same day: Microsoft's list of MAUI's platforms and its page on Xamarin's end, Google's page on running JavaScript without a web view, WebKit's report on WebAssembly in an app's engine, and that LiveView Native is archived. Cairn's half was tried on a Mac, and not on a phone or a TV.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| V-1 | Native screens in Kotlin and Swift, with Cairn as the logic inside | Phase 7 | Adopted as where the apps start, after 1.0 ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| V-2 | First a test on a real iPhone, and the TV's WebView version | Phase 7 | Deferred until the apps begin ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| V-3 | Cairn describes a screen as data, and a small native part draws it | Phase 7 | Deferred until two real apps repeat the same screen code ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| V-4 | A framework like MAUI, which both reports advise against | Phase 7 | Declined ([0138](../decisions/0138-the-road-to-1-0.md)) |
+| V-5 | A web app and a thin app round a web view, now | Phase 7 | Declined by the maintainer, who doesn't want a wrapper and put the apps after 1.0 ([0138](../decisions/0138-the-road-to-1-0.md)) |

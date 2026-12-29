@@ -983,6 +983,8 @@ Decision 137 is two chores nobody does until the day after they were needed. The
 
 The second is the phone book problem. To find everyone called Ana in a book sorted by name, you open it at A. To find everyone whose number ends in 7, you read the book. `cairn db plans` goes through your program and says which questions read the book. Then it says what to sort by, having tried it, which is more than most advice can say for itself.
 
+Decision 138 answers the question every young language gets asked at parties: so when is it finished? Version 1.0 is the promise that your programs won't be broken by an update, and it comes after two weeks in which no release has broken anything. Before that there are two that may. `0.2` pulls out every bad tooth in one visit, while hardly anybody has teeth, and `0.3` gets whatever Dolmen, the framework, turns up. There is no date, because a date is a promise made by somebody who hasn't started. The film shop's apps for phones and televisions come after 1.0. We did check that the shop's Cairn code runs inside an app with no web page anywhere: on a Mac it does. On a phone nobody has tried.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

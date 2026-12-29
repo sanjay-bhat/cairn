@@ -642,6 +642,10 @@ Everything below comes after the first release, in the order people ask for it. 
 
 **You'll learn:** how a framework is found rather than invented. See decisions [0044](decisions/0044-a-framework-for-ai-services.md) and [0130](decisions/0130-phase-9-is-dolmen.md).
 
+### Then 1.0
+
+1.0 is the version that promises not to break your programs. It comes when two weeks have passed without a release that could. Two that can come first: `0.2` right after Phase 7, and `0.3` after Dolmen. There is no date, and [the road to 1.0](road-to-1.0.md) says where it stands. Apps for phones and TVs come after it. See [decision 0138](decisions/0138-the-road-to-1-0.md).
+
 ### What used to come after
 
 A notebook, a UI framework, WebGPU and Rust libraries, a table type, and native iPhone and Android apps were Phases 9 to 13. None was begun, and nobody was waiting for one. [Decision 0130](decisions/0130-phase-9-is-dolmen.md) says what would bring each back.

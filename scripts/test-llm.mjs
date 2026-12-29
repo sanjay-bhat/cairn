@@ -83,6 +83,9 @@ async function cases(made, first = false, only = "") {
   };
   const same = (what, got, want) => ok(what, JSON.stringify(got) === JSON.stringify(want), got);
 
+  // What is spent of a model, without the day it is counted for.
+  const spentOf = (limits, name) => (({ calls, tokens }) => ({ calls, tokens }))(limits.spent(name));
+
   // A run with one model, `fast`, whose provider answers with `plays`.
   const run = (provider, plays, { cfg = {}, hooks = {}, secrets = new Map(), settings = { KEY } } = {}) => {
     const model = `scene-${++runs}`;
@@ -132,7 +135,7 @@ async function cases(made, first = false, only = "") {
       model,
       tries: () => (seen.get(model) ?? []).length,
       sent: () => (seen.get(model) ?? []).at(-1),
-      spent: () => limits[0].spent("fast"),
+      spent: () => spentOf(limits[0], "fast"),
       // The case of the error, and what it carries.
       fails: async (over, signal) => {
         try {
@@ -882,7 +885,73 @@ async function cases(made, first = false, only = "") {
     const second = one();
     const names = [];
     for (const r of [first, first, first, second, second]) names.push((await r.fails())[0]);
-    same("two limits at once", [names, whole.spent("fast").calls, second.spent().calls], [["ANSWER", "ANSWER", "Spent", "ANSWER", "Spent"], 3, 1]);
+    same("two limits at once", [names, spentOf(whole, "fast").calls, second.spent().calls], [["ANSWER", "ANSWER", "Spent", "ANSWER", "Spent"], 3, 1]);
+  }
+
+  // A budget by the day (decision 0140), on a clock of the test's own.
+  {
+    const DAY = 86_400_000;
+    const fast = { provider: "anthropic", model: "m", key: "KEY", calls: 2, tokens: 1000, every: "day" };
+    let at = 20_000 * DAY + DAY / 2;
+    const on = (llm) => llmLimits(llm, () => at);
+    const both = on({ fast, slow: { ...fast, every: undefined } });
+    const spend = (l, name, tokens = 10) => l.short(name, tokens) ?? l.take(name, tokens);
+    for (const name of ["fast", "fast", "slow", "slow"]) spend(both, name);
+    const over = "`fast` may be asked 2 times a day, and has been: its day ends at midnight, UTC";
+    same("a day's calls", [both.short("fast", 0), both.short("slow", 0)], [over, "`slow` may be asked 2 times, and has been"]);
+    at += DAY / 2 - 1;
+    same("a moment before midnight", both.short("fast", 0), over);
+    at += 1;
+    same("at midnight, and only where it says so", [both.short("fast", 0), both.short("slow", 0)], [null, "`slow` may be asked 2 times, and has been"]);
+    same("the whole budget again", [spentOf(both, "fast"), spentOf(both, "slow")], [{ calls: 0, tokens: 0 }, { calls: 2, tokens: 20 }]);
+    spend(both, "fast");
+    at += 7 * DAY;
+    spend(both, "fast");
+    same("days that nobody asked in don't add up", [spentOf(both, "fast"), spend(both, "fast") && both.short("fast", 0)], [{ calls: 1, tokens: 10 }, over]);
+    at -= DAY;
+    same("a clock put back gives nothing", both.short("fast", 0), over);
+    at += DAY;
+    same("nor does putting it right", both.short("fast", 0), over);
+    // Asked before midnight and answered after: the day it was asked on pays.
+    const late = on({ fast });
+    const settle = late.take("fast", 400);
+    at += DAY;
+    late.take("fast", 400)(900);
+    settle(900);
+    same("what the last day still owed", spentOf(late, "fast"), { calls: 1, tokens: 900 });
+    same("a day's tokens", [late.short("fast", 200), late.short("fast", 1001)], [
+      "`fast` has 100 of its 1000 tokens a day left, and this could take 200: its day ends at midnight, UTC",
+      "`fast` has 100 of its 1000 tokens a day left, and this could take 1001",
+    ]);
+    // A test, and an eval that has said what it costs at most, are one run whatever the hour.
+    const run1 = llmLimits({ fast }, null);
+    for (let i = 0; i < 2; i++) run1.take("fast", 10);
+    same("a run with no clock", run1.short("fast", 0), "`fast` may be asked 2 times, and has been");
+    const real = Date.now;
+    try {
+      Date.now = () => at;
+      const own = llmLimits({ fast });
+      same("today, by the host's clock", [spend(own, "fast"), spend(own, "fast"), own.short("fast", 0)].at(-1), over);
+      Date.now = () => at + DAY;
+      same("which the program can't replace", own.short("fast", 0), over);
+    } finally {
+      Date.now = real;
+    }
+    const wrong = (every) => {
+      try {
+        llmModels({ fast: { ...fast, every } });
+        return null;
+      } catch (e) {
+        return e.message;
+      }
+    };
+    same("only a day", ["hour", "Day", "", 1, null, ["day"]].map(wrong), Array(6).fill('the model `fast` has an `every` that isn\'t `"day"`'));
+    // And asked for real: refused, then answered once the day is over, by the same server.
+    let now = at;
+    const r = run("anthropic", says(claude()), { hooks: { limits: [llmLimits({ fast: { ...fast, calls: 1 } }, () => now)] } });
+    const names = [(await r.fails())[0], (await r.fails())[0]];
+    now += DAY;
+    same("a server that spent its day's budget answers the next", [...names, (await r.fails())[0], r.tries()], ["ANSWER", "Spent", "ANSWER", 2]);
   }
 
   // The key.
@@ -1067,6 +1136,14 @@ const DEFENCES = [
   ["the parts of a prompt priced apart", "(fits ? parted : [0, 0, all])", "[0, 0, all]"],
   ["tokens set aside before sending", "now.tokens += tokens;\n", ""],
   ["calls counted before sending", "now.calls++;\n", "setTimeout(() => now.calls++, 20);\n"],
+  ["a budget begins again each day", " || day > now.day)", ")"],
+  ["only a later day gives one back", "day > now.day)", "day !== now.day)"],
+  ["only where `every` says so", "models.get(name)?.every === \"day\"", "true"],
+  ["what was asked yesterday isn't today's", "(now = { __proto__: null, calls: 0, tokens: 0, day })", "(now = Object.assign(now ?? {}, { calls: 0, tokens: 0, day }))"],
+  ["a test and an eval have no day", "clock !== null && ", ""],
+  ["the clock is taken when the run begins", "clock = Date.now) =>", "clock = () => Date.now()) =>"],
+  ["one that no day has enough for isn't told to wait", '${tokens > limit.tokens ? "" : ends}', "${ends}"],
+  ["`every` is a day and nothing else", 'if (every !== undefined && every !== "day") throw', "if (false) throw"],
   ["both limits asked before either is taken from", "for (const l of limits) {", "for (const l of limits.slice(0, 1)) {"],
   ["what is set aside replaced by the report", "if (used !== null) taken.settle(llmSum(used));", "if (used !== null);"],
   ["a bad report refused", "if (!counts.every((n) => Number.isSafeInteger(n) && n >= 0)) return null;", ""],

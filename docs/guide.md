@@ -470,7 +470,7 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 
 ---
 
-### Phase 3: Tooling and playground 🚧
+### Phase 3: Tooling and playground ✅
 
 **Goal:** make Cairn pleasant to use every day: a formatter, tests, editor support, a website where you can try it, and speed tracking.
 
@@ -499,7 +499,7 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 
 ---
 
-### Phase 4: Runs everywhere
+### Phase 4: Runs everywhere ✅
 
 **Goal:** the same Cairn program runs in browsers, Node, Deno, Bun and edge servers, and can talk to JavaScript.
 
@@ -526,7 +526,7 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 
 ---
 
-### Phase 5: Permissions, code mode and v0.1
+### Phase 5: Permissions, code mode and v0.1 ✅
 
 **Goal:** the first version other people can use. A model writes a small program, and Cairn reads it and refuses it, before it runs, if it reaches for anything you didn't hand it.
 
@@ -554,7 +554,7 @@ Everything below comes after the first release, in the order people ask for it. 
 
 ---
 
-### Phase 6: AI standard library
+### Phase 6: AI standard library ✅
 
 **Goal:** typed building blocks for AI programs: ask a model for structured data, give it tools, stream its answers.
 
@@ -581,7 +581,7 @@ Everything below comes after the first release, in the order people ask for it. 
 
 ---
 
-### Phase 7: Files, traces, evals and a real application 🚧
+### Phase 7: Files, traces, evals and a real application ✅
 
 **Goal:** see what a program did, measure how good its prompts are, and try both on something real.
 

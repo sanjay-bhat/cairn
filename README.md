@@ -91,7 +91,7 @@ That is the same package on macOS, Linux and Windows, on Intel and ARM: it is We
 **As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it. The downloads are for macOS 11 or later (Apple silicon and Intel), Linux on x64 with glibc, and Windows on x64; anywhere else, use npm or build it. Apple hasn't been asked to notarise the Mac one, so a Mac may refuse a copy that came through a browser: `xattr -d com.apple.quarantine cairn` lets it run, once you have checked it. `cairn run` and `cairn test` need Node too.
 
 ```bash
-cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.10 cairn
+cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.11 cairn
 ```
 
 The tag is the release to build (without one you get whatever `main` holds that minute), and `--locked` builds it with the dependencies it was tested with.
@@ -205,7 +205,7 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
 | 6 | The database, then the AI standard library ✅ | A tool-using agent with typed output in 50 lines |
-| **7** | **Files, traces, evals and a real application** ← now | CI runs evals offline from recordings |
+| **7** | **Files, traces, evals and a real application** ✅ ← now, with `0.2` next | CI runs evals offline from recordings |
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 

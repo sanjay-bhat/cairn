@@ -224,7 +224,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>v0.1 is out · Phase 7: files, traces, evals</b></span>
+    <span class="chip"><span class="k">Now</span><b>v0.1 is out · Phase 7 is done · next: 0.2</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>a budget by the day</b> (decision 0140). A server that had spent what it may on its model answered nothing more until somebody started it again. With <code>every = "day"</code> in <code>cairn.toml</code> it has the whole budget again at midnight, UTC, and the most a day can cost stays a number you chose.</li>
       <li>Draft 6, updated: <b>the road to 1.0</b> (decision 0138). Phase 7, then a <code>0.2</code> with everything that has to break, packages, Dolmen and a <code>0.3</code>, two weeks in which nothing breaks, and 1.0. It has no date. Apps for phones and TVs come after it, with Cairn as the part that thinks and each system's own screens.</li>
       <li>Draft 6, updated: <b>two chores for a database</b> (decision 0137). <code>cairn db backup</code> copies one while a program is saving to it, and checks the copy before it is given its name. <code>cairn db plans</code> says which queries read a whole table to find a few rows, and names an index it has tried. The other ten proposals of the research on the database and the AI library have their verdicts: three are for Phases 8 and 9, five wait, two are declined.</li>
       <li>Draft 6, updated: <b>the film recommender has a repository of its own</b> (decision 0136), and a site that runs its Cairn code in the visitor's browser. Cairn's checks fetch it at a fixed commit and test it as before.</li>
@@ -764,7 +765,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
     </article>
 
     <article class="phase">
-      <div class="phase-top"><span class="num">Phase 6</span><span class="track later">Now</span></div>
+      <div class="phase-top"><span class="num">Phase 6</span><span class="track later">After v0.1</span></div>
       <h3>AI standard library</h3>
       <ul>
         <li><span class="new">NEW</span> JSON Schema generated from any record or enum (with the tool server, after v0.1)</li>
@@ -824,7 +825,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 6</dd></div>
         <div><dt>Done when</dt><dd>CI runs the evals offline from recordings</dd></div>
-        <div><dt>Status</dt><dd>Begun on 27 December 2026. The plan is in <code>docs/phase-7.md</code></dd></div>
+        <div><dt>Status</dt><dd>Done on 29 December 2026. Its two closing reviews: a security audit whose findings are fixed, and 68 of 100 for readiness, from 59. <code>docs/phase-7.md</code> has the whole of it</dd></div>
       </dl>
     </article>
 
@@ -907,8 +908,8 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
     <table>
       <thead><tr><th>Step</th><th>What it is for</th></tr></thead>
       <tbody>
-        <tr><td>1. Finish Phase 7</td><td>Its security audit and readiness score included</td></tr>
-        <tr><td>2. <code>0.2</code></td><td>Everything that has to break, in one release, while there are no packages for it to break</td></tr>
+        <tr><td>1. Finish Phase 7: done</td><td>Its security audit and readiness score included</td></tr>
+        <tr><td>2. <code>0.2</code>: next</td><td>Everything that has to break, in one release, while there are no packages for it to break</td></tr>
         <tr><td>3. Packages (Phase 8), and people to use them</td><td>The rules first: two packages that both extend <code>string</code> need an answer before anybody publishes one</td></tr>
         <tr><td>4. Dolmen (Phase 9), then <code>0.3</code></td><td>A real framework shows what is still wrong, and <code>0.3</code> changes it</td></tr>
         <tr><td>5. Two weeks in which nothing breaks, then 1.0</td><td>Another release that breaks something starts the two weeks again</td></tr>

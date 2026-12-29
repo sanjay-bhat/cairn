@@ -483,6 +483,8 @@ try {
       await both("run, no key", ["run", "--grant", "Llm", "--model", fast, "asks.crn"], undefined, "`DEMO_MODEL_KEY` isn't set");
       await both("run, a key granted as a setting", ["run", "--grant", "Llm,Env(DEMO_MODEL_KEY)", "--model", fast, "asks.crn"], key, "leave out the grant");
       await both("run, a model that isn't one", ["run", "--grant", "Llm", "--model", "fast=demo", "asks.crn"], key, "`--model`");
+      await both("run, a budget by the day", ["run", "--grant", "Llm", "--model", `${fast} calls 5 every day`, "asks.crn"], key, answered);
+      await both("run, a budget by the hour", ["run", "--grant", "Llm", "--model", `${fast} every hour`, "asks.crn"], key, 'can only be `"day"`');
       await both("run, --model with nothing", ["run", "asks.crn", "--model"], key, "a model is given as");
       const project = join(dir, "project");
       await both("run, a project's model", ["run"], key, answered, project);

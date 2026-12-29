@@ -987,6 +987,8 @@ Decision 138 answers the question every young language gets asked at parties: so
 
 Decision 139 is about a disguise that only worked if you asked for it by name. You can tell a type how to print itself with `public string ToString()`. Forget the word `public`, and Cairn would nod politely, use your text when you called it, and print the whole thing, password included, everywhere else. The mustache was in the drawer the entire time. Now the compiler says so while you are still typing, and offers to write the word for you. If you meant it, write `private`, and it will mind its own business.
 
+Decision 140 is about pocket money. A program that asks an AI model gets an allowance, so that a bug at midnight can't order four thousand answers on your credit card. Sensible. But the allowance was for life. A shopkeeper who had to answer customers for months got fifty questions, used them up before lunch, and then stood there like a wax figure until somebody unplugged the shop and plugged it in again. Now you can write `every = "day"`, and the envelope is full again each midnight. Leftovers don't roll over, because an allowance you can hoard isn't an allowance, it's a plan.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

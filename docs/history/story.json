@@ -5466,6 +5466,33 @@
      "sources": [
       "decision:0139"
      ]
+    },
+    {
+     "id": "d0140-pocket-money",
+     "title": "Pocket money",
+     "scene": "fork",
+     "caption": "A server has spent all it may on its model. When does it get more?",
+     "options": [
+      {
+       "label": "When somebody starts it again"
+      },
+      {
+       "label": "A little every minute"
+      },
+      {
+       "label": "All of it, each midnight",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "What wasn't used is gone: the most a day can cost never grows."
+      }
+     ],
+     "sources": [
+      "decision:0140"
+     ]
     }
    ]
   },

@@ -143,6 +143,23 @@ jq -s 'map(select(.llm)) | group_by(.llm) | map({(.[0].llm): {cost: (map(.cost /
 That is all the file has. For one day, write `select(.llm and (.at | startswith("2026-12-28")))`
 in place of `select(.llm)`: the times are in UTC.
 
+**What it may spend on a model** is `calls` and `tokens` under `[llm.<name>]`: 50 and 200,000
+unless you say, for as long as the server runs. After that, every request that asks the model
+fails until you start the server again. So give a server a budget by the day
+([decision 0140](decisions/0140-a-budget-by-the-day.md)):
+
+```toml
+calls = 1000
+tokens = 2000000
+every = "day"
+```
+
+A day ends at midnight, UTC, and then all of it is there again. Your program is told when it
+is spent, as `ModelError.Spent`, so it can say something kinder than `500`. The count is the
+server's own: one that is started again begins a new budget, two copies have one each, and
+one visitor can use up everybody's. So set a limit in your provider's dashboard too: it is
+the one that nothing here can get round.
+
 ## 6. Stopping
 
 Send `SIGINT` or `SIGTERM`. The server stops taking connections and answers anything not

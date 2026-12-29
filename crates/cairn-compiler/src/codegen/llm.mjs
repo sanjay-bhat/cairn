@@ -695,7 +695,11 @@ export const makeLlm = (hooks) => {
           if (what === "TimedOut") throw fail(late());
           if (what === "TooLarge") throw fail(llmUnread("the answer was larger than this host reads"));
           if (what === "TooManyRedirects") throw fail(llmUnread(LLM_ELSEWHERE));
-          if (what === "Refused") throw fail(llmUnread("the host's rules for the network don't allow the address"));
+          if (what === "Refused") throw fail(llmUnread(e.sent ? "the answer came in a form that can't be searched for keys" : "the host's rules for the network don't allow the address"));
+          // @region llm-pieces-said: left out with the llm-pieces region.
+          // What the provider said in the middle of an answer.
+          if (e.said) throw fail(e.said);
+          // @end llm-pieces-said
           // An engine's own words can quote what it was given, the key among it: they stay here.
           // A question that may have been received may have been answered, and paid for, so it
           // isn't sent twice (decision 0114).
@@ -754,6 +758,317 @@ export const makeLlm = (hooks) => {
   };
 };
 
+// @region llm-pieces: only in a program that reads an answer as it is written (decision 0135).
+//
+// A question with `pieces`, the number of a place the program opened, goes out with `stream`,
+// and each part of its text is put there as it comes. The answer is put together again as the
+// provider would have sent it whole, so how it ended, what it cost and what a conversation
+// keeps of it are read by what reads every other answer.
+
+// Parts of an object in the order they came: a text goes on where the last part of it ended,
+// but for what names a thing, which some servers send with every part.
+const LLM_NAMES = ["role", "id", "type", "name"];
+const llmJoin = (into, from) => {
+  for (const [k, v] of Object.entries(from ?? {})) {
+    const had = into[k];
+    if (LLM_NAMES.includes(k)) into[k] = v || had;
+    else if (typeof v === "string" && typeof had === "string") into[k] = had + v;
+    else if (Array.isArray(v) && Array.isArray(had)) for (const one of v) had.push(one);
+    else into[k] = v ?? had ?? null;
+  }
+};
+// A count only goes up, and one that isn't said again is what it was.
+const llmMore = (had, now) => {
+  const all = { ...had };
+  for (const [k, v] of Object.entries(now ?? {})) all[k] = typeof v === "number" && typeof all[k] === "number" ? Math.max(v, all[k]) : (v ?? all[k]);
+  return all;
+};
+const LLM_STREAMS = {
+  __proto__: null,
+  // platform.claude.com/docs/en/build-with-claude/streaming
+  anthropic: {
+    asks: '"stream":true',
+    // One event of it. Gives the text there is in it.
+    take: (all, e) => {
+      const [kind, i, delta] = ["type", "index", "delta"].map((k) => llmGet(e, k));
+      if (kind === "message_start") all.message = { ...llmGet(e, "message") };
+      if (kind === "message_delta") all.message = { ...all.message, ...delta, usage: llmMore(all.message.usage, llmGet(e, "usage")) };
+      if (kind === "content_block_start") {
+        if (i !== all.blocks.length) throw llmUnread("the parts of the answer didn't come in order");
+        all.blocks.push({ ...llmGet(e, "content_block") });
+        return llmText(all.blocks.slice(-1));
+      }
+      if (kind !== "content_block_delta") return "";
+      const block = Number.isSafeInteger(i) ? all.blocks[i] : undefined;
+      if (block === undefined) throw llmUnread("a part of the answer belongs to nothing in it");
+      const more = (k) => llmString(llmGet(delta, k)) ?? "";
+      const what = llmGet(delta, "type");
+      if (what === "text_delta") block.text = (block.text ?? "") + more("text");
+      if (what === "thinking_delta") block.thinking = (block.thinking ?? "") + more("thinking");
+      if (what === "signature_delta") block.signature = more("signature");
+      if (what === "citations_delta") (block.citations ??= []).push(llmGet(delta, "citation"));
+      if (what === "input_json_delta") all.inputs[i] = (all.inputs[i] ?? "") + more("partial_json");
+      return what === "text_delta" ? more("text") : "";
+    },
+    // All of it. One that doesn't say why it stopped was cut, and says less than it used.
+    whole: ({ message, blocks, inputs }) => {
+      const stop = message.stop_reason ?? null;
+      const content = blocks.map((block, i) => {
+        if (!inputs[i]) return block;
+        const input = (typeof llmExact === "function" ? llmExact : llmParse)(inputs[i]);
+        if (input === undefined && stop === "tool_use") throw llmUnread("a call in the answer can't be read");
+        return { ...block, input: input ?? {} };
+      });
+      return { ...message, content, ...(stop === null ? { usage: null } : {}) };
+    },
+  },
+  // developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events
+  openai: {
+    asks: '"stream":true,"stream_options":{"include_usage":true}',
+    take: (all, e) => {
+      const choices = llmGet(e, "choices");
+      const choice = Array.isArray(choices) ? choices[0] : undefined;
+      const { tool_calls: calls, ...delta } = llmGet(choice, "delta") ?? {};
+      const said = { __proto__: null, ...all.message };
+      llmJoin(said, delta);
+      for (const { index, function: fn, ...call } of Array.isArray(calls) ? calls : []) {
+        said.tool_calls ??= [];
+        // Some servers number none of them, or give two the same: one with an id of its own is
+        // the next, and what follows by its number is the rest of it. Some give each part an id
+        // of its own: the rest of a call has no name, and the first id is the one it keeps.
+        const next = said.tool_calls.length;
+        let at = index == null ? next - 1 : (all.calls.get(index) ?? index);
+        const had = said.tool_calls[at]?.id;
+        if (call.id && had !== call.id && (index == null || had)) {
+          const same = said.tool_calls.findIndex((c) => c.id === call.id);
+          if (same >= 0) at = same;
+          else if (fn?.name || !had) at = next;
+          else call.id = had;
+        }
+        if (!(Number.isSafeInteger(at) && at >= 0 && at <= next)) throw llmUnread("a call in the answer can't be read");
+        all.calls.set(index, at);
+        const known = (said.tool_calls[at] ??= { __proto__: null, function: { __proto__: null } });
+        llmJoin(known, call);
+        llmJoin(known.function, fn);
+      }
+      all.message = said;
+      all.usage = llmGet(e, "usage") ?? all.usage;
+      all.model ??= llmGet(e, "model");
+      all.stop = llmGet(choice, "finish_reason") ?? all.stop;
+      return typeof delta.content === "string" ? delta.content : llmText(Array.isArray(delta.content) ? delta.content : []);
+    },
+    whole: ({ message, usage, model, stop }) => ({ model, choices: [{ message, finish_reason: stop }], usage: stop ? usage : null }),
+  },
+};
+// An error that came with a 200, as the answer it would have been without one. Only a provider
+// that is too busy is asked again (decision 0135): of the rest it says what no wait mends, or
+// nothing that says one would.
+const LLM_SAYS = [[/overloaded/, 529], [/rate_limit|insufficient_quota/, 429], [/authentication|invalid_api_key/, 401], [/billing/, 402], [/permission/, 403], [/not_found/, 404], [/too_large/, 413], [/invalid_request|context_length/, 400]];
+const llmBroke = (e) => {
+  const [type, code] = [llmGet(e, "error", "type"), llmGet(e, "error", "code")];
+  const known = LLM_SAYS.find(([kind]) => kind.test([type, code].join()))?.[1];
+  const status = Number.isInteger(code) && code >= 400 && code < 600 ? code : (known ?? 500);
+  return { status, headers: status === 503 || status === 529 ? [] : [["x-should-retry", "false"]], text: JSON.stringify(e) };
+};
+// `send`, for an answer that comes in parts. `each` is given the text of each.
+const llmStreamed = (events, provider, each) => async (request) => {
+  const speaks = LLM_STREAMS[provider];
+  const all = { message: {}, blocks: [], inputs: [], calls: new Map() };
+  let began = false;
+  let instead = null;
+  const got = await events({ ...request, body: `{${speaks.asks},${request.body.slice(1)}` }, (data) => {
+    if (data.trim() === "[DONE]") return;
+    const e = llmParse(data);
+    if (e === undefined) throw llmUnread("the answer isn't in the form a model's is");
+    if (llmGet(e, "type") === "error" || llmGet(e, "error") != null) {
+      const broke = llmBroke(e);
+      // In place of an answer, it is what a status would have said, and may be asked again.
+      // In the middle of one it isn't: some of it has been read, and may have been paid for.
+      if (!began) instead = broke;
+      throw llmStatus(LLM_SPEAKS[provider], broke).error;
+    }
+    began ||= llmGet(e, "type") !== "ping";
+    const text = speaks.take(all, e);
+    if (text !== "") each(text);
+  }).catch((e) => {
+    if (instead === null) throw e;
+    return instead;
+  });
+  return got.text === undefined ? { ...got, text: JSON.stringify(speaks.whole(all)) } : got;
+};
+// Text on its way out, without the run's keys. One may be written over two parts, so what may
+// be the start of one waits: all that follows the last character no key goes on after. That is
+// a space, or any that isn't ASCII, and the end of a line, but for one that base64 or mail
+// goes on after (`goesOn`). A key may have such characters in it itself, `breaks` of them, and
+// then what follows that many more waits. What waits never says whether it looks like a key.
+//
+// Given no text, it lets the rest go. An answer that breaks off ends without what waits, which
+// may be all of a key but its last letter.
+const LLM_ENDS = /[\x01-\x20\x7f-\ud7ff\udc00-\uffff]/g;
+const llmLetOut = ({ clear, breaks }, put) => {
+  let held = "";
+  // Where in it no key goes on, in order, and the text since the last of those.
+  let ends = [];
+  let line = "";
+  return (text) => {
+    if (text === undefined) return held === "" ? undefined : put(clear(held));
+    let from = 0;
+    for (const { 0: c, index } of text.matchAll(LLM_ENDS)) {
+      line += text.slice(from, index);
+      from = index + 1;
+      if (c === "\n" || c === "\r") {
+        // Its last characters say it, unless they are all line breaks themselves.
+        if (goesOn(line.slice(-512)) ?? line.length > 512) {
+          line = line.slice(-600) + c;
+          continue;
+        }
+      }
+      ends.push(held.length + from);
+      line = "";
+    }
+    line += text.slice(from);
+    held += text;
+    if (ends.length === 0) return;
+    const most = breaks();
+    const to = ends.at(-1 - most) ?? 0;
+    if (to === 0) return;
+    const [now, rest] = [clear(held.slice(0, to)), held.slice(to)];
+    // A key that has spaces of its own may be whole by now, and lie across this place.
+    if (most > 0 && now + clear(rest) !== clear(held)) return;
+    put(now);
+    held = rest;
+    ends = ends.filter((n) => n > to).map((n) => n - to);
+  };
+};
+/**
+ * `cairn:llm`'s functions with what a program reads an answer by as it is written: `pieces`
+ * opens a place for one, `piece` waits for the next part there, and `whole` says there are no
+ * more. `over` asks for real; without it `own` answers, in a test, and the text it gives comes
+ * in parts all the same: a word at a time.
+ */
+const llmPieced = (own, hooks, over) => {
+  const places = new Map();
+  let last = 0;
+  const asking = (how) => async (request, signal) => {
+    const asked = llmParse(request);
+    const n = llmGet(asked, "pieces");
+    const place = places.get(n);
+    if (place === undefined) return own[how](request, signal);
+    const put = (piece) => {
+      if (place.over) return;
+      place.items.push(piece);
+      place.wake();
+    };
+    let said = false;
+    const text = (Text) => {
+      said = true;
+      if (Text !== "") put({ Text, Tool: undefined });
+    };
+    const ctx = hooks.context();
+    const { talk } = ctx;
+    // What nobody will read isn't kept. Whoever reads it may leave while a tool runs, or while
+    // someone is asked whether it may, so it goes with the task that asks.
+    ctx.left = () => places.delete(n);
+    // What the model asks for next is part of the answer too.
+    if (how === "step") talk.asks = (Tool) => put({ Text: undefined, Tool });
+    let out = null;
+    const model = over && llmModels(hooks.llm).get(asked.model);
+    const by = model
+      ? over((wire) => {
+          out = llmLetOut(wire, text);
+          return { send: llmStreamed(wire.events, model.provider, out) };
+        })
+      : own;
+    const got = await by[how](request, signal);
+    out?.();
+    if (!said) {
+      // A server that sent it whole all the same, or a test.
+      const { text: whole, raw } = how === "step" ? llmParse(got) : { text: got };
+      const turn = raw ? llmParse(raw) : null;
+      const said = whole || (typeof turn?.content === "string" ? turn.content : llmText([turn?.content ?? turn ?? []].flat()));
+      for (const word of said.match(/\s*\S+(?:\s+$)?|^\s+$/g) ?? []) text(word);
+    }
+    return got;
+  };
+  return {
+    __proto__: null,
+    ...own,
+    ask: asking("ask"),
+    step: asking("step"),
+    tool: (name, changes, ended) => {
+      if (ended === "") hooks.context().talk.asks?.(name);
+      own.tool(name, changes, ended);
+    },
+    pieces: () => {
+      places.set(++last, { items: [], over: false, wake: () => {}, read: () => {} });
+      return last;
+    },
+    piece: async (n, signal) => {
+      const place = places.get(n);
+      if (place === undefined) return undefined;
+      while (place.items.length === 0 && !place.over && !signal.aborted) {
+        await new Promise((resolve) => {
+          place.wake = resolve;
+          signal.addEventListener("abort", resolve, { once: true });
+        });
+      }
+      if (place.items.length > 0 && !signal.aborted) return place.items.shift();
+      place.read();
+      return undefined;
+    },
+    // Waits until they have been read, or whoever read them has left: the task that asked goes
+    // with that, and they with it.
+    whole: async (n, signal) => {
+      const place = places.get(n);
+      if (place === undefined) return;
+      place.over = true;
+      place.wake();
+      await new Promise((resolve) => {
+        place.read = resolve;
+        signal.addEventListener("abort", resolve, { once: true });
+        if (signal.aborted) resolve();
+      });
+      // A question refused before anyone was asked has no task to go with.
+      places.delete(n);
+    },
+  };
+};
+// @end llm-pieces
+
+// @region llm-used: only in a program that asks what its questions cost (decision 0135).
+// What each request, or the run, has used of its models, by the context of the task that asks.
+const llmCounted = (hooks) => {
+  const all = new WeakMap();
+  const mine = () => {
+    const { root } = hooks.context();
+    if (!all.has(root)) all.set(root, { calls: 0, tokens: 0, dollars: 0, open: new Set() });
+    return all.get(root);
+  };
+  return {
+    ...hooks,
+    used: () => {
+      const { calls, tokens, dollars, open } = mine();
+      // One under way has been asked, and what it comes to nobody knows yet.
+      const asked = llmSum([...open].map((line) => line.tries));
+      return { Calls: calls + asked, Tokens: BigInt(tokens), Dollars: asked > 0 ? undefined : (dollars ?? undefined) };
+    },
+    call: async (line, signal, job, by) => {
+      const to = mine();
+      to.open.add(line);
+      try {
+        return await (hooks.call ? hooks.call(line, signal, job, by) : job());
+      } finally {
+        to.open.delete(line);
+        to.calls += line.tries;
+        to.tokens += llmSum(LLM_KINDS.map((k) => line[k] ?? 0));
+        // What isn't known of one isn't known of all of them.
+        to.dollars = line.tries === 0 ? to.dollars : line.cost == null || to.dollars === null ? null : to.dollars + line.cost;
+      }
+    },
+  };
+};
+// @end llm-used
+
 /**
  * The run's secrets with each model's key among them, by where it may go: what every answer
  * the program is given is cleared of, `cairn:http`'s too (decision 0111). It is never what
@@ -794,6 +1109,7 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText, keyForms, hideT
     forms: new Map(),
   };
   policy.hiding = policy;
+  const held = () => new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)]));
   return {
     __proto__: null,
     // A key the host also named as a secret goes only to the hosts it named there.
@@ -801,14 +1117,78 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText, keyForms, hideT
     // The answer was cleared as it came. This is for the text it became once it was read: its
     // parts are joined, and a key may be written over two of them, or in JSON the program
     // reads next, so it is looked for again, in every spelling the loader knows.
-    clear: (text) => hideText(text, new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)]))),
+    clear: (text) => hideText(text, held()),
+    // @region llm-pieces-wire: left out with the llm-pieces region.
+    // The most spaces, and characters that aren't ASCII, that one of the keys has: none, or
+    // that many rounded up, since how long text waits tells it.
+    breaks: () => {
+      const most = Math.max(0, ...needlesOf(held()).needles.map((key) => key.match(/[^\x21-\x7e]/g)?.length ?? 0));
+      return most === 0 ? 0 : 2 ** Math.ceil(Math.log2(most));
+    },
+    // The same question, whose answer comes in parts: `each` is given the data of each event.
+    // One that isn't sent so is given whole, as `text`.
+    events: async ({ url, headers, body, timeoutMs, maxBytes, signal, ctx }, each) => {
+      let reached;
+      try {
+        reached = await httpReach(policy, "POST", url, headers.map(([n]) => n), headers.map(([, v]) => v), [], body, undefined, "", timeoutMs, 0, signal ?? new AbortController().signal, ctx);
+      } catch (e) {
+        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent = true;
+        throw e;
+      }
+      const { response, controller, hide, refresh, timedOut, settle } = reached;
+      const parts = response.status === 200 && /^text\/event-stream\b/i.test((response.headers.get("content-type") ?? "").trim());
+      let data = [];
+      let rest = "";
+      let size = 0;
+      const line = (text) => {
+        if (/^data(?::|$)/.test(text)) data.push(text.slice(5).replace(/^ /, ""));
+        if (text !== "" || data.length === 0) return;
+        const event = data.join("\n");
+        data = [];
+        each(event);
+      };
+      try {
+        const own = response.body?.getReader();
+        const reader = secrets.size === 0 ? own : hideReader(own, hide, { whole: !parts, events: parts, heard: refresh });
+        const decoder = new TextDecoder();
+        let more = [];
+        for (; reader; ) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.length;
+          // Each token of it comes in an event of its own, of a hundred bytes or two.
+          if (size > maxBytes * 8) throw httpFail("TooLarge", "");
+          const text = decoder.decode(value, { stream: true });
+          if (!parts || !/[\r\n]/.test(text)) {
+            more.push(text);
+            continue;
+          }
+          const lines = (rest + more.join("") + text).split(/\r\n|\n|\r(?!$)/);
+          more = [];
+          rest = lines.pop();
+          lines.forEach(line);
+        }
+        rest += more.join("");
+      } catch (e) {
+        controller.abort();
+        if (e instanceof Error && e.name === "TooLarge") throw e;
+        // The adapter's own reason, or none that says more than that the answer ended.
+        if (e instanceof Error && e.message.startsWith("{")) throw Object.assign(new Error("said"), { said: e });
+        throw httpFail(timedOut() ? "TimedOut" : "Unreachable", "");
+      } finally {
+        settle();
+      }
+      const head = httpHeaders(reached);
+      return { status: response.status, headers: head.names.map((n, i) => [n, head.values[i]]), text: parts ? undefined : rest };
+    },
+    // @end llm-pieces-wire
     send: async ({ url, headers, body, timeoutMs, maxBytes, signal, ctx }) => {
       let got;
       try {
         got = await httpGet(policy, "POST", url, headers.map(([n]) => n), headers.map(([, v]) => v), [], body, undefined, "", timeoutMs, maxBytes, 0, signal ?? new AbortController().signal, ctx);
       } catch (e) {
         // The loader says so itself where no connection was made.
-        if (e instanceof Error && e.name === "Refused") e.unsent = true;
+        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent = true;
         throw e;
       }
       return { status: got.Code, headers: got.HeaderNames.map((n, i) => [n, got.HeaderValues[i]]), text: got.Raw === undefined ? got.Content : new TextDecoder().decode(got.Raw) };
@@ -828,6 +1208,10 @@ OWN_MODULES["cairn:llm"] = {
   __proto__: null,
   needs: "Llm",
   exports: (hooks) => {
+    let own = null;
+    // @region llm-used-own: left out with the llm-used region.
+    hooks = llmCounted(hooks);
+    // @end llm-used-own
     // `Llm` is every model the run has, and `Llm(fast)` that one.
     const granted = (capability) => hooks.grants.includes("Llm") || hooks.grants.includes(capability);
     const over = (more) => {
@@ -843,13 +1227,19 @@ OWN_MODULES["cairn:llm"] = {
         if (ended === "") answers.ran?.(name);
         loop.tool(name, changes, ended);
       };
-      return { __proto__: null, ...answers, ...loop, tool };
-    }
-    if (hooks.llm === "test") {
+      own = { __proto__: null, ...answers, ...loop, tool };
+    } else if (hooks.llm === "test") {
       throw new CairnHostError("a test never asks a model, and this one names no recording to answer from: put `[Replay(\"recordings/name.jsonl\")]` before the test, then run `cairn test --record` once, or write the answer in that file by hand");
     }
     // @end llm-test
-    return over({});
+    const asked = own ?? over({});
+    // @region llm-used-gives: left out with the llm-used region.
+    asked.used = hooks.used;
+    // @end llm-used-gives
+    // @region llm-pieces-own: left out with the llm-pieces region.
+    return llmPieced(asked, hooks, own === null ? over : null);
+    // @end llm-pieces-own
+    return asked;
   },
 };
 // @region llm-kit: what `recordings.mjs` is written over, left out with `llm-test`.

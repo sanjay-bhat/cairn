@@ -964,6 +964,19 @@ The second half of the decision is the lab's favourite. Suppose somebody has alr
 
 And if it finds nothing, the report says "found nothing". It doesn't say "safe". The gremlin is enthusiastic, not clever.
 
+Decision 135 lets you watch a model type. Until then a program asked, waited ten seconds in silence, and got the whole answer at once, like a letter. Now it can take the answer a few words at a time and show each as it lands:
+
+```cairn
+await foreach (part in Llm.Stream("Three sentences on tides.")) {
+    match part {
+        Ok(text) => Console.Write(text),
+        Err(why) => Console.Print($"... and the line went dead: {why}"),
+    }
+}
+```
+
+The clever bit is what happens when the line does go dead. Four words that stop look exactly like four words that are finished. So every piece comes in a box marked `Ok` or `Err`, and if the answer breaks off, the last box says so. You can't get at the words without opening the box.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

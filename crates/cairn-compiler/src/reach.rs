@@ -712,7 +712,7 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
                     let code = if ty == crate::check::ty::Ty::Unknown {
                         "?".to_string()
                     } else {
-                        ty.to_string()
+                        crate::check::std_ns::said_in_full(&ty.to_string())
                     };
                     shapes.push(Rest {
                         kind: "writes",

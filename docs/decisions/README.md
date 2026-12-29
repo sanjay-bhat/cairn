@@ -138,5 +138,6 @@ Each record states one design decision, the options that were considered and why
 | [0132](0132-files-arguments-and-input.md) | A program reads and writes files in the folders a grant names (`Fs.Read(./data)`), through no link and at no name that starts with a dot; `args` is what follows `--`; `Console.ReadLine()` and `ReadAll()` need `Stdin` |
 | [0133](0133-traces-and-costs.md) | `cairn run --trace calls.jsonl` writes a line for each call of a model, a tool, the database, an address or a file: names, times, counts and what it cost at the prices in `cairn.toml`, never what was asked, answered or saved |
 | [0134](0134-evals.md) | `cairn eval` scores a program over a file of examples, from recorded answers and free of charge; a changed prompt's old answers don't count; `--live` asks the model, says the most it can cost first and whether the difference is more than chance; `[Hostile]` tests a program against a model that was taken over |
+| [0135](0135-answers-as-they-are-written.md) | `Llm.Stream` and `chat.Stream` give an answer as it is written, and a failure as its last item, so half an answer is never taken for a whole one; `Llm.Used()` says what a request cost; a type the library adds gives way to a program's own |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

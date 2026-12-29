@@ -1,0 +1,5 @@
+Middle LlmUsed(By: "Ana")
+hello[GetOrder]
+Tool(Name: "GetOrder")
+LlmUsed(Calls: 1, Tokens: 2, Dollars: None)
+StepLimit(Steps: 3)

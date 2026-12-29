@@ -327,6 +327,21 @@ fn the_written_list_and_the_compiler_agree() {
     }
 }
 
+/// The enum cases in a line: `Text(string Text), Tool(string Name)`, or `Busy,`.
+fn cases(line: &str) -> BTreeSet<String> {
+    let mut depth = 0;
+    line.split_inclusive(['(', ')', ',', '}'])
+        .filter_map(|part| {
+            let name = part.trim_end_matches(['(', ')', ',', '}']).trim();
+            let outside = depth == 0;
+            depth += i32::from(part.ends_with('(')) - i32::from(part.ends_with(')'));
+            let is_name =
+                name.starts_with(char::is_uppercase) && name.chars().all(char::is_alphanumeric);
+            (outside && is_name).then(|| name.to_string())
+        })
+        .collect()
+}
+
 /// The names the recommender declares itself: its records, their fields, its functions and
 /// its constants. Read line by line, as the app is written: one declaration to a line, a
 /// record's fields one to a line.
@@ -395,9 +410,23 @@ fn the_recommender_uses_only_what_is_written_down() {
     }
     // Those of a namespace are in the page made from the library's own source.
     let page = std::fs::read_to_string(root().join("docs/standard-library.md")).unwrap();
-    for line in page.lines().filter_map(|l| l.strip_prefix("- `")) {
-        let name = line.split('(').next().unwrap();
-        members.insert(name.rsplit(' ').next().unwrap().to_string());
+    let mut in_type = false;
+    for line in page.lines() {
+        if let Some(rest) = line.strip_prefix("- `") {
+            // `static Body Json<T>(T value)`, or `long UnixMilliseconds`.
+            let head = rest.split('`').next().unwrap().split('(').next().unwrap();
+            let head = match head.strip_suffix('>') {
+                Some(generic) => &generic[..generic.rfind('<').unwrap()],
+                None => head,
+            };
+            members.insert(head.rsplit(' ').next().unwrap().to_string());
+        } else if line.starts_with("```") {
+            in_type = line == "```text";
+        } else if in_type {
+            // A record's fields, or an enum's cases.
+            members.extend(declared(line));
+            members.extend(cases(line));
+        }
     }
     let src = root().join("apps/films/src");
     let mut own = BTreeSet::new();
@@ -409,6 +438,9 @@ fn the_recommender_uses_only_what_is_written_down() {
         }
         let code = std::fs::read_to_string(&path).unwrap();
         own.extend(declared(&code));
+        for line in code.lines().filter(|l| l.contains("enum ")) {
+            own.extend(cases(line.split_once('{').map_or("", |(_, rest)| rest)));
+        }
         for line in code.lines().map(str::trim) {
             if line.starts_with("//") || line.starts_with("using ") {
                 continue;

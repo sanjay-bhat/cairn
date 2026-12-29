@@ -1,0 +1,134 @@
+// The answer to a sentence, as the page is told it while it is made: what is being looked up,
+// the words as they are written, each film as it is named, and at the end what it cost.
+
+using Std.Agents;
+using Std.Ai;
+using Std.Db;
+using Std.Http;
+
+/// Text that has come so far, parted: what can be shown, the films named in it by number,
+/// and the end of it that may be the start of a number.
+public record Parted(string Text, List<int> Films, string Rest);
+
+/// Takes the numbers out of an answer: "Memento [77], and" is "Memento, and" and film 77. And
+/// the asterisks that a model puts round a title, which the page would show as they are.
+public Parted Part(string text) {
+    var said = "";
+    var films: List<int> = [];
+    var rest = text.Replace("*", "");
+    while (rest.IndexOf("[") is Some(at)) {
+        let after = rest[at + 1..];
+        let end = after.IndexOf("]") ?? after.Length;
+        let number = int.Parse(after[..end]);
+        if (end == after.Length && (after == "" || after.Length < 10 && number is Some(_))) {
+            // It may go on in what comes next.
+            let before = rest[..at];
+            let shown = before.TrimEnd();
+            return Parted(said + shown, films, before[shown.Length..] + rest[at..]);
+        }
+        if (number is Some(n) && end < after.Length) {
+            said += rest[..at].TrimEnd();
+            films.Add(n);
+            rest = after[end + 1..];
+        } else {
+            said += rest[..at + 1];
+            rest = after;
+        }
+    }
+    // A space at the end goes when a number follows it.
+    let shown = rest.TrimEnd();
+    return Parted(said + shown, films, rest[shown.Length..]);
+}
+
+/// One thing that comes of asking: what is being looked up, words of the answer, the number of
+/// a film it names, or why there is no more.
+public enum Step { Looking(string Tool), Words(string Text), Names(int Film), Failed(AgentError Why) }
+
+/// Asks the agent, and gives each thing as it comes. The words are whoever's who has the page
+/// open.
+public Stream<Step> Ask(Db db, Person me, string words) uses Db.Read, Llm, Agent
+    => Steps(Finder(db, me).Stream(words, maxSteps: 8, outside: true, maxTokens: 2_000));
+
+/// What an answer comes to, as its parts come.
+public async Stream<Step> Steps(Stream<Result<ChatPart, AgentError>> parts) {
+    var rest = "";
+    await foreach (part in parts) {
+        match part {
+            Ok(ChatPart.Tool(name)) => yield Step.Looking(name),
+            Ok(ChatPart.Text(text)) => {
+                let parted = Part(rest + text);
+                rest = parted.Rest;
+                if (parted.Text != "") yield Step.Words(parted.Text);
+                foreach (film in parted.Films) yield Step.Names(film);
+            }
+            Ok(_) => { }
+            Err(why) => {
+                // Why is the last thing said: the start of a number is worth nothing now.
+                rest = "";
+                yield Step.Failed(why);
+            }
+        }
+    }
+    // An answer that ends in the middle of a number.
+    if (rest.Trim() != "") yield Step.Words(rest);
+}
+
+/// The same for the page, with each film itself, and at the end what it all cost.
+public async Stream<ServerEvent> Answered(Db db, Person me, string words) uses Db.Read, Llm, Agent {
+    var shown = Set<int>();
+    var liked = Set<int>();
+    var begun = false;
+    if (await Liked(db, me) is Ok(films)) liked = films.Select(f => f.TmdbId).ToSet();
+    await foreach (step in Ask(db, me, words)) {
+        match step {
+            Step.Looking(tool) => yield ServerEvent(Doing(tool), "tool"),
+            Step.Words(text) => {
+                begun = true;
+                yield ServerEvent(text, "text");
+            }
+            // A number the model made up has no film, and one it says twice is shown once.
+            Step.Names(id) => if (shown.Add(id)) {
+                match await One(db, id) {
+                    Ok(Some(film)) => yield ServerEvent.Of(AsShown(film, liked), "film"),
+                    Ok(None) => { }
+                    Err(why) => Log.Error("a film that was named wasn't found", error: why),
+                }
+            }
+            Step.Failed(why) => yield ServerEvent(Excuse(why, begun), "failed"),
+        }
+    }
+    yield ServerEvent(Cost(Llm.Used()), "cost");
+}
+
+string Doing(string tool) => match tool {
+    "FindFilm" => "Looking for the film…",
+    "FilmsLike" => "Finding films like it…",
+    "SearchFilms" => "Searching the films…",
+    "LikedFilms" => "Looking at what you like…",
+    _ => "Looking…",
+};
+
+/// What an answer cost, for the foot of it.
+public string Cost(LlmUsed used) {
+    let questions = if (used.Calls == 1) "1 question" else $"{used.Calls} questions";
+    let asked = $"{questions} to the model, {used.Tokens} tokens";
+    return match used.Dollars {
+        Some(dollars) => $"{asked}, ${dollars:F4}",
+        None => $"{asked}; what it cost isn't known",
+    };
+}
+
+/// Why there is no answer, or no more of one that had begun, for whoever asked. The rest is in
+/// the log.
+public string Excuse(AgentError why, bool begun) {
+    Log.Warn("a question got no whole answer", error: why);
+    return match why {
+        AgentError.StepLimit(_) => "It looked and looked, and never settled on an answer. Try asking for something simpler.",
+        AgentError.Model(ModelError.Busy(_)) => "The model is busy just now. Try again in a minute.",
+        AgentError.Model(ModelError.Spent(_)) => "This has asked the model as often as it may.",
+        AgentError.Model(ModelError.Refused(_)) => "The model wouldn't answer that.",
+        AgentError.Model(ModelError.CutOff(_)) => "The answer was too long, and was cut off.",
+        AgentError.Model(ModelError.Rejected(401, _)) => "The model's provider didn't take the key in ANTHROPIC_API_KEY.",
+        _ => if (begun) "The answer broke off there. Ask again for the whole of it." else "The model couldn't be asked. Titles still work.",
+    };
+}

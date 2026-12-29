@@ -1,0 +1,8 @@
+// The library's `ChatPart`, in a program with one of its own (decision 0135): in TypeScript
+// the program's keeps its name, and the library's is written with its namespace.
+using Std.Agents;
+
+public record ChatPart(int Page);
+
+public Std.Agents.ChatPart Same(Std.Agents.ChatPart part) => part;
+public ChatPart Next(ChatPart part) => ChatPart(part.Page + 1);

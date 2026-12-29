@@ -146,6 +146,13 @@ fn a_conversation_goes_on_where_it_was() {
     driven("chat");
 }
 
+/// Answers read as they are written (decision 0135), from both providers: what comes of each,
+/// however it ends, what a conversation keeps, and what it used.
+#[test]
+fn an_answer_is_read_as_it_is_written() {
+    driven("streamed");
+}
+
 /// The agent of the examples, whose test allows itself `Net` and never uses it: nobody said
 /// yes. `cairn test examples` grants nothing, so it is run here.
 #[test]

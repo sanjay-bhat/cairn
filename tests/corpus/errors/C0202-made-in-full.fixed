@@ -1,0 +1,5 @@
+using Std.Ai;
+// One of the library's records made by its full name, in a file that hasn't opened the
+// namespace: it is told how, and isn't asked to declare what it doesn't use.
+let used = Std.Ai.LlmUsed(1, 2L, None);
+Console.Print($"{used}");

@@ -85,3 +85,29 @@ public void Show(List<Film> films, int target, Map<string, double> idf) {
         Console.Print($"  {i + 1}. {r.Title} ({year}) — IMDB: {r.Score:F1}");
     }
 }
+
+/// Up to `n` films like the one at `target`, of those `fits` lets by, best first. Unlike
+/// `Recommend`, which gives the five that the Rust version gave, it goes by what the two films
+/// share, the rarer the better: a director says more than a genre, and a film nobody rated
+/// comes after one that many people liked. It may give a sequel, since whoever asks may want one.
+public List<Film> Alike(List<Film> films, int target, int n, Func<Film, bool> fits) {
+    var having: Map<string, int> = [:];
+    foreach (f in films) {
+        foreach (x in Features(f).ToSet()) having[x] = (having.Get(x) ?? 0) + 1;
+    }
+    let rarity = (string x) => Math.Log(double(films.Count) / double(having.Get(x) ?? 1));
+    let wanted = Features(films[target]).ToSet();
+    var found: List<(Film, double)> = [];
+    foreach ((i, f) in films.Indexed()) {
+        if (i == target || !fits(f)) continue;
+        let has = Features(f).ToSet().ToList();
+        let shared = has.Where(x => wanted.Contains(x)).Select(rarity).Sum();
+        if (shared == 0.0) continue;
+        // As if 200 more people had given it a middling 6.
+        let votes = double(f.VoteCount);
+        let liked = (f.VoteAverage * votes + 6.0 * 200.0) / (votes + 200.0);
+        found.Add((f, shared / Math.Sqrt(has.Select(rarity).Sum()) * liked * liked));
+    }
+    found.SortBy(x => { let (_, score) = x; return -score; });
+    return found[..Math.Min(n, found.Count)].Select(x => { let (f, _) = x; return f; });
+}

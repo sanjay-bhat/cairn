@@ -1,0 +1,47 @@
+error[C0261]: `Now` calls `Time.Now`, which uses Clock
+  --> errors/C0261-written-in-full.crn:11:18
+   |
+11 | Instant Now() => Std.Time.Time.Now();
+   |                  ^^^^^^^^^^^^^^^^^^^ uses Clock
+help: declare it on `Now`
+11 | Instant Now() uses Clock => Std.Time.Time.Now();
+
+error[C0261]: `Page` calls `Http.Get`, which uses Net
+  --> errors/C0261-written-in-full.crn:12:33
+   |
+12 | async string Page() => $"{await Std.Http.Http.Get("https://example.com")}";
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
+help: declare it on `Page`
+12 | async string Page() uses Net => $"{await Std.Http.Http.Get("https://example.com")}";
+
+error[C0261]: `Said` calls `Llm.Text`, which uses Llm
+  --> errors/C0261-written-in-full.crn:13:33
+   |
+13 | async string Said() => $"{await Std.Ai.Llm.Text("hello")}";
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm
+help: declare it on `Said`
+13 | async string Said() uses Llm => $"{await Std.Ai.Llm.Text("hello")}";
+
+error[C0261]: `Ran` calls `Run`, which uses Llm, Agent
+  --> errors/C0261-written-in-full.crn:14:32
+   |
+14 | async string Ran() => $"{await Std.Agents.Agent.Run<string>("hello", tools: [])}";
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm, Agent
+help: declare it on `Ran`
+14 | async string Ran() uses Llm, Agent => $"{await Std.Agents.Agent.Run<string>("hello", tools: [])}";
+
+error[C0261]: `Used` calls `Llm.Used`, which uses Llm
+  --> errors/C0261-written-in-full.crn:15:19
+   |
+15 | LlmUsed Used() => Std.Ai.Llm.Used();
+   |                   ^^^^^^^^^^^^^^^^^ uses Llm
+help: declare it on `Used`
+15 | LlmUsed Used() uses Llm => Std.Ai.Llm.Used();
+
+error[C0263]: this function uses Clock, and a function that uses nothing is wanted here
+  --> errors/C0261-written-in-full.crn:16:26
+   |
+16 | Func<Instant> Clock() => Std.Time.Time.Now;
+   |                          ^^^^^^^^^^^^^^^^^ uses Clock
+   = note: the type wanted is `Func<Instant>`; a function type says what calling it needs, so that whoever calls it can be asked for that
+

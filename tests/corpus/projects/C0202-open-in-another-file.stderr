@@ -1,0 +1,8 @@
+error[C0202]: unknown name `Agent`
+  --> src/asking.crn:3:73
+   |
+ 3 | public async Result<string, AgentError> Said() uses Llm, Agent => await Agent.Text("hello");
+   |                                                                         ^^^^^ `Agent` is in `Std.Agents`
+help: add `using Std.Agents;` at the top of the file
+
+Checked 2 files: 1 error.

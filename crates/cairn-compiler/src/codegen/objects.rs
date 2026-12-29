@@ -394,7 +394,12 @@ impl<'a> Gen<'a> {
             return;
         };
         if let TypeKind::Named { path, .. } = &x.target.kind {
-            let target = self.full(&path.to_string(), path.span);
+            let target = self.full(&path.to_string(), path.span).to_string();
+            // `extend Std.Time.Duration` is the type the checker took it for.
+            let known = |name: &str| self.syms.types.contains_key(name);
+            let target = crate::check::symbols::std_in_full(&target, known)
+                .filter(|short| known(short))
+                .unwrap_or(target);
             if let Some(ast) = self.type_asts.get_mut(&target) {
                 ast.members.extend(&x.members);
                 return;
@@ -1764,10 +1769,10 @@ impl<'a> Gen<'a> {
                 let n = &def.name;
                 match def.kind {
                     // A type prints under the name it is written with, not its full one.
-                    DefKind::Class | DefKind::Interface => g.string_const(crate::project::short(n)),
+                    DefKind::Class | DefKind::Interface => g.string_const(printed(n)),
                     DefKind::Record => {
                         let s = g.m.struct_index(t);
-                        g.string_const(&format!("{}(", crate::project::short(n)));
+                        g.string_const(&format!("{}(", printed(n)));
                         let fields: Vec<(Option<&str>, Ty)> = def
                             .fields
                             .iter()
@@ -3261,4 +3266,12 @@ pub(super) fn producer_item(decl: &FnDecl, ret: &Ty) -> Option<Ty> {
         Ty::Stream(t) if decl.is_async && decl.body.is_some() => Some((**t).clone()),
         _ => None,
     }
+}
+
+/// What a value of the type `n` is called where it is printed: its short name, and a type of
+/// the library's that gave way to the program's own keeps the one it was given.
+fn printed(n: &str) -> &str {
+    let name = crate::project::short(n);
+    name.strip_prefix(crate::check::std_ns::UNSAID)
+        .unwrap_or(name)
 }

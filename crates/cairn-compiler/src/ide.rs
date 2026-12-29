@@ -420,8 +420,18 @@ impl<'a> Ide<'a> {
         // Types named in annotations (`List<Cell>`, `Cell c`): a name that is a type of
         // this file, isn't something else already, isn't after a dot (a member), isn't
         // where a parameter, field or label is being named, and isn't inside something
-        // generic over a parameter of that name.
+        // generic over a parameter of that name. Nor is it a part of a namespace's, in the
+        // line that opens it: a type may be called `Std`.
         let types = &analysis.syms.types;
+        let opens: Vec<Span> = self
+            .file
+            .decls
+            .iter()
+            .filter_map(|d| match d {
+                TopDecl::Using(_, at) => Some(*at),
+                _ => None,
+            })
+            .collect();
         for (i, t) in self.tokens.iter().enumerate() {
             let TokenKind::Ident(name) = &t.kind else {
                 continue;
@@ -437,7 +447,10 @@ impl<'a> Ide<'a> {
             let generic = found.generic_scopes.iter().any(|(scope, g)| {
                 g == name && scope.start <= t.span.start && t.span.end <= scope.end
             });
-            if !after_dot && !generic {
+            let opened = opens
+                .iter()
+                .any(|at| at.start <= t.span.start && t.span.end <= at.end);
+            if !after_dot && !generic && !opened {
                 add(t.span, Target::Type(name.clone()), &mut out);
             }
         }
@@ -901,6 +914,23 @@ impl<'a> Ide<'a> {
             .collect()
     }
 
+    /// What `t` is, whatever it goes by here, and whether its type is this file's own. A type
+    /// of the library's that gave way to the file's own of that name (`std_ns::ADDED`) has its
+    /// name back once the file's is called something else, and is the same type.
+    fn whose(&self, t: Target) -> (Target, bool) {
+        let own = |n: &String| self.decl(&Target::Type(n.clone())).is_some();
+        let plain = |n: String| match n.strip_prefix(crate::check::std_ns::UNSAID) {
+            Some(name) => name.to_string(),
+            None => n,
+        };
+        match t {
+            Target::Type(n) => (Target::Type(plain(n.clone())), own(&n)),
+            Target::Member(o, n) => (Target::Member(plain(o.clone()), n), own(&o)),
+            Target::Case(o, n) => (Target::Case(plain(o.clone()), n), own(&o)),
+            other => (other, false),
+        }
+    }
+
     /// Checks a rename by doing it: the renamed text is checked, and has to have no new
     /// errors and exactly the names the old text had, each meaning what it meant.
     fn same_meaning_after(
@@ -977,20 +1007,19 @@ impl<'a> Ide<'a> {
             ));
         }
         let after = Ide::new(&renamed, &file, &analysis);
-        let key = |uses: &[(Span, Target)]| {
-            let mut all: Vec<(u32, u32, Target)> = uses
-                .iter()
-                .map(|(s, t)| (s.start, s.end, t.clone()))
-                .collect();
+        let sorted = |mut all: Vec<(u32, u32, Target, bool)>| {
             all.sort_by_key(|u| (u.0, u.1));
             all
         };
-        let expected: Vec<(Span, Target)> = self
-            .uses
-            .iter()
-            .map(|(s, t)| (span_moved(*s), target_moved(t)))
-            .collect();
-        if key(&expected) != key(&after.uses) {
+        let expected = self.uses.iter().map(|(s, t)| {
+            let (s, (now, _)) = (span_moved(*s), after.whose(target_moved(t)));
+            (s.start, s.end, now, self.whose(t.clone()).1)
+        });
+        let found = after.uses.iter().map(|(s, t)| {
+            let (now, own) = after.whose(t.clone());
+            (s.start, s.end, now, own)
+        });
+        if sorted(expected.collect()) != sorted(found.collect()) {
             return Err(format!(
                 "renaming it to `{new_name}` would change what another name means: `{new_name}` is already something else here"
             ));

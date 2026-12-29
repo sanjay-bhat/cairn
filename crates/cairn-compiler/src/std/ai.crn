@@ -42,6 +42,15 @@ record LlmAnswered<T>(T Value);
 /// What a failure carries, as the host writes it: each case has some of these.
 record LlmFailure(string? Why, int? MaxTokens, string? Path, string? Wanted, string? Found, long? RetryAfterMs, string? Budget, int? Status, string? Message);
 
+/// What a program's questions have used so far: how many were sent, the tokens of them and
+/// of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None`
+/// where one was of a model that has no price there, or ended without a word of what it used.
+/// A later `0.1.x` may add to it.
+public record LlmUsed(int Calls, long Tokens, double? Dollars);
+
+/// What comes of an answer while it is written: more of its text, or a tool that is called.
+record LlmPiece(string? Text, string? Tool);
+
 /// Questions to a language model: `await Llm.Ask<Review>(prompt, model: "fast")`,
 /// `await Llm.Text(prompt)`.
 public opaque record Llm() {
@@ -49,7 +58,7 @@ public opaque record Llm() {
     /// An answer that doesn't fit is `Mismatch`, never a value. One that fits can still be
     /// false.
     public static async Result<T, ModelError> Ask<T>(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm {
-        return Llm.Answer<T>((await Llm.Asked(prompt, system, model, Host.JsonSchema<T>(), maxTokens, timeout))?);
+        return Llm.Answer<T>((await Llm.Asked(prompt, system, model, Host.JsonSchema<T>(), maxTokens, timeout, ""))?);
     }
 
     /// The `T` in the text of an answer (`Std.Agents` reads its last one here too).
@@ -66,11 +75,41 @@ public opaque record Llm() {
 
     /// Asks for text, and gives it as the model wrote it.
     public static async Result<string, ModelError> Text(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm
-        => await Llm.Asked(prompt, system, model, "null", maxTokens, timeout);
+        => await Llm.Asked(prompt, system, model, "null", maxTokens, timeout, "");
+
+    /// Asks for text, and gives it as the model writes it, a few words at a time:
+    /// `await foreach (part in Llm.Stream(prompt)) { ... }`. An answer that ends early ends in
+    /// an `Err`, with the whole words that came before; without one, it is whole.
+    ///
+    /// The question is sent when the first of it is waited for, and leaving the loop stops it.
+    public static async Stream<Result<string, ModelError>> Stream(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm {
+        let place = HostLlmPieces();
+        let asked = Llm.Told(place, prompt, system, model, maxTokens, timeout);
+        while (await HostLlmPiece(place) is Some(piece)) {
+            if (piece.Text is Some(text)) {
+                yield Ok(text);
+            }
+        }
+        if (await asked is Err(why)) {
+            yield Err(why);
+        }
+    }
+
+    /// Asks with somewhere for the answer's parts to go, and says when there are no more.
+    private static async Result<string, ModelError> Told(int place, string prompt, string system, string model, int maxTokens, Duration timeout) uses Llm {
+        let came = await Llm.Asked(prompt, system, model, "null", maxTokens, timeout, $",\"pieces\":{place}");
+        await HostLlmWhole(place);
+        return came;
+    }
+
+    /// What the questions of this request have used so far, or of the whole run outside one:
+    /// those an agent asked, and those that gave no answer, too. One that is still being
+    /// answered is among the calls, and what it takes and costs isn't known until it ends.
+    public static LlmUsed Used() uses Llm => HostLlmUsed();
 
     /// Puts the question to the host, and gives the text of its answer.
-    private static async Result<string, ModelError> Asked(string prompt, string system, string model, string schema, int maxTokens, Duration timeout) uses Llm {
-        let request = Llm.Question(prompt, system, model, schema, maxTokens, timeout, "")?;
+    private static async Result<string, ModelError> Asked(string prompt, string system, string model, string schema, int maxTokens, Duration timeout, string more) uses Llm {
+        let request = Llm.Question(prompt, system, model, schema, maxTokens, timeout, more)?;
         return (await HostLlmAsk(request)).MapErr(e => Llm.Failure(e));
     }
 
@@ -117,3 +156,18 @@ public opaque record Llm() {
 
 [Js("ask", module: "cairn:llm", signal: true)]
 async extern Result<string, JsError> HostLlmAsk(string request) uses Llm;
+
+// Where the parts of one answer go as they come: a question that names it puts them there.
+[Js("pieces", module: "cairn:llm")]
+extern int HostLlmPieces() uses Llm;
+
+// The next of them, or `None` when there are no more.
+[Js("piece", module: "cairn:llm", signal: true)]
+async extern LlmPiece? HostLlmPiece(int place) uses Llm;
+
+// There are no more. Waits until they are read, or left.
+[Js("whole", module: "cairn:llm", signal: true)]
+async extern void HostLlmWhole(int place) uses Llm;
+
+[Js("used", module: "cairn:llm")]
+extern LlmUsed HostLlmUsed() uses Llm;

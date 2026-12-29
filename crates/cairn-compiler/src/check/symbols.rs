@@ -400,14 +400,11 @@ impl Symbols {
     }
 }
 
-/// `Std.Json.JsonError` written in full: the name the namespace declares it under
-/// (`JsonError`). `None` for anything else (decision 0081).
-pub(super) fn std_in_full(written: &str) -> Option<&str> {
+/// `Std.Json.JsonError` written in full: the name it goes by here (`JsonError`). `None` for
+/// anything else (decision 0081).
+pub(crate) fn std_in_full(written: &str, known: impl Fn(&str) -> bool) -> Option<String> {
     let (path, name) = written.rsplit_once('.')?;
-    let ns = super::std_ns::NAMESPACES
-        .iter()
-        .find(|ns| ns.path == path)?;
-    ns.names.contains(&name).then_some(name)
+    super::std_ns::in_full(path, name, known)
 }
 
 /// Turns type syntax into `Ty`.
@@ -521,8 +518,9 @@ impl Resolver<'_> {
                 };
                 // `Std.Time.Duration`: a standard namespace's type written in full means
                 // that type, in a file that has opened the namespace (decision 0081).
-                let name = match std_in_full(&written) {
-                    Some(short) if self.type_names.contains_key(short) => short.to_string(),
+                let known = |name: &str| self.type_names.contains_key(name);
+                let name = match std_in_full(&written, known) {
+                    Some(name) if known(&name) => name,
                     _ => name,
                 };
                 let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
@@ -691,8 +689,8 @@ impl Resolver<'_> {
                             );
                         }
                         // One of the standard library's, in a file that hasn't opened it.
-                        if let Some(short) = std_in_full(&written) {
-                            if let Some(ns) = super::std_ns::declaring(short) {
+                        if let Some(short) = std_in_full(&written, |_| false) {
+                            if let Some(ns) = super::std_ns::declaring(&short) {
                                 d = d
                                     .with_label(format!("`{short}` is in `{}`", ns.path))
                                     .with_note(format!(
@@ -1397,6 +1395,12 @@ fn collect_all(
             },
             _ => String::new(),
         };
+        // `extend Std.Time.Duration`: the same type as by its short name (decision 0081).
+        let known = |name: &str| type_names.contains_key(name);
+        let name = match std_in_full(&name, known) {
+            Some(short) if known(&short) => short,
+            _ => name,
+        };
         let Some(def) = symbols.types.get_mut(&name) else {
             if type_names.contains_key(&name) {
                 continue;
@@ -1460,7 +1464,9 @@ fn collect_all(
         };
         // One of the library's that may gain a member in a later `0.1.x`, which a program's
         // own of that name would stand in the way of (decision 0114).
-        if super::std_ns::may_grow(def.span, &def.name) && !super::std_ns::is_std(x.target.span) {
+        let short = def.name.strip_prefix(super::std_ns::UNSAID);
+        let short = short.unwrap_or(&def.name);
+        if super::std_ns::may_grow(def.span, short) && !super::std_ns::is_std(x.target.span) {
             diags.push(
                 Diagnostic::error(
                     "C0307",

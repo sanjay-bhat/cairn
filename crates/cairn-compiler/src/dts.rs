@@ -493,7 +493,8 @@ impl Ts<'_> {
             .get(key)
             .get("name")
             .as_str()
-            .map(str::to_string)
+            // One of the library's beside the program's own of that name: `Std_Agents_ChatPart`.
+            .map(crate::check::std_ns::said_in_full)
             .unwrap_or_else(|| {
                 key.split('<')
                     .next()

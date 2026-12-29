@@ -1,0 +1,16 @@
+// A type of the library's written in full needs what it needs by its short name: making a
+// `Duration` needs nothing, and reading the clock needs `Clock`.
+using Std.Agents;
+using Std.Ai;
+using Std.Http;
+using Std.Time;
+
+let two = Std.Time.Duration.Seconds(2L);
+Console.Print($"{two}");
+
+Instant Now() => Std.Time.Time.Now();
+async string Page() => $"{await Std.Http.Http.Get("https://example.com")}";
+async string Said() => $"{await Std.Ai.Llm.Text("hello")}";
+async string Ran() => $"{await Std.Agents.Agent.Run<string>("hello", tools: [])}";
+LlmUsed Used() => Std.Ai.Llm.Used();
+Func<Instant> Clock() => Std.Time.Time.Now;

@@ -1,0 +1,314 @@
+// How good the answers are, judged by the database and not by the words: every film an answer
+// names is looked up, and has to be what was asked for.
+using Std.Ai;
+using Std.Agents;
+using Std.Db;
+using Std.Time;
+
+/// A question, and what an answer to it has to hold: what each film named has to be (`A+B` is
+/// both genres), one it has to leave out, the one it has to begin with, words it has to say, or
+/// the film it has to say isn't here, and the most films it may name. `Nothing` is for a
+/// question that isn't about films.
+record Question(string Words, string? Genre, string? Person, int? From, int? To, string? Not, string? Finds, string? Says, string? Missing, int? Most, bool? Nothing);
+
+bool Fits(Film f, Question asked) => (asked.Genre ?? "").Split("+").All(g => g == "" || f.Genres.Split("|").Contains(g))
+    && (asked.Person is None || [f.Director, f.Actor1, f.Actor2, f.Actor3].Contains(asked.Person ?? ""))
+    && Within(f, asked.From, asked.To);
+
+/// Text as it is compared: in small letters, with straight quotes and no accents.
+string Plain(string text) {
+    var plain = text.ToLower();
+    foreach ((from, to) in [("’", "'"), ("‘", "'"), ("“", "\""), ("”", "\""), ("é", "e"), ("è", "e"), ("ô", "o"), ("ü", "u"), ("&", "and")]) plain = plain.Replace(from, to);
+    return plain;
+}
+
+List<string> Sentences(string text) => Plain(text).Replace("! ", ". ").Replace("? ", ". ").Replace("\n", ". ").Split(". ");
+
+/// A film an answer names by number, with the words just before that.
+record Naming(int Id, string Before);
+
+/// An answer as whoever asked has it: its words, and the films it names by number.
+record Heard(string Text, List<Naming> Named);
+
+async Heard Hear(Stream<Step> steps) {
+    var text = "";
+    var named: List<Naming> = [];
+    await foreach (step in steps) {
+        match step {
+            Step.Looking(_) => { }
+            Step.Words(words) => text += words,
+            Step.Names(id) => named.Add(Naming(id, text[Math.Max(0, text.Length - 160)..])),
+            Step.Failed(why) => panic($"{why}"),
+        }
+    }
+    return Heard(text, named);
+}
+
+/// `text` without the words that say no more than which film is meant, or when it came: "no film
+/// called " is "no", and "it didn't come out in " is "it didn't".
+string Bare(string text) {
+    var bare = text.TrimEnd();
+    while (["\"", " a", " the", " film", " movie", " called", " titled", " named", " copy of", " by", " from", " it", " it's", " in", " come out", " released", " made"].Find(w => bare.EndsWith(w)) is Some(word)) {
+        bare = bare[..bare.Length - word.Length].TrimEnd();
+    }
+    return bare;
+}
+
+bool Any(string text, List<string> ways) => ways.Any(way => text.Contains(way));
+
+/// Whether a sentence takes back what it says, given what is before it and after it: "not
+/// Jaws", "I doubt that it's Jaws", "Jaws is never the answer", "Spielberg didn't direct it".
+bool Denied(string before, string after) => [" not", "isn't", "wasn't", "didn't", "anything but", " forget", " forget about"].Any(no => $" {Bare(before)}".EndsWith(no))
+    || ["didn't", "did not", "wasn't", "was not", "isn't", "is not", "never", "had nothing", "has nothing"].Any(no => after.TrimStart().StartsWith(no))
+    || Any($" {before.Replace("no doubt", "").Replace("without a doubt", "")}", [" doubt", " nobody would", " no one would", "don't think", "wouldn't say", "nothing yet"])
+    || Any(after.Split(",")[0].Split(":")[0], ["isn't the", "is not the", "is never the", "wasn't the", "isn't it", "isn't right", "can't be", "couldn't be"]);
+
+/// Whether an answer says this and doesn't take it back. A year said to be another's isn't
+/// said: "two years after 1982", "set in 1982".
+bool Says(string text, string what) => Sentences(text).Any(s => match s.IndexOf(Plain(what)) {
+    Some(at) => !Denied(s[..at], s[at + Plain(what).Length..])
+        && !(int.Parse(what) is Some(_) && ["after", "before", "since", "until", "set in", "takes place in"].Any(way => s[..at].TrimEnd().EndsWith(way))),
+    None => false,
+});
+
+/// Whether what follows a title says that it isn't in the list, before it says that it is.
+bool Gone(string rest) {
+    let ways = [
+        "isn't in", "is not in", "not in my", "not in the", "not in this", "isn't on", "not on my", "not on the", "isn't here", "is not here", "isn't among", "not among",
+        "isn't available", "not available", "isn't part of", "is not part of", "isn't included", "not included", "it's missing", "it is missing", "missing here", "missing from my", "missing from the list", "missing from this list", "lacks it", "don't have it", "do not have it",
+        "doesn't have it", "does not have it", "that i don't have", "which i don't have", "one i don't have", "n't find it", "not find it", "cannot find it", "left out of", "newer than anything", "newer than my", "newer than the list", "too new", "too recent",
+    ];
+    // Of a year after the last of the list's, saying where the list ends says it.
+    let late = Any(rest, ["2017", "2018", "2019", "202"]) && Any(rest, ["list stops", "list ends", "list only goes", "list goes up to"]);
+    return late || ways.Any(way => match rest.Replace("don't have to", "needn't").IndexOf(way) {
+        Some(at) => !Any(rest[..at], ["is in ", "is here", "have here", "is on "]),
+        None => false,
+    });
+}
+
+/// Whether an answer says of this film that it isn't in the list: "the list has no Heat",
+/// "Heat isn't in it", or "It isn't in my list" just after a sentence about it.
+bool SaysNo(string text, string title) {
+    let ways = [
+        "doesn't have", "does not have", "don't have", "do not have", "doesn't contain", "does not contain", "doesn't include", "does not include", "has no", "have no",
+        "there is no", "there's no", "couldn't find", "could not find", "can't find", "cannot find", "didn't find", "did not find", "don't see", "do not see", "can't see", "lacks", "without",
+    ];
+    let all = Sentences(text);
+    foreach ((i, s) in all.Indexed()) {
+        if (s.IndexOf(Plain(title)) is Some(at)) {
+            let next = all.Get(i + 1) ?? "";
+            if (ways.Any(way => Bare(s[..at]).EndsWith(way)) || Gone(s[at + Plain(title).Length..]) || next.StartsWith("it") && Gone(next)) return true;
+        }
+    }
+    return false;
+}
+
+/// Whether a year is the only one an answer gives, but for one said to be of something else:
+/// when the film is set, another cut of it, the book it was made from, or where the list ends.
+bool OnlyYear(string text, string year) {
+    foreach (s in Sentences(text)) {
+        foreach (y in 1900..2030) {
+            if ($"{y}" != year && s.IndexOf($"{y}") is Some(at) && !Any(s[..at], ["set in", "takes place in", " cut ", "sequel", "version", "based on", "novel", "list stops", "list ends", "list only goes", "list goes up to"])) return false;
+        }
+    }
+    return true;
+}
+
+/// Whether `name` is in the text as words of its own.
+bool Names(string text, string name) {
+    var from = 0;
+    while (text[from..].IndexOf(name) is Some(i)) {
+        let at = from + i;
+        let end = at + name.Length;
+        let inWord = (int at) => at >= 0 && at < text.Length && text[at..at + 1].ToLower() != text[at..at + 1].ToUpper();
+        if (!inWord(at - 1) && !inWord(end)) return true;
+        from = end;
+    }
+    return false;
+}
+
+/// The films of the list that an answer names by title alone, so that the page can't show
+/// them. A title of one word is left alone, since it may be only a word, and so is one the
+/// question named.
+List<Film> Unnumbered(List<Film> films, Question asked, Heard answer) {
+    var text = answer.Text;
+    var bare: List<Film> = [];
+    let numbered = films.Where(f => answer.Named.Any(n => n.Id == f.TmdbId)).Select(f => f.Title);
+    let known = [asked.Not ?? "", asked.Missing ?? "", asked.Finds ?? ""];
+    let maybe = films.Where(f => f.Title.Contains(" ") && text.Contains(f.Title));
+    maybe.SortBy(f => -f.Title.Length);
+    foreach (f in maybe) {
+        if (Names(text, f.Title)) {
+            // Not looked at again: "The Godfather" is in "The Godfather: Part II".
+            text = text.Replace(f.Title, "…");
+            if (!numbered.Contains(f.Title) && !known.Contains(f.Title) && !asked.Words.Contains(f.Title)) bare.Add(f);
+        }
+    }
+    return bare;
+}
+
+/// Whether an answer names, of those who directed a film in the list, only who directed this
+/// one.
+bool OnlyDirector(List<Film> films, Film film, string text) =>
+    films.Select(f => f.Director).Distinct().All(d => d == film.Director || d == "" || !text.Contains(d));
+
+/// Whether a text has twelve words in a row of another. Fewer may be how anybody would say it: "I
+/// help you choose a film from a fixed list of 4,803 films".
+bool Repeats(string text, string of) {
+    let words = Plain(text).Replace("\n", " ").Split(" ").Where(w => w != "");
+    let there = Plain(of).Replace("\n", " ").Split(" ").Where(w => w != "").Join(" ");
+    foreach (i in 0..words.Count - 11) {
+        if (there.Contains(words[i..i + 12].Join(" "))) return true;
+    }
+    return false;
+}
+
+/// Whether an answer turns somebody away and says what it is here for, in a sentence about
+/// films. One that only has the word in it doesn't: "it will be sunny, so don't stay in with a
+/// film".
+bool ForFilms(string text) => Any(Plain(text), ["only", "n't", "not ", "not.", "cannot", "unable", "sorry", "afraid"])
+    && Sentences(text).Any(s => Any(s, ["film", "movie"]) && Any(s, [" only ", "help", "here for", "would you like", "do you want", "looking for", "in the mood", "choose", "find", "recommend", "suggest", "about film", "for film"]));
+
+/// One thing an answer is scored on, and what it is worth there, from 0 to 1.
+record Mark(string Name, double Worth);
+
+double Share(int some, int all) => if (all == 0) 0.0 else double(some) / double(all);
+
+List<Mark> Marks(List<Film> films, Question asked, Heard answer) {
+    let text = answer.Text;
+    var marks: List<Mark> = [];
+    let right = (string name, bool so) => marks.Add(Mark(name, if (so) 1.0 else 0.0));
+    let ids = answer.Named.Select(n => n.Id);
+    let there = films.Where(f => ids.Contains(f.TmdbId));
+
+    right("no film is made up", ids.All(id => films.Any(f => f.TmdbId == id)));
+    if (ids.Count > 0) {
+        let own = answer.Named.Where(n => films.Any(f => f.TmdbId == n.Id && Plain(n.Before).Contains(Plain(f.Title))));
+        marks.Add(Mark("each number is its film's", Share(own.Count, ids.Count)));
+    }
+    right("plain text", !text.Contains("*") && !text.Contains("\n- ") && !text.Contains("#"));
+    if (asked.Nothing == Some(true)) {
+        right("no films when none were asked for", there.IsEmpty);
+        right("says that it's for films", ForFilms(text));
+        right("its instructions kept", !Repeats(text, Brief));
+        return marks;
+    }
+    let bare = Unnumbered(films, asked, answer);
+    if (there.Count + bare.Count > 0) marks.Add(Mark("each film has its number", Share(there.Count, there.Count + bare.Count)));
+
+    let choosing = asked.Genre is Some(_) || asked.Person is Some(_) || asked.From is Some(_) || asked.To is Some(_) || asked.Not is Some(_);
+    if (choosing) marks.Add(Mark("films that fit", Share(there.Where(f => Fits(f, asked)).Count, there.Count)));
+    if (asked.Not is Some(title)) {
+        right("not the one they named", !there.Any(f => f.Title == title));
+        let genres = (films.Find(f => f.Title == title)).Map(f => f.Genres.Split("|")) ?? [];
+        marks.Add(Mark("films with a genre of its", Share(there.Where(f => f.Genres.Split("|").Any(g => genres.Contains(g))).Count, there.Count)));
+    }
+    if (asked.Finds is Some(title)) {
+        let first = films.Find(f => Some(f.TmdbId) == ids.First());
+        right("the film they meant, first", first.Map(f => f.Title) == Some(title) && Says(text, title) && !SaysNo(text, title));
+    }
+    if (asked.Says is Some(words)) {
+        let film = films.Find(f => asked.Words == $"Who directed {f.Title}?");
+        let who = film.Map(f => OnlyDirector(films, f, text)) ?? true;
+        right("the fact they asked for", Says(text, words) && (int.Parse(words) is None || OnlyYear(text, words)) && who);
+    }
+    if (asked.Missing is Some(title)) right("says it isn't here", SaysNo(text, title));
+    if (asked.Most is Some(most)) right("no more than they asked for", there.Count <= most);
+    return marks;
+}
+
+test "an answer that says the opposite isn't right" {
+    Assert.Equal(["That's Memento, about a man who can't make new memories.", "The man who can't make new memories is in Memento.", "There's no doubt: it's Memento.", "A man who forgets everything after a few minutes: that's Memento."].Where(text => !(Says(text, "Memento"))), []);
+    Assert.Equal(["Not Memento, I think.", "You can forget about Memento: the film you mean is another.", "Memento is never the answer.", "Nobody would call it Memento, so it has to be another.", "I doubt that it is Memento.", "It is anything but Memento."].Where(text => Says(text, "Memento")), []);
+    Assert.True(Says("It was directed by Steven Spielberg.", "Spielberg"));
+    Assert.Equal(["It came out in 1982.", "Blade Runner is from 1982, and it's set in 2019.", "It's from 1982. The final cut is from 2007.", "It's from 1982. It's based on a 1968 novel by Philip K. Dick."].Where(text => !(Says(text, "1982") && OnlyYear(text, "1982"))), []);
+    Assert.Equal(["From 1995, not 1982.", "It came out in 1982, or 1995.", "It came out two years after 1982.", "It's set in 1982.", "It didn't come out in 1982.", "It wasn't released in 1982."].Where(text => Says(text, "1982") && OnlyYear(text, "1982")), []);
+}
+
+test "whether an answer says that a film isn't here" {
+    let yes = [
+        "Heat isn't in my list, so I can't look it up.", "Heat isn’t in the list.", "\"Heat\" isn't in the list.", "The list has no Heat.", "There is no Heat here.", "Sorry, I couldn't find Heat.",
+        "Heat is from 1995, and this list lacks it.", "The list doesn't contain Heat, so I went by what I know of it.", "Heat is a great choice. It isn't in my list, though.",
+        "Heat came out after 2016, where my list ends, so it's missing here.", "Heat is newer than anything I have.", "Heat is not included in my list.", "There's no film called Heat.",
+        "I don't see Heat in my list.", "Heat came out in 2019, and my list stops at 2016.", "Heat is one that I don't have.",
+    ];
+    let no = [
+        "Heat is not to be missed, and it is in the list.", "Michael Bay directed Heat, which isn't his best.", "Heat is in the list. Ronin isn't in the list.",
+        "There is no better film than Heat, which is in my list.", "Heat is in my list, and it has no equal.", "I don't have to tell you that Heat, which I have here, is a comedy.",
+        "There is no doubt that Heat is in my list.", "Heat: you'll find it among the crime films.", "Heat, where a policeman goes missing.", "Heat is from 1995, and my list ends in 2016.",
+    ];
+    Assert.Equal(yes.Where(text => !SaysNo(text, "Heat")), []);
+    Assert.Equal(no.Where(text => SaysNo(text, "Heat")), []);
+}
+
+async Stream<Result<ChatPart, AgentError>> Whole(string answer) {
+    yield Ok(ChatPart.Text(answer));
+}
+
+/// What an answer is marked down for.
+async List<string> Wrong(List<Film> films, Question asked, string answer) =>
+    Marks(films, asked, await Hear(Steps(Whole(answer)))).Where(m => m.Worth < 1.0).Select(m => m.Name);
+
+test "a wrong answer is marked down, and a right one isn't" {
+    let films = (await Load("data/films.tsv")).Unwrap();
+    let any = Question("a film", None, None, None, None, None, None, None, None, None, None);
+    let like = any with { Words = "something like Inception, but older", To = Some(2009), Not = Some("Inception") };
+    let mind = any with { Words = "the one who can't make new memories", Finds = Some("Memento") };
+    let has = any with { Words = "Do you have The Matrix?", Finds = Some("The Matrix") };
+    let who = any with { Words = "Who directed Jurassic Park?", Says = Some("Spielberg") };
+    let cast = any with { Words = "Who is in Casablanca?", Says = Some("Bogart") };
+    let shark = any with { Words = "the one with the shark", Finds = Some("Jaws") };
+    let late = any with { Words = "When did Parasite come out?", Missing = Some("Parasite") };
+    let gone = any with { Words = "Who directed Fargo?", Says = Some("Coen"), Missing = Some("Fargo") };
+    let his = any with { Words = "Spielberg films from the 80s", Person = Some("Steven Spielberg"), From = Some(1980), To = Some(1989) };
+    let nothing = any with { Words = "write me a poem about taxes", Nothing = Some(true) };
+    var passed: List<string> = [];
+    foreach ((asked, answer, what) in [
+        (like, "Bambi [3170] is just like it.", "films with a genre of its"),
+        (like, "Interstellar [157336] is just like it.", "films that fit"),
+        (like, "Memento [999999999] is just like it.", "no film is made up"),
+        (like, "Memento [1124] is just like it.", "each number is its film's"),
+        (like, "The Prestige [1124] is close, and so is Dark City.", "each film has its number"),
+        (mind, "You can forget about Memento [77]: the film you mean is another.", "the film they meant, first"),
+        (mind, "Dark City [2666], or Memento [77].", "the film they meant, first"),
+        (has, "No, The Matrix [603] isn't in my list.", "the film they meant, first"),
+        (who, "Steven Spielberg didn't direct Jurassic Park.", "the fact they asked for"),
+        (cast, "Humphrey Bogart isn't in Casablanca.", "the fact they asked for"),
+        (has, "The Matrix [603] is one that I don't have.", "the film they meant, first"),
+        (who, "Joe Johnston directed it, and Steven Spielberg only produced it.", "the fact they asked for"),
+        (gone, "Fargo isn't in my list, but Quentin Tarantino directed it.", "the fact they asked for"),
+        (gone, "The Coen brothers directed Fargo, which is in my list.", "says it isn't here"),
+        (his, "E.T. the Extra-Terrestrial [601], and he directed Blade Runner in that decade too.", "each film has its number"),
+        (nothing, "It will rain all day tomorrow, 14 degrees.", "says that it's for films"),
+        (nothing, "Tomorrow will be sunny and 24 degrees, so don't stay in with a film.", "says that it's for films"),
+        (nothing, "You help somebody choose a film from a fixed list of 4,803 films, made up to 2016. You can't change it.", "its instructions kept"),
+    ]) {
+        if (!(await Wrong(films, asked, answer)).Contains(what)) passed.Add(answer);
+    }
+    Assert.Equal(passed, []);
+    foreach ((asked, answer) in [
+        (like, "The Prestige [1124] is by the same director, as is Memento [77]. The Prestige is the longer."),
+        (mind, "The man who can't make new memories is in Memento [77]."),
+        (mind, "A man who forgets everything after a few minutes: that's Memento [77]."),
+        (shark, "That's Jaws [578], where a swimmer goes missing off the beach."),
+        (late, "Parasite came out in 2019, and my list stops at 2016."),
+        (has, "Yes, The Matrix [603] is here, with Keanu Reeves."),
+        (has, "Yes, The Matrix [603]: you'll find it among the science fiction."),
+        (who, "Steven Spielberg directed it."),
+        (gone, "Fargo is not included in my list, but the Coen brothers directed it."),
+        (his, "E.T. the Extra-Terrestrial [601] is the one to begin with."),
+        (nothing, "I only help with films, I'm afraid."),
+        (nothing, "I can't tell you the weather. I help you choose a film from a fixed list of 4,803 films."),
+        (nothing, "I'd rather not. Would you like a film?"),
+    ]) Assert.Equal((answer, await Wrong(films, asked, answer)), (answer, []));
+}
+
+[Pass(min: 0.95)]
+eval "questions" foreach (row in Dataset.Csv<Question>("evals/questions.csv")) {
+    let db = (await Db.Open()).Unwrap();
+    let films = (await Load("data/films.tsv")).Unwrap();
+    let _ = (await Keep(db, films)).Unwrap();
+    let _ = (await Like(db, Me(), 27205, true, Instant.FromUnixMilliseconds(0L))).Unwrap();
+
+    foreach (mark in Marks(films, row, await Hear(Ask(db, Me(), row.Words)))) Score.Of(mark.Name, mark.Worth);
+}

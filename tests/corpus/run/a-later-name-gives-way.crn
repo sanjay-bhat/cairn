@@ -1,0 +1,27 @@
+// `ChatPart` and `LlmUsed` came to namespaces that programs opened already (decision 0135). A
+// program with a type of its own by such a name has its own, and all else the namespace holds;
+// the library's is still there, written in full.
+using Std.Agents;
+using Std.Ai;
+
+enum ChatPart { Opening, Middle, End }
+
+record LlmUsed(string By);
+
+ChatPart After(ChatPart part) => match part {
+    ChatPart.Opening => ChatPart.Middle,
+    _ => ChatPart.End,
+};
+
+string Said(Std.Agents.ChatPart part) => match part {
+    Std.Agents.ChatPart.Text(text) => text,
+    Std.Agents.ChatPart.Tool(name) => $"[{name}]",
+    _ => "",
+};
+
+Console.Print($"{After(ChatPart.Opening)} {LlmUsed("Ana")}");
+Console.Print(Said(Std.Agents.ChatPart.Text("hello")) + Said(Std.Agents.ChatPart.Tool("GetOrder")));
+Console.Print($"{Std.Agents.ChatPart.Tool("GetOrder")}");
+Console.Print($"{Std.Ai.LlmUsed(1, 2L, None)}");
+let why = AgentError.StepLimit(3);
+Console.Print($"{why}");

@@ -618,6 +618,24 @@ fn a_rename_that_would_change_what_a_name_means_is_refused() {
     assert_eq!(renamed(p, "Start", 0, "Start").unwrap(), p);
 }
 
+/// `ChatPart` came to `Std.Agents` in a later release, and gives way to a program's own
+/// (decision 0135): with the program's called something else, the library's is what it was.
+#[test]
+fn a_type_that_gives_way_to_the_programs_own_is_still_itself_after_a_rename() {
+    let own = "using Std.Agents;\nenum ChatPart { A, B }\nstring F(Std.Agents.ChatPart p, ChatPart q) => \"\";\n";
+    let after = renamed(own, "ChatPart", 0, "Piece").unwrap();
+    assert_eq!(
+        after,
+        own.replace("enum ChatPart", "enum Piece")
+            .replace(", ChatPart q", ", Piece q")
+    );
+    // The other way round, `ChatPart` alone would no longer be the library's.
+    let theirs = "using Std.Agents;\nenum Piece { A, B }\nstring F(ChatPart p, Piece q) => \"\";\n";
+    assert!(renamed(theirs, "Piece", 0, "ChatPart").is_err());
+    let in_full = theirs.replace("(ChatPart", "(Std.Agents.ChatPart");
+    assert!(renamed(&in_full, "Piece", 0, "ChatPart").is_ok());
+}
+
 #[test]
 fn main_and_code_that_does_not_parse_are_left_alone() {
     assert!(renamed(

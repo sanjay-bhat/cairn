@@ -1,0 +1,69 @@
+// The films in the database, where the page's program and its agent look for them.
+
+using Std.Db;
+using Std.Time;
+
+record Total(long N);
+
+/// How many films the database has.
+public async Result<long, DbError> Kept(Db db) uses Db.Read
+    => (await db.First<Total>($"select count(*) as n from films")).Map(found => found?.N ?? 0L);
+
+/// Puts these films in the database, all of them or none, and says how many.
+public async Result<int, DbError> Keep(Db db, List<Film> films) uses Db {
+    return (await db.Transaction(tx => Save(tx, films)))?;
+}
+
+async Result<int, DbError> Save(Db tx, List<Film> films) uses Db {
+    foreach ((place, f) in films.Indexed()) {
+        (await tx.Execute($"""
+            insert into films (id, place, title, genres, keywords, director, actor1, actor2, actor3, year, average, votes)
+            values ({f.TmdbId}, {place}, {f.Title}, {f.Genres}, {f.PlotKeywords}, {f.Director}, {f.Actor1}, {f.Actor2}, {f.Actor3}, {f.Year}, {f.VoteAverage}, {f.VoteCount})
+            """))?;
+    }
+    return Ok(films.Count);
+}
+
+record Row(int Id, string Title, string Genres, string Keywords, string Director, string Actor1, string Actor2, string Actor3, int Year, double Average, int Votes);
+
+/// Every film, in the file's order.
+public async Result<List<Film>, DbError> All(Db db) uses Db.Read {
+    let rows = (await db.Query<Row>($"""
+        select id, title, genres, keywords, director, actor1, actor2, actor3, year, average, votes
+        from films order by place
+        """))?;
+    return Ok(rows.Select(FromRow));
+}
+
+Film FromRow(Row r) => Film(r.Id, r.Title, r.Genres, r.Keywords, r.Director, r.Actor1, r.Actor2, r.Actor3, r.Year, r.Average, r.Votes);
+
+/// The film of this number, if there is one.
+public async Result<Film?, DbError> One(Db db, int id) uses Db.Read
+    => (await db.First<Row>($"""
+        select id, title, genres, keywords, director, actor1, actor2, actor3, year, average, votes
+        from films where id = {id}
+        """)).Map(row => row.Map(FromRow));
+
+/// The films somebody likes, the newest first.
+public async Result<List<Film>, DbError> Liked(Db db, Person who) uses Db.Read
+    => (await db.Query<Row>($"""
+        select f.id, title, genres, keywords, director, actor1, actor2, actor3, year, average, votes
+        from liked l join films f on f.id = l.film_id
+        where l.person_id = {who} order by l.since desc, f.place
+        """)).Map(rows => rows.Select(FromRow));
+
+/// Notes that somebody likes a film, or no longer does. `false` where there is no such film.
+public async Result<bool, DbError> Like(Db db, Person who, int film, bool likes, Instant now) uses Db {
+    if (!likes) {
+        (await db.Execute($"delete from liked where person_id = {who} and film_id = {film}"))?;
+        return Ok(true);
+    }
+    return match await db.Execute($"""
+        insert into liked (person_id, film_id, since) values ({who}, {film}, {now.UnixMilliseconds})
+        on conflict (person_id, film_id) do nothing
+        """) {
+        Ok(_) => Ok(true),
+        Err(DbError.BrokenReference) => Ok(false),
+        Err(why) => Err(why),
+    };
+}

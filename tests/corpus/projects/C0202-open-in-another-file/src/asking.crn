@@ -1,0 +1,3 @@
+public string Greeting() => "hello";
+
+public async Result<string, AgentError> Said() uses Llm, Agent => await Agent.Text("hello");

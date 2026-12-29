@@ -1,0 +1,12 @@
+// What `chat.Stream` gives may gain a case in a later 0.1.x, and it is the library's though
+// this program has a `ChatPart` too (decision 0135).
+using Std.Agents;
+
+enum ChatPart { Opening, End }
+
+string Said(Std.Agents.ChatPart part) => match part {
+    Std.Agents.ChatPart.Text(text) => text,
+    Std.Agents.ChatPart.Tool(name) => name,
+};
+
+Console.Print(Said(ChatPart.Opening));

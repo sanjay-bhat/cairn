@@ -1,0 +1,37 @@
+test "a film's number is taken out of what is said, with the space before it" {
+    Assert.Equal(Parted("Memento, then Solaris.", [77, 593], ""), Part("Memento [77], then Solaris [593]."));
+    Assert.Equal(Parted("[sic] a [b] [] [1.5]", [], ""), Part("[sic] a [b] [] [1.5]"));
+    Assert.Equal(Parted("Memento, or M", [77], ""), Part("**Memento** [77], or *M*"));
+    Assert.Equal(Parted("", [], ""), Part(""));
+}
+
+/// The whole of an answer that came in these parts.
+Parted Whole(List<string> parts) {
+    var text = "";
+    var films: List<int> = [];
+    var rest = "";
+    foreach (p in parts) {
+        let parted = Part(rest + p);
+        text += parted.Text;
+        parted.Films.ForEach(f => films.Add(f));
+        rest = parted.Rest;
+    }
+    return Parted(text, films, rest);
+}
+
+test "it comes to the same however the answer was cut up" {
+    let answer = "Try Memento [77] or [so], then  Solaris [593]. [a";
+    let whole = Whole([answer]);
+    Assert.Equal([77, 593], whole.Films);
+    foreach (i in 0..answer.Length + 1) {
+        foreach (j in i..answer.Length + 1) {
+            Assert.Equal(whole, Whole([answer[..i], answer[i..j], answer[j..]]));
+        }
+    }
+}
+
+test "what might be the start of a number waits for the rest" {
+    Assert.Equal(Parted("Memento", [], " [7"), Part("Memento [7"));
+    Assert.Equal(Parted("Memento", [], " "), Part("Memento "));
+    Assert.Equal(Parted("Memento [1234567890123", [], ""), Part("Memento [1234567890123"));
+}

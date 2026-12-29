@@ -104,8 +104,24 @@ fn a_program_that_reads_its_input_is_not_an_agents_server() {
     assert!(err.contains("`--listen stdio`"), "{err}");
 }
 
-/// `apps/films` reads its films from a file and the titles from its command line (Phase 7,
-/// milestone 1), and its tests read the copy they are given.
+/// Copies `from`, a folder, to `to`.
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let (at, name) = (entry.path(), entry.file_name());
+        // The database of whoever uses the app here.
+        if name == "store" {
+            continue;
+        }
+        match at.is_dir() {
+            true => copy(&at, &to.join(name)),
+            false => drop(std::fs::copy(&at, to.join(name)).unwrap()),
+        }
+    }
+}
+
+/// `apps/films` reads its films from a file the first time, and from its database after that,
+/// and the titles from its command line (Phase 7, milestones 1 and 4). A title asks no model.
 #[test]
 fn the_film_recommender_reads_its_films_and_its_titles() {
     let Some(_) = node() else {
@@ -117,23 +133,27 @@ fn the_film_recommender_reads_its_films_and_its_titles() {
         films(".") == films("tests/files"),
         "the copy its tests read isn't the app's own: copy it again"
     );
+    let dir = std::env::temp_dir().join(format!("cairn-films-{}", std::process::id()));
+    copy(&app, &dir);
     let cairn = |args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
             .args(args)
-            .current_dir(&app)
+            .current_dir(&dir)
+            .env("ANTHROPIC_API_KEY", "sk_demo_never_sent")
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
         assert!(out.status.success(), "{args:?}\n{said}");
         said
     };
-    let said = cairn(&[
-        "run",
-        "--",
-        "  toy STORY",
-        "--grant",
-        "qqqqqqqqqqqqqqqqqqqq",
-    ]);
+    cairn(&["db", "migrate", "--apply"]);
+    let titles = ["  toy STORY", "--grant", "qqqqqqqqqqqqqqqqqqqq"];
+    let ask = [&["run", "--"][..], &titles[..]].concat();
+    let first = cairn(&ask);
+    let kept = "4803 films are in the database now.\n";
+    assert!(first.starts_with(kept), "{first}");
+    let said = cairn(&ask);
+    assert_eq!(first.strip_prefix(kept), Some(&said[..]));
     assert!(
         said.starts_with("Recommendations for: Toy Story (1995)\n"),
         "{said}"
@@ -143,6 +163,5 @@ fn the_film_recommender_reads_its_films_and_its_titles() {
         "{said}"
     );
     assert_eq!(said.matches("Recommendations for: ").count(), 1, "{said}");
-    let tests = cairn(&["test", "tests/titles.crn"]);
-    assert!(tests.contains("5 tests: all passed."), "{tests}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -1,0 +1,57 @@
+-- claude
+hello: Hi |there, |Ana.  LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+in one byte at a time: Più| 🙂🙂 |ok  LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+the key: my key is |*** and that is |it  LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+the key, and no more: my key is |***  LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+nothing:   LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+whole: All| at| once.  LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+cut off: This goes |<CutOff(MaxTokens: 100)>  LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+refused: <Refused(Why: "the model declined, and didn't say why")>  LlmUsed(Calls: 1, Tokens: 15, Dollars: Some(0.00002))
+too busy at once: <Busy(RetryAfter: Some(7s))>  LlmUsed(Calls: 1, Tokens: 0, Dollars: Some(0))
+too busy half way: This |<Busy(RetryAfter: None)>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+gone half way: This |<Unreachable(Why: "the connection ended before the answer did")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+quiet half way: This |<Unreachable(Why: "no answer came in 2000 ms")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+never says it is done: This |<Unreachable(Why: "the answer doesn't say why it stopped")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+garbage: This |<Unreachable(Why: "the answer isn't in the form a model's is")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+-- openai
+hello: Hi |there, |Ana.  LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+in one byte at a time: Più| 🙂🙂 |ok  LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+the key: my key is |*** and that is |it  LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+the key, and no more: my key is |***  LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+nothing:   LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+whole: All| at| once.  LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+cut off: This goes |<CutOff(MaxTokens: 100)>  LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+refused: <Refused(Why: "the provider's filter stopped the answer")>  LlmUsed(Calls: 1, Tokens: 15, Dollars: None)
+too busy at once: <Busy(RetryAfter: Some(7s))>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+too busy half way: This |<Busy(RetryAfter: None)>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+gone half way: This |<Unreachable(Why: "the connection ended before the answer did")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+quiet half way: This |<Unreachable(Why: "no answer came in 2000 ms")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+never says it is done: This |<Unreachable(Why: "the answer doesn't say why it stopped")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+garbage: This |<Unreachable(Why: "the answer isn't in the form a model's is")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+never read: nothing was asked 0
+the first two: Ok("word ")|Ok("word ")
+who left: 1
+left while a tool ran, and nothing kept of it: yes
+still there: Ok("Hi ")
+-- a conversation, claude
+hello: ["Hi |there, |Ana."], then Ok("Hi there, Ana.")
+where is order one: ["Let me look. |[GetOrder]|It |is a |lid."], then Ok("Hi there, Ana.")
+ask the helper: ["[Helper]|He |says |hi."], then Ok("Hi there, Ana.")
+look, then break: ["[GetOrder]|<Model(Why: Unreachable(Why: \"the connection ended before the answer did\"))>"], then Ok("Hi there, Ana.")
+never stops: ["[GetOrder]|[GetOrder]|<StepLimit(Steps: 3)>"], then Ok("Hi there, Ana.")
+too busy half way, where is order one: ["This |<Model(Why: Busy(RetryAfter: None))>", "Let me look. |[GetOrder]|It |is a |lid."], then Ok("Hi there, Ana.")
+left after one part: ["Let me look. "], then Ok("Hi there, Ana.")
+kept: [{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig"},{"type":"text","text":"Let me look. "},{"type":"tool_use","id":"toolu_N_0","name":"GetOrder","input":{"id":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_N_0","content":"\"order 1 is a lid\""}]},{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"sig"},{"type":"text","text":"It is a lid."}]}]
+-- a conversation, openai
+hello: ["Hi |there, |Ana."], then Ok("Hi there, Ana.")
+where is order one: ["Let me look. |[GetOrder]|It |is a |lid."], then Ok("Hi there, Ana.")
+ask the helper: ["[Helper]|He |says |hi."], then Ok("Hi there, Ana.")
+look, then break: ["[GetOrder]|<Model(Why: Unreachable(Why: \"the connection ended before the answer did\"))>"], then Ok("Hi there, Ana.")
+never stops: ["[GetOrder]|[GetOrder]|<StepLimit(Steps: 3)>"], then Ok("Hi there, Ana.")
+too busy half way, where is order one: ["This |<Model(Why: Busy(RetryAfter: None))>", "Let me look. |[GetOrder]|It |is a |lid."], then Ok("Hi there, Ana.")
+left after one part: ["Let me look. "], then Ok("Hi there, Ana.")
+kept: [{"role":"assistant","content":"Let me look. ","refusal":null,"tool_calls":[{"function":{"name":"GetOrder","arguments":"{\"id\":1}"},"id":"call_N_0","type":"function"}]},{"role":"tool","tool_call_id":"call_N_0","content":"\"order 1 is a lid\""},{"role":"assistant","content":"It is a lid.","refusal":null}]
+no grant: this program uses `Agent`, `Clock` and `Llm`, which its host doesn't grant
+the trace: {"Busy":6,"CutOff":2,"Refused":2,"Unreachable":10,"answer":36,"stopped":3,"tools":14}
+asked: 73
+a key in what was sent or traced: false

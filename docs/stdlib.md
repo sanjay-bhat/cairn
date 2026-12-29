@@ -269,6 +269,8 @@ From [decision 0114](decisions/0114-asking-a-model.md). A program may not `exten
 |---|---|---|---|
 | `Llm.Ask<T>(prompt)`, with `system:`, `model:`, `maxTokens:` and `timeout:` | `Result<T, ModelError>`: the prompt is sent with `T`'s JSON Schema, and what comes back is read as a `T`. `model:` is a name the host gives one (`"default"` unless said), `maxTokens:` 16,000 and `timeout:` five minutes | `Llm` | built |
 | `Llm.Text(prompt)`, with the same | `Result<string, ModelError>` | `Llm` | built |
+| `Llm.Stream(prompt)`, with the same | `Stream<Result<string, ModelError>>`: the text as it is written; an `Err` is the last item, and without one the answer is whole ([decision 0135](decisions/0135-answers-as-they-are-written.md)) | `Llm` | built |
+| `Llm.Used()` | `LlmUsed(Calls, Tokens, Dollars)`: what this request has used, or this run; `Dollars` is `None` where it isn't known | `Llm` | built |
 | `[Replay("recordings/x.jsonl")]` on a `test`, and `cairn test --record` | The test's questions are answered from that file, and the command asks what it lacks ([decision 0115](decisions/0115-recorded-answers.md)) | — | built |
 | `ModelError` | `Refused`, `CutOff`, `Mismatch(Path, Wanted, Found)`, `TooLong`, `Busy(RetryAfter)`, `Spent`, `Rejected(Status, Message)`, `Unreachable` | — | built |
 

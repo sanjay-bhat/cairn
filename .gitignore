@@ -4,6 +4,9 @@ node_modules/
 .DS_Store
 *.wasm
 *.vsix
+
+# The film recommender's database, which `cairn db migrate` makes
+apps/films/store/
 .vscode-test/
 
 # Output of `cairn build` next to the examples (the .wasm files are ignored above)

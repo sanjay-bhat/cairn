@@ -62,6 +62,7 @@ fn typescript_is_told_what_the_functions_take_and_give() {
         "handles.crn",
         "names.crn",
         "docs.crn",
+        "gives-way.crn",
         "use.mts",
         "import.ts",
     ] {
@@ -75,6 +76,8 @@ fn typescript_is_told_what_the_functions_take_and_give() {
     assert!(ok, "{said}");
     let (ok, said) = cairn(&dir, &["types", "names.crn"]);
     assert!(ok, "{said}");
+    let (ok, said) = cairn(&dir, &["types", "gives-way.crn"]);
+    assert!(ok, "{said}");
     let (ok, said) = cairn(&dir, &["types", "docs.crn"]);
     assert!(ok, "{said}");
     for (made, kept) in [
@@ -84,6 +87,7 @@ fn typescript_is_told_what_the_functions_take_and_give() {
         ("names.crn.d.ts", "names.crn.d.ts.expected"),
         ("docs.d.mts", "docs.d.mts.expected"),
         ("docs.crn.d.ts", "docs.crn.d.ts.expected"),
+        ("gives-way.crn.d.ts", "gives-way.crn.d.ts.expected"),
     ] {
         expect(kept, &std::fs::read_to_string(dir.join(made)).unwrap());
     }

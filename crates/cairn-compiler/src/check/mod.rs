@@ -556,6 +556,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             }
         }
         let mut diags = c.diags;
+        diags.iter_mut().for_each(Diagnostic::said_in_full);
         diags.sort_by_key(|d| d.span.start);
         Analysis {
             diags,
@@ -784,7 +785,7 @@ const SMALL_TYPE_PARTS: usize = 32;
 const MAX_FILE_TYPE_PARTS: usize = 1_000_000;
 
 /// Why naming every case of a library's error isn't enough (decision 0110).
-const MAY_GROW: &str = "every case it has today is handled, but a later 0.1.x may give an error of the library's another: say what happens then";
+const MAY_GROW: &str = "every case it has today is handled, but a later 0.1.x may give this type another: say what happens then";
 
 /// How many missing cases a `match` error lists before saying "and more".
 const MISSING_LIMIT: usize = 12;
@@ -2759,7 +2760,7 @@ impl Checker<'_> {
     /// and the namespace, if `e` is such a chain. A namespace's declarations are its own
     /// whether a file opens it or not, so this answers either way and the caller says
     /// what to do about a file that hasn't opened it (decision 0081).
-    fn std_in_full(&self, e: &Expr) -> Option<(&'static std_ns::Namespace, String)> {
+    pub(super) fn std_in_full(&self, e: &Expr) -> Option<(&'static std_ns::Namespace, String)> {
         let (base, name) = match &e.kind {
             ExprKind::Field { base, name } => (base, &name.name),
             _ => return None,
@@ -2775,9 +2776,8 @@ impl Checker<'_> {
             _ => return None,
         };
         let ns = std_ns::NAMESPACES.iter().find(|ns| ns.path == path)?;
-        ns.names
-            .contains(&name.as_str())
-            .then(|| (ns, name.clone()))
+        let known = |name: &str| self.type_names.contains_key(name);
+        Some((ns, std_ns::in_full(&path, name, known)?))
     }
 
     /// Whether this file has a name of its own that hides a standard one.
@@ -3520,7 +3520,7 @@ impl Checker<'_> {
                 }
             }
             ItemKind::Record(r) => {
-                self.missing_interface_methods(&r.name.name, r.name.span);
+                self.missing_interface_methods(&r.name.name, r.name.span, None);
                 let sigs = self.def(&r.name.name).and_then(|d| d.ctor.clone());
                 self.field_defaults(&r.name.name, &r.params, &sigs.unwrap_or_default());
                 for m in &r.members {
@@ -3529,7 +3529,7 @@ impl Checker<'_> {
                 fields::check_body_fields(&r.name.name, "a record", &r.members, &mut self.diags);
             }
             ItemKind::Class(c) => {
-                self.missing_interface_methods(&c.name.name, c.name.span);
+                self.missing_interface_methods(&c.name.name, c.name.span, None);
                 self.host_class_shape(item, c);
                 self.ctx.in_host_class = c.is_extern;
                 for m in &c.members {
@@ -3541,7 +3541,7 @@ impl Checker<'_> {
                 }
             }
             ItemKind::Enum(e) => {
-                self.missing_interface_methods(&e.name.name, e.name.span);
+                self.missing_interface_methods(&e.name.name, e.name.span, None);
                 for case in &e.cases {
                     let sigs = self.def(&e.name.name).and_then(|d| {
                         let found = d.case(&case.name.name)?;
@@ -3565,7 +3565,33 @@ impl Checker<'_> {
                     TypeKind::Named { path, .. } => self.full(&path.to_string()),
                     _ => String::new(),
                 };
-                if self.def(&target).is_some() {
+                // `extend Std.Time.Duration` is `extend Duration` (decision 0081).
+                let known = |name: &str| self.type_names.contains_key(name);
+                let target = match symbols::std_in_full(&target, known) {
+                    Some(short) if known(&short) => short,
+                    _ => target,
+                };
+                if let Some(def) = self.def(&target).cloned() {
+                    // One of the library's is declared where nobody checks what a program
+                    // adds to it, so each block that says it implements something answers
+                    // for that here. A type of the program's own answers where it is declared.
+                    if !x.implements.is_empty()
+                        && std_ns::is_std(def.span)
+                        && !std_ns::is_std(x.target.span)
+                    {
+                        let says: Vec<Ty> = {
+                            let r = Resolver {
+                                type_names: &self.type_names,
+                                names: self.names,
+                                declared: &self.syms.capabilities,
+                            };
+                            x.implements
+                                .iter()
+                                .map(|t| r.resolve(t, &def.generics, &mut Vec::new()))
+                                .collect()
+                        };
+                        self.missing_interface_methods(&target, x.target.span, Some(&says));
+                    }
                     for m in &x.members {
                         self.item(m, Some(&target));
                     }
@@ -3783,7 +3809,15 @@ impl Checker<'_> {
     }
 
     /// A type that says it implements an interface must have its methods without defaults.
-    fn missing_interface_methods(&mut self, ty_name: &str, span: Span) {
+    /// `says` is what one `extend` block of a type of the library's says it implements, and
+    /// only that is answered for; without it, all the type implements is.
+    fn missing_interface_methods(&mut self, ty_name: &str, span: Span, says: Option<&[Ty]>) {
+        let said = |name: &str| {
+            says.is_none_or(|all| {
+                all.iter()
+                    .any(|t| matches!(t, Ty::Named(n, _) if n == name))
+            })
+        };
         let Some(def) = self.def(ty_name).cloned() else {
             return;
         };
@@ -3808,7 +3842,9 @@ impl Checker<'_> {
                 }
                 let ty = pty.subst(&subst);
                 match given.iter().find(|(n, ..)| n == pname) {
-                    Some((_, other, from)) if *other != ty && !ty.has_unknown() => {
+                    Some((_, other, from))
+                        if *other != ty && !ty.has_unknown() && (said(iname) || said(from)) =>
+                    {
                         self.err(
                             Diagnostic::error(
                                 "C0229",
@@ -3833,7 +3869,7 @@ impl Checker<'_> {
             let Some(idef) = self.def(iname).cloned() else {
                 continue;
             };
-            if idef.kind != DefKind::Interface {
+            if idef.kind != DefKind::Interface || !said(iname) {
                 continue;
             }
             let subst = match iface {
@@ -9123,6 +9159,19 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Unknown;
                 }
+                // `Std.Ai.LlmUsed(1, 2L, None)`: one of the library's made by its full name,
+                // which is the only one it has beside a type of the program's own.
+                if let Some((ns, full)) = self.std_in_full(callee) {
+                    self.locals
+                        .names
+                        .push((name.span, Named::Type(full.clone())));
+                    if !self.opened_std.contains(&ns.file) {
+                        self.needs_using(ns, &full, callee.span);
+                        self.args_unknown(args);
+                        return Ty::Unknown;
+                    }
+                    return self.construct(&full, None, args, expected, span, name.span);
+                }
                 if self.is_std(base, "Console") {
                     return self.console_call(name, args, span);
                 }
@@ -11247,10 +11296,11 @@ impl Checker<'_> {
             .patterns
             .is_empty();
         let message = if only_later {
-            format!(
-                "`match` on the library's error needs {} too",
-                quoted.join(", ")
-            )
+            let what = match st {
+                Ty::Named(n, _) if n.ends_with("ChatPart") => "a part of an answer",
+                _ => "the library's error",
+            };
+            format!("`match` on {what} needs {} too", quoted.join(", "))
         } else {
             message
         };
@@ -11597,6 +11647,7 @@ impl Checker<'_> {
                 return Pat::Lenient;
             }
         }
+        let in_full;
         let mut segs: Vec<&str> = path.segments.iter().map(|s| s.name.as_str()).collect();
         // `Std.Json.JsonError`, or `Std.Http.HttpError.TimedOut`: a standard namespace's
         // type written in full, which means that type in a file that has opened the
@@ -11606,12 +11657,14 @@ impl Checker<'_> {
             let ns = format!("Std.{}", segs[1]);
             // The namespace has to be the one that declares the type: `Std.Time.Order` was
             // taken for the program's own `Order`.
-            let known = std_ns::NAMESPACES
-                .iter()
-                .any(|n| n.path == ns && n.names.contains(&segs[2]));
-            if known && self.def(segs[2]).is_some() {
-                segs.drain(..2);
-                parts = &parts[2..];
+            let known = |name: &str| self.type_names.contains_key(name);
+            if let Some(name) = std_ns::in_full(&ns, segs[2], known) {
+                if self.def(&name).is_some() {
+                    in_full = name;
+                    segs.drain(..2);
+                    segs[0] = &in_full;
+                    parts = &parts[2..];
+                }
             }
         }
         let segs = segs;
@@ -11964,11 +12017,12 @@ impl Ctors for Checker<'_> {
         }
     }
 
-    /// The standard library's errors, seen from outside it (decision 0110).
+    /// The standard library's errors, seen from outside it (decision 0110), and the parts of a
+    /// streamed answer (decision 0135).
     fn grows(&self, ty: &Ty) -> bool {
         matches!(ty, Ty::Named(n, _) if self.def(n).is_some_and(|d| {
             d.kind == DefKind::Enum
-                && d.name.ends_with("Error")
+                && (d.name.ends_with("Error") || d.name.ends_with("ChatPart"))
                 && std_ns::is_std(d.span)
                 && !std_ns::is_std(Span::at(self.base))
         }))

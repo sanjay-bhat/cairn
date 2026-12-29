@@ -127,7 +127,7 @@ Console.Print(500.IsBig);      // true
 Console.Print(int.Zero());     // 0
 ```
 
-Such a block adds and never replaces: a member the language already gives the type (`ToString`, a list's `Count`) can't be declared in it (C0211). `extend List<int>` says nothing about `List<string>`, and a block has no type parameters of its own. Inside it, another of its members is reached through `this` (`this.Twice()`). Its interfaces (`extend int : Display`) aren't implemented for the type yet. Its methods declare what they use like any others (chapter 3).
+Such a block adds and never replaces: a member the language already gives the type (`ToString`, a list's `Count`) can't be declared in it (C0211). `extend List<int>` says nothing about `List<string>`, and a block has no type parameters of its own. Inside it, another of its members is reached through `this` (`this.Twice()`). Its interfaces (`extend int : Display`) aren't implemented yet for the language's own types; for one of the library's written in Cairn, such as `Duration`, they are, and the block is held to them as a declaration is (C0229). Its methods declare what they use like any others (chapter 3).
 
 ### Deprecated
 

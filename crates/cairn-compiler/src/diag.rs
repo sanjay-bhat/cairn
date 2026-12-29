@@ -295,6 +295,38 @@ pub struct Diagnostic {
     pub hole: Option<Box<Hole>>,
 }
 
+impl Diagnostic {
+    /// Names a type of the library's that gave way to the program's own as a program would write
+    /// it, `Std.Agents.ChatPart`.
+    pub(crate) fn said_in_full(&mut self) {
+        let mut texts = vec![&mut self.message];
+        texts.extend(self.label.as_mut());
+        texts.extend(self.notes.iter_mut());
+        for fix in &mut self.fixes {
+            texts.push(&mut fix.message);
+            texts.extend(fix.edits.iter_mut().map(|e| &mut e.replacement));
+        }
+        if let Some(hole) = &mut self.hole {
+            texts.extend(hole.ty.as_mut());
+            texts.extend(hole.within.as_mut());
+            for names in [
+                &mut hole.in_scope,
+                &mut hole.nearby,
+                &mut hole.functions,
+                &mut hole.definitions,
+            ] {
+                texts.extend(names.iter_mut());
+            }
+            texts.extend(hole.locals.iter_mut().map(|(_, ty)| ty));
+        }
+        for text in texts {
+            if text.contains(crate::check::std_ns::UNSAID) {
+                *text = crate::check::std_ns::said_in_full(text);
+            }
+        }
+    }
+}
+
 /// What a build that failed says of one file, `cairn`'s and npm's alike: each message, and how
 /// many of them are errors.
 pub fn unbuilt(path: &str, text: &str, diags: &[Diagnostic]) -> String {

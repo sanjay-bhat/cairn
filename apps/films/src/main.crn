@@ -1,22 +1,39 @@
-// The plain film recommender, in Cairn: the same answers as the Rust version
-// (github.com/sanjay-bhat/film_recommendation_engine), on the same films.
+// Films like one you liked. The films and how they are compared are the Rust version's
+// (github.com/sanjay-bhat/film_recommendation_engine), and so are the answers.
 //
-//     cairn run -- Heat "Toy Story"
+//     cairn db migrate --apply        once, to make the database
+//     cairn run                       a page at http://127.0.0.1:8080
+//     cairn run -- Heat "Toy Story"   the answers here, and no page
 //
-// Named no film, it recommends for a few well-known ones. The films are in `data/films.tsv`,
-// made by `tools/export.rs`; `tests/answers.crn` checks its answers against the Rust version's
-// for hundreds of them.
+// The films are in `data/films.tsv`, made by `tools/export.rs`, and are put in the database
+// the first time. `tests/answers.crn` holds hundreds of answers to the Rust version's.
 
-uses Fs.Read;
+uses Fs.Read, Db, Serve, Clock, Llm, Agent;
 
-let films = (await Load("data/films.tsv"))?;
-let idf = Idf(films);
-let known = ["The Dark Knight Rises", "Avatar", "Toy Story", "Inception", "The Godfather"];
+using Std.Db;
+using Std.Http;
 
-foreach (title in if (args.IsEmpty) known else args) {
-    match FindByTitle(films, title) {
-        Some(i) => Show(films, i, idf),
-        None => Console.Print($"Could not find a film matching '{title}'"),
+// Each request has its own copy of the program, which runs these lines too, so what they do
+// after the first time has to be next to nothing.
+let db = (await Db.Open())?;
+if ((await Kept(db))? == 0L) {
+    let films = (await Load("data/films.tsv"))?;
+    Console.Print($"{(await Keep(db, films))?} films are in the database now.");
+}
+
+if (args.IsEmpty) {
+    await Http.Serve(request => Answer(db, request));
+} else {
+    let films = (await All(db))?;
+    let idf = Idf(films);
+    foreach (title in args) {
+        match FindByTitle(films, title) {
+            Some(i) => {
+                if (Named(films, title) is None) Console.Print($"There is no film called '{title}' here. The nearest name is '{films[i].Title}'.");
+                Show(films, i, idf);
+            }
+            None => Console.Print($"Could not find a film matching '{title}'"),
+        }
+        Console.Print("");
     }
-    Console.Print("");
 }

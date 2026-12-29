@@ -9,9 +9,10 @@
 //! it, `Host.X(...)` calls one of the loader's own functions (`check::host_call`).
 //!
 //! A program that declares a type of the same name as one of a namespace's has its own, and
-//! not that namespace.
+//! not that namespace. One the namespace was given in a later release (`ADDED`) only gives
+//! way: a program that was there first goes on opening the namespace (`docs/promises.md`).
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use crate::check::symbols::suggest;
 use crate::check::ty::Ty;
@@ -31,6 +32,13 @@ pub struct Namespace {
     /// in Cairn (`ToolError`, decision 0093).
     pub always: bool,
 }
+
+/// The types a release gave a namespace that an earlier one, from v0.1.0 on, had without them.
+/// "Your own names win over new ones": where a program declares one of these itself, the
+/// library's is read under a name nobody can write (`gives_way`), as those that aren't
+/// `public` are, and the program can still say it in full. No other namespace's code may name
+/// one, since it would find the program's.
+const ADDED: &[(&str, &str)] = &[("Std.Ai", "LlmUsed"), ("Std.Agents", "ChatPart")];
 
 /// Namespaces that are designed, or asked for by the roadmap, and aren't there yet: what
 /// each will be for, and what a program does until then.
@@ -274,7 +282,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Ai",
         file: FIRST_FILE + 10,
         src: include_str!("../std/ai.crn"),
-        names: &["Llm", "ModelError"],
+        names: &["Llm", "LlmUsed", "ModelError"],
         always: false,
     },
     // The project's database (decision 0113).
@@ -290,7 +298,14 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Agents",
         file: FIRST_FILE + 12,
         src: include_str!("../std/agents.crn"),
-        names: &["Agent", "AgentError", "Chat", "Tool", "ToolCall"],
+        names: &[
+            "Agent",
+            "AgentError",
+            "Chat",
+            "ChatPart",
+            "Tool",
+            "ToolCall",
+        ],
         always: false,
     },
     // Those functions, for other people's agents (decision 0127).
@@ -409,6 +424,7 @@ pub fn asks_for(at: Span, name: &str) -> bool {
 /// one of these names is its own to extend.
 pub const MAY_GROW: &[&str] = &[
     "Llm",
+    "LlmUsed",
     "ModelError",
     "Db",
     "DbError",
@@ -416,6 +432,7 @@ pub const MAY_GROW: &[&str] = &[
     "Agent",
     "AgentError",
     "Chat",
+    "ChatPart",
     "Tool",
     "ToolCall",
     "Mcp",
@@ -434,6 +451,7 @@ pub fn may_grow(at: Span, name: &str) -> bool {
 pub const NAMES_A_MODEL: &[(&str, &str)] = &[
     ("Std.Ai", "Ask"),
     ("Std.Ai", "Text"),
+    ("Std.Ai", "Stream"),
     ("Std.Agents", "Run"),
     ("Std.Agents", "Chat"),
     ("Std.Evals", "Judge"),
@@ -573,20 +591,101 @@ pub fn declaring(name: &str) -> Option<&'static Namespace> {
     NAMESPACES.iter().find(|ns| ns.names.contains(&name))
 }
 
+/// How the name of a type or function of the library's begins where no program can say it.
+pub const UNSAID: &str = "the library's ";
+
+fn unsaid(name: &str) -> String {
+    format!("{UNSAID}{name}")
+}
+
+/// A type as a program would write it: one of the library's that gave way to the program's own
+/// is written in full, `Std.Ai.LlmUsed`.
+pub fn said_in_full(ty: &str) -> String {
+    ADDED.iter().fold(ty.to_string(), |said, (path, name)| {
+        said.replace(&unsaid(name), &format!("{path}.{name}"))
+    })
+}
+
+/// What the type written in full as `path.name` is called here: its name, or, where the
+/// program has a type of its own by that name and the library's gave way, what it goes by.
+/// `None` for one the namespace doesn't have (decision 0081).
+pub fn in_full(path: &str, name: &str, known: impl Fn(&str) -> bool) -> Option<String> {
+    let ns = NAMESPACES.iter().find(|ns| ns.path == path)?;
+    ns.names.contains(&name).then(|| {
+        let gave_way = unsaid(name);
+        if ADDED.contains(&(path, name)) && known(&gave_way) {
+            gave_way
+        } else {
+            name.to_string()
+        }
+    })
+}
+
+/// A namespace some of whose types gave way to a program's own, with what is made of it once.
+struct Apart {
+    ns: Namespace,
+    parsed: OnceLock<File>,
+    analysis: OnceLock<crate::check::Analysis>,
+}
+
+fn apart(is: impl Fn(&Namespace) -> bool, make: impl FnOnce() -> Namespace) -> &'static Apart {
+    static ALL: Mutex<Vec<&'static Apart>> = Mutex::new(Vec::new());
+    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(it) = all.iter().find(|a| is(&a.ns)) {
+        return it;
+    }
+    let it: &'static Apart = Box::leak(Box::new(Apart {
+        ns: make(),
+        parsed: OnceLock::new(),
+        analysis: OnceLock::new(),
+    }));
+    all.push(it);
+    it
+}
+
+/// `ns` as a program sees it that declares these types: without those of its own that came
+/// later and have the name of one.
+fn gives_way(ns: &'static Namespace, declared: &[String]) -> &'static Namespace {
+    let goes = |name: &str| ADDED.contains(&(ns.path, name)) && declared.iter().any(|d| d == name);
+    if !ns.names.iter().any(|n| goes(n)) {
+        return ns;
+    }
+    let names: Vec<&'static str> = ns.names.iter().copied().filter(|n| !goes(n)).collect();
+    let is = |a: &Namespace| a.file == ns.file && a.names == names;
+    &apart(is, || Namespace {
+        names: names.clone().leak(),
+        ..*ns
+    })
+    .ns
+}
+
+/// The one `ns` is, if some of its types gave way.
+fn is_apart(ns: &Namespace) -> Option<&'static Apart> {
+    let whole = &NAMESPACES[ns.file - FIRST_FILE];
+    (ns.names.len() != whole.names.len()).then(|| {
+        let is = |a: &Namespace| a.file == ns.file && a.names == ns.names;
+        apart(is, || Namespace { ..*ns })
+    })
+}
+
 /// A namespace's declarations, parsed once.
 pub fn parsed(ns: &Namespace) -> &'static File {
     static FILES: [OnceLock<File>; NAMESPACES.len()] =
         [const { OnceLock::new() }; NAMESPACES.len()];
-    FILES[ns.file - FIRST_FILE].get_or_init(|| {
+    let kept = match is_apart(ns) {
+        Some(it) => &it.parsed,
+        None => &FILES[ns.file - FIRST_FILE],
+    };
+    kept.get_or_init(|| {
         let base = file_base(ns.file);
         let (file, _) = crate::syntax::parse_file_at(ns.src, base);
         let own: Vec<&str> = types(&file)
-            .chain(functions(&file))
-            .filter(|(_, public)| !public)
+            .filter(|(name, _)| !ns.names.contains(name))
+            .chain(functions(&file).filter(|(_, public)| !public))
             .map(|(name, _)| name)
             .collect();
         let (file, diags) = crate::syntax::parse_file_with(ns.src, base, &|name| {
-            own.contains(&name).then(|| format!("the library's {name}"))
+            own.contains(&name).then(|| unsaid(name))
         });
         debug_assert!(diags.is_empty(), "{}: {diags:?}", ns.path);
         file
@@ -622,7 +721,8 @@ pub fn kept_out_by<'a>(
 ) -> Option<&'a str> {
     let mut own: Vec<&str> = declared.map(|n| crate::project::short(n)).collect();
     own.sort_unstable();
-    own.into_iter().find(|name| ns.names.contains(name))
+    own.into_iter()
+        .find(|name| ns.names.contains(name) && !ADDED.contains(&(ns.path, *name)))
 }
 
 /// What to say of `name`, a type of `ns`, in a program that doesn't have `ns`: the line
@@ -632,9 +732,14 @@ pub fn not_opened<'a>(
     ns: &Namespace,
     name: &str,
     file: Span,
-    declared: impl Iterator<Item = &'a String>,
+    declared: impl Iterator<Item = &'a String> + Clone,
 ) -> Diagnostic {
-    let kept_out = kept_out_by(ns, declared);
+    let gave_way = ADDED.contains(&(ns.path, name))
+        && declared.clone().any(|n| crate::project::short(n) == name);
+    // Where another file has it open, its types are among those declared, and nothing keeps
+    // it out: the `Agent` there is the library's own. A project's have their namespace on.
+    let open_elsewhere = declared.clone().any(|n| n == name);
+    let kept_out = kept_out_by(ns, declared).filter(|_| !open_elsewhere);
     // A file with an eval has these already, and opening them does nothing for one without.
     if ns.path == EVALS {
         if let Some(own) = kept_out {
@@ -647,6 +752,12 @@ pub fn not_opened<'a>(
             .with_note("`cairn eval` reads the dataset and adds up the scores, and a program or a test has neither: a function gives its answer, and the eval that calls it scores it");
     }
     let d = d.with_label(format!("`{name}` is in `{}`", ns.path));
+    if gave_way {
+        return d.with_note(format!(
+            "a file of this program declares a `{name}` of its own, so the library's is only written in full: `{}.{name}`",
+            ns.path
+        ));
+    }
     match kept_out {
         Some(own) => d.with_note(format!(
             "`{}` has a type `{own}` too, and a program that declares one of its own can't open it: call yours something else",
@@ -667,36 +778,42 @@ pub fn not_opened<'a>(
 pub fn analysis(ns: &Namespace) -> &'static crate::check::Analysis {
     static MADE: [OnceLock<crate::check::Analysis>; NAMESPACES.len()] =
         [const { OnceLock::new() }; NAMESPACES.len()];
-    MADE[ns.file - FIRST_FILE]
-        .get_or_init(|| crate::check::analyze_in(parsed(ns), ns.src, file_base(ns.file), None))
+    let kept = match is_apart(ns) {
+        Some(it) => &it.analysis,
+        None => &MADE[ns.file - FIRST_FILE],
+    };
+    kept.get_or_init(|| crate::check::analyze_in(parsed(ns), ns.src, file_base(ns.file), None))
 }
 
 /// The namespaces `files` open with `using`, in the order of `NAMESPACES`, less any whose
 /// types the program declares itself: the ones whose types a file may name.
 pub fn opened_directly<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Namespace> {
+    let files: Vec<&File> = files.into_iter().collect();
     let mut paths = Vec::new();
-    let mut declared = Vec::new();
-    for file in files {
-        for d in &file.decls {
-            match d {
-                TopDecl::Using(path, _) => paths.push(path.to_string()),
-                TopDecl::Item(item) => {
-                    if matches!(item.kind, ItemKind::Eval(_)) {
-                        paths.push(EVALS.to_string());
-                    }
-                    if let Some(name) = type_name(&item.kind) {
-                        // A project's are under their full names.
-                        declared.push(crate::project::short(name).to_string());
-                    }
-                }
-                _ => {}
+    for d in files.iter().flat_map(|f| &f.decls) {
+        match d {
+            TopDecl::Using(path, _) => paths.push(path.to_string()),
+            TopDecl::Item(item) if matches!(item.kind, ItemKind::Eval(_)) => {
+                paths.push(EVALS.to_string());
             }
+            _ => {}
         }
     }
+    let declared = declared(&files);
     NAMESPACES
         .iter()
         .filter(|ns| ns.always || paths.iter().any(|p| p == ns.path))
+        .map(|ns| gives_way(ns, &declared))
         .filter(|ns| !ns.names.iter().any(|n| declared.iter().any(|d| d == n)))
+        .collect()
+}
+
+/// The short names of the types these files declare: a project's are under their full names.
+fn declared(files: &[&File]) -> Vec<String> {
+    files
+        .iter()
+        .flat_map(|f| types(f))
+        .map(|(name, _)| crate::project::short(name).to_string())
         .collect()
 }
 
@@ -714,6 +831,7 @@ pub fn opened<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Nam
             _ => None,
         })
         .collect();
+    let declared = declared(&files);
     let mut all = opened_directly(files);
     let mut at = 0;
     while at < all.len() {
@@ -723,7 +841,7 @@ pub fn opened<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Nam
             // doesn't mention it, mustn't bring it back.
             let wanted = !ns.always || mentions(all[at].src, ns.names);
             if wanted && !all.iter().any(|x| x.file == ns.file) && !own.contains(&ns.file) {
-                all.push(ns);
+                all.push(gives_way(&NAMESPACES[ns.file - FIRST_FILE], &declared));
             }
         }
         at += 1;
@@ -779,13 +897,7 @@ fn type_ident(kind: &ItemKind) -> Option<(&str, Span)> {
 }
 
 fn type_name(kind: &ItemKind) -> Option<&str> {
-    match kind {
-        ItemKind::Record(r) => Some(&r.name.name),
-        ItemKind::Class(c) => Some(&c.name.name),
-        ItemKind::Enum(e) => Some(&e.name.name),
-        ItemKind::Interface(i) => Some(&i.name.name),
-        _ => None,
-    }
+    type_ident(kind).map(|(name, _)| name)
 }
 
 /// `file`'s declarations, with those of the namespaces in `used` in front.
@@ -896,6 +1008,21 @@ mod tests {
         for (i, ns) in NAMESPACES.iter().enumerate() {
             assert_eq!(ns.file, FIRST_FILE + i, "{}", ns.path);
             assert!(ns.file < crate::diag::MAX_PROJECT_FILES - 1, "{}", ns.path);
+        }
+    }
+
+    /// A type a later release added gives way to a program's own of the name, so no other
+    /// namespace may mean it by that name: it would mean the program's.
+    #[test]
+    fn no_other_namespace_names_a_type_that_gives_way() {
+        for (path, name) in ADDED {
+            let its = NAMESPACES.iter().find(|ns| ns.path == *path);
+            assert!(its.is_some_and(|ns| ns.names.contains(name)));
+            for ns in NAMESPACES.iter().filter(|ns| ns.path != *path) {
+                let code = ns.src.lines().map(|l| l.split("//").next().unwrap_or(""));
+                let mut words = code.flat_map(|l| l.split(|c: char| !c.is_alphanumeric()));
+                assert!(!words.any(|w| w == *name), "{} names `{name}`", ns.path);
+            }
         }
     }
 

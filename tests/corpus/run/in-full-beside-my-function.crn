@@ -1,0 +1,15 @@
+// The library's type written in full is that type, whatever the program's own functions are
+// called. `Innocent` declares nothing, so it can't be calling the function here that uses
+// `Clock`.
+using Std.Ai;
+using Std.Http;
+using Std.Time;
+
+string ServerEvent(string name) uses Clock => $"mine, {name}, {Time.Now() > Instant.FromUnixMilliseconds(0L)}";
+int LlmUsed(int calls) => calls;
+
+string Innocent(string name) => $"{Std.Http.ServerEvent(name)}";
+
+Console.Print(Innocent("x"));
+Console.Print(Std.Ai.LlmUsed(1, 2L, None));
+Console.Print(LlmUsed(3));

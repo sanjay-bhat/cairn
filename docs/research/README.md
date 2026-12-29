@@ -422,4 +422,4 @@ What both reports lean on was opened and read again the same day: how often peop
 | R-5 | The provider clears old tool results | Phase 7 | To validate |
 | R-6 | Cases judged by the database's rows, each run several times | Phase 7 | Adopted and built ([0134](../decisions/0134-evals.md)) |
 | R-7 | OpenAI's Responses API | Phase 7 | To validate |
-| R-8 | Text streamed as it is written | Phase 7 | To validate |
+| R-8 | Text streamed as it is written | Phase 7 | Adopted as [0135](../decisions/0135-answers-as-they-are-written.md) |

@@ -43,10 +43,8 @@ int Utf8Length(string s) {
 /// The film a title names: the first whose title is the same, ignoring case and spaces at
 /// the ends, or else the most alike, if it is alike enough.
 public int? FindByTitle(List<Film> films, string query) {
+    if (Named(films, query) is Some(i)) return Some(i);
     let q = query.Trim().ToLower();
-    foreach ((i, f) in films.Indexed()) {
-        if (f.Title.Trim().ToLower() == q) return Some(i);
-    }
     var best = -1;
     var bestScore = 0;
     foreach ((i, f) in films.Indexed()) {
@@ -57,4 +55,38 @@ public int? FindByTitle(List<Film> films, string query) {
         }
     }
     return if (bestScore >= 60) Some(best) else None;
+}
+
+/// The film of this very title, ignoring case and spaces at the ends.
+public int? Named(List<Film> films, string title) {
+    let wanted = title.Trim().ToLower();
+    foreach ((i, f) in films.Indexed()) {
+        if (f.Title.Trim().ToLower() == wanted) return Some(i);
+    }
+    return None;
+}
+
+/// Every film of this very title, in the list's order: three titles have two films each.
+public List<int> AllNamed(List<Film> films, string title) {
+    let wanted = title.Trim().ToLower();
+    return films.Indexed().Where(p => { let (_, f) = p; return f.Title.Trim().ToLower() == wanted; }).Select(p => { let (i, _) = p; return i; });
+}
+
+record Close(int Index, bool Within, int Ratio);
+
+/// Up to `n` films whose titles are near to this one: those it is a word of come first, then
+/// the most alike. "Heat" isn't among the films, and gives "The Heat" and then "Heist". Text
+/// that is much longer than any title is near to none.
+public List<int> Nearest(List<Film> films, string title, int n) {
+    let wanted = title.Trim().ToLower();
+    if (wanted == "" || wanted.Length > 200) return [];
+    var close: List<Close> = [];
+    foreach ((i, f) in films.Indexed()) {
+        let has = f.Title.ToLower();
+        let within = $" {has} ".Contains($" {wanted} ");
+        let ratio = FuzzyRatio(wanted, has);
+        if (within || ratio >= 60) close.Add(Close(i, within, ratio));
+    }
+    close.SortBy(c => (if (c.Within) 0 else 1, -c.Ratio));
+    return close.Slice(0..Math.Min(n, close.Count)).Select(c => c.Index);
 }

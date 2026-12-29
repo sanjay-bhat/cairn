@@ -6428,3 +6428,82 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What it didn't reach.** JavaScript is refused at the call as well as by the checker, so the run's grant still held when we tried it. `Random` is only asked about when a program starts, by what it declares.
 - **Decided.** The library's code finds its own functions and nobody else's. That was so in the checker all along, which reads the library by itself. It has been wrong in the code generator since v0.0.58, when the library was first written in Cairn. No program is refused that built before.
 - **Why nobody met it.** Two programs in the corpus have names like the library's, and neither had a function called what the library calls a public type. They do now, so the fuzzer changes those too.
+
+## 2026-12-28: a model you can watch typing
+
+- **Attempt.** The film recommender's agent should answer as it writes, and `Std.Ai` could only hand over a whole answer. So `Llm.Stream` and `chat.Stream` came first (decision 0135), with a stand-in for both providers that breaks off in every way we could think of: one byte at a time, a key over two parts, an error after a 200, a connection dropped, silence, half a JSON event.
+- **What happened.** The parts are put together again into what the provider would have sent whole, so cost, the trace and what a conversation keeps are read by the code that was there. That kept it small: the smallest conversation, which doesn't stream, grew by 283 bytes and has 677 left.
+- **Our own promise was in the way.** `ChatPart` is a new name in a namespace people have open, and a program with a `ChatPart` of its own would have stopped building. "Your own names win over new ones", says the promises page, and nothing made it so. It is so now, for every name added from here on.
+- **Found beside it.** `Std.Time.Duration.Seconds(2L)` was charged with reading the clock, and `Duration.Seconds(2L)` wasn't. One of our own test programs had a `uses Clock` on it for no other reason.
+- **A test that couldn't fail.** Each safeguard was taken out in turn, 27 of them, and four went unmissed the first time. Two of the tests looked right and never met the case: one cut a line's two end characters apart, and the network put them together again on the way.
+
+## 2026-12-28: the film page, and what it caught
+
+- **Attempt.** The film recommender grown up: its 4,803 films in a database, a page, and an agent that answers "something like Inception, but older" as it writes. Forty questions beside it, scored by looking each film up in the database.
+- **Rehearsed for nothing.** The eval was run against a stand-in that has Claude on the maintainer's own plan write each turn, so no key and no money. The first time it scored 0.96, and one of its scores was 0.00: asked for a film by its story, the agent talked about two others and left out the one that was meant. An average of 0.96 passes. Two changes to its instructions later it scored 1.00.
+- **An average hides a zero.** `[Pass]` looks at the average alone. It is on the list of what the application asked for.
+- **"Something like Inception" gave *The Lion King*.** The Rust version's way of comparing films is right for one title and poor as a tool for a model. The agent has its own now, which counts a shared keyword for more the rarer it is.
+- **Fifty calls is seventeen questions.** What a run may ask of a model is counted for as long as the server is up, and the usual limit would have stopped the page the first evening. It has its own.
+- **Found on the way.** A type of a program's own that is called `ChatPart` couldn't be renamed in an editor: with it gone, the library's has its name back, and the rename took that for a change of meaning. The other way round was worse, and nobody had tried it: a type renamed *to* `ChatPart` would have taken over what the file said of the library's.
+
+## 2026-12-28: a real model sits down at the film page
+
+- **Attempt.** The forty questions, asked of Claude Haiku 5.5 itself. The maintainer allowed a dollar for it; the run cost two and a half cents. It was also the first time an answer read in parts came from a real provider: 104 calls, and none broke off.
+- **What happened.** 0.952, where 0.95 passes and the rehearsal had said 1.00. The stand-in, a model on the maintainer's plan told to act the part, had been a better student than the real one.
+- **Its mistakes were mostly ours.** Asked for films like *Parasite*, it searched for "class inequality rich and poor family", and a search that wants the whole phrase found nothing, five times over, until its turns ran out. It put asterisks round titles, which the page would have shown. And it gave the number of the very film it was told to leave out.
+- **Decided.** Two of the three were mended in the program and not in the instructions. The search takes the words one by one and gives the films that have the most of them, and a surname is enough; the asterisks are taken out with the numbers. A tool that says "nothing" to a reasonable question teaches a model to ask again, and we pay for each try.
+- **The fourth needed nothing.** It gave *Insomnia* the number 002, which is no film's. The page shows a film for a number it can find, so it showed seven and not a wrong eighth. That was the reason for the numbers.
+
+## 2026-12-28: false answers that passed
+
+- **Attempt.** A fresh reviewer was given the streamed answers and the film page, and told to break both. Ten findings, and none in anything released.
+- **The scoring was the worst of them.** The reviewer wrote forty false answers, and all forty passed, with 1.00 on every measure. "Not Jaws [578]." had the film. "From 1995, not 1982." had the year. "Heat is not to be missed, and it is in the list" passed for saying that it isn't. We had scored a real model at 0.952 with it, and couldn't have said what that number was worth.
+- **Decided.** A fact counts in a sentence that hasn't said "not" before it. The film that was meant has to come first. A number has to come just after its own film's name. "Just one film" means one. The reviewer's answers are tests now, beside good ones, because a scoring is a program like any other and had never been tested. The forty come to 0.84 now, and fail. What no database knows still gets by: that *Barbarella* won eleven Oscars.
+- **Then the model was asked again.** A hundred calls, two and a half cents: 1.00, on the stricter scoring. The instructions had been mended in between, so the two numbers can't be compared, and forty questions right says "0.91 or better", not "always".
+- **Half a key got out after all.** Text that might be the start of a key waits for the rest. But when the connection dropped, what was waiting was handed over, half a key and all. And we had taken for granted that no key has a space in it, which is true of the model's and not of a secret the program names itself. An answer that breaks off ends at its last whole word now.
+- **A question under way cost nothing.** `Llm.Used()` said how much had been spent, as if the answer being written were free. It says that it doesn't know until it does.
+- **On the page.** An answer that broke off inside a film's number showed its failure and then wiped it away again, because the half number came after it. Two films called *Batman* were one: whichever you clicked, you got 1989's. A title of 13,500 letters kept the server busy for 18 seconds, since it was compared with all 4,803.
+- **Names in full.** The way round a name clash is to write the library's type in full, and nobody had tried making one that way: it was refused, with the advice to open what was open already.
+
+## 2026-12-28: the film page becomes a video shop
+
+- **Attempt.** The maintainer asked for the page to be "completely unhinged". It had been a box to type in and a list. It is a video shop now that somebody turned into a zoetrope: a round room with all 4,803 films on its wall as tapes, and a television with a face behind the counter. Spin it hard enough and it does what a zoetrope does.
+- **No library.** The page may load nothing from anywhere else, and we had said so in its policy before there was anything to load. So the room is WebGL written by hand, the sounds are made of noise and a few tones, and the boxes are drawn from what the database knows of each film, since nobody has given us the posters.
+- **Five pictures a second.** Without a graphics card, which is how GitHub's machines and some people's laptops draw, it was a slide show. Two things were to blame, and neither was the number of films: the small sizes of every title were made again each time a sheet of them was finished, ten times over, and all 4,803 tapes were sent for each picture, those behind you too. It is 22 now.
+- **A fix that made it worse.** The first try at that was to draw fewer points when the pictures came slowly. The opening second is always slow, so a good screen was given a blurred shop for the rest of the visit. It waits until the shop has opened now.
+- **Tests in a browser found what looking hadn't.** On a short window the clerk's slip lay over the buttons of the tape in your hand. Somebody using the keyboard could stand in front of a gap between two tapes, and Enter did nothing. The page's own policy blocked its icon.
+- **What Cairn had to do for it.** One new address, and a list of file names. The rest of the program didn't notice.
+
+## 2026-12-28: a second pair of eyes on the streamed answers
+
+- **Attempt.** The first review's fixes were big, so a second reviewer who hadn't seen them read the whole again. Ten findings. One is in a released version: a program that says `extend Std.Time.Duration`, with the type written in full, didn't build, and was told that `Duration.Seconds` can't be compiled yet.
+- **Names in full, again.** `Std.Http.ServerEvent("x")` in a program with a function called `ServerEvent` called the program's function. It is the way round a clash that we recommend, and it led straight back into it. A program with a type of its own called `Std` had the opposite trouble. Programs in the corpus hold it now, and a message says `Std.Agents.ChatPart` where it said "the library's ChatPart", which nobody could have typed.
+- **And a test found the next one.** Every program in the corpus has each of its names renamed, as an editor would. The new one with a type called `Std` had its `using Std.Http;` renamed along with it, so the rename was refused.
+- **Left as it is.** In a program with a `Duration` of its own that doesn't open `Std.Time`, `Std.Time.Duration` means the program's. That is how 0.1.7 has it, and a program may rest on it.
+- **A bad key was tried again.** An error that came as the first thing in an answer was taken for "too busy" whatever it said, so a wrong key was asked about three times. It is read for what it is now.
+- **What a reader left behind.** Somebody who leaves while a tool is running left the answer so far in memory, for as long as the program ran. The test asks for twelve long answers and leaves each: 21.9 MB stayed without the fix, and none does with it.
+- **The scoring, a second time.** The reviewer wrote new false answers, and they passed too. "I doubt that it is *The Sixth Sense*." "It came out two years after 1982." "There is no better film than *Heat*, which is in my list", which counted as saying that it isn't. And true ones failed: "The man who can't make new memories is in *Memento*" has a "not" in it. Whole answers are the tests now, right and wrong, read as the page reads them.
+- **What that found in the real answers.** One of the forty names *Once Upon a Time in the West* without its number, so the page can't show it. They come to 0.998, and the line that says why is in the report.
+- **What still gets by.** Four of the reviewer's: that *Toy Story* is a western, that *Bambi* is a heist film, that Christopher Nolan acted in his own films, and a cast of *Casablanca* that wasn't. The database can't say, and a second model would have to be paid and could be wrong.
+
+## 2026-12-28: somebody else in the shop
+
+- **Attempt.** The shop had tests and no reviewer, so a third was let in, who was told nothing of how it was built. Ten findings: eight in the shop, one in the scoring, one in the streamed answers.
+- **Two things at once.** We had tried everything the shop does, one thing after another. The reviewer did two. A film that couldn't be kept wiped away the answer that was being written, which had been paid for. A sentence and then, a moment later, a title: the title's tape came down, went back up, and the model was asked about the sentence. A double click on Ask put the question twice. What was looked up is forgotten now when something else is asked for, a failure is said without touching anything, and an answer ends only when its reader ends it.
+- **"A name is free" wasn't true.** The page said it, and "J.J. Abrams" with its dots went to the model, as did every actor. The shelf brings each film's cast with it now, so a name is found as you type it, dots and accents or not.
+- **"Keeps still" wasn't either.** For somebody whose system asks for less movement the red button shook the room, and one press of an arrow went on turning it for seconds. What falls is on the floor by the next picture now, and a press is a step.
+- **A phone on its side.** The counter lay over all four buttons of the tape in your hand. We had tried a narrow screen and never a low one.
+- **The horse found itself.** Typing a title turns the room to its tape, and from the far side that is fast enough to set the horse off. It is for whoever spins the room by hand.
+- **The keys.** The button that puts a tape back goes away with it, and took the keyboard's place on the page along. And the room kept Ctrl and minus for itself, which is how somebody makes the page smaller.
+- **The scoring, a third time.** "*Jaws*, where a swimmer goes missing" counted as saying that *Jaws* is missing from the list, and "Steven Spielberg didn't direct *Jurassic Park*" as saying that he did. Both ways are tests now. It reads words and not meaning, and there will be a fourth time.
+- **An answer nobody was asked for.** A question refused before it is sent left its place in memory: 360 bytes each, for as long as the program runs. It goes with the question now.
+- **A test in too much of a hurry.** GitHub's machine failed one of the trace's: it waited a tenth of a second for the database to say what became of a row, and a busy machine takes longer. It waits until it is told.
+
+## 2026-12-28: what GitHub's machines saw that ours didn't
+
+- **What happened.** The pull request for the film app went up, and three of its checks failed. None was bad luck, and each had passed here.
+- **The fuzzer** made `extend Std.Http.ServerEvent : ILoud { }`, with no `Loud` in it, and the compiler broke. A type says what it implements and is held to that where it is declared; nobody declares the library's types in a program, so nobody asked. It had been so since types of the library's could be extended, and an `extend` by the short name does it in 0.1.7. The fuzzer got there by changing a program this milestone added: it can only change what it is given, so a new program in the corpus is worth more than its own output.
+- **Decided.** Each block answers for the interfaces it names. A block that promised a method it never gave used to build, if nobody called it. It doesn't now, so the fix is one the release's notes name.
+- **Firefox** got the quiet page. GitHub's machine has no graphics card, which we knew, and Firefox there had neither a library that draws without one nor a screen to ask about it, which we didn't, since Chromium brings its own. A branch with nothing in it but that one test said so in three minutes, where the whole check takes twenty. The test now says that a browser can't draw the shop, and not that something is missing from a page it isn't on.
+- **A test** held a search back for four tenths of a second, meaning "until the next one is on the counter". On a machine that takes longer to press a button that is another thing. It is held now until the next one is there.
+- **Another**, with less movement asked for, said that the room had moved. It hadn't: a machine that can't keep up is given fewer pixels, and a shelf drawn 360 wide isn't where one drawn 405 wide is, by the width of one. We took it for a fault of the page's until we had the two sizes side by side. The test compares pictures of one size now.

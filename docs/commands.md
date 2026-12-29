@@ -31,6 +31,20 @@ Until the program starts, the table holds. From then on, the code is the program
 
 A script that wants to know whether anything is waiting asks for `--format json` and reads `pending`. `cairn run` ends with 2 on a database that is behind.
 
+## `cairn db backup`
+
+- **0** when the copy is made, and SQLite has read it through.
+- **1** when there is none: a file is there already under that name, the folder isn't there or can't be written to, there is no database yet, or something is wrong with it. Nothing is left under the name you gave.
+- **2** when it was asked wrongly.
+
+A script that runs it at night should mind the 1. It is the only one who will.
+
+## `cairn db plans`
+
+- **0** when it said what it found, warnings or none. SQLite's words for how it runs a query may change with its version, so nothing here fails a build. A script that wants to mind them reads `warnings` from `--format json`.
+- **1** when the project has an error, or no `[database]`, or Node is too old.
+- **2** when it was asked wrongly.
+
 ## `cairn test`
 
 Every test it could run has to pass, and every file has to build. A file's evals are built and not run, and it says how many there are. A test that allows itself what this run doesn't grant is counted as not run, and is no failure.

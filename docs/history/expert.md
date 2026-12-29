@@ -1431,6 +1431,18 @@ Record: [0135](../decisions/0135-answers-as-they-are-written.md).
 
 Record: [0136](../decisions/0136-the-film-app-has-its-own-repository.md).
 
+### 0137: a copy of a database in use, and the queries that will be slow
+
+**Problem.** Twelve proposals from the research on the database and the AI library were still owed a verdict. Two of them were things every program with a database needs: the guide had everybody write the same backup script, and told them to put an index on what they search by without saying which.
+
+**Options.** For slow queries: a warning of `cairn check`, which would appear on every save and depend on the SQLite that is there; or a command that asks SQLite. The time limit of 0123 is there already, and says so once it is too late. For copies: a promise to work with Litestream, or a command that makes one. The script in the guide never ended on a database somebody saves to without a pause.
+
+**Chosen.** Two commands. `cairn db backup` copies inside one read, checks the copy, and only then gives it its name, never another file's. `cairn db plans` makes the tables in memory from the migrations, asks SQLite how it would run each query, and names an index only after trying it. Of the other ten, three are adopted for later phases, five wait, and two are declined.
+
+**Cost.** SQLite's words for a plan aren't a promise, so `plans` can only warn, and stops if it doesn't know them. It knows the shape of a query, and not how many rows there will be. A backup needs the project's folder and Node.
+
+Record: [0137](../decisions/0137-the-rest-of-research-q-and-r.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

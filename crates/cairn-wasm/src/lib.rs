@@ -126,6 +126,13 @@ pub fn request(input: &str) -> Reply {
         json: format!("{{\"ok\":false,\"stderr\":{}}}", json_str(&stderr)),
         wasm: Vec::new(),
     };
+    let scripted = |made: Result<String, String>| match made {
+        Ok(script) => Reply {
+            json: format!("{{\"ok\":true,\"script\":{}}}", json_str(&script)),
+            wasm: Vec::new(),
+        },
+        Err(why) => fail(why),
+    };
     // What is wrong is the command as it was typed: exit code 2 (decision 0106).
     let refuse = |stderr: String| Reply {
         json: format!(
@@ -283,8 +290,9 @@ pub fn request(input: &str) -> Reply {
             Err(why) => fail(format!("error: {why}\n")),
         };
     }
-    // `cairn db migrate` (decision 0113), asked twice: with the arguments alone, for the folder
-    // they name, and then with the project there, for the text Node is to run.
+    // `cairn db` (decisions 0113 and 0137), asked twice: with the arguments alone, for the
+    // folder they name and what of the project it needs, and then with the project there, for
+    // the text Node is to run. `plans` needs its files, and is answered below.
     if command == "db" {
         use cairn_compiler::db_command;
         let asked = match db_command::asked(&strings(req.get("args"))) {
@@ -295,9 +303,10 @@ pub fn request(input: &str) -> Reply {
         if !req.has("project") {
             return Reply {
                 json: format!(
-                    "{{\"ok\":true,\"folder\":{},\"none\":{}}}",
+                    "{{\"ok\":true,\"does\":\"{}\",\"folder\":{},\"none\":{}}}",
+                    asked.does.name(),
                     json_str(folder),
-                    json_str(&db_command::no_project(folder))
+                    json_str(&db_command::no_project(&asked, folder))
                 ),
                 wasm: Vec::new(),
             };
@@ -308,14 +317,10 @@ pub fn request(input: &str) -> Reply {
             shown: p.get("shown").as_str().unwrap_or("cairn.toml"),
             root: p.get("root").as_str().unwrap_or(""),
         };
-        let made = db_command::script(&asked, &project, || migrations(p.get("migrations")));
-        return match made {
-            Ok(script) => Reply {
-                json: format!("{{\"ok\":true,\"script\":{}}}", json_str(&script)),
-                wasm: Vec::new(),
-            },
-            Err(why) => fail(why),
-        };
+        if asked.does != db_command::Does::Plans {
+            let made = db_command::script(&asked, &project, || migrations(p.get("migrations")));
+            return scripted(made);
+        }
     }
     // What the JavaScript found wrong with a project as it read its files, as `check` says it.
     if command == "broken" {
@@ -506,6 +511,17 @@ pub fn request(input: &str) -> Reply {
         db.set_file(&path, f.get("text").as_str().unwrap_or(""));
         (vec![path], None)
     };
+    if command == "db" {
+        use cairn_compiler::db_command;
+        let p = req.get("project");
+        let project = db_command::Project {
+            manifest: p.get("manifest").as_str().unwrap_or(""),
+            shown: p.get("shown").as_str().unwrap_or("cairn.toml"),
+            root: "",
+        };
+        let asked = db_command::asked(&strings(req.get("args"))).unwrap_or_default();
+        return scripted(db_command::plans(&asked, &project, &db));
+    }
     // `only`: the files of a project a check reports on, when one of them was named, as
     // the native command reports on what it was given and checks it with the rest in view.
     let only: Vec<String> = req

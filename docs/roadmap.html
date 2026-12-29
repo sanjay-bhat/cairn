@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>two chores for a database</b> (decision 0137). <code>cairn db backup</code> copies one while a program is saving to it, and checks the copy before it is given its name. <code>cairn db plans</code> says which queries read a whole table to find a few rows, and names an index it has tried. The other ten proposals of the research on the database and the AI library have their verdicts: three are for Phases 8 and 9, five wait, two are declined.</li>
       <li>Draft 6, updated: <b>the film recommender has a repository of its own</b> (decision 0136), and a site that runs its Cairn code in the visitor's browser. Cairn's checks fetch it at a fixed commit and test it as before.</li>
       <li>Draft 6, updated: <b>answers read as they are written</b> (decision 0135). <code>Llm.Stream</code> and <code>chat.Stream</code> give a model's answer while it is still writing, and a failure as the last item, so that half an answer is never taken for a whole one. <code>Llm.Used()</code> says what a request has cost. The first part of the phase's fourth milestone, the film recommender, which answers this way</li>
       <li>Draft 6, updated: <b>evals, and a model that was taken over</b> (decision 0134). <code>cairn eval</code> scores a program over a file of examples, on answers recorded before, so a pull request learns for nothing whether it made a prompt worse; a changed prompt's old answers don't count. <code>--live</code> asks the model again, says the most it can cost first, and then whether the difference is more than chance. And <code>[Hostile]</code> on a test puts a stand-in in the model's place that calls any tool with anything, to see what the program lets it do. The third milestone of Phase 7.</li>
@@ -814,6 +815,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
         <ul>
           <li>Small, if a milestone ends early: expect tests, <code>cairn test</code> by name, operators on bits, a warning for a prompt that holds a stranger's text and doesn't say so</li>
           <li>To Phase 9 (decision 0131): a yes that comes days later, approving the rows a tool will change, jobs saved with the data, durable runs</li>
+          <li>Built: <code>cairn db backup</code> and <code>cairn db plans</code>, and a verdict on each proposal of the research on the database and the AI library (decision 0137)</li>
           <li>Until somebody asks: shadow replay, simulation testing, injected faults, checked run receipts, Manager tickets, contracts and <code>fuzz</code> blocks</li>
           <li>Built already: recorded model calls (Phase 6) and <code>llms.txt</code> (Phase 4)</li>
         </ul>
@@ -849,6 +851,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
           <li><span class="new">NEW</span> Tool servers that can't misbehave: MCP servers written in Cairn and published as packages, each one's lockfile showing all it can reach (one host, no files). The first are the project's own, from the clients of Phase 4</li>
           <li><span class="new">NEW</span> <code>cairn publish --npm</code>: compiled Wasm, JS glue and <code>.d.ts</code> types, so TypeScript projects can use Cairn libraries</li>
           <li><span class="new">NEW</span> The server's memory, moved here from Phase 4 by the maintainer on 14 December 2026 (decision 0080): Cairn's service peaks at 1.25 times the same service in TypeScript compiled first (84 MB against 67), against a bar of no more. To do: find the 13 MB more it grows by under load, <code>Split</code> and <code>Trim</code> inside the module, and a cheaper log record, then measure again</li>
+          <li><span class="new">NEW</span> OpenAI's Responses API, which its newer models need to use tools and reason in one answer (decision 0137)</li>
           <li>Builds cached by content hash; a static index or caching proxy only if usage justifies it</li>
           <li>Docs site and examples; dogfood on your own projects</li>
           <li><span class="new">NEW</span> A course for people new to programming, in the playground: lessons that run in the page, with the compiler's own errors and fixes as the teacher. Later, worked LeetCode problems that run live beside their walkthroughs</li>

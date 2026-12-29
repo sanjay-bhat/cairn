@@ -98,10 +98,10 @@ try {
     } else if (what === "stop") await stop();
     else throw new Error(`a block's tag is \`${info}\`, which nothing here knows`);
   }
-  if (blocks !== 48) throw new Error(`the page has ${blocks} blocks to follow, not 48`);
+  if (blocks !== 51) throw new Error(`the page has ${blocks} blocks to follow, not 51`);
   if (!ran.some((r) => /1 test: all passed\./.test(r))) throw new Error("step 5's test wasn't run");
   if (!ran.some((r) => /error\[C0310\]: `history` has no column `who`\n +--> src\/returns\.crn/.test(r))) throw new Error("step 10's `cairn check` doesn't say what the page says of it");
-  if (!ran.some((r) => r.match(/error\[C0319\]/g)?.length === 3 && /Checked 4 files: 3 errors\./.test(r))) throw new Error("step 14's `cairn check` doesn't say what the page says of it");
+  if (!ran.some((r) => r.match(/error\[C0319\]/g)?.length === 3 && /Checked 5 files: 3 errors\./.test(r))) throw new Error("step 14's `cairn check` doesn't say what the page says of it");
 
   // What the page says between its blocks. It remembers, and both things that were lent are as
   // they were left; and the tests written along the way pass.

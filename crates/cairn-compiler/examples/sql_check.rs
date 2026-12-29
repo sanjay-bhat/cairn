@@ -91,7 +91,30 @@ fn checked(c: &Checked) -> Value {
             ("holes", Value::Arr(holes.collect())),
         ])
     });
+    // What each part looks for, for `cairn db plans`.
+    let looks = c.looks.iter().map(|l| {
+        let columns = |of: &[(Option<String>, String)]| {
+            let one = |(t, c): &(Option<String>, String)| {
+                Value::Arr(vec![t.as_deref().map_or(Value::Null, text), text(c)])
+            };
+            Value::Arr(of.iter().map(one).collect())
+        };
+        let from = l
+            .from
+            .iter()
+            .map(|(called, table)| Value::Arr(vec![text(called), text(table)]));
+        obj([
+            ("from", Value::Arr(from.collect())),
+            ("filtered", Value::Bool(l.filtered)),
+            ("limited", Value::Bool(l.limited)),
+            ("equal", columns(&l.equal)),
+            ("range", columns(&l.range)),
+            ("order", columns(&l.order)),
+        ])
+    });
     obj([
+        ("does", text(c.does)),
+        ("looks", Value::Arr(looks.collect())),
         ("sql", text(&c.sql)),
         ("kind", kind(c.kind)),
         ("params", Value::Arr(params.collect())),
@@ -143,7 +166,10 @@ fn answer(request: &Value, schema: &mut Schema) -> Value {
                     ("key", Value::Arr(key)),
                 ])
             });
-            obj([("tables", Value::Arr(tables.collect()))])
+            obj([
+                ("tables", Value::Arr(tables.collect())),
+                ("reserved", text(cairn_compiler::sql::reserved_words())),
+            ])
         }
         Err(es) => errors(es.iter().map(|(file, e)| (*file, e))),
     }

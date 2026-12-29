@@ -811,7 +811,7 @@ const OWN_DB = {
 };
 // @end db
 
-// @region db-migrate: `cairn db migrate`'s own. No program carries it.
+// @region db-migrate: `cairn db`'s own. No program carries it.
 /**
  * What `migrate` would do, changing nothing: `{ made, applied, pending }`, whether the file is
  * there, how many migrations it has, and those it hasn't, as `[{ number, name }]`. Throws as
@@ -992,6 +992,9 @@ const dbChange = async (path, { Database, copy, files, wait, now }) => {
   }
 };
 
+// What a copy made at a time is called, after the database's own name.
+const dbStamp = (at) => `.backup-${new Date(at).toISOString().replace(/[-:]/g, "").replace(".", "-")}`;
+
 // A copy of the whole database, its WAL included, read through a second connection while the
 // first holds the lock, so that it can't change. The empty file is made first, with the
 // original's permissions, and only if there is none of that name. It gets a backup's name when
@@ -999,8 +1002,7 @@ const dbChange = async (path, { Database, copy, files, wait, now }) => {
 const dbCopy = async (backup, connect, path, at) => {
   const fs = await import("node:fs");
   const { basename } = await import("node:path");
-  const stamp = new Date(at).toISOString().replace(/[-:]/g, "").replace(".", "-");
-  const to = `${path}.backup-${stamp}`;
+  const to = `${path}${dbStamp(at)}`;
   const part = `${to}.partial`;
   const failed = () => dbError("Unavailable", "the database couldn't be copied first, so nothing was applied");
   if (typeof backup !== "function") throw failed();
@@ -1021,6 +1023,88 @@ const dbCopy = async (backup, connect, path, at) => {
   }
   return basename(to);
 };
+
+/**
+ * Copies the whole database, as it is at one moment, while others read it and save to it, and
+ * gives `{ name, bytes }`. `to` is where: a file, a folder for it, or null for beside the
+ * database. It takes no file's place, and has its name only when it is whole and was looked
+ * over. The migrations aren't asked about: a copy is wanted most when something is wrong.
+ */
+const backUp = async ({ file, root, to, open, wait = DB_WAIT, now = Date.now }) => {
+  const fs = await import("node:fs");
+  const { basename, dirname, join, resolve } = await import("node:path");
+  const { pathToFileURL } = await import("node:url");
+  const { randomUUID } = await import("node:crypto");
+  const no = (why) => dbError("Unavailable", why);
+  const sqlite = await dbDriver(open);
+  const Database = dbClass(sqlite);
+  if (typeof sqlite?.backup !== "function") throw no("this host's SQLite can't copy a database: Node 24.20 or later can");
+  const { path } = await dbPlace(file, root, false);
+  const { size, mode } = fs.statSync(path);
+  if (size === 0) throw no("the database is an empty file, so there is nothing to copy");
+  const name = `${basename(path)}${dbStamp(now())}`;
+  const there = (p) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
+  // Whole, or SQLite would read one that begins with `file:` as an address with options.
+  let at = to === null ? join(dirname(path), name) : resolve(to);
+  if (to !== null && fs.statSync(at, { throwIfNoEntry: false })?.isDirectory()) at = join(at, name);
+  let folder;
+  try {
+    folder = fs.realpathSync.native(dirname(at));
+  } catch {
+    throw no("the folder for the copy isn't there");
+  }
+  // SQLite would take a file of such a name for the database's own unfinished writes.
+  const own = ["-journal", "-wal", "-shm"].map((end) => `${path}${end}`.toLowerCase());
+  if (own.includes(join(folder, basename(at)).toLowerCase())) throw no("SQLite keeps a file of its own under that name, beside the database");
+  const taken = () => no("there is something under that name already, and it was left as it is");
+  if (there(at)) throw taken();
+  const part = join(folder, `${basename(path)}.${randomUUID()}.partial`);
+  const connect = (place) => dbPatient(wait, () => dbConnect(Database, place, { reads: true, limits: { attach: 0 }, guard: () => false, keys: true }));
+  let from;
+  let copy;
+  try {
+    try {
+      fs.closeSync(fs.openSync(part, "wx", mode & 0o777));
+    } catch {
+      throw no("the copy can't be made: its folder can't be written to");
+    }
+    from = await connect(path);
+    // One look at the database, held until the copy is made. Without it, each save by somebody
+    // else would make SQLite begin the copy again, and a busy database would never be copied.
+    await dbPatient(wait, () => {
+      from.exec("begin");
+      try {
+        from.ask("select count(*) from sqlite_schema");
+      } catch (e) {
+        from.exec("rollback");
+        throw e;
+      }
+    });
+    await sqlite.backup(from.made, part);
+    // Nobody else has it, so it is read with nothing made beside it.
+    const itself = pathToFileURL(part);
+    itself.search = "immutable=1";
+    copy = await connect(itself);
+    const [[said]] = copy.ask("pragma quick_check(1)");
+    if (said !== "ok") throw dbError("Failed", "the copy doesn't hold together, so the database may be damaged, and the copy wasn't kept");
+    copy.close();
+    try {
+      // A link takes no file's place, as a rename would.
+      fs.linkSync(part, at);
+    } catch (e) {
+      if (e?.code === "EEXIST" || there(at)) throw taken();
+      // A disk with no links, as most that are carried about.
+      fs.renameSync(part, at);
+    }
+    return { name: basename(at), bytes: fs.statSync(at).size };
+  } catch (e) {
+    throw typeof e?.syscall === "string" ? no("the copy can't be put in its place") : dbFailure(e);
+  } finally {
+    copy?.close();
+    from?.close();
+    for (const left of ["", "-journal", "-wal", "-shm"]) fs.rmSync(`${part}${left}`, { force: true });
+  }
+};
 // @end db-migrate
 
-export { OWN_DB, makeDb, dbThere, dbUnready, migrate, plan };
+export { OWN_DB, makeDb, dbThere, dbUnready, migrate, plan, backUp };

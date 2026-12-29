@@ -15,7 +15,7 @@
 // It needs Node 24.20 or later, as `Std.Db` does.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { constants, DatabaseSync } from "node:sqlite";
 import { mutate, random, statements } from "./sql/generate.mjs";
@@ -372,7 +372,29 @@ for (const [sql, said, is] of [
 const tally = new Map();
 let taken = 0;
 let refused = 0;
-const both = [];
+const told = { warnings: 0, indexes: 0 };
+/**
+ * What `cairn db plans` says of queries the checker takes (decision 0137): it has something to
+ * say of each, whatever it is, and every index it names is one a migration may make.
+ */
+function plans(texts, queries, reserved) {
+  const source = (f) => readFileSync(join(root, "crates/cairn-compiler/src/codegen", f), "utf8");
+  const own = source("db.mjs").split("// @region db-migrate")[1].split("// @end db-migrate")[0].replace(/^.*\n/, "");
+  const given = { does: "plans", queries: queries.map(({ sql, does, looks }, i) => ({ sql, does, looks, at: [["made.crn", i + 1, 1]] })), migrations: migrations(texts).migrations, reserved, json: true, needs: "" };
+  const input = `const GIVEN = ${JSON.stringify(given)};\n${source("db-sqlite.mjs").replace(/^export \{.*$/gm, "")}\n${own}${source("db-command.mjs")}`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-"], { input, encoding: "utf8", maxBuffer: 1 << 30 });
+  if (run.status !== 0) return fail("cairn db plans", run.stderr.slice(-600));
+  const said = JSON.parse(run.stdout);
+  if (said.queries !== queries.length) fail("cairn db plans", `${said.queries} queries of ${queries.length}`);
+  told.warnings += new Set(said.warnings.map((w) => w.sql)).size;
+  const makes = [...new Set(said.warnings.flatMap((w) => w.indexes))];
+  told.indexes += makes.length;
+  for (const [i, answer] of ask(makes.map((text) => migrations([...texts, text]))).entries()) {
+    if (answer.errors) fail(makes[i], `Cairn: ${first(answer)}`);
+    const { error } = open([...texts, makes[i]]);
+    if (error) fail(makes[i], `SQLite: ${error}`);
+  }
+}
 for (const [n, database] of databases.entries()) {
   const shape = Object.fromEntries(database.tables.filter((t) => t.name !== "odd").map((t) => [t.name, t.columns.map((c) => [c.name, c.type])]));
   const make = statements(r, shape);
@@ -380,11 +402,14 @@ for (const [n, database] of databases.entries()) {
   const made = Array.from({ length: count / 2 }, make);
   const near = n === 0 ? good : made;
   for (let i = 0; i < count / 2; i++) made.push(mutate(r, r.pick(near), words));
-  const replies = ask([migrations(n ? wide : shop), ...made.map(parts)]).slice(1);
+  const [{ reserved }, ...replies] = ask([migrations(n ? wide : shop), ...made.map(parts)]);
+  // Each query taken, for `cairn db plans` below.
+  const read = [];
   made.forEach((sql, i) => {
     const answer = replies[i];
     if (!answer.errors) {
       taken++;
+      read.push(answer);
       const wrong = database.wrong(answer);
       if (wrong) fail(sql, wrong);
       return;
@@ -399,8 +424,10 @@ for (const [n, database] of databases.entries()) {
       if (process.env.SHOW && why.source.includes(process.env.SHOW)) console.log(sql);
     }
   });
+  plans(n ? wide : shop, read, reserved);
 }
 
+console.log(`${told.warnings} of the ${taken} read more the more rows there are, and ${told.indexes} indexes end that`);
 console.log(`${known.length} known queries (${good.length} taken, ${bad.length} refused by both, ${strict.length + holes.length} refused on purpose), ${3 + goodMigrations.length - 1 + badMigrations.length + strictMigrations.length} sets of migrations`);
 console.log(`${taken + refused} made at random with seed ${seed}: ${taken} taken, ${refused} refused, of which SQLite takes ${[...tally.values()].reduce((a, b) => a + b, 0)}`);
 console.log(`${ran} runs, ${stopped} more stopped by a constraint or a pattern; ${seenRows} values looked at`);

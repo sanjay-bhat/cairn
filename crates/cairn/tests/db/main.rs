@@ -3,9 +3,11 @@
 //! what SQL is accepted is `scripts/test-sql.mjs`. Needs Node.js 24 or later; without it these
 //! tests say so and pass.
 
+mod backup;
 mod example;
 mod limit;
 mod migrate;
+mod plans;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

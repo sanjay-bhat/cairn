@@ -400,14 +400,14 @@ Asked on 26 December 2026, separately from report R, and neither saw the other's
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
 | Q-1 | Rows that belong to somebody: a migration names a table's owner, and a statement not tied to one doesn't compile (the same as R-1's second half) | Phase 6 | Adopted and built ([0129](../decisions/0129-tables-with-an-owner.md)) |
-| Q-2 | Approve the rows a tool will change, not the call | Phase 7 | To validate |
-| Q-3 | Jobs saved in the same transaction as the data | Phase 7 | To validate |
-| Q-4 | `cairn db plans`: a warning for each query that reads a whole table | Phase 7 | To validate |
-| Q-5 | `cairn db backup`, and a tested recipe for Litestream | Phase 7 | To validate |
-| Q-6 | `migrate` says whether the running version survives the change | Phase 7 | To validate |
-| Q-7 | Search by words, with FTS5 and a value that quotes itself | Phase 7 | To validate |
-| Q-8 | Live answers: `db.Watch<T>` | Phase 7 | To validate |
-| Q-9 | Vectors without an extension: a plain distance function | Phase 7 | To validate |
+| Q-2 | Approve the rows a tool will change, not the call | Phase 7 | Adopted for Phase 9 ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| Q-3 | Jobs saved in the same transaction as the data | Phase 7 | Deferred to Phase 9, which chooses between this and resuming a run ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| Q-4 | `cairn db plans`: a warning for each query that reads a whole table | Phase 7 | Adopted and built ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| Q-5 | `cairn db backup`, and a tested recipe for Litestream | Phase 7 | Adopted and built, without Litestream ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| Q-6 | `migrate` says whether the running version survives the change | Phase 7 | Deferred until somebody runs two versions at once ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| Q-7 | Search by words, with FTS5 and a value that quotes itself | Phase 7 | Deferred until somebody needs it ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| Q-8 | Live answers: `db.Watch<T>` | Phase 7 | Declined ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| Q-9 | Vectors without an extension: a plain distance function | Phase 7 | Deferred until somebody needs it ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
 
 ## Report R: the AI library, next
 
@@ -416,10 +416,10 @@ What both reports lean on was opened and read again the same day: how often peop
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
 | R-1 | A tool that knows whom it works for: parameters the program fills in (G-4, adopted and not built), and SQL held to that person's rows | Phase 6 | Adopted and built ([0128](../decisions/0128-what-a-tool-is-given-by-the-program.md), [0129](../decisions/0129-tables-with-an-owner.md)) |
-| R-2 | A yes that can come days later, from a conversation kept in the database, and a change made once | Phase 7 | To validate |
+| R-2 | A yes that can come days later, from a conversation kept in the database, and a change made once | Phase 7 | Adopted for Phase 9 ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
 | R-3 | `[Hostile]`: a test in which the model has been taken over | Phase 7 | Adopted and built ([0134](../decisions/0134-evals.md)) |
-| R-4 | `Llm.Extract<T>` with enums and bools, which doesn't set the outside mark | Phase 7 | To validate |
-| R-5 | The provider clears old tool results | Phase 7 | To validate |
+| R-4 | `Llm.Extract<T>` with enums and bools, which doesn't set the outside mark | Phase 7 | Declined ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
+| R-5 | The provider clears old tool results | Phase 7 | Deferred ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
 | R-6 | Cases judged by the database's rows, each run several times | Phase 7 | Adopted and built ([0134](../decisions/0134-evals.md)) |
-| R-7 | OpenAI's Responses API | Phase 7 | To validate |
+| R-7 | OpenAI's Responses API | Phase 7 | Adopted for Phase 8 ([0137](../decisions/0137-the-rest-of-research-q-and-r.md)) |
 | R-8 | Text streamed as it is written | Phase 7 | Adopted as [0135](../decisions/0135-answers-as-they-are-written.md) |

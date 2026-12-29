@@ -755,3 +755,74 @@ fn changed_queries_dont_stop_it() {
         "{taken} of the changed queries are still right"
     );
 }
+
+/// What `cairn db plans` is told of each part of a statement (decision 0137).
+#[test]
+fn what_each_part_looks_for() {
+    // As `table a.b=, c< order d`, the columns it holds to a value, between two, and sorts by.
+    let said = |sql: &str| -> Vec<String> {
+        let one = |of: &[(Option<String>, String)], sign: &str| -> Vec<String> {
+            let named = |(t, c): &(Option<String>, String)| match t {
+                Some(t) => format!("{t}.{c}{sign}"),
+                None => format!("{c}{sign}"),
+            };
+            of.iter().map(named).collect()
+        };
+        let part = |l: &cairn_compiler::sql::Looks| {
+            let from = l
+                .from
+                .iter()
+                .map(|(called, table)| format!("{table} {called}"));
+            let mut all: Vec<String> = from.collect();
+            all.extend(l.filtered.then(|| "where".into()));
+            all.extend(one(&l.equal, "="));
+            all.extend(one(&l.range, "<"));
+            all.extend(one(&l.order, " sorts"));
+            all.extend(l.limited.then(|| "limit".into()));
+            all.join(", ")
+        };
+        good(sql).looks.iter().map(part).collect()
+    };
+    for (sql, parts) in [
+        ("select id from users", &["users users"][..]),
+        (
+            "select id from users u where u.name = {} and id > 3 order by email limit 2",
+            &["users u, where, u.name=, id<, email sorts, limit"],
+        ),
+        // Either side of an `or` may be the one, so neither is held to anything.
+        (
+            "select id from users where name = 'a' or email = 'b'",
+            &["users users, where"],
+        ),
+        (
+            "select id from users where not name = 'a'",
+            &["users users, where"],
+        ),
+        (
+            "select max(name) as m from users",
+            &["users users, name sorts"],
+        ),
+        (
+            "select id from users where name in ('a', 'b') and id between 1 and 9",
+            &["users users, where, name=, id<"],
+        ),
+        // One inside another is a part of its own, and so is each side of a `union`.
+        (
+            "select id from users where id in (select user_id from orders where cents = 5)",
+            &["users users, where, id=", "orders orders, where, cents="],
+        ),
+        (
+            "select id from users union select id from orders order by 1",
+            &["users users", "orders orders"],
+        ),
+        // Every row is what these want.
+        ("delete from users where true", &["users users"]),
+        (
+            "update users set name = 'x' where name = 'y'",
+            &["users users, where, name="],
+        ),
+        ("insert into users (email, created) values ('a', 1)", &[]),
+    ] {
+        assert_eq!(said(sql), parts, "{sql}");
+    }
+}

@@ -49,6 +49,8 @@ pub struct Statement {
     /// Each hole: the type its value has, and the host's word for one of it.
     pub params: Vec<Value>,
     pub columns: Vec<Filled>,
+    /// What each part of it looks for. The module isn't told: `cairn db plans` asks.
+    pub looks: Vec<sql::Looks>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -213,6 +215,7 @@ impl Checker<'_> {
                 tables: checked.tables.into_iter().map(|(name, _)| name).collect(),
                 params,
                 columns,
+                looks: checked.looks,
             };
             let at = (e.span.start, e.span.end);
             self.types.5.insert(at, Arc::new(statement));

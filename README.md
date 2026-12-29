@@ -181,6 +181,8 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |
 | `cairn db migrate` | What would change in the project's database, changing nothing. `--apply` copies it first and does all of it or none |
+| `cairn db backup` | A copy of the database, safe to make while the program is saving to it |
+| `cairn db plans` | The queries that read a whole table to find a few rows, and the index that ends it |
 | `cairn fmt` | One style, no options, no arguments about tabs |
 | `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
 | `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it. `cairn why todo` does the same for unfinished code |

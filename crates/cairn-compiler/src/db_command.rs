@@ -1,39 +1,99 @@
-//! `cairn db migrate` (decision 0113): what was asked, and the text Node is given to do it.
+//! `cairn db` (decisions 0113 and 0137): what was asked, and the text Node is given to do it.
 //! The native command and npm's both ask here, so they say and do the same.
 
 use crate::broken::Broken;
-use crate::diag::json_str;
-use crate::manifest::manifest;
-use crate::sql::Losses;
+use crate::db::Database;
+use crate::diag::{json_str, SourceFile};
+use crate::manifest::{manifest, Manifest};
+use crate::project::Role;
+use crate::sql::{Looks, Losses};
 
-const USAGE: &str = "Usage: cairn db migrate [--apply] [--format text|json] [project folder]";
-
-/// What it needs of Node, as `cairn run` says what it does.
-pub const NEEDS: &str =
-    "`cairn db migrate` needs Node.js 24.20 or later (https://nodejs.org), which has the database.";
+/// What `cairn db` can do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Does {
+    /// Says what the migrations would do to the database, or applies them.
+    #[default]
+    Migrate,
+    /// Copies the database as it is, while others use it.
+    Backup,
+    /// Says which of the program's queries read a whole table to find a few rows.
+    Plans,
+}
 
 /// What was asked of `cairn db`.
 #[derive(Debug, Default, PartialEq)]
 pub struct Asked {
+    pub does: Does,
+    /// `migrate`: apply them.
     pub apply: bool,
+    /// `backup`: where the copy goes, a file or a folder.
+    pub to: Option<String>,
     pub json: bool,
     /// The project's folder, or one in it. The folder the command is run in, if none is named.
     pub folder: Option<String>,
 }
 
+impl Does {
+    const ALL: [Does; 3] = [Does::Migrate, Does::Backup, Does::Plans];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Does::Migrate => "migrate",
+            Does::Backup => "backup",
+            Does::Plans => "plans",
+        }
+    }
+
+    pub fn usage(self) -> &'static str {
+        match self {
+            Does::Migrate => "cairn db migrate [--apply] [--format text|json] [project folder]",
+            Does::Backup => {
+                "cairn db backup [--to file or folder] [--format text|json] [project folder]"
+            }
+            Does::Plans => "cairn db plans [--format text|json] [project folder]",
+        }
+    }
+
+    /// What it needs of Node, as `cairn run` says what it does.
+    pub fn needs(self) -> String {
+        format!(
+            "`cairn db {}` needs Node.js 24.20 or later (https://nodejs.org), which has the database.",
+            self.name()
+        )
+    }
+}
+
 /// Reads what follows `cairn db`. What is wrong with it is told in full.
 pub fn asked(args: &[String]) -> Result<Asked, String> {
-    let wrong = |why: String| Err(format!("error: {why}. {USAGE}\n"));
-    let rest = match args.split_first() {
-        Some((first, rest)) if first == "migrate" => rest,
-        Some((first, _)) => return wrong(format!("`cairn db` has no `{first}`: it has `migrate`")),
-        None => return wrong("say what `cairn db` is to do".into()),
+    let all = || {
+        let each: Vec<&str> = Does::ALL.iter().map(|d| d.usage()).collect();
+        format!("Usage: {}", each.join("\n       "))
     };
-    let mut asked = Asked::default();
+    let (does, rest) = match args.split_first() {
+        Some((first, rest)) => match Does::ALL.into_iter().find(|d| d.name() == first) {
+            Some(does) => (does, rest),
+            None => {
+                return Err(format!(
+                "error: `cairn db` has no `{first}`: it has `migrate`, `backup` and `plans`. {}\n",
+                all()
+            ))
+            }
+        },
+        None => return Err(format!("error: say what `cairn db` is to do. {}\n", all())),
+    };
+    let wrong = |why: String| Err(format!("error: {why}. Usage: {}\n", does.usage()));
+    let mut asked = Asked {
+        does,
+        ..Asked::default()
+    };
     let mut rest = rest.iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
-            "--apply" => asked.apply = true,
+            "--apply" if does == Does::Migrate => asked.apply = true,
+            "--to" if does == Does::Backup => match rest.next() {
+                Some(to) if !to.is_empty() && !to.starts_with('-') => asked.to = Some(to.clone()),
+                _ => return wrong("`--to` takes where the copy goes, a file or a folder".into()),
+            },
             "--format" => match rest.next().map(String::as_str) {
                 Some("text") => asked.json = false,
                 Some("json") => asked.json = true,
@@ -55,9 +115,10 @@ pub fn asked(args: &[String]) -> Result<Asked, String> {
 }
 
 /// What is said where no project is: `at` is the folder named, or `.`.
-pub fn no_project(at: &str) -> String {
+pub fn no_project(asked: &Asked, at: &str) -> String {
     format!(
-        "error: there is no `cairn.toml` in or above {at}, and a database is a project's\nhelp: run it in the project's folder, or name that: `cairn db migrate my-project`\n"
+        "error: there is no `cairn.toml` in or above {at}, and a database is a project's\nhelp: run it in the project's folder, or name that: `cairn db {} my-project`\n",
+        asked.does.name()
     )
 }
 
@@ -69,58 +130,153 @@ pub struct Project<'a> {
     pub root: &'a str,
 }
 
-/// The module that does what was asked, for `node --input-type=module -` to read. The
+/// The manifest of a project that has a database, or what to say.
+fn with_database(project: &Project) -> Result<Manifest, String> {
+    let shown = project.shown;
+    let m = manifest(project.manifest).map_err(|why| format!("error: {shown}: {why}\n"))?;
+    if m.database.is_none() {
+        return Err(format!(
+            "error: {shown}: this project has no database\nhelp: name its file there:\n      [database]\n      dialect = \"sqlite\"\n      file = \"data/{}.db\"\n",
+            m.name
+        ));
+    }
+    Ok(m)
+}
+
+fn list<T>(items: impl IntoIterator<Item = T>, f: impl Fn(T) -> String) -> String {
+    let all: Vec<String> = items.into_iter().map(f).collect();
+    format!("[{}]", all.join(","))
+}
+
+/// The module for `migrate` and `backup`, for `node --input-type=module -` to read. The
 /// migrations, which `read` gives as `migrations::database` takes them, are checked here,
-/// before any of it runs.
+/// before any of it runs. A backup doesn't read them: it is wanted most when something is
+/// wrong.
 pub fn script(
     asked: &Asked,
     project: &Project,
     read: impl FnOnce() -> Result<Vec<(String, String)>, Broken>,
 ) -> Result<String, String> {
     let Project { shown, root, .. } = project;
-    let m = manifest(project.manifest).map_err(|why| format!("error: {shown}: {why}\n"))?;
-    let Some(database) = m.database else {
-        return Err(format!(
-            "error: {shown}: this project has no database\nhelp: name its file there:\n      [database]\n      dialect = \"sqlite\"\n      file = \"data/{}.db\"\n",
-            m.name
-        ));
-    };
-    let made = read()
-        .and_then(crate::migrations::database)
-        .map_err(|why| format!("error: {why}\n"))?;
+    let database = with_database(project)?.database.expect("it has one");
     // Where the project is, as every path here is shown: `` or `../`.
     let at = shown.strip_suffix("cairn.toml").unwrap_or("");
-    let list = |names: &[String]| {
-        let all: Vec<String> = names.iter().map(|n| json_str(n)).collect();
-        format!("[{}]", all.join(","))
+    let migrations = match asked.does {
+        Does::Migrate => {
+            read()
+                .and_then(crate::migrations::database)
+                .map_err(|why| format!("error: {why}\n"))?
+                .migrations
+        }
+        _ => Vec::new(),
     };
-    let migrations = made.migrations.iter().map(|m| {
+    let migrations = list(&migrations, |m| {
         let Losses {
             destroys,
             deletes,
             updates,
         } = crate::with_big_stack(|| crate::sql::losses(&m.text));
+        let names = |names: Vec<String>| list(names, |n| json_str(&n));
         format!(
             "{{\"number\":{},\"name\":{},\"text\":{},\"destroys\":{},\"deletes\":{},\"updates\":{}}}",
             m.number,
             json_str(&m.name),
             json_str(&m.text),
-            list(&destroys),
-            list(&deletes),
-            list(&updates)
+            names(destroys),
+            names(deletes),
+            names(updates)
         )
     });
+    let or_null = |s: &Option<String>| s.as_deref().map_or("null".into(), json_str);
     let given = format!(
-        "{{\"file\":{},\"root\":{},\"shown\":{},\"folder\":{},\"migrations\":[{}],\"apply\":{},\"json\":{},\"named\":{},\"needs\":{}}}",
+        "{{\"does\":\"{}\",\"file\":{},\"root\":{},\"shown\":{},\"folder\":{},\"migrations\":{migrations},\"apply\":{},\"to\":{},\"json\":{},\"named\":{},\"needs\":{}}}",
+        asked.does.name(),
         json_str(&database.file),
         json_str(root),
         json_str(&format!("{at}{}", database.file)),
         json_str(&format!("{at}db")),
-        migrations.collect::<Vec<_>>().join(","),
         asked.apply,
+        or_null(&asked.to),
         asked.json,
-        asked.folder.as_deref().map_or("null".into(), json_str),
-        json_str(NEEDS),
+        or_null(&asked.folder),
+        json_str(&asked.does.needs()),
+    );
+    Ok(crate::codegen::db_command(&given))
+}
+
+/// The module for `plans`: every query of the program, with where each is written and what it
+/// looks for. `db` holds the project, whose files have to check: a query that doesn't has no
+/// plan. A test's queries aren't the program's.
+pub fn plans(asked: &Asked, project: &Project, db: &Database) -> Result<String, String> {
+    with_database(project)?;
+    let layout = db.layout().expect("it holds a project");
+    let mut said = String::new();
+    let mut errors = 0;
+    // By its text: one that is written in three places has one plan.
+    let mut queries: Vec<(String, &'static str, Vec<Looks>, Vec<String>)> = Vec::new();
+    for m in layout.members.iter().filter(|m| m.role != Role::Test) {
+        let source = SourceFile::new(m.path.clone(), db.text(&m.path).to_string());
+        for d in db.diagnostics(&m.path).iter().filter(|d| d.is_error()) {
+            errors += 1;
+            said.push_str(&d.render(&source));
+            said.push('\n');
+        }
+        for (span, s) in db.analysis(&m.path).types.statements() {
+            let (line, column) = source.line_col(span.local().start);
+            let at = format!("[{},{line},{column}]", json_str(&m.path));
+            match queries.iter_mut().find(|q| q.0 == s.sql) {
+                Some(q) => q.3.push(at),
+                None => queries.push((s.sql.clone(), s.does, s.looks.clone(), vec![at])),
+            }
+        }
+    }
+    if errors > 0 {
+        let them = if errors == 1 { "it is" } else { "they are" };
+        let count = if errors == 1 {
+            "1 error".to_string()
+        } else {
+            format!("{errors} errors")
+        };
+        return Err(format!(
+            "{said}error: the project has {count}, and its queries have no plan until {them} put right\n"
+        ));
+    }
+    let queries = list(&queries, |(sql, does, looks, at)| {
+        let columns = |of: &[(Option<String>, String)]| {
+            list(of, |(table, column)| {
+                let table = table.as_deref().map_or("null".into(), json_str);
+                format!("[{table},{}]", json_str(column))
+            })
+        };
+        let looks = list(looks, |l| {
+            format!(
+                "{{\"from\":{},\"filtered\":{},\"limited\":{},\"equal\":{},\"range\":{},\"order\":{}}}",
+                list(&l.from, |(called, table)| format!("[{},{}]", json_str(called), json_str(table))),
+                l.filtered,
+                l.limited,
+                columns(&l.equal),
+                columns(&l.range),
+                columns(&l.order)
+            )
+        });
+        format!(
+            "{{\"sql\":{},\"does\":\"{does}\",\"looks\":{looks},\"at\":[{}]}}",
+            json_str(sql),
+            at.join(",")
+        )
+    });
+    let migrations = layout.database.iter().flat_map(|d| &d.migrations);
+    let given = format!(
+        "{{\"does\":\"plans\",\"queries\":{queries},\"migrations\":{},\"reserved\":{},\"json\":{},\"needs\":{}}}",
+        list(migrations, |m| format!(
+            "{{\"number\":{},\"name\":{},\"text\":{}}}",
+            m.number,
+            json_str(&m.name),
+            json_str(&m.text)
+        )),
+        json_str(crate::sql::reserved_words()),
+        asked.json,
+        json_str(&asked.does.needs()),
     );
     Ok(crate::codegen::db_command(&given))
 }
@@ -138,9 +294,24 @@ mod tests {
         let all = of(&["migrate", "--apply", "--format", "json", "shop"]).unwrap();
         assert!(all.apply && all.json && all.folder.as_deref() == Some("shop"));
         assert_eq!(of(&["migrate"]).unwrap(), Asked::default());
+        let copy = of(&["backup", "--to", "/mnt/copies", "shop"]).unwrap();
+        assert_eq!(copy.does, Does::Backup);
+        assert_eq!(copy.to.as_deref(), Some("/mnt/copies"));
+        assert_eq!(of(&["plans"]).unwrap().does, Does::Plans);
         for (args, part) in [
             (&[][..], "say what"),
-            (&["status"], "no `status`"),
+            (
+                &["status"],
+                "no `status`: it has `migrate`, `backup` and `plans`",
+            ),
+            (&["backup", "--apply"], "unknown option `--apply`"),
+            (&["backup", "--to"], "`--to` takes where the copy goes"),
+            (
+                &["backup", "--to", "--format"],
+                "`--to` takes where the copy goes",
+            ),
+            (&["migrate", "--to", "x"], "unknown option `--to`"),
+            (&["plans", "--apply"], "unknown option `--apply`"),
             (&["migrate", "--force"], "unknown option `--force`"),
             (&["migrate", "a", "b"], "not `b` too"),
             (&["migrate", "--format"], "`text` or `json`"),
@@ -167,11 +338,11 @@ mod tests {
         let table = "create table a (id integer primary key, b text) strict;";
         let whole = made(toml, &[("db/0001-a.sql", table)]).unwrap();
         for part in [
-            "const GIVEN = {\"file\":\"data/shop.db\",\"root\":\"/srv/shop\",\"shown\":\"../data/shop.db\",\"folder\":\"../db\"",
+            "const GIVEN = {\"does\":\"migrate\",\"file\":\"data/shop.db\",\"root\":\"/srv/shop\",\"shown\":\"../data/shop.db\",\"folder\":\"../db\"",
             "\"name\":\"0001-a\"",
             "const migrate = async",
             "const dbApply = async",
-            "await dbMigrate(GIVEN)",
+            "migrate: dbMigrate",
         ] {
             assert!(whole.contains(part), "{part}");
         }

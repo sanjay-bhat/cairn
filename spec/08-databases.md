@@ -169,6 +169,18 @@ db/
 - It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered, some get a `503`, and the log says why (`http.instance.failed`). Stop it first.
 - `--format json` gives the same as data. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).
 
+**`cairn db backup`** copies the database, at any moment, a program saving to it included ([decision 0137](../docs/decisions/0137-the-rest-of-research-q-and-r.md)). `--to` names a file, or a folder to put one in; without it the copy goes beside the database, as `<file>.backup-` and the time.
+
+- The copy is the database as it was at one moment, and SQLite has read it through before it is given its name. One that fails leaves no file of that name. It never replaces a file that is there.
+- It changes nothing in the database, and reads neither the program nor the migrations, so it works in a project that doesn't build.
+- `--format json` gives `database`, `backup` and `bytes`.
+
+**`cairn db plans`** says which of the program's queries read a whole table to find a few rows, read or sort one again and again, or have a foreign key looked for in every row. It makes the tables in memory from the migrations and asks SQLite there; it never opens the project's database.
+
+- Each query is told once, with every place it is written, and with an index that ends it: one it has tried, and never a guess. A query with no `where` wants every row, and is let be.
+- It is a warning. The exit code is 0 with or without one, since SQLite's words for a plan may change with its version. It is 1 for a project with an error.
+- `--format json` gives `queries`, how many there are, and `warnings`, each with its `message`, `table`, `sql`, `at` (`file`, `line`, `column`) and `indexes`.
+
 A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch, `insert ... on conflict ... do update` included, by the names those had before the migration, whatever it calls them on its way.
 
 ## Whose rows

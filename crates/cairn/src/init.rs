@@ -335,6 +335,7 @@ fn block(found: &Found) -> Result<String, String> {
         ));
         say("- To change a table, add a file with the next number. Never edit or remove one that may have been applied: the database keeps a hash of each.");
         say("- `cairn db migrate` says what it would do and changes nothing. `cairn db migrate --apply` does it: let a person run that, and any migration with a `-- destroys:` line is theirs to agree to first.");
+        say("- `cairn db plans` says which queries read a whole table to find a few rows, and an index that ends it, which goes in a new migration. Run it after writing a query. It opens no database, and a warning on a table that stays small can be let be.");
         say("- `cairn test` gives each test a database of its own, in memory, with the migrations applied and no rows but theirs.");
         say("");
     }

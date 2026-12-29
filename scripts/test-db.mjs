@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { args, option, SOURCE, self, said, sleep, read, write, roots, folder, open, ready, raw, live, program, opened, tests, test, same, ADD, NAMES, COUNT, n, migrate } from "./test-db-kit.mjs";
 import "./test-db-statements.mjs";
 import "./test-db-transactions.mjs";
+import "./test-db-backup.mjs";
 import { CHILD as PROCESSES } from "./test-db-process.mjs";
 
 const only = option("--only");
@@ -378,6 +379,31 @@ const DEFENCES = {
   "no copy, no migration": [
     cut("a copy takes no one's name", 'if (fs.existsSync(to)) throw', 'if (false) throw'),
     cut("a copy that failed isn't left", "if (made) fs.rmSync", "if (false) fs.rmSync"),
+  ],
+  "a database somebody saves to without a pause is copied, as it was at one moment": [
+    cut("one look is held while it is copied", 'from.exec("begin");\n      try {\n        from.ask("select count(*) from sqlite_schema");', "try {"),
+  ],
+  "a database that keeps a journal is copied too, and one that is locked is waited for": [
+    cut("a look that failed is given up", '        from.exec("rollback");\n        throw e;', "        throw e;"),
+  ],
+  "a backup is all there was, what is still beside the file included, and changes nothing": [
+    cut("a backup is as private as the file", 'fs.openSync(part, "wx", mode & 0o777)', 'fs.openSync(part, "wx")'),
+  ],
+  "a backup goes where it is told, and takes nothing's place": [
+    cut("a backup's name is given by a link", "fs.linkSync(part, at);", "fs.renameSync(part, at);"),
+  ],
+  "a backup never has a name that SQLite would read as the database's own": [
+    cut("SQLite's own names", "if (own.includes(", "if (false && own.includes("),
+  ],
+  "a disk that has no links gets its backup, and still keeps what is there": [
+    cut("a rename looks first", 'if (e?.code === "EEXIST" || there(at)) throw', 'if (e?.code === "EEXIST") throw'),
+  ],
+  "a copy that doesn't hold together isn't kept, nor one that stopped half way": [
+    cut("a backup is looked over", 'if (said !== "ok") throw', "if (false) throw"),
+    cut("one that failed isn't left", 'for (const left of ["", "-journal", "-wal", "-shm"]) fs.rmSync(`${part}${left}`, { force: true });\n  }\n};\n// @end', "}\n};\n// @end"),
+  ],
+  "where there is no database, nothing is made": [
+    cut("an empty file is no database", "if (size === 0) throw", "if (false) throw"),
   ],
   "the first failure undoes them all": [
     cut("the copy goes when nothing was changed", "if (backup !== null && !saving) (await", "if (false) (await"),

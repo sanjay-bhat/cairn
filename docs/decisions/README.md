@@ -140,5 +140,6 @@ Each record states one design decision, the options that were considered and why
 | [0134](0134-evals.md) | `cairn eval` scores a program over a file of examples, from recorded answers and free of charge; a changed prompt's old answers don't count; `--live` asks the model, says the most it can cost first and whether the difference is more than chance; `[Hostile]` tests a program against a model that was taken over |
 | [0135](0135-answers-as-they-are-written.md) | `Llm.Stream` and `chat.Stream` give an answer as it is written, and a failure as its last item, so half an answer is never taken for a whole one; `Llm.Used()` says what a request cost; a type the library adds gives way to a program's own |
 | [0136](0136-the-film-app-has-its-own-repository.md) | The film recommender moves out of `apps/films` to a repository of its own; `scripts/fetch-films.sh` brings it back at a fixed commit, and Cairn's checks run it as before |
+| [0137](0137-the-rest-of-research-q-and-r.md) | `cairn db backup` copies a database that is in use; `cairn db plans` says which queries read a whole table to find a few rows, and an index that ends it; the verdicts on the ten other proposals of the database's and the AI library's research |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

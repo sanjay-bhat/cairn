@@ -90,7 +90,7 @@ const LLM_AT = {
   openai: { base: "https://api.openai.com/v1", path: (base) => `${base}/chat/completions` },
 };
 
-const LLM_SAID = ["provider", "model", "url", "key", "calls", "tokens", "price"];
+const LLM_SAID = ["provider", "model", "url", "key", "calls", "tokens", "every", "price"];
 
 /**
  * The host's models, checked once: a mistake stops the program before it starts. Only what
@@ -130,6 +130,8 @@ export const llmModels = (given) => {
       if (!Number.isSafeInteger(n) || n < 0) throw wrong(`has \`${what}\` that isn't a whole number`);
       return n;
     };
+    const every = own("every");
+    if (every !== undefined && every !== "day") throw wrong('has an `every` that isn\'t `"day"`');
     const price = own("price");
     if (price !== undefined) {
       const right = (k) => typeof price?.[k] === "number" && price[k] >= 0 && price[k] < Infinity;
@@ -147,6 +149,7 @@ export const llmModels = (given) => {
       url: LLM_AT[provider].path(at.href.replace(/\/+$/, "")),
       calls: count("calls", LLM_CALLS),
       tokens: count("tokens", LLM_TOKENS),
+      every,
     });
   }
   return models;
@@ -159,26 +162,39 @@ export const llmModels = (given) => {
  * `take` counts a call and sets its tokens aside before it is sent, in one step with
  * nothing waited for, so two calls at once can't both have the last of them. It gives what
  * `settle` is called on, or the reason there isn't enough.
+ *
+ * One given `every: "day"` begins again at midnight, UTC (decision 0140), and only ever
+ * forwards: a clock that is put back gives nothing back. What is still being answered then
+ * is settled with the day it was asked on. `clock` is null for a test and an eval, which are
+ * one run whatever the hour, and an eval has said what it may cost at most.
  */
-export const llmLimits = (given) => {
+export const llmLimits = (given, clock = Date.now) => {
   const models = given instanceof Map ? given : llmModels(given);
   const spent = new Map();
-  for (const name of models.keys()) spent.set(name, { __proto__: null, calls: 0, tokens: 0 });
+  // With the day it began on, which is 0 where it is for the whole run.
+  const of = (name) => {
+    const day = clock !== null && models.get(name)?.every === "day" ? Math.floor(clock() / 864e5) : 0;
+    let now = spent.get(name);
+    if (now === undefined || day > now.day) spent.set(name, (now = { __proto__: null, calls: 0, tokens: 0, day }));
+    return now;
+  };
   return {
     __proto__: null,
-    spent: (name) => ({ ...spent.get(name) }),
+    spent: of,
     short: (name, tokens) => {
       const limit = models.get(name);
-      const now = spent.get(name);
-      if (limit === undefined || now === undefined) return `\`${name}\` has no limit here, so it isn't asked`;
-      if (now.calls >= limit.calls) return `\`${name}\` may be asked ${limit.calls} times, and has been`;
+      const now = of(name);
+      if (limit === undefined) return `\`${name}\` has no limit here, so it isn't asked`;
+      const [a, ends] = now.day > 0 ? [" a day", ": its day ends at midnight, UTC"] : ["", ""];
+      if (now.calls >= limit.calls) return `\`${name}\` may be asked ${limit.calls} times${a}, and has been${ends}`;
       if (tokens > limit.tokens - now.tokens) {
-        return `\`${name}\` has ${Math.max(0, limit.tokens - now.tokens)} of its ${limit.tokens} tokens left, and this could take ${tokens}`;
+        // One that no day has enough for isn't told to wait for the next.
+        return `\`${name}\` has ${Math.max(0, limit.tokens - now.tokens)} of its ${limit.tokens} tokens${a} left, and this could take ${tokens}${tokens > limit.tokens ? "" : ends}`;
       }
       return null;
     },
     take: (name, tokens) => {
-      const now = spent.get(name);
+      const now = of(name);
       now.calls++;
       now.tokens += tokens;
       let open = true;
@@ -1251,7 +1267,7 @@ const llmKit = (hooks, over) => ({
   once: LLM_ONCE,
   steps: LLM_STEPS,
   seen: llmSeen,
-  limits: llmLimits,
+  limits: (models) => llmLimits(models, null),
   failure: llmFail,
   // Why a model can't be asked from here, if it can't: it isn't named, or its key isn't set.
   unready: (models, name) => {

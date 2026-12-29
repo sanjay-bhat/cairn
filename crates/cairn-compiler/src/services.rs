@@ -25,6 +25,8 @@ pub struct Model {
     /// The most calls and tokens a run may spend on it.
     pub calls: u32,
     pub tokens: u64,
+    /// Whether both begin again each day, at midnight, UTC (decision 0140).
+    pub daily: bool,
     /// What a million of its tokens cost, in dollars, if the project says (decision 0133).
     pub price: Option<Price>,
 }
@@ -46,7 +48,7 @@ pub const CALLS: u32 = 50;
 pub const TOKENS: u64 = 200_000;
 
 pub const DATABASE_KEYS: &[&str] = &["dialect", "file", "seconds"];
-pub const MODEL_KEYS: &[&str] = &["model", "key", "url", "calls", "tokens", "price"];
+pub const MODEL_KEYS: &[&str] = &["model", "key", "url", "calls", "tokens", "every", "price"];
 
 /// The name in `llm.fast`, if `table` is a model's.
 pub fn model_of(table: &str) -> Option<&str> {
@@ -166,6 +168,7 @@ pub struct Said {
     url: Option<String>,
     calls: Option<u32>,
     tokens: Option<u64>,
+    daily: bool,
     price: Option<Price>,
 }
 
@@ -231,6 +234,14 @@ impl Said {
                     ))
                 }
             },
+            "every" => {
+                if text(value) != Some("day") {
+                    return Err(format!(
+                        "{at} is how often its `calls` and `tokens` begin again, and can only be `\"day\"`, not `{value}`: without it they are for the whole run"
+                    ));
+                }
+                self.daily = true;
+            }
             "price" => {
                 let parts = value.strip_prefix('{').and_then(|v| v.strip_suffix('}'));
                 let Some(said) = parts.and_then(price) else {
@@ -272,6 +283,7 @@ impl Said {
             url: self.url,
             calls: self.calls.unwrap_or(CALLS),
             tokens: self.tokens.unwrap_or(TOKENS),
+            daily: self.daily,
             price: self.price,
         })
     }
@@ -288,6 +300,9 @@ impl Model {
             out.push_str(&format!(" url {url}"));
         }
         out.push_str(&format!(" calls {} tokens {}", self.calls, self.tokens));
+        if self.daily {
+            out.push_str(" every day");
+        }
         if let Some(p) = &self.price {
             out.push_str(&format!(" price in={},out={}", p.input, p.output));
             for (kind, dollars) in [("cacheRead", p.cache_read), ("cacheWrite", p.cache_write)] {
@@ -303,7 +318,7 @@ impl Model {
 /// `--model "fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY"`: what `[llm.fast]` says
 /// on lines of its own, on one, held to the same rules (decision 0114).
 pub fn model_flag(text: &str) -> Result<Model, String> {
-    let shape = "a model is given as `\"fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY\"`: its name, who is asked and which, then `key`, `url`, `calls`, `tokens` or `price`, each with what it is";
+    let shape = "a model is given as `\"fast=anthropic/claude-haiku-5-5 key ANTHROPIC_API_KEY\"`: its name, who is asked and which, then `key`, `url`, `calls`, `tokens`, `every` or `price`, each with what it is";
     let (name, rest) = text.split_once('=').ok_or(shape)?;
     if !model_name(name) {
         return Err(format!(
@@ -374,6 +389,8 @@ mod tests {
         assert_eq!(model_flag(dear).unwrap().flag(), dear);
         let home = "home=openai/llama3.2:3b url http://localhost:11434/v1 calls 5 tokens 1000";
         assert_eq!(model_flag(home).unwrap().flag(), home);
+        let daily = "fast=openai/x key K calls 5 tokens 1000 every day price in=1,out=5";
+        assert_eq!(model_flag(daily).unwrap().flag(), daily);
         assert_eq!(model_flag(&fast.flag()).unwrap(), fast);
         assert_eq!(
             model_flag("a=openai/x key K tokens 1_000").unwrap().tokens,
@@ -404,6 +421,9 @@ mod tests {
             "fast=openai/x key K key L",
             "fast=openai/x key K model anthropic/y",
             "fast=openai/x key K calls -1",
+            "fast=openai/x key K every hour",
+            "fast=openai/x key K every",
+            "fast=openai/x key K every day every day",
             "fast=openai/x key K price 5",
             "fast=openai/x key K price in=1",
             "fast=openai/x key K price in=1,out=5,in=2",

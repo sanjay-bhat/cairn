@@ -1,0 +1,1 @@
+error[C0315]: cairn.toml:9:1: `every` in `[llm.default]` is how often its `calls` and `tokens` begin again, and can only be `"day"`, not `"hour"`: without it they are for the whole run

@@ -4520,7 +4520,7 @@ const llmFlags = (given) => {
     const slash = which.indexOf("/");
     const model = { __proto__: null, provider: which.slice(0, Math.max(0, slash)), model: which.slice(slash + 1) };
     for (let i = 0; i < rest.length; i += 2) {
-      if (!["key", "url", "calls", "tokens", "price"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\`, \`tokens\` and \`price\`, each with what it is`);
+      if (!["key", "url", "calls", "tokens", "every", "price"].includes(rest[i])) throw new CairnHostError(`\`--model\` has no \`${rest[i]}\`: after the model come \`key\`, \`url\`, \`calls\`, \`tokens\`, \`every\` and \`price\`, each with what it is`);
       if (rest[i] === "price" && model.price !== undefined) rest[i + 1] = "";
       model[rest[i]] = /^[ct]/.test(rest[i]) ? Number(rest[i + 1]?.replaceAll("_", "")) : (rest[i + 1] ?? "");
     }

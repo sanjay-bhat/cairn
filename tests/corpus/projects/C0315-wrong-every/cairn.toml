@@ -1,0 +1,9 @@
+[package]
+name = "daily"
+version = "0.1.0"
+
+[llm.default]
+model = "anthropic/claude-haiku-5-5"
+key = "ANTHROPIC_API_KEY"
+calls = 100
+every = "hour"

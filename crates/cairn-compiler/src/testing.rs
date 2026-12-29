@@ -1531,6 +1531,7 @@ mod tests {
                 url: Some(said.into()),
                 calls: 1,
                 tokens: 1,
+                daily: false,
                 price: None,
             }],
             record: None,

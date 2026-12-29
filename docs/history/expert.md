@@ -1467,6 +1467,18 @@ Record: [0138](../decisions/0138-the-road-to-1-0.md).
 
 Record: [0139](../decisions/0139-a-tostring-that-printing-doesnt-use.md).
 
+### 0140: a model's budget can be a day's
+
+**Problem.** `calls` and `tokens` hold for a run (0114), and a server is one run for as long as it is up. Once the budget was spent, every request that asked the model failed until a restart. Phase 7's readiness report put it first among the behaviour that surprised its author.
+
+**Options.** A budget large enough for months, which one bad night can spend. One that comes back a little at a time, which is smoother and hard to hold against a bill. One for each visitor, which needs a visitor who can't choose who they are. The whole budget again each day.
+
+**Chosen.** `every = "day"` beside the two. The day begins at midnight, UTC, what is left over is gone, and a question belongs to the day it was sent on. The clock only counts forwards. Without the line nothing changes. A test and an eval have no day, since each is one run and an eval has said what it may cost at most.
+
+**Cost.** The count is the process's own, so a restart begins a new budget and two copies have one each. One visitor can still spend everybody's day.
+
+Record: [0140](../decisions/0140-a-budget-by-the-day.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

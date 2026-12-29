@@ -13,7 +13,7 @@ Everything goes out in `0.1.x` releases ([decision 0108](decisions/0108-addition
 | **M3. Evals** | `eval` blocks over a CSV or JSONL file; `Score.Exact`, `Score.Within` and `Score.Judge`; `[Pass(min: 0.9)]`; the same case run several times; what the database holds at the end as a score. `cairn eval` answers from recordings, and `--live` asks the model and says what changed. HTTP calls recorded for tests as model calls are. Evals in the GitHub Action | A pull request that makes a prompt worse fails in CI, with no key, no network and no cost |
 | **M4. A real application** | The film recommender grown up: its films in `Std.Db`, a page to use it from, and an agent that answers "something like Heat, but newer", as it writes. M2's trace and M3's evals are used on it | The maintainer uses it. Its evals run in CI. What it had to write twice is written down, for Dolmen |
 
-The phase ends with a security audit and a readiness score by independent agents, as every phase from 4 on does ([docs/audits/README.md](audits/README.md)). Both are in: [the audit](audits/phase-7-security.md), whose findings are fixed, and [the score](audits/phase-7-readiness.md), 68 of 100, from Phase 6's 59.
+The phase ends with a security audit and a readiness score by independent agents, as every phase from 4 on does ([docs/audits/README.md](audits/README.md)). Both are in: [the audit](audits/phase-7-security.md), whose findings are fixed, and [the score](audits/phase-7-readiness.md), 68 of 100, from Phase 6's 59. One gap the score named is closed already: a server's budget for a model can be [a day's](decisions/0140-a-budget-by-the-day.md).
 
 ## Status
 

@@ -13,6 +13,7 @@
                            After those, `calls 100` and `tokens 500000` are the most the run may
                            spend on it (50 and 200000 unless you say), and `url` is another
                            address: `"home=openai/llama3.2 url http://localhost:11434/v1"`.
+                           `every day` gives a server that budget anew each day, at midnight, UTC.
                            `price in=1.00,out=5.00` is what a million tokens cost, in dollars,
                            for `--trace` to say what the run did
   --module <name>=<file>   The JavaScript module the program binds by that name

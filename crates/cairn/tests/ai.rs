@@ -351,3 +351,60 @@ fn a_project_names_its_models_once() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// `every = "day"` (decision 0140), from `cairn.toml` to the program: what a day's budget has
+/// no more of is told as `Spent`, and the same run asks again once the day is over.
+#[test]
+fn a_projects_budget_by_the_day_begins_again_with_the_next() {
+    let Some(node) = node() else { return };
+    let provider = Provider::start(&node);
+    let dir = folder("daily");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/main.crn"),
+        r#"using Std.Ai;
+using Std.Time;
+uses Llm, Clock;
+
+foreach (i in 1..=3) {
+    match await Llm.Text($"{i}", model: "fast") {
+        Ok(said) => Console.Print(said),
+        Err(ModelError.Spent(why)) => Console.Print(why),
+        Err(e) => Console.Print($"{e}"),
+    }
+    if (i == 2) {
+        await Time.Sleep(Duration.Milliseconds(1234L));
+    }
+}
+"#,
+    )
+    .unwrap();
+    // The program's one wait takes no time, and the host's clock moves on by a day.
+    std::fs::write(
+        dir.join("clock.mjs"),
+        "const [now, wait] = [Date.now, setTimeout];\nlet days = 0;\nDate.now = () => now() + days * 86_400_000;\nglobalThis.setTimeout = (f, ms, ...rest) => (ms === 1234 ? (days++, wait(f, 0, ...rest)) : wait(f, ms, ...rest));\n",
+    )
+    .unwrap();
+    let asked = |i: u32| format!("demo was asked {i} with Bearer ***\n");
+    let run = |every: &str| {
+        let text = format!(
+            "[package]\nname = \"asks\"\nversion = \"0.1.0\"\n\n[run]\ngrant = [\"Llm(fast)\", \"Clock\"]\n\n[llm.fast]\nmodel = \"anthropic/demo\"\nkey = \"DEMO_MODEL_KEY\"\nurl = \"{}\"\ncalls = 1\n{every}",
+            provider.at
+        );
+        std::fs::write(dir.join("cairn.toml"), text).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+            .arg("run")
+            .current_dir(&dir)
+            .env("DEMO_MODEL_KEY", KEY)
+            .env("NODE_OPTIONS", "--import ./clock.mjs")
+            .output()
+            .unwrap();
+        let text = |out: &[u8]| String::from_utf8_lossy(out).into_owned();
+        text(&out.stdout) + &text(&out.stderr)
+    };
+    let once = "`fast` may be asked 1 times, and has been\n";
+    assert_eq!(run(""), asked(1) + once + once);
+    let today = "`fast` may be asked 1 times a day, and has been: its day ends at midnight, UTC\n";
+    assert_eq!(run("every = \"day\"\n"), asked(1) + today + &asked(3));
+    std::fs::remove_dir_all(&dir).ok();
+}

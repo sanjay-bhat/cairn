@@ -798,7 +798,8 @@ fn what_a_test_spends_is_counted_as_a_run_is() {
     let Some(p) = Project::new("spent") else {
         return;
     };
-    p.manifest("calls = 2\ntokens = 40000\n");
+    // A budget by the day too: a test is one run, whatever the hour (decision 0140).
+    p.manifest("calls = 2\ntokens = 40000\nevery = \"day\"\n");
     p.write(
         "recordings/a.jsonl",
         "{\"prompt\":\"a\",\"tokens\":39000,\"answer\":\"a\"}\n{\"answer\":\"b\"}\n{\"answer\":\"c\"}\n",

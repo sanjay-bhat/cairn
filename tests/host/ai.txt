@@ -33,7 +33,7 @@ the other: Err(Rejected(Status: 0, Message: "this run isn't granted `Llm(smart)`
 a host, by a grant of `Llm`: Refused(Why: "this run may not reach `HOST`: its host would grant it with `Net(HOST)`")
 only Net and Env(Llm): this program uses `Llm`, which its host doesn't grant
 only Llm and Env(PORT): this program uses `Net`, which its host doesn't grant
-a list of models that isn't one: CairnHostError: the model `fast` has a `kye`, which none has: only `provider`, `model`, `url`, `key`, `calls`, `tokens`, `price`
+a list of models that isn't one: CairnHostError: the model `fast` has a `kye`, which none has: only `provider`, `model`, `url`, `key`, `calls`, `tokens`, `every`, `price`
 a list of models that isn't one: CairnHostError: `llm` takes the models by name: `{ fast: { provider, model, key } }`
 
 Limits

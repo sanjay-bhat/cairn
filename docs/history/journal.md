@@ -6635,3 +6635,9 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Decided.** An option that nobody reads is a `TypeError` that names what there is, for `run`, `replay`, `createRunner`, the budget and each server. It is a security fix, so it goes into a `0.1.x`, though a host that passes extra options is refused from then on. A misspelt grant under `budget.calls` was already refused, since a review found that one in December: the same hole had been open one level up all along.
 - **What it cost.** Two of our own tests passed an option that doesn't exist, to show that it opens nothing. They expect the refusal now.
 - **Decided, the same day.** That reader brought eight things for `0.2`, and seven are in decision 0141 (the maintainer: "Yes, add all seven"). The worst: an `extern` over an `async` function of JavaScript's, without the word, said `Ok(())` to a save that failed. The eighth is left as it is: a record has one set of names in JSON and another in JavaScript, and changing either would break people who'd never be told.
+
+## 2026-12-29: the failure behind the if
+
+- **Found,** while building `0.2`'s first change, which refuses the value of an `if` that nothing reads. `Save(note);` on its own line has warned since 3 December that a failure in it is lost. `if (changed) Save(note);` never did, nor `foreach (n in notes) Save(n);`, nor a `void` function that ends in `Save(note)`. Most saves stand behind an `if`, so the warning was missing where it was worth most.
+- **Decided.** The warning (C0238) now follows a value to where it is dropped: through branches, arms and loops, and to the end of a `void` function, a `void` lambda, a test and an eval. It is a warning, so it goes into a `0.1.x`. The same hole for a task that is started and dropped is an error's (C0259), and closes with `0.2`.
+- **Counted.** None of the repository's own programs, nor the film app, loses a failure that way.

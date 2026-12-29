@@ -3823,6 +3823,9 @@ impl Checker<'_> {
                     let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&t.body, None);
                     c.own_depth = depth;
+                    if let Some(tail) = &t.body.tail {
+                        c.lost_at_end(tail);
+                    }
                     (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
                 self.tests_needed.extend(needed.0);
@@ -3842,6 +3845,9 @@ impl Checker<'_> {
                     let depth = std::mem::replace(&mut c.own_depth, c.block_ends.len() + 1);
                     c.block(&e.body, None);
                     c.own_depth = depth;
+                    if let Some(tail) = &e.body.tail {
+                        c.lost_at_end(tail);
+                    }
                     c.pop();
                     (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
@@ -4270,6 +4276,9 @@ impl Checker<'_> {
         match body {
             FnBody::Expr(e) => {
                 let found = self.value(e, Some(&sig.ret));
+                if sig.ret == Ty::Void && self.ctx.yields.is_none() {
+                    self.lost_results(e);
+                }
                 if sig.ret != Ty::Void {
                     self.expect_expr(e, &found, &sig.ret);
                 }
@@ -4303,6 +4312,9 @@ impl Checker<'_> {
                 let depth = std::mem::replace(&mut self.own_depth, self.block_ends.len() + 1);
                 let found = self.block(b, if open_if { None } else { expected });
                 self.own_depth = depth;
+                if let (Ty::Void, Some(tail)) = (&sig.ret, &b.tail) {
+                    self.lost_at_end(tail);
+                }
                 match &b.tail {
                     // Whatever its branches hold, the chain can fall through.
                     Some(_) if open_if && returns_value => self.missing_return(f, sig, b),
@@ -5133,6 +5145,32 @@ impl Checker<'_> {
     /// language with no exceptions, the easiest way to lose a failure (decision 0037). An
     /// `Option` isn't: dropping one, as `list.RemoveLast();` does, is ordinary.
     fn ignored_result(&mut self, expr: &Expr, t: &Ty) {
+        self.lost_result(expr, t, true);
+    }
+
+    /// The same of what stands where nothing reads its value: a statement's branches and its
+    /// loop's body (`if (n > 0) Save(n);`), and the end of a `void` function, a test or a
+    /// `void` lambda. `whole` is what stands there.
+    fn lost_results(&mut self, whole: &Expr) {
+        self.lost_in(whole, false);
+    }
+
+    /// The same of the last line of a block whose value nothing reads.
+    fn lost_at_end(&mut self, tail: &Expr) {
+        self.lost_in(tail, true);
+    }
+
+    fn lost_in(&mut self, whole: &Expr, braced: bool) {
+        let mut ends = Vec::new();
+        ends_of(whole, braced, &mut ends);
+        for (end, braced) in ends {
+            let t = self.types.of(end).clone();
+            self.lost_result(end, &t, braced);
+        }
+    }
+
+    /// `braced`: whether a `let` may stand where `expr` does.
+    fn lost_result(&mut self, expr: &Expr, t: &Ty, braced: bool) {
         let Ty::Result(_, err) = t else {
             return;
         };
@@ -5146,7 +5184,10 @@ impl Checker<'_> {
             expr.span,
         )
         .with_label("nothing uses this result")
-        .with_note("pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose");
+        .with_note(format!(
+            "pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{}` to drop it on purpose",
+            if braced { "let _ = ...;" } else { "{ let _ = ...; }" }
+        ));
         // `?` is the fix only where it compiles as it stands: in a function that returns a
         // `Result` with the same error type.
         if let Some(Ty::Result(_, ret_err)) = &self.ctx.ret {
@@ -5297,7 +5338,11 @@ impl Checker<'_> {
                 self.stmt_expr = outer;
                 // `Err("x");` on its own: a value nothing takes, of a type nothing says.
                 self.whole_value(expr, &t);
-                self.ignored_result(expr, &t);
+                if matches!(t, Ty::Result(..)) {
+                    self.ignored_result(expr, &t);
+                } else {
+                    self.lost_results(expr);
+                }
                 self.ignored_task(expr, &t);
                 self.ignored_value(expr, &t);
                 t
@@ -8595,6 +8640,9 @@ impl Checker<'_> {
         let depth = std::mem::replace(&mut self.own_depth, self.block_ends.len() + 1);
         let body_ty = self.expr(body, body_expected);
         self.own_depth = depth;
+        if exp_ret == Some(Ty::Void) {
+            self.lost_results(body);
+        }
         let returned = std::mem::replace(&mut self.returns, saved_returns);
         let tries = std::mem::replace(&mut self.tries, saved_tries);
         self.value_ctx = saved_value;
@@ -12754,4 +12802,35 @@ fn around(span: Span, before: &str, after: &str) -> Vec<Edit> {
             replacement: after.into(),
         },
     ]
+}
+
+/// The expressions whose value `e` comes to, one for each way through it: `Save(1)` and `Save(2)`
+/// of `if (c) { Save(1) } else Save(2)`. A loop comes to nothing, and what its body ends in is
+/// lost each time round, so that is one too. With each, whether it is the last line of a block,
+/// which `braced` says of `e` itself.
+fn ends_of<'a>(e: &'a Expr, braced: bool, out: &mut Vec<(&'a Expr, bool)>) {
+    match &e.kind {
+        ExprKind::Block(b) => {
+            if let Some(tail) = &b.tail {
+                ends_of(tail, true, out);
+            }
+        }
+        ExprKind::If {
+            then, otherwise, ..
+        } => {
+            ends_of(then, false, out);
+            if let Some(otherwise) = otherwise {
+                ends_of(otherwise, false, out);
+            }
+        }
+        ExprKind::Match { arms, .. } => {
+            for a in arms {
+                ends_of(&a.body, false, out);
+            }
+        }
+        ExprKind::While { body, .. }
+        | ExprKind::For { body, .. }
+        | ExprKind::Foreach { body, .. } => ends_of(body, false, out),
+        _ => out.push((e, braced)),
+    }
 }

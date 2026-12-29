@@ -1,0 +1,62 @@
+// A `Result` is lost wherever nothing reads the value it stands as: in a branch, in a loop's
+// body, and at the end of what gives nothing back.
+Result<void, string> Save(int n) => if (n > 9) Err("full") else Ok(());
+
+int Branches(int n) {
+    if (n > 0) Save(n);
+    if (n > 1) {
+        Save(n)
+    }
+    match n {
+        0 => {},
+        _ => {
+            Save(n)
+        }
+    }
+    n
+}
+
+Result<int, string> Loops(List<int> all) {
+    foreach (n in all) Save(n)?;
+    foreach (n in all) if (n > 1) Save(n)?;
+    for (var i = 0; i < 3; i++) {
+        Save(i)?
+    }
+    Ok(1)
+}
+
+void AtTheEnd(int n) {
+    Save(n)
+}
+
+void AsOneLine(int n) => Save(n);
+
+void Each(List<int> all, Func<int, void> f) {
+    foreach (n in all) f(n);
+}
+
+Each([1], n => Save(n));
+
+test "saves" {
+    Save(1)
+}
+
+// Each of these says what it does with the failure.
+Result<int, string> Fine(List<int> all) {
+    foreach (n in all) Save(n)?;
+    if (all.Count > 3) {
+        let _ = Save(4);
+    }
+    let keep = (int n) => Save(n);
+    if (all.Count > 5) {
+        return Err("too many");
+    }
+    match keep(1) {
+        Ok(()) => Ok(1),
+        Err(e) => Err(e),
+    }
+}
+
+Console.Print($"{Branches(1)} {Loops([1])} {Fine([1])}");
+AtTheEnd(1);
+AsOneLine(1);

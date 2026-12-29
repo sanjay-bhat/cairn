@@ -1,0 +1,73 @@
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:6:16
+   |
+ 6 |     if (n > 0) Save(n);
+   |                ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:8:9
+   |
+ 8 |         Save(n)
+   |         ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:13:13
+   |
+13 |             Save(n)
+   |             ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:20:24
+   |
+20 |     foreach (n in all) Save(n);
+   |                        ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+help: pass the error on with `?`
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:21:35
+   |
+21 |     foreach (n in all) if (n > 1) Save(n);
+   |                                   ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+help: pass the error on with `?`
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:23:9
+   |
+23 |         Save(i)
+   |         ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+help: pass the error on with `?`
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:29:5
+   |
+29 |     Save(n)
+   |     ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:32:26
+   |
+32 | void AsOneLine(int n) => Save(n);
+   |                          ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:38:16
+   |
+38 | Each([1], n => Save(n));
+   |                ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `{ let _ = ...; }` to drop it on purpose
+
+warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
+  --> errors/C0238-lost-at-an-end.crn:41:5
+   |
+41 |     Save(1)
+   |     ^^^^^^^ nothing uses this result
+   = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
+

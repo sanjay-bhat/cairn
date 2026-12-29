@@ -59,6 +59,14 @@ Text that can read unlike what it does, and what Cairn does about each:
 - The memory a check may take is bounded only by the compiler's own, a gigabyte, not by the run's `memoryMb`.
 - `memoryMb` holds a program's objects and its buffers each, so the two together can take twice it.
 
+## A project that isn't yours, before it is run
+
+Looking at a copied project ought to be safe: `cairn check`, `build`, `types`, `fmt` and `fix` run nothing of it. (`cairn test`, `cairn eval` and `cairn run` do run it, on the grants in its own `cairn.toml`.) A copy brings its links with it, so:
+
+- **What a command makes goes into a file of its own, never through a link.** `cairn build`, `types`, `tools` and `init --agent` refuse where there is one, whatever it leads to. What they write holds text that the project's author chose, and before v0.1.10 `build` and `tools` made a file where such a link led to none, and `types` wrote over whatever was there.
+- **Nothing outside the project is read as if it were part of it,** and `fmt` and `fix` change no file that a folder only links to. A link you name yourself, as in `cairn fmt notes.crn`, is followed.
+- **What a command started ends with it,** killed or not: the tests, their migrations, a snippet of `cairn mcp`'s, `cairn db`. A program under `cairn run` ends with it too, unless `cairn` is killed outright (`kill -9`), which leaves the program running.
+
 ## Programs granted the network and a key
 
 Code mode's programs get neither. This is what `cairn run`, or a host that calls `instantiate`, can rely on when it grants a program `Net` and names a secret ([decision 0100](decisions/0100-a-key-is-used-not-read.md)):
@@ -119,7 +127,8 @@ What holds:
 - **On Linux and macOS a swap gains nothing.** The host has hold of the folder and not of its name, so one that is replaced by a link between the look and the opening is still the first one, and one above it that is replaced is noticed. Nothing outside is made, changed or taken away.
 - **What names itself hidden stays hidden:** `.env`, `.git`, `.ssh` and all others that start with a dot, unless a grant names one.
 - **A program can't widen its next run.** A grant to write that holds `cairn.toml`, the program, its sources, tests or migrations, its packages, its `[modules]`, or the JavaScript it is handed and what that imports by a path written out in it, is refused at the start, before that JavaScript runs. So it is for a built program and a script, wherever a `cairn.toml` above says there is a project. No program writes a `cairn.toml` anywhere, or a `package.json` where it starts, so a visitor's file can't make a project of a server's uploads.
-- **The database is `Std.Db`'s alone,** with the log beside it, known by what file it is and not only by its name, whether or not the program that asks has a database. For a built program with no `cairn.toml` above it, its host has to say where the database is (`--database`).
+- **A grant to write may name `evals` or `recordings`.** They are data, not code, so nothing refuses it; but what is there decides whether the next `cairn test` or `cairn eval` passes. Grant neither to a program whose tests you rely on.
+- **The database is `Std.Db`'s alone,** with the log beside it, known by what file it is and not only by its name, whether or not the program that asks has a database. So is every copy of it there, made or half made by `cairn db migrate` and `cairn db backup`: each holds everybody's rows, as the database does. A copy anywhere else is a file like any other, so keep it out of every folder a program is granted. For a built program with no `cairn.toml` above it, its host has to say where the database is (`--database`).
 - **Nothing the program is handed is an option.** What follows `--` is words, even `--grant`. One exception isn't ours to mend: Bun takes a `--` that comes first for its own, so on Bun put an option before it or write it twice.
 - **Whoever leaves early leaves nothing open.** A file being read is closed when its reader goes, even while the host is still opening it, and a change that was given up on isn't begun later. One the system was already making may still finish.
 - **An agent that has read a file, or the input, has read text from outside,** and asks before it changes anything ([above](#an-agent)).

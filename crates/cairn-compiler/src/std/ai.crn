@@ -79,7 +79,7 @@ public opaque record Llm() {
 
     /// Asks for text, and gives it as the model writes it, a few words at a time:
     /// `await foreach (part in Llm.Stream(prompt)) { ... }`. An answer that ends early ends in
-    /// an `Err`, with what came of it before; without one, it is whole.
+    /// an `Err`, with the whole words that came before; without one, it is whole.
     ///
     /// The question is sent when the first of it is waited for, and leaving the loop stops it.
     public static async Stream<Result<string, ModelError>> Stream(string prompt, string system = "", string model = "default", int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm {
@@ -98,12 +98,13 @@ public opaque record Llm() {
     /// Asks with somewhere for the answer's parts to go, and says when there are no more.
     private static async Result<string, ModelError> Told(int place, string prompt, string system, string model, int maxTokens, Duration timeout) uses Llm {
         let came = await Llm.Asked(prompt, system, model, "null", maxTokens, timeout, $",\"pieces\":{place}");
-        HostLlmWhole(place);
+        await HostLlmWhole(place);
         return came;
     }
 
     /// What the questions of this request have used so far, or of the whole run outside one:
-    /// those an agent asked, and those that gave no answer, too.
+    /// those an agent asked, and those that gave no answer, too. One that is still being
+    /// answered is among the calls, and what it takes and costs isn't known until it ends.
     public static LlmUsed Used() uses Llm => HostLlmUsed();
 
     /// Puts the question to the host, and gives the text of its answer.
@@ -164,8 +165,9 @@ extern int HostLlmPieces() uses Llm;
 [Js("piece", module: "cairn:llm", signal: true)]
 async extern LlmPiece? HostLlmPiece(int place) uses Llm;
 
-[Js("whole", module: "cairn:llm")]
-extern void HostLlmWhole(int place) uses Llm;
+// There are no more. Waits until they are read, or left.
+[Js("whole", module: "cairn:llm", signal: true)]
+async extern void HostLlmWhole(int place) uses Llm;
 
 [Js("used", module: "cairn:llm")]
 extern LlmUsed HostLlmUsed() uses Llm;

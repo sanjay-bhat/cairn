@@ -3,6 +3,7 @@ using Std.Ai;
 using Std.Agents;
 using Std.Db;
 using Std.Http;
+using Std.Json;
 
 /// Some films, of which this person likes Inception and somebody else Memento.
 async Db Few() uses Db, Fs.Read, EveryOwner {
@@ -53,6 +54,40 @@ test "what it cost is said at the foot, or that nobody knows" {
 }
 
 test "why there is no answer is said without what the provider said" {
-    Assert.Equal(Excuse(AgentError.Model(ModelError.Rejected(400, "a secret of theirs"))), "The model couldn't be asked. Titles still work.");
-    Assert.True(Excuse(AgentError.StepLimit(6)).StartsWith("It looked and looked"));
+    let theirs = AgentError.Model(ModelError.Rejected(400, "a secret of theirs"));
+    Assert.Equal(Excuse(theirs, false), "The model couldn't be asked. Titles still work.");
+    Assert.Equal(Excuse(theirs, true), "The answer broke off there. Ask again for the whole of it.");
+    Assert.True(Excuse(AgentError.StepLimit(8), false).StartsWith("It looked and looked"));
+}
+
+/// An answer that breaks off in the middle of a film's number.
+async Stream<Result<ChatPart, AgentError>> CutShort() {
+    yield Ok(ChatPart.Text("You want Memento "));
+    yield Ok(ChatPart.Text("[7"));
+    yield Err(AgentError.Model(ModelError.CutOff(2_000)));
+}
+
+test "why an answer broke off is the last thing said of it" {
+    var steps: List<string> = [];
+    await foreach (step in Steps(CutShort())) steps.Add($"{step}");
+    Assert.Equal(steps, ["Words(Text: \"You want Memento\")", "Failed(Why: Model(Why: CutOff(MaxTokens: 2000)))"]);
+}
+
+/// What the page is given for an address.
+async Found Got(Db db, string address) uses Db, Fs.Read, Clock, Llm, Agent
+    => Json.Read<Found>((await Answer(db, Request.Get(address))).Content).Unwrap();
+
+test "a film is found by its number where another has its title, and says that there is one" {
+    let db = (await Db.Open()).Unwrap();
+    let _ = (await Keep(db, (await Load("data/films.tsv")).Unwrap())).Unwrap();
+    let old = await Got(db, "http://localhost/films?id=2661");
+    Assert.Equal(old.Film.Map(f => (f.Title, f.Year)), Some(("Batman", 1966)));
+    Assert.Equal(old.SameName.Select(f => f.Year), [1989]);
+    let named = await Got(db, "http://localhost/films?like=batman");
+    Assert.Equal(named.Film.Map(f => f.Year), Some(1989));
+    Assert.Equal(named.SameName.Select(f => f.Year), [1966]);
+    Assert.Equal((await Answer(db, Request.Get("http://localhost/films?id=x"))).StatusCode, 400);
+    // Text that is no title isn't held beside each of them.
+    let long = await Got(db, $"http://localhost/films?like={"a".Repeat(13_500)}");
+    Assert.Equal(long.Others.Count, 0);
 }

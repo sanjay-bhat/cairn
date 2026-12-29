@@ -8,9 +8,9 @@ using Std.Time;
 /// A film as the page shows it.
 public record Shown(int Id, string Title, int Year, double Average, int Votes, string Director, List<string> Genres, bool Liked);
 
-/// What a title came to: the film of that name with five like it, or, where there is none of
-/// that name, the films whose names are nearest.
-public record Found(Shown? Film, List<Shown> Others);
+/// What a title came to: the film of that name with five like it, and any other of the same
+/// name; or, where there is none of that name, the films whose names are nearest.
+public record Found(Shown? Film, List<Shown> Others, List<Shown> SameName);
 
 record Likes(int Film, bool Liked);
 
@@ -21,9 +21,9 @@ public async Response Answer(Db db, Request request) uses Db, Fs.Read, Clock, Ll
     ("GET", "/") => await Page("page/index.html", "text/html; charset=utf-8"),
     ("GET", "/page.css") => await Page("page/page.css", "text/css; charset=utf-8"),
     ("GET", "/page.js") => await Page("page/page.js", "text/javascript; charset=utf-8"),
-    ("GET", "/films") => match request.Query("like") {
-        Some(title) => Told((await LikeTitle(db, title)).Map(found => Response.Json(found))),
-        None => Response.Text("say which: /films?like=Inception").WithStatus(400),
+    ("GET", "/films") => match (request.Query("id").AndThen(id => int.Parse(id)), request.Query("like")) {
+        (None, None) => Response.Text("say which: /films?like=Inception or /films?id=27205").WithStatus(400),
+        (id, title) => Told((await FilmsLikeIt(db, id, title ?? "")).Map(found => Response.Json(found))),
     },
     ("GET", "/liked") => Told((await Favourites(db)).Map(films => Response.Json(films))),
     ("POST", "/liked") => match request.Json<Likes>() {
@@ -35,7 +35,9 @@ public async Response Answer(Db db, Request request) uses Db, Fs.Read, Clock, Ll
         Err(why) => Response.Invalid(why),
     },
     ("POST", "/ask") => match request.Json<Asked>() {
-        Ok(asked) => if (asked.Words.Trim() == "") Response.Text("say something").WithStatus(400) else Response.Events(Answered(db, Me(), asked.Words.Trim())),
+        Ok(asked) => if (asked.Words.Trim() == "") Response.Text("say something").WithStatus(400)
+            else if (asked.Words.Length > 2_000) Response.Text("say it in fewer words").WithStatus(400)
+            else Response.Events(Answered(db, Me(), asked.Words.Trim())),
         Err(why) => Response.Invalid(why),
     },
     _ => Response.Status(404),
@@ -60,14 +62,17 @@ Response Broken(string why) {
     return Response.Text("something went wrong here").WithStatus(500);
 }
 
-async Result<Found, DbError> LikeTitle(Db db, string title) uses Db.Read {
+/// The film of this number, or else of this title, and those like it.
+async Result<Found, DbError> FilmsLikeIt(Db db, int? id, string title) uses Db.Read {
     let films = (await All(db))?;
     let liked = ((await Liked(db, Me()))?).Select(f => f.TmdbId).ToSet();
-    return Ok(match Named(films, title) {
+    let which = if (id is Some(n)) films.FindIndex(f => f.TmdbId == n) else Named(films, title);
+    return Ok(match which {
         Some(i) => Found(
             Some(AsShown(films[i], liked)),
-            Recommend(films, i, true, Idf(films)).Select(p => AsShown(films[p.Index], liked))),
-        None => Found(None, Nearest(films, title, 5).Select(i => AsShown(films[i], liked))),
+            Recommend(films, i, true, Idf(films)).Select(p => AsShown(films[p.Index], liked)),
+            AllNamed(films, films[i].Title).Where(j => j != i).Select(j => AsShown(films[j], liked))),
+        None => Found(None, Nearest(films, title, 5).Select(i => AsShown(films[i], liked)), []),
     });
 }
 

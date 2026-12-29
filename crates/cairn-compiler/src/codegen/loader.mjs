@@ -2878,7 +2878,8 @@ async function httpReach(policy, method, url, names, values, auth, body, raw, co
         const why = response.status === 206 ? PARTS(at) : ["", "identity", "gzip", ...(IN_WORKERD ? [] : ["br", "deflate"])].includes(coding) ? null : `\`${at.host}\` answered in the coding \`${coding}\`, in which a secret it repeats can't be found`;
         if (why !== null) {
           controller.abort();
-          throw fail("Refused", why);
+          // Not turned away, as every other is: the host has had the request.
+          throw Object.assign(fail("Refused", why), { sent: true });
         }
       }
       refresh();

@@ -168,7 +168,7 @@ public class Chat {
     /// has run on the way: `await foreach (part in chat.Stream("Where is order 12?")) { ... }`.
     ///
     /// What a model says before it calls a tool is in it too. An answer that ends early ends
-    /// in an `Err`, with what came of it before; without one, it is whole, and the
+    /// in an `Err`, with the whole words that came before; without one, it is whole, and the
     /// conversation has it. The question is sent when the first of it is waited for, and
     /// leaving the loop stops it.
     public async Stream<Result<ChatPart, AgentError>> Stream(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
@@ -188,7 +188,7 @@ public class Chat {
     /// Asks with somewhere for the answer's parts to go, and says when there are no more.
     private async Result<string, AgentError> Streamed(int place, string prompt, int maxSteps, bool outside, Func<ToolCall, Task<bool>> approve, int maxTokens, Duration timeout) uses Llm, Agent {
         let came = await this.Said(prompt, maxSteps, outside, approve, maxTokens, timeout, $",\"pieces\":{place}");
-        HostAgentWhole(place);
+        await HostAgentWhole(place);
         return came;
     }
 
@@ -401,8 +401,8 @@ extern int HostAgentPieces() uses Llm;
 [Js("piece", module: "cairn:llm", signal: true)]
 async extern AgentPiece? HostAgentPiece(int place) uses Llm;
 
-[Js("whole", module: "cairn:llm")]
-extern void HostAgentWhole(int place) uses Llm;
+[Js("whole", module: "cairn:llm", signal: true)]
+async extern void HostAgentWhole(int place) uses Llm;
 
 /// The conversation this task is in, as to text from outside: "open" one, "close" it, some
 /// "outside" text comes in, the model is asked "next" and reads what has, or whether there is

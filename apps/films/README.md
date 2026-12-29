@@ -46,10 +46,10 @@ cairn test
 The forty questions are scored by the database, not by another model: every film an answer names is looked up, and has to be what was asked for. Change the agent's instructions and ask them again:
 
 ```bash
-cairn eval --live
+cairn eval --live --most 0.10
 ```
 
-That asks a real model, about a hundred times, and says the most it can cost before it does.
+That asks a real model, about a hundred times, for two or three cents, and stops at ten. The answers go into `recordings/`, and `cairn eval` alone scores those again for nothing, which is what CI does.
 
 ## The films
 

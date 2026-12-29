@@ -695,7 +695,7 @@ export const makeLlm = (hooks) => {
           if (what === "TimedOut") throw fail(late());
           if (what === "TooLarge") throw fail(llmUnread("the answer was larger than this host reads"));
           if (what === "TooManyRedirects") throw fail(llmUnread(LLM_ELSEWHERE));
-          if (what === "Refused") throw fail(llmUnread("the host's rules for the network don't allow the address"));
+          if (what === "Refused") throw fail(llmUnread(e.sent ? "the answer came in a form that can't be searched for keys" : "the host's rules for the network don't allow the address"));
           // @region llm-pieces-said: left out with the llm-pieces region.
           // What the provider said in the middle of an answer.
           if (e.said) throw fail(e.said);
@@ -773,9 +773,15 @@ const llmJoin = (into, from) => {
     const had = into[k];
     if (LLM_NAMES.includes(k)) into[k] = v || had;
     else if (typeof v === "string" && typeof had === "string") into[k] = had + v;
-    else if (Array.isArray(v) && Array.isArray(had)) into[k] = [...had, ...v];
+    else if (Array.isArray(v) && Array.isArray(had)) for (const one of v) had.push(one);
     else into[k] = v ?? had ?? null;
   }
+};
+// A count only goes up, and one that isn't said again is what it was.
+const llmMore = (had, now) => {
+  const all = { ...had };
+  for (const [k, v] of Object.entries(now ?? {})) all[k] = typeof v === "number" && typeof all[k] === "number" ? Math.max(v, all[k]) : (v ?? all[k]);
+  return all;
 };
 const LLM_STREAMS = {
   __proto__: null,
@@ -786,20 +792,21 @@ const LLM_STREAMS = {
     take: (all, e) => {
       const [kind, i, delta] = ["type", "index", "delta"].map((k) => llmGet(e, k));
       if (kind === "message_start") all.message = { ...llmGet(e, "message") };
-      if (kind === "message_delta") all.message = { ...all.message, ...delta, usage: { ...all.message.usage, ...llmGet(e, "usage") } };
+      if (kind === "message_delta") all.message = { ...all.message, ...delta, usage: llmMore(all.message.usage, llmGet(e, "usage")) };
       if (kind === "content_block_start") {
         if (i !== all.blocks.length) throw llmUnread("the parts of the answer didn't come in order");
         all.blocks.push({ ...llmGet(e, "content_block") });
         return llmText(all.blocks.slice(-1));
       }
-      const block = kind === "content_block_delta" && Number.isSafeInteger(i) ? all.blocks[i] : undefined;
-      if (block === undefined) return "";
+      if (kind !== "content_block_delta") return "";
+      const block = Number.isSafeInteger(i) ? all.blocks[i] : undefined;
+      if (block === undefined) throw llmUnread("a part of the answer belongs to nothing in it");
       const more = (k) => llmString(llmGet(delta, k)) ?? "";
       const what = llmGet(delta, "type");
       if (what === "text_delta") block.text = (block.text ?? "") + more("text");
       if (what === "thinking_delta") block.thinking = (block.thinking ?? "") + more("thinking");
       if (what === "signature_delta") block.signature = more("signature");
-      if (what === "citations_delta") block.citations = [...(block.citations ?? []), llmGet(delta, "citation")];
+      if (what === "citations_delta") (block.citations ??= []).push(llmGet(delta, "citation"));
       if (what === "input_json_delta") all.inputs[i] = (all.inputs[i] ?? "") + more("partial_json");
       return what === "text_delta" ? more("text") : "";
     },
@@ -826,9 +833,13 @@ const LLM_STREAMS = {
       llmJoin(said, delta);
       for (const { index, function: fn, ...call } of Array.isArray(calls) ? calls : []) {
         said.tool_calls ??= [];
-        // Some servers number none of them: one with an id is the next.
-        const at = index ?? said.tool_calls.length - (call.id ? 0 : 1);
-        if (!(Number.isSafeInteger(at) && at >= 0 && at <= said.tool_calls.length)) throw llmUnread("a call in the answer can't be read");
+        // Some servers number none of them, or give two the same: one with an id of its own is
+        // the next, and what follows by its number is the rest of it.
+        const next = said.tool_calls.length;
+        let at = index == null ? next - 1 : (all.calls.get(index) ?? index);
+        if (call.id && said.tool_calls[at]?.id !== call.id && (index == null || said.tool_calls[at]?.id)) at = next;
+        if (!(Number.isSafeInteger(at) && at >= 0 && at <= next)) throw llmUnread("a call in the answer can't be read");
+        all.calls.set(index, at);
         const known = (said.tool_calls[at] ??= { __proto__: null, function: { __proto__: null } });
         llmJoin(known, call);
         llmJoin(known.function, fn);
@@ -842,44 +853,79 @@ const LLM_STREAMS = {
     whole: ({ message, usage, model, stop }) => ({ model, choices: [{ message, finish_reason: stop }], usage }),
   },
 };
-// An error in the middle of an answer, which came with a 200. It isn't asked again: some of
-// the answer has been read by now, and may have been paid for.
-const llmBroke = (provider, e) => {
+// An error that came with a 200, as the answer it would have been without one.
+const llmBroke = (e) => {
   const kind = [llmGet(e, "error", "type"), llmGet(e, "error", "code")].join();
-  const status = /overloaded/.test(kind) ? 529 : /rate_limit/.test(kind) ? 429 : 500;
-  return llmStatus(LLM_SPEAKS[provider], { status, headers: [], text: JSON.stringify(e) }).error;
+  return { status: /overloaded/.test(kind) ? 529 : /rate_limit/.test(kind) ? 429 : 500, headers: [], text: JSON.stringify(e) };
 };
 // `send`, for an answer that comes in parts. `each` is given the text of each.
 const llmStreamed = (events, provider, each) => async (request) => {
   const speaks = LLM_STREAMS[provider];
-  const all = { message: {}, blocks: [], inputs: [] };
+  const all = { message: {}, blocks: [], inputs: [], calls: new Map() };
+  let began = false;
+  let instead = null;
   const got = await events({ ...request, body: `{${speaks.asks},${request.body.slice(1)}` }, (data) => {
     if (data.trim() === "[DONE]") return;
     const e = llmParse(data);
     if (e === undefined) throw llmUnread("the answer isn't in the form a model's is");
-    if (llmGet(e, "type") === "error" || llmGet(e, "error") != null) throw llmBroke(provider, e);
+    if (llmGet(e, "type") === "error" || llmGet(e, "error") != null) {
+      const broke = llmBroke(e);
+      // In place of an answer, it is what a status would have said, and may be asked again.
+      // In the middle of one it isn't: some of it has been read, and may have been paid for.
+      if (!began) instead = broke;
+      throw llmStatus(LLM_SPEAKS[provider], broke).error;
+    }
+    began ||= llmGet(e, "type") !== "ping";
     const text = speaks.take(all, e);
     if (text !== "") each(text);
+  }).catch((e) => {
+    if (instead === null) throw e;
+    return instead;
   });
   return got.text === undefined ? { ...got, text: JSON.stringify(speaks.whole(all)) } : got;
 };
 // Text on its way out, without the run's keys. One may be written over two parts, so what may
-// be the start of one waits: all that follows the last character no key can hold, which is a
-// space or any that isn't ASCII. What waits says nothing of the key itself.
-const llmLetOut = (clear, put) => {
+// be the start of one waits: all that follows the last character no key goes on after. That is
+// a space, or any that isn't ASCII, and the end of a line, but for one that base64 or mail
+// goes on after (`goesOn`). A key may have such characters in it itself, `breaks` of them, and
+// then what follows that many more waits. What waits never says whether it looks like a key.
+//
+// Given no text, it lets the rest go. An answer that breaks off ends without what waits, which
+// may be all of a key but its last letter.
+const LLM_ENDS = /[\x01-\x20\x7f-\ud7ff\udc00-\uffff]/g;
+const llmLetOut = ({ clear, breaks }, put) => {
   let held = "";
-  let read = 0;
-  return (text, last = false) => {
-    held += text;
-    let to = last ? held.length : 0;
-    for (let i = held.length; to === 0 && i > read; i--) {
-      const c = held.charCodeAt(i - 1);
-      // Half of a character waits for the other.
-      if ((c < 0x21 || c > 0x7e) && (c & 0xfc00) !== 0xd800) to = i;
+  // Where in it no key goes on, in order, and the text since the last of those.
+  let ends = [];
+  let line = "";
+  return (text) => {
+    if (text === undefined) return held === "" ? undefined : put(clear(held));
+    let from = 0;
+    for (const { 0: c, index } of text.matchAll(LLM_ENDS)) {
+      line += text.slice(from, index);
+      from = index + 1;
+      if (c === "\n" || c === "\r") {
+        // Its last characters say it, unless they are all line breaks themselves.
+        if (goesOn(line.slice(-512)) ?? line.length > 512) {
+          line = line.slice(-600) + c;
+          continue;
+        }
+      }
+      ends.push(held.length + from);
+      line = "";
     }
-    if (to > 0) put(clear(held.slice(0, to)));
-    held = held.slice(to);
-    read = held.length;
+    line += text.slice(from);
+    held += text;
+    if (ends.length === 0) return;
+    const most = breaks();
+    const to = ends.at(-1 - most) ?? 0;
+    if (to === 0) return;
+    const [now, rest] = [clear(held.slice(0, to)), held.slice(to)];
+    // A key that has spaces of its own may be whole by now, and lie across this place.
+    if (most > 0 && now + clear(rest) !== clear(held)) return;
+    put(now);
+    held = rest;
+    ends = ends.filter((n) => n > to).map((n) => n - to);
   };
 };
 /**
@@ -897,6 +943,7 @@ const llmPieced = (own, hooks, over) => {
     const place = places.get(n);
     if (place === undefined) return own[how](request, signal);
     const put = (piece) => {
+      if (place.over) return;
       place.items.push(piece);
       place.wake();
     };
@@ -911,14 +958,14 @@ const llmPieced = (own, hooks, over) => {
     let out = null;
     const model = over && llmModels(hooks.llm).get(asked.model);
     const by = model
-      ? over(({ events, clear }) => {
-          out = llmLetOut(clear, text);
-          return { send: llmStreamed(events, model.provider, out) };
+      ? over((wire) => {
+          out = llmLetOut(wire, text);
+          return { send: llmStreamed(wire.events, model.provider, out) };
         })
       : own;
     try {
       const got = await by[how](request, signal);
-      out?.("", true);
+      out?.();
       if (!said) {
         // A server that sent it whole all the same, or a test.
         const { text: whole, raw } = how === "step" ? llmParse(got) : { text: got };
@@ -927,9 +974,6 @@ const llmPieced = (own, hooks, over) => {
         for (const word of said.match(/\s*\S+(?:\s+$)?|^\s+$/g) ?? []) text(word);
       }
       return got;
-    } catch (e) {
-      out?.("", true);
-      throw e;
     } finally {
       if (signal?.aborted) places.delete(n);
     }
@@ -944,11 +988,12 @@ const llmPieced = (own, hooks, over) => {
       own.tool(name, changes, ended);
     },
     pieces: () => {
-      places.set(++last, { items: [], over: false, wake: () => {} });
+      places.set(++last, { items: [], over: false, wake: () => {}, read: () => {} });
       return last;
     },
     piece: async (n, signal) => {
       const place = places.get(n);
+      if (place === undefined) return undefined;
       while (place.items.length === 0 && !place.over && !signal.aborted) {
         await new Promise((resolve) => {
           place.wake = resolve;
@@ -957,13 +1002,22 @@ const llmPieced = (own, hooks, over) => {
       }
       if (place.items.length > 0 && !signal.aborted) return place.items.shift();
       places.delete(n);
+      place.read();
       return undefined;
     },
-    whole: (n) => {
+    // Waits until they have been read, or whoever read them has left: what nobody will read
+    // isn't kept.
+    whole: async (n, signal) => {
       const place = places.get(n);
       if (place === undefined) return;
       place.over = true;
       place.wake();
+      await new Promise((resolve) => {
+        place.read = resolve;
+        signal.addEventListener("abort", resolve, { once: true });
+        if (signal.aborted) resolve();
+      });
+      places.delete(n);
     },
   };
 };
@@ -975,20 +1029,24 @@ const llmCounted = (hooks) => {
   const all = new WeakMap();
   const mine = () => {
     const { root } = hooks.context();
-    if (!all.has(root)) all.set(root, { calls: 0, tokens: 0, dollars: 0 });
+    if (!all.has(root)) all.set(root, { calls: 0, tokens: 0, dollars: 0, open: new Set() });
     return all.get(root);
   };
   return {
     ...hooks,
     used: () => {
-      const { calls, tokens, dollars } = mine();
-      return { Calls: calls, Tokens: BigInt(tokens), Dollars: dollars ?? undefined };
+      const { calls, tokens, dollars, open } = mine();
+      // One under way has been asked, and what it comes to nobody knows yet.
+      const asked = llmSum([...open].map((line) => line.tries));
+      return { Calls: calls + asked, Tokens: BigInt(tokens), Dollars: asked > 0 ? undefined : (dollars ?? undefined) };
     },
     call: async (line, signal, job, by) => {
       const to = mine();
+      to.open.add(line);
       try {
         return await (hooks.call ? hooks.call(line, signal, job, by) : job());
       } finally {
+        to.open.delete(line);
         to.calls += line.tries;
         to.tokens += llmSum(LLM_KINDS.map((k) => line[k] ?? 0));
         // What isn't known of one isn't known of all of them.
@@ -1039,6 +1097,7 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText, keyForms, hideT
     forms: new Map(),
   };
   policy.hiding = policy;
+  const held = () => new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)]));
   return {
     __proto__: null,
     // A key the host also named as a secret goes only to the hosts it named there.
@@ -1046,8 +1105,14 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText, keyForms, hideT
     // The answer was cleared as it came. This is for the text it became once it was read: its
     // parts are joined, and a key may be written over two of them, or in JSON the program
     // reads next, so it is looked for again, in every spelling the loader knows.
-    clear: (text) => hideText(text, new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)]))),
+    clear: (text) => hideText(text, held()),
     // @region llm-pieces-wire: left out with the llm-pieces region.
+    // The most spaces, and characters that aren't ASCII, that one of the keys has: none, or
+    // that many rounded up, since how long text waits tells it.
+    breaks: () => {
+      const most = Math.max(0, ...needlesOf(held()).needles.map((key) => key.match(/[^\x21-\x7e]/g)?.length ?? 0));
+      return most === 0 ? 0 : 2 ** Math.ceil(Math.log2(most));
+    },
     // The same question, whose answer comes in parts: `each` is given the data of each event.
     // One that isn't sent so is given whole, as `text`.
     events: async ({ url, headers, body, timeoutMs, maxBytes, signal, ctx }, each) => {
@@ -1055,7 +1120,7 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText, keyForms, hideT
       try {
         reached = await httpReach(policy, "POST", url, headers.map(([n]) => n), headers.map(([, v]) => v), [], body, undefined, "", timeoutMs, 0, signal ?? new AbortController().signal, ctx);
       } catch (e) {
-        if (e instanceof Error && e.name === "Refused") e.unsent = true;
+        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent = true;
         throw e;
       }
       const { response, controller, hide, refresh, timedOut, settle } = reached;
@@ -1111,7 +1176,7 @@ export const llmWire = ({ httpGet, netRule, keysFor, secretText, keyForms, hideT
         got = await httpGet(policy, "POST", url, headers.map(([n]) => n), headers.map(([, v]) => v), [], body, undefined, "", timeoutMs, maxBytes, 0, signal ?? new AbortController().signal, ctx);
       } catch (e) {
         // The loader says so itself where no connection was made.
-        if (e instanceof Error && e.name === "Refused") e.unsent = true;
+        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent = true;
         throw e;
       }
       return { status: got.Code, headers: got.HeaderNames.map((n, i) => [n, got.HeaderValues[i]]), text: got.Raw === undefined ? got.Content : new TextDecoder().decode(got.Raw) };

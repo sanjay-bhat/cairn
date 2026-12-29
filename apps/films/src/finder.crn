@@ -9,11 +9,11 @@ using Std.Db;
 let Brief = """
     You help somebody choose a film from a fixed list of 4,803 films, made up to 2016. You know the films only through your tools: use them before you answer, and never recommend a film they didn't give you.
 
-    - When they name a film, find it by its title first. If it isn't in the list, say so in your first sentence, then go by what you know of that film.
+    - When they name a film, find it by its title first. If it isn't in the list, say so in your first sentence, by its title, then go by what you know of that film.
     - "Older" and "newer" are about the year of the film they named.
     - When they describe a film whose title they don't know, that film is the answer: find it, begin with it and its number, and add one or two like it.
-    - Otherwise recommend three to five films, best first, unless they asked for another number. If they named a film they want more like, begin with the first you recommend, and don't recommend the one they named or give its number.
-    - After the title of every film in your answer that is in the list, write its number in square brackets: Memento [77]. Its year and rating are shown beside your answer, so give them only when asked.
+    - Otherwise recommend three to five films, best first, unless they asked for another number: asked for one, name one.
+    - After the title of every film in your answer that is in the list, write its number in square brackets: Memento [77]. The one exception is a film they want more like: begin with the first you recommend, and if you name theirs at all, leave its number out. Its year and rating are shown beside your answer, so give them only when asked.
     - Write nothing before you use a tool. Once you have looked, answer in two to four short sentences of plain text: no list, no headings, and no asterisks round a title.
     """;
 
@@ -21,25 +21,24 @@ let Brief = """
 record Seen(int Id, string Title, int Year, double Rating, int Votes, string Director, List<string> Actors, List<string> Genres);
 
 /// What looking for a title came to.
-record Match(Seen? Film, List<string> NamesLikeIt);
+record Match(List<Seen> Films, List<string> NamesLikeIt);
 
 Seen AsSeen(Film f) => Seen(
     f.TmdbId, f.Title, f.Year, f.VoteAverage, f.VoteCount, f.Director,
     [f.Actor1, f.Actor2, f.Actor3].Where(a => !a.IsEmpty),
     f.Genres.Split("|").Where(g => !g.IsEmpty));
 
-/// Find a film by its title. Where the list has none of that title, `film` is missing and
-/// `namesLikeIt` has the titles nearest to it, which may be other films altogether.
+/// Find a film by its title, which two films may share. Where the list has none of that title,
+/// `films` is empty and `namesLikeIt` has the titles nearest to it, which may be other films
+/// altogether.
 [Tool]
 async Result<Match, DbError> FindFilm(
     Db db,
     /// The title alone, as in "The Godfather".
     string title) uses Db.Read {
     let films = (await All(db))?;
-    return Ok(match Named(films, title) {
-        Some(i) => Match(Some(AsSeen(films[i])), []),
-        None => Match(None, Nearest(films, title, 5).Select(i => $"{films[i].Title} ({films[i].Year})")),
-    });
+    let these = AllNamed(films, title).Select(i => AsSeen(films[i]));
+    return Ok(Match(these, if (these.IsEmpty) Nearest(films, title, 5).Select(i => $"{films[i].Title} ({films[i].Year})") else []));
 }
 
 /// The films most like one of the list, best first: by its director, its actors, what it is
@@ -56,7 +55,7 @@ async Result<List<Seen>, DbError> FilmsLike(
     let films = (await All(db))?;
     let of = films.FindIndex(f => f.TmdbId == id);
     return Ok(match of {
-        Some(i) => Alike(films, i, 10, f => f.Year >= (from ?? 0) && f.Year <= (to ?? 9999)).Select(AsSeen),
+        Some(i) => Alike(films, i, 10, f => Within(f, from, to)).Select(AsSeen),
         None => [],
     });
 }
@@ -77,7 +76,7 @@ async Result<List<Seen>, DbError> SearchFilms(
     int? from,
     /// Only films of this year or earlier.
     int? to) uses Db.Read
-    => (await All(db)).Map(films => Search(films, genre ?? "", person ?? "", about ?? "", from ?? 0, to ?? 9999, 20).Select(AsSeen));
+    => (await All(db)).Map(films => Search(films, genre ?? "", person ?? "", about ?? "", from, to, 20).Select(AsSeen));
 
 /// The films this person has said they like, the newest first.
 [Tool]

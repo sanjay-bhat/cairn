@@ -5,6 +5,7 @@
 //   node scripts/test-llm.mjs               every case, in a few seconds
 //   node scripts/test-llm.mjs --defences    also takes each defence out in turn, and checks
 //                                           that a case fails without it
+//   node scripts/test-llm.mjs --defences --share 1/4    a quarter of those, beside the others
 
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -104,7 +105,7 @@ async function cases(made, first = false, only = "") {
     };
     // The same questions, read as they are answered (decision 0135): what came, a part each,
     // and what `ask` or `step` gave or failed with once they had.
-    const reads = async (over = {}, { how = "ask", signal, stop = Infinity } = {}) => {
+    const reads = async (over = {}, { how = "ask", signal, stop = Infinity, during = () => {} } = {}) => {
       const n = built.pieces();
       const halt = new AbortController();
       signal?.addEventListener("abort", () => halt.abort());
@@ -112,10 +113,11 @@ async function cases(made, first = false, only = "") {
       if (how === "step") Object.assign(asked, { tools: [{ name: "Look", about: "Looks.", schema: '{"type":"object"}' }], steps: [], ...over });
       const done = built[how](JSON.stringify(asked), halt.signal)
         .then((got) => (how === "step" ? JSON.parse(got) : got), (e) => [e.name, e.message.startsWith("{") ? JSON.parse(e.message) : e.message])
-        .finally(() => built.whole(n));
+        .finally(() => built.whole(n, halt.signal));
       const got = [];
       for (let p; (p = await built.piece(n, halt.signal)) !== undefined; ) {
         got.push(p.Text ?? { tool: p.Tool });
+        during();
         if (got.length === stop) halt.abort();
       }
       return [got, await done];
@@ -125,6 +127,7 @@ async function cases(made, first = false, only = "") {
       raw: ask,
       reads,
       used: () => built.used(),
+      built,
       step: steps,
       model,
       tries: () => (seen.get(model) ?? []).length,
@@ -150,9 +153,9 @@ async function cases(made, first = false, only = "") {
   // An answer read as it is written (decision 0135). `tests/host/streamed.mjs` has whole runs.
   const parts = async () => {
     // What a provider sends, an event each, cut into the parts the wire brings it in.
-    const sends = (events, { cut, end = "\n\n", type = "text/event-stream; charset=utf-8", drop = false, status = 200 } = {}) => async (req, res) => {
+    const sends = (events, { cut, end = "\n\n", type = "text/event-stream; charset=utf-8", drop = false, status = 200, headers = {} } = {}) => async (req, res) => {
       const text = Buffer.from(events.map((e) => (typeof e === "string" ? e : `event: ${e.type ?? "x"}\ndata: ${JSON.stringify(e)}`) + end).join(""));
-      res.writeHead(status, { "content-type": type });
+      res.writeHead(status, { "content-type": type, ...headers });
       for (let i = 0; i < text.length; i += cut ?? text.length) {
         res.write(text.subarray(i, i + (cut ?? text.length)));
         if (cut) await new Promise((go) => setImmediate(go));
@@ -204,7 +207,7 @@ async function cases(made, first = false, only = "") {
       // How it can go wrong once it has begun.
       const breaks = (events, how) => run(provider, sends(events, how)).reads();
       const cutOff = provider === "openai" ? ended("length") : over("max_tokens");
-      same(`${provider}: cut off`, await breaks(make(["one ", "two"], ...cutOff)), [["one ", "two"], ["CutOff", { maxTokens: 100 }]]);
+      same(`${provider}: cut off`, await breaks(make(["one ", "two"], ...cutOff)), [["one "], ["CutOff", { maxTokens: 100 }]]);
       const loads = { type: "error", error: { type: "overloaded_error", message: `busy with ${KEY}` } };
       const busy = run(provider, sends(make(["one "], loads)));
       same(`${provider}: too busy in the middle`, [await busy.reads(), busy.tries()], [[["one "], ["Busy", { retryAfterMs: null }]], 1]);
@@ -252,10 +255,72 @@ async function cases(made, first = false, only = "") {
         }
         count++;
       }
+      // Written the ways that a key goes on over spaces and lines, in parts of every size: what
+      // comes in parts is what comes whole. One of them has spaces of its own.
+      const b64 = (text) => Buffer.from(text).toString("base64");
+      const inLines = (text, n, end) => text.match(new RegExp(`.{1,${n}}`, "gs")).join(end);
+      const mail = (text) => [...Buffer.from(text)].map((c, i) => (c > 126 || c === 61 ? `=${c.toString(16).toUpperCase()}` : String.fromCharCode(c)) + (i % 7 === 6 ? "=\n" : "")).join("");
+      for (const secret of [KEY, "abcd efgh ijkl mnop", "clé très secrète à moi", "-----BEGIN KEY-----\nAbCd\nEfGh\n-----END KEY-----"]) {
+        const held = { settings: { KEY, OTHER: secret }, secrets: new Map([["OTHER", { hosts: ["example.com"], header: "authorization" }]]) };
+        for (const [form, written] of [["itself", secret], ["base64 in lines", inLines(b64(secret), 10, "\n")], ["base64 in lines of mail", inLines(b64(`key: ${secret}!`), 8, "\r\n\r\n")], ["mail", mail(secret)], ["with nothing between", [...secret].join("\0")]]) {
+          const all = `So it is: ${written}\nand that is all, there is no more to it than this.`;
+          for (const size of [1, 3, 7, all.length]) {
+            const [got, end] = await run(provider, sends(make(inLines(all, size, "\u0001").split("\u0001"))), held).reads();
+            if (got.join("") !== end || !end.includes("***") || end.includes(written)) ok(`${provider}: \`${secret.slice(0, 9)}\` as ${form}, ${size} at a time`, false, [got.join(""), end]);
+          }
+          count++;
+        }
+      }
+      // Broken off in the middle of it: what has come of a word isn't given.
+      for (const at of [1, 9, KEY.length - 1, KEY.length]) {
+        const [got] = await run(provider, sends(make(["it is ", KEY.slice(0, at)], ": x"))).reads();
+        same(`${provider}: broken off ${at} into the key`, got, ["it is "]);
+      }
+      // A line that no key goes on after doesn't wait, and one that it may waits for the next.
+      same(`${provider}: lines`, (await run(provider, sends(make(["One.\n", "two\n", "\n", "three\n\n", "four, ", "five"]))).reads())[0], ["One.\n", "two\n\nthree\n\nfour, ", "five"]);
+
+      // An error in place of an answer is what its status would have been.
+      for (const first of [[], [{ type: "ping" }]]) {
+        const twice = run(provider, [sends([...first, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }]), sends(make(["one"]))], { cfg: { price } });
+        same(`${provider}: too busy at first`, [await twice.reads(), twice.tries(), twice.used().Dollars], [[["one"], "one"], 2, 0.00007]);
+      }
+      const late = run(provider, [sends([make([])[0], { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }]), sends(make(["one"]))]);
+      same(`${provider}: too busy once it had begun`, [(await late.reads())[1][0], late.tries()], ["Busy", 1]);
+
+      // One under way is counted, and what it costs isn't known yet.
+      const now = run(provider, sends(make(["a ", "b"])), { cfg: { price } });
+      const seenOf = [];
+      await now.reads({}, { during: () => seenOf.push([now.used().Calls, now.used().Dollars === undefined]) });
+      same(`${provider}: counted while it is answered`, [seenOf[0], now.used().Calls, now.used().Dollars], [[1, true], 1, 0.00007]);
+
+      // What nobody will read isn't kept.
+      const left = run(provider, sends(make(["a ", "b ", "c"])));
+      const [place, going] = [left.built.pieces(), new AbortController()];
+      await left.built.ask(JSON.stringify({ model: "fast", prompt: "p", system: "", schema: null, maxTokens: 100, timeoutMs: 5000, pieces: place }), going.signal);
+      const ending = left.built.whole(place, going.signal);
+      const firstOf = await left.built.piece(place, new AbortController().signal);
+      going.abort();
+      await ending;
+      same(`${provider}: left once it had all come`, [firstOf.Text, await left.built.piece(place, new AbortController().signal)], ["a ", undefined]);
+
+      // Its form can't be read, and it has been answered all the same.
+      const packed = run(provider, sends(make(["one"]), { headers: { "content-encoding": "zstd" } }), { cfg: { price } });
+      same(`${provider}: in a coding nobody undoes`, [(await packed.reads())[1], packed.used().Calls, packed.used().Dollars === undefined, packed.spent().tokens > 100], [["Unreachable", { why: "the answer came in a form that can't be searched for keys" }], 1, true, true]);
+
       // Nothing is lost or moved, and no character is given in halves.
       const [halves, joined] = await run(provider, sends(make(["a\ud83d", "\udc38 b", "\ud83d"]))).reads();
       ok(`${provider}: no half of a character`, JSON.stringify(halves) === JSON.stringify(["a\u{1F438} ", "b\ud83d"]) && joined === "a\u{1F438} b\ud83d", halves);
     }
+
+    // A count that is said again only goes up, and one that is said to be nothing is as it was.
+    const cached = run("anthropic", sends([start({ usage: { input_tokens: 10, cache_creation_input_tokens: 1000, cache_read_input_tokens: 7, output_tokens: 1 } }), block(0, { type: "text", text: "hi" }), ...over("end_turn", { input_tokens: 0, cache_creation_input_tokens: null, cache_read_input_tokens: null, output_tokens: 5 })]));
+    await cached.reads();
+    same("counts said twice", String(cached.used().Tokens), "1022");
+    same("words of no block", (await run("anthropic", sends([start(), text("x"), ...over()])).reads())[1], ["Unreachable", { why: "a part of the answer belongs to nothing in it" }]);
+    // Forty thousand parts that are lists take as long as twice twenty thousand.
+    const many = performance.now();
+    const listed = await run("openai", sends([...Array(40_000).fill(chunk({ content: [{ type: "text", text: "a" }] })), ...ended()])).reads({ timeoutMs: 60_000 });
+    ok("many small lists", listed[1].length === 40_000 && performance.now() - many < 4000, performance.now() - many);
 
     // Its size, eight times what an answer that comes whole may have, since every token is in
     // an event of its own.
@@ -297,6 +362,8 @@ async function cases(made, first = false, only = "") {
     for (const [what, calls] of [
       ["calls in pieces", [call(0, "t1", { name: "Look", arguments: "" }), call(0, undefined, { arguments: '{"at"' }), call(0, undefined, { arguments: ":1}" }), call(1, "t2", { name: "Look", arguments: '{"at":2}' })]],
       ["calls with no number", [call(undefined, "t1", { name: "Look", arguments: '{"at"' }), call(undefined, undefined, { arguments: ":1}" }), call(undefined, "t2", { name: "Look", arguments: '{"at":2}' })]],
+      ["two calls of one number", [call(0, "t1", { name: "Look", arguments: '{"at"' }), call(0, undefined, { arguments: ":1}" }), call(0, "t2", { name: "Look", arguments: '{"at"' }), call(0, undefined, { arguments: ":2}" })]],
+      ["no number, and a name with every part", [call(undefined, "t1", { name: "Look", arguments: '{"at"' }), call(undefined, "t1", { name: "Look", arguments: ":1}" }), call(undefined, "t2", { name: "Look", arguments: '{"at":2}' })]],
       ["names said with every part", [call(0, "t1", { name: "Look", arguments: '{"at"' }), call(0, "t1", { name: "Look", arguments: ":1}" }), call(1, "t2", { name: "Look", arguments: '{"at":2}' })]],
     ]) {
       const [got, end] = await run("openai", sends([chunk({ role: "assistant", content: null }), ...calls, ...ended("tool_calls")])).reads({}, { how: "step" });
@@ -930,7 +997,7 @@ const DEFENCES = [
   ["words that are words", 'typeof value === "string" ? value : undefined', "value ?? undefined"],
   ["a refusal in a part of the content", 'text === "" && parts.length > 0', "false"],
   ["the key cleared from an answer", "gives: ({ text }, clear) => clear(text),", "gives: ({ text }) => text,"],
-  ["a key cleared in every spelling once an answer is read", "hideText(text, new Set([...secrets.keys()].flatMap((name) => [...keyForms(policy, name)])))", '[...secrets.keys()].reduce((t, name) => t.replaceAll(secretText(policy, name) ?? "\\0", "***"), text)'],
+  ["a key cleared in every spelling once an answer is read", "hideText(text, held())", '[...secrets.keys()].reduce((t, name) => t.replaceAll(secretText(policy, name) ?? "\\0", "***"), text)'],
   ["the key cleared from an error", "const plain = clear(text.replace(", "const plain = ((t) => t)(text.replace("],
   ["the key cleared before the cut", "const plain = clear(text.replace(", "const plain = clear(text.slice(0, 295).replace("],
   ["control characters taken out", '? " " : ""', "? c : c"],
@@ -973,13 +1040,29 @@ const DEFENCES = [
 ];
 // Of answers read as they are written, which have cases of their own.
 const OF_PARTS = [
-  ["a key over two parts of an answer kept back", "let to = last ? held.length : 0;", "let to = held.length;"],
-  ["what was kept back given at the end", 'out?.("", true);\n      if (!said)', "if (!said)"],
-  ["what was kept back given when it broke off", 'out?.("", true);\n      throw e;', "throw e;"],
-  ["a word that no key can hold let out", "if ((c < 0x21 || c > 0x7e) &&", "if (false &&"],
-  ["half a character kept for the other", " && (c & 0xfc00) !== 0xd800", ""],
-  ["the key cleared from a part", "if (to > 0) put(clear(held.slice(0, to)));", "if (to > 0) put(held.slice(0, to));"],
-  ["an error in the middle told", 'if (llmGet(e, "type") === "error" || llmGet(e, "error") != null) throw llmBroke(provider, e);', ""],
+  ["a key over two parts of an answer kept back", "const to = ends.at(-1 - most) ?? 0;", "const to = held.length;"],
+  ["what was kept back given at the end", "out?.();\n      if (!said)", "if (!said)"],
+  ["what was kept back not given when it broke off", "return got;\n    } finally {\n      if (signal?.aborted) places", "return got;\n    } catch (e) {\n      out?.();\n      throw e;\n    } finally {\n      if (signal?.aborted) places"],
+  ["a word that no key goes on after let out", "ends.push(held.length + from);", ""],
+  ["half a character kept for the other", "\\x7f-\\ud7ff\\udc00-\\uffff]/g", "\\x7f-\\uffff]/g"],
+  ["a character that is nothing no end", "const LLM_ENDS = /[\\x01-", "const LLM_ENDS = /[\\x00-"],
+  ["a line that a key goes on after kept back", "if (goesOn(line.slice(-512)) ?? line.length > 512) {", "if (false) {"],
+  ["a line that no key goes on after let out", "if (goesOn(line.slice(-512)) ?? line.length > 512) {", "if (true) {"],
+  ["a key with spaces of its own kept back", "return most === 0 ? 0 : 2 ** Math.ceil(Math.log2(most));", "return 0;"],
+  ["a key with spaces not cut where it is whole", "if (most > 0 && now + clear(rest) !== clear(held)) return;", ""],
+  ["the key cleared from a part", "[clear(held.slice(0, to)), held.slice(to)]", "[held.slice(0, to), held.slice(to)]"],
+  ["an error in the middle told", 'if (llmGet(e, "type") === "error" || llmGet(e, "error") != null) {', "if (false) {"],
+  ["too busy at first asked again", "if (!began) instead = broke;", ""],
+  ["too busy in the middle not asked again", "if (!began) instead = broke;", "instead = broke;"],
+  ["a ping no part of an answer", 'began ||= llmGet(e, "type") !== "ping";', "began = true;"],
+  ["a count that is said to be nothing as it was", "(v ?? all[k]);\n  return all;", "v;\n  return all;"],
+  ["a count that only goes up", "Math.max(v, all[k])", "v"],
+  ["words of no block no answer", 'if (block === undefined) throw llmUnread("a part of the answer belongs to nothing in it");', 'if (block === undefined) return "";'],
+  ["two calls of one number two calls", "(index == null || said.tool_calls[at]?.id)) at = next;", "index == null) at = next;"],
+  ["the rest of a call by the number it was given", "all.calls.set(index, at);", ""],
+  ["an answer nobody can read an answer all the same", '"Refused" && !e.sent) e.unsent = true;\n        throw e;\n      }\n      const { response', '"Refused") e.unsent = true;\n        throw e;\n      }\n      const { response'],
+  ["one under way counted", "to.open.add(line);", ""],
+  ["what nobody will read not kept", "      places.delete(n);\n    },\n  };\n};\n// @end llm-pieces", "    },\n  };\n};\n// @end llm-pieces"],
   ["too busy in the middle told from broken", '/overloaded/.test(kind) ? 529', '/overloaded/.test(kind) ? 500'],
   ["what came known as events", 'if (e === undefined) throw llmUnread("the answer isn\'t in the form a model\'s is");\n    if', "if (e === undefined) return;\n    if"],
   ["what an answer that stopped used isn't known", "...(stop === null ? { usage: null } : {})", "...{}"],
@@ -988,10 +1071,10 @@ const OF_PARTS = [
   ["every digit of a call's input", '(typeof llmExact === "function" ? llmExact : llmParse)(inputs[i])', "llmParse(inputs[i])"],
   ["a signature kept", 'if (what === "signature_delta") block.signature = more("signature");', ""],
   ["what it used asked for", ',"stream_options":{"include_usage":true}', ""],
-  ["a call without a number the next", "said.tool_calls.length - (call.id ? 0 : 1)", "0"],
+  ["a call without a number the next", "(index == null || said.tool_calls[at]?.id)) at = next;", "said.tool_calls[at]?.id) at = next;"],
   ["a name said twice one name", "if (LLM_NAMES.includes(k)) into[k] = v || had;\n    else if", "if"],
-  ["a call that belongs to none refused", "if (!(Number.isSafeInteger(at) && at >= 0 && at <= said.tool_calls.length)) throw", "if (false) throw"],
-  ["redirects not followed, in parts", 'undefined, "", timeoutMs, 0, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused") e.unsent', 'undefined, "", timeoutMs, 5, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused") e.unsent'],
+  ["a call that belongs to none refused", "if (!(Number.isSafeInteger(at) && at >= 0 && at <= next)) throw", "if (false) throw"],
+  ["redirects not followed, in parts", 'undefined, "", timeoutMs, 0, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent', 'undefined, "", timeoutMs, 5, signal ?? new AbortController().signal, ctx);\n      } catch (e) {\n        if (e instanceof Error && e.name === "Refused" && !e.sent) e.unsent'],
   ["the size of all the parts", "if (size > maxBytes * 8) throw", "if (false) throw"],
   ["a carriage return that may have a line feed after it", "\\r(?!$)", "\\r"],
   ["the space after `data:` alone taken off", 'text.slice(5).replace(/^ /, "")', "text.slice(4)"],
@@ -1010,7 +1093,10 @@ failed += bad.length;
 console.log(`${count} checks, ${bad.length} failed, in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 
 if (process.argv.includes("--defences")) {
-  for (const [what, ...swaps] of [...DEFENCES, ...OF_PARTS]) {
+  // `--share 2/4`: the second of four parts of them, to run side by side.
+  const [share, of] = (process.argv[process.argv.indexOf("--share") + 1] ?? "").split("/").map(Number);
+  const mine = [...DEFENCES, ...OF_PARTS].filter((_, i) => !(of > 0) || i % of === share - 1);
+  for (const [what, ...swaps] of mine) {
     let without = LLM;
     let there = true;
     for (let i = 0; i < swaps.length; i += 2) {

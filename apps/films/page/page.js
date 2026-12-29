@@ -16,7 +16,8 @@ const film = (f) => {
   const name = made("button", "name", f.title);
   name.type = "button";
   name.title = `Films like ${f.title}`;
-  name.onclick = () => look(f.title);
+  // By its number: two films can have one title.
+  name.onclick = () => look(f.title, f.id);
   const like = made("button", "like", f.liked ? "Liked" : "Like");
   like.type = "button";
   like.dataset.film = f.id;
@@ -64,16 +65,17 @@ const begin = () => {
   return asking.signal;
 };
 
-const look = async (title) => {
+const look = async (title, id) => {
   const signal = begin();
   words.value = title;
   try {
-    const found = await json(`/films?like=${encodeURIComponent(title)}`);
+    const found = await json(id === undefined ? `/films?like=${encodeURIComponent(title)}` : `/films?id=${id}`);
     if (signal.aborted) return;
     if (found.film) {
       const h = made("h2", "", found.film.title);
       h.append(" ", made("small", "", `${found.film.year || ""}, and five films like it`));
       answer.append(h, films([found.film]), made("p", "note"), films(found.others));
+      if (found.sameName.length > 0) answer.append(made("p", "note namesake", "There is another film of that name."), films(found.sameName));
     } else if (found.others.length > 0) {
       const p = made("p", "note", `“${title}” isn't among the films here. These have names like it. `);
       const ask = made("button", "again", "Ask the model instead");
@@ -102,8 +104,13 @@ const put = async (question) => {
     tool: (d) => { doing.textContent = d; if (said.textContent !== "") said.textContent += "\n"; },
     text: (d) => { doing.textContent = ""; said.textContent += d; },
     film: (d) => { list.hidden = false; list.append(film(JSON.parse(d))); },
-    cost: (d) => answer.append(made("p", "cost", d)),
-    failed: (d) => { doing.className = "note wrong"; doing.textContent = d; },
+    // The last of it. An answer without a word in it says so.
+    cost: (d) => {
+      if (said.textContent.trim() === "" && !answer.querySelector(".wrong")) doing.textContent = "The model had nothing to say to that. Try it in other words.";
+      else doing.remove();
+      answer.append(made("p", "cost", d));
+    },
+    failed: (d) => answer.append(made("p", "note wrong", d)),
   };
   try {
     const got = await fetch("/ask", {
@@ -114,8 +121,10 @@ const put = async (question) => {
     });
     if (!got.ok) throw new Error(await got.text());
     let rest = "";
-    for await (const piece of got.body.pipeThrough(new TextDecoderStream())) {
-      const events = (rest + piece).split("\n\n");
+    // Not `for await`, which Safari hasn't always had for a stream.
+    const reader = got.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      const events = (rest + read.value).split("\n\n");
       rest = events.pop();
       for (const event of events) {
         let kind = "message";

@@ -105,6 +105,9 @@ jobs:
         if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         # It reads its 4,803 films from a file, and its tests from their copy of it (0132).
         run: cargo run --quiet --locked -- test apps/films
+      - name: Its agent's forty questions pass, on the answers a real model gave
+        if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
+        run: cargo run --quiet --locked -- eval apps/films
       - name: The examples and the corpus are formatted
         if: ${{ !cancelled() && steps.built.conclusion == 'success' }}
         # The benchmark's kept attacks are left as a review wrote them (decision 0095).

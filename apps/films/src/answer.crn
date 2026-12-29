@@ -44,11 +44,15 @@ public Parted Part(string text) {
 /// a film it names, or why there is no more.
 public enum Step { Looking(string Tool), Words(string Text), Names(int Film), Failed(AgentError Why) }
 
-/// Asks the agent, and gives each thing as it comes.
-public async Stream<Step> Ask(Db db, Person me, string words) uses Db.Read, Llm, Agent {
+/// Asks the agent, and gives each thing as it comes. The words are whoever's who has the page
+/// open.
+public Stream<Step> Ask(Db db, Person me, string words) uses Db.Read, Llm, Agent
+    => Steps(Finder(db, me).Stream(words, maxSteps: 8, outside: true, maxTokens: 2_000));
+
+/// What an answer comes to, as its parts come.
+public async Stream<Step> Steps(Stream<Result<ChatPart, AgentError>> parts) {
     var rest = "";
-    // The words are whoever's who has the page open.
-    await foreach (part in Finder(db, me).Stream(words, maxSteps: 8, outside: true, maxTokens: 2_000)) {
+    await foreach (part in parts) {
         match part {
             Ok(ChatPart.Tool(name)) => yield Step.Looking(name),
             Ok(ChatPart.Text(text)) => {
@@ -58,7 +62,11 @@ public async Stream<Step> Ask(Db db, Person me, string words) uses Db.Read, Llm,
                 foreach (film in parted.Films) yield Step.Names(film);
             }
             Ok(_) => { }
-            Err(why) => yield Step.Failed(why),
+            Err(why) => {
+                // Why is the last thing said: the start of a number is worth nothing now.
+                rest = "";
+                yield Step.Failed(why);
+            }
         }
     }
     // An answer that ends in the middle of a number.
@@ -69,18 +77,24 @@ public async Stream<Step> Ask(Db db, Person me, string words) uses Db.Read, Llm,
 public async Stream<ServerEvent> Answered(Db db, Person me, string words) uses Db.Read, Llm, Agent {
     var shown = Set<int>();
     var liked = Set<int>();
+    var begun = false;
     if (await Liked(db, me) is Ok(films)) liked = films.Select(f => f.TmdbId).ToSet();
     await foreach (step in Ask(db, me, words)) {
         match step {
             Step.Looking(tool) => yield ServerEvent(Doing(tool), "tool"),
-            Step.Words(text) => yield ServerEvent(text, "text"),
-            Step.Names(id) => {
-                // A number the model made up has no film, and one it says twice is shown once.
-                if (shown.Add(id) && await One(db, id) is Ok(Some(film))) {
-                    yield ServerEvent.Of(AsShown(film, liked), "film");
+            Step.Words(text) => {
+                begun = true;
+                yield ServerEvent(text, "text");
+            }
+            // A number the model made up has no film, and one it says twice is shown once.
+            Step.Names(id) => if (shown.Add(id)) {
+                match await One(db, id) {
+                    Ok(Some(film)) => yield ServerEvent.Of(AsShown(film, liked), "film"),
+                    Ok(None) => { }
+                    Err(why) => Log.Error("a film that was named wasn't found", error: why),
                 }
             }
-            Step.Failed(why) => yield ServerEvent(Excuse(why), "failed"),
+            Step.Failed(why) => yield ServerEvent(Excuse(why, begun), "failed"),
         }
     }
     yield ServerEvent(Cost(Llm.Used()), "cost");
@@ -104,8 +118,9 @@ public string Cost(LlmUsed used) {
     };
 }
 
-/// Why there is no answer, for whoever asked. The rest is in the log.
-public string Excuse(AgentError why) {
+/// Why there is no answer, or no more of one that had begun, for whoever asked. The rest is in
+/// the log.
+public string Excuse(AgentError why, bool begun) {
     Log.Warn("a question got no whole answer", error: why);
     return match why {
         AgentError.StepLimit(_) => "It looked and looked, and never settled on an answer. Try asking for something simpler.",
@@ -114,6 +129,6 @@ public string Excuse(AgentError why) {
         AgentError.Model(ModelError.Refused(_)) => "The model wouldn't answer that.",
         AgentError.Model(ModelError.CutOff(_)) => "The answer was too long, and was cut off.",
         AgentError.Model(ModelError.Rejected(401, _)) => "The model's provider didn't take the key in ANTHROPIC_API_KEY.",
-        _ => "The model couldn't be asked. Titles still work.",
+        _ => if (begun) "The answer broke off there. Ask again for the whole of it." else "The model couldn't be asked. Titles still work.",
     };
 }

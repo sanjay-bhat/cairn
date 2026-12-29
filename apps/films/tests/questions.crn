@@ -5,17 +5,64 @@ using Std.Agents;
 using Std.Db;
 using Std.Time;
 
-/// A question, and what an answer to it has to hold: what each film named has to be, one it
-/// has to leave out, one it has to find, words it has to say, or the film it has to say isn't
-/// here. `Nothing` is for a question that isn't about films.
-record Question(string Words, string? Genre, string? Person, int? From, int? To, string? Not, string? Finds, string? Says, string? Missing, bool? Nothing);
+/// A question, and what an answer to it has to hold: what each film named has to be (`A+B` is
+/// both genres), one it has to leave out, the one it has to begin with, words it has to say, or
+/// the film it has to say isn't here, and the most films it may name. `Nothing` is for a
+/// question that isn't about films.
+record Question(string Words, string? Genre, string? Person, int? From, int? To, string? Not, string? Finds, string? Says, string? Missing, int? Most, bool? Nothing);
 
-bool Fits(Film f, Question asked) => (asked.Genre is None || f.Genres.Split("|").Contains(asked.Genre ?? ""))
+bool Fits(Film f, Question asked) => (asked.Genre ?? "").Split("+").All(g => g == "" || f.Genres.Split("|").Contains(g))
     && (asked.Person is None || [f.Director, f.Actor1, f.Actor2, f.Actor3].Contains(asked.Person ?? ""))
-    && f.Year >= (asked.From ?? 0) && f.Year <= (asked.To ?? 9999);
+    && Within(f, asked.From, asked.To);
 
-/// Whether these words say there is no such film here.
-bool SaysNo(string text) => ["isn't", "is not", "not in", "no film", "doesn't have", "don't have", "couldn't find", "can't find", "not here", "not among"].Any(no => text.Contains(no));
+/// Text as it is compared: in small letters, with straight quotes and no accents.
+string Plain(string text) {
+    var plain = text.ToLower();
+    foreach ((from, to) in [("’", "'"), ("‘", "'"), ("“", "\""), ("”", "\""), ("é", "e"), ("è", "e"), ("ô", "o"), ("ü", "u"), ("&", "and")]) plain = plain.Replace(from, to);
+    return plain;
+}
+
+List<string> Sentences(string text) => Plain(text).Replace("! ", ". ").Replace("? ", ". ").Replace("\n", ". ").Split(". ");
+
+/// Whether an answer says this, in a sentence that hasn't said "not" before it.
+bool Says(string text, string what) => Sentences(text).Any(s => match s.IndexOf(Plain(what)) {
+    Some(at) => !$" {s[..at]}".Contains(" not ") && !s[..at].Contains("n't "),
+    None => false,
+});
+
+/// Whether an answer says of this film that it isn't in the list.
+bool SaysNo(string text, string title) {
+    let ways = [
+        "isn't in", "is not in", "not in my", "not in the", "not in this", "isn't on", "isn't here", "not here", "isn't among", "not among", "isn't one of", "not one of",
+        "isn't available", "not available", "isn't part of", "don't have", "do not have", "doesn't have", "does not have", "doesn't include", "couldn't find", "could not find",
+        "can't find", "cannot find", "didn't find", "has no ", "have no ", "there is no ", "there's no ", "no film called", "lacks", "left out of",
+    ];
+    return Sentences(text).Any(s => s.Contains(Plain(title)) && ways.Any(no => s.Contains(no)));
+}
+
+/// Whether a year is the only one an answer gives.
+bool OnlyYear(string text, string year) {
+    foreach (y in 1900..2030) {
+        if ($"{y}" != year && text.Contains($"{y}")) return false;
+    }
+    return true;
+}
+
+test "an answer that says the opposite isn't right" {
+    Assert.True(Says("That's Memento, about a man who can't make new memories.", "Memento"));
+    Assert.True(Says("It was directed by Steven Spielberg.", "Spielberg"));
+    Assert.False(Says("Not Jaws, I think.", "Jaws"));
+    Assert.False(Says("From 1995, not 1982.", "1982"));
+    Assert.False(OnlyYear("It came out in 1982, or 1995.", "1982"));
+    Assert.True(OnlyYear("It came out in 1982.", "1982"));
+}
+
+test "whether an answer says that a film isn't here" {
+    let yes = ["Heat isn't in my list, so I can't look it up.", "Heat isn’t in the list.", "The list has no Heat.", "There is no Heat here.", "Sorry, I couldn't find Heat.", "Heat is from 1995, and this list lacks it."];
+    let no = ["Heat is not to be missed, and it is in the list.", "Michael Bay directed Heat, which isn't his best.", "Heat is in the list. Ronin isn't in the list."];
+    Assert.Equal(yes.Where(text => !SaysNo(text, "Heat")), []);
+    Assert.Equal(no.Where(text => SaysNo(text, "Heat")), []);
+}
 
 [Pass(min: 0.95)]
 eval "questions" foreach (row in Dataset.Csv<Question>("evals/questions.csv")) {
@@ -26,11 +73,17 @@ eval "questions" foreach (row in Dataset.Csv<Question>("evals/questions.csv")) {
 
     var text = "";
     var named: List<int> = [];
+    // Of the numbers, those whose film was named just before.
+    var right = 0;
     await foreach (step in Ask(db, Me(), row.Words)) {
         match step {
             Step.Looking(_) => { }
             Step.Words(words) => text += words,
-            Step.Names(film) => named.Add(film),
+            Step.Names(id) => {
+                named.Add(id);
+                let last = Plain(text[Math.Max(0, text.Length - 160)..]);
+                if (films.Any(f => f.TmdbId == id && last.Contains(Plain(f.Title)))) right += 1;
+            }
             Step.Failed(why) => panic($"{why}"),
         }
     }
@@ -38,6 +91,7 @@ eval "questions" foreach (row in Dataset.Csv<Question>("evals/questions.csv")) {
     let found = named.ToSet().ToList().Select(id => films.Find(f => f.TmdbId == id));
     let there = films.Where(f => named.Contains(f.TmdbId));
     Score.True("no film is made up", found.All(f => f is Some(_)));
+    if (named.Count > 0) Score.Of("each number is its film's", double(right) / double(named.Count));
     Score.True("plain text", !text.Contains("*") && !text.Contains("\n- ") && !text.Contains("#"));
     if (row.Nothing == Some(true)) {
         Score.Exact("no films when none were asked for", there.Count, 0);
@@ -49,7 +103,11 @@ eval "questions" foreach (row in Dataset.Csv<Question>("evals/questions.csv")) {
         Score.Of("films that fit", if (there.Count == 0) 0.0 else double(fit) / double(there.Count));
     }
     if (row.Not is Some(title)) Score.True("not the one they named", !there.Any(f => f.Title == title));
-    if (row.Finds is Some(title)) Score.True("the film they meant", there.Any(f => f.Title == title));
-    if (row.Says is Some(words)) Score.True("the fact they asked for", text.Contains(words));
-    if (row.Missing is Some(title)) Score.True("says it isn't here", text.Contains(title) && SaysNo(text));
+    if (row.Finds is Some(title)) {
+        let first = films.Find(f => Some(f.TmdbId) == named.First());
+        Score.True("the film they meant, first", first.Map(f => f.Title) == Some(title) && Says(text, title));
+    }
+    if (row.Says is Some(words)) Score.True("the fact they asked for", Says(text, words) && (int.Parse(words) is None || OnlyYear(text, words)));
+    if (row.Missing is Some(title)) Score.True("says it isn't here", SaysNo(text, title));
+    if (row.Most is Some(most)) Score.True("no more than they asked for", there.Count <= most);
 }

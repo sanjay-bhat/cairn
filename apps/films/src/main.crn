@@ -28,7 +28,10 @@ if (args.IsEmpty) {
     let idf = Idf(films);
     foreach (title in args) {
         match FindByTitle(films, title) {
-            Some(i) => Show(films, i, idf),
+            Some(i) => {
+                if (Named(films, title) is None) Console.Print($"There is no film called '{title}' here. The nearest name is '{films[i].Title}'.");
+                Show(films, i, idf);
+            }
             None => Console.Print($"Could not find a film matching '{title}'"),
         }
         Console.Print("");

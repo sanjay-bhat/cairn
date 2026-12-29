@@ -426,6 +426,11 @@ pub const PANICS: &[Panic] = &[
         reached_by: &["/", "%"],
     },
     Panic {
+        kind: PanicKind::Arithmetic,
+        message: "JSON has no number for ",
+        reached_by: &["Json.Write"],
+    },
+    Panic {
         kind: PanicKind::Unwrap,
         message: "`Unwrap()` on",
         reached_by: &["Unwrap"],

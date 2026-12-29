@@ -33,7 +33,7 @@ const all = process.argv.includes("--all");
     has it. One that is taken after all fails this, and one that is told something else. With
     `fix`, `cairn fix` alone has to make it do again what it did. */
 const REFUSED = new Map([
-  ["v0.1.0 tests/corpus/run/std-json", { why: "0141, choice 2", says: "`$[0]` is `Infinity`, and JSON has no number for that" }],
+  ["v0.1.0 tests/corpus/run/std-json", { why: "0141, choice 2", says: "JSON has no number for `Infinity`, at `$[0]`" }],
   ...["v0.1.0 tests/corpus/run/uses", "v0.1.4 examples/18-help-desk", "v0.1.4 tests/corpus/projects/owned-rows"].map((name) => [
     name,
     { why: "0141, choice 3", says: "there is no capability `Db.Write` since `0.2`: write `Db`", fix: true },

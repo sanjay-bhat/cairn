@@ -2,7 +2,7 @@
 // given" by whoever has the text, so it is a panic that says where it is (decision 0141).
 // `double?` is for a number that may not be there: `None` is left out.
 //@ exit: 101
-//@ panic: `$.lines[1].cents` is `NaN`, and JSON has no number for that
+//@ panic: JSON has no number for `NaN`, at `$.lines[1].cents`
 using Std.Json;
 
 record Line(string Name, double Cents);

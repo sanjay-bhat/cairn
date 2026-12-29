@@ -11,7 +11,7 @@ A **question** returns an `Option` or a `Result` and never panics. A **promise**
 | Kind | Written as |
 |---|---|
 | position | `x[i]`, `x[a..b]`, a name ending in `At`, `Slice` |
-| arithmetic | `+` `-` `*` `/` `%` on whole numbers, a conversion such as `int(x)`, `Sum`, `Math.Abs` |
+| arithmetic | `+` `-` `*` `/` `%` on whole numbers, a conversion such as `int(x)`, `Sum`, `Math.Abs`, and `Json.Write` of a `double` that came to `NaN` or an infinity |
 | Unwrap | `Unwrap()` |
 | saying so | `Assert`, `panic`, `todo` |
 

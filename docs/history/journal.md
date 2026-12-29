@@ -6675,7 +6675,8 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 
 ## 2026-12-29: 0.2's second break, a number that JSON hasn't got
 
-- **Attempt.** `Json.Write` wrote `null` for `NaN` and the infinities, as JavaScript does. An average over no rows went out as "there is no average", or as no answer at all, and whoever read it couldn't tell. Now it is a panic that says where: `$.lines[1].cents` is `NaN`, and JSON has no number for that.
+- **Attempt.** `Json.Write` wrote `null` for `NaN` and the infinities, as JavaScript does. An average over no rows went out as "there is no average", or as no answer at all, and whoever read it couldn't tell. Now it is a panic that says where: JSON has no number for `NaN`, at `$.lines[1].cents`.
+- **What happened.** The first wording began with the place, and the test that holds decision 0041's rule refused it: every panic there may be is in one table, found by the words it begins with. It begins with fixed words now and is in the table, under arithmetic, since a `NaN` is what a sum came to.
 - **What happened.** To say where, the writer would have had to carry a path through every field of every value, for a mistake that is hardly ever made. So it doesn't: it writes the text as before with the `NaN` in it, notes that it did, and only then reads its own text to find the place.
 - **What it costs.** Nothing for a type with no `double` in it. The compiler knows which those are, and their programs don't carry the check: the smallest conversation got 109 bytes smaller, since the old way had to be told apart from a tool's arguments.
 - **What stays.** A tool's arguments and a query's values were never written as `null`: a `NaN` there is a call that wasn't made, or `DbError.Refused`.

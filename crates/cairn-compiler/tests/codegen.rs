@@ -139,24 +139,24 @@ fn panics(src: &str, before: &str, message: &str) {
 #[test]
 fn a_number_json_has_not_got_is_a_panic_that_says_where() {
     for (value, says) in [
-        ("0.0 / zero", "the value is `NaN`"),
-        ("-1.0 / zero", "the value is `-Infinity`"),
-        ("[1.0, 2.0, 1.0 / zero]", "`$[2]` is `Infinity`"),
-        ("(1, (true, 0.0 / zero))", "`$[1][1]` is `NaN`"),
+        ("0.0 / zero", "`NaN`"),
+        ("-1.0 / zero", "`-Infinity`"),
+        ("[1.0, 2.0, 1.0 / zero]", "`Infinity`, at `$[2]`"),
+        ("(1, (true, 0.0 / zero))", "`NaN`, at `$[1][1]`"),
         (
             "[Shape.Dot, Shape.Round(1.0 / zero)]",
-            "`$[1].r` is `Infinity`",
+            "`Infinity`, at `$[1].r`",
         ),
         (
             "[\"a\": Odd(None), \"b,]:\\\"\": Odd(Some(0.0 / zero))]",
-            "`$.b,]:\".x: [y` is `NaN`",
+            "`NaN`, at `$.b,]:\".x: [y`",
         ),
-        ("[1.5: 1, 1.0 / zero: 2]", "`$[1][0]` is `Infinity`"),
+        ("[1.5: 1, 1.0 / zero: 2]", "`Infinity`, at `$[1][0]`"),
         (
             "[[[]], [[1.0], [2.0, 0.0 / zero]]]",
-            "`$[1][1][1]` is `NaN`",
+            "`NaN`, at `$[1][1][1]`",
         ),
-        ("(\"NaN\", 0.0f / 0.0f)", "`$[1]` is `NaN`"),
+        ("(\"NaN\", 0.0f / 0.0f)", "`NaN`, at `$[1]`"),
     ] {
         panics(
             &format!(
@@ -165,7 +165,7 @@ fn a_number_json_has_not_got_is_a_panic_that_says_where() {
                  Console.Print(Json.Write({value}));\n"
             ),
             "",
-            &format!("{says}, and JSON has no number for that"),
+            &format!("JSON has no number for {says}"),
         );
     }
 }

@@ -5967,7 +5967,7 @@ function makeJson(module) {
         else if (part === "," && typeof at.at(-1) === "number") at[at.length - 1]++;
         else if (/^-?[NI]/.test(part)) {
           const place = at.map((a) => (typeof a === "number" ? `[${a}]` : a)).join("");
-          throw new CairnPanic(`${place === "" ? "the value" : `\`$${place}\``} is \`${part}\`, and JSON has no number for that`, { module });
+          throw new CairnPanic(`JSON has no number for \`${part}\`${place === "" ? "" : `, at \`$${place}\``}`, { module });
         }
         key = part;
       }

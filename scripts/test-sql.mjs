@@ -406,7 +406,17 @@ function plans(texts, queries, reserved) {
   // SQLite's plan again, read here by itself: with the indexes there, what was said to end has
   // ended; and where nothing was said, nothing is read whole that plainly need not be.
   const { db } = open(texts);
-  const plan = (sql) => db.prepare(`explain query plan ${sql}`).all();
+  // A query in brackets that is asked for twice, as `(select ...) between y and y` asks once for
+  // each side of an index's range, is in the plan twice under one number, and counts once.
+  const plan = (sql) => {
+    const [seen, gone] = [new Set(), new Set()];
+    return db.prepare(`explain query plan ${sql}`).all().filter((r) => {
+      const again = /SUBQUERY \d+$/.test(r.detail) && seen.has(r.detail);
+      seen.add(r.detail);
+      if (again || gone.has(r.parent)) gone.add(r.id);
+      return !gone.has(r.id);
+    });
+  };
   const scans = (rows) => rows.filter((r) => /^SCAN \w+/.test(r.detail) && !/ VIRTUAL TABLE /.test(r.detail));
   // How many parts of it sort what they read, beginning at a table read whole. One found by an
   // index for each side of an `or` isn't, and is listed under a line of its own; nor is what a

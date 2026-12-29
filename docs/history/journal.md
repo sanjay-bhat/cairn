@@ -6655,3 +6655,11 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Code mode, once more.** The runner now refused a misspelt option. It still took `budget: 50`, `new Map([["steps", 50]])` and a promise nobody had waited for, and held the run to nothing, since none of them has a `steps` to read. The fix had asked "is each name known?" where the question is "is this a thing with names?". It asks both, and reads a class's own getters as `options.approve` would.
 - **The warning's gaps.** A failure at the end of a constructor, or of a lambda whose type nobody wrote, went by. And the `?` offered for a whole `if` was written after its closing brace, which doesn't compile. It is offered where each value stands, and not at all beside a plain `Ok`, where it would leave the `Ok` with no error type.
 - **Lesson.** The old compiler was never asked. A fix to what a program *means* is compared with the last release's compiler on programs written for the purpose, before the reviewer does it.
+
+## 2026-12-29: the release that number 89 stopped
+
+- **What happened.** v0.1.12 was merged and didn't come out. The release runs every check again, and the random queries take the run's number as their seed: 89 made `select * from( select Email , name from users ) t`, which no number before it had. SQLite calls the first column `Email`, as the inner query does, and Cairn called it `email`, as the table does.
+- **How much it mattered.** A row's columns are read by their place, and a column finds its record's field with its case ignored, so no program was given anything wrong. What differed was the name in an error.
+- **Decided.** The checker keeps a column's name as it is written beside the table's, and a `select` that stands for a table gives the written one. Outside of one SQLite says the table's, and so does Cairn. Four such queries are now among the known ones, since a random number finds a thing once.
+- **Learnt.** Running the release again would have been no help: it keeps its number.
+- **And the next ones.** The numbers that the coming releases will have were tried before they come up, and 96 failed too. That one was the test's own mistake: with an index on `y`, SQLite lists the inner query of `(select ...) between y and y` once for each side, and the test counted what it reads twice.

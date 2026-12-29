@@ -131,6 +131,9 @@ pub struct Track {
 #[derive(Clone)]
 pub struct Out {
     pub name: Option<String>,
+    /// The same as it is written here, which is what SQLite calls it where this `select`
+    /// stands for a table: `Email` of `(select Email from users)`, whose table says `email`.
+    pub written: Option<String>,
     /// Whether `as` gave the name.
     pub alias: bool,
     pub span: Span,
@@ -342,7 +345,7 @@ impl<'a> Checker<'a> {
         for (i, out) in outs.iter().enumerate() {
             let name = match names.get(i) {
                 Some(name) => Some(name.text.clone()),
-                None => out.name.clone(),
+                None => out.written.clone(),
             };
             let Some(name) = name else {
                 let e = self.lx.error(out.span, "this column needs a name");

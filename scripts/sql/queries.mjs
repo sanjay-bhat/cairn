@@ -141,6 +141,10 @@ select s.name, s.n from (select u.name, count(*) as n from users u join orders o
 select n from (select count(*) as n from users)
 select a.id, b.m from users a left join (select user_id, max(cents) as m from orders group by user_id) b on b.user_id = a.id
 select * from (select id, name from users) t
+select * from (select ID, "Name" from users) t
+select t.*, u.NAME from (select u.Email, U.Id from users u) t join users u on u.id = t.id
+select * from (select * from (select EMAIL from (select Email from users) a) b) c
+with t as (select Email from users union select name from users) select email as e, t.* from t
 select t.id as x from (select id from users where age > {} order by id limit 5) t where t.id < {}
 with t as (select id, age from users) select id from t where age > 3
 with t (a, b) as (select id, name from users) select a, b from t

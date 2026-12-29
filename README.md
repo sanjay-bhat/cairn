@@ -181,6 +181,8 @@ Today a program reaches only what its host grants: the network with `Net`, a ser
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |
 | `cairn db migrate` | What would change in the project's database, changing nothing. `--apply` copies it first and does all of it or none |
+| `cairn db backup` | A copy of the database, safe to make while the program is saving to it |
+| `cairn db plans` | The queries that read a whole table to find a few rows, and the index that ends it |
 | `cairn fmt` | One style, no options, no arguments about tabs |
 | `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
 | `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it. `cairn why todo` does the same for unfinished code |
@@ -207,7 +209,9 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 
-A notebook, a UI framework, WebGPU, a table type and native phone apps used to follow. They left the plan ([decision 0130](docs/decisions/0130-phase-9-is-dolmen.md)), and the roadmap says what would bring each one back.
+**And 1.0?** When two weeks have gone by without a release that breaks anybody's program. Before that come `0.2`, which breaks everything that has to break in one go, right after Phase 7, and `0.3`, after Dolmen has shown what else is wrong. No date, on purpose: [the road to 1.0](docs/road-to-1.0.md) says where it stands. Apps for phones and TVs come after it ([decision 0138](docs/decisions/0138-the-road-to-1-0.md)).
+
+A notebook, a UI framework, WebGPU and a table type used to follow Phase 9. They left the plan ([decision 0130](docs/decisions/0130-phase-9-is-dolmen.md)), and the roadmap says what would bring each one back.
 
 The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, [docs/phase-6.md](docs/phase-6.md) how the database and the AI library were, and [docs/phase-7.md](docs/phase-7.md) where the work stands.
 
@@ -216,7 +220,7 @@ The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers
 Most of Cairn is written by an AI agent, with one human making the calls. That sounds reckless, so here are the rules that keep it from being:
 
 - 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [More than a hundred so far](docs/decisions/README.md).
-- 🔍 **Independent agents research before anything big**: what C++, PHP, JavaScript, Python, GraphQL, Redis, Lean and others got right, and how they got broken into. [Seventeen reports](docs/research/README.md), and every proposal in them gets a verdict.
+- 🔍 **Independent agents research before anything big**: what C++, PHP, JavaScript, Python, GraphQL, Redis, Lean and others got right, and how they got broken into. [More than twenty reports](docs/research/README.md), and every proposal in them gets a verdict.
 - 🥊 **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
 - 🛡️ **Every phase ends with a security audit and a score out of 100** for how far Cairn is from enterprise AI work, on [a scale that doesn't move](docs/audits/README.md). An open critical or high finding means the phase isn't done, and CI says so.
 - ✋ **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.

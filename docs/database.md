@@ -438,9 +438,46 @@ This is a seat belt, not a better road. Up to four statements run at once, so fo
 
 Three times the rows, about ten times the wait. So:
 
-- **Put an index on what you search and join by.** `create index loans_by_who on loans (who);`, in a migration. A primary key and a `unique` column have one already.
+- **Put an index on what you search and join by.** `create index loans_by_who on loans (who);`, in a migration. A primary key and a `unique` column have one already. `cairn db plans`, below, says which are missing.
 - **Say `limit`** when a list is for a person to read.
 - **Do the heavy report somewhere else**: on a copy of the file, with a limit of its own.
+
+You don't have to guess which questions are slow. Say you want to know what somebody has borrowed before. Save this as `src/habits.crn`:
+
+```cairn file=src/habits.crn
+using Std.Db;
+using Std.Time;
+
+record Past(string Name, Instant Returned);
+
+/// What somebody has had and brought back, the newest first.
+async Result<List<Past>, DbError> Habits(Db db, string who) uses Db.Read
+    => await db.Query<Past>($"""
+        select name, returned from history join things on things.id = thing_id
+        where who = {who}
+        order by returned desc
+        """);
+```
+
+It is right, and quick today. Then ask what it will be like when half the town has borrowed the ladder:
+
+```sh run
+npx --no-install cairn db plans
+```
+
+```text output
+warning: this query reads all of `history` to find what its `where` asks for
+  --> src/habits.crn:8:29
+   | select name, returned from history join things on things.id = thing_id where who = ?1 order by returned desc
+   = help: `create index history_by_who on history (who);` ends that
+
+5 queries, and 1 does more work the more rows there are. That is fine while a table is small.
+An index goes in a new migration, and each makes saving to its table a little slower.
+```
+
+It reads the SQL in your program and the tables your migrations make, never your database, and asks SQLite how it would go about each query. One that reads a whole table to find a few rows gets a warning, with the line it is on and an index that ends it, if one that it tried does. It isn't guessing: it made that index and asked SQLite again. It doesn't see everything, though. The sorting of a `union` is one thing it won't tell you of.
+
+A warning isn't a fault, and the command ends well with or without them. Twenty spoons can be read whole every time, for ever, and an index makes each save a little slower. It is a list of what will hurt when you are popular.
 
 An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooLarge`. So is one that needs more than 512 MB to sort.
 
@@ -454,21 +491,21 @@ That file beside it has two consequences. Everything that asks the database need
 
 ## 12. Backups
 
-The copy that `--apply` makes is from just before a change. It isn't a backup from last night. Don't make one with `cp` while the service runs: a write in the middle of it leaves you half of two databases. SQLite has a way that is safe at any moment. Save it as `backup.mjs`:
-
-```js file=backup.mjs
-import { backup, DatabaseSync } from "node:sqlite";
-
-const from = new DatabaseSync("data/lent.db", { readOnly: true });
-await backup(from, process.argv[2]);
-from.close();
-```
+The copy that `--apply` makes is from just before a change. It isn't a backup from last night. Don't make one with `cp` while the service runs: a write in the middle of it leaves you half of two databases. This is safe at any moment, with the service running and people saving:
 
 ```sh run
-node backup.mjs data/lent.db.backup-monday
+npx --no-install cairn db backup --to data/lent.db.backup-monday
 ```
 
-Then put it on another machine. A backup beside the thing it backs up is company for it, not safety.
+```text output
+Copied `data/lent.db` to `data/lent.db.backup-monday`: 29 KB, and the copy holds together.
+```
+
+"Holds together" means SQLite read the copy from end to end before it was given its name. (It doesn't hold each index against its table. SQLite's `pragma integrity_check` does that, and takes its time.) If something goes wrong half way, or you press Ctrl-C, there is no file with that name, rather than a bad one you find out about in March. Only a power cut, or its kin `kill -9`, can leave a file ending in `.partial`. That is half of everybody's data, so delete it. It never writes over a file that is there, so last Monday's is safe from this Monday's. Name a folder, and each copy in it is named by its time; say nothing, and it goes beside the database.
+
+It changes nothing in the database, and it works when your program doesn't build, which is roughly when you'll want one. The database it copies is the one in the folder you run it in, so run it on the server. If that has only your built program, it needs three things more: Node, `cairn-lang`, and your `cairn.toml` in the folder that `data` is in. It reads nothing else of the project.
+
+Then put it on another machine. A backup beside the thing it backs up is company for it, not safety. And nothing here runs it every night: that is `cron`'s job, or a calendar's, and either has a better memory than you.
 
 To go back to one, stop the service, move the database and every file SQLite keeps beside it out of the way, and copy the backup to where the database was. Those files matter: `lent.db-wal` can hold the newest saves, and left where it is, it would add them to the backup:
 

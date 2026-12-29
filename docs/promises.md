@@ -38,7 +38,7 @@ The short version: **stay on `0.1.x` and your programs keep building and keep me
 
 ## What may change in 0.2
 
-Any of it: syntax, names in the standard library, the interfaces above. Each change that can break a program is listed in the release's notes with what to write instead.
+Any of it: syntax, names in the standard library, the interfaces above. Each change that can break a program is listed in the release's notes with what to write instead. What is on the list so far, and what comes between here and 1.0, is in [the road to 1.0](road-to-1.0.md).
 
 ## Say which Cairn a project is for
 

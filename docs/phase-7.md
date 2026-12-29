@@ -76,7 +76,7 @@ Phase 7's card on the roadmap had fourteen items, collected over a month. These 
 
 ## The research that is owed a verdict
 
-Fifteen proposals of [research Q and R](research/README.md) say "To validate" by Phase 7, and CI won't let the phase be marked done while one does. Each gets its sources read before its verdict. Where they would be decided:
+Fifteen proposals of [research Q and R](research/README.md) were owed a verdict by the end of Phase 7. All have one: three were built with evals and the application, and [decision 0137](decisions/0137-the-rest-of-research-q-and-r.md) has the other twelve, of which `cairn db backup` and `cairn db plans` are built. Where they were to be decided, as planned:
 
 | With | Proposals |
 |---|---|

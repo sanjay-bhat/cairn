@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { args, option, SOURCE, self, said, sleep, read, write, roots, folder, open, ready, raw, live, program, opened, tests, test, same, ADD, NAMES, COUNT, n, migrate } from "./test-db-kit.mjs";
 import "./test-db-statements.mjs";
 import "./test-db-transactions.mjs";
+import "./test-db-backup.mjs";
 import { CHILD as PROCESSES } from "./test-db-process.mjs";
 
 const only = option("--only");
@@ -378,6 +379,44 @@ const DEFENCES = {
   "no copy, no migration": [
     cut("a copy takes no one's name", 'if (fs.existsSync(to)) throw', 'if (false) throw'),
     cut("a copy that failed isn't left", "if (made) fs.rmSync", "if (false) fs.rmSync"),
+  ],
+  "a database somebody saves to without a pause is copied, as it was at one moment": [
+    cut("one look is held while it is copied", 'from.exec("begin");\n      try {\n        from.ask("select count(*) from sqlite_schema");', "try {"),
+  ],
+  "a database that keeps a journal is copied too, and one that is locked is waited for": [
+    cut("a look that failed is given up", '        from.exec("rollback");\n        throw e;', "        throw e;"),
+  ],
+  "a backup is all there was, what is still beside the file included, and changes nothing": [
+    cut("a backup is as private as the file", 'fs.openSync(part, "wx", (mode & 0o777) | 0o600)', 'fs.openSync(part, "wx")'),
+  ],
+  "a backup goes where it is told, and takes nothing's place": [
+    cut("a backup's name is given by a link", "fs.linkSync(part, at);", "fs.renameSync(part, at);"),
+    cut("a folder that isn't there is no file's name", 'else if (to !== null && (to.endsWith("/") || to.endsWith(sep))) throw nowhere();'),
+  ],
+  "a backup never has a name that SQLite would read as the database's own": [
+    cut("SQLite's own names", "if (own.includes(", "if (false && own.includes("),
+  ],
+  "a disk that has no links gets its backup, and still keeps what is there": [
+    cut("a rename looks first", 'if (e?.code === "EEXIST" || there(at)) throw', 'if (e?.code === "EEXIST") throw'),
+  ],
+  "a copy that doesn't hold together isn't kept, nor one that stopped half way": [
+    cut("a backup is looked over", 'if (said !== "ok") throw', "if (false) throw"),
+    cut("one that failed isn't left", "    undo();\n  }\n};\n// @end", "  }\n};\n// @end"),
+  ],
+  "a database that may only be read has a copy that may only be read": [
+    cut("a copy is written before it is only read", "(mode & 0o777) | 0o600", "mode & 0o777"),
+    cut("and is then as the database is", "if ((mode & 0o600) !== 0o600) placing(", "if (false) placing("),
+  ],
+  "the database is let go of before the copy is read, and giving up then is heard": [
+    cut("it is let go of at once", "    from.close();\n    from = undefined;\n    // Nobody", "    // Nobody"),
+    cut("whoever says stop is heard", "    for (let turn = 0; turn < 2; turn++) await new Promise((go) => setImmediate(go));\n"),
+  ],
+  "who says stop while the copy is read is heard before it has its name": [
+    cut("whether to go on is asked last", "    naming();\n"),
+    ...(process.platform === "win32" ? [] : [cut("a signal is heard by the second turn", "for (let turn = 0; turn < 2; turn++) await new Promise((go) => setImmediate(go));", "await new Promise((go) => setImmediate(go));")]),
+  ],
+  "where there is no database, nothing is made": [
+    cut("an empty file is no database", "if (size === 0) throw", "if (false) throw"),
   ],
   "the first failure undoes them all": [
     cut("the copy goes when nothing was changed", "if (backup !== null && !saving) (await", "if (false) (await"),

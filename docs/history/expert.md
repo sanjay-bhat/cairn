@@ -1431,6 +1431,30 @@ Record: [0135](../decisions/0135-answers-as-they-are-written.md).
 
 Record: [0136](../decisions/0136-the-film-app-has-its-own-repository.md).
 
+### 0137: a copy of a database in use, and the queries that will be slow
+
+**Problem.** Twelve proposals from the research on the database and the AI library were still owed a verdict. Two of them were things every program with a database needs: the guide had everybody write the same backup script, and told them to put an index on what they search by without saying which.
+
+**Options.** For slow queries: a warning of `cairn check`, which would appear on every save and depend on the SQLite that is there; or a command that asks SQLite. The time limit of 0123 is there already, and says so once it is too late. For copies: a promise to work with Litestream, or a command that makes one. The script in the guide never ended on a database somebody saves to without a pause.
+
+**Chosen.** Two commands. `cairn db backup` copies inside one read, checks the copy, and only then gives it its name, never another file's. `cairn db plans` makes the tables in memory from the migrations, asks SQLite how it would run each query, and names an index only after trying it. Trying means that SQLite no longer reads and sorts the whole table, not that it uses the index: a review found it naming one that was read from end to end. Of the other ten, three are adopted for later phases, five wait, and two are declined.
+
+**Cost.** SQLite's words for a plan aren't a promise, so `plans` can only warn, and stops if it doesn't know them. It knows the shape of a query, and not how many rows there will be. A backup needs Node, and the project's `cairn.toml` in the folder it is run in.
+
+Record: [0137](../decisions/0137-the-rest-of-research-q-and-r.md).
+
+### 0138: the road to 1.0
+
+**Problem.** Nothing written down said when Cairn is 1.0. What v0.1 promises ended at `0.2`, the roadmap at Phase 9, and what would have to break was spread over the records' open questions. Then the film recommender was wanted on phones and a TV, and put off until Cairn is "stable", which needed a meaning.
+
+**Options.** To break things after packages, or before there are any. Six months without a breaking release before 1.0, as an independent report would have it, or two weeks. For the apps: a framework of Cairn's own, a web page in a wrapper, or Cairn inside apps with native screens.
+
+**Chosen.** Phase 7, `0.2` with everything that has to break, packages, Dolmen and `0.3`, two weeks in which nothing breaks, 1.0, and the apps after it. There is no date. Six things are settled before 1.0, among them that the library can grow without breaking a program and that nothing is accepted and then ignored. No app framework, unless two real apps repeat the same screen code.
+
+**Cost.** Two weeks shows that a release holds under the project's own checks, and little about what strangers would find, and 1.0 doesn't wait for any: the maintainer was asked, and said that two weeks is enough. The apps wait, though the recommender's module ran unchanged inside a Swift program on a Mac.
+
+Record: [0138](../decisions/0138-the-road-to-1-0.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

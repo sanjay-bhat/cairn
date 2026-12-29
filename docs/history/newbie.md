@@ -979,6 +979,12 @@ The clever bit is what happens when the line does go dead. Four words that stop 
 
 Decision 136 is the child leaving home. The film app had grown up inside the language's own folder, and by now it had a database, an agent and a video shop in its luggage. So it got a repository of its own, where people can find it. But it still comes home for its check-up: a small script fetches it, at one exact version written down in Cairn, and every test runs on it as before. One exact version, because "whatever is newest" means that somebody else's Tuesday can break your Wednesday.
 
+Decision 137 is two chores nobody does until the day after they were needed. The first is a backup. Copying a database while people are saving to it is like photographing a man putting on trousers: you get a picture, and it isn't of anything you'd want to keep. `cairn db backup` waits for no one and gets him with both legs in. It also reads the whole copy before it calls it a copy.
+
+The second is the phone book problem. To find everyone called Ana in a book sorted by name, you open it at A. To find everyone whose number ends in 7, you read the book. `cairn db plans` goes through your program and says which questions read the book. Then it says what to sort by, having tried it, which is more than most advice can say for itself.
+
+Decision 138 answers the question every young language gets asked at parties: so when is it finished? Version 1.0 is the promise that your programs won't be broken by an update, and it comes after two weeks in which no release has broken anything. Before that there are two that may. `0.2` pulls out every bad tooth in one visit, while hardly anybody has teeth, and `0.3` gets whatever Dolmen, the framework, turns up. There is no date, because a date is a promise made by somebody who hasn't started. The film shop's apps for phones and televisions come after 1.0. We did check that the shop's Cairn code runs inside an app with no web page anywhere: on a Mac it does. On a phone nobody has tried.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

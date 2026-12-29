@@ -12,7 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { databaseOf, installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
+import { databaseAlone, databaseOf, installed, project, projectAbove, readManifest, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -30,9 +30,9 @@ for (const stream of [process.stdout, process.stderr])
 // project's, and `npx cairn` fetches it in a folder that hasn't this one; `npx --no-install`
 // never fetches, and finds this one installed here or globally. Only where a line tells
 // someone what to run: a sentence about `cairn build` keeps its name for it.
-const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn /;
+const TO_TYPE = /^\s*(?:help|fix|usage):|\b[Rr]un:? `cairn |\(`cairn |[Uu]sage: cairn |^ {7}cairn db /;
 const typed = (s) =>
-  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: )cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|--help)/g, "$1npx --no-install cairn ") : line));
+  s.replace(/^.*$/gm, (line) => (TO_TYPE.test(line) ? line.replace(/(`|[Uu]sage: |^ {7})cairn (?=check|build|run|fmt|types|new|tools|audit|test|eval|db|--help)/g, "$1npx --no-install cairn ") : line));
 // A path as the native command reports it: from where it was run, with `/`.
 const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 
@@ -294,6 +294,8 @@ cairn check [--format text|json] [file.crn or project folder]...
 cairn build [--steps] [file.crn or project folder]
 cairn run [--grant <capability>]... [--secret <NAME>=<host>]... [--model "<name>=<who>/<model> key <NAME>"]... [--module <name>=<file.mjs>]... [--listen <address:port>|stdio] [--steps <n>] [file.crn or project folder] [-- <what the program is handed>...]
 cairn db migrate [--apply] [--format text|json] [project folder]
+cairn db backup [--to file or folder] [--format text|json] [project folder]
+cairn db plans [--format text|json] [project folder]
 cairn fmt [--check] <file.crn or folder>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
@@ -692,7 +694,7 @@ const commands = {
     }
   },
 
-  // `cairn db migrate` (decision 0113): the compiler checks the migrations and gives back the
+  // `cairn db` (decisions 0113 and 0137): the compiler checks what it needs and gives back the
   // module that does what was asked, and Node reads that on its standard input, as the native
   // command has it do. Nothing is written to run it.
   async db(args) {
@@ -708,7 +710,9 @@ const commands = {
       err(asked.none);
       return 1;
     }
-    const reply = await c.request({ command: "db", args, project: databaseOf(root, shown) });
+    // The program's queries are in its files, and a copy needs nothing but the database's name.
+    const given = { migrate: databaseOf, backup: databaseAlone, plans: project }[asked.does](root, shown);
+    const reply = await c.request({ command: "db", args, project: given });
     if (!reply.ok) {
       err(reply.stderr);
       return 1;

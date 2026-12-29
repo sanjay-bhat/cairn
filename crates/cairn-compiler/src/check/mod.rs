@@ -190,6 +190,17 @@ impl Types {
         self.5.get(&(span.start, span.end))
     }
 
+    /// Every statement a file asks, with where its string is, in the order they are written.
+    pub fn statements(&self) -> Vec<(Span, &Arc<db::Statement>)> {
+        let mut all: Vec<_> = self
+            .5
+            .iter()
+            .map(|((start, end), s)| (Span::new(*start as usize, *end as usize), s))
+            .collect();
+        all.sort_by_key(|(span, _)| span.start);
+        all
+    }
+
     /// Whether the lambda whose body is at `body` waits for nothing but stands where a
     /// function that gives a task is wanted (decision 0078).
     pub fn plain_as_task(&self, body: Span) -> bool {

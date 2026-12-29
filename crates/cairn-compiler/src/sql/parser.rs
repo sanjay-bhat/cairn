@@ -34,6 +34,11 @@ pub(super) fn listed(list: &str, word: &str) -> bool {
     list.split_ascii_whitespace().any(|w| w == word)
 }
 
+/// Those words, each between spaces, for a name that is written for somebody.
+pub fn reserved_words() -> &'static str {
+    RESERVED
+}
+
 pub(super) fn reserved(word: &str) -> bool {
     listed(RESERVED, word)
 }

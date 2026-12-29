@@ -143,6 +143,11 @@ export function databaseOf(root, show) {
   return { manifest, shown: show(join(root, "cairn.toml")), root: realPath(root), migrations: migrations(root, manifest, show) };
 }
 
+// The same without its migrations, for a copy: that is wanted most when something is wrong.
+export function databaseAlone(root, show) {
+  return { manifest: readManifest(root, show), shown: show(join(root, "cairn.toml")), root: realPath(root) };
+}
+
 // The files of the project's `db` folder (decision 0113), for a project whose manifest names
 // a database: the compiler reads the manifest, so this only looks for the word. One that is a
 // link is an error, as the native command holds: without it the tables would be others.

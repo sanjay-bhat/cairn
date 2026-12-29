@@ -15,7 +15,7 @@
 // It needs Node 24.20 or later, as `Std.Db` does.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { constants, DatabaseSync } from "node:sqlite";
 import { mutate, random, statements } from "./sql/generate.mjs";
@@ -52,7 +52,7 @@ const ON_PURPOSE = [
   // Parts of SQL left out.
   /isn't in Cairn's SQL|aren't in Cairn's SQL/, /isn't a function Cairn's SQL has/, /isn't called like this/,
   /isn't given a group of rows/, /date's format and its changes/, /later version of Cairn/, /takes \d+ or more values/,
-  /isn't a number Cairn's SQL/, /too large to store/, /one character in quotes/, /^`iif` takes 3/, /no column `(rowid|oid|_rowid_)`/, /no table `(pragma_|json_)/,
+  /isn't a number Cairn's SQL/, /too large to store/, /one character in quotes/, /^`iif` takes 3/, /(no|has a) column `(rowid|oid|_rowid_)`/, /no table `(pragma_|json_)/,
   /isn't the number of a selected/, /has no place in Cairn's SQL/, /sorted by a selected column/,
   /`having` is for groups/, /has no type `/, /can't stand in `order by`/, /nested too deeply/,
   // Node runs the first statement and says nothing of the rest.
@@ -286,7 +286,9 @@ class Database {
         // By its number, as Cairn goes by, and not by its words: once they came out garbled.
         const constraint = (e.errcode & 0xff) === 19;
         const mismatch = (e.errcode & 0xff) === 20 && vast;
-        if (!constraint && !mismatch && !/pattern too complex/.test(e.message)) return `run on ${show(values)}: ${e.message}`;
+        // An `update` that joins a column's texts into that column can double it with each row.
+        const long = (e.errcode & 0xff) === 18;
+        if (!constraint && !mismatch && !long && !/pattern too complex/.test(e.message)) return `run on ${show(values)}: ${e.message}`;
         rows = [];
         stopped++;
       } finally {
@@ -315,6 +317,13 @@ const undecided = (sql) =>
   sql
     .replace(/(?<![\w.'{])(?:\d+(?:\.\d+)?|'[^']*')(?= is null\b)/gi, "{}")
     .replace(/\band (?:0|false)\b(?!\.)|(?<![\w.])(?:0|false) and\b/gi, (m) => m.replace(/0|false/i, "{}"));
+/** Whether what has no such column is a name two tables have, one in a query inside the other's.
+    SQLite then looks at the outer one, and Cairn doesn't: it would mean another than it seems to. */
+const hidden = (sql, answer) =>
+  answer.errors.some((e) => {
+    const name = /^`(\w+)` has no column `/.exec(e.message)?.[1];
+    return name !== undefined && [...sql.matchAll(new RegExp(`(?:\\bas|[\\w)]) ${name}\\b(?= (?:on|where|join|left|cross|group|order|limit)\\b|[,)]| ?$)`, "gi"))].length > 1;
+  });
 const show = (values) => JSON.stringify(values, (_, v) => (typeof v === "bigint" ? Number(v) : v));
 
 const used = new Set();
@@ -372,7 +381,62 @@ for (const [sql, said, is] of [
 const tally = new Map();
 let taken = 0;
 let refused = 0;
-const both = [];
+const told = { warnings: 0, indexes: 0, proved: 0 };
+/**
+ * What `cairn db plans` says of queries the checker takes (decision 0137): it has something to
+ * say of each, whatever it is, and every index it names is one a migration may make.
+ */
+function plans(texts, queries, reserved) {
+  const source = (f) => readFileSync(join(root, "crates/cairn-compiler/src/codegen", f), "utf8");
+  const own = source("db.mjs").split("// @region db-migrate")[1].split("// @end db-migrate")[0].replace(/^.*\n/, "");
+  const given = { does: "plans", queries: queries.map(({ sql, does, looks }, i) => ({ sql, does, looks, at: [["made.crn", i + 1, 1]] })), migrations: migrations(texts).migrations, reserved, json: true, needs: "" };
+  const input = `const GIVEN = ${JSON.stringify(given)};\n${source("db-sqlite.mjs").replace(/^export \{.*$/gm, "")}\n${own}${source("db-command.mjs")}`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-"], { input, encoding: "utf8", maxBuffer: 1 << 30 });
+  if (run.status !== 0) return fail("cairn db plans", run.stderr.slice(-600));
+  const said = JSON.parse(run.stdout);
+  if (said.queries !== queries.length) fail("cairn db plans", `${said.queries} queries of ${queries.length}`);
+  told.warnings += new Set(said.warnings.map((w) => w.sql)).size;
+  const makes = [...new Set(said.warnings.flatMap((w) => w.indexes))];
+  told.indexes += makes.length;
+  for (const [i, answer] of ask(makes.map((text) => migrations([...texts, text]))).entries()) {
+    if (answer.errors) fail(makes[i], `Cairn: ${first(answer)}`);
+    const { error } = open([...texts, makes[i]]);
+    if (error) fail(makes[i], `SQLite: ${error}`);
+  }
+  // SQLite's plan again, read here by itself: with the indexes there, what was said to end has
+  // ended; and where nothing was said, nothing is read whole that plainly need not be.
+  const { db } = open(texts);
+  const plan = (sql) => db.prepare(`explain query plan ${sql}`).all();
+  const scans = (rows) => rows.filter((r) => /^SCAN \w+/.test(r.detail) && !/ VIRTUAL TABLE /.test(r.detail));
+  // How many parts of it sort what they read, beginning at a table read whole. One found by an
+  // index for each side of an `or` isn't, and is listed under a line of its own; nor is what a
+  // query in brackets gives, where the names of the tables are known.
+  const sorts = (rows, names) => rows.filter((r) => r.detail === "USE TEMP B-TREE FOR ORDER BY" && scans(rows).filter((s) => names === undefined || names.has(/^SCAN (\w+)/.exec(s.detail)[1].toLowerCase())).includes(rows.find((s) => s.parent === r.parent && /^(SCAN|SEARCH|MULTI-INDEX OR)\b/.test(s.detail)))).length;
+  const builds = (rows, names) => rows.filter((r) => /AUTOMATIC/.test(r.detail) && names.has(/^SEARCH (\w+)/.exec(r.detail)?.[1].toLowerCase())).length;
+  for (const { sql, message, indexes } of said.warnings.filter((w) => w.indexes.length > 0)) {
+    const { sql: full, looks } = queries.find((q) => q.sql.replace(/\s+/g, " ").trim() === sql);
+    const called = new Set(looks.flatMap((l) => l.from.map(([name]) => name.toLowerCase())));
+    const before = plan(full);
+    db.exec(`begin; ${indexes.join(" ")}`);
+    const after = plan(full);
+    const tables = new Set(looks.flatMap((l) => l.from.filter(([, table]) => db.prepare("select 1 from sqlite_schema where type = 'table' and lower(name) = lower(?)").get(table) !== undefined).map(([name]) => name.toLowerCase())));
+    const count = /^reads and sorts/.test(message) ? (rows) => sorts(rows, tables) : /^makes an index/.test(message) ? (rows) => builds(rows, tables) : /greatest/.test(message) ? (rows) => rows.filter((r) => /^SEARCH \w+$/.test(r.detail) && called.has(r.detail.slice(7).toLowerCase())).length : (rows) => scans(rows).length;
+    const still = count(after) >= count(before);
+    if (still) fail(sql, `it ${message}, and ${indexes.join(" ")} doesn't end that: ${after.map((r) => r.detail).join("; ")}`);
+    told.proved++;
+    db.exec("rollback");
+  }
+  const heard = new Set(said.warnings.map((w) => w.sql));
+  for (const { sql, does, looks } of queries) {
+    if (does !== "select" || heard.has(sql.replace(/\s+/g, " ").trim())) continue;
+    if (looks.length !== 1 || / (group by|having|union|intersect|except) /i.test(sql.replace(/\s+/g, " "))) continue;
+    const rows = plan(sql);
+    if (/\blimit\b/i.test(sql) && sorts(rows) > 0) fail(sql, `nothing is said of it, and it sorts all it reads: ${rows.map((r) => r.detail).join("; ")}`);
+    // One table, and a condition on a column of it.
+    const [{ from, equal, range, either }] = looks;
+    if (from.length === 1 && scans(rows).length > 0 && equal.length + range.length + either.length > 0) fail(sql, `nothing is said of it: ${rows.map((r) => r.detail).join("; ")}`);
+  }
+}
 for (const [n, database] of databases.entries()) {
   const shape = Object.fromEntries(database.tables.filter((t) => t.name !== "odd").map((t) => [t.name, t.columns.map((c) => [c.name, c.type])]));
   const make = statements(r, shape);
@@ -380,11 +444,14 @@ for (const [n, database] of databases.entries()) {
   const made = Array.from({ length: count / 2 }, make);
   const near = n === 0 ? good : made;
   for (let i = 0; i < count / 2; i++) made.push(mutate(r, r.pick(near), words));
-  const replies = ask([migrations(n ? wide : shop), ...made.map(parts)]).slice(1);
+  const [{ reserved }, ...replies] = ask([migrations(n ? wide : shop), ...made.map(parts)]);
+  // Each query taken, for `cairn db plans` below.
+  const read = [];
   made.forEach((sql, i) => {
     const answer = replies[i];
     if (!answer.errors) {
       taken++;
+      read.push(answer);
       const wrong = database.wrong(answer);
       if (wrong) fail(sql, wrong);
       return;
@@ -392,18 +459,20 @@ for (const [n, database] of databases.entries()) {
     refused++;
     if (database.prepares(sql)) return;
     const why = ON_PURPOSE.find((w) => answer.errors.some((e) => w.test(e.message)));
-    if (!why && (unread(sql) || database.prepares(undecided(sql)))) return;
+    if (!why && (unread(sql) || hidden(sql, answer) || database.prepares(undecided(sql)))) return;
     if (!why) fail(sql, `SQLite takes it, and Cairn says: ${first(answer)}`);
     else {
       tally.set(why, (tally.get(why) ?? 0) + 1);
       if (process.env.SHOW && why.source.includes(process.env.SHOW)) console.log(sql);
     }
   });
+  plans(n ? wide : shop, read, reserved);
 }
 
+console.log(`${told.warnings} of the ${taken} read more the more rows there are, and ${told.indexes} indexes end that, which SQLite's own plan said ${told.proved} times`);
 console.log(`${known.length} known queries (${good.length} taken, ${bad.length} refused by both, ${strict.length + holes.length} refused on purpose), ${3 + goodMigrations.length - 1 + badMigrations.length + strictMigrations.length} sets of migrations`);
 console.log(`${taken + refused} made at random with seed ${seed}: ${taken} taken, ${refused} refused, of which SQLite takes ${[...tally.values()].reduce((a, b) => a + b, 0)}`);
-console.log(`${ran} runs, ${stopped} more stopped by a constraint or a pattern; ${seenRows} values looked at`);
+console.log(`${ran} runs, ${stopped} more stopped by a constraint, a pattern or a limit; ${seenRows} values looked at`);
 console.log(`functions SQLite was asked for: ${[...used].sort().join(" ")}`);
 if (process.argv.includes("--reasons")) {
   for (const [why, n] of [...tally].sort((a, b) => b[1] - a[1])) console.log(`${String(n).padStart(6)}  ${why.source}`);

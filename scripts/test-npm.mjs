@@ -597,6 +597,8 @@ try {
     compared("run, a database that isn't made", ["run"], 2, "there is no database yet");
     typed("run, a database that isn't made", ["run"], "`npx --no-install cairn db migrate --apply` applies it");
     compared("db migrate, before there is a database", ["db", "migrate"], 0, "  pending  0001-users");
+    compared("db backup, before there is a database", ["db", "backup"], 1, "there is no database yet");
+    compared("db plans, before there is a database", ["db", "plans"], 0, "1 query, and this found none that reads a whole table to find a few rows.");
     typed("db migrate, before there is a database", ["db", "migrate"], "help: `npx --no-install cairn db migrate --apply` makes it");
     if (compared("db migrate --format json, before there is a database", ["db", "migrate", "--format", "json"], 0, '"made":false') !== before) bad.push("db migrate: it made something without `--apply`");
     if (!compared("db migrate --apply, the first time", ["db", "migrate", "--apply"], 0, "Made `data/keeps.db`").includes("data/keeps.db")) bad.push("db migrate --apply: made no database");
@@ -609,6 +611,27 @@ try {
     compared("run, a row added", ["run"], 0, "Ok(1)");
     put("src/main.crn", program(all));
     compared("run, the row again", ["run"], 0, "Bo'); --");
+    // A copy of it (0137), of which npm's own hint has nothing to say.
+    if (!compared("db backup", ["db", "backup"], 0, "Copied `data/keeps.db` to `data/keeps.db.backup-(time)`: ").includes("data/keeps.db.backup-(time)")) bad.push("db backup: there is no copy");
+    for (const dir of dirs) mkdirSync(join(dir, "kept"));
+    compared("db backup, to a folder", ["db", "backup", "--to", "../kept/", "--format", "json"], 0, '{"database":"../data/keeps.db","backup":"../kept/keeps.db.backup-(time)","bytes":', "src");
+    compared("db backup, to a file", ["db", "backup", "--to", "kept/one.db"], 0, "to `kept/one.db`");
+    compared("db backup, to a file that is there", ["db", "backup", "--to", "kept/one.db"], 1, "No copy was made.");
+    put("db/0002-half.sql", "alter table users add");
+    put("src/main.crn", "uses");
+    compared("db backup, of a project half written", ["db", "backup", "--to", "kept/two.db"], 0, "to `kept/two.db`");
+    compared("db plans, of a project half written", ["db", "plans"], 1, "db/0002-half.sql:1:");
+    drop("db/0002-half.sql");
+    drop("kept");
+    for (const dir of dirs) for (const name of readdirSync(join(dir, "data")).filter((f) => f.includes(".backup-"))) rmSync(join(dir, "data", name));
+    compared("db plans, of a program with a mistake", ["db", "plans"], 1, "its queries have no plan until");
+    // What a query costs as its table grows.
+    put("src/main.crn", program('$"select id, name from users where name = {"Bo"}"'));
+    compared("db plans, a table read whole", ["db", "plans"], 0, "help: `create index users_by_name on users (name);` ends that");
+    compared("db plans --format json, from a folder of the project", ["db", "plans", "--format", "json"], 0, '"indexes":["create index users_by_name on users (name);"]', "src");
+    put("src/main.crn", "Console.Print(1);\n");
+    compared("db plans, a program that asks nothing", ["db", "plans"], 0, "The program asks its database nothing yet.");
+    put("src/main.crn", program(all));
     // A statement that would take hours, in a project that lets one run for a second (0123).
     put("cairn.toml", toml.replace("[run]", "seconds = 1\n\n[run]").replace("\n\nseconds", "\nseconds"));
     const seven = "abcdefg".split("");
@@ -653,7 +676,7 @@ try {
       if (was === null) drop(`db/${name}.sql`);
       else put(`db/${name}.sql`, was);
     }
-    for (const [what, args, code, part] of [["nothing said", [], 2, "Usage: "], ["another word", ["status"], 2, "no `status`"], ["an option there isn't", ["migrate", "--now"], 2, "--now"], ["a format there isn't", ["migrate", "--format", "xml"], 2, "not `xml`"], ["two folders", ["migrate", "a", "b"], 2, "not `b` too"], ["a folder that isn't there", ["migrate", "nowhere"], 1, "can't read nowhere"]]) compared(`db, ${what}`, ["db", ...args], code, part);
+    for (const [what, args, code, part] of [["nothing said", [], 2, "Usage: "], ["another word", ["status"], 2, "no `status`"], ["an option there isn't", ["migrate", "--now"], 2, "--now"], ["a format there isn't", ["migrate", "--format", "xml"], 2, "not `xml`"], ["two folders", ["migrate", "a", "b"], 2, "not `b` too"], ["a folder that isn't there", ["migrate", "nowhere"], 1, "can't read nowhere"], ["`--apply` of a copy", ["backup", "--apply"], 2, "unknown option `--apply`"], ["`--to` with nothing after", ["backup", "--to"], 2, "`--to` takes where the copy goes"], ["`--to` of plans", ["plans", "--to", "x"], 2, "unknown option `--to`"], ["a copy of a folder that isn't there", ["backup", "nowhere"], 1, "can't read nowhere"]]) compared(`db, ${what}`, ["db", ...args], code, part);
     // What it ends with where it can't begin, as `docs/commands.md` has it: 1 for each.
     for (const more of [[], ["--apply"]]) {
       const none = ours(["db", "migrate", ...more], work);
@@ -664,9 +687,11 @@ try {
       const old = join(work, "old-node.mjs");
       writeFileSync(old, 'Object.defineProperty(process.versions, "node", { value: "24.19.9" });\n');
       const env = { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(old)}` };
-      const [a, b] = [spawnSync(cairn, ["db", "migrate"], { cwd: dirs[0], encoding: "utf8", env }), spawnSync(process.execPath, [npm, "db", "migrate"], { cwd: dirs[1], encoding: "utf8", env })];
-      same("db migrate, a Node too old", a, b);
-      if (b.status !== 1 || !b.stderr.includes("found Node.js v24.19.9. `cairn db migrate` needs Node.js 24.20 or later")) bad.push(`db migrate, a Node too old: npm said, with ${b.status}: ${b.stderr}`);
+      for (const does of ["migrate", "backup", "plans"]) {
+        const [a, b] = [spawnSync(cairn, ["db", does], { cwd: dirs[0], encoding: "utf8", env }), spawnSync(process.execPath, [npm, "db", does], { cwd: dirs[1], encoding: "utf8", env })];
+        same(`db ${does}, a Node too old`, a, b);
+        if (b.status !== 1 || !b.stderr.includes(`found Node.js v24.19.9. \`cairn db ${does}\` needs Node.js 24.20 or later`)) bad.push(`db ${does}, a Node too old: npm said, with ${b.status}: ${b.stderr}`);
+      }
     }
     // The folder is said again in the hint, which someone may paste: it comes out quoted.
     {
@@ -682,7 +707,7 @@ try {
       drop(odd);
     }
     put("cairn.toml", '[package]\nname = "keeps"\n');
-    compared("db migrate, a project with no database", ["db", "migrate"], 1, 'file = "data/keeps.db"');
+    for (const does of ["migrate", "backup", "plans"]) compared(`db ${does}, a project with no database`, ["db", does], 1, 'file = "data/keeps.db"');
     // A name that could say something else in a message, or in `AGENTS.md`, is refused.
     for (const file of ["data/a`b.db", "data/a\u202ebd.b"]) {
       put("cairn.toml", toml.replace("data/keeps.db", file));

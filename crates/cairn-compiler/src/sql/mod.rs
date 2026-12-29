@@ -17,6 +17,7 @@ mod ddl;
 mod expr;
 mod functions;
 mod lexer;
+mod looks;
 mod owner;
 mod parse_expr;
 mod parser;
@@ -25,7 +26,9 @@ mod select;
 
 pub use ast::{OnChange, SqlType};
 pub use functions::names as functions;
+pub use looks::Looks;
 pub use owner::{Filter, Owner, Reach, Tie};
+pub use parser::reserved_words;
 pub use schema::{Column as TableColumn, ForeignKey, Index, Migration, Schema, Table};
 
 use ast::Span;
@@ -164,6 +167,8 @@ pub struct Checked {
     pub tables: Vec<(String, Kind)>,
     /// Each table with an owner that it names, and the `{...}` that say whose rows are meant.
     pub owned: Vec<Tie>,
+    /// What each part of it looks for, for `cairn db plans`.
+    pub looks: Vec<Looks>,
 }
 
 /// What a migration that was accepted takes from the rows a database has, by the names its
@@ -374,6 +379,7 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
     let holes = lx.tokens.iter().filter(|t| t.kind == lexer::T::Hole);
     let mut checker = check::Checker::new(schema, &lx, holes.count());
     let columns = checker.statement(&statement);
+    let looks = looks::looks(&statement);
     let (kind, does) = match statement {
         ast::Statement::Select(_) => (Kind::Read, "select"),
         ast::Statement::Insert(_) => (Kind::Write, "insert"),
@@ -406,6 +412,7 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
         params,
         tables,
         owned,
+        looks,
     })
 }
 

@@ -5385,6 +5385,60 @@
      "sources": [
       "decision:0136"
      ]
+    },
+    {
+     "id": "d0137-phone-book",
+     "title": "Reading the phone book",
+     "scene": "fork",
+     "caption": "A query wants everybody called Ana. The table has no order that helps, so the database will read all of it, every time. What does the command say?",
+     "options": [
+      {
+       "label": "Nothing. It works on the twelve rows in the test"
+      },
+      {
+       "label": "Which line it is on, and an index it has tried",
+       "chosen": true
+      },
+      {
+       "label": "That the build has failed, on SQLite's word"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "An index is named only if it was tried."
+      }
+     ],
+     "sources": [
+      "decision:0137"
+     ]
+    },
+    {
+     "id": "d0138-hold-still",
+     "title": "Hold still",
+     "scene": "fork",
+     "caption": "The stack wants to be called finished. What does it have to do first?",
+     "options": [
+      {
+       "label": "Name a date, and put it on a slide"
+      },
+      {
+       "label": "Go two weeks without a stone falling on anybody",
+       "chosen": true
+      },
+      {
+       "label": "Declare itself finished and see who screams"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "1.0 comes when two weeks have passed since the last release that could break a program."
+      }
+     ],
+     "sources": [
+      "decision:0138"
+     ]
     }
    ]
   },

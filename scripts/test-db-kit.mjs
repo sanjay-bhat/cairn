@@ -11,7 +11,7 @@ const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const SOURCE = resolve(import.meta.dirname, "../crates/cairn-compiler/src/codegen");
 const FROM = resolve(option("--from") ?? SOURCE);
-const { OWN_DB, makeDb, dbThere, migrate, plan } = await import(pathToFileURL(join(FROM, "db.mjs")));
+const { OWN_DB, makeDb, dbThere, migrate, plan, backUp } = await import(pathToFileURL(join(FROM, "db.mjs")));
 const Raw = sqlite.Database ?? sqlite.DatabaseSync;
 const self = join(import.meta.dirname, "test-db.mjs");
 // `files` is how many it may have open.
@@ -151,4 +151,4 @@ const transaction = async (db, on, work) => {
   }
 };
 
-export { args, option, SOURCE, FROM, Raw, self, again, said, sleep, FILES, sha, hashed, read, write, roots, folder, open, ready, raw, older, unlocked, live, COVERS, program, opened, tests, test, same, yes, fails, refuses, ADD, NAMES, COUNT, n, transaction, OWN_DB, makeDb, dbThere, migrate, plan };
+export { args, option, SOURCE, FROM, Raw, self, again, said, sleep, FILES, sha, hashed, read, write, roots, folder, open, ready, raw, older, unlocked, live, COVERS, program, opened, tests, test, same, yes, fails, refuses, ADD, NAMES, COUNT, n, transaction, OWN_DB, makeDb, dbThere, migrate, backUp, plan };

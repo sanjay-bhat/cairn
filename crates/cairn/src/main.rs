@@ -69,7 +69,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
     ),
     (
         "db",
-        "Show what a project's migrations would do, and apply them (`cairn db migrate`)",
+        "Apply a project's migrations, copy its database, find its slow queries",
         6,
     ),
     ("test", "Run test blocks", 3),
@@ -143,6 +143,8 @@ fn usage() -> String {
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [--record[=all]] [--model \"<name>=<who>/<model> key <NAME>\"]... [file.crn or folder]...\n");
     out.push_str(&format!("{}\n", cairn_compiler::evals::USAGE));
     out.push_str("cairn db migrate [--apply] [--format text|json] [project folder]\n");
+    out.push_str("cairn db backup [--to file or folder] [--format text|json] [project folder]\n");
+    out.push_str("cairn db plans [--format text|json] [project folder]\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
@@ -1447,10 +1449,10 @@ fn tools_command(args: &[String]) -> Outcome {
     }
 }
 
-/// `cairn db migrate`: Node has the database, and does it all, from a text on its standard
+/// `cairn db`: Node has the database, and does it all, from a text on its standard
 /// input (`cairn_compiler::db_command`). So nothing is written to run it.
 fn db_command(args: &[String]) -> Outcome {
-    use cairn_compiler::db_command::{asked, no_project, NEEDS};
+    use cairn_compiler::db_command::{asked, no_project};
     let asked = match asked(args) {
         Ok(a) => a,
         Err(why) => return Outcome::usage(why),
@@ -1460,14 +1462,14 @@ fn db_command(args: &[String]) -> Outcome {
         return Outcome::fail(format!("error: can't read {at}: no such file or folder\n"));
     }
     let Some(root) = project::root_above(Path::new(at)) else {
-        return Outcome::fail(no_project(at));
+        return Outcome::fail(no_project(&asked, at));
     };
     let script = match project::database_script(&root, &asked) {
         Ok(s) => s,
         Err(why) => return Outcome::fail(why),
     };
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
-    if let Some(problem) = node_problem(&node, NEEDS) {
+    if let Some(problem) = node_problem(&node, &asked.does.needs()) {
         return Outcome::fail(problem);
     }
     let done = Command::new(&node)

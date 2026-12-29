@@ -242,8 +242,9 @@ pub fn database_of(root: &Path) -> Result<cairn_compiler::migrations::Database, 
     )?)?)
 }
 
-/// What Node is given to do `cairn db migrate` for the project whose `cairn.toml` is in `root`.
-/// Of its files, only that and its migrations are read: its programs may be half written.
+/// What Node is given to do `cairn db` for the project whose `cairn.toml` is in `root`. Of its
+/// files, only that and its migrations are read, but for `plans`: its programs may be half
+/// written.
 pub fn database_script(
     root: &Path,
     asked: &cairn_compiler::db_command::Asked,
@@ -259,6 +260,14 @@ pub fn database_script(
         shown: &shown,
         root: &folder.to_string_lossy(),
     };
+    if asked.does == cairn_compiler::db_command::Does::Plans {
+        let loaded = load(root)
+            .map_err(|why| format!("error: {why}\n"))
+            .and_then(|found| {
+                crate::why::Loaded::of(&found).map_err(|why| format!("error: {why}\n"))
+            })?;
+        return cairn_compiler::db_command::plans(asked, &project, &loaded.db);
+    }
     cairn_compiler::db_command::script(asked, &project, || migrations(root, &cwd, &shown))
 }
 

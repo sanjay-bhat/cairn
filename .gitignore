@@ -6,7 +6,8 @@ node_modules/
 *.vsix
 
 # The film recommender's database, which `cairn db migrate` makes
-apps/films/store/
+# The film recommender, a repository of its own (scripts/fetch-films.sh).
+/apps/
 .vscode-test/
 
 # Output of `cairn build` next to the examples (the .wasm files are ignored above)

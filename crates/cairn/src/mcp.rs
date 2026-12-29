@@ -4127,8 +4127,8 @@ mod tests {
         assert_eq!(decls[1].get("name").as_str(), Some("After"));
         assert!(!o.has("notShown"));
         // `interface` keeps whole declarations.
-        let films = r#"{"path":"../../apps/films","budget":200}"#;
-        let cut = call(&mut s, "interface", films).unwrap();
+        let orders = r#"{"path":"../../examples/17-orders","budget":200}"#;
+        let cut = call(&mut s, "interface", orders).unwrap();
         let text = cut.get("interface").as_str().unwrap();
         assert!(text.len() / 4 <= 200, "{}", text.len());
         assert!(
@@ -4136,7 +4136,8 @@ mod tests {
             "{text}"
         );
         assert!(cut.get("notShown").get("declarations").as_u32().unwrap() > 0);
-        let whole = call(&mut s, "interface", r#"{"path":"../../apps/films"}"#).unwrap();
+        let orders = r#"{"path":"../../examples/17-orders"}"#;
+        let whole = call(&mut s, "interface", orders).unwrap();
         assert!(!whole.has("notShown"));
         assert!(whole.get("interface").as_str().unwrap().starts_with(text));
         // In a project, a use in a test file is a test's, whatever its folder is called.

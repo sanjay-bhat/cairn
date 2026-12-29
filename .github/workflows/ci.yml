@@ -43,6 +43,8 @@ jobs:
           tar xzf binaryen.tar.gz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
       - run: wasm-opt --version && node --version
+      - name: Fetch the film recommender, a repository of its own (decision 0136)
+        run: bash scripts/fetch-films.sh
       # Fail, rather than skip, the tests that need Node or wasm-opt.
       - run: cargo test --locked
         id: built

@@ -1,7 +1,8 @@
 // Milestone 7's measurements (decisions 0065 and 0086), for the benchmarks page:
 //
 // - The compiler from npm beside the native one: `check` and `build` of a small project
-//   (examples/12-shop) and a large one (apps/films), each as the command a person types,
+//   (examples/12-shop) and a large one (the film recommender, which
+//   scripts/fetch-films.sh puts in apps/films), each as the command a person types,
 //   and the npm compiler's own time for a request once it is loaded.
 // - What crossing costs (bench/crossing): a call with nothing, with a record, and with a
 //   list of a thousand records, from TypeScript into Cairn (each value copied and checked)
@@ -68,7 +69,7 @@ try {
   // into the project.
   const projects = [
     { id: "shop", title: "examples/12-shop", from: "examples/12-shop" },
-    { id: "films", title: "apps/films, the film recommender, with its films compiled in", from: "apps/films", grow: compiledIn },
+    { id: "films", title: "the film recommender, with its films compiled in", from: "apps/films", grow: compiledIn },
   ];
   const compile = [];
   for (const p of projects) {

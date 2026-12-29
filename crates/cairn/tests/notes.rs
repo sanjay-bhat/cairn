@@ -120,7 +120,7 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// `apps/films` reads its films from a file the first time, and from its database after that,
+/// The film recommender reads its films from a file the first time, and from its database after that,
 /// and the titles from its command line (Phase 7, milestones 1 and 4). A title asks no model.
 #[test]
 fn the_film_recommender_reads_its_films_and_its_titles() {
@@ -128,6 +128,11 @@ fn the_film_recommender_reads_its_films_and_its_titles() {
         return eprintln!("needs Node.js 24: skipped");
     };
     let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/films");
+    if !app.join("cairn.toml").is_file() {
+        // A repository of its own (decision 0136): CI fetches it, and has to.
+        assert!(std::env::var_os("CI").is_none(), "scripts/fetch-films.sh");
+        return eprintln!("needs scripts/fetch-films.sh: skipped");
+    }
     let films = |at: &str| std::fs::read(app.join(at).join("data/films.tsv")).unwrap();
     assert!(
         films(".") == films("tests/files"),

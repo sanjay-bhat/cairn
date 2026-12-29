@@ -1419,6 +1419,18 @@ Record: [0134](../decisions/0134-evals.md).
 
 Record: [0135](../decisions/0135-answers-as-they-are-written.md).
 
+### 0136: the film recommender has a repository of its own
+
+**Problem.** The application that proves the language had grown to a database, an agent and a page of a dozen files, inside the language's own repository. Nobody who installs Cairn is given it, but whoever clones Cairn was, and it couldn't be found or published as what it is.
+
+**Options.** Leave it; keep a copy in each place; a git submodule; or a repository of its own, fetched by Cairn's checks at a commit written down here, as Rust does with `ripgrep` and others.
+
+**Chosen.** The last. `scripts/fetch-films.sh` brings it by the whole of the commit's hash into `apps/films`, which git ignores, and CI checks, tests, scores and clicks through it as before.
+
+**Cost.** A change that the app has to follow takes two steps. Cairn's history keeps the old files.
+
+Record: [0136](../decisions/0136-the-film-app-has-its-own-repository.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

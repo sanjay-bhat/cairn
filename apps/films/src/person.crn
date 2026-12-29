@@ -1,5 +1,0 @@
-/// Whose the liked films are. There is one until there is a way to sign in: `Me`.
-public opaque record Person(long Id);
-
-/// The one person this program has.
-public Person Me() => Person(1L);

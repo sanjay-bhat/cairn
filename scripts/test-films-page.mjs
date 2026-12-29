@@ -306,9 +306,16 @@ const TESTS = {
     await page.click("#dont");
     await pause(software ? 3000 : 600);
     const look = () => page.screenshot({ clip: { x: 300, y: 170, width: 300, height: 200 } });
-    const seen = await look();
-    await pause(150);
-    assert.ok(seen.equals(await look()), "it moved");
+    // A machine that can't keep up draws with fewer pixels, which changes the picture and moves
+    // nothing: two pictures of one size are what is compared.
+    const wide = () => page.evaluate("document.querySelector('#room').width");
+    for (let size = null; size !== (size = await wide());) {
+      await pause(software ? 500 : 50);
+      const seen = await look();
+      await pause(150);
+      const again = await look();
+      if (size === await wide()) assert.ok(seen.equals(again), "it moved");
+    }
     assert.deepEqual(wrong, []);
     await close();
   },

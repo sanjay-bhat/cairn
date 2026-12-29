@@ -8,6 +8,8 @@
 - a proposal in docs/research/README.md that was to be validated by that phase still says
   "To validate".
 
+And, whatever is done, when SECURITY.md calls an older security audit the newest one.
+
 Usage: scripts/check-audits.py [--root <repository>]   (in scripts/check.sh and CI)
 """
 
@@ -75,6 +77,15 @@ def problems(root):
                     found.append(
                         f"docs/research/README.md: {cells[0]} was to be validated by the end of Phase {by.group(1)}, which is marked done"
                     )
+    # SECURITY.md sends people to the newest audit, and went on naming Phase 6's when Phase 7's
+    # was in.
+    policy, audits = os.path.join(root, "SECURITY.md"), os.path.join(root, "docs", "audits")
+    there = [int(m.group(1)) for m in (re.match(r"^phase-(\d+)-security\.md$", f) for f in os.listdir(audits)) if m]
+    if os.path.exists(policy) and there:
+        with open(policy, encoding="utf-8") as f:
+            named = re.search(r"^The newest security audit is \[docs/audits/phase-(\d+)-security\.md\]\(docs/audits/phase-\1-security\.md\)", f.read(), flags=re.M)
+        if named is None or int(named.group(1)) != max(there):
+            found.append(f"SECURITY.md doesn't name docs/audits/phase-{max(there)}-security.md as the newest security audit")
     return found
 
 
@@ -83,7 +94,7 @@ def self_test():
     import shutil
     import tempfile
 
-    def verdict(readme_rows, security=None, readiness="**Score: 31 / 100** (band)\n\n## Goals\n", research=None):
+    def verdict(readme_rows, security=None, readiness="**Score: 31 / 100** (band)\n\n## Goals\n", research=None, policy=None):
         root = tempfile.mkdtemp(prefix="cairn-check-audits-")
         try:
             os.makedirs(os.path.join(root, "docs", "audits"))
@@ -93,6 +104,9 @@ def self_test():
                     f.write("| Id | Proposal | Validate by | Status |\n|---|---|---|---|\n" + research)
             with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as f:
                 f.write("| Phase | | Done when |\n|---|---|---|\n" + "".join(readme_rows))
+            if policy is not None:
+                with open(os.path.join(root, "SECURITY.md"), "w", encoding="utf-8") as f:
+                    f.write(policy)
             for n in (4, 9):
                 if security is not None:
                     with open(os.path.join(root, "docs", "audits", f"phase-{n}-security.md"), "w", encoding="utf-8") as f:
@@ -130,6 +144,11 @@ def self_test():
     assert verdict([four], fine, research="| A-S1 | x | Phase 5 | To validate |\n") == [], "nor one owed by a later phase"
     for status in ("Adopted: 0045, item 1", "Declined: 0050", "Deferred: Phase 6's design round"):
         assert verdict([four], fine, research=f"| A-S1 | x | Done | {status} |\n") == [], f"{status!r} is a verdict"
+    # SECURITY.md names the newest audit: of the two made here, Phase 9's.
+    names = "# Security\n\nThe newest security audit is [docs/audits/phase-{0}-security.md](docs/audits/phase-{0}-security.md), with its findings.\n"
+    assert verdict([four], fine, policy=names.format(9)) == [], "the newest audit named passes"
+    assert verdict([four], fine, policy=names.format(4)), "an older one called the newest fails"
+    assert verdict([four], fine, policy="# Security\n"), "none named fails"
     print("ok: check-audits.py fails what it should and passes what it should")
 
 

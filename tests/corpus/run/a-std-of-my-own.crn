@@ -1,7 +1,12 @@
 // A program may have a `Std` of its own, and what it writes after it is a part of that.
 using Std.Http;
 
-enum Std { Http, Other; public string ServerEvent(string s) => $"{this} of mine, {s}"; }
+enum Std {
+    Http,
+    Other,
+
+    public string ServerEvent(string s) => $"{this} of mine, {s}";
+}
 
 record Deep(string Name) {
     public string Std => Name;

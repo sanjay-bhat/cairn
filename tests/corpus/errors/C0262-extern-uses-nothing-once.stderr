@@ -10,6 +10,6 @@ error[C0262]: there is no capability `Nett`
    |
  8 | extern string Hash(string text) uses Nett;
    |                                      ^^^^ not a capability
-   = note: the capabilities are Net, Serve, Llm, Agent, Fs, Fs.Read, Fs.Write, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write, EveryOwner, Tool, Reveal, Stdin
+   = note: the capabilities are Net, Serve, Llm, Agent, Fs, Fs.Read, Fs.Write, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, EveryOwner, Tool, Reveal, Stdin
 help: change it to `Net`
 

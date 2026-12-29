@@ -1,7 +1,9 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
-use super::ty::{Caps, Declared, Ty, CAPABILITIES, NEWER, PRIMITIVE_NAMES, STD_TYPES};
+use super::ty::{
+    instead_of, Caps, Declared, Ty, CAPABILITIES, GONE, NEWER, PRIMITIVE_NAMES, STD_TYPES,
+};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
 use std::collections::{HashMap, HashSet};
@@ -457,7 +459,10 @@ impl Resolver<'_> {
             }
             match capability(u, self.declared) {
                 Ok(()) => names.push(u.name.clone()),
-                Err(d) => diags.push(*d),
+                Err(d) => {
+                    names.extend(instead_of(&u.name));
+                    diags.push(*d);
+                }
             }
         }
         Caps::of(names)
@@ -810,6 +815,26 @@ pub fn capability(u: &ast::Ident, declared: &Declared) -> Result<(), Box<Diagnos
     if declared.knows(&u.name) {
         return Ok(());
     }
+    if let Some((_, now, why)) = GONE.iter().find(|(name, ..)| *name == u.name) {
+        let d = Diagnostic::error(
+            "C0262",
+            format!(
+                "there is no capability `{}` since `0.2`: write `{now}`",
+                u.name
+            ),
+            u.span,
+        )
+        .with_label("not a capability any more")
+        .with_note(*why)
+        .with_certain_fix(
+            format!("change it to `{now}`"),
+            vec![Edit {
+                span: u.span,
+                replacement: now.to_string(),
+            }],
+        );
+        return Err(Box::new(d));
+    }
     let mut d = Diagnostic::error(
         "C0262",
         format!("there is no capability `{}`", u.name),
@@ -894,7 +919,17 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             ));
             continue;
         }
-        if !CAPABILITIES.contains(&c.parent.name.as_str()) {
+        // One that is gone is told what is written instead, and is declared as that.
+        let mut parent = c.parent.name.clone();
+        if let Some(now) = instead_of(&parent) {
+            diags.extend(
+                capability(&c.parent, &Declared::default())
+                    .err()
+                    .map(|d| *d),
+            );
+            parent = now;
+        }
+        if !CAPABILITIES.contains(&parent.as_str()) {
             let mut e = wrong(
                 format!("`{}` isn't a capability of the language", c.parent.name),
                 c.parent.span,
@@ -929,14 +964,14 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             continue;
         }
         // A group (`Tracker`) has one parent, or nobody could say what covers it.
-        if let Some((other, parent)) = out
+        if let Some((other, theirs)) = out
             .iter()
-            .find(|(n, p)| n.split('.').next() == Some(first) && *p != c.parent.name)
+            .find(|(n, p)| n.split('.').next() == Some(first) && *p != parent)
         {
             diags.push(wrong(
                 format!(
-                    "`{name}` is a narrower capability of `{}`, and `{other}`, in the same group `{first}`, of `{parent}`",
-                    c.parent.name
+                    "`{name}` is a narrower capability of `{}`, and `{other}`, in the same group `{first}`, of `{theirs}`",
+                    parent
                 ),
                 c.parent.span,
                 "a second parent for the group",
@@ -945,7 +980,7 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             continue;
         }
         at.insert(name.clone(), c.name.span);
-        out.push((name.clone(), c.parent.name.clone()));
+        out.push((name.clone(), parent));
     }
     Declared(out)
 }
@@ -961,7 +996,10 @@ pub fn declared(
         match capability(u, declared) {
             Ok(()) if out.contains(&u.name) => {}
             Ok(()) => out.push(u.name.clone()),
-            Err(d) => diags.push(*d),
+            Err(d) => {
+                out.extend(instead_of(&u.name));
+                diags.push(*d);
+            }
         }
     }
     out

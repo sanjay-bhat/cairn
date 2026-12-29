@@ -1,4 +1,4 @@
-async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db.Write {
+async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db {
     let open = (await tracker.Search("open"))?;
     var n = 0;
     foreach (i in open) {

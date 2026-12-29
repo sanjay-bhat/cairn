@@ -30,9 +30,14 @@ const all = process.argv.includes("--all");
 
 /** Programs that a release refuses or stops on purpose, each with the decision that says why and
     what is said to it: a security fix may do that in a `0.1.x`, and `0.2` where decision 0141
-    has it. One that is taken after all fails this, and one that is told something else. */
+    has it. One that is taken after all fails this, and one that is told something else. With
+    `fix`, `cairn fix` alone has to make it do again what it did. */
 const REFUSED = new Map([
   ["v0.1.0 tests/corpus/run/std-json", { why: "0141, choice 2", says: "`$[0]` is `Infinity`, and JSON has no number for that" }],
+  ...["v0.1.0 tests/corpus/run/uses", "v0.1.4 examples/18-help-desk", "v0.1.4 tests/corpus/projects/owned-rows"].map((name) => [
+    name,
+    { why: "0141, choice 3", says: "there is no capability `Db.Write` since `0.2`: write `Db`", fix: true },
+  ]),
 ]);
 
 /** What checked in a release that couldn't build it yet: parts of the AI library, which came
@@ -179,7 +184,17 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     const name = `${u.tag} ${u.at}`;
     const problem = await wrong(u, u.dir);
     const meant = REFUSED.get(name);
-    if (meant !== undefined ? problem?.includes(meant.says) : problem === null) continue;
+    if (meant !== undefined && problem?.includes(meant.says)) {
+      if (!meant.fix) continue;
+      const path = join(u.dir, u.at);
+      await run(["fix", u.kind === "run" ? `${path}.crn` : path]);
+      const left = await wrong(u, u.dir);
+      if (left === null) continue;
+      failures++;
+      console.log(`FAIL ${name}, after \`cairn fix\`: ${left}`);
+      continue;
+    }
+    if (meant === undefined && problem === null) continue;
     failures++;
     console.log(meant === undefined ? `FAIL ${name}: ${problem}` : `FAIL ${name} should be told "${meant.says}" (${meant.why}): ${problem ?? "it is taken"}`);
   }

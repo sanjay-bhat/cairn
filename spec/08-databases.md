@@ -135,7 +135,7 @@ async Result<Result<long, OrderError>, DbError> Buy(Db db, long item) uses Db
 - **While a transaction is open, a statement on the `Db` it was started from waits**, and never joins it. So the outer `db` awaited inside its own transaction is `Busy` after the whole wait: use `tx`.
 - **A transaction inside a transaction** is undone by itself; if the outer one is undone, so is it.
 - Cairn has no `async` lambda, so the lambda calls an `async` function.
-- With `Db.Write` granted, a transaction takes the file's lock as it begins; another program that wants to write waits.
+- With `Db` granted, a transaction takes the file's lock as it begins; another program that wants to write waits.
 
 ## The schema is the migrations
 
@@ -228,10 +228,10 @@ What it doesn't do: it doesn't know that `me` is whoever is asking, which is for
 
 ## Permissions
 
-`Db` is a capability (chapter 3): `Db.Read` reads, and `Db.Write` also changes rows and includes `Db.Read`. `Db` is both.
+`Db` is a capability (chapter 3): `Db.Read` reads, and `Db` also changes rows.
 
 - **`EveryOwner`** is a capability of its own, which `Db` doesn't cover: a run whose program reaches [rows of every owner](#whose-rows) has to grant it.
-- **Each call uses what its SQL does**: `Query<T>("select ...")` uses `Db.Read`, and `Query<T>("delete ... returning id")` uses `Db.Write`. `uses` is checked against that. Opening the database, and a transaction, use `Db.Read`.
+- **Each call uses what its SQL does**: `Query<T>("select ...")` uses `Db.Read`, and `Query<T>("delete ... returning id")` uses `Db`. `uses` is checked against that. Opening the database, and a transaction, use `Db.Read`.
 - **Under a grant of `Db.Read` the host opens the file for reading only**, and an authorizer refuses everything but reading, whatever the module says of itself. No import takes SQL: a program calls a statement by its number, and all of them are prepared, under the authorizer, before the program is given a `Db`.
 - **A program a model wrote can't have one.** Code mode (chapter 5) grants tools and nothing else.
 

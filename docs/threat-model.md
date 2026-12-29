@@ -50,7 +50,6 @@ Text that can read unlike what it does, and what Cairn does about each:
 - **A comment inside an interpolation's `{ }`** would read as hiding the code after the hole, which it doesn't: error C0128.
 - **A server's words** are only ever doc comments, and a description line that starts "The server says", as the generator's own hints do, is quoted.
 - **`uses Tool`, or a server's name,** covers every tool it names, now and in later versions of the file; a grant says the same. Grant single tools where that matters.
-- **`Db.Write` covers `Db.Read`** in the language's own capabilities (decision 0061); tools have no such pairs.
 - **Two servers can make the same record's name** (`a` with a tool `b_x`, and `a-b` with a tool `x`): the runner refuses the pair, saying the name is declared twice, and the fix is to rename a server.
 
 ## Known holes

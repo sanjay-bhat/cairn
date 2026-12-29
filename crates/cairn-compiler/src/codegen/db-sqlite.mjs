@@ -116,7 +116,7 @@ const dbFailure = (e, table) => {
     case 264: // READONLY_RECOVERY
     case 776: // READONLY_ROLLBACK
     case 1288: // READONLY_CANTINIT
-      return dbError("Unavailable", "the last write to the database didn't finish: a run granted `Db.Write` puts it right");
+      return dbError("Unavailable", "the last write to the database didn't finish: a run granted `Db` puts it right");
   }
   switch (code & 0xff) {
     case 5: // BUSY

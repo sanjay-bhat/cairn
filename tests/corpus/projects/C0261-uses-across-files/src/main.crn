@@ -1,4 +1,4 @@
-// The entry file declares for its statements. `Db.Read` is here and `Db.Write` isn't, so
+// The entry file declares for its statements. `Db.Read` is here and `Db` isn't, so
 // `Take` is refused, and so is a function that writes where one that reads is wanted.
 uses Db.Read;
 

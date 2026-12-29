@@ -411,7 +411,7 @@ export async function createRunner(options = {}) {
       if (!parentOf.has(s.owner)) parentOf.set(s.owner, "Tool");
       for (const p of s.pins) if (!parentOf.has(`${s.owner}.${p.method}`)) parentOf.set(`${s.owner}.${p.method}`, "Tool");
     }
-    const narrower = (g, cap) => g === cap || cap.startsWith(`${g}.`) || (g === "Db.Write" && cap === "Db.Read");
+    const narrower = (g, cap) => g === cap || cap.startsWith(`${g}.`);
     const covers = (g, cap) => narrower(g, cap) || (parentOf.has(cap) && narrower(g, parentOf.get(cap)));
     for (const cap of r.uses) {
       if (grant.some((g) => covers(g, cap))) continue;

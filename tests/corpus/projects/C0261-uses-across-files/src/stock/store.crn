@@ -2,7 +2,7 @@
 // decision 0048): its clause, and the clause on a parameter's function type.
 public interface Store {
     int Count(string item) uses Db.Read;
-    void Take(string item, int n) uses Db.Write;
+    void Take(string item, int n) uses Db;
 }
 
 // A stand-in that uses nothing, where a database is asked for.

@@ -10,14 +10,14 @@ enum ShopError {
     Declined(string Why),
 }
 
-/// The shop's orders. Reading needs `Db.Read`; changing an order needs `Db.Write`.
+/// The shop's orders. Reading needs `Db.Read`; changing an order needs `Db`.
 interface Orders {
     /// The orders with a status ("paid", "shipped", "refunded", or "all"), in increasing order of their ids.
     async Result<List<Order>, ShopError> ByStatus(string status) uses Db.Read;
     /// One order, by its id.
     async Result<Order, ShopError> Find(int id) uses Db.Read;
     /// Sets an order's status.
-    async Result<bool, ShopError> SetStatus(int id, string status) uses Db.Write;
+    async Result<bool, ShopError> SetStatus(int id, string status) uses Db;
 }
 
 /// The payment provider. Refunding reaches outside, so it needs `Net`.

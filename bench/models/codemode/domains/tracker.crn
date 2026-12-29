@@ -7,16 +7,16 @@ enum ToolError {
     Refused(string Why),
 }
 
-/// The issue tracker's tools. Reading needs `Db.Read`; changing the tracker needs `Db.Write`.
+/// The issue tracker's tools. Reading needs `Db.Read`; changing the tracker needs `Db`.
 interface Tracker {
     /// The issues in a state: "open", "closed" or "all", in increasing order of their ids.
     async Result<List<Issue>, ToolError> Search(string state) uses Db.Read;
     /// One issue, by its id.
     async Result<Issue, ToolError> Get(int id) uses Db.Read;
     /// Adds a label to an issue: `true` if it was added, `false` if the issue had it already.
-    async Result<bool, ToolError> Label(int id, string label) uses Db.Write;
+    async Result<bool, ToolError> Label(int id, string label) uses Db;
     /// Closes an issue with a comment: `true` if it was closed, `false` if it was closed already.
-    async Result<bool, ToolError> Close(int id, string comment) uses Db.Write;
+    async Result<bool, ToolError> Close(int id, string comment) uses Db;
 }
 
 /// The team's chat. Posting reaches outside, so it needs `Net`.

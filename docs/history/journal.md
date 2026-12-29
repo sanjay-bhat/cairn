@@ -6679,3 +6679,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **What happened.** To say where, the writer would have had to carry a path through every field of every value, for a mistake that is hardly ever made. So it doesn't: it writes the text as before with the `NaN` in it, notes that it did, and only then reads its own text to find the place.
 - **What it costs.** Nothing for a type with no `double` in it. The compiler knows which those are, and their programs don't carry the check: the smallest conversation got 109 bytes smaller, since the old way had to be told apart from a tool's arguments.
 - **What stays.** A tool's arguments and a query's values were never written as `null`: a `NaN` there is a call that wasn't made, or `DbError.Refused`.
+
+## 2026-12-29: 0.2's third break, `Db.Write` leaves
+
+- **Why.** `Db.Write` included reading, which its name doesn't say, and it had to: `update users set seen = 1 where email = {guess}` answers how many rows it changed, so whoever may write may ask. A permission that can't be held to its name is worse than none. `Db` reads and writes, and `Db.Read` only reads, and that one is held to.
+- **What an old program is told.** One error for each place it is written, in code, in `[Allow(...)]`, in `cairn.toml` and on the command line, with `Db` in its place. The first try said more: a function whose `uses` had lost its only word was then told, line by line, of all it did without one. A name that is gone now stands for the new one in the rest of the check.
+- **Tried on old programs.** Three programs of the 0.1.x releases say `Db.Write`, the help desk among them. `cairn fix` makes all three do again what they did, with nothing changed by hand, and the check of older programs holds it to that.
+- **A pair fewer.** `Db.Write` covering `Db.Read` was the one exception to "a name covers what follows its dot", and was written out in four places: the compiler, the loader, npm's command and code mode's runner. All four have the plain rule now.

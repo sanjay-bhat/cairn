@@ -281,9 +281,9 @@ From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](..
 | Name | What | Needs | Status |
 |---|---|---|---|
 | `Db.Open()` | `Result<Db, DbError>`: the database `cairn.toml` names, the same one each time in a run | `Db.Read` | built |
-| `db.Query<T>(sql)` | `Result<List<T>, DbError>`: every row, each a record `T` | `Db.Read`, or `Db.Write` if the SQL writes | built |
+| `db.Query<T>(sql)` | `Result<List<T>, DbError>`: every row, each a record `T` | `Db.Read`, or `Db` if the SQL writes | built |
 | `db.First<T>(sql)` | `Result<T?, DbError>`: the first row, or `None` | the same | built |
-| `db.Execute(sql)` | `Result<long, DbError>`: how many rows it changed | `Db.Write` | built |
+| `db.Execute(sql)` | `Result<long, DbError>`: how many rows it changed | `Db` | built |
 | `db.Transaction(tx => ...)` | `Result<Result<T, E>, DbError>`: saved if the function gives `Ok`, and undone however else it ends | `Db.Read`, and what the function uses | built |
 | `Sql` | What a string written at one of these calls becomes; nothing else makes one (C0309) | — | built |
 | `DbError` | `Unavailable`, `Refused`, `WrongSchema`, `Duplicate(Key)`, `BrokenReference`, `CheckFailed`, `Busy`, `TimedOut(After)`, `TooLarge(Limit)`, `BudgetExceeded(Capability, Limit)`, `Failed` | — | built |

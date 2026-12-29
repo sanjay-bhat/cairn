@@ -8,7 +8,7 @@ uses Db, Clock;
 
 interface Store {
     int Count(string table) uses Db.Read;
-    void Add(string table, string row) uses Db.Write;
+    void Add(string table, string row) uses Db;
 }
 
 interface Watch {
@@ -48,8 +48,8 @@ class Counter {
     int Read() uses Db.Read => count();
 }
 
-// `Db.Write` includes reading.
-int AddOne(Store store, string row) uses Db.Write {
+// `Db` includes reading.
+int AddOne(Store store, string row) uses Db {
     store.Add("rows", row);
     return store.Count("rows");
 }

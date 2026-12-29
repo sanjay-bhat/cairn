@@ -340,9 +340,9 @@ SQL written as a string at a call of `Db`'s: `$"select name from users where id 
 The project's database, or a transaction on it: `let db = (await Db.Open())?;`.
 
 - `static async Result<Db, DbError> Open() uses Db.Read`: The database `cairn.toml` names. Asked again, it is the same one.
-- `async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read`: Every row, each a `T`, whose fields are filled by the columns of their names. SQL that writes (`... returning id`) needs `Db.Write`.
-- `async Result<T?, DbError> First<T>(Sql sql) uses Db.Read`: The first row, or `None` where there is none. SQL that writes needs `Db.Write`.
-- `async Result<long, DbError> Execute(Sql sql) uses Db.Write`: Changes rows, and says how many.
+- `async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read`: Every row, each a `T`, whose fields are filled by the columns of their names. SQL that writes (`... returning id`) needs `Db`.
+- `async Result<T?, DbError> First<T>(Sql sql) uses Db.Read`: The first row, or `None` where there is none. SQL that writes needs `Db`.
+- `async Result<long, DbError> Execute(Sql sql) uses Db`: Changes rows, and says how many.
 - `async Result<Result<T, E>, DbError> Transaction<T, E>(Func<Db, Task<Result<T, E>>> work) uses Db.Read`: What `work` does is saved when it gives `Ok`, and undone when it doesn't, however it ends. `work` is handed a `Db` of its own, which ends with it; until then, a statement on this one waits. A transaction inside a transaction is undone alone.
 
 ## Std.Fs

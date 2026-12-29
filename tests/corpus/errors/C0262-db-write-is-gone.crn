@@ -1,0 +1,31 @@
+// `Db.Write` left in `0.2` (decision 0141): how many rows an `update` changed says what was
+// there, so nothing could be held to writing alone. Wherever it was written, `Db` stands in
+// its place, and nothing else is said of it: a function that wrote and says so in the old
+// words has one error, and so has whoever calls it.
+uses Db.Write;
+
+capability Shop.Restock : Db.Write;
+
+interface Shelf {
+    void Put(string item) uses Db.Write;
+    int Count() uses Db.Read;
+}
+
+record Shop(int Had) : Shelf {
+    void Put(string item) uses Db.Write {}
+    int Count() => this.Had;
+}
+
+int PutAndCount(Shelf shelf, string item) uses Db.Read, Db.Write {
+    shelf.Put(item);
+    return shelf.Count();
+}
+
+int Later(Func<int, int> uses Db.Write change) uses Db.Write => change(1);
+
+[Allow(Db.Write)]
+test "puts one" {
+    Assert.Equal(PutAndCount(Shop(2), "pen"), 2);
+}
+
+Console.Print(PutAndCount(Shop(3), "pen") + Later(n => n + 1));

@@ -17,10 +17,10 @@ checked before any of it runs, and the compiler's errors come with fixes.
 ## Tools, `uses` and errors
 
 - A tool is an `async` method that gives a `Result`, with a `uses` clause saying what it may
-  do: `Db.Read` to read, `Db.Write` to change, `Net` to reach outside, `Fs` for files.
+  do: `Db.Read` to read, `Db` to change, `Net` to reach outside, `Fs` for files.
 - **Every function that calls a tool says so**, with a `uses` clause after its parameters
   that covers the tools it calls, and no more: `uses Db.Read`, or `uses Db.Read, Net` for two.
-  `Db` covers `Db.Read` and `Db.Write`, and `Db.Write` covers `Db.Read`. Asking for more than
+  `Db` covers `Db.Read`. Asking for more than
   you need is refused when it runs.
 - `await` a tool's call. `?` after it gives what an `Ok` holds, or returns the `Err` from your
   function at once, so your function gives a `Result` with the same error type:
@@ -71,11 +71,11 @@ enum ToolError { NotFound(int Id), Refused(string Why) }
 
 interface Tracker {
     async Result<List<Issue>, ToolError> Search(string state) uses Db.Read;
-    async Result<bool, ToolError> Label(int id, string label) uses Db.Write;
+    async Result<bool, ToolError> Label(int id, string label) uses Db;
 }
 
 /// Labels every open issue about a crash "bug", and says how many it labelled.
-async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db.Read, Db.Write {
+async Result<int, ToolError> LabelCrashes(Tracker tracker) uses Db {
     let open = (await tracker.Search("open"))?;
     var labelled = 0;
     foreach (issue in open.Where(i => i.Title.ToLower().Contains("crash"))) {

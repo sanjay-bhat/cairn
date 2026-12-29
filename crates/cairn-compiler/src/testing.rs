@@ -44,8 +44,7 @@ pub struct Project<'a> {
 
 /// Whether a grant covers a capability: `Db` covers `Db.Read`.
 pub fn covers(granted: &str, capability: &str) -> bool {
-    // The compiler's own rule, so a grant means what a `uses` clause does: the dot rule, and
-    // `Db.Write`, which includes reading, covers `Db.Read` (chapter 3).
+    // The compiler's own rule, so a grant means what a `uses` clause does (chapter 3).
     // `Net(api.example.com)` and `Env(PORT)` give their capability, for what they name
     // (decision 0100); which that is, the loader holds each call to.
     let granted = granted.split_once('(').map_or(granted, |(name, _)| name);
@@ -1503,8 +1502,6 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
 mod tests {
     use super::*;
 
-    /// A grant covers as a `uses` clause does (chapter 3): the dot rule, and `Db.Write`,
-    /// which includes reading, for `Db.Read`; never the other way round.
     /// What a project says goes into the runner once, as text, whatever it says: the name of a
     /// place in the runner's own text among it, which was filled in a second time.
     #[test]
@@ -1571,11 +1568,11 @@ mod tests {
         );
     }
 
+    /// A grant covers as a `uses` clause does (chapter 3): the dot rule, and never the other
+    /// way round.
     #[test]
     fn a_grant_covers_as_the_compiler_does() {
         assert!(covers("Db", "Db.Read"));
-        assert!(covers("Db.Write", "Db.Read"));
-        assert!(!covers("Db.Read", "Db.Write"));
         assert!(!covers("Db.Read", "Db"));
         assert!(!covers("Net", "Network"));
         assert!(covers("Tracker", "Tracker.Search"));

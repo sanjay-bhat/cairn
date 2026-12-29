@@ -129,8 +129,8 @@ function covers(granted, capability, parents) {
   // capability, for what they name (decisions 0100, 0114 and 0132): which that is,
   // `cairn:http`, `cairn:env`, `cairn:llm` and `cairn:files` hold each call to.
   granted = granted.replace(/^(Net|Env|Llm|Fs[.\w]*)\(.*\)$/, "$1");
-  // As the compiler covers: the dot rule, and `Db.Write`, which includes reading (chapter 3).
-  const under = (g, c) => g === c || c.startsWith(g + ".") || (g === "Db.Write" && c === "Db.Read");
+  // As the compiler covers: the dot rule (chapter 3).
+  const under = (g, c) => g === c || c.startsWith(g + ".");
   if (under(granted, capability)) return true;
   const parent = parents?.get(capability);
   return parent !== undefined && under(granted, parent);
@@ -7629,7 +7629,7 @@ export async function run() {
     return 2;
   }
   // A program never migrates its database, and never starts with one that is behind.
-  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled), !grant.some((g) => covers(g, "Db.Write")));
+  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled), !grant.some((g) => covers(g, "Db")));
   if (late !== null) {
     // How `cairn` is typed where this was run, which the command that ran it says, and the
     // project's folder, unless this is in it. Someone may paste it into a shell, so only a

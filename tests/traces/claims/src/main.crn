@@ -20,10 +20,10 @@ async Result<Claim?, DbError> GetClaim(Db db, long id) uses Db.Read
 
 /// Pay a claim.
 [Tool(readOnly: false)]
-async Result<string, DbError> PayClaim(Db db, long id) uses Db.Write
+async Result<string, DbError> PayClaim(Db db, long id) uses Db
     => (await db.Transaction(tx => Settle(tx, id)))?;
 
-async Result<string, DbError> Settle(Db tx, long id) uses Db.Write {
+async Result<string, DbError> Settle(Db tx, long id) uses Db {
     (await tx.Execute($"update claims set paid = 1 where id = {id}"))?;
     let claims = (await tx.Query<Claim>($"select id, who, cents, paid from claims where id = {id} and cents > 50000"))?;
     if (claims.Count > 0) {

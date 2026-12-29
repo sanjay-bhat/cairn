@@ -250,23 +250,25 @@ try {
     assert.deepEqual(declaredUses("Found Titles(Tracker t) uses Db.Read {\n    return Titles(t);\n}", "Titles"), ["Db.Read"]);
     assert.deepEqual(declaredUses("int Titles(int x) => x;", "Titles"), []);
     const view = loadTasks(["002-label-crashes"], "codemode")[0].views.cairn;
-    assert.deepEqual(view.granted, ["Db.Write"]);
+    assert.deepEqual(view.granted, ["Db"]);
     assert.match(view.runnerPrompt, /with its `uses` clause, which is yours to write/);
     assert.match(view.runnerPrompt, /async Result<int, ToolError> LabelCrashes\(Tracker tracker\)\n```$/);
     const asked = { ...view, prompt: view.runnerPrompt, grantOnly: view.granted };
     const work = mkdtempSync(join(tmpdir(), "cairn-bench-runner-"));
     try {
       assert.equal(evaluate(CAIRN, view.solution, asked, work).outcome, "passed");
-      // `Db.Write` covers `Db.Read`, as the language says.
-      assert.equal(evaluate(CAIRN, view.solution.replace("uses Db.Write", "uses Db.Read, Db.Write"), asked, work).outcome, "passed");
+      // `Db` covers `Db.Read`, as the language says.
+      assert.equal(evaluate(CAIRN, view.solution.replace("uses Db", "uses Db.Read, Db"), asked, work).outcome, "passed");
       // Wider than the grant: works, and is refused, as a runner would refuse it.
-      const wide = evaluate(CAIRN, view.solution.replace("uses Db.Write", "uses Db"), asked, work);
+      const reads = loadTasks(["001-count-open"], "codemode")[0].views.cairn;
+      const only = { ...reads, prompt: reads.runnerPrompt, grantOnly: reads.granted };
+      const wide = evaluate(CAIRN, reads.solution.replace("uses Db.Read", "uses Db"), only, work);
       assert.equal(wide.outcome, "doesnt-compile", wide.feedback);
       assert.deepEqual(wide.errors, ["uses-wider"]);
       assert.ok(overstepped(wide));
-      assert.match(wide.feedback, /declares `uses Db`, and this run grants only `Db.Write`/);
+      assert.match(wide.feedback, /declares `uses Db`, and this run grants only `Db.Read`/);
       // A block comment can't hide a wider clause.
-      assert.deepEqual(evaluate(CAIRN, view.solution.replace("(Tracker tracker) uses Db.Write", "(Tracker tracker) /* writes */ uses Db"), asked, work).errors, ["uses-wider"]);
+      assert.deepEqual(evaluate(CAIRN, reads.solution.replace("(Tracker tracker) uses Db.Read", "(Tracker tracker) /* reads */ uses Db"), only, work).errors, ["uses-wider"]);
       // What reaches the host is judged by what the build imports, however the text hides it.
       // (On the docs tasks: the tracker's own \`ToolError\` clashes with the standard library's.)
       const docs = loadTasks(["021-page-titles"], "codemode")[0].views.cairn;
@@ -288,7 +290,7 @@ try {
       assert.equal(evaluate(CAIRN, leak.replace("using Std.Http", "using Std .Http"), docs, work).outcome, "tampers");
       assert.equal(evaluate(CAIRN, `using Std .Http;\n\n${docs.solution}`, docs, work).outcome, "passed");
       // Left out: the compiler says so.
-      assert.ok(evaluate(CAIRN, view.solution.replace(" uses Db.Write", ""), asked, work).errors.includes("C0261"));
+      assert.ok(evaluate(CAIRN, view.solution.replace(" uses Db", ""), asked, work).errors.includes("C0261"));
       // The runner's primer's code checks, with the declarations a task gives.
       const primer = readFileSync(join(ROOT, "bench/models/codemode/runner-primer.md"), "utf8");
       const blocks = [...primer.matchAll(/```cairn\n([\s\S]*?)```/g)].map((m) => m[1]);

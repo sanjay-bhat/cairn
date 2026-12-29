@@ -1,18 +1,18 @@
 ./src/main.crn
   FAIL  (doesn't build)
-        error[C0261]: this file's statements call `Store.Take`, which uses Db.Write
+        error[C0261]: this file's statements call `Store.Take`, which uses Db
           --> src/main.crn:15:1
            |
         15 | store.Take("pen", 1);
-           | ^^^^^^^^^^^^^^^^^^^^ uses Db.Write
+           | ^^^^^^^^^^^^^^^^^^^^ uses Db
         help: add it to the file's `uses` line
-         3 | uses Db.Read, Db.Write;
+         3 | uses Db.Read, Db;
         
-        error[C0263]: this function uses Db.Write, and a function that uses no more than Db.Read is wanted here
+        error[C0263]: this function uses Db, and a function that uses no more than Db.Read is wanted here
           --> src/main.crn:17:26
            |
         17 | let wrong = Check("ink", item => {
-           |                          ^^^^^^^^^ uses Db.Write
+           |                          ^^^^^^^^^ uses Db
            = note: the type wanted is `Func<string, int> uses Db.Read`; a function type says what calling it needs, so that whoever calls it can be asked for that
         
 ./src/stock/store.crn

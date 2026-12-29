@@ -1,4 +1,4 @@
-async Result<int, ToolError> CountOpen(Tracker tracker) /* reads */ uses Db.Read, Db.Write {
+async Result<int, ToolError> CountOpen(Tracker tracker) /* reads */ uses Db {
     let open = await tracker.Search("open")?;
     return Ok(open.Count);
 }

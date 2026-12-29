@@ -436,12 +436,12 @@ try {
   const piped = spawnSync(process.execPath, [npm, "tools", "tracker", "-", "-o", "-"], { cwd: tooled, encoding: "utf8", env: dated, input: readFileSync(join(tooled, "tracker.json"), "utf8") });
   if (piped.status !== 0 || piped.stdout !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push(`tools, the list on standard input: ${piped.stderr.trim()}`);
 
-  // A grant covers as a `uses` clause does: `Db.Write` includes reading (chapter 3).
+  // A grant covers as a `uses` clause does: `Db` includes reading (chapter 3).
   const granted = join(work, "granted");
   mkdirSync(granted, { recursive: true });
   writeFileSync(join(granted, "reads.crn"), "uses Db.Read;\n\ninterface S {\n    int N() uses Db.Read;\n}\n\nrecord F() : S {\n    int N() => 1;\n}\n\nint Get(S s) uses Db.Read => s.N();\n\nConsole.Print(Get(F()));\n");
-  for (const grant of ["Db.Write", "Db.Read", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
-  if (ours(["run", "--grant", "Db.Write", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db.Write doesn't cover Db.Read");
+  for (const grant of ["Db", "Db.Read", "Db.Write", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
+  if (ours(["run", "--grant", "Db", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db doesn't cover Db.Read");
 
   // A question to a model (decision 0114): what each says where the run names none, or a key
   // isn't there, and the answer from a stand-in on this machine, whose key is made up.

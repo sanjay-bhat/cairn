@@ -58,7 +58,6 @@ const OWN: &[&str] = &[
     "Env",
     "Db",
     "Db.Read",
-    "Db.Write",
     "EveryOwner",
     "Llm",
     "Agent",

@@ -648,11 +648,11 @@ impl Checker<'_> {
         None
     }
 
-    /// What the call uses: a statement that writes needs `Db.Write`, and any other `Db.Read`.
+    /// What the call uses: a statement that writes needs `Db`, and any other `Db.Read`.
     pub(super) fn sql_needs(&mut self, asked: &Asked, span: Span) {
         let uses = match asked.kind {
             Kind::Read => "Db.Read",
-            Kind::Write => "Db.Write",
+            Kind::Write => "Db",
         };
         self.need(&[uses.to_string()], span, Why::Calls(&asked.label));
     }

@@ -162,7 +162,10 @@ fn allowed(attrs: &[Attribute], declared: &Declared, diags: &mut Vec<Diagnostic>
             };
             match symbols::capability(&id, declared) {
                 Ok(()) => out.push(id.name),
-                Err(d) => diags.push(*d),
+                Err(d) => {
+                    out.extend(super::ty::instead_of(&id.name));
+                    diags.push(*d);
+                }
             }
         }
     }

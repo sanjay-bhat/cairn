@@ -35,7 +35,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Spawn` | Starting workers |
 | `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
 | `Tool` | Calling a tool the host handed the program, such as an MCP server's. Each tool has a capability of its own, a narrower one of `Tool` ([Capabilities a file declares](#capabilities-a-file-declares), [decision 0093](../docs/decisions/0093-code-modes-runner.md)) |
-| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant that names tables or caps rows comes later ([chapter 8](08-databases.md)) |
+| `Db` | The project's database through `Std.Db`: reading alone is `Db.Read`, and changing rows needs `Db`, which reads too; a grant that names tables or caps rows comes later ([chapter 8](08-databases.md)) |
 | `EveryOwner` | Reaching the rows of every owner, in a table that has one, without saying whose ([chapter 8](08-databases.md#whose-rows)). `Db` doesn't cover it |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back. So is `args`: whoever starts the program handed it over. Reading the input is neither, since somebody else wrote it.
@@ -81,7 +81,7 @@ async Result<int, ToolError> CountOpen() uses Tracker.Search {
 Smaller rules:
 
 - A `uses` clause names capabilities that exist, the language's or ones the project declares; an unknown name is an error.
-- A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round. `Db.Write` includes reading.
+- A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round. There was a `Db.Write` until `0.2` ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)): how many rows an `update` changed says what was there, so writing alone can't be held to.
 - Declaring a capability the body doesn't use is a warning, with a fix that removes it. An interface's method, an `extern` and a function with a hole in it are left alone. The entry file's `uses` line is held to the same; a capability one of the file's tests or evals uses isn't called unused.
 - Where a value may be either of two functions, it needs what either does: the branches of an `if` or a `match`, and the items of a list nobody gave a type.
 - A local function declares what it uses, as any function does.

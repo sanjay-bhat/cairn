@@ -1,0 +1,64 @@
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:5:6
+   |
+ 5 | uses Db.Write;
+   |      ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:7:27
+   |
+ 7 | capability Shop.Restock : Db.Write;
+   |                           ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:10:32
+   |
+10 |     void Put(string item) uses Db.Write;
+   |                                ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:15:32
+   |
+15 |     void Put(string item) uses Db.Write {}
+   |                                ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:19:57
+   |
+19 | int PutAndCount(Shelf shelf, string item) uses Db.Read, Db.Write {
+   |                                                         ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:24:31
+   |
+24 | int Later(Func<int, int> uses Db.Write change) uses Db.Write => change(1);
+   |                               ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:24:53
+   |
+24 | int Later(Func<int, int> uses Db.Write change) uses Db.Write => change(1);
+   |                                                     ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+
+error[C0262]: there is no capability `Db.Write` since `0.2`: write `Db`
+  --> errors/C0262-db-write-is-gone.crn:26:8
+   |
+26 | [Allow(Db.Write)]
+   |        ^^^^^^^^ not a capability any more
+   = note: `Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there
+help: change it to `Db`
+

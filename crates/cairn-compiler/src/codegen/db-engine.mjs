@@ -231,7 +231,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       if (!s.writes) throw dbRefused("that statement changes nothing");
       return run(s, text, (values) => BigInt(apply(s.made.run, s.made, values).changes));
     },
-    // With `Db.Write` the lock is taken at once: a transaction that read first and then wrote
+    // With `Db` the lock is taken at once: a transaction that read first and then wrote
     // could find another had written between, and no wait would mend that.
     begin: (depth) => c.exec(depth > 1 ? `savepoint cairn_${depth - 1}` : reads ? "begin" : "begin immediate"),
     commit: (depth) => c.exec(depth === 1 ? "commit" : `release cairn_${depth - 1}`),

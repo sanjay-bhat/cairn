@@ -462,7 +462,7 @@ Console.Print($"{await db.Query<Count>("select id as n from users where email = 
     let (code, said) = shop.cairn(&["check"]);
     assert_eq!(code, Some(1), "{said}");
     assert!(
-        said.contains("error[C0261]") && said.contains("Db.Write") && !said.contains("C0313"),
+        said.contains("error[C0261]") && said.contains("Db") && !said.contains("C0313"),
         "{said}"
     );
     // Nor does writing by a function that says it only reads pass by way of its caller.

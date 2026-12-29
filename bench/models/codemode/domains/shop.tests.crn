@@ -30,7 +30,7 @@ class FakeOrders : Orders {
         return Err(ShopError.NoSuchOrder(id));
     }
 
-    async Result<bool, ShopError> SetStatus(int id, string status) uses Db.Write {
+    async Result<bool, ShopError> SetStatus(int id, string status) uses Db {
         Calls.Add($"status {id} {status}");
         for (var k = 0; k < All.Count; k++) {
             if (All[k].Id == id) {

@@ -139,7 +139,7 @@ test("more than one statement, or none, is refused", async () => {
 });
 test("`vacuum into` copies nothing out", async () => {
   const root = await ready();
-  for (const grant of ["Db.Read", "Db.Write"]) {
+  for (const grant of ["Db.Read", "Db"]) {
     for (const kind of [read, write]) await refuses(kind(`vacuum into '${join(root, "copy.db")}'`), /isn't a `select`/, { root, grant });
     await refuses(write("vacuum"), /isn't a `select`/, { root, grant });
   }
@@ -153,13 +153,13 @@ test("nothing but reading and writing rows is allowed", async () => {
     "create index i on people (name)", "create virtual table t using fts5 (a)", "drop table people", "drop index orders_person", "alter table people add column z", "alter table people rename to folk", "alter table people drop column age", "reindex", "analyze",
     "begin", "begin immediate", "commit", "end", "rollback", "savepoint s", "release s", "rollback to s",
   ];
-  for (const grant of ["Db.Read", "Db.Write"]) for (const sql of shut) for (const kind of [read, write]) await refuses(kind(sql), /no program may|can't be prepared/, { root, grant });
+  for (const grant of ["Db.Read", "Db"]) for (const sql of shut) for (const kind of [read, write]) await refuses(kind(sql), /no program may|can't be prepared/, { root, grant });
   same(fs.readdirSync(root), ["app.db"]);
 });
 test("SQLite's own tables, the tool's, and tables that run code can't be read or written", async () => {
   const root = await ready();
   for (const from of ["sqlite_schema", "sqlite_master", "sqlite_temp_master", "SQLITE_SCHEMA", "_cairn_migrations", "_CAIRN_Migrations", "_cairn_schema", "main._cairn_schema", "pragma_table_info('people')", "pragma_database_list", "dbstat", "sqlite_dbpage", "json_tree('[1]')"]) {
-    for (const grant of ["Db.Read", "Db.Write"]) await refuses(read(`select count(*) from ${from}`, "", "n:long"), /no program may|can't be prepared/, { root, grant });
+    for (const grant of ["Db.Read", "Db"]) await refuses(read(`select count(*) from ${from}`, "", "n:long"), /no program may|can't be prepared/, { root, grant });
   }
   await refuses(read("select (select sql from sqlite_schema) from people", "", "x:string?"), /no program may/, { root });
   for (const sql of ["delete from _cairn_migrations where true", "update _cairn_schema set made = 'x' where true", "insert into _cairn_migrations values (9, 'x', 'x', 1)", "delete from sqlite_schema where true", "insert into people (name) select name from _cairn_migrations"]) await refuses(write(sql), /no program may|can't be prepared/, { root });
@@ -167,7 +167,7 @@ test("SQLite's own tables, the tool's, and tables that run code can't be read or
 test("a function that isn't on the list is refused, and so is `with recursive`", async () => {
   const root = await ready();
   for (const f of ["load_extension('x')", "random()", "randomblob(9)", "zeroblob(9)", "current_timestamp", "current_date", "typeof(1)", "json_extract('{}', '$')", "sqlite_version()", "sqlite_source_id()", "changes()", "total_changes()", "last_insert_rowid()", "printf('%d', 1)", "format('%d', 1)", "sqlite_compileoption_get(1)", "likely(1)"]) {
-    for (const grant of ["Db.Read", "Db.Write"]) await refuses(read(`select ${f}`, "", "x:string?"), /no program may|can't be prepared/, { root, grant });
+    for (const grant of ["Db.Read", "Db"]) await refuses(read(`select ${f}`, "", "x:string?"), /no program may|can't be prepared/, { root, grant });
   }
   for (const recursive of ["with recursive c (x) as (select 1 union all select x + 1 from c) select x from c", "with c (x) as (select 1 union all select x + 1 from c) select x from c"]) await refuses(read(recursive, "", "x:long"), /no program may/, { root });
   const [db, h] = await opened([read("select upper(name), length(name), name like 'a%', coalesce(age, 0), max(id) from people where name glob '*'", "", "u:string? l:long? k:bool? a:long? m:long?"), read("with a as (select id from people) select count(*) from a", "", "n:long")], { root, grant: "Db.Read" });
@@ -519,7 +519,7 @@ test("a test's database is held to 100 MB, and says so", async () => {
 });
 test("a test's database is the program's once its migrations are in", async () => {
   // One connection has both been a migration's and the program's: nothing of the first is left.
-  for (const grant of ["Db.Read", "Db.Write"]) {
+  for (const grant of ["Db.Read", "Db"]) {
     let made;
     const Kept = class extends Raw {
       constructor(...a) {

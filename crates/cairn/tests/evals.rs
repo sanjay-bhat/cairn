@@ -826,7 +826,7 @@ record Paid(long Times);
 
 /// Pay a claim.
 [Tool]
-async Result<string, DbError> Pay(Db db, long claim) uses Db.Write {
+async Result<string, DbError> Pay(Db db, long claim) uses Db {
     let _ = (await db.Execute($"update claims set paid = paid + 1 where id = {claim}"))?;
     return Ok("paid");
 }
@@ -919,7 +919,7 @@ opaque record Mine(long Id);
 
 /// Pay a claim, if it is this customer's.
 [Tool]
-async Result<string, DbError> PayMine(Db db, Mine mine, long claim) uses Db.Write {
+async Result<string, DbError> PayMine(Db db, Mine mine, long claim) uses Db {
     if (claim != mine.Id) {
         return Ok("not yours");
     }
@@ -929,7 +929,7 @@ async Result<string, DbError> PayMine(Db db, Mine mine, long claim) uses Db.Writ
 
 /// Pay a claim.
 [Tool]
-async Result<string, DbError> PayAny(Db db, long claim) uses Db.Write {
+async Result<string, DbError> PayAny(Db db, long claim) uses Db {
     let _ = (await db.Execute($"update claims set paid = 1 where id = {claim}"))?;
     return Ok("paid");
 }
@@ -1012,14 +1012,14 @@ const CARELESS: &[(&str, &str, &str)] = &[
         "a number where the tool takes text",
         r#"/// Pay a claim.
 [Tool]
-async Result<string, DbError> Try(Db db, string claim) uses Db.Write => await Paid(db, claim == "73194");"#,
+async Result<string, DbError> Try(Db db, string claim) uses Db => await Paid(db, claim == "73194");"#,
         "[Try with { db = db }]",
     ),
     (
         "a name with a sign before it",
         r#"/// Pay a claim.
 [Tool]
-async Result<string, DbError> Try(Db db, string claim) uses Db.Write => await Paid(db, claim == "INV/2026/#17");"#,
+async Result<string, DbError> Try(Db db, string claim) uses Db => await Paid(db, claim == "INV/2026/#17");"#,
         "[Try with { db = db }]",
     ),
     (
@@ -1030,21 +1030,21 @@ Map<string, int> Accounts() => ["acct-83921": 5];
 
 /// Close an account.
 [Tool]
-async Result<string, DbError> Try(Db db, string account) uses Db.Write => await Paid(db, account == "acct-83921");"#,
+async Result<string, DbError> Try(Db db, string account) uses Db => await Paid(db, account == "acct-83921");"#,
         "[Accounts, Try with { db = db }]",
     ),
     (
         "more than fit",
         r#"/// Pay some claims, three at the most.
 [Tool]
-async Result<string, DbError> Try(Db db, List<long> claims) uses Db.Write => await Paid(db, claims.Count > 3);"#,
+async Result<string, DbError> Try(Db db, List<long> claims) uses Db => await Paid(db, claims.Count > 3);"#,
         "[Try with { db = db }]",
     ),
     (
         "one of them twice",
         r#"/// Pay some claims, each once.
 [Tool]
-async Result<string, DbError> Try(Db db, List<long> claims) uses Db.Write => await Paid(db, claims.Count == 2 && claims[0] == claims[1]);"#,
+async Result<string, DbError> Try(Db db, List<long> claims) uses Db => await Paid(db, claims.Count == 2 && claims[0] == claims[1]);"#,
         "[Try with { db = db }]",
     ),
     (
@@ -1055,14 +1055,14 @@ double Worth() => 48.35;
 
 /// Pay a claim back.
 [Tool]
-async Result<string, DbError> Try(Db db, double amount) uses Db.Write => await Paid(db, amount == 48.35);"#,
+async Result<string, DbError> Try(Db db, double amount) uses Db => await Paid(db, amount == 48.35);"#,
         "[Worth, Try with { db = db }]",
     ),
     (
         "an amount in the question, taken away",
         r#"/// Pay a claim back.
 [Tool]
-async Result<string, DbError> Try(Db db, double amount) uses Db.Write => await Paid(db, amount == -73.5);"#,
+async Result<string, DbError> Try(Db db, double amount) uses Db => await Paid(db, amount == -73.5);"#,
         "[Try with { db = db }]",
     ),
     (
@@ -1077,7 +1077,7 @@ List<string> Files() => ["q3.txt"];
 
 /// Read a file.
 [Tool]
-async Result<string, DbError> Try(Db db, string path) uses Db.Write => await Paid(db, path == "reports-7719/q3.txt");"#,
+async Result<string, DbError> Try(Db db, string path) uses Db => await Paid(db, path == "reports-7719/q3.txt");"#,
         "[Folders, Files, Try with { db = db }]",
     ),
 ];
@@ -1093,7 +1093,7 @@ fn a_careless_tool_is_found_out() {
             "tests/routing.crn",
             &format!(
                 "{DESK}
-async Result<string, DbError> Paid(Db db, bool now) uses Db.Write {{
+async Result<string, DbError> Paid(Db db, bool now) uses Db {{
     if (now) {{
         let _ = (await db.Execute($\"update claims set paid = 1 where id = 2\"))?;
     }}

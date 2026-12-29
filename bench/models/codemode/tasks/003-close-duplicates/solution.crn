@@ -1,4 +1,4 @@
-async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db.Write {
+async Result<List<int>, ToolError> CloseDuplicates(Tracker tracker) uses Db {
     let open = (await tracker.Search("open"))?;
     var first: Map<string, int> = [:];
     var closed: List<int> = [];

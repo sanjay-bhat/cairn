@@ -565,7 +565,7 @@ const makeDb = (hooks) => {
     const given = hooks.db;
     if (given === undefined || given === null) throw dbFail("Unavailable", "this program's host gives it no database");
     if (seconds !== undefined && !dbSeconds(seconds) && given.of !== undefined) throw dbFail("Unavailable", "a statement's `seconds` are a whole number, from 1 to 3600");
-    pool ??= dbPoolOf(given, !hooks.granted("Db.Write"));
+    pool ??= dbPoolOf(given, !hooks.granted("Db"));
     joined = true;
     pool.join();
     try {
@@ -798,7 +798,7 @@ const dbUnready = async (given, reads) => {
   }
 };
 
-// Granted by `Db.Read`, the least that opens one: `Db` and `Db.Write` cover it, and a run
+// Granted by `Db.Read`, the least that opens one: `Db` covers it, and a run
 // granted only `Db.Read` isn't granted `Db`.
 const OWN_DB = {
   __proto__: null,

@@ -1,0 +1,22 @@
+// A type of the library's answers, like a program's own, for what a program says it
+// implements: each `extend` block for the interfaces it names, by the short name or in full.
+using Std.Http;
+using Std.Time;
+
+interface ILoud { string Loud(); }
+interface ISized { int Size => 1; }
+interface IBig { string Size => "big"; }
+
+extend ServerEvent : ILoud { }
+
+extend Std.Time.Duration : ILoud {
+    public int Loud() => 3;
+}
+
+extend Duration : ISized { }
+extend Duration : IBig { }
+
+string Twice(ILoud l) => l.Loud() + l.Loud();
+
+Console.Print(Twice(ServerEvent("abc")));
+Console.Print(Twice(Duration.Seconds(3L)));

@@ -21,3 +21,11 @@ Console.Print(Duration.Seconds(3L).Loud());
 Console.Print(Twice(Duration.Beat()));
 Console.Print(Twice(ServerEvent("abc")));
 Console.Print(ServerEvent("abc").Size);
+
+// A method given in another block than the one that says so is as good, and a default needs
+// none.
+interface IQuiet { string Hush(); string Twice() => this.Hush() + this.Hush(); }
+extend Duration : IQuiet { }
+extend Std.Time.Duration { public string Hush() => "sh"; }
+string Quietly(IQuiet q) => q.Twice();
+Console.Print(Quietly(Duration.Beat()));

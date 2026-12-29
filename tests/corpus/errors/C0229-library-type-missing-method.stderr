@@ -1,0 +1,26 @@
+error[C0229]: `ServerEvent` implements `ILoud` but has no `Loud` method
+  --> errors/C0229-library-type-missing-method.crn:10:8
+   |
+10 | extend ServerEvent : ILoud { }
+   |        ^^^^^^^^^^^ needs `Loud`
+
+error[C0229]: `Duration.Loud` doesn't match `ILoud`: it returns `int`, but the interface says `string`
+  --> errors/C0229-library-type-missing-method.crn:13:16
+   |
+13 |     public int Loud() => 3;
+   |                ^^^^ doesn't match the interface
+
+error[C0229]: `Duration.Size` is `int` in `ISized` and `string` in `IBig`
+  --> errors/C0229-library-type-missing-method.crn:16:8
+   |
+16 | extend Duration : ISized { }
+   |        ^^^^^^^^ the two interfaces disagree
+   = note: give `Duration` a `Size` of its own, or rename one of them
+
+error[C0229]: `Duration.Size` is `int` in `ISized` and `string` in `IBig`
+  --> errors/C0229-library-type-missing-method.crn:17:8
+   |
+17 | extend Duration : IBig { }
+   |        ^^^^^^^^ the two interfaces disagree
+   = note: give `Duration` a `Size` of its own, or rename one of them
+

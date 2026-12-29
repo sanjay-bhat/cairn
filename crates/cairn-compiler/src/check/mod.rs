@@ -3520,7 +3520,7 @@ impl Checker<'_> {
                 }
             }
             ItemKind::Record(r) => {
-                self.missing_interface_methods(&r.name.name, r.name.span);
+                self.missing_interface_methods(&r.name.name, r.name.span, None);
                 let sigs = self.def(&r.name.name).and_then(|d| d.ctor.clone());
                 self.field_defaults(&r.name.name, &r.params, &sigs.unwrap_or_default());
                 for m in &r.members {
@@ -3529,7 +3529,7 @@ impl Checker<'_> {
                 fields::check_body_fields(&r.name.name, "a record", &r.members, &mut self.diags);
             }
             ItemKind::Class(c) => {
-                self.missing_interface_methods(&c.name.name, c.name.span);
+                self.missing_interface_methods(&c.name.name, c.name.span, None);
                 self.host_class_shape(item, c);
                 self.ctx.in_host_class = c.is_extern;
                 for m in &c.members {
@@ -3541,7 +3541,7 @@ impl Checker<'_> {
                 }
             }
             ItemKind::Enum(e) => {
-                self.missing_interface_methods(&e.name.name, e.name.span);
+                self.missing_interface_methods(&e.name.name, e.name.span, None);
                 for case in &e.cases {
                     let sigs = self.def(&e.name.name).and_then(|d| {
                         let found = d.case(&case.name.name)?;
@@ -3565,7 +3565,33 @@ impl Checker<'_> {
                     TypeKind::Named { path, .. } => self.full(&path.to_string()),
                     _ => String::new(),
                 };
-                if self.def(&target).is_some() {
+                // `extend Std.Time.Duration` is `extend Duration` (decision 0081).
+                let known = |name: &str| self.type_names.contains_key(name);
+                let target = match symbols::std_in_full(&target, known) {
+                    Some(short) if known(&short) => short,
+                    _ => target,
+                };
+                if let Some(def) = self.def(&target).cloned() {
+                    // One of the library's is declared where nobody checks what a program
+                    // adds to it, so each block that says it implements something answers
+                    // for that here. A type of the program's own answers where it is declared.
+                    if !x.implements.is_empty()
+                        && std_ns::is_std(def.span)
+                        && !std_ns::is_std(x.target.span)
+                    {
+                        let says: Vec<Ty> = {
+                            let r = Resolver {
+                                type_names: &self.type_names,
+                                names: self.names,
+                                declared: &self.syms.capabilities,
+                            };
+                            x.implements
+                                .iter()
+                                .map(|t| r.resolve(t, &def.generics, &mut Vec::new()))
+                                .collect()
+                        };
+                        self.missing_interface_methods(&target, x.target.span, Some(&says));
+                    }
                     for m in &x.members {
                         self.item(m, Some(&target));
                     }
@@ -3783,7 +3809,15 @@ impl Checker<'_> {
     }
 
     /// A type that says it implements an interface must have its methods without defaults.
-    fn missing_interface_methods(&mut self, ty_name: &str, span: Span) {
+    /// `says` is what one `extend` block of a type of the library's says it implements, and
+    /// only that is answered for; without it, all the type implements is.
+    fn missing_interface_methods(&mut self, ty_name: &str, span: Span, says: Option<&[Ty]>) {
+        let said = |name: &str| {
+            says.is_none_or(|all| {
+                all.iter()
+                    .any(|t| matches!(t, Ty::Named(n, _) if n == name))
+            })
+        };
         let Some(def) = self.def(ty_name).cloned() else {
             return;
         };
@@ -3808,7 +3842,9 @@ impl Checker<'_> {
                 }
                 let ty = pty.subst(&subst);
                 match given.iter().find(|(n, ..)| n == pname) {
-                    Some((_, other, from)) if *other != ty && !ty.has_unknown() => {
+                    Some((_, other, from))
+                        if *other != ty && !ty.has_unknown() && (said(iname) || said(from)) =>
+                    {
                         self.err(
                             Diagnostic::error(
                                 "C0229",
@@ -3833,7 +3869,7 @@ impl Checker<'_> {
             let Some(idef) = self.def(iname).cloned() else {
                 continue;
             };
-            if idef.kind != DefKind::Interface {
+            if idef.kind != DefKind::Interface || !said(iname) {
                 continue;
             }
             let subst = match iface {

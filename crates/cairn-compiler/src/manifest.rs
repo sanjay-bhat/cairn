@@ -974,9 +974,13 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
                 if let Err(meant) = own_version(&v) {
                     return Err(format!(
                         "`version` in `[package]` is three numbers, like \"1.2.3\", not `{v}`{}",
-                        meant.map_or(String::new(), |m| format!(
-                            "\nhelp: write `version = \"{m}\"`"
-                        ))
+                        match meant {
+                            Some(m) => format!("\nhelp: write `version = \"{m}\"`"),
+                            None if v.split('.').filter(|p| p.parse::<u64>().is_ok()).count()
+                                == 3 =>
+                                format!("\nhelp: each is at most {}", u32::MAX),
+                            None => String::new(),
+                        }
                     ));
                 }
                 m.version = Some(v);

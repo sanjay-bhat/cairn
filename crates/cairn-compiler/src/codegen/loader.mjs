@@ -742,12 +742,13 @@ export function bindExterns(module, modules, hooks) {
     // (decision 0141). An `extern class` settles it for itself, in `fromShape`: a program
     // that wants the promise names its class.
     const plain = x.stream === undefined && x.member !== "as";
+    const held = typeof want === "object" && hasOwn(want, "opt") ? want.opt : want;
     out[`js:${from}`] ??= { __proto__: null };
     // What JavaScript gave, in the plain form, or why it isn't what the type says.
     const taken = (v) => {
       let got;
       try {
-        if (plain && !(typeof want === "object" && hasOwn(want, "host")) && isPromise(v)) throw new WrongShape("", "a promise", said(want, types));
+        if (plain && !(typeof held === "object" && hasOwn(held, "host")) && isPromise(v)) throw new WrongShape("", "a promise", said(want, types));
         got = fromShape(want, v, cx, "", 0);
       } catch (e) {
         if (!(e instanceof WrongShape)) throw e;
@@ -6228,7 +6229,8 @@ export async function instantiate(given = {}) {
   ours.push("asks");
   // @end llm-asks
   onlyThese("`instantiate`", given, OPTIONS, ours);
-  Object.assign(options, given);
+  // Each one that was looked at, listed or not: `Object.assign` leaves out what isn't listed.
+  for (const key of Reflect.ownKeys(Object(given ?? {}))) options[key] = given[key];
   // @region llm-options: left out with the llm region (`loader_js_for`).
   try {
     // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.

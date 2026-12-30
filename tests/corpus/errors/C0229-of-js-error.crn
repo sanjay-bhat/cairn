@@ -1,0 +1,12 @@
+// `JsError` is the language's own, with no declaration to point at, and what a program said it
+// is was looked at nowhere: this passed the check and stopped the build.
+interface ISaid { string Said(); }
+interface ILong { int Long(); }
+
+extend JsError : ISaid { }
+extend JsError : ILong {
+    public string Long() => Message;
+}
+
+string Twice<T>(T x) where T : ISaid => $"{x.Said()} {x.Said()}";
+Console.Print(Twice(JsError("TypeError", "not a number")));

@@ -119,6 +119,8 @@ fn so_is_one_inside_an_option() {
         "{ output, grant: [\"Serve\"], serve: { listen: false, maxbody: 1024 } }",
         "{ output, grant: [\"Serve\"], serve: { listen: false, maxBody: \"1mb\" } }",
         "{ output, grant: [\"Serve\"], serve: { listen: false, instances: 0 } }",
+        // One that isn't listed is an option as well: it was looked at, and then left out.
+        "Object.defineProperty({ output, grant: [\"Serve\"] }, \"serve\", { value: { listen: false, maxbody: 1024 } })",
     ];
     if let Some(said) = said("serve", serving, &options) {
         assert_eq!(said[0], "ran");
@@ -133,6 +135,7 @@ fn so_is_one_inside_an_option() {
             said[2],
             "refused: `serve.maxBody` is a whole number, 1 or more"
         );
+        assert_eq!(said[4], said[1]);
         assert_eq!(
             said[3],
             "refused: `serve.instances` is a whole number, 1 or more"

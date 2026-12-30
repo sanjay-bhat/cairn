@@ -45,6 +45,13 @@ Console.Print(await Waited(5));
 // A program that wants the promise itself says so, by naming its class.
 let p = Start(6);
 Console.Print(await Settle(p));
+// Where there may be none, too.
+[Js("Promise.resolve")]
+extern Pending? Perhaps(int n) uses Ffi;
+Console.Print(Perhaps(7) is Some(_));
+[Js("Promise.resolve")]
+extern Result<int?, JsError> Number(int n) uses Ffi;
+Console.Print(Number(8));
 
 Quietly();
 Console.Print("never");

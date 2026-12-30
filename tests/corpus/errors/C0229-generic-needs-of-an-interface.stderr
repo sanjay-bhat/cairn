@@ -1,0 +1,16 @@
+error[C0229]: `Contains` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs-of-an-interface.crn:6:33
+   |
+ 6 |     public bool Has(T x) => all.Contains(x);
+   |                                 ^^^^^^^^ `T` could be any type
+help: say so here, and in the interface that this method is for
+ 6 |     public bool Has(T x) where T : Equatable => all.Contains(x);
+
+error[C0229]: `Contains` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs-of-an-interface.crn:7:36
+   |
+ 7 |     public bool Lacks(T x) => !all.Contains(x);
+   |                                    ^^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+ 7 |     public bool Lacks(T x) where T : Equatable => !all.Contains(x);
+

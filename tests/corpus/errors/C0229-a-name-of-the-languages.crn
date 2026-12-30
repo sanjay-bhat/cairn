@@ -1,0 +1,7 @@
+// Where a type of the program's is called `Equatable`, a `where` asks for that one, so no fix can
+// be written: it was put in and taken out again by turns.
+interface Equatable<T> { bool IsEqual(T other); }
+record Hashable(int Id);
+bool Same<T>(T a, T b) => a == b;
+int Count<T>(List<T> all) => all.ToSet().Count;
+Console.Print(Same(1, 1));

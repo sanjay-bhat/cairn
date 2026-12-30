@@ -24,7 +24,14 @@ record Card(string Text) {
     public string ToString() => printed;
 }
 
+// The `From` that a `?` calls runs there and then as well.
+record Failed(int Code);
+extend Failed : From<int> { public static Failed From(int n) => Failed(n + code); }
+Result<int, int> Inner() => Err(1);
+Result<int, Failed> Outer() => Ok(Inner()?);
+
 Console.Print($"{Local()}");
+Console.Print(Outer());
 Record("too early");
 let first = Next();
 let shelf = Shelf();
@@ -47,5 +54,7 @@ var lost = 1;
 let handed = 5;
 let inLambda = 6;
 let printed = "a card";
+let code = 40;
+Console.Print(Outer());
 Record("fine");
 Console.Print($"{Next()} {log} {shelf.Free()} {own} {Card("c")} {await Waits()} {lost}");

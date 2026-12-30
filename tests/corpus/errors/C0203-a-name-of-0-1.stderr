@@ -60,7 +60,7 @@ error[C0201]: there is no `PublicKey` since `0.2`: write `Ed25519PublicKey`
 22 | let key = PublicKey(Bytes(32));
    |           ^^^^^^^^^ its name in a `0.1`
    = note: `Ed25519PublicKey.ImportRaw(bytes)` makes one, and gives a `Result`: it checks the length
-help: change it to `Ed25519PublicKey`
+help: change it to `Ed25519PublicKey.ImportRaw`
 
 error[C0203]: there is no `ModelError.Spent` since `0.2`: write `BudgetExceeded`
   --> errors/C0203-a-name-of-0-1.crn:23:29

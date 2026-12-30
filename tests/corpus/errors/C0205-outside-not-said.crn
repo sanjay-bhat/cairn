@@ -9,7 +9,7 @@ string Pay(int claim) => $"claim {claim} is paid";
 // Somebody else's words, as far as anyone can tell: the fix offered is the one that asks.
 async string Settle(string letter) uses Llm, Agent => $"{await Agent.Run<string>(letter, tools: [Pay])}";
 
-// The program's own, written out in the call: that one is certain.
+// The program's own, written out in the call. What the conversation was made with isn't seen here.
 async void Hello() uses Llm, Agent {
     let chat = Chat(tools: [Pay]);
     Console.Print($"{await chat.Text("Which claims are open?")}");
@@ -30,3 +30,9 @@ Console.Print(Walls(3));
 
 // With more left out than that, all of it is said.
 async string Empty() uses Llm, Agent => $"{await Agent.Run<string>("hello")}";
+
+// What the model is told beside the prompt counts as much, and a letter there is a stranger's.
+async string Answer(string letter) uses Llm, Agent
+    => $"{await Agent.Run<string>("Answer it.", tools: [Pay], system: $"The letter: {letter}")}";
+async string Greet() uses Llm, Agent
+    => $"{await Agent.Run<string>("Say hello.", tools: [Pay], system: "You are at the door.")}";

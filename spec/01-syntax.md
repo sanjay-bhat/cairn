@@ -113,7 +113,7 @@ public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a 
 
 **Visibility:** declarations are visible within their package by default. `public` exports them from the package.
 
-**`extend` adds members to any type.** For a type the program declares, the block's methods, properties and interfaces are the type's own, as if written in its declaration. For one it doesn't declare (`extend int`, `extend string`, `extend List<int>`, `extend int?`, a tuple), the block adds its methods and properties to exactly the type written (decision 0062):
+**`extend` adds members to any type.** For a type the program declares, the block's methods, properties and interfaces are the type's own, as if written in its declaration. That is so for every kind of a generic one: `extend Box` and `extend Box<T>`, by its own parameters, are the same, and `extend Box<int>` is refused (C0318). For one it doesn't declare (`extend int`, `extend string`, `extend List<int>`, `extend int?`, a tuple), the block adds its methods and properties to exactly the type written (decision 0062):
 
 ```cairn
 extend int {

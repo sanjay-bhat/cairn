@@ -72,7 +72,7 @@ error[C0318]: `Some` takes no type arguments
    |
 19 | let some: int? = Some<int>(3);
    |                      ^^^^^ these do nothing: the values say what the types are
-help: leave them out
+help: leave them out, and where the value's own type isn't the one you want, say it: `let x: long? = Some(1);`
 19 | let some: int? = Some(3);
 
 error[C0318]: `None` takes no type arguments
@@ -80,7 +80,7 @@ error[C0318]: `None` takes no type arguments
    |
 20 | let none: int? = None<int>;
    |                      ^^^^^ these do nothing: the values say what the types are
-help: leave them out
+help: leave them out, and where the value's own type isn't the one you want, say it: `let x: long? = Some(1);`
 20 | let none: int? = None;
 
 error[C0318]: `Ok` takes no type arguments
@@ -88,7 +88,7 @@ error[C0318]: `Ok` takes no type arguments
    |
 21 | let fine: Result<int, string> = Ok<int>(3);
    |                                   ^^^^^ these do nothing: the values say what the types are
-help: leave them out
+help: leave them out, and where the value's own type isn't the one you want, say it: `let x: long? = Some(1);`
 21 | let fine: Result<int, string> = Ok(3);
 
 error[C0318]: `Dot` takes no type arguments

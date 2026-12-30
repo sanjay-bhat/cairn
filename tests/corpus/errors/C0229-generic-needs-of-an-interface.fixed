@@ -1,0 +1,9 @@
+// What a method asks of the type's `T`, the interface it is for has to ask as well. Written in one
+// of the two places it is another error, so the fix isn't one to make for anybody.
+interface IHolds<T> { bool Has(T x); }
+class Bag<T> : IHolds<T> {
+    List<T> all = [];
+    public bool Has(T x) where T : Equatable => all.Contains(x);
+    public bool Lacks(T x) where T : Equatable => !all.Contains(x);
+}
+Console.Print(Bag<int>().Has(1));

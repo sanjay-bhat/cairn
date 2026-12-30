@@ -1253,18 +1253,70 @@ fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
 }
 
 /// `Swap<T, T>`: only the last `T` could be meant, and nothing says so (C0211, decision 0141).
-fn generics_once(gs: &[ast::GenericParam], diags: &mut Vec<Diagnostic>) {
-    let mut seen = HashSet::new();
+/// The same goes for a method's own `T` in a type that has one, `outer`: it was the type's.
+fn generics_once(gs: &[ast::GenericParam], outer: &[String], diags: &mut Vec<Diagnostic>) {
+    let mut seen: HashSet<&String> = outer.iter().collect();
     for g in gs.iter().filter(|g| !seen.insert(&g.name.name)) {
+        let label = match outer.contains(&g.name.name) {
+            true => "the type has one of that name, which its methods can use",
+            false => "second declaration",
+        };
         diags.push(
             Diagnostic::error(
                 "C0211",
                 format!("type parameter `{}` is declared twice", g.name.name),
                 g.name.span,
             )
-            .with_label("second declaration"),
+            .with_label(label),
         );
     }
+}
+
+/// `extend Box<int>`, where `Box<T>` is declared somewhere: the block is for every `Box`, and
+/// what is between the angle brackets was looked at by nobody (C0318, decision 0141). A type's
+/// own parameters, `Box<T>`, say what it is for.
+fn for_every_one(target: &ast::Type, name: &str, generics: &[String], diags: &mut Vec<Diagnostic>) {
+    let AstTypeKind::Named { path, args, .. } = &target.kind else {
+        return;
+    };
+    let own = |(a, g): (&ast::Type, &String)| match &a.kind {
+        AstTypeKind::Named { path, args, .. } => args.is_empty() && path.to_string() == *g,
+        _ => false,
+    };
+    if args.is_empty() || (args.len() == generics.len() && args.iter().zip(generics).all(own)) {
+        return;
+    }
+    let short = crate::project::short(name);
+    let span = Span {
+        start: path.span.end,
+        end: target.span.end,
+    };
+    let list = match generics.is_empty() {
+        true => String::new(),
+        false => format!("<{}>", generics.join(", ")),
+    };
+    let edit = vec![Edit {
+        span,
+        replacement: list.clone(),
+    }];
+    let said = Diagnostic::error(
+        "C0318",
+        match generics.is_empty() {
+            true => format!("`{short}` takes no type arguments"),
+            false => format!("this block is for every `{short}`, whatever it says here"),
+        },
+        span,
+    )
+    .with_label("these do nothing");
+    diags.push(match generics.is_empty() {
+        true => said.with_certain_fix("leave them out", edit),
+        false => said
+            .with_fix(
+                format!("write `{short}{list}`, if every one is what you want"),
+                edit,
+            )
+            .with_note("for one kind of it alone, write a function that takes it"),
+    });
 }
 
 /// The edit that takes the `i`th of a list of types out, with the comma that parts it from the
@@ -1505,7 +1557,7 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&r.generics);
-                generics_once(&r.generics, diags);
+                generics_once(&r.generics, &[], diags);
                 resolver.said_twice(&r.name.name, &r.implements, &generics, &[], 0, diags);
                 let params = param_sigs(&resolver, &r.params, &generics, false, diags);
                 wire_names(&r.name.name, &r.params, &mut symbols.wire, diags);
@@ -1546,7 +1598,7 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&c.generics);
-                generics_once(&c.generics, diags);
+                generics_once(&c.generics, &[], diags);
                 resolver.said_twice(&c.name.name, &c.implements, &generics, &[], 0, diags);
                 let mut def = TypeDef {
                     name: c.name.name.clone(),
@@ -1597,7 +1649,7 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&e.generics);
-                generics_once(&e.generics, diags);
+                generics_once(&e.generics, &[], diags);
                 resolver.said_twice(&e.name.name, &e.implements, &generics, &[], 0, diags);
                 let mut cases: Vec<CaseSig> = Vec::new();
                 // A set, as every "declared twice" here is: a file can declare a hundred
@@ -1657,7 +1709,7 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&i.generics);
-                generics_once(&i.generics, diags);
+                generics_once(&i.generics, &[], diags);
                 let mut def = TypeDef {
                     name: i.name.name.clone(),
                     kind: DefKind::Interface,
@@ -1727,9 +1779,15 @@ fn collect_all(
             if target.has_unknown() {
                 continue;
             }
-            if matches!(&target, Ty::Named(n, _) if n == JS_VALUE) && !x.members.is_empty() {
+            let given = match (x.members.is_empty(), x.implements.is_empty()) {
+                (false, _) => Some("a `JsValue` can't be given members"),
+                (true, false) => Some("a `JsValue` can't say that it implements an interface"),
+                _ => None,
+            };
+            let held = matches!(&target, Ty::Named(n, _) if n == JS_VALUE);
+            if let Some(what) = given.filter(|_| held) {
                 diags.push(
-                    Diagnostic::error("C0278", "a `JsValue` can't be given members", x.target.span)
+                    Diagnostic::error("C0278", what, x.target.span)
                         .with_label("a `JsValue` is held, passed back and turned into a Cairn type, and that's all")
                         .with_note("turn it into a type of your own with `value.As<T>()`, and give that one the member"),
                 );
@@ -1779,6 +1837,7 @@ fn collect_all(
             continue;
         };
         let generics = def.generics.clone();
+        for_every_one(&x.target, &name, &generics, diags);
         let def = std::sync::Arc::make_mut(def);
         def.places = Places::default();
         let already = def.implements.clone();
@@ -1978,7 +2037,7 @@ pub fn fn_sig(
 ) -> FnSig {
     let mut generics = outer.to_vec();
     generics.extend(generic_names(&f.generics));
-    generics_once(&f.generics, diags);
+    generics_once(&f.generics, &[], diags);
     wheres(r, f, &generics, diags);
     FnSig {
         name: f.name.name.clone(),
@@ -2091,6 +2150,7 @@ fn members(
         match &m.kind {
             // An `extern class`'s members are its methods (decision 0085).
             ItemKind::Function(f) | ItemKind::Extern(f) => {
+                generics_once(&f.generics, generics, diags);
                 let sig = fn_sig(r, f, m.is_static, generics, diags);
                 diags
                     .extend(kept(&f.name).filter(|_| PRIMITIVE_NAMES.contains(&sig.name.as_str())));

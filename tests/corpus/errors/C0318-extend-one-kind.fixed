@@ -1,0 +1,19 @@
+// `extend List<int>` is for that list alone. A type that is declared somewhere is extended for
+// every kind of it, and an `int` written here was looked at by nobody: a `Box<string>` had its
+// methods too (decision 0141).
+interface INamed { string Name(); }
+record Box<T>(T Value);
+record Plain(int Id);
+record Two<A, B>(A First, B Second);
+
+extend Box<T> : INamed { public string Name() => "a box of int"; }
+extend Box<T> { public int One() => 1; }
+extend Plain { public int Three() => 3; }
+extend Two<A, B> { public int Four() => 4; }
+
+// By its own parameters, or none, it is for every one and says so.
+extend Two<A, B> { public A Five() => First; }
+extend Two { public B Six() => Second; }
+
+let n: INamed = Box("text");
+Console.Print(n.Name());

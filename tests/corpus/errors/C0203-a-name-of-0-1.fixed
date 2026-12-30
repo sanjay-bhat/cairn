@@ -19,7 +19,7 @@ int Code(HttpResponse r) => r.StatusCode;
 int Codes(HttpStream r) => r.StatusCode;
 bool Large(DbError e) => e is DbError.TooLarge(_);
 async bool Signed(Ed25519PublicKey key, Bytes message, Bytes signature) => await key.Verify(message, signature);
-let key = Ed25519PublicKey(Bytes(32));
+let key = Ed25519PublicKey.ImportRaw(Bytes(32));
 Console.Print($"{ModelError.BudgetExceeded("today")}");
 
 // A type of one's own keeps its names.

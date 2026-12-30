@@ -573,7 +573,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         c.late_tries();
         c.main_beside_statements(file);
         c.unread_tasks();
-        let early = early::early_reads(file, &c.locals, &c.types, |n| c.full(n));
+        let early = early::early_reads(file, &c.locals, &c.types, &c.conversions, |n| c.full(n));
         c.diags.extend(early);
         if c.role != Role::Source {
             let here = Span::at(c.base).file();
@@ -1598,9 +1598,29 @@ impl Checker<'_> {
         if self.diags.iter().any(told) {
             return;
         }
+        // A type of the program's by that name is what a `where` would ask for.
+        let full = (self.names).map_or(bound, |n| n.full(bound, Span::at(self.base)));
+        let taken = self.type_names.contains_key(full);
+        // An interface it answers to has to say it as well, and may be somebody else's.
+        let method = self.ctx.fn_name.clone().unwrap_or_default();
+        let answers = (self.ctx.self_def.as_ref())
+            .and_then(|n| self.def(n))
+            .is_some_and(|d| {
+                d.implements.iter().any(|t| match t {
+                    Ty::Named(i, _) => self.def(i).is_some_and(|i| i.method(&method).is_some()),
+                    _ => false,
+                })
+            });
         let mut d = Diagnostic::error("C0229", format!("{what} needs `{p}` to be `{bound}`"), span)
             .with_label(format!("`{p}` could be any type"));
         d = match edit {
+            _ if taken => d.with_note(format!(
+                "a `where` here can't ask for it, since a type of this program is called `{bound}`: give that one another name"
+            )),
+            Some(edit) if answers => d.with_fix(
+                "say so here, and in the interface that this method is for",
+                vec![edit],
+            ),
             Some(edit) => d.with_certain_fix("say so, and its callers are held to it", vec![edit]),
             None => d.with_note(format!(
                 "a method can say so, with `where {p} : {bound}` after its parameters: a property and a constructor can't"
@@ -3834,7 +3854,15 @@ impl Checker<'_> {
         };
         let mut d = Diagnostic::error(
             "C0325",
-            format!("nothing asks `{short}` for its own `{}`", f.name.name),
+            format!(
+                "{} never ask `{short}` for its own `{}`",
+                if equals {
+                    "`==`, a map and a set"
+                } else {
+                    "a map and a set"
+                },
+                f.name.name
+            ),
             f.name.span,
         )
         .with_label(if equals {
@@ -3945,7 +3973,7 @@ impl Checker<'_> {
                     // adds to it, so each block that says it implements something answers
                     // for that here. A type of the program's own answers where it is declared.
                     if !x.implements.is_empty()
-                        && std_ns::is_std(def.span)
+                        && def.is_the_librarys()
                         && !std_ns::is_std(x.target.span)
                     {
                         let says: Vec<Ty> = {
@@ -5550,13 +5578,18 @@ impl Checker<'_> {
         let from = given.start as usize - self.base as usize;
         let text = &self.src[from..given.end as usize - self.base as usize];
         if !text.contains("/*") && !text.contains("//") {
-            d = d.with_certain_fix(
-                "leave them out",
-                vec![Edit {
-                    span: given,
-                    replacement: String::new(),
-                }],
-            );
+            let edit = vec![Edit {
+                span: given,
+                replacement: String::new(),
+            }];
+            // `Some<long>(1)` without them is an `int?`: what was meant goes on the `let`.
+            d = match ["Some", "None", "Ok", "Err"].contains(&name) {
+                true => d.with_fix(
+                    "leave them out, and where the value's own type isn't the one you want, say it: `let x: long? = Some(1);`",
+                    edit,
+                ),
+                false => d.with_certain_fix("leave them out", edit),
+            };
         }
         self.err(d);
     }
@@ -8031,7 +8064,16 @@ impl Checker<'_> {
             );
             return Ty::Unknown;
         }
-        if let Some(now) = std_ns::renamed(None, &id.name, id.span) {
+        // A type's name takes the new one as it is. One that is called made a value, and what
+        // makes one now gives a `Result`, so that isn't a change to make for anybody.
+        if let Some(mut now) = std_ns::renamed(None, &id.name, id.span) {
+            for fix in &mut now.fixes {
+                fix.certain = false;
+                fix.message.insert_str(fix.message.len() - 1, ".ImportRaw");
+                fix.edits
+                    .iter_mut()
+                    .for_each(|e| e.replacement += ".ImportRaw");
+            }
             self.err(now);
             return Ty::Unknown;
         }

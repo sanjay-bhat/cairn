@@ -322,6 +322,8 @@ struct Follow<'a> {
     /// Where each use of a local or a top-level name was declared, by where it is.
     uses: HashMap<(u32, u32), Span>,
     named: HashMap<(u32, u32), &'a Named>,
+    /// The type whose `From` a `?` turns its error with, by where the `?` is.
+    turns: HashMap<(u32, u32), String>,
 }
 
 fn place(s: Span) -> (u32, u32) {
@@ -364,6 +366,12 @@ impl Follow<'_> {
         match &e.kind {
             ExprKind::Lambda { .. } => {}
             ExprKind::Await(inner) => self.walk(inner, true, out),
+            // `F()?` may call the `From` of what the function fails with.
+            ExprKind::Try(inner) => {
+                self.walk(inner, false, out);
+                let from = |t: &String| Callee::Member(t.clone(), "From".into());
+                mention(self.turns.get(&place(e.span)).map(from), true, out);
+            }
             ExprKind::Name(id) => match self.uses.get(&place(id.span)) {
                 Some(def) => out.reads.push(*def),
                 None => mention(self.callee(e), false, out),
@@ -540,10 +548,43 @@ fn certain(
     (diags, told)
 }
 
+/// Whose `From` each `?` of `conversions` calls, among the types this file says one for.
+fn turns(
+    file: &File,
+    conversions: &[(Span, Span)],
+    full: &impl Fn(&str) -> String,
+) -> HashMap<(u32, u32), String> {
+    let mut from: HashMap<(u32, u32), String> = HashMap::new();
+    for d in &file.decls {
+        let TopDecl::Item(item) = d else { continue };
+        let (owner, members) = match &item.kind {
+            ItemKind::Record(r) => (r.name.name.clone(), &r.members),
+            ItemKind::Class(c) => (c.name.name.clone(), &c.members),
+            ItemKind::Enum(e) => (e.name.name.clone(), &e.members),
+            ItemKind::Extend(x) => match &x.target.kind {
+                TypeKind::Named { path, .. } => (full(&path.to_string()), &x.members),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        for m in members {
+            match &m.kind {
+                ItemKind::Function(f) if f.name.name == "From" => {
+                    from.insert(place(f.name.span), owner.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+    let known = |(at, of): &(Span, Span)| Some((place(*at), from.get(&place(*of))?.clone()));
+    conversions.iter().filter_map(known).collect()
+}
+
 pub(super) fn early_reads(
     file: &File,
     locals: &Locals,
     types: &Types,
+    conversions: &[(Span, Span)],
     full: impl Fn(&str) -> String,
 ) -> Vec<Diagnostic> {
     // The top-level statements, and where each top-level name is set.
@@ -556,6 +597,7 @@ pub(super) fn early_reads(
         types,
         uses: locals.uses.iter().map(|(u, d)| (place(*u), *d)).collect(),
         named: locals.names.iter().map(|(u, n)| (place(*u), n)).collect(),
+        turns: turns(file, conversions, &full),
     };
     let (mut diags, mut reported) = certain(file, &names, &stmts, &follow, full);
     // Each function and each type, and what its code mentions, by the name the file's

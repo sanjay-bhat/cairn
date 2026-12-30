@@ -129,11 +129,24 @@ function covers(granted, capability, parents) {
   // capability, for what they name (decisions 0100, 0114 and 0132): which that is,
   // `cairn:http`, `cairn:env`, `cairn:llm` and `cairn:files` hold each call to.
   granted = granted.replace(/^(Net|Env|Llm|Fs[.\w]*)\(.*\)$/, "$1");
-  // As the compiler covers: the dot rule, and `Db.Write`, which includes reading (chapter 3).
-  const under = (g, c) => g === c || c.startsWith(g + ".") || (g === "Db.Write" && c === "Db.Read");
+  // As the compiler covers: the dot rule (chapter 3).
+  const under = (g, c) => g === c || c.startsWith(g + ".");
   if (under(granted, capability)) return true;
   const parent = parents?.get(capability);
   return parent !== undefined && under(granted, parent);
+}
+
+/** The language's own capabilities: `CAPABILITIES` in `check/ty.rs`, which a test holds this to. */
+const CAPABILITIES = ["Net", "Serve", "Llm", "Agent", "Fs", "Fs.Read", "Fs.Write", "Env", "Clock", "Random", "Dom", "Spawn", "Ffi", "Db", "Db.Read", "EveryOwner", "Tool", "Reveal", "Stdin"];
+
+/**
+ * What is wrong with the grants somebody typed: a name that is no capability, the language's
+ * or the program's, grants nothing (decision 0143). Undefined where each is one.
+ */
+function unplaced(typed, parents) {
+  const theirs = [...parents.keys()];
+  const wrong = typed.map((g) => g.split("(")[0]).find((g) => !CAPABILITIES.includes(g) && !theirs.some((c) => c === g || c.startsWith(`${g}.`)));
+  return wrong === undefined ? undefined : `\`--grant\`: there is no capability \`${wrong}\` (the language's are ${CAPABILITIES.join(", ")}, and this program declares ${theirs.join(", ") || "none of its own"})`;
 }
 
 /** The capabilities the module declares that `granted` doesn't cover. */
@@ -356,7 +369,21 @@ function shapeOf(v) {
   if (typeof v === "string") return "a string";
   if (v === undefined) return "nothing";
   if (Array.isArray(v)) return "an array";
+  if (isPromise(v)) return "a promise";
   return typeof v === "object" ? "an object" : `a ${typeof v}`;
+}
+
+// Whether a value is a promise: the engine's word, since the `then` every promise is born
+// with takes nothing else. One that is refused is listened to from here on: if it failed
+// later, with nobody listening, that would end the process (decision 0141).
+function isPromise(v) {
+  try {
+    if (typeof v !== "object" || (!(v instanceof JsPromise) && typeof v?.then !== "function")) return false;
+    apply(promiseThen, v, [undefined, () => {}]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // What a thrown value says, read once.
@@ -723,25 +750,32 @@ export function bindExterns(module, modules, hooks) {
     const jsResult = ret !== null && typeof ret === "object" && hasOwn(ret, "jsres");
     const want = jsResult ? ret.jsres : ret;
     const lends = params.some(lending);
+    // A promise is what an `async extern` waits for, and an `extern` is given none, whatever
+    // its result's type: `void` and `JsValue` took one, and its failure was nobody's
+    // (decision 0141). An `extern class` settles it for itself, in `fromShape`: a program
+    // that wants the promise names its class.
+    const plain = x.stream === undefined && x.member !== "as";
+    const held = typeof want === "object" && hasOwn(want, "opt") ? want.opt : want;
     out[`js:${from}`] ??= { __proto__: null };
     // What JavaScript gave, in the plain form, or why it isn't what the type says.
     const taken = (v) => {
-      let plain;
+      let got;
       try {
-        plain = fromShape(want, v, cx, "", 0);
+        if (plain && !(typeof held === "object" && hasOwn(held, "host")) && isPromise(v)) throw new WrongShape("", "a promise", said(want, types));
+        got = fromShape(want, v, cx, "", 0);
       } catch (e) {
         if (!(e instanceof WrongShape)) throw e;
         const at = e.path ? ` at \`${e.path}\`` : "";
-        const said =
+        const why =
           x.member === "as"
             ? `\`${shown}()\` found ${e.what}${at}, where its type says \`${e.wanted}\``
-            : `\`${shown}\` gave ${e.what}${at} from JavaScript, where its type says \`${e.wanted}\``;
-        if (jsResult) return [1, ["TypeError", said]];
-        hooks.panic(said);
+            : `\`${shown}\` gave ${e.what}${at} from JavaScript, where its type says \`${e.wanted}\`${plain && !at && e.what === "a promise" ? ": write `async extern`, which waits for it" : ""}`;
+        if (jsResult) return [1, ["TypeError", why]];
+        hooks.panic(why);
       }
-      if (jsResult) return [0, plain];
-      if (want === "bool") return plain ? 1 : 0;
-      return plain;
+      if (jsResult) return [0, got];
+      if (want === "bool") return got ? 1 : 0;
+      return got;
     };
     if (hasOwn(x, "async") && x.async === true) {
       // An `async extern`: the function's promise is waited for by the task that called
@@ -1007,7 +1041,7 @@ function keyText(p) {
 
 // A descriptor as the message says the type.
 function said(d, types) {
-  if (typeof d === "string") return d === "bytes" ? "Bytes" : d;
+  if (typeof d === "string") return d === "bytes" ? "Bytes" : d === "any" ? "JsValue" : d;
   if (hasOwn(d, "opt")) return `${said(d.opt, types)}?`;
   if (hasOwn(d, "list")) return `List<${said(d.list, types)}>`;
   if (hasOwn(d, "tuple")) return `(${d.tuple.map((x) => said(x, types)).join(", ")})`;
@@ -1214,12 +1248,13 @@ function fromShape(d, v, cx, path, depth) {
   const types = cx.types;
   if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
   // A host object (decision 0085): an object, never `null` or `undefined`, and an instance
-  // of the constructor its class names, where it names one.
+  // of the constructor its class names, where it names one. One that names none holds any
+  // object but a promise, which has none of its members.
   if (typeof d === "object" && hasOwn(d, "host")) {
     if (v === null || (typeof v !== "object" && typeof v !== "function")) throw new WrongShape(path, shapeOf(v), said(d, types));
     const ctor = cx.hosts?.[d.host];
-    if (typeof ctor === "function" && !apply(ordinaryHasInstance, ctor, [v])) {
-      throw new WrongShape(path, "an object of another class", said(d, types));
+    if (typeof ctor === "function" ? !apply(ordinaryHasInstance, ctor, [v]) : isPromise(v)) {
+      throw new WrongShape(path, isPromise(v) ? "a promise" : "an object of another class", said(d, types));
     }
     return v;
   }
@@ -1329,7 +1364,8 @@ function fromShape(d, v, cx, path, depth) {
     return isMap ? [keys, values] : keys;
   }
   if (hasOwn(d, "rec")) {
-    if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    // A promise has none of a record's fields, and a record may do without all of its own.
+    if (v === null || typeof v !== "object" || isArray(v) || isPromise(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
     return fieldsIn(types[d.rec].fields, v, cx, path, depth);
   }
   if (hasOwn(d, "enum")) {
@@ -1389,7 +1425,9 @@ export function ungranted(module, granted = []) {
 // its place.
 const ENDED = new Error("the program has panicked");
 
+// @region asked-assert-names: left out of a module that asks for none of it (`ASKED_FOR`).
 const ASSERTS = ["Equal", "NotEqual", "True", "False", "Near", "Fail"];
+// @end asked-assert-names
 
 const TRAPS = ["integer overflow", "number out of range for the conversion"];
 
@@ -2304,6 +2342,7 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
 // `auth` is how it is sent (`bearer`, `basic` or `header`), with what (`basic`'s user, the
 // header's name), whether the host holds the key (`held`) or the program made it, and its
 // name or its text.
+const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 // A key the host holds goes to the hosts named for it, in the header named for it, and
 // nowhere else; and no key goes over plain `http`, but to this machine.
 const authFor = (policy, auth, at) => {
@@ -2579,7 +2618,6 @@ const keysFor = (policy, at) =>
     const rule = netRule(h);
     return rule !== null && netFits(rule, at);
   })).map(([name]) => name);
-const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 
 // An answer from a host that is named for a key, with the key's exact text taken out: a
 // server that shows what it was sent would otherwise tell the program.
@@ -3578,8 +3616,13 @@ function traceFrom(headers) {
 }
 
 function makeServer(options, spawn, emit, panicLog) {
-  const config = options.serve !== null && typeof options.serve === "object" ? options.serve : { __proto__: null };
-  const sized = (name) => (Number.isInteger(config[name]) && config[name] > 0 ? config[name] : SERVE_DEFAULTS[name]);
+  const config = { __proto__: null, ...options.serve };
+  onlyThese("`serve`", config, ["listen", "hosts", "fresh", ...Object.keys(SERVE_DEFAULTS)], ["lines"]);
+  const sized = (name) => {
+    const n = config[name] ?? SERVE_DEFAULTS[name];
+    if (!isInteger(n) || n < 1) throw new CairnHostError(`\`serve.${name}\` is a whole number, 1 or more`);
+    return n;
+  };
   const maxInstances = sized("instances");
   const maxQueue = sized("queue");
   const maxBody = sized("maxBody");
@@ -4476,6 +4519,7 @@ const secretRules = (given) => {
   for (const name of Object.keys(given)) {
     const from = given[name];
     const own = (key) => (from !== null && typeof from === "object" && hasOwn(from, key) ? from[key] : undefined);
+    if (typeof from !== "string") onlyThese(`the secret \`${name}\``, from, ["to", "header", "value"]);
     const text = typeof from === "string" ? /^(.*?)(?:\s+in\s+(\S+))?$/.exec(from.trim()) : null;
     const to = text !== null ? text[1].split(",") : Array.isArray(own("to")) ? own("to") : [own("to")];
     const hosts = to.filter((h) => typeof h === "string" && h.trim() !== "").map((h) => h.trim());
@@ -5880,9 +5924,10 @@ function jsonOut(d, v, cx) {
     if (d === "bool") return v ? "true" : "false";
     if (d === "long") return `${v}`;
     if (d === "void") return "null";
-    // JSON has no number for these, and JavaScript writes them so. In a tool's arguments
-    // they are written as they are, which no reader of JSON takes (`json_write`).
-    return Number.isFinite(v) || cx.exact ? `${v}` : "null";
+    // JSON has no number for these. Written as they are, no reader of JSON takes them, and
+    // `json_finite` never lets them out.
+    if (!Number.isFinite(v)) cx.odd = true;
+    return `${v}`;
   }
   if (hasOwn(d, "opt")) return v === undefined ? undefined : jsonOut(d.opt, v, cx);
   if (hasOwn(d, "patch")) return v[0] === 0 ? undefined : v[0] === 1 ? "null" : jsonOut(d.patch, v[1], cx);
@@ -5935,19 +5980,44 @@ function makeJson(module) {
       const types = lines.at(-1)?.types ?? {};
       table = {
         descs: lines.slice(0, -1),
-        cx: { __proto__: null, types, exact: false },
-        // For a tool's arguments: `null` in place of a number nobody could work out would
-        // be a call the program didn't ask for (decision 0112).
-        exact: { __proto__: null, types, exact: true },
+        cx: { __proto__: null, types, odd: false },
       };
     }
     return table;
   };
   return {
+    // A value with no `double` in it, and the arguments of a tool and of a query, which refuse
+    // a number that JSON hasn't got where they are read (decision 0112).
     json_write: (plain, k) => {
       const t = load();
-      return k < 0 ? jsonOut(t.descs[~k], plain, t.exact) ?? "null" : jsonOut(t.descs[k], plain, t.cx) ?? "null";
+      return jsonOut(t.descs[k], plain, t.cx) ?? "null";
     },
+    // @region asked-finite: left out of a module that asks for none of it (`ASKED_FOR`).
+    // Any other: a number that JSON hasn't got is the program's own mistake, and `null` in its
+    // place would hide it from whoever reads the text (decision 0141).
+    json_finite: (plain, k) => {
+      const t = load();
+      t.cx.odd = false;
+      const text = jsonOut(t.descs[k], plain, t.cx) ?? "null";
+      if (!t.cx.odd) return text;
+      // Where it is: the keys and the places in lists that lead to the first one.
+      const at = [];
+      let key = "";
+      for (const [part] of text.matchAll(/"(?:[^"\\]|\\.)*"|[[\]{},:]|[^",\]}]+/g)) {
+        if (part === "[") at.push(0);
+        else if (part === "{") at.push("");
+        else if (part === "]" || part === "}") at.pop();
+        else if (part === ":") at[at.length - 1] = `.${JSON.parse(key)}`;
+        else if (part === "," && typeof at.at(-1) === "number") at[at.length - 1]++;
+        else if (/^-?[NI]/.test(part)) {
+          const place = at.map((a) => (typeof a === "number" ? `[${a}]` : a)).join("");
+          throw new CairnPanic(`JSON has no number for \`${part}\`${place === "" ? "" : `, at \`$${place}\``}`, { module });
+        }
+        key = part;
+      }
+      return text;
+    },
+    // @end asked-finite
     // `Result<T, JsonError>` in the plain form: the value, or where and why it isn't one.
     json_read: (text, k, strict) => {
       const t = load();
@@ -6140,6 +6210,17 @@ async function readModule() {
   return response.arrayBuffer();
 }
 
+// What a host may say of a run, all of it, whether or not this program has a use for it: a
+// host says the same of every program it runs.
+const OPTIONS = ["grant", "modules", "secrets", "env", "llm", "database", "files", "trace", "args", "input", "output", "log", "logLevel", "serve", "steps", "clock", "seed", "module", "bytes"];
+// Refuses the parts of `given` that nothing reads (decision 0141): `{ step: 5 }` was a run
+// with no limit. `ours` are the loader's own, which it says to itself.
+const onlyThese = (what, given, names, ours = []) => {
+  for (const key of Reflect.ownKeys(Object(given ?? {}))) {
+    if (!names.includes(key) && !ours.includes(key)) throw new CairnHostError(`${what} has no \`${String(key)}\`: it takes \`${names.join("`, `")}\``);
+  }
+};
+
 /**
  * Compiles and instantiates the module. Returns its exports, the output sink, and `call`,
  * which runs one of the exports by name and resolves to what it gives: use it for anything
@@ -6149,22 +6230,22 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  const take = (key) => {
-    if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
-  };
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets", "llm", "hides"]) take(key);
+  // What every instance a server makes shares: `spent`, what this run has spent on the models
+  // the host names, which no request starts again (decision 0114), `filesReady`, and whoever
+  // reads the input.
+  const ours = ["serving", "seated", "late", "hides", "buffers", "spent", "filesReady", "reader", "typed"];
   // @region evals-options: left out with the evals region.
-  take("evals");
+  ours.push("evals");
   // @end evals-options
+  // @region llm-asks: left out with the llm-test region.
+  // What answers a test that names a recording (decision 0115).
+  ours.push("asks");
+  // @end llm-asks
+  onlyThese("`instantiate`", given, OPTIONS, ours);
+  // Each one that was looked at, listed or not: `Object.assign` leaves out what isn't listed.
+  for (const key of Reflect.ownKeys(Object(given ?? {}))) options[key] = given[key];
   // @region llm-options: left out with the llm region (`loader_js_for`).
-  // What this run has spent on the models the host names, which every instance a server makes
-  // shares and no request starts again (decision 0114).
-  take("spent");
   try {
-    // @region llm-asks: left out with the llm-test region.
-    // What answers a test that names a recording (decision 0115).
-    if (Object.hasOwn(given, "asks")) options.asks = given.asks;
-    // @end llm-asks
     // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.
     options.spent ??= llmLimits(options.llm === "test" ? undefined : options.llm);
   } catch (e) {
@@ -6173,31 +6254,22 @@ export async function instantiate(given = {}) {
   // @end llm-options
   // @region calls-options: left out with the calls region (`loader_js_for`).
   // What is given a line for each call out of the program as it ends (decision 0133).
-  take("trace");
   if (options.trace !== undefined && typeof options.trace !== "function") throw new CairnHostError("`trace` is a function, given a line for each call");
   // @end calls-options
   // @region kept-options: left out with the db and the files regions (`loader_js_for`).
   // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop",
   // seconds: 10 }`, a file, the folder it must be in, and how long one statement may run.
-  take("database");
+  onlyThese("`database`", options.database, ["file", "root", "seconds"], ["memory"]);
   // @end kept-options
   // @region files-options: left out with the files region (`loader_js_for`).
   // Where a path of the program's starts from, and what decides how it is run, which it is
   // never let write to (decision 0132): `{ folder: "/srv/shop", program: ["cairn.toml"] }`.
-  take("files");
-  take("filesReady");
+  onlyThese("`files`", options.files, ["folder", "program"], ["test", "under"]);
   // @end files-options
   // @region args-options: left out with the args region (`loader_js_for`).
   // What the program is handed as it starts: `["data", "--all"]`, its `args`.
-  take("args");
   if (options.args !== undefined && !(isArray(options.args) && options.args.every((a) => typeof a === "string"))) throw new CairnHostError("`args` is a list of texts, what the program is handed as it starts");
   // @end args-options
-  // @region stdin-options: left out with the stdin region (`loader_js_for`).
-  // A text in place of the process's own input, and whoever reads it, which every instance a
-  // server makes shares.
-  take("input");
-  take("reader");
-  // @end stdin-options
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
   // already holds (the playground compiles one in the browser); otherwise it's the .wasm
@@ -6242,6 +6314,9 @@ export async function instantiate(given = {}) {
   keysKept(options.llm, Array.isArray(options.grant) ? options.grant : []);
   // @end llm-kept
   const parents = parentsOf(module);
+  // With `typed`, the grants are what a command line says.
+  const wrong = options.typed === true ? unplaced(granted, parents) : undefined;
+  if (wrong !== undefined) throw new CairnHostError(wrong);
   // With `late`, which is `cairn test`'s, whatever calls it is stopped there.
   const missing = options.late === true ? [] : ungranted(module, granted);
   if (missing.length > 0) {
@@ -6388,12 +6463,14 @@ export async function instantiate(given = {}) {
   const output = options.output ?? makeOutput();
   // The instance's exports, once there is one: the functions below need its memory.
   let wasm = {};
+  // @region asked-utf8-kept: left out of a module that asks for none of it (`ASKED_FOR`).
   const utf8 = new TextEncoder();
   // The bytes of the text last counted, and that text (`utf8_length`).
   let encoded = null;
   let encodedOf = "";
   // Strict, and a byte-order mark is a character like any other, so text survives the trip.
   const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  // @end asked-utf8-kept
   // @region asked-registry: left out of a module that asks for none of it (`ASKED_FOR`).
   const registry =
     typeof FinalizationRegistry === "function"
@@ -7109,6 +7186,7 @@ export async function instantiate(given = {}) {
   return { exports: instance.exports, functions, output, module, call, waits: waiting, serve: server?.front, stepsTaken };
 }
 
+// @region views: left out of a module with no buffer that JavaScript could be handed.
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
 
 // Each view keeps its buffer alive: the collector releases a buffer's memory when the
@@ -7179,6 +7257,7 @@ export function live(exports, buffer) {
 export function newBytes(exports, length) {
   return exports["cairn.bytes_new"](length);
 }
+// @end views
 
 /** Turns an engine error into a Cairn panic, or returns undefined if it isn't one. */
 export function asPanic(error) {
@@ -7573,7 +7652,7 @@ export async function run() {
       // @region args-give: left out with the args region (`loader_js_for`).
       args: all.slice(args.length + 1),
       // @end args-give
-      grant, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
+      grant, typed: true, modules, secrets, serve: listen === undefined ? undefined : { listen }, ...(steps === undefined ? {} : { steps }),
       // @region mcp-given: left out with the mcp region (`loader_js_for`).
       ...(lines === undefined ? {} : { output: lines.output, serve: { listen, lines } }),
       // @end mcp-given
@@ -7603,7 +7682,7 @@ export async function run() {
     return 2;
   }
   // A program never migrates its database, and never starts with one that is behind.
-  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled), !grant.some((g) => covers(g, "Db.Write")));
+  const late = kept.file === undefined ? null : await dbUnready(dbGiven(kept, compiled), !grant.some((g) => covers(g, "Db")));
   if (late !== null) {
     // How `cairn` is typed where this was run, which the command that ran it says, and the
     // project's folder, unless this is in it. Someone may paste it into a shell, so only a

@@ -107,7 +107,7 @@ fn a_query_that_reads_a_whole_table_is_told_of_with_the_index_that_ends_it() {
     assert!(!said.contains("back = 3"), "{said}");
     let json = plans(&["--format", "json"], 0);
     assert!(
-        json.starts_with(r#"{"queries":19,"warnings":[{"message":"reads all of `loans` to find what its `where` asks for","table":"loans","sql":"select id from loans where who = ?1","at":[{"file":"src/asks.crn","line":8,"column":33},{"file":"src/asks.crn","line":17,"column":33}],"indexes":["create index loans_by_who on loans (who);"]},"#),
+        json.starts_with(r#"{"queries":19,"warnings":10,"slow":[{"message":"reads all of `loans` to find what its `where` asks for","table":"loans","sql":"select id from loans where who = ?1","places":[{"file":"src/asks.crn","line":8,"column":33},{"file":"src/asks.crn","line":17,"column":33}],"indexes":["create index loans_by_who on loans (who);"]},"#),
         "{json}"
     );
 

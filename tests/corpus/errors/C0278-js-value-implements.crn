@@ -1,0 +1,4 @@
+// A `JsValue` that said it was something was nothing of the kind.
+interface INamed { string Name() => "something"; }
+extend JsValue : INamed { }
+Console.Print("hello");

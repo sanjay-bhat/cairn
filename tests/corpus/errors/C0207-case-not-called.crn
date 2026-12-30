@@ -1,0 +1,9 @@
+// A case that holds values is made by a call. By its name alone it is no function, as `Some`
+// and a record's name aren't: the checker took it for one, and the build then stopped.
+enum Shape { Dot(int X), Line(int From, int To), Nothing }
+
+let dots = [1, 2].Select(Shape.Dot);
+var make = Shape.Line;
+let none = Shape.Nothing;
+
+Console.Print($"{[1, 2].Select(x => Shape.Dot(x))} {none}");

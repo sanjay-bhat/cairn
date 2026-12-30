@@ -497,9 +497,20 @@ impl FnGen<'_, '_> {
             return Ok(Some(Ty::Never));
         }
         self.emit(I::LocalSet(y));
-        self.emit(I::LocalGet(x));
-        self.emit(I::LocalGet(y));
-        self.compare(*op, &t, cond.span)?;
+        let absent = |e: &Expr| crate::check::is_none(e) && matches!(t, Ty::Option(_));
+        match (absent(lhs), absent(rhs), op) {
+            (left, right, crate::syntax::ast::BinOp::Eq | crate::syntax::ast::BinOp::Ne)
+                if left || right =>
+            {
+                self.emit(I::LocalGet(if right { x } else { y }));
+                self.is_absent(*op, &t);
+            }
+            _ => {
+                self.emit(I::LocalGet(x));
+                self.emit(I::LocalGet(y));
+                self.compare(*op, &t, cond.span)?;
+            }
+        }
         if want {
             self.emit(I::I32Eqz);
         }

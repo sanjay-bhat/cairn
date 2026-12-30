@@ -1,0 +1,96 @@
+error[C0229]: `Price` implements `Comparable<Price>` but has no `CompareTo` method
+  --> errors/C0229-says-what-it-has-not.crn:3:27
+   |
+ 3 | record Price(int Cents) : Comparable<Price>;
+   |                           ^^^^^^^^^^^^^^^^^ needs `public int CompareTo(Price other)`
+   = note: without one, `Price` goes in order by its parts, first to last, and needn't say so
+help: remove it
+ 3 | record Price(int Cents);
+
+error[C0229]: `Drawer` implements `Comparable<Drawer>` but has no `CompareTo` method
+  --> errors/C0229-says-what-it-has-not.crn:5:16
+   |
+ 5 | class Drawer : Comparable<Drawer> {
+   |                ^^^^^^^^^^^^^^^^^^ needs `public int CompareTo(Drawer other)`
+
+error[C0229]: `Version.CompareTo` isn't the one that `Comparable<Version>` asks for
+  --> errors/C0229-says-what-it-has-not.crn:11:17
+   |
+11 |     public bool CompareTo(Version other) => Major < other.Major;
+   |                 ^^^^^^^^^ needs to be `public int CompareTo(Version other)`
+
+error[C0229]: `Problem` implements `From<string>` but has no `From` method
+  --> errors/C0229-says-what-it-has-not.crn:14:31
+   |
+14 | record Problem(string Text) : From<string>;
+   |                               ^^^^^^^^^^^^ needs `public static Problem From(string e)`
+
+error[C0229]: `Mistake.From` isn't the one that `From<int>` asks for
+  --> errors/C0229-says-what-it-has-not.crn:17:27
+   |
+17 |     public static Mistake From(string text) => Mistake(text);
+   |                           ^^^^ needs to be `public static Mistake From(int e)`, with a body
+   = note: a type has one `From`: another error is turned into it with `.MapErr(e => ...)?`
+
+error[C0229]: `Boxed` can't be `From<string>`: it is generic, and `?` turns an error into a type that isn't
+  --> errors/C0229-says-what-it-has-not.crn:20:28
+   |
+20 | record Boxed<T>(T Value) : From<string> {
+   |                            ^^^^^^^^^^^^ nothing would call it
+   = note: convert where the error is: `.MapErr(e => ...)?`
+
+error[C0229]: `Animal` isn't an interface, so no type can say that it is one
+  --> errors/C0229-says-what-it-has-not.crn:28:13
+   |
+28 | class Dog : Animal { }
+   |             ^^^^^^ an interface goes here
+   = note: a type takes nothing over from another: keep one in a field, or write what the two share as an `interface`
+help: remove `Animal`
+28 | class Dog { }
+
+error[C0229]: `List<string>` isn't an interface, so no type can say that it is one
+  --> errors/C0229-says-what-it-has-not.crn:29:38
+   |
+29 | record Basket(List<string> Things) : List<string>;
+   |                                      ^^^^^^^^^^^^ an interface goes here
+   = note: a type takes nothing over from another: keep one in a field, or write what the two share as an `interface`
+help: remove `List<string>`
+29 | record Basket(List<string> Things);
+
+error[C0229]: `string` can't say that it is `INamed`
+  --> errors/C0229-says-what-it-has-not.crn:36:17
+   |
+36 | extend string : INamed {
+   |                 ^^^^^^ only a type that is declared somewhere can
+   = note: the members in this block are its own without it: where a type that is one is wanted, wrap it in a record
+help: remove it
+36 | extend string {
+
+error[C0229]: `int` can't say that it is `Comparable<int>` and `INamed`
+  --> errors/C0229-says-what-it-has-not.crn:39:14
+   |
+39 | extend int : Comparable<int>, INamed {
+   |              ^^^^^^^^^^^^^^^^^^^^^^^ only a type that is declared somewhere can
+   = note: the members in this block are its own without it: where a type that is one is wanted, wrap it in a record
+help: remove it
+39 | extend int {
+
+error[C0229]: `From` can't be a bound
+  --> errors/C0229-says-what-it-has-not.crn:44:47
+   |
+44 | T Made<T>(int n, Func<int, T> make) where T : From<int> => make(n);
+   |                                               ^^^^^^^^^ nothing in generic code can call it
+   = note: `?` calls it, where both errors are known: take the conversion as a parameter instead, as in `Func<int, T> make`
+
+error[C0229]: `Heavier` needs `T` to implement `Comparable<Weight>`, but `Weight` doesn't
+  --> errors/C0229-says-what-it-has-not.crn:51:15
+   |
+51 | Console.Print(Heavier(Weight(1), Weight(2)));
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `T` is `Weight` here
+
+error[C0205]: `Comparable` takes 1 type argument, found 2
+  --> errors/C0229-says-what-it-has-not.crn:53:34
+   |
+53 | string Nothing<T>(T x) where T : Comparable<int, int> => "";
+   |                                  ^^^^^^^^^^^^^^^^^^^^ say what it is compared with, as in `Comparable<Version>`
+

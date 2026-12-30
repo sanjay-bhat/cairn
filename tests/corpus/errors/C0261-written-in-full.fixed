@@ -11,6 +11,6 @@ Console.Print($"{two}");
 Instant Now() uses Clock => Std.Time.Time.Now();
 async string Page() uses Net => $"{await Std.Http.Http.Get("https://example.com")}";
 async string Said() uses Llm => $"{await Std.Ai.Llm.Text("hello")}";
-async string Ran() uses Llm, Agent => $"{await Std.Agents.Agent.Run<string>("hello", tools: [])}";
+async string Ran() uses Llm, Agent => $"{await Std.Agents.Agent.Run<string>("hello", tools: [], outside: false)}";
 LlmUsed Used() uses Llm => Std.Ai.Llm.Used();
 Func<Instant> Clock() => Std.Time.Time.Now;

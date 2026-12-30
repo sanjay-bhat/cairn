@@ -1491,6 +1491,30 @@ Record: [0140](../decisions/0140-a-budget-by-the-day.md).
 
 Record: [0141](../decisions/0141-what-0-2-breaks.md).
 
+### 0142: a method that two interfaces both write
+
+**Problem.** Two interfaces can each give `Hi()` a body, and a type can be both without writing one. On the type, and in generic code whatever its bound, it was the first interface's; through an interface it was that one's own. With different parameters, generic code passed the checker and didn't build.
+
+**Options.** Leave it to the order of two names after a `:`. As C#, reach what an interface gives through the interface alone. As Rust, refuse the call that could mean either. As Java, have the type write it.
+
+**Chosen.** Java's. The type writes its own, and both interfaces use it (C0229). It goes by the name, properties included, and one generic interface with two arguments is two interfaces.
+
+**Cost.** An interface that gains a method with a body can break a type that has the same from another. A type with its own can't yet call the one it was given.
+
+Record: [0142](../decisions/0142-a-method-two-interfaces-write.md).
+
+### 0143: five more things that were taken and did nothing
+
+**Problem.** Five were left after 0141, found while it was built and when it was reviewed. `await Task.All(tasks);` in generic code ended at the first `Err` where nobody read the answer, and ran every task where somebody did. A field twice in one `with` had the last one count. A capability twice in one `uses`, a `--grant` of a name that is no capability, and an option the Vite plugin doesn't know all passed without a word.
+
+**Options.** Leave each, warn, or refuse it. All five can break a program, so they go in `0.2` or wait for `0.3`.
+
+**Chosen.** Refuse the four (C0206, C0262, exit code 2, a `TypeError`), and have `Task.All` run every task wherever the function's types say `T`. A capability the program declares and doesn't use may still be granted, so a built module lists all that the project declares.
+
+**Cost.** One `--grant` list for many programs works only where each of them knows every name. A wrong name in `cairn.toml` still grants nothing in silence, which a warning can end in any `0.2.x`.
+
+Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

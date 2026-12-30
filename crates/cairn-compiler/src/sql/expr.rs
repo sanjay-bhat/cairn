@@ -461,6 +461,7 @@ impl Checker<'_> {
                 nullable: want.null,
                 list,
                 null_safe: None,
+                date: None,
             });
         }
         val(ty, want.null)
@@ -774,6 +775,12 @@ impl Checker<'_> {
                 _ => want.ty.filter(|t| *t != Text),
             };
             let v = self.expr(e, Want { ty, null: false });
+            if let (true, ExprKind::Hole(n)) = (f.args.contains('m'), &e.kind) {
+                if let Some(Some(param)) = self.params.get_mut(*n as usize) {
+                    let told = |e: &Expr| matches!(&e.kind, ExprKind::Text(t) if t.eq_ignore_ascii_case("unixepoch"));
+                    param.date = Some((f.name, call.args.iter().any(told)));
+                }
+            }
             let what = format!("`{}`", f.name);
             match letter {
                 't' => self.text(v, e.span, &format!("{what} takes text")),

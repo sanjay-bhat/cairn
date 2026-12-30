@@ -654,9 +654,10 @@ impl FnGen<'_, '_> {
             Ty::Result(r, e) => ("MadeOfResult", vec![given, *r, *e]),
             r => ("Made", vec![given, r]),
         };
+        let made = self.m.library_s(&owner, made);
         let key = self
             .m
-            .member_key(Member::Method(owner.clone(), made.into(), targs));
+            .member_key(Member::Method(owner.clone(), made, targs));
         self.call(key);
         Ok(owner)
     }

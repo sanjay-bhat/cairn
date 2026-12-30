@@ -74,7 +74,7 @@ Phase 7's card on the roadmap had fourteen items, collected over a month. These 
 | Contracts (`requires`, `ensures`) and `fuzz` blocks | Until somebody asks. A language feature each, with no user waiting |
 | Tests and evals cached by hash (0057) | Dropped: a recorded answer is already found by the question it answers, so an unchanged eval costs nothing |
 
-**Small, and taken if a milestone ends early:** expect tests, `cairn test` by name, operators on bits, a warning for an agent whose prompt holds text the program didn't write and doesn't say `outside: true`.
+**Small, and taken if a milestone ends early:** expect tests, `cairn test` by name, operators on bits. (A warning for an agent that doesn't say `outside: true` was here too: from `0.2` it has to say one or the other.)
 
 ## The research that is owed a verdict
 

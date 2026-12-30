@@ -143,8 +143,15 @@ pub fn allows(attrs: &[Attribute], declared: &Declared) -> Vec<String> {
 fn allowed(attrs: &[Attribute], declared: &Declared, diags: &mut Vec<Diagnostic>) -> Vec<String> {
     let mut out = Vec::new();
     for a in attrs.iter().filter(|a| a.path.to_string() == "Allow") {
+        if a.args.is_empty() {
+            diags.push(
+                Diagnostic::error("C0262", "`Allow` takes capabilities by name", a.span)
+                    .with_label("allows nothing")
+                    .with_note("as in `[Allow(Net)]`"),
+            );
+        }
         for arg in &a.args {
-            let Some(name) = dotted(&arg.value) else {
+            let Some(name) = dotted(&arg.value).filter(|_| arg.name.is_none()) else {
                 diags.push(
                     Diagnostic::error(
                         "C0262",
@@ -162,11 +169,25 @@ fn allowed(attrs: &[Attribute], declared: &Declared, diags: &mut Vec<Diagnostic>
             };
             match symbols::capability(&id, declared) {
                 Ok(()) => out.push(id.name),
-                Err(d) => diags.push(*d),
+                Err(d) => {
+                    out.extend(super::ty::instead_of(&id.name));
+                    diags.push(*d);
+                }
             }
         }
     }
     out
+}
+
+/// The names of a clause's capabilities, one written twice once.
+fn each_once<'a>(uses: &[&'a Ident]) -> Vec<&'a str> {
+    let mut names: Vec<&str> = Vec::new();
+    for u in uses {
+        if !names.contains(&u.name.as_str()) {
+            names.push(&u.name);
+        }
+    }
+    names
 }
 
 /// `Net`, or `Db.Read`, as an attribute's argument writes one.
@@ -480,7 +501,7 @@ impl Checker<'_> {
         if dropped.is_empty() {
             return;
         }
-        let names: Vec<&str> = dropped.iter().map(|u| u.name.as_str()).collect();
+        let names = each_once(&dropped);
         let edit = if kept.is_empty() && dropped.len() == f.uses.len() {
             // ` uses Net`, the whole clause.
             Edit {
@@ -578,7 +599,7 @@ impl Checker<'_> {
         if dropped.is_empty() {
             return;
         }
-        let names: Vec<&str> = dropped.iter().map(|u| u.name.as_str()).collect();
+        let names = each_once(&dropped);
         let edit = if dropped.len() == caps.len() {
             Edit {
                 span: whole,

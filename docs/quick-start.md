@@ -245,6 +245,7 @@ console.log(explain(result));
 | `ended` | A `?` met a failure and ended it | Yes |
 | `panicked` | It broke, as by reading past a list's end | Yes |
 | `budget` | It ran out of steps, time, memory or room for output. Give it more with `budget: { steps, ms, memoryMb, output }`; for calls, `calls` and `sent` | Yes |
+| `unable` | Your machine couldn't run it: its process didn't start, or stopped. Why is in `result.unable.message` | Not if `result.steps` is 0 |
 
 **After a "yes" in the last column, look at `result.failures`** before you try again: every call that
 failed, wasn't allowed, was past its budget of calls, or had no answer when the run ended. A program
@@ -262,7 +263,7 @@ It can still use a tool you granted badly. And **whatever your tool throws, the 
 for word, and may repeat to whoever it writes to: clean an error that could hold a key or a name
 before you throw it. [The threat model](threat-model.md) says exactly what
 a run guarantees, what that rests on, and what it doesn't claim. Read it before you point this at
-anything you'd miss. Cairn is young and has one maintainer; [this is what v0.1 promises](promises.md).
+anything you'd miss. Cairn is young and has one maintainer; [this is what v0.2 promises](promises.md).
 
 Next: [a program of your own, with a key it can't read](your-own-program.md), and
 [the language in one page](language.md), for people who know TypeScript or C#. Everything else is

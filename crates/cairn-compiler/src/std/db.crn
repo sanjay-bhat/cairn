@@ -13,7 +13,7 @@ using Std.Json;
 using Std.Time;
 
 /// Why the database didn't do what was asked. Nothing a statement was given is in it. A later
-/// `0.1.x` may add a case, so a `match` on one needs a catch-all.
+/// `0.2.x` may add a case, so a `match` on one needs a catch-all.
 public enum DbError {
     /// There is no database here, or its file can't be used.
     Unavailable(string Why),
@@ -35,10 +35,13 @@ public enum DbError {
     /// The statement ran for longer than the project lets one, `seconds` in `cairn.toml`, and
     /// was stopped. Nothing of it was saved, nor of a transaction it was in.
     TimedOut(Duration After),
-    /// The rows, or one value, are over this many, rows or bytes; or the statement needed more
-    /// memory than this to sort or compare what it read, and was stopped as one that ran too
-    /// long is.
-    TooLarge(long Limit),
+    /// The answer has more rows than this many.
+    TooManyRows(long Limit),
+    /// The answer, or one value, is more than this many bytes.
+    TooManyBytes(long Limit),
+    /// The statement needed more than this many bytes of memory, to sort or compare what it
+    /// read, and was stopped as one that ran too long is.
+    TooMuchMemory(long Limit),
     /// The host's limit on this run is reached.
     BudgetExceeded(string Capability, long Limit),
     /// Anything else, a column that holds what its type can't say among it.
@@ -56,7 +59,7 @@ public opaque record Db(int Id) {
         => (await HostDbOpen()).Map(id => Db(id)).MapErr(e => Db.Failure(e));
 
     /// Every row, each a `T`, whose fields are filled by the columns of their names. SQL that
-    /// writes (`... returning id`) needs `Db.Write`.
+    /// writes (`... returning id`) needs `Db`.
     public async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read {
         let rows = (await HostDbQuery(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
         return match rows {
@@ -65,7 +68,7 @@ public opaque record Db(int Id) {
         };
     }
 
-    /// The first row, or `None` where there is none. SQL that writes needs `Db.Write`.
+    /// The first row, or `None` where there is none. SQL that writes needs `Db`.
     public async Result<T?, DbError> First<T>(Sql sql) uses Db.Read {
         let row = (await HostDbFirst(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
         return match row {
@@ -76,7 +79,7 @@ public opaque record Db(int Id) {
     }
 
     /// Changes rows, and says how many.
-    public async Result<long, DbError> Execute(Sql sql) uses Db.Write
+    public async Result<long, DbError> Execute(Sql sql) uses Db
         => (await HostDbExecute(Id, sql.Statement, sql.Values)).MapErr(e => Db.Failure(e));
 
     /// What `work` does is saved when it gives `Ok`, and undone when it doesn't, however it
@@ -117,7 +120,9 @@ public opaque record Db(int Id) {
         "CheckFailed" => DbError.CheckFailed(e.Message),
         "Busy" => DbError.Busy,
         "TimedOut" => DbError.TimedOut(Duration.Milliseconds(long.Parse(e.Message) ?? 0L)),
-        "TooLarge" => DbError.TooLarge(long.Parse(e.Message) ?? 0L),
+        "TooManyRows" => DbError.TooManyRows(long.Parse(e.Message) ?? 0L),
+        "TooManyBytes" => DbError.TooManyBytes(long.Parse(e.Message) ?? 0L),
+        "TooMuchMemory" => DbError.TooMuchMemory(long.Parse(e.Message) ?? 0L),
         _ => DbError.Failed(e.Message),
     };
 }
@@ -132,7 +137,7 @@ async extern Result<string, JsError> HostDbQuery(int db, int statement, string v
 async extern Result<string?, JsError> HostDbFirst(int db, int statement, string values) uses Db.Read;
 
 [Js("execute", module: "cairn:db", signal: true)]
-async extern Result<long, JsError> HostDbExecute(int db, int statement, string values) uses Db.Write;
+async extern Result<long, JsError> HostDbExecute(int db, int statement, string values) uses Db;
 
 [Js("ticket", module: "cairn:db")]
 extern int HostDbTicket() uses Db.Read;

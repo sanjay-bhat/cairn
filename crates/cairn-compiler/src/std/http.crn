@@ -22,7 +22,7 @@ public enum HttpError {
     /// `https`, a redirect from `https` to `http`, or a method or header HTTP doesn't allow.
     Refused(string Why),
     /// The body wasn't the JSON wanted: where in it, what was wanted, what was found.
-    Decode(string Path, string Wanted, string Found),
+    Mismatch(string Path, string Wanted, string Found),
 }
 
 /// What a request carries: `Body.Json(order)`, `Body.Text("hi")`, `Body.Bytes(png,
@@ -168,15 +168,15 @@ public opaque record Request(string Verb, string Address, Map<string, string> Fi
     public Result<T, HttpError> Json<T>() {
         let sent = Request.Before(Sent.ContentType, ";").Trim().ToLower();
         if (sent != "application/json" && !sent.EndsWith("+json")) {
-            return Err(HttpError.Decode("$", "a body sent as `application/json`", if (sent == "") "no `Content-Type`" else $"`{sent}`"));
+            return Err(HttpError.Mismatch("$", "a body sent as `application/json`", if (sent == "") "no `Content-Type`" else $"`{sent}`"));
         }
         let text = Sent.AsStrictText();
         if (text is None) {
-            return Err(HttpError.Decode("$", "JSON", "bytes that aren't UTF-8"));
+            return Err(HttpError.Mismatch("$", "JSON", "bytes that aren't UTF-8"));
         }
         let read = Host.JsonRead<T>(text.Unwrap(), true);
         if (read is Err(e)) {
-            return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
+            return Err(HttpError.Mismatch(e.Path, e.Wanted, e.Found));
         }
         return Ok(read.Unwrap());
     }
@@ -331,7 +331,7 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
                 if (chunk.ToText() is Some(text)) {
                     yield Ok(text);
                 } else {
-                    yield Err(HttpError.Decode("$", "text in UTF-8", "bytes that aren't"));
+                    yield Err(HttpError.Mismatch("$", "text in UTF-8", "bytes that aren't"));
                     return;
                 }
             }
@@ -339,7 +339,7 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
             if (raw.ToText() is Some(text)) {
                 yield Ok(text);
             } else {
-                yield Err(HttpError.Decode("$", "text in UTF-8", "bytes that aren't"));
+                yield Err(HttpError.Mismatch("$", "text in UTF-8", "bytes that aren't"));
             }
         } else if (r.Written != "") {
             yield Ok(r.Written);
@@ -354,7 +354,7 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
     /// in it.
     public static Response Invalid(HttpError error) {
         var said = ["error": "invalid", "path": "$", "wanted": "a request this program can read", "found": "one it can't"];
-        if (error is HttpError.Decode(path, wanted, found)) {
+        if (error is HttpError.Mismatch(path, wanted, found)) {
             // Without the name of the program's type: `a property of NewOrder; the nearest
             // is `sku`` says `a property this takes; the nearest is `sku``.
             var kind = wanted;
@@ -415,7 +415,7 @@ public record ServerEvent(string Data, string Event = "", string Id = "") {
     public Result<T, HttpError> Json<T>() {
         let read = Host.JsonRead<T>(Data, false);
         if (read is Err(e)) {
-            return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
+            return Err(HttpError.Mismatch(e.Path, e.Wanted, e.Found));
         }
         return Ok(read.Unwrap());
     }
@@ -446,7 +446,7 @@ public record ServerEvent(string Data, string Event = "", string Id = "") {
 /// What came back. Any status is a response: `Ok` says whether it is a 2xx.
 public opaque record HttpResponse(int Code, List<string> HeaderNames, List<string> HeaderValues, string Content, Bytes? Raw) {
     /// The status, whatever it is.
-    public int Status => Code;
+    public int StatusCode => Code;
 
     /// Whether the status is from 200 to 299.
     public bool Ok => Code >= 200 && Code < 300;
@@ -479,12 +479,12 @@ public opaque record HttpResponse(int Code, List<string> HeaderNames, List<strin
             if (raw.ToText() is Some(t)) {
                 text = t;
             } else {
-                return Err(HttpError.Decode("$", "JSON", "bytes that aren't UTF-8"));
+                return Err(HttpError.Mismatch("$", "JSON", "bytes that aren't UTF-8"));
             }
         }
         let read = Host.JsonRead<T>(text, strict);
         if (read is Err(e)) {
-            return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
+            return Err(HttpError.Mismatch(e.Path, e.Wanted, e.Found));
         }
         return Ok(read.Unwrap());
     }
@@ -496,7 +496,7 @@ public opaque record HttpResponse(int Code, List<string> HeaderNames, List<strin
 /// item. Reading it needs nothing: the request was made by whoever could.
 public opaque record HttpStream(int Code, List<string> HeaderNames, List<string> HeaderValues, Stream<Result<Bytes, HttpError>> Raw, Stream<Result<string, HttpError>> Text) {
     /// The status, whatever it is.
-    public int Status => Code;
+    public int StatusCode => Code;
 
     /// Whether the status is from 200 to 299.
     public bool Ok => Code >= 200 && Code < 300;
@@ -516,7 +516,7 @@ public opaque record HttpStream(int Code, List<string> HeaderNames, List<string>
     public Stream<Result<Bytes, HttpError>> Bytes() => Raw;
 
     /// The body a line at a time, each without its line break (`\n`, or `\r\n`). A line
-    /// of more than 1 MiB is `TooLarge`, and one that isn't UTF-8 is `Decode`.
+    /// of more than 1 MiB is `TooLarge`, and one that isn't UTF-8 is `Mismatch`.
     public async Stream<Result<string, HttpError>> Lines() {
         var held = "";
         await foreach (item in Text) {
@@ -786,7 +786,7 @@ public opaque record Http() {
             return HttpError.Refused(e.Message);
         }
         if (e.Name == "Decode") {
-            return HttpError.Decode("$", "text in UTF-8", "bytes that aren't");
+            return HttpError.Mismatch("$", "text in UTF-8", "bytes that aren't");
         }
         return HttpError.Unreachable(e.Message);
     }

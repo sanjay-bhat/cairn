@@ -1,10 +1,10 @@
 error[C0261]: `Run` calls `Run`, which uses Llm, Agent
   --> errors/C0261-agent.crn:12:72
    |
-12 | async string Run(string prompt, List<Tool> tools) uses Llm => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
-   |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm, Agent
+12 | async string Run(string prompt, List<Tool> tools) uses Llm => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast", outside: false)}";
+   |                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm, Agent
 help: declare it on `Run`
-12 | async string Run(string prompt, List<Tool> tools) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
+12 | async string Run(string prompt, List<Tool> tools) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast", outside: false)}";
 
 error[C0261]: `Work` calls `Desk`, which uses Llm, Agent
   --> errors/C0261-agent.crn:19:50

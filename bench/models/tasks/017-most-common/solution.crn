@@ -1,4 +1,4 @@
-T? MostCommon<T>(List<T> items) {
+T? MostCommon<T>(List<T> items) where T : Hashable {
     var counts: Map<T, int> = [:];
     foreach (x in items) {
         counts[x] = (counts.Get(x) ?? 0) + 1;

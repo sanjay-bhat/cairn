@@ -71,8 +71,8 @@ process.once("message", (job) => {
   worker.on("message", (m) => (m.type === "done" ? done(m.done) : over || send(m)));
   worker.on("error", (e) => {
     if (e?.code === "ERR_WORKER_OUT_OF_MEMORY") outOfMemory();
-    else done({ outcome: "panicked", steps: null, panic: { message: `the runner's worker stopped: ${String(e?.message ?? e).slice(0, 1000)}`, frames: [] } });
+    else done({ outcome: "unable", steps: null, unable: { message: `the runner's worker stopped: ${String(e?.message ?? e).slice(0, 1000)}` } });
   });
-  worker.on("exit", () => done({ outcome: "panicked", steps: null, panic: { message: "the runner's worker stopped before the program ended", frames: [] } }));
+  worker.on("exit", () => done({ outcome: "unable", steps: null, unable: { message: "the runner's worker stopped before the program ended" } }));
   send({ type: "started" });
 });

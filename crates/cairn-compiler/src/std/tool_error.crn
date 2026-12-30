@@ -10,6 +10,6 @@
 /// calls for a capability was spent, so the call wasn't made.
 public enum ToolError {
     Failed(string Message),
-    Malformed(string Path, string Wanted, string Found),
+    Mismatch(string Path, string Wanted, string Found),
     BudgetExceeded(string Capability, int Limit),
 }

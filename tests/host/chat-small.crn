@@ -4,6 +4,6 @@ using Std.Agents;
 uses Llm, Agent;
 
 let chat = Chat();
-Console.Print($"{await chat.Text("hello")}");
+Console.Print($"{await chat.Text("hello", outside: false)}");
 let again = Chat.Open(chat.Save());
 Console.Print($"{again is Ok(_)}");

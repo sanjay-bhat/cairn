@@ -97,6 +97,30 @@ fn exact_version(v: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-+.".contains(c))
 }
 
+/// A project's own version: three numbers, `1.2.3` (decision 0141). It was any text at all, and
+/// packages will have to compare them. The one that `v` looks to be meant as, if it isn't one.
+fn own_version(v: &str) -> Result<(), Option<String>> {
+    let number = |p: &str| {
+        let plain = !p.is_empty() && p.chars().all(|c| c.is_ascii_digit());
+        p.parse::<u32>().ok().filter(|_| plain)
+    };
+    let core = v.trim().trim_start_matches(['v', 'V']);
+    let core = core.split(['-', '+']).next().unwrap_or(core);
+    let Some(mut parts) = core.split('.').map(number).collect::<Option<Vec<u32>>>() else {
+        return Err(None);
+    };
+    if parts.len() > 3 {
+        return Err(None);
+    }
+    parts.resize(3, 0);
+    let meant = format!("{}.{}.{}", parts[0], parts[1], parts[2]);
+    if meant == v {
+        Ok(())
+    } else {
+        Err(Some(meant))
+    }
+}
+
 /// `{ npm = "x", version = "1.2.3", integrity = "sha512-..." }`, the part after the `=`.
 fn pin(key: &str, value: &str) -> Result<Pin, String> {
     let example = format!(
@@ -457,8 +481,8 @@ pub fn check_pins(
 
 /// Capabilities as a host is told them: `Net,Db.Read`. Each must be one that exists, or one
 /// a program may declare (decision 0093): a grant is read before the program is, so
-/// `Tracker.Search`, or the group `Tracker`, is taken as written, and grants nothing to a
-/// program that doesn't declare it. A near miss of the language's own (`Nett`) is refused.
+/// `Tracker.Search`, or the group `Tracker`, is taken as written until the program is read
+/// (`unplaced`). A near miss of the language's own (`Nett`) is refused.
 pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
     use crate::check::symbols::{capability, suggest};
     use crate::check::ty::{Declared, CAPABILITIES, NEWER};
@@ -540,6 +564,27 @@ pub fn capabilities(list: &str) -> Result<Vec<String>, String> {
         }
     }
     Ok(out)
+}
+
+/// What is wrong with a grant that somebody typed, once what the programs declare is known
+/// (decision 0143): one that names no capability, the language's or theirs, grants nothing,
+/// and said nothing of it. `None` where each is one.
+pub fn unplaced(granted: &[String], declared: &crate::check::ty::Declared) -> Option<String> {
+    use crate::check::symbols::suggest;
+    use crate::check::ty::CAPABILITIES;
+    let name = |g: &'_ String| g.split('(').next().unwrap_or(g).to_string();
+    let wrong = granted.iter().map(name).find(|g| !declared.knows(g))?;
+    let theirs: Vec<&str> = declared.0.iter().map(|(n, _)| n.as_str()).collect();
+    let near = suggest(&wrong, theirs.iter().chain(CAPABILITIES).copied());
+    let near = near.map_or(String::new(), |n| format!(": did you mean `{n}`?"));
+    let theirs = match theirs.as_slice() {
+        [] => "none of its own".to_string(),
+        names => names.join(", "),
+    };
+    Some(format!(
+        "there is no capability `{wrong}`{near} (the language's are {}, and this program declares {theirs})",
+        CAPABILITIES.join(", ")
+    ))
 }
 
 /// Whether `name` is an environment variable's.
@@ -946,7 +991,21 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
         match (key.trim(), text) {
             ("name", Some(v)) => name = Some(v),
             ("namespace", Some(v)) => m.namespace = Some(v),
-            ("version", Some(v)) => m.version = Some(v),
+            ("version", Some(v)) => {
+                if let Err(meant) = own_version(&v) {
+                    return Err(format!(
+                        "`version` in `[package]` is three numbers, like \"1.2.3\", not `{v}`{}",
+                        match meant {
+                            Some(m) => format!("\nhelp: write `version = \"{m}\"`"),
+                            None if v.split('.').filter(|p| p.parse::<u64>().is_ok()).count()
+                                == 3 =>
+                                format!("\nhelp: each is at most {}", u32::MAX),
+                            None => String::new(),
+                        }
+                    ));
+                }
+                m.version = Some(v);
+            }
             ("name" | "namespace" | "version", None) => {
                 return Err(format!(
                     "`{}` in `[package]` must be text in double quotes, not `{value}`",
@@ -1363,11 +1422,20 @@ mod tests {
     /// What isn't read is refused by name (decision 0106).
     #[test]
     fn nothing_in_a_manifest_is_let_pass() {
-        let whole = "# all there is\n[package] # its name\nname = \"p\"\nnamespace = \"P\"\nversion = \"1.0\"\ncairn = \"0.0\"\n\n[run]\ngrant = [\"Net\"]\n[run.secrets]\nA = \"b.test\"\n[ test ]\ngrant = []\n[log]\nrelease = \"info\"\ncrumbs = 3\n[modules]\n\"m\" = \"./m.mjs\"\n";
+        let whole = "# all there is\n[package] # its name\nname = \"p\"\nnamespace = \"P\"\nversion = \"1.0.0\"\ncairn = \"0.0\"\n\n[run]\ngrant = [\"Net\"]\n[run.secrets]\nA = \"b.test\"\n[ test ]\ngrant = []\n[log]\nrelease = \"info\"\ncrumbs = 3\n[modules]\n\"m\" = \"./m.mjs\"\n";
         let m = manifest(whole).unwrap();
         assert_eq!((m.run_grant.len(), m.log_crumbs), (1, Some(3)));
         for (lines, says) in [
             ("uses = []", "limit nothing"),
+            // A version is three numbers, and the one meant is written out where it is clear
+            // (decision 0141).
+            ("version = \"1.2\"", "write `version = \"1.2.0\"`"),
+            ("version = \"v1.2.3\"", "write `version = \"1.2.3\"`"),
+            ("version = \"1.2.3-beta.1\"", "write `version = \"1.2.3\"`"),
+            ("version = \"01.2.3\"", "write `version = \"1.2.3\"`"),
+            ("version = \"1.2.3.4\"", "not `1.2.3.4`"),
+            ("version = \"99999999999.0.0\"", "not `99999999999.0.0`"),
+            ("version = \"\"", "not ``"),
             ("uses = [\"Net\"]", "limit nothing"),
             ("[dependencies]\nx = \"y\"", "isn't read yet"),
             ("[llm]", "a name of its own"),

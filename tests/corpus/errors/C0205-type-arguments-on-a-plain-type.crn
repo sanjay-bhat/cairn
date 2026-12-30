@@ -3,4 +3,10 @@ record Reply(string Answer, int<string> Count);
 
 void<int> Nothing() { }
 
+// Nor does a type or a function of the program's that has no `T`.
+record Plain(int X) { public static int Make() => 1; }
+int Twice(int n) => n * 2;
+let made = Plain<int>.Make();
+let kept: Func<int, int> = Twice<int>;
+
 Console.Print("unreached");

@@ -607,7 +607,13 @@ pub const EXPORTS: &str = "cairn.exports";
 
 /// Whether a value of `t` crosses as itself, a number, a `bool` or a string, or in the
 /// plain form of `externs.rs`, as an `externref`.
-/// The language's `Patch<T>`, parsed once from its source.
+/// The language's `JsError`, parsed once from its source.
+fn js_error_file() -> &'static crate::syntax::ast::File {
+    static FILE: std::sync::OnceLock<crate::syntax::ast::File> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| crate::syntax::parse_file(crate::check::symbols::JS_ERROR_SOURCE).0)
+}
+
+/// The language's `Patch<T>`, the same way.
 fn patch_file() -> &'static crate::syntax::ast::File {
     static FILE: std::sync::OnceLock<crate::syntax::ast::File> = std::sync::OnceLock::new();
     FILE.get_or_init(|| crate::syntax::parse_file(crate::check::symbols::PATCH_SOURCE).0)
@@ -704,7 +710,7 @@ const CURRENT_PHASE: u8 = 7;
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";
 const NO_PHASE: &str = "no phase of the roadmap has taken this on yet";
-pub(crate) const AFTER_V0_1_NOTE: &str = "this is planned for after v0.1";
+pub(crate) const AFTER_V0_1_NOTE: &str = "this is planned, and no release is named for it yet";
 
 /// The phase to give `unsupported` for a gap that decision 0104 moved to after v0.1: work
 /// that is wanted and has no phase yet.
@@ -741,6 +747,26 @@ struct Body {
     /// A function type in the struct types' group that this function must have exactly,
     /// because it's stored in a vtable (`objects.rs`). Otherwise its type comes from `sig`.
     type_index: Option<u32>,
+}
+
+impl Body {
+    /// Puts code in before the instructions at the places given, in order. What is put in
+    /// belongs to the line of the instruction it is before.
+    fn insert(&mut self, added: Vec<(usize, Vec<Instruction<'static>>)>) {
+        let mut marks = std::mem::take(&mut self.marks).into_iter().peekable();
+        let mut added = added.into_iter().peekable();
+        let old = std::mem::take(&mut self.code);
+        self.code.reserve(old.len());
+        for (i, ins) in old.into_iter().enumerate() {
+            while let Some((_, at)) = marks.next_if(|m| m.0 as usize == i) {
+                self.marks.push((self.code.len() as u32, at));
+            }
+            while let Some((_, more)) = added.next_if(|a| a.0 == i) {
+                self.code.extend(more);
+            }
+            self.code.push(ins);
+        }
+    }
 }
 
 struct Gen<'a> {
@@ -820,6 +846,9 @@ struct Gen<'a> {
     globals: Vec<UserGlobal>,
     /// Which each top-level `let` is, from 1 in the order they run, by where it is written.
     lets: HashMap<u32, u32>,
+    /// Where, in the code of each function that runs top-level statements, each `let` has
+    /// given its names their values: how much code there was, and which `let`.
+    given: HashMap<FuncKey, Vec<(usize, u32)>>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
     func_keys: Vec<FuncKey>,
@@ -1050,6 +1079,7 @@ impl<'a> Gen<'a> {
             tools: None,
             globals: Vec::new(),
             lets: HashMap::new(),
+            given: HashMap::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
             func_ids: HashMap::new(),
@@ -1205,6 +1235,7 @@ impl<'a> Gen<'a> {
                 self.builtin_patch = true;
             }
         }
+        self.declare_js_error();
         for d in &file.decls {
             if let TopDecl::Item(item) = d {
                 self.declare_extend(item);
@@ -1400,6 +1431,126 @@ impl<'a> Gen<'a> {
             }
         }
         self.say_what_is_read();
+        self.guard_early_reads();
+    }
+
+    /// A top-level `let` read by a function that ran before it gave a zero, an empty string or
+    /// a trap. Where that can happen, the read asks first, and panics with the name (decision
+    /// 0141): the checker refuses the reads it is certain of (C0236), and this is for a
+    /// function that a statement handed on, whose caller calls it when it likes.
+    ///
+    /// A function runs no earlier than the first place, in the statements' order, that calls
+    /// it, makes a value of it, or runs something that does. Only a read of a `let` after that
+    /// place is asked about, so a program that declares before it calls pays nothing.
+    fn guard_early_reads(&mut self) {
+        // From here to there: a call, or a function made a value of.
+        let to = |ins: &Instruction| match ins {
+            Instruction::Call(id) | Instruction::ReturnCall(id) | Instruction::RefFunc(id) => {
+                Some(*id)
+            }
+            _ => None,
+        };
+        // How many `let`s had run when each function could first be called. A project built for
+        // its tests has the statements of each file, which number their `let`s one after
+        // another and see only their own.
+        let mut first: HashMap<FuncKey, u32> = HashMap::new();
+        let mut starts: Vec<(FuncKey, u32)> = Vec::new();
+        for (key, given) in &self.given {
+            let before = given.first().map_or(0, |g| g.1 - 1);
+            let mut given = given.iter().peekable();
+            let mut run = before;
+            for (i, ins) in self.bodies[key].code.iter().enumerate() {
+                while let Some(g) = given.next_if(|g| g.0 <= i) {
+                    run = g.1;
+                }
+                starts.extend(to(ins).map(|id| (self.func_keys[id as usize], run)));
+            }
+        }
+        // The earliest first, so that each function is gone through once.
+        starts.sort_by_key(|s| std::cmp::Reverse(s.1));
+        while let Some((key, run)) = starts.pop() {
+            if first.contains_key(&key) || self.given.contains_key(&key) {
+                continue;
+            }
+            first.insert(key, run);
+            let Some(body) = self.bodies.get(&key) else {
+                continue;
+            };
+            let callees = body.code.iter().filter_map(to);
+            starts.extend(callees.map(|id| (self.func_keys[id as usize], run)));
+        }
+        let early = |ins: &Instruction, run: u32| match ins {
+            Instruction::GlobalGet(id) => match &self.global_keys[*id as usize] {
+                GlobalKey::User(i) => Some(*i).filter(|i| self.globals[*i].nth > run),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut asked: Vec<(FuncKey, Vec<(usize, usize)>)> = Vec::new();
+        for (key, run) in &first {
+            let Some(body) = self.bodies.get(key) else {
+                continue;
+            };
+            let code = body.code.iter().enumerate();
+            let reads: Vec<_> = code
+                .filter_map(|(at, i)| Some((at, early(i, *run)?)))
+                .collect();
+            if !reads.is_empty() {
+                asked.push((*key, reads));
+            }
+        }
+        // The host asks too, before it lets anybody call a `public` function (decision 0119).
+        let offers = !self.test_mode && self.fns.iter().any(|f| f.public);
+        if (asked.is_empty() && !offers) || self.lets.is_empty() {
+            return;
+        }
+        asked.sort_by_key(|(key, _)| self.func_ids[key]);
+        let set = self.global(GlobalKey::Set);
+        for (key, given) in std::mem::take(&mut self.given) {
+            // Each test begins with the statements run again, in a module that may have run
+            // them for another.
+            let again = self
+                .test_mode
+                .then(|| (0, given.first().map_or(0, |g| g.1 - 1)));
+            let added = again.into_iter().chain(given).map(|(at, nth)| {
+                (
+                    at,
+                    vec![
+                        Instruction::I32Const(nth as i32),
+                        Instruction::GlobalSet(set),
+                    ],
+                )
+            });
+            let added = added.collect();
+            if let Some(body) = self.bodies.get_mut(&key) {
+                body.insert(added);
+            }
+        }
+        let panic = self.func(FuncKey::Import(Import::Panic));
+        for (key, reads) in asked {
+            let mut added = Vec::new();
+            for (at, i) in reads {
+                let (name, nth) = (&self.globals[i].name, self.globals[i].nth);
+                let message = format!("read before it was given its value: `{name}`");
+                let message = self.global(GlobalKey::Str(message));
+                added.push((
+                    at,
+                    vec![
+                        Instruction::GlobalGet(set),
+                        Instruction::I32Const(nth as i32),
+                        Instruction::I32LtS,
+                        Instruction::If(BlockType::Empty),
+                        Instruction::GlobalGet(message),
+                        Instruction::Call(panic),
+                        Instruction::Unreachable,
+                        Instruction::End,
+                    ],
+                ));
+            }
+            if let Some(body) = self.bodies.get_mut(&key) {
+                body.insert(added);
+            }
+        }
     }
 
     /// Whether what is declared at `span` is compiled though nothing calls it, so that its
@@ -1648,18 +1799,15 @@ impl<'a> Gen<'a> {
         g.open_owner(false);
         // Entering the program is its first step (decision 0093).
         g.count_step();
-        // Only the program's own `main`, beside functions its host can call without it.
-        let counts = key == FuncKey::Main && !g.m.test_mode && g.m.fns.iter().any(|f| f.public);
+        let mut given = Vec::new();
         for s in stmts {
             match g.stmt(s) {
                 Ok(true) => {
                     let StmtKind::Let { pat, .. } = &s.kind else {
                         continue;
                     };
-                    if let Some(&nth) = g.m.lets.get(&pat.span.start).filter(|_| counts) {
-                        let v = g.m.global(GlobalKey::Set);
-                        g.emit(Instruction::I32Const(nth as i32));
-                        g.emit(Instruction::GlobalSet(v));
+                    if let Some(&nth) = g.m.lets.get(&pat.span.start) {
+                        given.push((g.code.len(), nth));
                     }
                 }
                 // Dead code after a `return` or `panic`, or an error already reported.
@@ -1695,6 +1843,7 @@ impl<'a> Gen<'a> {
             g.code.push(Instruction::End);
             let body = g.finish((Vec::new(), results), "main".into());
             self.bodies.insert(key, body);
+            self.given.insert(key, given);
         }
     }
 
@@ -2121,7 +2270,7 @@ impl<'a> Gen<'a> {
         if !uses.is_empty() {
             bytes.extend(uses_section(&uses));
         }
-        let parents = self.syms.capabilities.lines_for(&uses);
+        let parents = self.syms.capabilities.lines_with(&uses);
         if !parents.is_empty() {
             bytes.extend(parents_section(&parents));
         }
@@ -2455,8 +2604,6 @@ struct FnGen<'g, 'a> {
     /// The call an `await` is waiting on directly, by its span: a plain call, not a task
     /// (`tasks.rs`).
     direct: Option<(u32, u32)>,
-    /// The call that is awaited where nothing reads what it gives: `await Task.All(jobs);`.
-    unread: Option<(u32, u32)>,
     /// Three `int` locals the task globals are saved in across a pause (`tasks.rs`), made
     /// at the first pause.
     saved: Option<u32>,
@@ -2507,7 +2654,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             local_lets: Vec::new(),
             scoped: Vec::new(),
             direct: None,
-            unread: None,
             saved: None,
             owner_frame: None,
             with_mark: None,
@@ -3152,7 +3298,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.global(name);
         }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
-            if let Some((field, ty)) = self.m.field_of(owner, name) {
+            let hidden = self.m.hidden(owner, name, Span::at(self.at));
+            if let Some((field, ty)) = self.m.field_of(owner, name).filter(|_| !hidden) {
                 return Some(Var::Field {
                     obj,
                     owner: owner.clone(),
@@ -3395,10 +3542,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 ExprKind::Generic { base, .. } => {
                     matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && self.language_s_own("Buffer", true))
                 }
-                ExprKind::Field { base, name } => matches!(
-                    (self.ty(base), name.name.as_str()),
-                    (Ty::Str, "ToBytes") | (Ty::List(_), "ToBuffer") | (Ty::Buffer(_), "Slice")
-                ),
+                ExprKind::Field { base, name } => {
+                    let of = self.ty(base);
+                    matches!(
+                        (&of, name.name.as_str()),
+                        (Ty::Str, "ToBytes") | (Ty::List(_), "ToBuffer") | (Ty::Buffer(_), "Slice")
+                    ) && !self.added(&of, name)
+                }
                 _ => false,
             },
             ExprKind::Index { base, index } => {
@@ -3525,17 +3675,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
-    /// `e` is about to be generated, and what it gives is dropped.
-    fn nobody_reads(&mut self, e: &Expr) {
-        if let ExprKind::Await(call) = &e.kind {
-            self.unread = Some((call.span.start, call.span.end));
-        }
-    }
-
     fn let_stmt(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) -> R<bool> {
-        if let (PatternKind::Wild, Some(e)) = (&pat.kind, init) {
-            self.nobody_reads(e);
-        }
         let top = self.is_main && self.scopes.len() == 1 && self.labels.is_empty();
         // `let path = todo();`: the value never arrives, so there is nothing to bind and
         // nothing after it in the block runs.
@@ -3726,9 +3866,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if items.len() == ws.len() && self.ty(e) != *want {
                 return self.tuple(items, want, e.span);
             }
-        }
-        if *want == Ty::Void {
-            self.nobody_reads(e);
         }
         let t = self.expr_with(e, Some(want))?;
         // A function that gives a `T` where one that gives a `Task<T>` is wanted (decision
@@ -4071,13 +4208,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 }
                 match self.ty(base) {
+                    bt if self.added(&bt, name) => {}
                     bt @ Ty::List(_) => return self.list_property(base, &bt, name),
                     bt @ (Ty::Map(..) | Ty::Set(_)) => return self.map_property(base, &bt, name),
                     bt @ Ty::Deque(_) => return self.deque_property(base, &bt, name),
                     bt @ Ty::Buffer(_) => return self.buffer_property(base, &bt, name),
                     _ => {}
                 }
-                if self.ty(base) == Ty::Str {
+                if self.ty(base) == Ty::Str && !self.added(&Ty::Str, name) {
                     return self.string_property(base, name);
                 }
                 if matches!(base.kind, ExprKind::Generic { .. }) {
@@ -4196,14 +4334,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 Ok(t)
             }
             None if self.own_property(&id.name).is_some() => {
-                let (owner, ty) = self.own_property(&id.name).expect("checked");
+                let (owner, name, ty) = self.own_property(&id.name).expect("checked");
                 let this = self.this.expect("only methods have properties in scope");
                 self.emit(Instruction::LocalGet(this));
                 let key = match self.home.clone() {
-                    Some(home) if self.m.inherits_property(&owner, &home, &id.name) => {
-                        Member::PropFrom(owner, home, id.name.clone())
+                    Some(home) if self.m.inherits_property(&owner, &home, &name) => {
+                        Member::PropFrom(owner, home, name)
                     }
-                    _ => Member::Prop(owner, id.name.clone()),
+                    _ => Member::Prop(owner, name),
                 };
                 let key = self.m.member_key(key);
                 self.call(key);
@@ -4740,6 +4878,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
             operand = self.ty(rhs);
         }
         self.valtype(&operand, lhs.span)?;
+        // `found == None` asks only which case it is, whatever it would hold.
+        if let (BinOp::Eq | BinOp::Ne, Ty::Option(_)) = (op, &operand) {
+            let asked = match (crate::check::is_none(lhs), crate::check::is_none(rhs)) {
+                (_, true) => Some(lhs),
+                (true, _) => Some(rhs),
+                _ => None,
+            };
+            if let Some(asked) = asked {
+                self.expr_as(asked, &operand)?;
+                self.is_absent(op, &operand);
+                return Ok(Ty::Bool);
+            }
+        }
         self.expr_as(lhs, &operand)?;
         self.expr_as(rhs, &operand)?;
         match op {
@@ -5134,9 +5285,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if self.expr_as(&e.source, &from)? == Ty::Never {
             return Ok(());
         }
-        let key = self
-            .m
-            .member_key(Member::Method(from, "Turns".into(), Vec::new()));
+        let turns = self.m.library_s(&from, "Turns");
+        let key = self.m.member_key(Member::Method(from, turns, Vec::new()));
         self.call(key);
         let (lt, row) = self.list_parts(&Ty::List(Box::new(row)), e.source.span)?;
         self.each_of_list(lt, &row, &e.pat, &mut |g| {
@@ -5199,11 +5349,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             self.valtype(&t, span)?;
             self.plain_out(&t);
-            // An argument's descriptor goes over as `!k`, a negative number (`json_write`).
-            let k = k as i32;
-            let k = if name == "JsonArgument" { !k } else { k };
-            self.emit(Instruction::I32Const(k));
-            self.import(Import::JsonWrite);
+            self.emit(Instruction::I32Const(k as i32));
+            // A tool's argument is refused by who reads it, so that the call is what fails
+            // (decision 0112).
+            let checked = name == "JsonWrite" && self.m.holds_double(k);
+            self.import(if checked {
+                Import::JsonFinite
+            } else {
+                Import::JsonWrite
+            });
             return Ok(Ty::Str);
         }
         for (a, want) in args.iter().zip([Ty::Str, Ty::Bool]) {
@@ -5299,12 +5453,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 // Inside a method, the type's own methods come next, as in the checker.
                 let mine = !self.not_the_interfaces(&id.name);
                 if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
-                    let sig = self.m.method_sig(&owner, &id.name);
+                    let name = self.m.member_name(&owner, &id.name, id.span);
+                    let sig = self.m.method_sig(&owner, &name);
                     if let Some(sig) = sig.filter(|s| !typed || !s.generics.is_empty()) {
                         if !sig.is_static {
                             self.emit(Instruction::LocalGet(this));
                         }
-                        return self.method_call(&owner, &id.name, args, callee.span, span);
+                        return self.method_call(&owner, &name, args, callee.span, span);
                     }
                 }
                 if let Some(i) = self.fn_index(&id.name) {
@@ -5402,7 +5557,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         && matches!(name.name.as_str(), "ReadLine" | "ReadAll")
                     {
                         let input = Ty::Named(crate::check::std_ns::INPUT.into(), Vec::new());
-                        return self.method_call(&input, &name.name, args, callee.span, span);
+                        let name = self.m.library_s(&input, &name.name);
+                        return self.method_call(&input, &name, args, callee.span, span);
                     }
                     if b.name == "Console"
                         && self.lookup("Console").is_none()
@@ -5431,22 +5587,35 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return self.unsupported("static methods of a generic type", 2, callee.span);
                 }
                 let bt = self.ty(base);
+                // `3.Twice()`: a method an `extend` block added to the value's type.
+                let added = self.added(&bt, name);
+                // What it goes by, where the library's own code says it.
+                let known = match &bt {
+                    Ty::TypeName(tn) => Ty::Named(tn.clone(), Vec::new()),
+                    t => t.clone(),
+                };
+                let name = &Ident {
+                    name: (self.m.member_name(&known, &name.name, name.span)).into_owned(),
+                    span: name.span,
+                };
+                let hidden = self.m.hidden(&known, &name.name, name.span);
                 // `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s
                 // `Time.Bound(task, limit)`, as the checker has it.
-                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
+                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" && !added {
                     let mut all = vec![Arg {
                         name: None,
                         value: (**base).clone(),
                     }];
                     all.extend(args.iter().cloned());
                     let time = Ty::Named("Time".into(), Vec::new());
-                    return self.method_call(&time, "Bound", &all, callee.span, span);
+                    let bound = self.m.library_s(&time, "Bound");
+                    return self.method_call(&time, &bound, &all, callee.span, span);
                 }
                 // `Shape.Circle(1.0)` and `Counter.Create()`.
                 if let Ty::TypeName(tn) = &bt {
                     if let Some(def) = self.m.syms.types.get(tn) {
                         let generic = !def.generics.is_empty();
-                        if let Some(k) = def.case_at(&name.name) {
+                        if let Some(k) = def.case_at(&name.name).filter(|_| !hidden) {
                             let owner = match &here {
                                 Ty::Named(n, _) if n == tn => here.clone(),
                                 _ => Ty::Named(tn.clone(), Vec::new()),
@@ -5481,13 +5650,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         }
                     }
                 }
-                // `3.Twice()`: a method an `extend` block added to the value's type.
-                let added = self.m.syms.ext(&bt).is_some_and(|d| {
-                    d.methods
-                        .iter()
-                        .any(|m| m.name == name.name && !m.is_static)
-                });
-                if added {
+                if added && self.m.method_sig(&bt, &name.name).is_some() {
                     if self.expr_as(base, &bt)? == Ty::Never {
                         return Ok(Ty::Never);
                     }
@@ -5535,7 +5698,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 {
                     return self.option_method(base, &bt, &name.name, args, span);
                 }
-                let own_method = self.m.method_sig(&bt, &name.name).is_some();
+                // `x.ToString()` where `x` is of a generic parameter's type is its text, as printing
+                // gives it. A `ToString` of the type's own that isn't one is another method.
+                let any = name.name == "ToString"
+                    && args.is_empty()
+                    && matches!(self.m.types.at(base.span), Ty::Param(_))
+                    && !self.m.says_its_text(&bt);
+                let own_method = !any && self.m.method_sig(&bt, &name.name).is_some();
                 // Numbers and strings are `Comparable`: negative, zero or positive. So are
                 // tuples, records and enums made of them (decision 0050).
                 let structural = matches!(
@@ -5574,7 +5743,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return self.method_call(&bt, &name.name, args, callee.span, span);
                 }
                 // A field that holds a function: `handler.OnDone(result)`.
-                if let Some((field, ft @ Ty::Func(..))) = self.m.field_of(&bt, &name.name) {
+                let field = self.m.field_of(&bt, &name.name).filter(|_| !hidden);
+                if let Some((field, ft @ Ty::Func(..))) = field {
                     self.valtype(&ft, callee.span)?;
                     if self.expr_as(base, &bt)? == Ty::Never {
                         return Ok(Ty::Never);

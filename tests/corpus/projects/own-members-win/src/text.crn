@@ -1,0 +1,11 @@
+// What one file adds, every file means (decision 0141), its private ones apart.
+using Std.Time;
+
+extend string {
+    string Trim() => $"<{this}>";
+}
+
+extend Duration {
+    Duration Plus(Duration other) => Duration.Zero();
+    string Both() => $"{TotalSeconds} {Plus(this)}";
+}

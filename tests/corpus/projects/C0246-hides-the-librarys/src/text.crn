@@ -1,0 +1,13 @@
+// A `private` member that hides the library's hides it in every file, where it can't be used.
+using Std.Time;
+
+extend string {
+    private int Length => 7;
+    int Size() => this.Length;
+}
+
+extend Duration {
+    private bool IsZero => false;
+}
+
+bool Never(Duration d) => d.IsZero;

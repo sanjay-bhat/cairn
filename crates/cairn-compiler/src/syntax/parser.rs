@@ -1003,8 +1003,11 @@ impl<'a> Parser<'a> {
     fn attributes(&mut self) -> PResult<Vec<Attribute>> {
         let mut attrs = Vec::new();
         while self.at(P::LBracket) {
+            let open = self.span();
+            let first = attrs.len();
             self.bump();
             loop {
+                let before = self.prev_end();
                 let start = self.span();
                 let path = self.path()?;
                 let args = if self.at(P::LParen) {
@@ -1012,16 +1015,39 @@ impl<'a> Parser<'a> {
                 } else {
                     Vec::new()
                 };
+                let span = self.since(start);
+                // `, B` of `[A, B]`; the first of them is put right below.
+                let whole = Span::new(before as usize - 1, span.end as usize);
                 attrs.push(Attribute {
                     path,
                     args,
-                    span: self.since(start),
+                    span,
+                    whole,
                 });
                 if !self.eat(P::Comma) {
                     break;
                 }
             }
             self.expect(P::RBracket)?;
+            let end = match attrs.get(first + 1) {
+                Some(next) => next.span.start,
+                // The brackets, and the space up to what is next, if it is only space.
+                None => {
+                    let (from, to) = (self.prev_end(), self.span().start);
+                    let between = &self.src[(from - self.base) as usize..(to - self.base) as usize];
+                    if between.trim().is_empty() {
+                        to
+                    } else {
+                        from
+                    }
+                }
+            };
+            let start = if attrs.len() > first + 1 {
+                attrs[first].span.start
+            } else {
+                open.start
+            };
+            attrs[first].whole = Span::new(start as usize, end as usize);
         }
         Ok(attrs)
     }
@@ -1278,14 +1304,22 @@ impl<'a> Parser<'a> {
             Vec::new()
         };
         let mut where_clauses = Vec::new();
-        while self.eat_kw(Kw::Where) {
+        loop {
+            let before = self.prev_end();
+            if !self.eat_kw(Kw::Where) {
+                break;
+            }
             let param = self.ident()?;
             self.angle(P::Colon)?;
             let mut bounds = vec![self.ty()?];
             while self.eat(P::Comma) {
                 bounds.push(self.ty()?);
             }
-            where_clauses.push(WhereClause { param, bounds });
+            where_clauses.push(WhereClause {
+                param,
+                bounds,
+                whole: Span::new(before as usize, self.prev_end() as usize),
+            });
         }
         let body = if self.eat(P::FatArrow) {
             let e = self.expr()?;

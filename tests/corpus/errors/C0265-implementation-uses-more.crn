@@ -6,13 +6,13 @@ using Std.Http;
 
 interface Store {
     int Count(string table) uses Db.Read;
-    void Add(string table, string row) uses Db.Write;
+    void Add(string table, string row) uses Db;
     string Name();
 }
 
 interface Database {
     int Rows(string table) uses Db.Read;
-    void Insert(string table, string row) uses Db.Write;
+    void Insert(string table, string row) uses Db;
 }
 
 class Remote : Store {
@@ -25,8 +25,8 @@ class Remote : Store {
     // More than the interface allows: `Db` is all of it.
     int Count(string table) uses Db => db.Rows(table);
 
-    // `Db.Write` includes reading, so this is within it.
-    void Add(string table, string row) uses Db.Write {
+    // `Db` includes reading, so this is within it.
+    void Add(string table, string row) uses Db {
         if (db.Rows(table) < 100) {
             db.Insert(table, row);
         }

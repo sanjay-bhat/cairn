@@ -1,0 +1,48 @@
+// An attribute that Cairn knows, where nothing reads it (decision 0141). Each of these was
+// taken, and did nothing.
+
+// `[MustUse]` is asked of a type, and of a function outside any type.
+record Order(int Id) {
+    [MustUse("read it")]
+    public int Next() => Id + 1;
+}
+interface IPrinter { [MustUse] int Pages(); }
+[Js("send", module: "./post.js")]
+[MustUse]
+extern bool Send(int id) uses Ffi;
+[MustUse]
+void Quiet() { }
+
+// It takes one reason.
+[MustUse("first", "second")]
+int Reasons() => 1;
+[MustUse(why: "named")]
+int Named() => 1;
+
+// `[Allow]` is for a test, whatever the function uses.
+[Allow(Clock)]
+int Now() => 1;
+
+// `[Js]` says what an `extern` is.
+[Js("twice", module: "./math.js")]
+int Twice(int n) => n * 2;
+enum Side { [Js("left")] Left, Right }
+
+// Only the first of two was read.
+[Deprecated("use `Named`"), Deprecated("use `Reasons`")]
+int Old() => 1;
+[MustUse]
+[MustUse("why")]
+int Again() => 1;
+record Repo([Name("full_name")] [Name("fullName")] string FullName);
+[Js("Image", module: "./pictures.js")]
+[Js("Picture", module: "./pictures.js")]
+extern class Picture { extern int Width() uses Ffi; }
+
+// Each of these is read.
+[MustUse("an approval nobody checks approves nothing")]
+record Approval(bool Granted);
+[Deprecated("use `Named`"), MustUse]
+int Both() => 1;
+[Allow(Clock), Allow(Random)]
+test "read" { Assert.Equal(Twice(2), 4); }

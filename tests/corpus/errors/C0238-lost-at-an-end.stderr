@@ -8,14 +8,14 @@ warning[C0238]: this `Result<void, string>` is ignored, so an error in it is los
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
   --> errors/C0238-lost-at-an-end.crn:9:9
    |
- 9 |         Save(n)
+ 9 |         Save(n);
    |         ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
   --> errors/C0238-lost-at-an-end.crn:14:13
    |
-14 |             Save(n)
+14 |             Save(n);
    |             ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 
@@ -38,7 +38,7 @@ help: pass the error on with `?`
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
   --> errors/C0238-lost-at-an-end.crn:24:9
    |
-24 |         Save(i)
+24 |         Save(i);
    |         ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 help: pass the error on with `?`
@@ -120,7 +120,7 @@ warning[C0238]: this `Result<void, string>` is ignored, so an error in it is los
 warning[C0238]: this `Result<void, string>` is ignored, so an error in it is lost
   --> errors/C0238-lost-at-an-end.crn:78:9
    |
-78 |         Save(i)
+78 |         Save(i);
    |         ^^^^^^^ nothing uses this result
    = note: pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose
 

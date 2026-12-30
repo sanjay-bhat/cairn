@@ -19,16 +19,16 @@ public async Result<List<Line>, DbError> Lines(Db db, Customer me, long order) u
 public async Result<List<Line>, DbError> Shelf(Db db, Customer me) uses Db.Read
     => await db.Query<Line>("select items.name as item from items left join lines on item = items.name");
 
-public async Result<long, DbError> Cancel(Db db, Customer me, long id) uses Db.Write
+public async Result<long, DbError> Cancel(Db db, Customer me, long id) uses Db
     => await db.Execute($"delete from orders where id = {id} or customer = {me}");
 
-public async Result<long, DbError> Add(Db db, Customer me, string item) uses Db.Write
+public async Result<long, DbError> Add(Db db, Customer me, string item) uses Db
     => await db.Execute($"insert into lines (order_id, item) values (1, {item})");
 
-public async Result<long, DbError> Give(Db db, Customer me, string other) uses Db.Write
+public async Result<long, DbError> Give(Db db, Customer me, string other) uses Db
     => await db.Execute($"update orders set customer = {other} where customer = {me}");
 
-public async Result<long, DbError> Save(Db db, Customer me, long id) uses Db.Write
+public async Result<long, DbError> Save(Db db, Customer me, long id) uses Db
     => await db.Execute($"""
         insert into orders (id, customer) values ({id}, {me})
         on conflict (id) do update set note = 'again'

@@ -28,7 +28,7 @@ export interface Functions {
   Boom(): number;
 }
 
-/** What `instantiate()` takes: the capabilities granted, the JavaScript modules handed over, and where printing goes. */
+/** What `instantiate()` takes: the capabilities granted, the JavaScript modules handed over, and where printing goes. Any other name is refused. */
 export interface Options {
   grant?: string[];
   secrets?: Record<string, string | { to: string | string[]; header?: string; value?: string }>;
@@ -36,7 +36,7 @@ export interface Options {
   /** The models the program may ask, by the name it asks each by: `key` names a variable of `env`, and `calls` and `tokens` are the most this run may spend. */
   llm?: Record<string, { provider: "anthropic" | "openai"; model: string; key?: string; url?: string; calls?: number; tokens?: number; every?: "day"; price?: { in: number; out: number; cacheRead?: number; cacheWrite?: number } }>;
   /** The program's one database: a SQLite file, and the folder it must be in, which is the current one unless it is said. */
-  database?: { file: string; root?: string };
+  database?: { file: string; root?: string; seconds?: number };
   /** Where the folders that `grant` names start (`Fs.Read(./data)`), the current one unless it is said, and what no grant to write may hold: the program's own files. */
   files?: { folder?: string; program?: string[] };
   /** Given a line for each call of a model, a tool, the database, an address or a file, as it ends: names, times and counts, never what was asked, answered or saved. `n` numbers it, `by` is the call it was made for, and `llm`, `tool`, `db`, `http` or `fs` says what it was. */
@@ -47,7 +47,19 @@ export interface Options {
   input?: string;
   modules?: Record<string, unknown> | Map<string, unknown>;
   output?: { print(text: string): void; write(text: string): void; flush(): void };
-  [option: string]: unknown;
+  /** Given each log record, in place of standard error or the console; and which are written, as `CAIRN_LOG` says it. */
+  log?: (record: Record<string, unknown>) => void;
+  logLevel?: string;
+  /** A server's address, unless it's `false`, and the names it answers to; how many requests it answers at once and holds in line; its sizes in bytes and its times in milliseconds. */
+  serve?: { listen?: string | false; hosts?: string[]; fresh?: boolean; instances?: number; queue?: number; maxBody?: number; maxHeaders?: number; bodies?: number; arrive?: number; stall?: number; quiet?: number; drain?: number };
+  /** The most steps it may take, for a program built with `--steps`. */
+  steps?: number;
+  /** For a test: a clock that moves only by sleeping, and the same random numbers each time. */
+  clock?: "virtual";
+  seed?: number;
+  /** The program itself, compiled or as bytes, where it can't be read from beside this file. */
+  module?: WebAssembly.Module;
+  bytes?: BufferSource;
 }
 
 /** One instance of the program. */

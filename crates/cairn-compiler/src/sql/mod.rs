@@ -137,6 +137,9 @@ pub struct Param {
     /// The operator this is compared with, and what to write in its place for a value that
     /// can be null: `is` for `=`, `is not` for `<>`.
     pub null_safe: Option<(At, &'static str)>,
+    /// Straight in a date function, which counts seconds, or days without `'unixepoch'`: the
+    /// function, and whether it was told that. An `Instant` is milliseconds.
+    pub date: Option<(&'static str, bool)>,
 }
 
 /// A column of the rows a query gives.
@@ -387,9 +390,10 @@ fn check_text(schema: &Schema, text: &str) -> Result<Checked, Vec<SqlError>> {
         ast::Statement::Delete(_) => (Kind::Write, "delete"),
     };
     let owned = std::mem::take(&mut checker.owed);
+    let limits = std::mem::take(&mut checker.limits);
     let (params, tables) = checker.finish()?;
     let write = |span: Span| {
-        lx.write(span, |i| match params.get(i) {
+        lx.write(span, &limits, &|i| match params.get(i) {
             Some(p) if p.list => format!("(select value from json_each(?{}))", i + 1),
             _ => format!("?{}", i + 1),
         })

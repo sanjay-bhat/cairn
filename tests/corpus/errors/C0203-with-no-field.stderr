@@ -1,0 +1,41 @@
+error[C0203]: `Pounds` isn't a field of `Order`
+  --> errors/C0203-with-no-field.crn:12:28
+   |
+12 | let cheaper = order with { Pounds = 1 };
+   |                            ^^^^^^ `with` changes fields, and this is worked out from them
+   = note: `Order` has `Id`, `Pence`
+
+error[C0203]: `Shown` isn't a field of `Order`
+  --> errors/C0203-with-no-field.crn:13:26
+   |
+13 | let shown = order with { Shown = "2" };
+   |                          ^^^^^ `with` changes fields, and this is worked out from them
+   = note: `Order` has `Id`, `Pence`
+
+error[C0203]: `Free` isn't a field of `Order`
+  --> errors/C0203-with-no-field.crn:14:25
+   |
+14 | let free = order with { Free = true };
+   |                         ^^^^ `with` changes fields, and this is worked out from them
+   = note: `Order` has `Id`, `Pence`
+
+error[C0203]: `Order` has no member `Pense`
+  --> errors/C0203-with-no-field.crn:15:25
+   |
+15 | let typo = order with { Pense = 3 };
+   |                         ^^^^^ not declared on this type
+help: change it to `Pence`
+
+warning[C0324]: `ServerEvent` already has a member `Data`, and this one is used in its place
+  --> errors/C0203-with-no-field.crn:18:33
+   |
+18 | extend ServerEvent { public int Data => 4; }
+   |                                 ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Data`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+error[C0204]: expected `string`, found `int`
+  --> errors/C0203-with-no-field.crn:21:44
+   |
+21 | let wrong = ServerEvent("x") with { Data = 5 };
+   |                                            ^ this is `int`
+

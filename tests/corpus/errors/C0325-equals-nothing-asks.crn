@@ -1,0 +1,24 @@
+// C# asks a type for its `Equals` and its `GetHashCode`. Here `==`, a map and a set go by what a
+// value is made of, so these were compiled and never called (decision 0141).
+record Email(string Text) {
+    public bool Equals(Email other) => Text.ToLower() == other.Text.ToLower();
+    public int GetHashCode() => Text.Length;
+}
+
+class Session {
+    int id = 0;
+    bool Equals(Session other) => id == other.id;
+}
+
+interface IKey {
+    int GetHashCode();
+}
+
+enum Size { Small, Large }
+extend Size {
+    public bool Equals(Size other) => true;
+}
+
+extend List<int> {
+    bool Equals(List<int> other) => true;
+}

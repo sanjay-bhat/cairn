@@ -1,0 +1,98 @@
+warning[C0324]: `string` already has a member `Trim`, and this one is used in its place
+  --> run/own-members-win.crn:10:12
+   |
+10 |     string Trim() => $"<{this}>";
+   |            ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Trim`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `string` already has a member `Length`, and this one is used in its place
+  --> run/own-members-win.crn:11:9
+   |
+11 |     int Length => 7;
+   |         ^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Length`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `List<int>` already has a member `Count`, and this one is used in its place
+  --> run/own-members-win.crn:15:9
+   |
+15 |     int Count => 100;
+   |         ^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Count`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `List<int>` already has a member `Contains`, and this one is used in its place
+  --> run/own-members-win.crn:16:10
+   |
+16 |     bool Contains(int x) => x == 9;
+   |          ^^^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Contains`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `List<int>` already has a member `Add`, and this one is used in its place
+  --> run/own-members-win.crn:17:15
+   |
+17 |     List<int> Add(int x) => [x];
+   |               ^^^ hides the library's
+   = note: all of this program's code means this one by `.Add`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `int` already has a member `Parse`, and this one is used in its place
+  --> run/own-members-win.crn:22:17
+   |
+22 |     static int? Parse(string text) => Some(42);
+   |                 ^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Parse`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `int?` already has a member `Unwrap`, and this one is used in its place
+  --> run/own-members-win.crn:26:9
+   |
+26 |     int Unwrap() => 77;
+   |         ^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Unwrap`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Map<string, int>` already has a member `Get`, and this one is used in its place
+  --> run/own-members-win.crn:30:10
+   |
+30 |     int? Get(string key) => Some(3);
+   |          ^^^ hides the library's
+   = note: all of this program's code means this one by `.Get`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Task<int>` already has a member `WithTimeout`, and this one is used in its place
+  --> run/own-members-win.crn:34:9
+   |
+34 |     int WithTimeout(int x) => x * 2;
+   |         ^^^^^^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.WithTimeout`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Duration` already has a member `Plus`, and this one is used in its place
+  --> run/own-members-win.crn:63:14
+   |
+63 |     Duration Plus(Duration other) => Duration.Seconds(1000L);
+   |              ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Plus`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Duration` already has a member `Seconds`, and this one is used in its place
+  --> run/own-members-win.crn:64:21
+   |
+64 |     static Duration Seconds(long n) => Duration.Milliseconds(n);
+   |                     ^^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Seconds`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Duration` already has a member `TotalNanoseconds`, and this one is used in its place
+  --> run/own-members-win.crn:65:10
+   |
+65 |     long TotalNanoseconds => 5L;
+   |          ^^^^^^^^^^^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.TotalNanoseconds`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `ServerEvent` already has a member `Data`, and this one is used in its place
+  --> run/own-members-win.crn:77:12
+   |
+77 |     string Data => "mine";
+   |            ^^^^ hides the library's
+   = note: all of this program's code means this one by `.Data`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `HttpError` already has a member `Unreachable`, and this one is used in its place
+  --> run/own-members-win.crn:80:22
+   |
+80 |     static HttpError Unreachable(string why) => HttpError.TooManyRedirects(7);
+   |                      ^^^^^^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Unreachable`, its own body too: take it out if the library's does the same, or give it a name of its own
+

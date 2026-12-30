@@ -14,7 +14,7 @@ using Std.Ai;
 using Std.Json;
 using Std.Time;
 
-/// Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a
+/// Why an agent gave no answer. A later `0.2.x` may add a case, so a `match` on one needs a
 /// catch-all.
 public enum AgentError {
     /// It was still calling tools at the last of this many steps, each a question to the model.
@@ -80,14 +80,14 @@ record AgentSaid(string Id, string Tool, string Text, bool Failed);
 record AgentStep(string? User, string Raw, List<AgentSaid> Said);
 
 /// What `chat.Stream` gives as it comes: some more of what the model says, or the name of a
-/// tool that is being run, one of the program's own. A later `0.1.x` may add a case, so a
+/// tool that is being run, one of the program's own. A later `0.2.x` may add a case, so a
 /// `match` on one needs a catch-all.
 public enum ChatPart {
     Text(string Text),
     Tool(string Name),
 }
 
-/// A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
+/// A model with tools: `await Agent.Run<Answer>(letter, tools: [GetOrder, CancelOrder], outside: true)`.
 public opaque record Agent() {
     /// Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions
     /// to it. When it is done, it is asked once more, for its answer as a `T`. What a tool gives goes back to the model; so does its error, and arguments that
@@ -95,21 +95,23 @@ public opaque record Agent() {
     ///
     /// A tool that could change something runs freely until text from outside has come into
     /// the conversation: from a tool that uses more than the program's own database, or in
-    /// `prompt`, where `outside: true` says so. From then on each such call is given to
-    /// `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't
-    /// made.
+    /// `prompt`. From then on each such call is given to `approve` first, and isn't made
+    /// unless that gives `true`. With no `approve`, it isn't made.
+    ///
+    /// `outside` is said every time: `true` where somebody else wrote any of `prompt`, a
+    /// customer, a page or a letter, and `false` where it is all the program's own.
     ///
     /// An agent that a tool runs is part of the conversation the tool was called from: it
     /// begins with what that one has read, asks its own `approve`, and what it reads counts
     /// in both.
-    public static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+    public static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
         let chat = Chat(tools, system, model);
         let turn = (await chat.Reply(prompt, Chat.Form<T>(), false, maxSteps, outside, approve, maxTokens, timeout, ""))?;
         return Chat.Read<T>(turn.Text);
     }
 }
 
-/// A conversation as `Chat.Save` writes it. Every later `0.1.x` reads version 1.
+/// A conversation as `Chat.Save` writes it. Every later `0.2.x` reads version 1.
 record ChatSaved(string Cairn, int Version, string Model, string System, string Told, bool Outside, List<AgentStep> Steps);
 
 /// What says which version a saved conversation is.
@@ -148,11 +150,12 @@ public class Chat {
         this.Told = Host.JsonWrite(tools.Select(t => AgentTool(t.Name, t.About, t.Schema)));
     }
 
-    /// Asks for a `T`, as `Agent.Run` does, with all that was said before.
+    /// Asks for a `T`, as `Agent.Run` does, with all that was said before. `outside` says
+    /// whether somebody else wrote any of `prompt`; what an earlier question brought stays in.
     ///
     /// One question at a time: asked before the last was answered, it takes that one's place,
     /// which ends in an error.
-    public async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+    public async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
         let turn = (await this.Reply(prompt, Chat.Form<T>(), true, maxSteps, outside, approve, maxTokens, timeout, ""))?;
         let answer = Chat.Read<T>(turn.Text)?;
         this.Steps.Add(AgentStep(None, turn.Raw, []));
@@ -160,18 +163,18 @@ public class Chat {
     }
 
     /// Asks for text, and gives it as the model wrote it.
-    public async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+    public async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
         return await this.Said(prompt, maxSteps, outside, approve, maxTokens, timeout, "");
     }
 
     /// Asks for text, as `Text` does, and gives it as the model writes it, with each tool it
-    /// has run on the way: `await foreach (part in chat.Stream("Where is order 12?")) { ... }`.
+    /// has run on the way: `await foreach (part in chat.Stream(letter, outside: true)) { ... }`.
     ///
     /// What a model says before it calls a tool is in it too. An answer that ends early ends
     /// in an `Err`, with the whole words that came before; without one, it is whole, and the
     /// conversation has it. The question is sent when the first of it is waited for, and
     /// leaving the loop stops it.
-    public async Stream<Result<ChatPart, AgentError>> Stream(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
+    public async Stream<Result<ChatPart, AgentError>> Stream(string prompt, int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent {
         let place = HostAgentPieces();
         let asked = this.Streamed(place, prompt, maxSteps, outside, approve, maxTokens, timeout);
         while (await HostAgentPiece(place) is Some(piece)) {

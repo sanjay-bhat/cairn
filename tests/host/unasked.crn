@@ -6,7 +6,7 @@ uses Net;
 
 public async string Read(string url) uses Net {
     match await Http.Get(url) {
-        Ok(got) => { return $"{got.Status} {got.Text()} [content-length {got.Header("content-length")}]"; }
+        Ok(got) => { return $"{got.StatusCode} {got.Text()} [content-length {got.Header("content-length")}]"; }
         Err(e) => { return $"{e}"; }
     }
 }

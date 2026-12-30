@@ -1,0 +1,31 @@
+error[C0246]: `string.Length` is private to src/text.crn
+  --> src/main.crn:4:24
+   |
+ 4 | Console.Print($"{"abc".Length} {Duration.Zero().IsZero}");
+   |                        ^^^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+   = note: it is used in place of the library's `Length`, in every file: give it a name of its own there, and this is the library's again
+
+error[C0246]: `Duration.IsZero` is private to src/text.crn
+  --> src/main.crn:4:49
+   |
+ 4 | Console.Print($"{"abc".Length} {Duration.Zero().IsZero}");
+   |                                                 ^^^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+   = note: it is used in place of the library's `IsZero`, in every file: give it a name of its own there, and this is the library's again
+
+warning[C0324]: `string` already has a member `Length`, and this one is used in its place
+  --> src/text.crn:5:17
+   |
+ 5 |     private int Length => 7;
+   |                 ^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.Length`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+warning[C0324]: `Duration` already has a member `IsZero`, and this one is used in its place
+  --> src/text.crn:10:18
+   |
+10 |     private bool IsZero => false;
+   |                  ^^^^^^ hides the library's
+   = note: all of this program's code means this one by `.IsZero`, its own body too: take it out if the library's does the same, or give it a name of its own
+
+Checked 2 files: 2 errors, 2 warnings.

@@ -34,7 +34,7 @@ async Result<int, HttpError> Count(HttpStream answer) {
 }
 
 let lines = Response.Lines(Words()).WithHeader("X-Kind", "words").Received();
-Console.Print($"{lines.Status} {lines.Ok} {lines.Header("Content-Type")} {lines.Header("x-kind")}");
+Console.Print($"{lines.StatusCode} {lines.Ok} {lines.Header("Content-Type")} {lines.Header("x-kind")}");
 Console.Print(await Count(lines));
 
 await foreach (item in Response.Events(Tokens()).Received().Events()) {
@@ -53,4 +53,4 @@ raw[2] = byte(8);
 let back = (await Response.Bytes(raw).Received().Collect()).Unwrap().Bytes();
 Console.Print($"{back.Count} {back[0]} {back[1]} {back[2]}");
 let created = (await Response.Text("made").WithStatus(201).Received().Collect()).Unwrap();
-Console.Print($"{created.Status} {created.Text()}");
+Console.Print($"{created.StatusCode} {created.Text()}");

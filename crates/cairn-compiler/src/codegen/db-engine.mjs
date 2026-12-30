@@ -75,7 +75,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       if (e.errcode === undefined && e.code === "ERR_INVALID_ARG_VALUE") throw refused("isn't a `select`, `insert`, `update` or `delete`");
       if (e.errcode === 23) throw refused("does something this run isn't granted, or no program may");
       const why = dbFailure(e);
-      throw why.name === "Failed" ? refused(`can't be prepared: ${dbSays(e)}`) : why.name === "TooLarge" ? refused("is too long") : why;
+      throw why.name === "Failed" ? refused(`can't be prepared: ${dbSays(e)}`) : why.name === "TooManyBytes" ? refused("is too long") : why;
     }
     const { table } = seen;
     seen = null;
@@ -90,6 +90,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
     if (tooFar(made, count + 1) !== 25 || (count > 0 && tooFar(made, count) !== 18)) throw refused("has other parameters than the program says");
     s.made = made;
     s.table = table;
+    s.held = / limit[ (]+case when \(/.test(s.sql);
   };
   const tooFar = (made, place) => {
     const values = Array(place).fill(null);
@@ -160,12 +161,12 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       while (out.length < most) {
         const { done, value } = it.next();
         if (done) break;
-        if (out.length === DB_ROWS) throw dbError("TooLarge", `${DB_ROWS}`);
+        if (out.length === DB_ROWS) throw dbError("TooManyRows", `${DB_ROWS}`);
         let text = "";
         for (let i = 0; i < s.columns.length; i++) {
           const piece = s.columns[i].before + dbWrite(s.columns[i], value[i]);
           bytes += dbBytes(piece);
-          if (bytes > DB_BYTES) throw dbError("TooLarge", `${DB_BYTES}`);
+          if (bytes > DB_BYTES) throw dbError("TooManyBytes", `${DB_BYTES}`);
           text += piece;
         }
         bytes += 2;
@@ -231,7 +232,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       if (!s.writes) throw dbRefused("that statement changes nothing");
       return run(s, text, (values) => BigInt(apply(s.made.run, s.made, values).changes));
     },
-    // With `Db.Write` the lock is taken at once: a transaction that read first and then wrote
+    // With `Db` the lock is taken at once: a transaction that read first and then wrote
     // could find another had written between, and no wait would mend that.
     begin: (depth) => c.exec(depth > 1 ? `savepoint cairn_${depth - 1}` : reads ? "begin" : "begin immediate"),
     commit: (depth) => c.exec(depth === 1 ? "commit" : `release cairn_${depth - 1}`),
@@ -239,8 +240,8 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       if (c.made.isTransaction) c.exec(depth === 1 ? "rollback" : `rollback to cairn_${depth - 1}; release cairn_${depth - 1}`);
     },
   };
-  const explain = (e, table) => {
-    const why = dbFailure(e, table);
+  const explain = (e, s) => {
+    const why = dbFailure(e, s?.table, s?.held);
     // Prepared once already, so if it can't be read now the tables aren't the same.
     if (e?.errcode === 1) {
       try {
@@ -256,7 +257,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       try {
         return await does[what](i, text);
       } catch (e) {
-        throw explain(e, text === undefined ? undefined : section.statements[i]?.table);
+        throw explain(e, text === undefined ? undefined : section.statements[i]);
       }
     },
     // Whether a transaction is open: some failures end the whole of one.

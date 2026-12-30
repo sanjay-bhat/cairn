@@ -1,0 +1,14 @@
+error[C0229]: `==` needs `T` to be `Equatable`
+  --> errors/C0229-a-name-of-the-languages.crn:5:27
+   |
+ 5 | bool Same<T>(T a, T b) => a == b;
+   |                           ^^^^^^ `T` could be any type
+   = note: a `where` here can't ask for it, since a type of this program is called `Equatable`: give that one another name
+
+error[C0229]: a `Set` needs `T` to be `Hashable`
+  --> errors/C0229-a-name-of-the-languages.crn:6:34
+   |
+ 6 | int Count<T>(List<T> all) => all.ToSet().Count;
+   |                                  ^^^^^ `T` could be any type
+   = note: a `where` here can't ask for it, since a type of this program is called `Hashable`: give that one another name
+

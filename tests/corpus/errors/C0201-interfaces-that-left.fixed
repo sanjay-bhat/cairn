@@ -1,0 +1,20 @@
+// `Display`, `Iterable` and `Schema` were names of the language's that nothing called, so a type
+// could say that it was one and nothing came of it. They left with `0.2` (decision 0141).
+record Point(int X, int Y) {
+    public string ToDisplay() => $"({X}, {Y})";
+}
+string Shown<T>(T value) where T : Display => value.ToDisplay();
+
+interface INamed {
+    string Name();
+}
+
+record Bag(List<int> Things) : INamed {
+    public string Name() => "bag";
+}
+int Total(Iterable<int> xs) => 0;
+
+record Invoice(int Cents) : INamed {
+    public string Name() => "invoice";
+}
+string Asked<T>(T value) where T : Schema => "";

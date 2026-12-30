@@ -44,8 +44,7 @@ pub struct Project<'a> {
 
 /// Whether a grant covers a capability: `Db` covers `Db.Read`.
 pub fn covers(granted: &str, capability: &str) -> bool {
-    // The compiler's own rule, so a grant means what a `uses` clause does: the dot rule, and
-    // `Db.Write`, which includes reading, covers `Db.Read` (chapter 3).
+    // The compiler's own rule, so a grant means what a `uses` clause does (chapter 3).
     // `Net(api.example.com)` and `Env(PORT)` give their capability, for what they name
     // (decision 0100); which that is, the loader holds each call to.
     let granted = granted.split_once('(').map_or(granted, |(name, _)| name);
@@ -208,6 +207,32 @@ pub fn test_unit(
             )]),
         },
     }
+}
+
+/// What is wrong with a grant typed for these tests: a name that is no capability, the
+/// language's or one that any of the files or their projects declares (decision 0143).
+pub fn unplaced(
+    granted: &[String],
+    files: &[String],
+    projects: &[Result<Project, String>],
+    read: &Read,
+) -> Option<String> {
+    let mut declared = crate::check::ty::Declared::default();
+    // Every grant is the language's, but for a few: then no file is read for it.
+    crate::manifest::unplaced(granted, &declared)?;
+    let members = projects.iter().flatten().flat_map(|p| &p.layout.members);
+    for path in files.iter().chain(members.map(|m| &m.path)) {
+        let Ok(text) = read(path) else { continue };
+        if text.contains("capability") {
+            let file = crate::syntax::parse_file(&text).0;
+            for one in crate::check::symbols::capabilities(&file, &mut Vec::new()).0 {
+                if !declared.0.contains(&one) {
+                    declared.0.push(one);
+                }
+            }
+        }
+    }
+    crate::manifest::unplaced(granted, &declared)
 }
 
 /// Tests every file named, in order (decision 0024): each step of `units`.
@@ -391,7 +416,7 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
             })
             .collect();
         out.truncate(out.trim_end().len() - 1);
-        out.push_str(&format!(",\"unused_recordings\":[{}]}}\n", list.join(",")));
+        out.push_str(&format!(",\"unusedRecordings\":[{}]}}\n", list.join(",")));
     }
     let evals: usize = results
         .iter()
@@ -402,7 +427,7 @@ pub fn report(results: &[(String, FileResult)], files: usize, json: bool) -> (St
         .sum();
     if json && evals > 0 {
         out.truncate(out.trim_end().len() - 1);
-        out.push_str(&format!(",\"evals_not_run\":{evals}}}\n"));
+        out.push_str(&format!(",\"evalsNotRun\":{evals}}}\n"));
     }
     if !json {
         for (file, lines) in &unused {
@@ -1419,6 +1444,8 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
 
 fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) {
     let (mut passed, mut failed, mut broken) = (0, 0, 0);
+    // A file that can't be compiled yet doesn't build either, and says so under `skipped`.
+    let mut skipped = 0;
     let mut file_parts = Vec::new();
     for (path, result) in files {
         let mut tests_json = Vec::new();
@@ -1429,6 +1456,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                 error = format!(",\"error\":{}", json_str(messages.trim_end()));
             }
             FileResult::Skipped(what) => {
+                skipped += 1;
                 error = format!(",\"skipped\":{}", json_str(what));
             }
             FileResult::Unused(_) | FileResult::Evaluated(_) | FileResult::Evals(_) => continue,
@@ -1437,7 +1465,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                     if let Some(needs) = &t.not_run {
                         let caps: Vec<String> = names(needs).iter().map(|c| json_str(c)).collect();
                         tests_json.push(format!(
-                            "{{\"name\":{},\"line\":{},\"status\":\"not_run\",\"needs\":[{}]}}",
+                            "{{\"name\":{},\"line\":{},\"status\":\"notRun\",\"needs\":[{}]}}",
                             json_str(&t.name),
                             t.line,
                             caps.join(",")
@@ -1489,7 +1517,8 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
     }
     (
         format!(
-            "{{\"passed\":{passed},\"failed\":{failed},\"broken\":{broken},\"not_run\":{},\"files\":[{}]}}\n",
+            "{{\"passed\":{passed},\"failed\":{failed},\"broken\":{},\"notRun\":{},\"files\":[{}]}}\n",
+            broken + skipped,
             not_run(files).0,
             file_parts.join(",")
         ),
@@ -1503,8 +1532,6 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
 mod tests {
     use super::*;
 
-    /// A grant covers as a `uses` clause does (chapter 3): the dot rule, and `Db.Write`,
-    /// which includes reading, for `Db.Read`; never the other way round.
     /// What a project says goes into the runner once, as text, whatever it says: the name of a
     /// place in the runner's own text among it, which was filled in a second time.
     #[test]
@@ -1571,11 +1598,11 @@ mod tests {
         );
     }
 
+    /// A grant covers as a `uses` clause does (chapter 3): the dot rule, and never the other
+    /// way round.
     #[test]
     fn a_grant_covers_as_the_compiler_does() {
         assert!(covers("Db", "Db.Read"));
-        assert!(covers("Db.Write", "Db.Read"));
-        assert!(!covers("Db.Read", "Db.Write"));
         assert!(!covers("Db.Read", "Db"));
         assert!(!covers("Net", "Network"));
         assert!(covers("Tracker", "Tracker.Search"));

@@ -147,7 +147,7 @@ pub fn why_command(args: &[String]) -> Outcome {
                         n.module.as_deref().map_or(Value::Null, Value::from),
                     ),
                     (
-                        "reachedFrom",
+                        "calledBy",
                         from.iter().map(chain_json).collect::<Vec<_>>().into(),
                     ),
                 ])
@@ -155,7 +155,7 @@ pub fn why_command(args: &[String]) -> Outcome {
             .collect();
         let v = obj([
             ("capability", capability.as_str().into()),
-            ("needs", needs.into()),
+            ("declarations", needs.into()),
         ]);
         return Outcome::ok(v.to_json() + "\n");
     }
@@ -229,7 +229,7 @@ fn why_rests(loaded: &Loaded, kind: &str, json: bool) -> Outcome {
                     ("line", p.line.into()),
                     ("code", p.code.as_str().into()),
                     (
-                        "reachedFrom",
+                        "calledBy",
                         from.iter().map(chain_json).collect::<Vec<_>>().into(),
                     ),
                 ])

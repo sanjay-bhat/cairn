@@ -12,9 +12,10 @@
 //! not that namespace. One the namespace was given in a later release (`ADDED`) only gives
 //! way: a program that was there first goes on opening the namespace (`docs/promises.md`).
 
+use std::borrow::Cow;
 use std::sync::{Mutex, OnceLock};
 
-use crate::check::symbols::suggest;
+use crate::check::symbols::{suggest, TypeDef};
 use crate::check::ty::Ty;
 use crate::diag::{file_base, Diagnostic, Edit, Span, MAX_USER_FILES};
 use crate::syntax::ast::{File, FnBody, ItemKind, TopDecl};
@@ -236,7 +237,7 @@ pub static NAMESPACES: [Namespace; COUNT] = [
         path: "Std.Crypto",
         file: FIRST_FILE + 4,
         src: include_str!("../std/crypto.crn"),
-        names: &["Crypto", "CryptoError", "PublicKey", "P256PublicKey"],
+        names: &["Crypto", "CryptoError", "Ed25519PublicKey", "P256PublicKey"],
         always: false,
     },
     Namespace {
@@ -419,30 +420,64 @@ pub fn asks_for(at: Span, name: &str) -> bool {
     of_span(at).is_some_and(|ns| ASKS_FOR.contains(&(ns.path, name)))
 }
 
-/// The library's types that may gain members in a `0.1.x` (decision 0114), so a program may
-/// not add its own to them: `extend` on one is C0307. A type of the program's own that has
-/// one of these names is its own to extend.
-pub const MAY_GROW: &[&str] = &[
-    "Llm",
-    "LlmUsed",
-    "ModelError",
-    "Db",
-    "DbError",
-    "Sql",
-    "Agent",
-    "AgentError",
-    "Chat",
-    "ChatPart",
-    "Tool",
-    "ToolCall",
-    "Mcp",
-    "Dataset",
-    "Score",
+/// What `0.2` calls by another name (decision 0141): a type's case or member, or with no type
+/// before it, a type. One with no single new name says what it became.
+const RENAMED: &[(&str, &str, &str, &str)] = &[
+    ("ModelError", "Spent", "BudgetExceeded", ""),
+    ("ToolError", "Malformed", "Mismatch", ""),
+    ("HttpError", "Decode", "Mismatch", ""),
+    ("HttpResponse", "Status", "StatusCode", ""),
+    ("HttpStream", "Status", "StatusCode", ""),
+    (
+        "DbError",
+        "TooLarge",
+        "",
+        "`TooManyRows`, `TooManyBytes` or `TooMuchMemory`, each with its limit",
+    ),
+    (
+        "",
+        "PublicKey",
+        "Ed25519PublicKey",
+        "`Ed25519PublicKey.ImportRaw(bytes)` makes one, and gives a `Result`: it checks the length",
+    ),
 ];
 
-/// Whether the type `name`, declared at `at`, is one of `MAY_GROW`.
-pub fn may_grow(at: Span, name: &str) -> bool {
-    is_std(at) && MAY_GROW.contains(&name)
+/// The error of an old name of the library's: `old`, written at `at`, of the type `of`, which
+/// is declared at the place beside it.
+pub fn renamed(of: Option<(&str, Span)>, old: &str, at: Span) -> Option<Diagnostic> {
+    let ty = match of {
+        Some((ty, declared)) if is_std(declared) => ty,
+        Some(_) => return None,
+        None => "",
+    };
+    let (.., new, note) = RENAMED.iter().find(|r| (r.0, r.1) == (ty, old))?;
+    let (code, what) = match ty {
+        "" => ("C0201", format!("`{old}`")),
+        _ => ("C0203", format!("`{ty}.{old}`")),
+    };
+    if new.is_empty() {
+        return Some(
+            Diagnostic::error(code, format!("there is no {what} since `0.2`"), at)
+                .with_label(format!("it is {note}")),
+        );
+    }
+    let d = Diagnostic::error(
+        code,
+        format!("there is no {what} since `0.2`: write `{new}`"),
+        at,
+    )
+    .with_label("its name in a `0.1`")
+    .with_certain_fix(
+        format!("change it to `{new}`"),
+        vec![Edit {
+            span: at,
+            replacement: new.to_string(),
+        }],
+    );
+    Some(match *note {
+        "" => d,
+        note => d.with_note(note),
+    })
 }
 
 /// The methods, and the class whose constructor, whose `model` is a name the host gives one
@@ -594,8 +629,19 @@ pub fn declaring(name: &str) -> Option<&'static Namespace> {
 /// How the name of a type or function of the library's begins where no program can say it.
 pub const UNSAID: &str = "the library's ";
 
-fn unsaid(name: &str) -> String {
+pub fn unsaid(name: &str) -> String {
     format!("{UNSAID}{name}")
+}
+
+/// What the member `name` of `def` goes by for code written at `at`: the library's own code
+/// means the library's member, whatever a program added by that name (`TypeDef::own`).
+pub fn theirs<'a>(def: &TypeDef, name: &'a str, at: Span) -> Cow<'a, str> {
+    match is_std(at) && def.own.contains(name) {
+        true if def.method(&unsaid(name)).is_some() || def.property(&unsaid(name)).is_some() => {
+            Cow::Owned(unsaid(name))
+        }
+        _ => Cow::Borrowed(name),
+    }
 }
 
 /// A type as a program would write it: one of the library's that gave way to the program's own
@@ -914,6 +960,65 @@ pub fn joined(file: &File, used: &[&Namespace]) -> File {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::syntax::ast::TypeKind;
+
+    /// The records a program can read the fields of, with the fields they had when `0.2` came
+    /// out. **Never change a line of it**: a field that is added goes last and is optional,
+    /// `int? Extra = None`, so that what makes one still builds and JSON written before still
+    /// reads (decision 0141). A new record gets a line of its own.
+    const RECORDS: &[(&str, &[&str])] = &[
+        ("Click", &["X", "Y", "Shift", "Ctrl", "Alt", "Meta"]),
+        ("FileInfo", &["Size", "Changed", "IsFolder"]),
+        ("FolderEntry", &["Name", "IsFolder"]),
+        ("JsonError", &["Path", "Wanted", "Found"]),
+        ("KeyPress", &["Key", "Shift", "Ctrl", "Alt", "Meta"]),
+        ("LlmUsed", &["Calls", "Tokens", "Dollars"]),
+        ("ServerEvent", &["Data", "Event", "Id"]),
+        ("Submit", &["Names", "Values"]),
+        ("TimedOut", &["After"]),
+        ("ToolCall", &["Tool", "Arguments"]),
+    ];
+
+    #[test]
+    fn a_record_of_the_librarys_grows_at_its_end() {
+        let mut found = Vec::new();
+        for ns in &NAMESPACES {
+            for decl in &parsed(ns).decls {
+                let TopDecl::Item(item) = decl else { continue };
+                let ItemKind::Record(r) = &item.kind else {
+                    continue;
+                };
+                if !item.public || item.opaque {
+                    continue;
+                }
+                let name = r.name.name.as_str();
+                found.push(name.to_string());
+                let Some((_, had)) = RECORDS.iter().find(|(n, _)| *n == name) else {
+                    panic!("`{name}` is new: give it a line in RECORDS, with its fields");
+                };
+                let now: Vec<&str> = r.params.iter().map(|p| p.name.name.as_str()).collect();
+                assert_eq!(&now[..had.len()], *had, "the fields `{name}` came with");
+                for added in &r.params[had.len()..] {
+                    let field = &added.name.name;
+                    let optional = (added.ty.as_ref())
+                        .is_some_and(|t| matches!(t.kind, TypeKind::Optional(_)));
+                    assert!(
+                        optional && added.default.is_some(),
+                        "`{name}.{field}` has to be optional, with `= None`"
+                    );
+                }
+            }
+        }
+        found.sort();
+        let listed: Vec<&str> = RECORDS.iter().map(|(n, _)| *n).collect();
+        assert_eq!(found, listed, "a record that went away");
+        // The language's own.
+        let error = super::super::symbols::js_error_def();
+        let ctor = error.ctor.unwrap();
+        assert_eq!(ctor[0].name, "Name");
+        assert_eq!(ctor[1].name, "Message");
+        assert!(ctor[2..].iter().all(|p| p.default.is_some()));
+    }
 
     /// A `using` under `Std` opens a namespace that is there, or says which kind of missing
     /// it is.

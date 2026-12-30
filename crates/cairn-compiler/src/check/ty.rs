@@ -25,12 +25,26 @@ pub const CAPABILITIES: &[&str] = &[
     "Ffi",
     "Db",
     "Db.Read",
-    "Db.Write",
     "EveryOwner",
     "Tool",
     "Reveal",
     "Stdin",
 ];
+
+/// Capabilities that there were, each with what a program writes instead and why (decision
+/// 0141).
+pub const GONE: &[(&str, &str, &str)] = &[(
+    "Db.Write",
+    "Db",
+    "`Db` reads and writes, and `Db.Read` only reads. Nothing can be held to writing alone: how many rows an `update` changed says what was there",
+)];
+
+/// What is written instead of a capability that is gone. It has had its error, and stands for
+/// this in the rest of the check, so that nothing more is said of it.
+pub fn instead_of(name: &str) -> Option<String> {
+    let found = GONE.iter().find(|(gone, ..)| *gone == name)?;
+    Some(found.1.to_string())
+}
 
 /// Capabilities that came after v0.1.0, each with the namespace that came with it, if one
 /// did. A project may have had a group of that name, `Agent.Mine`, and its own names win over
@@ -80,16 +94,28 @@ impl Declared {
             .filter_map(|n| self.parent(n).map(|p| format!("{n} {p}")))
             .collect()
     }
+
+    /// The same for a whole module, which declares `uses`: those, and each one the project
+    /// declares, so that a grant of one the program doesn't use is told from a misspelt one
+    /// (decision 0143).
+    pub fn lines_with(&self, uses: &[String]) -> Vec<String> {
+        let mut lines = self.lines_for(uses);
+        for line in self.lines_for(self.0.iter().map(|(n, _)| n)) {
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        lines
+    }
 }
 
 /// Does holding `have` allow what needs `need`? The same capability, or a wider one: `Db`
-/// covers `Db.Read`, and `Db.Write` includes reading (chapter 3).
+/// covers `Db.Read` (chapter 3).
 pub fn covers(have: &str, need: &str) -> bool {
     have == need
         || need
             .strip_prefix(have)
             .is_some_and(|rest| rest.starts_with('.'))
-        || (have == "Db.Write" && need == "Db.Read")
 }
 
 /// What a function type says of capabilities (chapter 3, decision 0048): what a call of
@@ -336,6 +362,11 @@ impl Ty {
         }
     }
 
+    /// Does the type parameter `p` appear anywhere in this type?
+    pub fn names_param(&self, p: &str) -> bool {
+        matches!(self, Ty::Param(n) if n == p) || self.parts().into_iter().any(|t| t.names_param(p))
+    }
+
     /// Does a type parameter (`T`) appear anywhere in this type?
     pub fn has_param(&self) -> bool {
         matches!(self, Ty::Param(_)) || self.parts().into_iter().any(Ty::has_param)
@@ -467,12 +498,9 @@ pub const STD_TYPES: &[&str] = &[
     "Bytes",
     "Comparable",
     "Deque",
-    "Display",
     "Equatable",
     "From",
     "Hashable",
-    "Iterable",
-    "Schema",
 ];
 
 /// Standard-library values: namespaces and functions with no signatures yet.

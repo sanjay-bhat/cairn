@@ -1,0 +1,22 @@
+// `private` says that a `CompareTo` isn't meant for the language, so nothing puts the type in order
+// by it, and by its parts it would be another order than the one that is written there.
+record Rank(int N) {
+    private int CompareTo(Rank other) => other.N - N;
+    public bool Before(Rank other) => CompareTo(other) < 0;
+}
+
+record Seat(string Row, Rank Rank);
+
+record Level(int N) : Comparable<Level> {
+    private int CompareTo(Level other) => N - other.N;
+}
+
+var ranks = [Rank(1), Rank(2)];
+ranks.Sort();
+Console.Print(Rank(1) < Rank(2));
+Console.Print([Seat("a", Rank(1))].Max());
+Console.Print(Rank(1).CompareTo(Rank(2)));
+Console.Print(Rank(1).Before(Rank(2)));
+
+T Larger<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
+Console.Print(Larger(Rank(1), Rank(2)));

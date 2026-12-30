@@ -2076,13 +2076,13 @@ mod tests {
             "src/shapes/shape.crn",
             "Acme.Shapes",
             Role::Source,
-            "using Acme;\n\npublic interface Shape {\n    double Area();\n    string Name() => \"shape\";\n}\n\npublic enum Kind { Round(double R), Flat }\n\npublic opaque record Tag(string Text) {\n    public static Tag Of(string t) => Tag(t);\n    public string Label => Text;\n}\n\npublic class Counter {\n    private int n = 0;\n    public int Next() {\n        n += 1;\n        return n;\n    }\n}\n",
+            "using Acme;\n\npublic interface Shape {\n    double Area();\n    string Name(string how = \"a very big\") => how;\n}\n\npublic enum Kind { Round(double R), Flat }\n\npublic opaque record Tag(string Text) {\n    public static Tag Of(string t) => Tag(t);\n    public string Label => Text;\n}\n\npublic class Counter {\n    private int n = 0;\n    public int Next() {\n        n += 1;\n        return n;\n    }\n}\n",
         ),
         (
             "src/shapes/sq.crn",
             "Acme.Shapes",
             Role::Source,
-            "using Acme;\n\npublic record Sq(double Side) : Shape {\n    public double Area() => Side * Side;\n}\n\nextend Sq {\n    public double Twice() => Area() * 2.0;\n}\n\npublic string Describe(Shape s, int times = 1) => $\"{s.Name()} {s.Area()} {times}\";\n\nint Size(Kind k) => match (k) {\n    Kind.Round(r) => int(r),\n    Kind.Flat => 0,\n};\n\nint Boxed() => Box<int>(Limit).Get() + Pair<int, int>(1, 2).Second;\n\nstring Label(Tag t) => Tag.Of(\"x\").Label + t.Label;\n\ninterface Finder {\n    int Find() uses Tracker.Search;\n}\n\nint Look(Finder f) uses Tracker.Search => f.Find();\n\nint Both(Finder f) uses Tracker => Look(f);\n\nint All(Finder f) uses Tool => Both(f);\n",
+            "using Acme;\n\npublic record Sq(double Side) : Shape {\n    public double Area() => Side * Side;\n    public string Name(string how = \"a very big\") => how;\n}\n\nextend Sq {\n    public double Twice() => Area() * 2.0;\n}\n\npublic string Describe(Shape s, int times = 1) => $\"{s.Name()} {s.Area()} {times}\";\n\nint Size(Kind k) => match (k) {\n    Kind.Round(r) => int(r),\n    Kind.Flat => 0,\n};\n\nint Boxed() => Box<int>(Limit).Get() + Pair<int, int>(1, 2).Second;\n\nstring Label(Tag t) => Tag.Of(\"x\").Label + t.Label;\n\ninterface Finder {\n    int Find() uses Tracker.Search;\n}\n\nint Look(Finder f) uses Tracker.Search => f.Find();\n\nint Both(Finder f) uses Tracker => Look(f);\n\nint All(Finder f) uses Tool => Both(f);\n",
         ),
         (
             "tests/shapes/sq.crn",

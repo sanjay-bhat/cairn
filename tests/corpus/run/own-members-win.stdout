@@ -1,0 +1,15 @@
+< a > 7 ABC
+Some("<q>") Some(7)
+100 false true [4] [1, 2, 3] 101
+2 true
+77
+Some(3)
+8 5
+true false 3
+1m0s 1s 3ms 5 5 1s
+1970-01-01T00:01:00.000Z
+1s 60
+mine ServerEvent(Data: "abc", Event: "", Id: "") ServerEvent(Data: "new", Event: "", Id: "")
+{"data":"abc","event":"","id":""}
+TooManyRedirects(Limit: 7) other
+false true

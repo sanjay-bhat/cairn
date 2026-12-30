@@ -439,7 +439,7 @@ This is a seat belt, not a better road. Up to four statements run at once, so fo
 Three times the rows, about ten times the wait. So:
 
 - **Put an index on what you search and join by.** `create index loans_by_who on loans (who);`, in a migration. A primary key and a `unique` column have one already. `cairn db plans`, below, says which are missing.
-- **Say `limit`** when a list is for a person to read.
+- **Say `limit`** when a list is for a person to read. One that comes from a visitor can be anything: below zero it is `Refused`, so nobody gets every row by asking for `-1`, but a million is a million. Hold it: `limit {Math.Max(1, Math.Min(asked, 50))}`.
 - **Do the heavy report somewhere else**: on a copy of the file, with a limit of its own.
 
 You don't have to guess which questions are slow. Say you want to know what somebody has borrowed before. Save this as `src/habits.crn`:
@@ -479,7 +479,7 @@ It reads the SQL in your program and the tables your migrations make, never your
 
 A warning isn't a fault, and the command ends well with or without them. Twenty spoons can be read whole every time, for ever, and an index makes each save a little slower. It is a list of what will hurt when you are popular.
 
-An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooLarge`. So is one that needs more than 512 MB to sort.
+An answer over 100,000 rows or 64 MB isn't given at all: it is a `DbError.TooManyRows` or a `TooManyBytes`. One that needs more than 512 MB to sort is `TooMuchMemory`.
 
 People who read don't hold up people who save, either. That is how a database made since v0.1.2 is kept: it writes to a file beside it, `lent.db-wal`, and tidies up later. One made by v0.1.1 still works, but change it. There, somebody's long question makes a save wait, and a save that was stopped half way can keep out a program that may only read. Stop the service and run this once:
 
@@ -543,14 +543,14 @@ Every call gives a `Result`, and a `DbError` says why it failed:
 | `Busy` | It waited five seconds for the database and got no turn: something held it that long, or other programs saved to it without a pause. Say so, and have them try again. Also what a cancelled task gets |
 | `TimedOut(after)` | It ran for longer than it may, and was stopped ([above](#11-one-slow-question)). Nothing of it was saved |
 | `WrongSchema(why)` | The tables aren't the ones the program was checked against. `cairn db migrate` says how |
-| `TooLarge(limit)` | More rows, or bytes, than one answer may have, or more memory than one may use. Ask for less |
+| `TooManyRows(limit)`, `TooManyBytes(limit)`, `TooMuchMemory(limit)` | More rows, or bytes, than one answer may have, or more memory than one may use. Ask for less |
 | `Unavailable(why)` | No database here, or not one that can be opened |
-| `Refused(why)` | This run isn't granted that, or the value can't be stored |
+| `Refused(why)` | This run isn't granted that, the value can't be stored, or a `limit` is below zero |
 | `Failed(why)` | Anything else |
 
-None of them holds a value you sent, so one can go in a log. A later `0.1.x` may add a case, so keep a `_` in your `match`.
+None of them holds a value you sent, so one can go in a log. A later `0.2.x` may add a case, so keep a `_` in your `match`.
 
-Four small print items about values. An `Instant` is kept in whole milliseconds. SQLite's own date functions count in seconds, so divide first: `date(at / 1000, 'unixepoch')`. Without the division you get nothing back, not an error. JSON has no `Instant`, so a record you send to a browser has the time as a `long` or a `string`. And a string with a zero character in it (`\0`) is refused, since SQLite would take that for its end.
+Four small print items about values. An `Instant` is kept in whole milliseconds. SQLite's own date functions count in seconds, so divide first: `date(at / 1000, 'unixepoch')`. Hand one straight to such a function and the compiler says so. Of a column it only knows that it holds whole numbers, so there it's on you: without the division you get nothing back, not an error. JSON has no `Instant`, so a record you send to a browser has the time as a `long` or a `string`. And a string with a zero character in it (`\0`) is refused, since SQLite would take that for its end.
 
 ## 14. Whose is it?
 

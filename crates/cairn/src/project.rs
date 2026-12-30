@@ -487,7 +487,7 @@ mod tests {
         );
         let m = manifest("[package]\nname = \"acme-support\"\nnamespace = \"Acme\"\n").unwrap();
         assert_eq!(m.namespace.as_deref(), Some("Acme"));
-        assert!(manifest("[package]\nversion = \"1\"\n")
+        assert!(manifest("[package]\nversion = \"1.0.0\"\n")
             .unwrap_err()
             .contains("no `name`"));
         assert!(manifest("[package]\nname = acme\n")

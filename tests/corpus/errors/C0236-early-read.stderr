@@ -1,14 +1,77 @@
-warning[C0236]: `Record` reaches `Logger`, which reads `log` before its `let` has run
-  --> errors/C0236-early-read.crn:8:1
+error[C0236]: `Outer` reaches `Failed.From`, which reads `code` before its `let` has run
+  --> errors/C0236-early-read.crn:34:15
    |
- 8 | Record("too early");
+34 | Console.Print(Outer());
+   |               ^^^^^^^ `code` isn't set yet here
+   = note: top-level statements run in order: move the `let code` above this line
+
+error[C0236]: `Record` reaches `Logger.Note`, which reads `log` before its `let` has run
+  --> errors/C0236-early-read.crn:35:1
+   |
+35 | Record("too early");
    | ^^^^^^^^^^^^^^^^^^^ `log` isn't set yet here
    = note: top-level statements run in order: move the `let log` above this line
 
-warning[C0236]: `Next` reads `counter` before its `let` has run
-  --> errors/C0236-early-read.crn:9:13
+error[C0236]: `Next` reads `counter` before its `var` has run
+  --> errors/C0236-early-read.crn:36:13
    |
- 9 | let first = Next();
+36 | let first = Next();
    |             ^^^^^^ `counter` isn't set yet here
-   = note: top-level statements run in order: move the `let counter` above this line
+   = note: top-level statements run in order: move the `var counter` above this line
+
+error[C0236]: `Shelf` reads `limit` before its `let` has run
+  --> errors/C0236-early-read.crn:37:13
+   |
+37 | let shelf = Shelf();
+   |             ^^^^^^^ `limit` isn't set yet here
+   = note: top-level statements run in order: move the `let limit` above this line
+
+error[C0236]: `Waits` reads `waited` before its `let` has run
+  --> errors/C0236-early-read.crn:38:21
+   |
+38 | Console.Print(await Waits());
+   |                     ^^^^^^^ `waited` isn't set yet here
+   = note: top-level statements run in order: move the `let waited` above this line
+
+warning[C0236]: `Card` uses `printed`, whose `let` hasn't run yet
+  --> errors/C0236-early-read.crn:39:1
+   |
+39 | Console.Print(Card("a").Line());
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `printed` isn't set yet here
+   = note: until then, reading `printed` panics and what it is given is lost: move the `let printed` above this line
+
+error[C0236]: `Card.Line` reads `mark` before its `let` has run
+  --> errors/C0236-early-read.crn:39:15
+   |
+39 | Console.Print(Card("a").Line());
+   |               ^^^^^^^^^^^^^^^^ `mark` isn't set yet here
+   = note: top-level statements run in order: move the `let mark` above this line
+
+warning[C0236]: `Reset` uses `lost`, whose `var` hasn't run yet
+  --> errors/C0236-early-read.crn:42:1
+   |
+42 | Reset();
+   | ^^^^^^^ `lost` isn't set yet here
+   = note: until then, reading `lost` panics and what it is given is lost: move the `var lost` above this line
+
+warning[C0236]: `Handed` uses `handed`, whose `let` hasn't run yet
+  --> errors/C0236-early-read.crn:43:1
+   |
+43 | Try(Handed);
+   | ^^^^^^^^^^^ `handed` isn't set yet here
+   = note: until then, reading `handed` panics and what it is given is lost: move the `let handed` above this line
+
+warning[C0236]: `InLambda` uses `inLambda`, whose `let` hasn't run yet
+  --> errors/C0236-early-read.crn:44:1
+   |
+44 | Try(() => InLambda());
+   | ^^^^^^^^^^^^^^^^^^^^^ `inLambda` isn't set yet here
+   = note: until then, reading `inLambda` panics and what it is given is lost: move the `let inLambda` above this line
+
+error[C0236]: `Own` reads `own` before its `let` has run
+  --> errors/C0236-early-read.crn:49:11
+   |
+49 | let own = Own();
+   |           ^^^^^ `own` isn't set yet here
+   = note: this statement is what gives `own` its value: hand `Own` what it needs instead
 

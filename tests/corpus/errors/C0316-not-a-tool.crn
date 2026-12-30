@@ -64,4 +64,10 @@ string Now() => "six";
 
 // The name of one, where one is wanted, and nothing else.
 let tools: List<Tool> = [Now, Plain, () => "six", Order("a").Read];
-Console.Print($"{await Agent.Run<string>("hi", tools: tools)}, {await Agent.Run<string>("hi", tools: [Now, 3])}");
+Console.Print($"{await Agent.Run<string>("hi", tools: tools, outside: false)}, {await Agent.Run<string>("hi", tools: [Now, 3], outside: false)}");
+
+/// Nor is a part of something one, or a method an interface asks for.
+string Parts([Tool] string id) => id;
+record Fields([Tool] string Id);
+enum Cases { [Tool] One, Two([Tool] int Of) }
+interface IAsks { [Tool] string Ask(); }

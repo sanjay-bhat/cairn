@@ -326,13 +326,22 @@ pub fn member(t: &Ty, name: &str) -> Option<Ty> {
         .map(|(_, t)| t)
 }
 
+/// What every value has, and the language calls by itself: no `extend` block replaces one.
+pub const EVERY: &[&str] = &["ToString", "CompareTo"];
+
 /// Whether a type the language has already has a member `name`: its own, an `Option`'s
-/// or a `Result`'s, or one of those every value has. An `extend` block can't add it again.
+/// or a `Result`'s, or one of those every value has. One of the program's by that name is
+/// used in its place, in the program's code and not the library's.
 pub fn has_member(t: &Ty, name: &str) -> bool {
-    ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name)
+    EVERY.contains(&name)
         || member(t, name).is_some()
-        || (matches!(t, Ty::Option(_) | Ty::Result(..))
-            && (name == "Unwrap" || option_method(t, name).is_some()))
+        || match t {
+            Ty::Option(_) | Ty::Result(..) => name == "Unwrap" || option_method(t, name).is_some(),
+            Ty::Task(_) => name == "WithTimeout",
+            Ty::Int | Ty::Long | Ty::Double => name == "Parse",
+            Ty::Str => name == "FromCode",
+            _ => false,
+        }
 }
 
 /// Whether `spec` (the `F2` in `{x:F2}`) can format a value of type `t`. `Err` says why not.
@@ -366,6 +375,8 @@ pub enum PanicKind {
     Unwrap,
     /// `Assert`, `panic`, `todo`.
     SayingSo,
+    /// A top-level `let` read by a function that was called before it (decision 0141).
+    Order,
     /// Out of stack or memory, or a string or buffer too large to make.
     RunningOut,
     /// No promise at all: a trap the compiled code should never reach is the compiler's bug,
@@ -426,6 +437,11 @@ pub const PANICS: &[Panic] = &[
         reached_by: &["/", "%"],
     },
     Panic {
+        kind: PanicKind::Arithmetic,
+        message: "JSON has no number for ",
+        reached_by: &["Json.Write"],
+    },
+    Panic {
         kind: PanicKind::Unwrap,
         message: "`Unwrap()` on",
         reached_by: &["Unwrap"],
@@ -464,6 +480,11 @@ pub const PANICS: &[Panic] = &[
         kind: PanicKind::RunningOut,
         message: "stack overflow",
         reached_by: &["a call"],
+    },
+    Panic {
+        kind: PanicKind::Order,
+        message: "read before it was given its value: ",
+        reached_by: &["a top-level name"],
     },
     Panic {
         kind: PanicKind::CompilerBug,

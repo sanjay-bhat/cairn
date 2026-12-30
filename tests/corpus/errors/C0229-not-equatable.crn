@@ -1,0 +1,36 @@
+// What a call gives a generic function is held to what the function needs, and no type claims
+// to be `Equatable` or `Hashable`: it is, or it isn't, by what it is made of (decision 0141).
+interface Shape { int Area(); }
+record Square(int Side) : Shape, Equatable { public int Area() => Side * Side; }
+class Box : Hashable { public int N = 0; }
+enum Light : Hashable, Equatable { Red, Green }
+interface Finder<T> { bool Has(T x); }
+class Shelf<T> : Finder<T> {
+    List<T> items = [];
+    public bool Has(T x) where T : Equatable => items.Contains(x);
+}
+
+bool Same<T>(T a, T b) where T : Equatable => a == b;
+bool Alike<T>(T a, T b) where T : Equatable<T> => a == b;
+int Kinds<T>(List<T> xs) where T : Hashable => xs.Distinct().Count;
+
+let f = (int x) => x + 1;
+let square: Shape = Square(1);
+let line: Deque<int> = Deque<int>();
+let a = Same(f, f);
+let b = Same([f], [f]);
+let c = Same(square, square);
+let d = Kinds([Box()]);
+let e = square == square;
+let g = line == line;
+let h: Equatable = 1;
+// A type that keeps a map of its `K`, made of one that can't be a key.
+class Index<K> { Map<K, int> at = [:]; public int Count => at.Count; }
+class Outer<K> { public Index<K>? Inner = None; }
+record Row<K>(K First, Set<K> Rest);
+enum Kept<K> { Nothing, One(K Key, Map<K, int> At) }
+let i = Index<Box>();
+let j = Outer<Box>();
+let k = Row(Box(), Set());
+let l = Kept.One(Box(), [:]);
+let ok = Same(Box(), Box()) || Alike(Light.Red, Light.Green) || Kinds([Light.Red]) == 1;

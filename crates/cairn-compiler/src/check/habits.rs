@@ -375,6 +375,79 @@ impl Checker<'_> {
         ))
     }
 
+    /// A call that leaves out only `outside`, of a function that also takes who says yes to a
+    /// `ToolCall`: `Agent.Run`, a conversation's questions, or a program's own around them.
+    /// Left out, it once meant "nobody else wrote any of this" (decision 0141). Words written
+    /// out in the call are the program's own, so there the answer is certain; anywhere else
+    /// the one offered is the one that asks first.
+    pub(super) fn outside_unsaid(
+        &self,
+        label: &str,
+        missing: &[&str],
+        params: &[ParamSig],
+        args: &[Arg],
+        span: Span,
+    ) -> Option<Diagnostic> {
+        let asks = |p: &ParamSig| match &p.ty {
+            Ty::Func(given, ..) => given.iter().any(|t| t.to_string() == "ToolCall"),
+            _ => false,
+        };
+        if missing != ["outside"] || !params.iter().any(asks) {
+            return None;
+        }
+        let last = args.last()?;
+        let named = |a: &&Arg| a.name.as_ref().is_some_and(|n| n.name == "prompt");
+        let first = args.first().filter(|a| a.name.is_none());
+        // Words that stand in the program, and nothing worked out as it runs.
+        let written = |a: &Arg| match &a.value.kind {
+            ExprKind::Lit(Lit::Str(parts)) => {
+                !parts.iter().any(|p| matches!(p, StrSegment::Expr { .. }))
+            }
+            ExprKind::Name(id) => self.constant(&id.name).is_some(),
+            _ => false,
+        };
+        let own = written(args.iter().find(named).or(first)?);
+        // What the model is told beside the prompt counts as much. An agent is given its
+        // `system` here; a conversation was made with one, which this call doesn't show.
+        let system = params.iter().position(|p| p.name == "system");
+        let told = args.iter().enumerate().find(|(i, a)| match &a.name {
+            Some(n) => n.name == "system",
+            None => Some(*i) == system,
+        });
+        let own = own && told.is_none_or(|(_, a)| written(a));
+        let add = |what: &str| {
+            vec![Edit {
+                span: Span::at(last.value.span.end),
+                replacement: format!(", outside: {what}"),
+            }]
+        };
+        let d = Diagnostic::error(
+            "C0205",
+            format!("`{label}` isn't told whether its prompt holds text from outside"),
+            span,
+        )
+        .with_label("say `outside: true` or `outside: false`")
+        .with_note(
+            "`true` where somebody else wrote any of it, or of `system`: a customer, a page or a letter: a tool that could change something then waits for a yes from `approve`. `false` where it is all the program's own",
+        );
+        Some(if own && system.is_none() {
+            d.with_fix(
+                "add `outside: false`, if the conversation's `system` is the program's own words too",
+                add("false"),
+            )
+        } else if own {
+            d.with_certain_fix(
+                "add `outside: false`: these words are the program's own",
+                add("false"),
+            )
+        } else {
+            d.with_fix(
+                "add `outside: true`, which asks before a tool changes something",
+                add("true"),
+            )
+        })
+    }
+
     /// `$"hi ${name}"`, JavaScript's way in a string that has Cairn's `$` already: it prints a
     /// `$` before the name (C0131). A `$` is also money's, so this is said only of a plain
     /// name for a `string`, which isn't called what an amount is and wasn't made as one, and

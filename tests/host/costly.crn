@@ -9,7 +9,7 @@ public async string As(string url, string user) uses Net, Env {
     match Env.Secret("KEY") {
         Ok(key) => {
             match await Http.Stream(Request.Get(url, auth: Auth.Basic(user, key))) {
-                Ok(got) => { return $"{got.Status}"; }
+                Ok(got) => { return $"{got.StatusCode}"; }
                 Err(e) => { return $"{e}"; }
             }
         }

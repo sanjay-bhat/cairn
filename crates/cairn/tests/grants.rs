@@ -287,10 +287,10 @@ fn a_test_that_isnt_granted_isnt_run_and_doesnt_fail() {
     );
     let (code, out, _) = cairn(&dir, &["test", "--format", "json", "wire.crn"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("\"not_run\":1"), "{out}");
+    assert!(out.contains("\"notRun\":1"), "{out}");
     assert!(
         out.contains(
-            "{\"name\":\"reaches\",\"line\":15,\"status\":\"not_run\",\"needs\":[\"Net\"]}"
+            "{\"name\":\"reaches\",\"line\":15,\"status\":\"notRun\",\"needs\":[\"Net\"]}"
         ),
         "{out}"
     );
@@ -428,9 +428,9 @@ fn a_global_needs_the_host_to_grant_ffi_whatever_the_module_says() {
     );
 }
 
-/// A grant means what a `uses` clause does (chapter 3): `Db.Write`, which includes reading,
-/// covers `Db.Read`, and not the other way round. The compiler always held it; a run's grant
-/// refused it until 20 December 2026.
+/// A grant means what a `uses` clause does (chapter 3): `Db` covers `Db.Read`, and not the
+/// other way round. `Db.Write` is gone (decision 0141), and who still grants it is told what to
+/// write.
 #[test]
 fn a_grant_of_writing_covers_reading() {
     if !node_ok() {
@@ -438,15 +438,21 @@ fn a_grant_of_writing_covers_reading() {
         return;
     }
     let reads = "uses Db.Read;\n\ninterface S {\n    int N() uses Db.Read;\n}\n\nrecord F() : S {\n    int N() => 1;\n}\n\nint Get(S s) uses Db.Read => s.N();\n\nConsole.Print(Get(F()));\n";
-    let writes = "uses Db.Write;\n\ninterface S {\n    void W() uses Db.Write;\n}\n\nrecord F() : S {\n    void W() {}\n}\n\nvoid Put(S s) uses Db.Write => s.W();\n\nPut(F());\n";
+    let writes = "uses Db;\n\ninterface S {\n    void W() uses Db;\n}\n\nrecord F() : S {\n    void W() {}\n}\n\nvoid Put(S s) uses Db => s.W();\n\nPut(F());\n";
     let dir = folder("db-write", &[("reads.crn", reads), ("writes.crn", writes)]);
-    let (code, out, err) = cairn(&dir, &["run", "--grant", "Db.Write", "reads.crn"]);
+    let (code, out, err) = cairn(&dir, &["run", "--grant", "Db", "reads.crn"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "1\n");
     let (code, _, err) = cairn(&dir, &["run", "--grant", "Db.Read", "writes.crn"]);
     assert_eq!(code, 2, "{err}");
     assert!(
-        err.contains("uses `Db.Write`, which this run doesn't grant"),
+        err.contains("uses `Db`, which this run doesn't grant"),
+        "{err}"
+    );
+    let (code, _, err) = cairn(&dir, &["run", "--grant", "Db.Write", "reads.crn"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains("there is no capability `Db.Write` since `0.2`: write `Db`"),
         "{err}"
     );
 }
@@ -501,4 +507,98 @@ fn a_server_that_cant_listen_says_so() {
     assert_eq!(code, 2, "{err}");
     assert!(err.contains(&format!("can't listen on {at}")), "{err}");
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A grant that is typed names a capability, the language's or the program's (decision 0143):
+/// one that names none was taken, and granted nothing.
+#[test]
+fn a_grant_of_what_is_no_capability_is_refused() {
+    if !node_ok() {
+        eprintln!("skipped: Node isn't installed");
+        return;
+    }
+    let dir = folder(
+        "no-capability",
+        &[
+            (
+                "cairn.toml",
+                "[package]\nname = \"shop\"\nversion = \"1.0.0\"\n\n[run]\ngrant = [\"Trakcer.Search\"]\n",
+            ),
+            (
+                "src/caps.crn",
+                "capability Tracker.Search : Tool;\ncapability Tracker.Label : Tool;\n",
+            ),
+            (
+                "src/main.crn",
+                "uses Tracker.Search;\n\ninterface IFind {\n    int Find() uses Tracker.Search;\n}\n\nclass Found : IFind {\n    int Find() => 1;\n}\n\nint Look(IFind f) uses Tracker.Search => f.Find();\n\nConsole.Print(Look(Found()));\n",
+            ),
+            ("tests/one.crn", "test \"one\" { Assert.Equal(1, 1); }\n"),
+            ("alone.crn", "Console.Print(1);\ntest \"one\" { Assert.Equal(1, 1); }\n"),
+        ],
+    );
+    let main = "src/main.crn";
+    let (code, _, said) = cairn(&dir, &["build", main, "-o", "shop.wasm"]);
+    assert_eq!(code, 0, "{said}");
+    let built = |grant: &str| {
+        let ran = Command::new(std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into()))
+            .args(["shop.mjs", "--grant", grant])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (
+            ran.status.code().unwrap(),
+            text(&ran.stdout),
+            text(&ran.stderr),
+        )
+    };
+    // What covers `Tracker.Search`: itself, its group, and what it is a narrower one of. One
+    // that the program declares and doesn't use is a capability all the same.
+    for grant in [
+        "Tracker.Search",
+        "Tracker",
+        "Tool",
+        "Tool,Tracker.Label",
+        "Tracker,Net(a.test)",
+    ] {
+        for (code, out, said) in [cairn(&dir, &["run", "--grant", grant, main]), built(grant)] {
+            assert_eq!((code, out.as_str()), (0, "1\n"), "{grant}: {said}");
+        }
+        let (code, _, said) = cairn(&dir, &["test", "--grant", grant, "."]);
+        assert_eq!(code, 0, "{grant}: {said}");
+    }
+    for (grant, name) in [
+        ("Nope", "Nope"),
+        ("Tracker,Trakcer.Search", "Trakcer.Search"),
+        ("Tracker.Searc", "Tracker.Searc"),
+        ("Track", "Track"),
+        ("Tool.Tracker", "Tool.Tracker"),
+    ] {
+        for (who, (code, out, said)) in [
+            ("run", cairn(&dir, &["run", "--grant", grant, main])),
+            ("built", built(grant)),
+            ("test", cairn(&dir, &["test", "--grant", grant, "."])),
+            ("eval", cairn(&dir, &["eval", "--grant", grant, "."])),
+        ] {
+            let why = format!("error: `--grant`: there is no capability `{name}`");
+            assert_eq!((code, out.as_str()), (2, ""), "{who} {grant}: {said}");
+            assert!(said.starts_with(&why), "{who} {grant}: {said}");
+        }
+    }
+    // The one that was meant is named, where it is near.
+    let (_, _, said) = cairn(&dir, &["run", "--grant", "Trakcer.Search", main]);
+    assert!(said.contains("did you mean `Tracker.Search`?"), "{said}");
+    // One program's capability is none of another's.
+    let (code, _, said) = cairn(&dir, &["run", "--grant", "Tracker", "alone.crn"]);
+    assert!(
+        code == 2 && said.contains("no capability `Tracker`"),
+        "{said}"
+    );
+    // What the manifest names isn't typed: it grants nothing there, and stops nothing.
+    let (code, _, said) = cairn(&dir, &["run", main]);
+    assert!(
+        code == 2 && said.contains("--grant Tracker.Search"),
+        "{said}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

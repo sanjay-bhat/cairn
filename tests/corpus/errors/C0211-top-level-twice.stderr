@@ -1,0 +1,54 @@
+error[C0211]: `limit` is declared twice
+  --> errors/C0211-top-level-twice.crn:7:5
+   |
+ 7 | let limit = 20;
+   |     ^^^^^ second declaration
+   = note: a top-level name is declared once; to give it another value, make the first a `var` and write `limit = ...;` here
+help: give it another value instead
+ 6 | var limit = 10;
+ 7 | limit = 20;
+
+error[C0211]: `count` is declared twice
+  --> errors/C0211-top-level-twice.crn:9:5
+   |
+ 9 | var count = count + 1;
+   |     ^^^^^ second declaration
+   = note: a top-level name is declared once; to give it another value, make the first a `var` and write `count = ...;` here
+help: give it another value instead
+ 9 | count = count + 1;
+
+error[C0211]: `name` is declared twice
+  --> errors/C0211-top-level-twice.crn:11:5
+   |
+11 | let name: string = "Bo";
+   |     ^^^^ second declaration
+   = note: a top-level name is declared once; to give it another value, make the first a `var` and write `name = ...;` here
+
+error[C0211]: `left` is declared twice
+  --> errors/C0211-top-level-twice.crn:14:10
+   |
+14 | let Some(left) = Some(5) else { return; };
+   |          ^^^^ second declaration
+   = note: a top-level name is declared once; to give it another value, make the first a `var` and write `left = ...;` here
+
+error[C0211]: `mixed` is declared twice
+  --> errors/C0211-top-level-twice.crn:16:5
+   |
+16 | let mixed = "one";
+   |     ^^^^^ second declaration
+   = note: a top-level name is declared once; to give it another value, make the first a `var` and write `mixed = ...;` here
+
+error[C0211]: `Total` is declared twice
+  --> errors/C0211-top-level-twice.crn:17:5
+   |
+17 | let Total = 3;
+   |     ^^^^^ a function of this file has this name
+   = note: a top-level name, a function and a type of one file can't share a name
+
+error[C0211]: `Point` is declared twice
+  --> errors/C0211-top-level-twice.crn:18:5
+   |
+18 | let Point = Point(1);
+   |     ^^^^^ a type of this file has this name
+   = note: a top-level name, a function and a type of one file can't share a name
+

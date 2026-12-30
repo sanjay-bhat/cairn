@@ -1,8 +1,0 @@
-warning[C0322]: `ToString` isn't `public`, so printing doesn't use it
-  --> run/printing.crn:8:12
-   |
- 8 |     string ToString() => "hidden";
-   |            ^^^^^^^^ only a call by name gives this text
-   = note: printed, or in `$"..."`, a value of it shows every field
-help: make it public
-

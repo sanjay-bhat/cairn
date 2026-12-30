@@ -1,0 +1,41 @@
+./src/main.crn
+  FAIL  (doesn't build)
+        error[C0211]: `limit` is declared twice
+          --> src/main.crn:4:5
+           |
+         4 | let limit = 2;
+           |     ^^^^^ second declaration
+           = note: a top-level name is declared once; to give it another value, make the first a `var` and write `limit = ...;` here
+        help: give it another value instead
+         3 | var limit = 1;
+         4 | limit = 2;
+        
+        error[C0211]: `Size` is declared twice
+          --> src/main.crn:6:5
+           |
+         6 | let Size = 3;
+           |     ^^^^ a function of this file has this name
+           = note: a top-level name, a function and a type of one file can't share a name
+        
+./src/shared.crn
+  FAIL  (doesn't build)
+        error[C0211]: `most` is declared twice
+          --> src/shared.crn:3:5
+           |
+         3 | let most = 2;
+           |     ^^^^ second declaration
+           = note: a constant, a function and a type of one namespace can't share a name
+        
+./tests/names.crn
+  FAIL  (doesn't build)
+        error[C0211]: `limit` is declared twice
+          --> tests/names.crn:3:5
+           |
+         3 | let limit = 6;
+           |     ^^^^^ second declaration
+           = note: a top-level name is declared once; to give it another value, make the first a `var` and write `limit = ...;` here
+        help: give it another value instead
+         2 | var limit = 5;
+         3 | limit = 6;
+        
+No tests ran in 3 files. 3 files don't build.

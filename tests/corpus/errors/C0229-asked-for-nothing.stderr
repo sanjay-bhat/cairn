@@ -1,0 +1,74 @@
+error[C0229]: `Itme` isn't a type parameter of `Misspelt`
+  --> errors/C0229-asked-for-nothing.crn:6:34
+   |
+ 6 | int Misspelt<Item>(Item x) where Itme : INamed => 1;
+   |                                  ^^^^ this `where` asks for nothing
+   = note: what it can be asked of is `Item`
+help: write `Item`
+
+error[C0229]: `T` isn't a type parameter of `Plain`
+  --> errors/C0229-asked-for-nothing.crn:7:24
+   |
+ 7 | int Plain(int x) where T : Equatable => x;
+   |                        ^ this `where` asks for nothing
+   = note: `Plain` has none: they are written after its name, as in `Plain<T>`
+help: leave it out
+ 7 | int Plain(int x) => x;
+
+error[C0229]: `Shape` isn't a type parameter of `Two`
+  --> errors/C0229-asked-for-nothing.crn:8:48
+   |
+ 8 | int Two<A, B>(A a, B b) where A : INamed where Shape : INamed => 1;
+   |                                                ^^^^^ this `where` asks for nothing
+   = note: what it can be asked of is `A`, `B`
+help: leave it out
+ 8 | int Two<A, B>(A a, B b) where A : INamed => 1;
+
+error[C0229]: `Shape` isn't a type parameter of `Of`
+  --> errors/C0229-asked-for-nothing.crn:10:33
+   |
+10 |     public int Of<T>(T x) where Shape : Equatable => Id;
+   |                                 ^^^^^ this `where` asks for nothing
+   = note: what it can be asked of is `T`
+help: write `T`
+
+error[C0229]: `T` is asked twice to be `INamed`
+  --> errors/C0229-asked-for-nothing.crn:13:48
+   |
+13 | int Again<T>(T x) where T : INamed, Equatable, INamed => 1;
+   |                                                ^^^^^^ the second time
+help: leave this one out
+13 | int Again<T>(T x) where T : INamed, Equatable => 1;
+
+error[C0229]: `T` is asked twice to be `Hashable`
+  --> errors/C0229-asked-for-nothing.crn:14:49
+   |
+14 | int Clause<T>(T x) where T : Hashable where T : Hashable => 1;
+   |                                                 ^^^^^^^^ the second time
+help: leave this one out
+14 | int Clause<T>(T x) where T : Hashable => 1;
+
+error[C0229]: `Twice` says twice that it is `INamed`
+  --> errors/C0229-asked-for-nothing.crn:16:32
+   |
+16 | record Twice(int Id) : INamed, INamed { public string Name() => "twice"; }
+   |                                ^^^^^^ the second time
+help: leave this one out
+16 | record Twice(int Id) : INamed { public string Name() => "twice"; }
+
+error[C0229]: `Boxes` says twice that it is `IBox<int>`
+  --> errors/C0229-asked-for-nothing.crn:17:34
+   |
+17 | class Boxes : IBox<int>, INamed, IBox<int> {
+   |                                  ^^^^^^^^^ the second time
+help: leave this one out
+17 | class Boxes : IBox<int>, INamed {
+
+error[C0229]: `Twice` says twice that it is `INamed`
+  --> errors/C0229-asked-for-nothing.crn:21:16
+   |
+21 | extend Twice : INamed { }
+   |                ^^^^^^ the second time
+help: leave this one out
+21 | extend Twice { }
+

@@ -109,6 +109,27 @@ notes "c; b; a" "fix: a" "fix: b" $'fix: c\n\nReplaces: OLD\n\nis only written a
 notes "a" $'fix: a\n\nReplaces: OLD'
 notes "b; a" "fix: a" $'fix: b\n\nReplaces: 0123456789'
 notes "b; a" "fix: a" $'fix: b\n\nReplaces: .*'
+# A break says what to write instead: the paragraph that begins with it, and no trailer.
+breaks() {
+  count=$((count + 1))
+  broken "$work/$count" "$@" &
+}
+broken() {
+  local repo=$1 wanted=$2 got
+  shift 2
+  git init -q "$repo"
+  git -C "$repo" commit -q --allow-empty -m "first"
+  git -C "$repo" tag v0.1.0
+  for message in "$@"; do git -C "$repo" commit -q --allow-empty -m "$message"; done
+  (cd "$repo" && env -u GITHUB_OUTPUT bash "$script" > /dev/null 2>&1) || true
+  got=$(sed -n '/^### Breaking changes$/,/^### /p' "$repo/release-notes.md" 2>/dev/null | grep -E '^(-|  )' || true)
+  if [ "$got" != "$wanted" ]; then echo "the breaks of \`$*\` are \`$got\`, not \`$wanted\`" > "$repo.bad"; fi
+}
+breaks "" "feat: a" $'fix: b\n\nWhy.'
+breaks "- a" "🐸 Kermitted feat!: a" "fix: b"
+breaks $'- a\n  Write `x`, where it was `y`.' $'🐸 Kermitted feat!: a\n\nWhy.\n\nBREAKING CHANGE: write `x`,\nwhere it was `y`.\n\nCo-Authored-By: Someone <s@example.test>'
+breaks $'- a\n  Write `x`.' $'feat(core)!: a\n\nBREAKING CHANGE: write `x`.\nCo-Authored-By: Someone <s@example.test>'
+breaks "- a" $'feat!: a\n\nA line with\nBREAKING CHANGE: in it is only written about.'
 
 wait
 if compgen -G "$work/*.bad" > /dev/null; then

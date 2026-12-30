@@ -111,8 +111,13 @@ def check_program_budget(cairn, example, what, budget):
     limit, ceiling = budget
     print(f"{what}: {size} bytes, {packed} with {how}; the budget is {ceiling} and {limit}")
     if packed > limit or size > ceiling:
-        sys.exit(f"{what} is over its size budget (decision 0007): {size} bytes, "
-                 f"{packed} with {how}; the budget is {ceiling} and {limit}")
+        over = (f"{what} is over its size budget (decision 0007): {size} bytes, "
+                f"{packed} with {how}; the budget is {ceiling} and {limit}")
+        # What people get went through `wasm-opt`, which takes some 5% off. A computer without
+        # it can't tell, and CI, which has it, does.
+        if shutil.which("wasm-opt") or os.environ.get("CI"):
+            sys.exit(over)
+        print(f"warning: {over}\nwarning: `wasm-opt` isn't installed here; CI measures with it", file=sys.stderr)
     return {"bytes": size, "compressed": packed, "compression": how}
 
 

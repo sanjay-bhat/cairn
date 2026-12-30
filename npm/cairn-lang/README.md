@@ -14,7 +14,7 @@ TypeScript or C#.
 
 This package is the whole compiler as WebAssembly: check, build, run, format and type Cairn
 programs with Node 22 or later. It is young, and
-[what v0.1 promises](https://cairnlang.ing/promises/) says what holds in every `0.1.x`.
+[what v0.2 promises](https://cairnlang.ing/promises/) says what holds in every `0.2.x`.
 
 ```sh
 npx --no-install cairn check src/main.crn
@@ -89,6 +89,7 @@ What each script should do:
   the build when the types beside a file are missing or out of date. Without a bundler,
   `npx --no-install cairn types --check pricing.crn` says the same of one file.
 
+`grant`, `modules` and `types` are all the options there are, and the plugin refuses any other.
 `types: false` leaves the files alone. A `pricing.crn.d.ts` you wrote yourself is never
 overwritten: the plugin says it found one, and a build stops there until you choose.
 
@@ -142,7 +143,7 @@ const declarations = await declareTools("tracker", await client.listTools()); //
 const runner = await createRunner({ tools: { tracker: { declarations, call: fromMcp(client) } } });
 // Tell the model `${PRIMER}\n\n${runner.signatures}` and the task; then, with what it wrote:
 const result = await runner.run(code, { grant: ["Tracker.SearchIssues", "Tracker.AddLabel"], budget: { steps: 1_000_000 } });
-// result.outcome: "errors", "refused", "finished", "panicked", "ended" or "budget"
+// result.outcome: "errors", "refused", "finished", "panicked", "ended", "budget", or "unable": the host couldn't run it
 // result.failures: calls that failed or weren't allowed, though the program may have finished
 // explain(result): any of it as text to send back to the model
 ```

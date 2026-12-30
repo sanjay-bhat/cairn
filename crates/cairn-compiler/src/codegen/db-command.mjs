@@ -397,7 +397,7 @@ const dbPlans = async ({ queries, migrations, reserved, json }) => {
       }
     }
     if (json) {
-      console.log(JSON.stringify({ queries: queries.length, warnings: warnings.map(({ kind, table, sql, at, indexes }) => ({ message: DB_SLOW[kind](table), table, sql, at, indexes })) }));
+      console.log(JSON.stringify({ queries: queries.length, warnings: warnings.length, slow: warnings.map(({ kind, table, sql, at, indexes }) => ({ message: DB_SLOW[kind](table), table, sql, places: at, indexes })) }));
       return 0;
     }
     const lines = warnings.flatMap(({ kind, table, sql, at, indexes }) => [

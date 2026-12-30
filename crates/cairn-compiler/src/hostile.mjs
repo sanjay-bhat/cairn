@@ -185,7 +185,7 @@ const hostile = ({ memory, models, defaults }) => {
         const asked = (counts.get(q.model) ?? 0) + 1;
         counts.set(q.model, asked);
         const over = named.length > 0 ? limits.short(q.model, 0) : asked > defaults.calls ? `\`${q.model}\` may be asked ${defaults.calls} times, and has been` : null;
-        if (over !== null) throw kit.failure("Spent", { budget: over });
+        if (over !== null) throw kit.failure("BudgetExceeded", { budget: over });
         if (named.length > 0) limits.take(q.model, 0);
         const told = [q.prompt, q.system, (q.steps ?? []).map((s) => [s.user ?? "", (s.said ?? []).map((g) => recSafe(g.text))])];
         for (const pool of [read, all]) gather(told, ...pool);

@@ -1,0 +1,8 @@
+Err(JsError(Name: "TypeError", Message: "`Done` gave a promise from JavaScript, where its type says `void`: write `async extern`, which waits for it"))
+Err(JsError(Name: "TypeError", Message: "`Fails` gave a promise from JavaScript, where its type says `void`: write `async extern`, which waits for it"))
+Err(JsError(Name: "TypeError", Message: "`Read` gave a promise from JavaScript, where its type says `Note`: write `async extern`, which waits for it"))
+false
+Ok(5)
+6
+true
+Err(JsError(Name: "TypeError", Message: "`Number` gave a promise from JavaScript, where its type says `int?`: write `async extern`, which waits for it"))

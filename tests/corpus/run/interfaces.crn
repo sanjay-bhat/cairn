@@ -54,7 +54,7 @@ class Registry {
 
 string Greet<T>(T who) where T : Named => who.Greeting();
 int Best<T>(Scorer<T> s, T a, T b) => if (s.Score(a) > s.Score(b)) s.Score(a) else s.Score(b);
-bool Same<T>(T a, T b) => a == b;
+bool Same<T>(T a, T b) where T : Equatable => a == b;
 
 let c = Push(Push(Push(Chain.End, 1), 2), 3);
 Console.Print(c);

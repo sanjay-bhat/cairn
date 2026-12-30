@@ -11,5 +11,5 @@ record ToolCall(int Code);
 string Closes() => "six";
 
 let tools: List<Tool> = [Closes];
-let said = await Agent.Run<string>("when?", tools: tools, model: "fast");
+let said = await Agent.Run<string>("when?", tools: tools, model: "fast", outside: false);
 Console.Print($"{ToolCall(1)} {said}");

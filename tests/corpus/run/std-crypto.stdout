@@ -7,6 +7,8 @@ true
 false
 false
 true
+Err(BadKey(Why: "an Ed25519 key is 32 bytes, and this is 31"))
+true
 true
 false
 false

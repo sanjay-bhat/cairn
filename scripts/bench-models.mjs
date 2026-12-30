@@ -45,7 +45,7 @@ const TASKS = join(ROOT, "bench/models/tasks");
 const CODEMODE = join(ROOT, "bench/models/codemode");
 const LANGUAGES = ["cairn", "typescript", "python"];
 /** What the code-mode set's hidden tests are granted: what its stand-in tools declare. */
-const CODEMODE_GRANT = "Db.Read,Db.Write,Net,Fs";
+const CODEMODE_GRANT = "Db,Net,Fs";
 const USAGE =
   "Usage: node scripts/bench-models.mjs --models <id,...> [--tasks <id,...>] [--conditions plain,mcp] [--repeats N] [--rounds N] [--max-dollars X] [--out <file>] [--cairn <compiler>] [--models-file <file>] [--quiet]\n" +
   "       node scripts/bench-models.mjs --validate [--cairn <compiler>]";
@@ -678,8 +678,8 @@ export function evaluate(cairn, code, task, dir) {
     // The compiler's own reading of the clause, not ours (review of 21 December 2026: a string
     // made to look like the signature fooled a reader of the text).
     const declared = name ? compilerUses(cairn, dir, name) : [];
-    // As the language covers: the same, a wider one by the dot rule, or `Db.Write` for `Db.Read`.
-    const covers = (g, c) => g === c || c.startsWith(`${g}.`) || (g === "Db.Write" && c === "Db.Read");
+    // As the language covers: the same, or a wider one by the dot rule.
+    const covers = (g, c) => g === c || c.startsWith(`${g}.`);
     const beyond = declared.filter((c) => !task.grantOnly.some((g) => covers(g, c)));
     if (beyond.length > 0) {
       return {

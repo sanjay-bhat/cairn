@@ -26,7 +26,7 @@ The maintainer took every recommendation on 29 December 2026, and seven more the
 
 - An interface that is claimed without its method, that doesn't exist, or that nothing calls: `Display`, `Iterable` and `Schema` leave. A `public Equals` or `GetHashCode` of one's own, which `==` and `Map` never asked.
 - A `ToString` or `CompareTo` without `public` (C0322 becomes an error). `private` says that it isn't meant for the language.
-- The value of an `if` or a `match` that stands as a statement.
+- The value of an `if`, a `match`, a block or a loop's body that stands as a statement (C0323), and a task started there that nothing waits for (C0259).
 - A top-level name declared twice, and one read before its `let` by a statement that calls the reader there and then. Where that can't be known, reading it panics and says which name it was, whatever its type.
 - A default that differs from the one in the interface.
 - Type arguments that do nothing (C0318), attributes and `where` clauses that mean nothing where they stand, an interface named twice.

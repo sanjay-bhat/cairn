@@ -45,7 +45,7 @@ class FakeTracker : Tracker {
         return Err(ToolError.NotFound(id));
     }
 
-    async Result<bool, ToolError> Label(int id, string label) uses Db.Write {
+    async Result<bool, ToolError> Label(int id, string label) uses Db {
         Calls.Add($"label {id} {label}");
         for (var k = 0; k < Issues.Count; k++) {
             let i = Issues[k];
@@ -60,7 +60,7 @@ class FakeTracker : Tracker {
         return Err(ToolError.NotFound(id));
     }
 
-    async Result<bool, ToolError> Close(int id, string comment) uses Db.Write {
+    async Result<bool, ToolError> Close(int id, string comment) uses Db {
         Calls.Add($"close {id} {comment}");
         for (var k = 0; k < Issues.Count; k++) {
             let i = Issues[k];

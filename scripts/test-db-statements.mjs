@@ -139,7 +139,7 @@ test("more than one statement, or none, is refused", async () => {
 });
 test("`vacuum into` copies nothing out", async () => {
   const root = await ready();
-  for (const grant of ["Db.Read", "Db.Write"]) {
+  for (const grant of ["Db.Read", "Db"]) {
     for (const kind of [read, write]) await refuses(kind(`vacuum into '${join(root, "copy.db")}'`), /isn't a `select`/, { root, grant });
     await refuses(write("vacuum"), /isn't a `select`/, { root, grant });
   }
@@ -153,13 +153,13 @@ test("nothing but reading and writing rows is allowed", async () => {
     "create index i on people (name)", "create virtual table t using fts5 (a)", "drop table people", "drop index orders_person", "alter table people add column z", "alter table people rename to folk", "alter table people drop column age", "reindex", "analyze",
     "begin", "begin immediate", "commit", "end", "rollback", "savepoint s", "release s", "rollback to s",
   ];
-  for (const grant of ["Db.Read", "Db.Write"]) for (const sql of shut) for (const kind of [read, write]) await refuses(kind(sql), /no program may|can't be prepared/, { root, grant });
+  for (const grant of ["Db.Read", "Db"]) for (const sql of shut) for (const kind of [read, write]) await refuses(kind(sql), /no program may|can't be prepared/, { root, grant });
   same(fs.readdirSync(root), ["app.db"]);
 });
 test("SQLite's own tables, the tool's, and tables that run code can't be read or written", async () => {
   const root = await ready();
   for (const from of ["sqlite_schema", "sqlite_master", "sqlite_temp_master", "SQLITE_SCHEMA", "_cairn_migrations", "_CAIRN_Migrations", "_cairn_schema", "main._cairn_schema", "pragma_table_info('people')", "pragma_database_list", "dbstat", "sqlite_dbpage", "json_tree('[1]')"]) {
-    for (const grant of ["Db.Read", "Db.Write"]) await refuses(read(`select count(*) from ${from}`, "", "n:long"), /no program may|can't be prepared/, { root, grant });
+    for (const grant of ["Db.Read", "Db"]) await refuses(read(`select count(*) from ${from}`, "", "n:long"), /no program may|can't be prepared/, { root, grant });
   }
   await refuses(read("select (select sql from sqlite_schema) from people", "", "x:string?"), /no program may/, { root });
   for (const sql of ["delete from _cairn_migrations where true", "update _cairn_schema set made = 'x' where true", "insert into _cairn_migrations values (9, 'x', 'x', 1)", "delete from sqlite_schema where true", "insert into people (name) select name from _cairn_migrations"]) await refuses(write(sql), /no program may|can't be prepared/, { root });
@@ -167,7 +167,7 @@ test("SQLite's own tables, the tool's, and tables that run code can't be read or
 test("a function that isn't on the list is refused, and so is `with recursive`", async () => {
   const root = await ready();
   for (const f of ["load_extension('x')", "random()", "randomblob(9)", "zeroblob(9)", "current_timestamp", "current_date", "typeof(1)", "json_extract('{}', '$')", "sqlite_version()", "sqlite_source_id()", "changes()", "total_changes()", "last_insert_rowid()", "printf('%d', 1)", "format('%d', 1)", "sqlite_compileoption_get(1)", "likely(1)"]) {
-    for (const grant of ["Db.Read", "Db.Write"]) await refuses(read(`select ${f}`, "", "x:string?"), /no program may|can't be prepared/, { root, grant });
+    for (const grant of ["Db.Read", "Db"]) await refuses(read(`select ${f}`, "", "x:string?"), /no program may|can't be prepared/, { root, grant });
   }
   for (const recursive of ["with recursive c (x) as (select 1 union all select x + 1 from c) select x from c", "with c (x) as (select 1 union all select x + 1 from c) select x from c"]) await refuses(read(recursive, "", "x:long"), /no program may/, { root });
   const [db, h] = await opened([read("select upper(name), length(name), name like 'a%', coalesce(age, 0), max(id) from people where name glob '*'", "", "u:string? l:long? k:bool? a:long? m:long?"), read("with a as (select id from people) select count(*) from a", "", "n:long")], { root, grant: "Db.Read" });
@@ -390,7 +390,7 @@ test("a whole number from `coalesce(price, 0)` is a double", async () => {
 
 // ---- Limits ----
 
-test("too many rows, or too many bytes, is TooLarge, and reading stops there", async () => {
+test("too many rows is TooManyRows, too many bytes TooManyBytes, and reading stops there", async () => {
   const root = await ready();
   raw(root, "with recursive c (x) as (select 1 union all select x + 1 from c where x < 100001) insert into pairs select x, x, null from c");
   raw(root, `insert into people (id, name) values (1, '${"x".repeat(9_000_000)}'), (2, '${"é".repeat(4_000_000)}')`);
@@ -408,28 +408,44 @@ test("too many rows, or too many bytes, is TooLarge, and reading stops there", a
   };
   const many = "from pairs a join pairs b on b.a <= 4";
   const [db, h] = await opened([read("select a from pairs", "", "a:long"), read("select a from pairs where a <= 100000", "", "a:long"), read("select name from people, pairs where people.id = 1 and pairs.a <= 9", "", "name:string"), read(`select a.a ${many}`, "", "a:long"), read("select name from people, pairs where people.id = 2 and pairs.a <= 9", "", "name:string"), NAMES], { root, driver: () => Counted });
-  await fails(db.query(h, 0, "[]"), "TooLarge", "100000");
+  await fails(db.query(h, 0, "[]"), "TooManyRows", "100000");
   same(JSON.parse(await db.query(h, 1, "[]")).length, 100_000);
   steps = 0;
-  await fails(db.query(h, 3, "[]"), "TooLarge", "100000");
+  await fails(db.query(h, 3, "[]"), "TooManyRows", "100000");
   same(steps, 100_001, "rows read of 400,004");
   steps = 0;
-  await fails(db.query(h, 2, "[]"), "TooLarge", "64000000");
+  await fails(db.query(h, 2, "[]"), "TooManyBytes", "64000000");
   same(steps, 8, "rows of 9 MB read");
   steps = 0;
-  await fails(db.query(h, 4, "[]"), "TooLarge", "64000000", "text of two bytes a letter");
+  await fails(db.query(h, 4, "[]"), "TooManyBytes", "64000000", "text of two bytes a letter");
   same(steps, 8, "rows of 8 MB, in half as many letters");
   same(JSON.parse(await db.first(h, 5, "[]")).id, 1);
 });
-test("a value too long is TooLarge", async () => {
+test("a limit below zero is Refused before a row is read, and never every row", async () => {
+  const root = await ready();
+  // As the compiler writes them (`sql/lexer.rs`).
+  const held = (n) => `case when (${n}) < 0 then 'x' else (${n}) end`;
+  const [db, h] = await opened([ADD, read(`select id from people order by id limit ${held("?1")}`, "long", "id:long"), read(`select id from people order by id limit ${held("?1 - 1")} offset ?2`, "long long", "id:long"), write(`delete from people where id in (select id from people limit ${held("?1")})`, "long"), COUNT, write("insert into people (id, name) values (9223372036854775807 + ?1, 'd')", "long")], { root });
+  for (const name of ["a", "b", "c"]) await db.execute(h, 0, `["${name}",null,null]`);
+  for (const [n, rows] of [[0, 0], [2, 2], [9, 3]]) same(JSON.parse(await db.query(h, 1, `[${n}]`)).length, rows, `${n}`);
+  same(JSON.parse(await db.query(h, 2, "[3,1]")).length, 2);
+  for (const n of ["-1", "-9223372036854775808"]) await fails(db.query(h, 1, `[${n}]`), "Refused", "a `limit` is below zero, which SQLite takes for every row, or past 64 bits");
+  await fails(db.query(h, 2, "[0,1]"), "Refused");
+  // Past 64 bits, a whole number is a `double` to SQLite, which is no limit and no key either.
+  await fails(db.query(h, 2, "[-9223372036854775808,1]"), "Refused");
+  await fails(db.execute(h, 5, "[1]"), "Failed", "a value isn't of its column's type");
+  await fails(db.execute(h, 3, "[-1]"), "Refused");
+  same(await n(db, h, 4), 3);
+});
+test("a value too long is TooManyBytes", async () => {
   const root = await ready();
   const [db, h] = await opened([ADD, read("select replace(name, 'x', name) from people", "", "v:string"), read("select name from people where id = ?1", "long", "name:string"), read("select count(*) from people where id in (select value from json_each(?1))", "long[]", "n:long"), COUNT], { root });
-  await fails(db.execute(h, 0, `["${"x".repeat(16_000_001)}",null,null]`), "TooLarge", "16000000");
+  await fails(db.execute(h, 0, `["${"x".repeat(16_000_001)}",null,null]`), "TooManyBytes", "16000000");
   await db.execute(h, 0, `["${"x".repeat(5_000)}",null,null]`);
-  await fails(db.query(h, 1, "[]"), "TooLarge", "16000000");
-  await fails(db.query(h, 3, `[[${"1000000,".repeat(2_100_000)}1]]`), "TooLarge", "16000000");
+  await fails(db.query(h, 1, "[]"), "TooManyBytes", "16000000");
+  await fails(db.query(h, 3, `[[${"1000000,".repeat(2_100_000)}1]]`), "TooManyBytes", "16000000");
   raw(root, `insert into people (id, name) values (7, '${"x".repeat(16_100_000)}')`);
-  await fails(db.query(h, 2, "[7]"), "TooLarge", "16000000");
+  await fails(db.query(h, 2, "[7]"), "TooManyBytes", "16000000");
   same(await n(db, h, 4), 2);
 });
 test("a statement that writes and then answers too much, or wrongly, writes nothing", async () => {
@@ -439,7 +455,7 @@ test("a statement that writes and then answers too much, or wrongly, writes noth
   for (const nested of [false, true]) {
     const on = nested ? await db.begin(h) : h;
     if (nested) await db.execute(on, 5, '["c",null,null]');
-    await fails(db.query(on, 0, "[]"), "TooLarge", "100000");
+    await fails(db.query(on, 0, "[]"), "TooManyRows", "100000");
     await fails(db.query(on, 1, "[]"), "Failed", /`active`/);
     same([await n(db, on, 2), await n(db, on, 3)], [0, 0]);
     if (nested) {
@@ -519,7 +535,7 @@ test("a test's database is held to 100 MB, and says so", async () => {
 });
 test("a test's database is the program's once its migrations are in", async () => {
   // One connection has both been a migration's and the program's: nothing of the first is left.
-  for (const grant of ["Db.Read", "Db.Write"]) {
+  for (const grant of ["Db.Read", "Db"]) {
     let made;
     const Kept = class extends Raw {
       constructor(...a) {

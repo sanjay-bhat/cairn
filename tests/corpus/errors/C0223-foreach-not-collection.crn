@@ -12,7 +12,7 @@ void Others() {
     Console.Print($"{Others}");
 }
 
-// Nor is a type of the program's own, unless it says it is `Iterable`.
+// Nor is a type of the program's own, and nothing it can say makes it one.
 enum Tree {
     Leaf,
     Node(List<Tree> Kids),

@@ -9,7 +9,7 @@ uses Llm, Agent;
 async Result<string, HttpError> ReadPage(string url) uses Net => (await Http.Get(url)).Map(r => r.Text());
 
 async Result<string, AgentError> Research(string question) uses Llm, Agent
-    => await Agent.Run<string>(question, tools: [ReadPage]);
+    => await Agent.Run<string>(question, tools: [ReadPage], outside: false);
 
 // A list of them is no way round it, nor a name for one.
 List<Tool> All() => [ReadPage];

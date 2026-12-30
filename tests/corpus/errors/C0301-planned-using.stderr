@@ -3,6 +3,6 @@ error[C0301]: `Std.Kv` isn't there yet
    |
  2 | using Std.Kv;
    | ^^^^^^^^^^^^^ it will be for a store the host keeps
-   = note: this is planned for after v0.1
+   = note: this is planned, and no release is named for it yet
    = note: until then, JavaScript keeps it and passes in what is needed
 

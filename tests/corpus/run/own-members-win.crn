@@ -1,0 +1,98 @@
+// A program's own member wins over the language's and the library's of the same name, in the
+// program's code and nowhere else (decision 0141): so the library can gain one.
+using Std.Agents;
+using Std.Ai;
+using Std.Http;
+using Std.Json;
+using Std.Time;
+
+extend string {
+    string Trim() => $"<{this}>";
+    int Length => 7;
+}
+
+extend List<int> {
+    int Count => 100;
+    bool Contains(int x) => x == 9;
+    List<int> Add(int x) => [x];
+    int Mine() => this.Count + 1;
+}
+
+extend int {
+    static int? Parse(string text) => Some(42);
+}
+
+extend int? {
+    int Unwrap() => 77;
+}
+
+extend Map<string, int> {
+    int? Get(string key) => Some(3);
+}
+
+extend Task<int> {
+    int WithTimeout(int x) => x * 2;
+}
+
+Console.Print($"{" a ".Trim()} {"abc".Length} {"abc".ToUpper()}");
+let name: string? = Some("q");
+Console.Print($"{name?.Trim()} {name?.Length}");
+let xs = [1, 2, 3];
+Console.Print($"{xs.Count} {xs.Contains(1)} {xs.Contains(9)} {xs.Add(4)} {xs} {xs.Mine()}");
+Console.Print($"{["a", "b"].Count} {["a"].Contains("a")}");
+Console.Print(int.Parse("1").Unwrap());
+Console.Print(["a": 1].Get("zz"));
+async int Slow() => 5;
+let slow = Slow();
+Console.Print($"{slow.WithTimeout(4)} {await slow}");
+
+// Generic code means the language's: a `List<T>` is no `List<int>`, whatever `T` is.
+bool Has<T>(List<T> items, T x) where T : Equatable => items.Contains(x);
+record Box<T>(List<T> Items) {
+    public int Size => Items.Count;
+}
+Console.Print($"{Has(xs, 1)} {Has(xs, 9)} {Box(xs).Size}");
+
+// The library's own code means the library's: `Minutes` and `Times` make their own, and what
+// is printed is what was there.
+interface ISpan {
+    Duration Plus(Duration other);
+    double TotalSeconds => 4.0;
+}
+extend Duration : ISpan {
+    Duration Plus(Duration other) => Duration.Seconds(1000L);
+    static Duration Seconds(long n) => Duration.Milliseconds(n);
+    long TotalNanoseconds => 5L;
+    string Both() => $"{TotalNanoseconds} {this.TotalNanoseconds} {Plus(this)}";
+}
+let minute = Duration.Minutes(1L);
+Console.Print($"{minute} {minute.Plus(minute)} {Duration.Seconds(3L)} {minute.Both()}");
+Console.Print(Instant.FromUnixMilliseconds(0L).Plus(minute));
+Duration Add(ISpan a) => a.Plus(Duration.Seconds(1L));
+double Seconds(ISpan a) => a.TotalSeconds;
+Console.Print($"{Add(minute)} {Seconds(minute)}");
+
+// A field and a case go by their names in a pattern, a `with`, printing and JSON.
+extend ServerEvent {
+    string Data => "mine";
+}
+extend HttpError {
+    static HttpError Unreachable(string why) => HttpError.TooManyRedirects(7);
+    string Kind => match this {
+        Unreachable(why) => why,
+        _ => "other",
+    };
+}
+let sent = ServerEvent("abc");
+Console.Print($"{sent.Data} {sent} {sent with { Data = "new" }}");
+Console.Print(Json.Write(sent));
+Console.Print($"{HttpError.Unreachable("x")} {HttpError.Unreachable("x").Kind}");
+
+// The types that grow may be extended as well, by their full names too.
+extend ModelError {
+    bool Again() => this is ModelError.Busy(_);
+}
+extend Std.Agents.ChatPart {
+    bool IsText() => this is Text(_);
+}
+Console.Print($"{ModelError.Refused("no").Again()} {ChatPart.Text("x").IsText()}");

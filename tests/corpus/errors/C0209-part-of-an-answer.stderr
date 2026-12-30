@@ -3,7 +3,7 @@ error[C0209]: `match` on a part of an answer needs `_` too
    |
  7 | string Said(Std.Agents.ChatPart part) => match part {
    |                                          ^^^^^ needs a catch-all
-   = note: every case it has today is handled, but a later 0.1.x may give this type another: say what happens then
+   = note: every case it has today is handled, but a later version may give this type another: say what happens then
 help: add the catch-all
 10 |     _ => panic("not handled yet"),
 11 | };

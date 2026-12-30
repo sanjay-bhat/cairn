@@ -26,7 +26,7 @@ enum HttpError {
     /// `https`, a redirect from `https` to `http`, or a method or header HTTP doesn't allow.
     Refused(string Why),
     /// The body wasn't the JSON wanted: where in it, what was wanted, what was found.
-    Decode(string Path, string Wanted, string Found),
+    Mismatch(string Path, string Wanted, string Found),
 }
 ```
 
@@ -103,7 +103,7 @@ record ServerEvent(string Data, string Event = "", string Id = "")
 
 What came back. Any status is a response: `Ok` says whether it is a 2xx.
 
-- `int Status`: The status, whatever it is.
+- `int StatusCode`: The status, whatever it is.
 - `bool Ok`: Whether the status is from 200 to 299.
 - `string? Header(string name)`: The header called `name`, whatever its case. Several of one name are joined by `, `.
 - `string Text()`: The body as text. One that isn't text (an image, say) is read with U+FFFD for each sequence that isn't UTF-8, as a browser's `text()` reads it: `Bytes()` has its bytes as they are (decision 0082).
@@ -114,11 +114,11 @@ What came back. Any status is a response: `Ok` says whether it is a 2xx.
 
 A streamed answer (decision 0083), from `Http.Stream` as soon as its status and headers have come, or from `response.Received()`. Its body is read once, as bytes, lines or server-sent events, whichever is asked first; each is a stream whose failure is its last item. Reading it needs nothing: the request was made by whoever could.
 
-- `int Status`: The status, whatever it is.
+- `int StatusCode`: The status, whatever it is.
 - `bool Ok`: Whether the status is from 200 to 299.
 - `string? Header(string name)`: The header called `name`, whatever its case.
 - `Stream<Result<Bytes, HttpError>> Bytes()`: The body as it arrives, a piece at a time.
-- `async Stream<Result<string, HttpError>> Lines()`: The body a line at a time, each without its line break (`\n`, or `\r\n`). A line of more than 1 MiB is `TooLarge`, and one that isn't UTF-8 is `Decode`.
+- `async Stream<Result<string, HttpError>> Lines()`: The body a line at a time, each without its line break (`\n`, or `\r\n`). A line of more than 1 MiB is `TooLarge`, and one that isn't UTF-8 is `Mismatch`.
 - `async Stream<Result<ServerEvent, HttpError>> Events()`: The body as server-sent events, read as the format says: `data:` lines joined by line breaks, `event:` and `id:` taken, comments and `retry:` passed over, and an event the body ends in the middle of dropped. One of more than 1 MiB is `TooLarge`.
 - `async Result<HttpResponse, HttpError> Collect()`: The rest of the body, read whole up to 10 MB, as `Http.Send` reads one: for a status that isn't a 2xx, whose body is an error to read, or for a test.
 
@@ -178,7 +178,7 @@ Questions to a language model. Needs `Llm`.
 
 ### ModelError
 
-Why a model gave no answer, or one that can't be used. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+Why a model gave no answer, or one that can't be used. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum ModelError {
@@ -195,18 +195,20 @@ enum ModelError {
     /// wait, if it did.
     Busy(Duration? RetryAfter),
     /// The host's limit on calls or tokens is reached: nothing was sent.
-    Spent(string Budget),
+    BudgetExceeded(string Budget),
     /// The provider turned the request down, with its status; or, with status 0, the host
     /// did, and nothing was sent.
     Rejected(int Status, string Message),
-    /// No answer came in time, or none that could be read.
+    /// No answer came in the `timeout` of the question.
+    TimedOut(Duration After),
+    /// No answer came, or none that could be read.
     Unreachable(string Why),
 }
 ```
 
 ### LlmUsed
 
-What a program's questions have used so far: how many were sent, the tokens of them and of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None` where one was of a model that has no price there, or ended without a word of what it used. A later `0.1.x` may add to it.
+What a program's questions have used so far: how many were sent, the tokens of them and of their answers, and what they cost at the prices `cairn.toml` gives, in dollars. `None` where one was of a model that has no price there, or ended without a word of what it used. A later `0.2.x` may add to it.
 
 ```text
 record LlmUsed(int Calls, long Tokens, double? Dollars)
@@ -227,7 +229,7 @@ A model that calls the program's own functions. Needs `Llm`, `Agent` and what th
 
 ### AgentError
 
-Why an agent gave no answer. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+Why an agent gave no answer. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum AgentError {
@@ -253,7 +255,7 @@ A function marked `[Tool]`, where one is wanted: its name in a list of tools mak
 
 ### ChatPart
 
-What `chat.Stream` gives as it comes: some more of what the model says, or the name of a tool that is being run, one of the program's own. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+What `chat.Stream` gives as it comes: some more of what the model says, or the name of a tool that is being run, one of the program's own. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum ChatPart {
@@ -264,18 +266,18 @@ enum ChatPart {
 
 ### Agent
 
-A model with tools: `await Agent.Run<Answer>(prompt, tools: [GetOrder, CancelOrder])`.
+A model with tools: `await Agent.Run<Answer>(letter, tools: [GetOrder, CancelOrder], outside: true)`.
 
-- `static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions to it. When it is done, it is asked once more, for its answer as a `T`. What a tool gives goes back to the model; so does its error, and arguments that don't fit, which the tool never sees. A tool that could change something runs freely until text from outside has come into the conversation: from a tool that uses more than the program's own database, or in `prompt`, where `outside: true` says so. From then on each such call is given to `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't made. An agent that a tool runs is part of the conversation the tool was called from: it begins with what that one has read, asks its own `approve`, and what it reads counts in both.
+- `static async Result<T, AgentError> Run<T>(string prompt, List<Tool> tools, string system = "", string model = "default", int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for a `T` and lets the model call `tools` on the way, up to `maxSteps` questions to it. When it is done, it is asked once more, for its answer as a `T`. What a tool gives goes back to the model; so does its error, and arguments that don't fit, which the tool never sees. A tool that could change something runs freely until text from outside has come into the conversation: from a tool that uses more than the program's own database, or in `prompt`. From then on each such call is given to `approve` first, and isn't made unless that gives `true`. With no `approve`, it isn't made. `outside` is said every time: `true` where somebody else wrote any of `prompt`, a customer, a page or a letter, and `false` where it is all the program's own. An agent that a tool runs is part of the conversation the tool was called from: it begins with what that one has read, asks its own `approve`, and what it reads counts in both.
 
 ### Chat
 
 A conversation that remembers what was said: `let chat = Chat(tools: [GetOrder], system: "You help at a shop.");`, then `await chat.Text("Where is order 12?", outside: true)`, as many times as there is something to say. Its tools, its system text and its model are what they were when it began. Its tools are run, and asked about first, as an agent's are. When a question ends in an error, what the model had done by then stays in the conversation, so that asking again doesn't do it twice. A question that came to nothing is forgotten.
 
 - `Chat(List<Tool> tools = [], string system = "", string model = "default")`
-- `async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for a `T`, as `Agent.Run` does, with all that was said before. One question at a time: asked before the last was answered, it takes that one's place, which ends in an error.
-- `async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, and gives it as the model wrote it.
-- `async Stream<Result<ChatPart, AgentError>> Stream(string prompt, int maxSteps = 8, bool outside = false, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, as `Text` does, and gives it as the model writes it, with each tool it has run on the way: `await foreach (part in chat.Stream("Where is order 12?")) { ... }`. What a model says before it calls a tool is in it too. An answer that ends early ends in an `Err`, with the whole words that came before; without one, it is whole, and the conversation has it. The question is sent when the first of it is waited for, and leaving the loop stops it.
+- `async Result<T, AgentError> Ask<T>(string prompt, int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for a `T`, as `Agent.Run` does, with all that was said before. `outside` says whether somebody else wrote any of `prompt`; what an earlier question brought stays in. One question at a time: asked before the last was answered, it takes that one's place, which ends in an error.
+- `async Result<string, AgentError> Text(string prompt, int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, and gives it as the model wrote it.
+- `async Stream<Result<ChatPart, AgentError>> Stream(string prompt, int maxSteps = 8, bool outside, Func<ToolCall, Task<bool>> approve = _ => false, int maxTokens = 16_000, Duration timeout = Duration.Minutes(5L)) uses Llm, Agent`: Asks for text, as `Text` does, and gives it as the model writes it, with each tool it has run on the way: `await foreach (part in chat.Stream(letter, outside: true)) { ... }`. What a model says before it calls a tool is in it too. An answer that ends early ends in an `Err`, with the whole words that came before; without one, it is whole, and the conversation has it. The question is sent when the first of it is waited for, and leaving the loop stops it.
 - `string Save()`: The conversation as text, for `Chat.Open` to go on with. Keep it where only the program can write, its database, and never in a page: it says what the model has read, and whoever can change it can change that. Saved while a question is under way, it says of each call that hasn't been answered that it may have been made: this conversation may go on to make it. Two requests that open the same text each save their own, and the last one wins. The spec's chapter 5 shows how to let one in at a time.
 - `static Result<Chat, AgentError> Open(string saved, List<Tool> tools = [])`: A saved conversation, to go on with. `tools` are the program's tools today: the model goes on with those it was told of when it began, and one that is gone gives it an error. Text from outside is in it if it was when it was saved, or if a tool it used brings some today, or is gone.
 
@@ -296,7 +298,7 @@ The project's database, its SQL checked when compiling. Needs `Db`.
 
 ### DbError
 
-Why the database didn't do what was asked. Nothing a statement was given is in it. A later `0.1.x` may add a case, so a `match` on one needs a catch-all.
+Why the database didn't do what was asked. Nothing a statement was given is in it. A later `0.2.x` may add a case, so a `match` on one needs a catch-all.
 
 ```text
 enum DbError {
@@ -320,10 +322,13 @@ enum DbError {
     /// The statement ran for longer than the project lets one, `seconds` in `cairn.toml`, and
     /// was stopped. Nothing of it was saved, nor of a transaction it was in.
     TimedOut(Duration After),
-    /// The rows, or one value, are over this many, rows or bytes; or the statement needed more
-    /// memory than this to sort or compare what it read, and was stopped as one that ran too
-    /// long is.
-    TooLarge(long Limit),
+    /// The answer has more rows than this many.
+    TooManyRows(long Limit),
+    /// The answer, or one value, is more than this many bytes.
+    TooManyBytes(long Limit),
+    /// The statement needed more than this many bytes of memory, to sort or compare what it
+    /// read, and was stopped as one that ran too long is.
+    TooMuchMemory(long Limit),
     /// The host's limit on this run is reached.
     BudgetExceeded(string Capability, long Limit),
     /// Anything else, a column that holds what its type can't say among it.
@@ -340,9 +345,9 @@ SQL written as a string at a call of `Db`'s: `$"select name from users where id 
 The project's database, or a transaction on it: `let db = (await Db.Open())?;`.
 
 - `static async Result<Db, DbError> Open() uses Db.Read`: The database `cairn.toml` names. Asked again, it is the same one.
-- `async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read`: Every row, each a `T`, whose fields are filled by the columns of their names. SQL that writes (`... returning id`) needs `Db.Write`.
-- `async Result<T?, DbError> First<T>(Sql sql) uses Db.Read`: The first row, or `None` where there is none. SQL that writes needs `Db.Write`.
-- `async Result<long, DbError> Execute(Sql sql) uses Db.Write`: Changes rows, and says how many.
+- `async Result<List<T>, DbError> Query<T>(Sql sql) uses Db.Read`: Every row, each a `T`, whose fields are filled by the columns of their names. SQL that writes (`... returning id`) needs `Db`.
+- `async Result<T?, DbError> First<T>(Sql sql) uses Db.Read`: The first row, or `None` where there is none. SQL that writes needs `Db`.
+- `async Result<long, DbError> Execute(Sql sql) uses Db`: Changes rows, and says how many.
 - `async Result<Result<T, E>, DbError> Transaction<T, E>(Func<Db, Task<Result<T, E>>> work) uses Db.Read`: What `work` does is saved when it gives `Ok`, and undone when it doesn't, however it ends. `work` is handed a `Db` of its own, which ends with it; until then, a statement on this one waits. A transaction inside a transaction is undone alone.
 
 ## Std.Fs
@@ -457,7 +462,7 @@ record JsonError(string Path, string Wanted, string Found)
 
 JSON text, written and read.
 
-- `static string Write<T>(T value)`: `value` as JSON text. A number JSON can't hold (not finite) is written `null`.
+- `static string Write<T>(T value)`: `value` as JSON text. JSON has no `NaN` and no infinity, so a `double` that is one is a panic that says where: write `None` of a `double?` for a number that may not be there.
 - `static Result<T, JsonError> Read<T>(string text, bool strict = true)`: `text` read as a `T`. Exactly, unless `strict: false`: a property the type doesn't have is an `Err` that names it, as is one given twice. With `strict: false`, as a client reads an API it doesn't own: a property fills the field of its name whatever its case, `_` or `-`, and one the type doesn't have is passed over. Either way, a field whose property isn't there is an `Err`, even one with a default value: a default is for whoever makes a `T` in a program. For one that may be left out, write a type with `?` (`bool? Member`), which is then `None`, and say what that means where you use it: `r.Member ?? false`.
 
 ## Std.Time
@@ -494,20 +499,20 @@ opaque record Duration(long Ns) : Comparable<Duration>
 
 ### Instant
 
-A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`. It holds 21 September 1677 to 11 April 2262. Moving one past those, or making one from milliseconds that are, panics, as whole numbers that overflow do; `Parse` gives `None`.
+A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`. It holds 21 September 1677 to 11 April 2262, to the nanosecond. Moving one past those, or making one from milliseconds that are, panics, as whole numbers that overflow do; `Parse` gives `None`.
 
 ```text
 opaque record Instant(long UnixNs) : Comparable<Instant>
 ```
 
-- `long UnixMilliseconds`: The milliseconds since 1970-01-01T00:00:00Z.
+- `long UnixMilliseconds`: The whole milliseconds since 1970-01-01T00:00:00Z. A part of one is dropped, towards the past, as a database drops it.
 - `static Instant FromUnixMilliseconds(long ms)`
 - `Duration Since(Instant earlier)`: How long after `earlier` this is: negative if it is before.
 - `Instant Plus(Duration d)`
 - `Instant Minus(Duration d)`
 - `int CompareTo(Instant other)`
-- `string ToString()`: RFC 3339 in UTC, to the millisecond: `2026-12-12T09:30:00.000Z`.
-- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`, and so is a moment before 1677-09-21T00:12:43.146Z or after 2262-04-11T23:47:16.854Z, which an `Instant` can't hold: `9999-12-31T23:59:59Z` is `None`.
+- `string ToString()`: RFC 3339 in UTC, to the millisecond: `2026-12-12T09:30:00.000Z`. One with more digits has six or nine, `2026-12-12T09:30:00.000250Z`, so sort moments and not their texts.
+- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Digits past the ninth are dropped, since an `Instant` counts nanoseconds. Anything else is `None`, and so is a moment before 1677-09-21T00:12:43.145224192Z or after 2262-04-11T23:47:16.854775807Z, which an `Instant` can't hold: `9999-12-31T23:59:59Z` is `None`.
 
 ### Stopwatch
 
@@ -570,15 +575,13 @@ Hashing and comparing: `await Crypto.Sha256(data)`.
 - `static async Bytes Sha512(Bytes data)`: The SHA-512 of `data`: 64 bytes.
 - `static async bool Equal(Bytes a, Bytes b)`: Whether two secrets, a token or a tag, are the same, compared so that the time it takes says nothing about where they differ: the host makes a key for this one call and compares the two sides' HMACs, never the bytes themselves (decision 0036).
 
-### PublicKey
+### Ed25519PublicKey
 
-An Ed25519 public key, its 32 bytes. The algorithm is the key's type, never anything in the message (decision 0075).
+An Ed25519 public key, imported from its 32 bytes. The algorithm is the key's type, never anything in the message (decision 0075).
 
-```text
-record PublicKey(Bytes Raw)
-```
-
-- `async bool Verify(Bytes message, Bytes signature)`: Whether `signature` is this key's on `message`. A key or a signature of the wrong length is `false`.
+- `static Result<Ed25519PublicKey, CryptoError> ImportRaw(Bytes raw)`: The key as it is published: 32 bytes. Any other length is `BadKey`, and nothing else about them is asked here.
+- `async bool Verify(Bytes message, Bytes signature)`: Whether `signature` is this key's on `message`. A signature of the wrong length is `false`.
+- `Bytes Raw`: The key's 32 bytes. A copy, the caller's own: writing to it changes nothing of the key.
 
 ### P256PublicKey
 
@@ -681,7 +684,7 @@ Why a tool's call gave no answer: the tool said it failed; its answer wasn't the
 ```text
 enum ToolError {
     Failed(string Message),
-    Malformed(string Path, string Wanted, string Found),
+    Mismatch(string Path, string Wanted, string Found),
     BudgetExceeded(string Capability, int Limit),
 }
 ```

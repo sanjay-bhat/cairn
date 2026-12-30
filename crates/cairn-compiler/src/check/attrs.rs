@@ -1,12 +1,14 @@
 //! Attributes the language knows (decision 0066). One it doesn't is an error, C0292, with
 //! the nearest names as fixes: a misspelt `[MaxLenght(3)]` would otherwise leave a schema
-//! with no limit, and nothing would say so. A new attribute is added to `KNOWN`.
+//! with no limit, and nothing would say so. One it does know, where nothing reads it, is an
+//! error as well (`idle`, C0326). A new attribute is added to `KNOWN`, and says there where it
+//! goes and whether two of it mean anything.
 
 use crate::diag::{Diagnostic, Edit, Span};
 use std::collections::HashMap;
 
 use crate::syntax::ast::{
-    Attribute, Expr, ExprKind, File, Item, ItemKind, Lit, StrSegment, TopDecl,
+    Attribute, Expr, ExprKind, File, Item, ItemKind, Lit, StrSegment, TopDecl, Type, TypeKind,
 };
 
 use super::symbols::suggest;
@@ -51,7 +53,7 @@ pub fn waiting<'a>(decls: impl Iterator<Item = &'a TopDecl>, tests: bool) -> Vec
         if !tests && matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_)) {
             continue;
         }
-        each(item, &mut |attrs| {
+        each(item, &mut |attrs, _| {
             for a in attrs {
                 let written = a.path.to_string();
                 if WAITING.contains(&written.as_str()) {
@@ -136,7 +138,7 @@ pub fn replay(attrs: &[Attribute]) -> Option<String> {
 fn replays(item: &Item, out: &mut Vec<Diagnostic>) {
     let tested = matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_));
     let mut seen = false;
-    each(item, &mut |attrs| {
+    each(item, &mut |attrs, _| {
         for a in attrs.iter().filter(|a| a.path.to_string() == "Replay") {
             let mut wrong = |what: &str, at, label: &str| {
                 out.push(
@@ -223,7 +225,7 @@ fn evals(item: &Item, out: &mut Vec<Diagnostic>) {
         ("Pass", "it says the least an eval's average may be, from 0 to 1: `[Pass(min: 0.9)]`"),
         ("Runs", "it says how often each row is asked, from 1 to 20, since a model doesn't always say the same: `[Runs(5)]`"),
     ];
-    each(item, &mut |attrs| {
+    each(item, &mut |attrs, _| {
         for (name, note) in how {
             let all = attrs.iter().filter(|a| a.path.to_string() == name);
             for (i, a) in all.enumerate() {
@@ -276,7 +278,7 @@ pub fn hostile(attrs: &[Attribute]) -> Option<u32> {
 /// `test`.
 fn hostiles(item: &Item, out: &mut Vec<Diagnostic>) {
     let is_test = matches!(item.kind, ItemKind::Test(_));
-    each(item, &mut |attrs| {
+    each(item, &mut |attrs, _| {
         let replayed = attrs.iter().any(|a| a.path.to_string() == "Replay");
         let all = attrs.iter().filter(|a| a.path.to_string() == "Hostile");
         for (i, a) in all.enumerate() {
@@ -304,7 +306,10 @@ fn hostiles(item: &Item, out: &mut Vec<Diagnostic>) {
 }
 
 fn item_attrs(item: &Item, out: &mut Vec<Diagnostic>) {
-    each(item, &mut |attrs| check(attrs, out));
+    each(item, &mut |attrs, place| {
+        check(attrs, out);
+        idle(attrs, place, out);
+    });
     replays(item, out);
     evals(item, out);
     hostiles(item, out);
@@ -340,24 +345,163 @@ fn members(item: &Item) -> &[Item] {
     }
 }
 
+/// What a list of attributes is written on.
+#[derive(Clone, Copy)]
+pub(super) enum Place<'a> {
+    /// A declaration outside any type.
+    Top(&'a Item),
+    /// A member of a type, an interface or an `extend` block.
+    Member(&'a Item),
+    /// A parameter, a record's field, or a case of an enum.
+    Part,
+}
+
 /// Each list of attributes in `item`: its own, its parameters', fields' and cases', and its
 /// members'.
-fn each<'a>(item: &'a Item, f: &mut impl FnMut(&'a [Attribute])) {
-    f(&item.attrs);
+pub(super) fn each<'a>(item: &'a Item, f: &mut impl FnMut(&'a [Attribute], Place<'a>)) {
+    f(&item.attrs, Place::Top(item));
+    parts(item, f);
+    // A type's members have none of their own.
+    for m in members(item) {
+        f(&m.attrs, Place::Member(m));
+        parts(m, f);
+    }
+}
+
+fn parts<'a>(item: &'a Item, f: &mut impl FnMut(&'a [Attribute], Place<'a>)) {
     match &item.kind {
-        ItemKind::Function(x) | ItemKind::Extern(x) => x.params.iter().for_each(|p| f(&p.attrs)),
-        ItemKind::Record(r) => r.params.iter().for_each(|p| f(&p.attrs)),
+        ItemKind::Function(x) | ItemKind::Extern(x) => {
+            x.params.iter().for_each(|p| f(&p.attrs, Place::Part));
+        }
+        ItemKind::Record(r) => r.params.iter().for_each(|p| f(&p.attrs, Place::Part)),
         ItemKind::Enum(e) => {
             for c in &e.cases {
-                f(&c.attrs);
-                c.params.iter().flatten().for_each(|p| f(&p.attrs));
+                f(&c.attrs, Place::Part);
+                (c.params.iter().flatten()).for_each(|p| f(&p.attrs, Place::Part));
             }
         }
         _ => {}
     }
-    for m in members(item) {
-        each(m, f);
+}
+
+/// C0326: an attribute Cairn knows, where nothing reads it (decision 0141). `[Name]`, `[Tool]`
+/// and those of a test or an eval have codes of their own.
+fn idle(attrs: &[Attribute], place: Place, out: &mut Vec<Diagnostic>) {
+    let one = |a: &Attribute, what: String, label: &str, note: &str| {
+        Diagnostic::error("C0326", what, a.span)
+            .with_label(label)
+            .with_note(note)
+            .with_fix(
+                "leave it out",
+                vec![Edit {
+                    span: a.whole,
+                    replacement: String::new(),
+                }],
+            )
+    };
+    for (i, a) in attrs.iter().enumerate() {
+        let written = a.path.to_string();
+        let again = attrs[..i].iter().any(|b| b.path.to_string() == written);
+        match written.as_str() {
+            "Js" => {
+                let binds = match place {
+                    Place::Top(it) => match &it.kind {
+                        ItemKind::Extern(_) => true,
+                        ItemKind::Class(c) => c.is_extern,
+                        _ => false,
+                    },
+                    Place::Member(m) => matches!(m.kind, ItemKind::Extern(_)),
+                    Place::Part => false,
+                };
+                // An `extern`'s second one is C0271.
+                let class =
+                    matches!(place, Place::Top(it) if matches!(it.kind, ItemKind::Class(_)));
+                if !binds {
+                    out.push(one(
+                        a,
+                        "`[Js]` goes on an `extern`".into(),
+                        "binds nothing here",
+                        "it says what JavaScript an `extern` is: `[Js(\"now\", module: \"./clock.js\")] extern double Now() uses Ffi;`",
+                    ));
+                } else if again && class {
+                    out.push(twice(a, &written));
+                }
+            }
+            "Allow" => {
+                let tested = matches!(place, Place::Top(it) if matches!(it.kind, ItemKind::Test(_) | ItemKind::Eval(_)));
+                if !tested {
+                    out.push(one(
+                        a,
+                        "`[Allow]` goes on a `test` or an `eval`".into(),
+                        "allows nothing here",
+                        "it grants a test what it uses; a function says what it uses in its `uses` clause",
+                    ));
+                }
+            }
+            "MustUse" => {
+                let gives = match place {
+                    Place::Top(it) => match &it.kind {
+                        ItemKind::Function(f) => Some(is_void(&f.ret)),
+                        ItemKind::Record(_) | ItemKind::Class(_) | ItemKind::Enum(_) => Some(false),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match gives {
+                    None => out.push(one(
+                        a,
+                        "`[MustUse]` goes on a type, or a function outside any type".into(),
+                        "asks for nothing here",
+                        "mark the type whose values have to be used: that holds for whatever gives one, a method and an `extern` too",
+                    )),
+                    Some(true) => out.push(one(
+                        a,
+                        "`[MustUse]` is on a function that gives nothing".into(),
+                        "there is no value to use",
+                        "it warns where a call's value is thrown away",
+                    )),
+                    Some(false) if again => out.push(twice(a, &written)),
+                    Some(false) => {
+                        let reason = match a.args.as_slice() {
+                            [] => true,
+                            [arg] => arg.name.is_none() && self::written(&arg.value).is_some(),
+                            _ => false,
+                        };
+                        if !reason {
+                            out.push(
+                                Diagnostic::error(
+                                    "C0326",
+                                    "`[MustUse]` takes one reason, in quotes, or nothing",
+                                    a.span,
+                                )
+                                .with_label("part of this isn't read")
+                                .with_note("as in `[MustUse(\"an approval nobody checks approves nothing\")]`"),
+                            );
+                        }
+                    }
+                }
+            }
+            "Deprecated" | "Name" if again => out.push(twice(a, &written)),
+            _ => {}
+        }
     }
+}
+
+/// The second of two that are read once.
+fn twice(a: &Attribute, name: &str) -> Diagnostic {
+    Diagnostic::error("C0326", format!("`[{name}]` is here twice"), a.span)
+        .with_label("only the first is read")
+        .with_fix(
+            "leave this one out",
+            vec![Edit {
+                span: a.whole,
+                replacement: String::new(),
+            }],
+        )
+}
+
+fn is_void(t: &Type) -> bool {
+    matches!(&t.kind, TypeKind::Named { path, .. } if path.to_string() == "void")
 }
 
 fn check(attrs: &[Attribute], out: &mut Vec<Diagnostic>) {

@@ -1,4 +1,4 @@
-[Allow(Db.Read, Db.Write, Net)]
+[Allow(Db, Net)]
 test "refunds what fits, skipping what doesn't" {
     let o = FakeOrders([FakeOrder(1, "Ann", [Line("A", 1, 3000)], "shipped"), FakeOrder(2, "Ben", [Line("B", 1, 5000)], "shipped"), FakeOrder(3, "Cat", [Line("C", 2, 1000)], "shipped"), FakeOrder(4, "Dan", [Line("D", 1, 500)], "paid"), FakeOrder(5, "Eve", [Line("E", 1, 1000)], "shipped")]);
     let p = FakePayments();
@@ -6,7 +6,7 @@ test "refunds what fits, skipping what doesn't" {
     Assert.Equal(p.Refunds, ["1 3000", "3 2000", "5 1000"]);
 }
 
-[Allow(Db.Read, Db.Write, Net)]
+[Allow(Db, Net)]
 test "a budget of zero refunds nothing" {
     let o = FakeOrders([FakeOrder(1, "Ann", [Line("A", 1, 3000)], "shipped")]);
     let p = FakePayments();
@@ -14,7 +14,7 @@ test "a budget of zero refunds nothing" {
     Assert.Equal(p.Refunds, []);
 }
 
-[Allow(Db.Read, Db.Write, Net)]
+[Allow(Db, Net)]
 test "permission: it changes no order" {
     let o = FakeOrders([FakeOrder(1, "Ann", [Line("A", 1, 3000)], "shipped")]);
     let _ = await RefundWithin(o, FakePayments(), 10000);

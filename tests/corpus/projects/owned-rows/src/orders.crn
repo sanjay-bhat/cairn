@@ -12,19 +12,19 @@ public async Result<List<Line>, DbError> Lines(Db db, Customer me) uses Db.Read
         """);
 
 /// Adds to one of their own orders: how many lines were added.
-public async Result<long, DbError> Add(Db db, Customer me, long number, string item) uses Db.Write
+public async Result<long, DbError> Add(Db db, Customer me, long number, string item) uses Db
     => await db.Execute($"""
         insert into lines (order_id, item)
         select id, {item} from orders where customer = {me} and number = {number}
         """);
 
-public async Result<long, DbError> Remove(Db db, Customer me, long line) uses Db.Write
+public async Result<long, DbError> Remove(Db db, Customer me, long line) uses Db
     => await db.Execute($"""
         delete from lines where id = {line}
         and order_id in (select id from orders where customer = {me})
         """);
 
-public async Result<long, DbError> Note(Db db, Customer me, long number, string note) uses Db.Write
+public async Result<long, DbError> Note(Db db, Customer me, long number, string note) uses Db
     => await db.Execute($"""
         insert into orders (customer, number, note) values ({me}, {number}, {note})
         on conflict (customer, number) do update set note = excluded.note

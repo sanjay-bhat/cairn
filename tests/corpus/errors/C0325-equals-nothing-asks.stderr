@@ -1,0 +1,52 @@
+error[C0325]: `==`, a map and a set never ask `Email` for its own `Equals`
+  --> errors/C0325-equals-nothing-asks.crn:4:17
+   |
+ 4 |     public bool Equals(Email other) => Text.ToLower() == other.Text.ToLower();
+   |                 ^^^^^^ `==` doesn't call it
+   = note: `==`, a `Map` and a `Set` go by what a value is made of
+   = note: a comparison of your own needs a name that says what it compares, as in `SameAddress`
+
+error[C0325]: a map and a set never ask `Email` for its own `GetHashCode`
+  --> errors/C0325-equals-nothing-asks.crn:5:16
+   |
+ 5 |     public int GetHashCode() => Text.Length;
+   |                ^^^^^^^^^^^ no map calls it
+   = note: `==`, a `Map` and a `Set` go by what a value is made of
+   = note: leave it out, or give it a name of its own
+
+error[C0325]: `==`, a map and a set never ask `Session` for its own `Equals`
+  --> errors/C0325-equals-nothing-asks.crn:10:10
+   |
+10 |     bool Equals(Session other) => id == other.id;
+   |          ^^^^^^ `==` doesn't call it
+   = note: `==` asks whether two `Session`s are one and the same object, and a class is no key
+   = note: a comparison of your own needs a name that says what it compares, as in `SameAddress`
+help: keep it for this file alone
+10 |     private bool Equals(Session other) => id == other.id;
+
+error[C0325]: a map and a set never ask `IKey` for its own `GetHashCode`
+  --> errors/C0325-equals-nothing-asks.crn:14:9
+   |
+14 |     int GetHashCode();
+   |         ^^^^^^^^^^^ no map calls it
+   = note: the values of an interface aren't compared, and a type that has this one's `GetHashCode` is refused too
+   = note: leave it out, or give it a name of its own
+
+error[C0325]: `==`, a map and a set never ask `Size` for its own `Equals`
+  --> errors/C0325-equals-nothing-asks.crn:19:17
+   |
+19 |     public bool Equals(Size other) => true;
+   |                 ^^^^^^ `==` doesn't call it
+   = note: `==`, a `Map` and a `Set` go by what a value is made of
+   = note: a comparison of your own needs a name that says what it compares, as in `SameAddress`
+
+error[C0325]: `==`, a map and a set never ask `List<int>` for its own `Equals`
+  --> errors/C0325-equals-nothing-asks.crn:23:10
+   |
+23 |     bool Equals(List<int> other) => true;
+   |          ^^^^^^ `==` doesn't call it
+   = note: `==`, a `Map` and a `Set` go by what a value is made of
+   = note: a comparison of your own needs a name that says what it compares, as in `SameAddress`
+help: keep it for this file alone
+23 |     private bool Equals(List<int> other) => true;
+

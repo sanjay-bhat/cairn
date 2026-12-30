@@ -31,7 +31,7 @@ match await Tracker.CloseIssue(7) {
 }
 ```
 
-- A `Failed` or `Malformed` call may still have done its work, so don't just make it again.
+- A `Failed` or `Mismatch` call may still have done its work, so don't just make it again.
   `ToolError.BudgetExceeded(tool, limit)` is a call that wasn't made: you have used them all up.
 - An optional argument is passed by its name, with `Some`: `Tracker.SearchIssues("open", perPage: Some(50))`.
 - A record is made by calling it, every field in order, `None` where there is nothing:

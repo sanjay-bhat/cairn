@@ -78,6 +78,25 @@ done < <(git log "$range" --no-merges --format='%(trailers:key=Replaces,separato
 listed=$(git log "$range" --no-merges --format='%H %s' | while read -r commit subject; do
   [[ " $gone " == *" $commit "* ]] || printf '%s\n' "$subject"
 done | plain)
+# What a commit says to write instead: its `BREAKING CHANGE:` paragraph, on one line, for the notes to have under its
+# subject (docs/promises.md promises that they do). A trailer straight after it is no part of it.
+told() {
+  git log -1 --format='%b' "$1" | awk '
+    BEGIN { fresh = 1 }
+    /^[ \t]*$/ { if (on) exit; fresh = 1; next }
+    { if (fresh && sub(/^BREAKING CHANGE: /, "")) on = 1; fresh = 0 }
+    on && /^[A-Z][A-Za-z]*(-[A-Za-z]+)+: / { exit }
+    on { text = text (text == "" ? "" : " ") $0 }
+    END { if (text != "") print "  " toupper(substr(text, 1, 1)) substr(text, 2) }' || true
+}
+breaks=$(git log "$range" --no-merges --format='%H' | while read -r commit; do
+  if [[ " $gone " == *" $commit "* ]]; then continue; fi
+  subject=$(git log -1 --format='%s' "$commit" | plain)
+  if [[ "$subject" =~ ^[a-z]+(\([^\)]*\))?!: ]]; then
+    printf '%s\n' "$subject" | sed -E 's/^[a-z]+(\([^)]*\))?!: */- /'
+    told "$commit"
+  fi
+done)
 prerelease=false
 if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then prerelease=true; fi
 
@@ -87,7 +106,7 @@ if [ "$major" -eq 0 ] && [ "$minor" -eq 0 ]; then prerelease=true; fi
     lines=$(grep -E "$2" <<< "$listed" | sed -E 's/^[a-z]+(\([^)]*\))?!?: */- /' || true)
     if [ -n "$lines" ]; then printf '### %s\n\n%s\n\n' "$1" "$lines"; fi
   }
-  section "Breaking changes" '^[a-z]+(\([^)]*\))?!:'
+  if [ -n "$breaks" ]; then printf '### Breaking changes\n\n%s\n\n%s\n\n' "Run \`cairn check\` first: a program that has to change is told what to write. [What holds from here on, and how to move](https://cairnlang.ing/promises/)." "$breaks"; fi
   section "New" '^feat(\([^)]*\))?:'
   section "Spec" '^spec(\([^)]*\))?:'
   section "Fixed" '^fix(\([^)]*\))?:'

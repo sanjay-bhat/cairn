@@ -11,11 +11,11 @@ Console.Print(text);
 let back = Std.Json.Json.Read<Order>(text);
 Console.Print(back == Ok(Order("pen", 2)));
 
-// In a type, and in a pattern.
+// In a type.
 let bad: Result<Order, Std.Json.JsonError> = Json.Read<Order>("{\"sku\": 1}");
 Console.Print(match bad {
     Ok(o) => o.Sku,
-    Err(Std.Json.JsonError(path, wanted, found)) => $"{path} wanted {wanted}",
+    Err(e) => $"{e.Path} wanted {e.Wanted}",
 });
 
 let d: Std.Time.Duration = Std.Time.Duration.Milliseconds(1500L);

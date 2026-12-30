@@ -231,7 +231,7 @@ const dbThere = async (given) => {
   };
   const failure = () => {
     if (why.startsWith("time")) return dbFail("TimedOut", `${limit}`);
-    if (why.startsWith("memory")) return dbFail("TooLarge", `${room}`);
+    if (why.startsWith("memory")) return dbFail("TooMuchMemory", `${room}`);
     if (cancelled) return dbFail("Busy");
     return dbFail("Failed", "the process that asks the database ended before it answered");
   };
@@ -565,7 +565,7 @@ const makeDb = (hooks) => {
     const given = hooks.db;
     if (given === undefined || given === null) throw dbFail("Unavailable", "this program's host gives it no database");
     if (seconds !== undefined && !dbSeconds(seconds) && given.of !== undefined) throw dbFail("Unavailable", "a statement's `seconds` are a whole number, from 1 to 3600");
-    pool ??= dbPoolOf(given, !hooks.granted("Db.Write"));
+    pool ??= dbPoolOf(given, !hooks.granted("Db"));
     joined = true;
     pool.join();
     try {
@@ -798,7 +798,7 @@ const dbUnready = async (given, reads) => {
   }
 };
 
-// Granted by `Db.Read`, the least that opens one: `Db` and `Db.Write` cover it, and a run
+// Granted by `Db.Read`, the least that opens one: `Db` covers it, and a run
 // granted only `Db.Read` isn't granted `Db`.
 const OWN_DB = {
   __proto__: null,

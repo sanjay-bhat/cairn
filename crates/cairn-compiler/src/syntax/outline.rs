@@ -2,6 +2,7 @@
 //! Useful for seeing at a glance how the parser read a program.
 
 use super::ast::*;
+use crate::check::defaults::WhenLeftOut;
 
 pub fn outline(file: &File) -> String {
     let mut out = String::new();
@@ -172,11 +173,11 @@ fn shape(out: &mut String, item: &Item) {
 fn defaults(out: &mut String, item: &Item) {
     let mut mark = |name: &str, params: &[Param]| {
         if params.iter().any(|p| p.default.is_some()) {
-            let flags: String = params
-                .iter()
-                .map(|p| if p.default.is_some() { '1' } else { '0' })
+            // And what each is: a method's has to be its interface's (decision 0141).
+            let each: Vec<String> = (params.iter())
+                .map(|p| (p.default.as_ref()).map_or("-".to_string(), |d| WhenLeftOut::of(d).key))
                 .collect();
-            line(out, 1, &format!("defaults {name} {flags}"));
+            line(out, 1, &format!("defaults {name} {}", each.join(", ")));
         }
     };
     let members: &[Item] = match &item.kind {

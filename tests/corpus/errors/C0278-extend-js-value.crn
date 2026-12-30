@@ -1,0 +1,11 @@
+// A `JsValue` is held, passed back and turned into a type of the program's, and that's all.
+// This passed the check once, and stopped the build as a bug in the compiler.
+extend JsValue {
+    public int Three => 3;
+}
+
+record Reading(int Value);
+extend Reading {
+    public int Doubled => Value * 2;
+}
+Console.Print(Reading(2).Doubled);

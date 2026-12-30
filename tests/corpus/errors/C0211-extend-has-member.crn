@@ -1,25 +1,35 @@
-// An `extend` block adds members and can't replace one the language gives the type
-// (decision 0062), nor declare one twice across two blocks.
+// The two members that the language calls by itself can't be given again to a type that has
+// them, in an `extend` block (decision 0062), nor can any be declared twice across two blocks.
+using Std.Time;
+
 extend int {
     string ToString() => "n";
     int Twice() => this * 2;
 }
 
-extend List<int> {
-    int Count => 0;
-    int Total() => 0;
+extend string {
+    int CompareTo(string other) => 0;
 }
 
-extend string {
-    string ToUpper() => this;
+extend List<int> {
+    string ToString() => "numbers";
 }
 
 extend int? {
-    int Unwrap() => 0;
+    int CompareTo(int? other) => 1;
 }
 
 extend int {
     int Twice() => this + this;
+}
+
+extend Duration {
+    public string ToString() => "a while";
+    Duration Plus(Duration other) => other;
+}
+
+extend Duration {
+    Duration Plus(Duration other) => this;
 }
 
 Console.Print(3.Twice());

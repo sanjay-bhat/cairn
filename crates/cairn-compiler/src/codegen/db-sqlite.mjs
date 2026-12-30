@@ -89,8 +89,9 @@ const dbSays = (e) => {
 const dbNamed = (e) => /constraint failed: (.+)$/s.exec(e.message)?.[1] ?? "";
 
 // A failure as a case of `DbError`, by SQLite's extended result code. `table` is the one
-// the statement writes, when it is known.
-const dbFailure = (e, table) => {
+// the statement writes, when it is known, and `held` says that it has a `limit` the compiler
+// wrote so that one below zero stops it.
+const dbFailure = (e, table, held) => {
   if (e !== null && typeof e === "object" && dbOurs.has(e)) return e;
   const code = e?.errcode;
   if (!isInteger(code)) return dbError("Failed", "the database's driver refused a call");
@@ -116,22 +117,22 @@ const dbFailure = (e, table) => {
     case 264: // READONLY_RECOVERY
     case 776: // READONLY_ROLLBACK
     case 1288: // READONLY_CANTINIT
-      return dbError("Unavailable", "the last write to the database didn't finish: a run granted `Db.Write` puts it right");
+      return dbError("Unavailable", "the last write to the database didn't finish: a run granted `Db` puts it right");
   }
   switch (code & 0xff) {
     case 5: // BUSY
     case 6: // LOCKED
       return dbError("Busy");
     case 18: // TOOBIG
-      return dbError("TooLarge", `${DB_LIMITS.length}`);
+      return dbError("TooManyBytes", `${DB_LIMITS.length}`);
     case 23: // AUTH
       return dbRefused("the run isn't granted that");
     case 17: // SCHEMA
       return dbError("WrongSchema", "the database's tables changed while the program ran");
     case 19: // any other constraint
       return dbError("CheckFailed", "a rule of the database's");
-    case 20: // MISMATCH
-      return dbError("Failed", "a value isn't of its column's type");
+    case 20: // MISMATCH: such a `limit`, or a whole number that has grown past 64 bits
+      return held ? dbRefused("a `limit` is below zero, which SQLite takes for every row, or past 64 bits") : dbError("Failed", "a value isn't of its column's type");
     case 3: // PERM
     case 14: // CANTOPEN
       return dbError("Unavailable", "the database's file can't be opened");

@@ -343,6 +343,9 @@ impl Checker<'_> {
             (Ty::List(_), false) => wrong(format!("a `{t}` can't stand here"))
                 .with_label("one value goes here")
                 .with_note("a list goes straight after `in`, with no brackets of its own: `where id in {ids}`"),
+            _ if param.date.is_some() && self.stored(&inner).is_some_and(|s| s.0 == "instant") => {
+                self.sql_date(hole, &t, param)
+            }
             _ => match owner.map(|of| of.stored).or_else(|| self.stored(&inner)) {
                 Some((stored, ty)) if ty == param.ty && (!optional || param.nullable) => {
                     return Some(Value {
@@ -368,6 +371,32 @@ impl Checker<'_> {
         };
         self.err(d);
         None
+    }
+
+    /// An `Instant` straight in one of SQLite's date functions. They count seconds, and an
+    /// `Instant` is stored as milliseconds, so what they gave was nothing (decision 0141).
+    fn sql_date(&mut self, hole: &Expr, t: &Ty, param: &sql::Param) -> Diagnostic {
+        let (name, told) = param.date.unwrap_or(("date", true));
+        let d = Diagnostic::error(
+            "C0311",
+            format!("`{name}` counts seconds, and an `Instant` is sent as milliseconds"),
+            hole.span,
+        )
+        .with_label(format!("this is `{t}`"));
+        let from = (hole.span.end - self.base) as usize;
+        let close = self.src[from..].find('}').map(|i| from + i + 1);
+        match close {
+            Some(at) if told => d.with_certain_fix(
+                "divide it by 1000",
+                vec![Edit {
+                    span: Span::at(at as u32 + self.base),
+                    replacement: " / 1000".into(),
+                }],
+            ),
+            _ => d.with_note(format!(
+                "divide it, and say that they are seconds: `{name}({{at}} / 1000, 'unixepoch')`"
+            )),
+        }
     }
 
     /// An optional value where null can't stand.
@@ -648,11 +677,11 @@ impl Checker<'_> {
         None
     }
 
-    /// What the call uses: a statement that writes needs `Db.Write`, and any other `Db.Read`.
+    /// What the call uses: a statement that writes needs `Db`, and any other `Db.Read`.
     pub(super) fn sql_needs(&mut self, asked: &Asked, span: Span) {
         let uses = match asked.kind {
             Kind::Read => "Db.Read",
-            Kind::Write => "Db.Write",
+            Kind::Write => "Db",
         };
         self.need(&[uses.to_string()], span, Why::Calls(&asked.label));
     }

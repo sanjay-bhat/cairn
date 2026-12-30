@@ -10,7 +10,7 @@ using Std.Http;
 [Tool]
 async Result<string, HttpError> Pay(string to) uses Net => (await Http.Get($"https://bank.example/{to}")).Map(r => r.Text());
 
-async string Run(string prompt, List<Tool> tools) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
+async string Run(string prompt, List<Tool> tools) uses Llm, Agent => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast", outside: false)}";
 
 // It asks a model, and does nothing a model picks.
 async string OnlyAsks(Func<Task<string>> uses Llm ask) uses Llm => await ask();

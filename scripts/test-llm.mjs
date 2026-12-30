@@ -246,7 +246,7 @@ async function cases(made, first = false, only = "") {
       for (let i = 0; i < 50 && !closed.has(enough.model); i++) await new Promise((go) => setTimeout(go, 10));
       same(`${provider}: left early`, [first, how, closed.get(enough.model)], [["a ", "b "], ["Unreachable", { why: "the call was cancelled" }], true]);
       const slow = await run(provider, async (req, res) => (res.writeHead(200, { "content-type": "text/event-stream" }), res.write(`data: ${JSON.stringify(make(["one "])[0])}\n\n`))).reads({ timeoutMs: 150 });
-      same(`${provider}: quiet for too long`, slow[1], ["Unreachable", { why: "no answer came in 150 ms" }]);
+      same(`${provider}: quiet for too long`, slow[1], ["TimedOut", { afterMs: 150 }]);
 
       // The key, wherever the parts divide it, and with text of every kind round it.
       for (const [head, tail] of [["it is ", " there"], ["", ""], ["é", "é"], ["\n", "\u{1F438}"]]) {
@@ -591,7 +591,7 @@ async function cases(made, first = false, only = "") {
     same("the roles", again.sent().body.messages.map((m) => m.role), ["user", "assistant", "user"]);
     for (const over of [{ steps }, { tools: [{ name: "Look", about: "x".repeat(400), schema: "{}" }] }]) {
       const poor = run("anthropic", says(claude()), { cfg: { tokens: 1500 } });
-      same("more than there are tokens for", [(await poor.step({ ...over, prompt: "x".repeat(150) }))[0], poor.tries()], ["Spent", 0]);
+      same("more than there are tokens for", [(await poor.step({ ...over, prompt: "x".repeat(150) }))[0], poor.tries()], ["BudgetExceeded", 0]);
     }
     const bare = run("anthropic", says(claude()));
     await bare.step({ tools: [] });
@@ -792,7 +792,7 @@ async function cases(made, first = false, only = "") {
     const e = run("anthropic", says("", 504));
     same("a 504 may have run, so it isn't tried again", [(await e.fails())[1].status, e.tries(), e.spent().tokens > 100], [504, 1, true]);
     const two = run("anthropic", wrong("overloaded_error", "Overloaded", 529), { cfg: { calls: 2 } });
-    same("each try is a call", [await two.fails(), two.tries(), (await two.fails())[0]], [["Busy", { retryAfterMs: null }], 2, "Spent"]);
+    same("each try is a call", [await two.fails(), two.tries(), (await two.fails())[0]], [["Busy", { retryAfterMs: null }], 2, "BudgetExceeded"]);
     // The time limit is over all the tries and waits together: this clock moves as it waits.
     let clock = 0;
     const slow = run("anthropic", wrong("overloaded_error", "x", 529, { "retry-after": "3" }), { hooks: { now: () => clock, sleep: async (ms) => void (clock += ms) } });
@@ -808,14 +808,14 @@ async function cases(made, first = false, only = "") {
     same("an answer that breaks off", [await r.fails(), r.tries(), r.spent().tokens > 100], [["Unreachable", { why: "the connection ended before the answer did" }], 1, true]);
     const slow = run("anthropic", () => {});
     const began = performance.now();
-    same("a slow one", [await slow.fails({ timeoutMs: 200 }), slow.tries()], [["Unreachable", { why: "no answer came in 200 ms" }], 1]);
+    same("a slow one", [await slow.fails({ timeoutMs: 200 }), slow.tries()], [["TimedOut", { afterMs: 200 }], 1]);
     ok("the slow one took its limit", performance.now() - began < 1500);
     const drip = run("anthropic", (req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       const t = setInterval(() => res.write(" "), 20);
       res.on("close", () => clearInterval(t));
     });
-    same("one that drips", (await drip.fails({ timeoutMs: 200 }))[1].why, "no answer came in 200 ms");
+    same("one that drips", await drip.fails({ timeoutMs: 200 }), ["TimedOut", { afterMs: 200 }]);
     const huge = run("anthropic", (req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       const piece = " ".repeat(1 << 20);
@@ -867,14 +867,14 @@ async function cases(made, first = false, only = "") {
     };
     const calls = run("anthropic", slowly, { cfg: { calls: 10 } });
     const got = await Promise.all(Array.from({ length: 20 }, () => calls.fails()));
-    same("twenty at once, ten calls", [got.filter(([n]) => n === "ANSWER").length, got.filter(([n]) => n === "Spent").length, calls.tries(), most > 1], [10, 10, 10, true]);
-    same("what `Spent` says", got.find(([n]) => n === "Spent")?.[1], { budget: "`fast` may be asked 10 times, and has been" });
+    same("twenty at once, ten calls", [got.filter(([n]) => n === "ANSWER").length, got.filter(([n]) => n === "BudgetExceeded").length, calls.tries(), most > 1], [10, 10, 10, true]);
+    same("what `BudgetExceeded` says", got.find(([n]) => n === "BudgetExceeded")?.[1], { budget: "`fast` may be asked 10 times, and has been" });
     const tokens = run("anthropic", slowly, { cfg: { tokens: 1730 } });
     const some = await Promise.all(Array.from({ length: 20 }, () => tokens.fails()));
     same("twenty at once, tokens for ten", [some.filter(([n]) => n === "ANSWER").length, tokens.tries()], [10, 10]);
     same("and then what they cost is what counts", [(await tokens.fails())[0], tokens.spent().tokens], ["ANSWER", 165]);
     const none = run("anthropic", says(claude()), { cfg: { tokens: 172 } });
-    same("one token short", [await none.fails(), none.tries(), none.spent()], [["Spent", { budget: "`fast` has 172 of its 172 tokens left, and this could take 173" }], 0, { calls: 0, tokens: 0 }]);
+    same("one token short", [await none.fails(), none.tries(), none.spent()], [["BudgetExceeded", { budget: "`fast` has 172 of its 172 tokens left, and this could take 173" }], 0, { calls: 0, tokens: 0 }]);
     const usual = llmModels({ fast: { provider: "anthropic", model: "m", key: "KEY" } }).get("fast");
     same("the usual limits", [usual.calls, usual.tokens], [50, 200000]);
     // A run's limit and a request's, both held, and nothing counted where either says no.
@@ -885,7 +885,7 @@ async function cases(made, first = false, only = "") {
     const second = one();
     const names = [];
     for (const r of [first, first, first, second, second]) names.push((await r.fails())[0]);
-    same("two limits at once", [names, spentOf(whole, "fast").calls, second.spent().calls], [["ANSWER", "ANSWER", "Spent", "ANSWER", "Spent"], 3, 1]);
+    same("two limits at once", [names, spentOf(whole, "fast").calls, second.spent().calls], [["ANSWER", "ANSWER", "BudgetExceeded", "ANSWER", "BudgetExceeded"], 3, 1]);
   }
 
   // A budget by the day (decision 0140), on a clock of the test's own.
@@ -951,7 +951,7 @@ async function cases(made, first = false, only = "") {
     const r = run("anthropic", says(claude()), { hooks: { limits: [llmLimits({ fast: { ...fast, calls: 1 } }, () => now)] } });
     const names = [(await r.fails())[0], (await r.fails())[0]];
     now += DAY;
-    same("a server that spent its day's budget answers the next", [...names, (await r.fails())[0], r.tries()], ["ANSWER", "Spent", "ANSWER", 2]);
+    same("a server that spent its day's budget answers the next", [...names, (await r.fails())[0], r.tries()], ["ANSWER", "BudgetExceeded", "ANSWER", 2]);
   }
 
   // The key.

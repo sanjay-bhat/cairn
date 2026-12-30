@@ -73,6 +73,9 @@ pub struct Attribute {
     pub path: Path,
     pub args: Vec<Arg>,
     pub span: Span,
+    /// What to take out of the text for the declaration to be without it: its brackets and
+    /// the space after them, or the comma that parts it from another.
+    pub whole: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,6 +122,8 @@ pub struct GenericParam {
 pub struct WhereClause {
     pub param: Ident,
     pub bounds: Vec<Type>,
+    /// From the end of what is before it to its own end.
+    pub whole: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]

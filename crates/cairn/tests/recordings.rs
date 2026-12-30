@@ -431,7 +431,7 @@ fn a_question_asked_twice_has_two_answers_in_order() {
     );
     let said = p.passes(&["--format", "json"]);
     assert!(
-        said.contains("\"unused_recordings\":[{\"file\":\"recordings/a.jsonl\",\"lines\":[4]}]}"),
+        said.contains("\"unusedRecordings\":[{\"file\":\"recordings/a.jsonl\",\"lines\":[4]}]}"),
         "{said}"
     );
     let said = p.passes(&["--record"]);
@@ -804,7 +804,7 @@ fn what_a_test_spends_is_counted_as_a_run_is() {
         "recordings/a.jsonl",
         "{\"prompt\":\"a\",\"tokens\":39000,\"answer\":\"a\"}\n{\"answer\":\"b\"}\n{\"answer\":\"c\"}\n",
     );
-    let spent = "    match await Say(\"z\") {\n        Err(ModelError.Spent(why)) => Assert.Equal(why, WHY),\n        other => Assert.Fail($\"{other}\"),\n    }";
+    let spent = "    match await Say(\"z\") {\n        Err(ModelError.BudgetExceeded(why)) => Assert.Equal(why, WHY),\n        other => Assert.Fail($\"{other}\"),\n    }";
     let tokens = "\"`fast` has 1000 of its 40000 tokens left, and this could take 16065\"";
     let calls = "\"`fast` may be asked 2 times, and has been\"";
     let first = "    let _said = (await Say(\"a\")).Unwrap();\n";
@@ -843,9 +843,12 @@ fn a_program_that_gives_up_or_races_is_recorded_as_it_is_replayed() {
     // A failure's wait isn't waited for: this would take five minutes.
     p.write(
         "recordings/a.jsonl",
-        "{\"error\":{\"kind\":\"Unreachable\",\"why\":\"no answer came in 300000 ms\"}}\n",
+        "{\"error\":{\"kind\":\"TimedOut\",\"afterMs\":300000}}\n",
     );
-    p.tests(&[("late", "    Assert.Equal(await Say(\"x\"), Err(ModelError.Unreachable(\"no answer came in 300000 ms\")));")]);
+    p.tests(&[(
+        "late",
+        "    Assert.Equal($\"{await Say(\"x\")}\", \"Err(TimedOut(After: 5m0s))\");",
+    )]);
     p.passes(&[]);
 }
 
@@ -937,7 +940,7 @@ Result<Order, string> GetOrder(long id) => if (id == 7L) Err("no such order") el
 [Tool]
 string Closes() => "six";
 
-public async Result<string, AgentError> Handle(string prompt) uses Llm, Agent => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast");
+public async Result<string, AgentError> Handle(string prompt) uses Llm, Agent => await Agent.Run<string>(prompt, tools: [GetOrder, Closes], model: "fast", outside: false);
 "#;
 
 /// An agent's run (decision 0125): the model's half is in the file, and the tools are run.
@@ -994,7 +997,7 @@ fn an_agents_typed_answer_is_a_question_of_its_own() {
     let Some(p) = Project::new("agent-typed") else {
         return;
     };
-    let typed = "\npublic record Seen(int Stars, long Id);\n\npublic async Result<Seen, AgentError> Judge(string prompt) uses Llm, Agent => await Agent.Run<Seen>(prompt, tools: [GetOrder, Closes], model: \"fast\");\n";
+    let typed = "\npublic record Seen(int Stars, long Id);\n\npublic async Result<Seen, AgentError> Judge(string prompt) uses Llm, Agent => await Agent.Run<Seen>(prompt, tools: [GetOrder, Closes], model: \"fast\", outside: false);\n";
     p.write("src/shop.crn", &format!("{SHOP}{typed}"));
     let body = "    Assert.Equal((await Judge(\"agent\")).Unwrap(), Seen(4, 9007199254740993L));";
     p.tests(&[("an order", body)]);
@@ -1076,7 +1079,7 @@ fn a_conversation_is_recorded_a_question_at_a_time() {
     };
     p.write("src/shop.crn", SHOP);
     let body = |second: &str, more: &str| {
-        format!("    let chat = Chat(tools: [GetOrder], model: \"fast\");\n    Assert.Equal(await chat.Text(\"chat\"), Ok(\"chat (1)\"));\n    Assert.Equal(await chat.Text(\"{second}\"), Ok(\"{second} (5)\"));\n{more}")
+        format!("    let chat = Chat(tools: [GetOrder], model: \"fast\");\n    Assert.Equal(await chat.Text(\"chat\", outside: false), Ok(\"chat (1)\"));\n    Assert.Equal(await chat.Text(\"{second}\", outside: false), Ok(\"{second} (5)\"));\n{more}")
     };
     let tests = |body: &str| {
         p.tests(&[("talks", body)]);
@@ -1105,7 +1108,8 @@ fn a_conversation_is_recorded_a_question_at_a_time() {
 
     // One more question goes on from what is there: only it is asked, with the turns before
     // it as their provider wrote them.
-    let more = "    Assert.Equal(await chat.Text(\"and now?\"), Ok(\"and now? (7)\"));";
+    let more =
+        "    Assert.Equal(await chat.Text(\"and now?\", outside: false), Ok(\"and now? (7)\"));";
     tests(&body("my order?", more));
     let said = p.passes(&["--record"]);
     assert!(said.contains("Recorded 1 answer"), "{said}");
@@ -1186,8 +1190,8 @@ fn an_agents_answer_isnt_a_conversations() {
     };
     let stars = "\npublic record Stars(int Stars, long Id);\n";
     p.write("src/shop.crn", &format!("{SHOP}{stars}"));
-    let agent = "    Assert.True(await Agent.Run<Stars>(\"rate it\", tools: [], model: \"fast\") is Ok(_));";
-    let chat = "    let chat = Chat(model: \"fast\");\n    Assert.True(await chat.Ask<Stars>(\"rate it\") is Ok(_));\n    Assert.True(await chat.Text(\"again\") is Ok(_));";
+    let agent = "    Assert.True(await Agent.Run<Stars>(\"rate it\", tools: [], model: \"fast\", outside: false) is Ok(_));";
+    let chat = "    let chat = Chat(model: \"fast\");\n    Assert.True(await chat.Ask<Stars>(\"rate it\", outside: false) is Ok(_));\n    Assert.True(await chat.Text(\"again\", outside: false) is Ok(_));";
     let write = |tests: &[(&str, &str)]| {
         p.tests(tests);
         let path = "tests/a.crn";
@@ -1304,10 +1308,30 @@ fn a_recording_of_version_1_is_read() {
     if node().is_none() {
         return;
     }
+    let Some(p) = Project::new("v1") else {
+        return;
+    };
+    // The program says `ModelError.Spent`, which `0.2` calls `BudgetExceeded` (decision 0141):
+    // `cairn fix` is all it needs, and the recording is read as it is.
     let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/recordings/v1");
+    for file in [
+        "cairn.toml",
+        "recordings/v1.jsonl",
+        "src/route.crn",
+        "tests/route.crn",
+    ] {
+        p.write(file, &std::fs::read_to_string(kept.join(file)).unwrap());
+    }
+    std::fs::remove_file(p.dir.join("src/asks.crn")).unwrap();
+    let fixed = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .arg("fix")
+        .current_dir(&p.dir)
+        .output()
+        .unwrap();
+    assert!(fixed.status.success(), "{fixed:?}");
     let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
         .arg("test")
-        .current_dir(kept)
+        .current_dir(&p.dir)
         .env_remove("DEMO_MODEL_KEY")
         .output()
         .unwrap();

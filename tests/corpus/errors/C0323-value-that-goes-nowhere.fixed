@@ -1,0 +1,90 @@
+// A branch of a statement that ends in a value. In Rust that is what the function gives back;
+// here the function goes on, and so it is refused. Said once for a statement, wherever its first
+// value is.
+int Sign(int n) {
+    if (n < 0) {
+        return -1;
+    }
+    1
+}
+
+string Name(int n) {
+    return match n {
+        0 => "none",
+        1 => "one",
+        _ => "many",
+    };
+    "?"
+}
+
+string Size(int n) {
+    return if (n > 9) { "big" } else if (n > 5) { "middling" } else { "small" };
+    "?"
+}
+
+// A failure that nobody would hear of.
+Result<void, string> Save(int n) => if (n > 9) { Err("full") } else { Ok(()) };
+
+int Count(List<int> all) {
+    var saved = 0;
+    foreach (n in all) {
+        if (n > 0) {
+            Save(n);
+        }
+        saved += 1;
+    }
+    saved
+}
+
+// Where the function could pass it on, that is the first thing to try.
+Result<int, string> SaveBoth(int n) {
+    if (n > 0) {
+        Save(n)?
+    }
+    Ok(n)
+}
+
+// The `return` that is easiest to forget: an arm that finds a mistake.
+Result<int, string> Digits(string text) {
+    foreach (i in 0..text.Length) {
+        match text.Slice(i..i + 1) {
+            "0" => {},
+            _ => return Err($"`{text.Slice(i..i + 1)}` isn't a digit"),
+        }
+    }
+    Ok(text.Length)
+}
+
+int Unique(List<int> all) {
+    var seen = Set<int>();
+    foreach (n in all) {
+        seen.Add(n);
+    }
+    seen.Count
+}
+
+// None of these: a `;` drops a value, and a body of one statement ends with one.
+int Fine(List<int> all) {
+    var seen = Set<int>();
+    foreach (n in all) seen.Add(n);
+    foreach (n in all) if (n > 1) seen.Add(n);
+    if (seen.Count > 3) {
+        seen.Add(0);
+    }
+    match seen.Count {
+        0 => seen.Add(1),
+        _ => false,
+    };
+    if (seen.Count > 3) { 3 } else { seen.Count }
+}
+
+// Nor the end of what gives nothing back.
+void Note(Set<int> seen) {
+    if (seen.Count > 3) {
+        seen.Add(0)
+    }
+}
+
+let seen = Set<int>();
+Note(seen);
+Console.Print($"{Sign(-2)} {Name(1)} {Size(3)} {Count([1])} {SaveBoth(1)} {Digits("0")} {Unique([1])} {Fine([1])}");

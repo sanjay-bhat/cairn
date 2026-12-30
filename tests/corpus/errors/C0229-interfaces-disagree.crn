@@ -16,9 +16,11 @@ record Mine(int X) : A, B {
     public string Name => "mine";
 }
 
-// One that both agree on is fine.
+// Where both are of one type, the type's own is what each then gives (decision 0142).
 interface C {
     string Name => "C";
 }
 
-record Fine(int X) : A, C { }
+record Fine(int X) : A, C {
+    public string Name => "fine";
+}

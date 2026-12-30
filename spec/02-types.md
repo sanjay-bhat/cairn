@@ -35,7 +35,8 @@ A value's type has to be fully known where the value is made. `[]` and `None` ta
 
 - **Records** are immutable, compare by value, and can be copied with `with`. Use them for data, including everything a model returns.
 - **Classes** have mutable fields and compare by identity. Use them for things with changing state: caches, connections, game objects. A constructor sets every field that has no initialiser before it uses the object (decision 0017).
-- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case. The standard library's errors, the enums whose names end in `Error`, may gain a case in any `0.1.x`, so a `match` on one needs an arm for what it doesn't name (`_`, or `Err(e)`), even after naming every case there is today ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)).
+- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case. **An enum of the standard library's may gain a case** in any version, so a `match` on one needs an arm for what it doesn't name (`_`, or `Err(e)`), even after naming every case there is today ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)). `Option`, `Result` and `Patch` are the language's own, and never will.
+- **A record of the library's may gain a field**, always the last and optional, so what makes one still does, and JSON written before still reads. Its fields are read by name: a pattern that takes one apart by place, `Err(JsonError(path, wanted, found))`, would no longer fit, and is refused (C0327, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). `Err(e)` and `e.Path` do. A program's own records are taken apart as ever.
 
 All three can implement interfaces and have methods. None can inherit from another.
 
@@ -43,9 +44,9 @@ Any of the three can be `opaque`: outside the file that declares it, nothing suc
 
 ### Equality and printing
 
-`==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015).
+`==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015). Functions, tasks, streams, deques, secrets and the values of an interface have no `==`, nor has what holds one (C0204). `x == None` asks only whether there is a value, so it works whatever an option holds.
 
-A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text. One without `public` is a method like any other, which printing doesn't use, and gets a warning (C0322, [decision 0139](../docs/decisions/0139-a-tostring-that-printing-doesnt-use.md)); `private` says it is meant, and gets none.
+A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text, which `x.ToString()` in generic code gives as well. `private` says that it isn't meant for printing, and one that says neither is an error (C0322, decisions [0139](../docs/decisions/0139-a-tostring-that-printing-doesnt-use.md) and [0141](../docs/decisions/0141-what-0-2-breaks.md)). One that takes something, or gives anything but a `string`, is a method like any other.
 
 ```cairn
 record Point(int X, int Y);
@@ -237,7 +238,7 @@ The `?` calls `From` on the way out, so what `From` uses is asked of the functio
 
 **A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. So does a `Result` in a branch or a loop's body that nothing reads, as in `if (changed) Save(note);`, or at the end of a `void` function or lambda. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
 
-**A value thrown away from something that changes nothing is a warning**, C0293 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a statement that is only a call to a member of `string`, one of `List`'s members that give a new value (`Where`, `Select`, `Slice` and the like), `Map`, `AndThen`, `OrElse` or `MapErr`, or a `with`. Strings never change, so `name.Trim();` does nothing. `[MustUse("why")]` on a type or a function asks the same of a program's own, with its reason in the warning. `let _ = ...;` drops a value on purpose and says nothing.
+**A value thrown away from something that changes nothing is a warning**, C0293 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a statement that is only a call to a member of `string`, one of `List`'s members that give a new value (`Where`, `Select`, `Slice` and the like), `Map`, `AndThen`, `OrElse` or `MapErr`, or a `with`. Strings never change, so `name.Trim();` does nothing. `[MustUse("why")]` on a type, or a function outside any type, asks the same of a program's own, with its reason in the warning, and `await Send();` throws away what `Send` gives as `Send();` does. `let _ = ...;` drops a value on purpose and says nothing.
 
 `MapErr` changes a `Result`'s error and leaves a value as it is: `Lookup(key).MapErr(k => AppError.NotFound(k))?`.
 
@@ -308,26 +309,53 @@ public T Max<T>(List<T> items) where T : Comparable<T> { ... }
 ```
 
 - Generics are compiled once per concrete type (decision 0004).
-- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, Display`.
+- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, INamed`. A method of a generic type can say what it needs of the type's own `T`; a property and a constructor can't. A `where` for a name that is no type parameter there, or the same bound twice, asks for nothing and is refused (C0229, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)), and a type parameter is declared once (C0211).
+- **Generic code says what it needs of `T`, and each call is held to it** (error C0229, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Two bounds are not interfaces but what a type is by what it is made of, so no type claims them:
+  - `Equatable`: values of it can be compared with `==`, which `Assert.Equal` and a list's `Contains` and `IndexOf` do too.
+  - `Hashable`: it can be a key, an item of a `Set`, or what `Distinct` compares ([maps, sets and deques](#maps-sets-and-deques)). A key can be compared, so `Hashable` is `Equatable` as well.
+
+  Where a signature has a `Map<K, V>` or a `Set<K>` in it, or a type has a field of one, `K` is `Hashable` without a word. A generic function that calls another passes on what that one needs, `Comparable<T>` and the program's own interfaces included. `cairn fix` writes a bound that is missing.
 - No variance annotations in v0. `List<Cat>` is not a `List<Animal>`.
-- No mutable statics in generic items, and function values can't be compared with `==` (decision 0004).
+- No mutable statics in generic items (decision 0004).
+
+```cairn
+int? Place<T>(List<T> items, T wanted) where T : Equatable => items.IndexOf(wanted);
+int Kinds<T>(List<T> items) where T : Hashable => items.Distinct().Count;
+
+Map<K, int> Tally<K>(List<K> items) {   // the `Map<K, int>` says that `K` is a key
+    let seen: Map<K, int> = [:];
+    foreach (item in items) { seen[item] = (seen.Get(item) ?? 0) + 1; }
+    return seen;
+}
+```
 
 ## Interfaces
 
 Interfaces have Rust trait semantics with C# syntax.
 
 ```cairn
-public interface Display {
-    string ToDisplay();
+public interface INamed {
+    string Name();
 }
 ```
 
-- A type implements an interface on its declaration (`record Point(...) : Display`) or in an `extend` block in the same package as the type or the interface.
+- A type implements an interface on its declaration (`record City(...) : INamed`) or in an `extend` block in the same package as the type or the interface.
 - Interfaces can have default method bodies.
+- **What two interfaces both give, the type writes** ([decision 0142](../docs/decisions/0142-a-method-two-interfaces-write.md)). Where two interfaces of a type give a method or a property of the same name a body, the type has one of its own, which both then use (C0229). A generic interface with two different arguments is two. A `static` method isn't given to the type.
 - **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.
-- An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
+- An interface used as a type (`let place: INamed = city;`) is a value that carries its implementation. Generic code with a bound (`where T : INamed`) is compiled per type instead and has no indirection. A parameter that the interface gives a default may be left out there, also where the type's own method gives it none.
+- **A default is the interface's** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Where a method and the interface's both give a parameter a default, it is the same literal or the same constant, or a call that leaves it out would mean one thing on the type and another through the interface (C0229). A method may give none, and one may give a default where the interface has none. Two interfaces of one type give a parameter of the same method the same default, if they both give one.
 
-Standard interfaces: `Equatable<T>`, `Comparable<T>`, `Hashable`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
+A method may not ask more of `T` in its `where` than the interface's does: whoever calls through the interface was asked only for that (C0229).
+
+**A type is held to what it says it implements** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). What it names is an interface, once, and it has every method that the interface gives no body (C0229): there is no inheritance, so `class Dog : Animal` says nothing where `Animal` is a class, and one of the language's own types (`extend string : INamed`) can't say anything. Two interfaces are the language's, because something calls them:
+
+| Interface | Needs | Called by |
+|---|---|---|
+| `Comparable<T>` | `public int CompareTo(T other)` | `<`, `Sort`, `Max` and the rest of what puts values in order, where `T` is the type itself, and generic code with that bound. A record or an enum without a `CompareTo` goes in order by its parts and doesn't say so. One that is `private` isn't meant for an order, and then the type has none; one that says neither is C0322 |
+| `From<E>` | `public static T From(E e)` in a type `T` without type parameters | `?`, which turns an `E` into a `T` ([Errors](#errors-result)). A type has one, and it is no bound: nothing in generic code can call it |
+
+Nothing asks a type for an `Equals` or a `GetHashCode` as C# does: values have neither, and `==`, a `Map` and a `Set` go by what a value is made of. So a type that declares `Equals` of its own type, or `GetHashCode()`, is refused (C0325) unless it is `private`; a comparison of one's own has a name that says what it compares.
 
 ## Type inference
 

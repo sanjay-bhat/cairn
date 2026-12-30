@@ -1,0 +1,29 @@
+// `Equals` and `GetHashCode` are what C# gives every value. Here `==` compares, and a map hashes
+// its keys by itself, so nobody has to ask for either (decision 0141).
+record Point(int X, int Y);
+
+let a = Point(1, 2);
+let b = Point(1, 2);
+let name = "Al";
+let maybe = Some(3);
+
+if (a.Equals(b)) {
+    Console.Print("equal");
+}
+Console.Print(!name.Equals("Al" + "ice") && [1].Equals([1]));
+Console.Print(maybe.Equals(Some(3)));
+
+bool Same<T>(T x, T y) where T : Equatable => x.Equals(y);
+Console.Print(Same(1, 1));
+
+Console.Print(a.GetHashCode());
+Console.Print((1, 2).GetHashCode());
+
+// As a value there is nothing to put in its place but a lambda, `other => a == other`.
+let asked = a.Equals;
+
+// One of the program's own, with something else to compare, is a method like any other.
+record Label(string Text) {
+    public bool Equals(string text) => Text == text;
+}
+Console.Print(Label("x").Equals("x"));

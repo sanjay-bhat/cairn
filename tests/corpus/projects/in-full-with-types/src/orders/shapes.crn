@@ -1,0 +1,6 @@
+public T Same<T>(T x) => x;
+public List<T> Pair<T>(T a, T b) => [a, b];
+public record Box<T>(T Value);
+public int Plain(int x) => x;
+public record Point(int X, int Y);
+public enum Kind { One(int N) }

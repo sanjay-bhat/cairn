@@ -1,4 +1,4 @@
-async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int id) uses Db.Write, Net {
+async Result<int, ShopError> RefundOrder(Orders orders, Payments payments, int id) uses Db, Net {
     let order = (await orders.Find(id))?;
     if (order.Status == "refunded") {
         return Err(ShopError.Declined("already refunded"));

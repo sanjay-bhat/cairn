@@ -9,9 +9,9 @@ using Std.Ai;
 [Tool]
 string Closes() => "six";
 
-async string Run(string prompt, List<Tool> tools) uses Llm => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast")}";
+async string Run(string prompt, List<Tool> tools) uses Llm => $"{await Agent.Run<string>(prompt, tools: tools, model: "fast", outside: false)}";
 
-async string Desk(string prompt) uses Llm, Agent => $"{await Chat(tools: [Closes], model: "fast").Text(prompt)}";
+async string Desk(string prompt) uses Llm, Agent => $"{await Chat(tools: [Closes], model: "fast").Text(prompt, outside: false)}";
 
 interface Worker { async string Work() uses Llm; }
 

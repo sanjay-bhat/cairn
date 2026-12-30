@@ -40,3 +40,17 @@ warning[C0293]: this value is thrown away
    | ^^^^^^^^ nothing uses this
    = note: `Score` is marked `[MustUse]`: keep it with `let`, or write `let _ = ...;` to drop it on purpose
 
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:28:1
+   |
+28 | await Send("sam");
+   | ^^^^^^^^^^^^^^^^^ nothing uses this
+   = note: nobody knows whether it was sent: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:29:1
+   |
+29 | await Later();
+   | ^^^^^^^^^^^^^ nothing uses this
+   = note: an approval nobody checks approves nothing: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+

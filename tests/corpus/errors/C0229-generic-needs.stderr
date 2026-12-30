@@ -1,0 +1,120 @@
+error[C0229]: `Contains` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:6:35
+   |
+ 6 |     public bool Has(T x) => items.Contains(x);
+   |                                   ^^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+ 6 |     public bool Has(T x) where T : Equatable => items.Contains(x);
+
+error[C0229]: `Distinct` needs `T` to be `Hashable`
+  --> errors/C0229-generic-needs.crn:8:31
+   |
+ 8 |     public int Kinds => items.Distinct().Count;
+   |                               ^^^^^^^^ `T` could be any type
+   = note: a method can say so, with `where T : Hashable` after its parameters: a property and a constructor can't
+
+error[C0229]: `==` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:11:27
+   |
+11 | bool Same<T>(T a, T b) => a == b;
+   |                           ^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+11 | bool Same<T>(T a, T b) where T : Equatable => a == b;
+
+error[C0229]: `!=` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:12:35
+   |
+12 | bool Other<T>(List<T> xs, T x) => xs != [x];
+   |                                   ^^^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+12 | bool Other<T>(List<T> xs, T x) where T : Equatable => xs != [x];
+
+error[C0229]: `==` needs `A` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:13:50
+   |
+13 | bool Twins<A>(Pair<A, int> p, Pair<A, int> q) => p == q;
+   |                                                  ^^^^^^ `A` could be any type
+help: say so, and its callers are held to it
+13 | bool Twins<A>(Pair<A, int> p, Pair<A, int> q) where A : Equatable => p == q;
+
+error[C0229]: `IndexOf` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:14:38
+   |
+14 | int? Place<T>(List<T> xs, T x) => xs.IndexOf(x);
+   |                                      ^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+14 | int? Place<T>(List<T> xs, T x) where T : Equatable => xs.IndexOf(x);
+
+error[C0229]: `Assert.Equal` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:15:47
+   |
+15 | void Hold<T>(T got, T wanted) => Assert.Equal(wanted, got);
+   |                                               ^^^^^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+15 | void Hold<T>(T got, T wanted) where T : Equatable => Assert.Equal(wanted, got);
+
+error[C0229]: `Distinct` needs `T` to be `Hashable`
+  --> errors/C0229-generic-needs.crn:16:32
+   |
+16 | int Kinds<T>(List<T> xs) => xs.Distinct().Count;
+   |                                ^^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+16 | int Kinds<T>(List<T> xs) where T : Hashable => xs.Distinct().Count;
+
+error[C0229]: a `Set` needs `T` to be `Hashable`
+  --> errors/C0229-generic-needs.crn:18:16
+   |
+18 |     let seen = Set<(T, int)>();
+   |                ^^^^^^^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+17 | int Count<T>(List<T> xs) where T : Hashable {
+
+error[C0229]: `Larger` needs `T` to be `Comparable<T>`
+  --> errors/C0229-generic-needs.crn:25:39
+   |
+25 | T Largest<T>(T a, T b, T c) => Larger(Larger(a, b), c);
+   |                                       ^^^^^^^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+25 | T Largest<T>(T a, T b, T c) where T : Comparable<T> => Larger(Larger(a, b), c);
+
+error[C0229]: `==` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:29:54
+   |
+29 | bool Between<T>(T a, T b) where T : Comparable<T> => a == b || a.CompareTo(b) < 0;
+   |                                                      ^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+29 | bool Between<T>(T a, T b) where T : Comparable<T>, Equatable => a == b || a.CompareTo(b) < 0;
+
+warning[C0266]: `Said` declares Net, and nothing in it uses it
+  --> errors/C0229-generic-needs.crn:30:29
+   |
+30 | bool Said<T>(T a, T b) uses Net => a == b;
+   |                             ^^^ not used
+   = note: a function declares only what it uses, so that its callers aren't asked for more
+help: remove Net
+30 | bool Said<T>(T a, T b) => a == b;
+
+error[C0229]: `==` needs `T` to be `Equatable`
+  --> errors/C0229-generic-needs.crn:30:36
+   |
+30 | bool Said<T>(T a, T b) uses Net => a == b;
+   |                                    ^^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+30 | bool Said<T>(T a, T b) uses Net where T : Equatable => a == b;
+
+error[C0229]: a key of a `Map` needs `K` to be `Hashable`
+  --> errors/C0229-generic-needs.crn:34:29
+   |
+34 | int Start<K>(List<K> xs) => Index<K>().Count + xs.Count;
+   |                             ^^^^^ `K` could be any type
+help: say so, and its callers are held to it
+34 | int Start<K>(List<K> xs) where K : Hashable => Index<K>().Count + xs.Count;
+
+error[C0229]: a key of a `Map` needs `T` to be `Hashable`
+  --> errors/C0229-generic-needs.crn:35:29
+   |
+35 | int Begin<T>(List<T> xs) => Index<T>().Count + xs.Count;
+   |                             ^^^^^ `T` could be any type
+help: say so, and its callers are held to it
+35 | int Begin<T>(List<T> xs) where T : Hashable => Index<T>().Count + xs.Count;
+

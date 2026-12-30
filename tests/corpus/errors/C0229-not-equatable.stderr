@@ -1,0 +1,125 @@
+error[C0229]: a type doesn't say that it is `Equatable`
+  --> errors/C0229-not-equatable.crn:4:34
+   |
+ 4 | record Square(int Side) : Shape, Equatable { public int Area() => Side * Side; }
+   |                                  ^^^^^^^^^ it is, or it isn't, by what it is made of
+   = note: everything can be compared but functions, tasks, streams, deques, secrets, the values of an interface, and what holds one
+help: remove `Equatable`
+ 4 | record Square(int Side) : Shape { public int Area() => Side * Side; }
+
+error[C0229]: a type doesn't say that it is `Hashable`
+  --> errors/C0229-not-equatable.crn:5:13
+   |
+ 5 | class Box : Hashable { public int N = 0; }
+   |             ^^^^^^^^ it is, or it isn't, by what it is made of
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+help: remove `Hashable`
+ 5 | class Box { public int N = 0; }
+
+error[C0229]: a type doesn't say that it is `Hashable`
+  --> errors/C0229-not-equatable.crn:6:14
+   |
+ 6 | enum Light : Hashable, Equatable { Red, Green }
+   |              ^^^^^^^^ it is, or it isn't, by what it is made of
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+help: remove `Hashable`
+ 6 | enum Light : Equatable { Red, Green }
+
+error[C0229]: a type doesn't say that it is `Equatable`
+  --> errors/C0229-not-equatable.crn:6:24
+   |
+ 6 | enum Light : Hashable, Equatable { Red, Green }
+   |                        ^^^^^^^^^ it is, or it isn't, by what it is made of
+   = note: everything can be compared but functions, tasks, streams, deques, secrets, the values of an interface, and what holds one
+help: remove `Equatable`
+ 6 | enum Light : Hashable { Red, Green }
+
+error[C0229]: `Shelf.Has` doesn't match `Finder<T>`: it needs `T` to be `Equatable`, which the interface doesn't say
+  --> errors/C0229-not-equatable.crn:10:17
+   |
+10 |     public bool Has(T x) where T : Equatable => items.Contains(x);
+   |                 ^^^ doesn't match the interface
+
+error[C0205]: `Equatable` takes no type arguments, found 1
+  --> errors/C0229-not-equatable.crn:14:35
+   |
+14 | bool Alike<T>(T a, T b) where T : Equatable<T> => a == b;
+   |                                   ^^^^^^^^^^^^ write `Equatable`
+help: remove them
+14 | bool Alike<T>(T a, T b) where T : Equatable => a == b;
+
+error[C0229]: `Same` needs `T` to be `Equatable`, and `Func<int, int>` isn't
+  --> errors/C0229-not-equatable.crn:20:9
+   |
+20 | let a = Same(f, f);
+   |         ^^^^^^^^^^ `T` is `Func<int, int>` here
+   = note: functions have no `==`
+
+error[C0229]: `Same` needs `T` to be `Equatable`, and `List<Func<int, int>>` isn't
+  --> errors/C0229-not-equatable.crn:21:9
+   |
+21 | let b = Same([f], [f]);
+   |         ^^^^^^^^^^^^^^ `T` is `List<Func<int, int>>` here
+   = note: it holds a function, which has no `==`
+
+error[C0229]: `Same` needs `T` to be `Equatable`, and `Shape` isn't
+  --> errors/C0229-not-equatable.crn:22:9
+   |
+22 | let c = Same(square, square);
+   |         ^^^^^^^^^^^^^^^^^^^^ `T` is `Shape` here
+   = note: two `Shape`s may be of different types, so they have no `==`: compare what they say
+
+error[C0229]: `Kinds` needs `T` to be `Hashable`, and `Box` isn't
+  --> errors/C0229-not-equatable.crn:23:9
+   |
+23 | let d = Kinds([Box()]);
+   |         ^^^^^^^^^^^^^^ `T` is `Box` here
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0204]: `Shape` values can't be compared
+  --> errors/C0229-not-equatable.crn:24:9
+   |
+24 | let e = square == square;
+   |         ^^^^^^^^^^^^^^^^ two `Shape`s may be of different types, so they have no `==`: compare what they say
+
+error[C0204]: `Deque<int>` values can't be compared
+  --> errors/C0229-not-equatable.crn:25:9
+   |
+25 | let g = line == line;
+   |         ^^^^^^^^^^^^ deques have no `==`; compare their `ToList()`s
+
+error[C0229]: `Equatable` is asked for in a `where`, and is no type of its own
+  --> errors/C0229-not-equatable.crn:26:8
+   |
+26 | let h: Equatable = 1;
+   |        ^^^^^^^^^ what every type is that can be, by what it is made of
+   = note: as in `bool Same<T>(T a, T b) where T : Equatable`
+
+error[C0229]: `Box` can't be a key of a `Map`
+  --> errors/C0229-not-equatable.crn:32:9
+   |
+32 | let i = Index<Box>();
+   |         ^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: `Box` can't be a key of a `Map`
+  --> errors/C0229-not-equatable.crn:33:9
+   |
+33 | let j = Outer<Box>();
+   |         ^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: `Box` can't be in a `Set`
+  --> errors/C0229-not-equatable.crn:34:9
+   |
+34 | let k = Row(Box(), Set());
+   |         ^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: `Box` can't be a key of a `Map`
+  --> errors/C0229-not-equatable.crn:35:14
+   |
+35 | let l = Kept.One(Box(), [:]);
+   |              ^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+

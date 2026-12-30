@@ -1,0 +1,7 @@
+door: dingding None
+church: dingding None
+door: dingding None
+door: dingding None, door: ding None, door: dongdong None
+church: dingding None, church: ding None, church: dongdong None
+church: dongdong Some(1.5)
+church: dingdingding None

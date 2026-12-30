@@ -1,0 +1,22 @@
+// Two interfaces give the same method a body, and the type has none: it was the first's on
+// the type and each one's own through the interface (decision 0142).
+interface IOne { string Hi() => "one"; int Size => 1; }
+interface ITwo { string Hi() => "two"; int Size => 2; }
+record Both(int Id) : IOne, ITwo;
+enum Kind : IOne, ITwo { Small, Large }
+
+// In a block of its own, too.
+class Later : IOne {}
+extend Later : ITwo {}
+
+// It goes by the name: with other parameters, or a property and a method.
+interface ICount { int Size(int from) => from; }
+record Odd(int Id) : IOne, ICount;
+
+// One generic interface with two arguments is two interfaces.
+interface IBox<T> { string Show(List<T> all) => $"{all.Count}"; }
+record Twice(int Id) : IBox<int>, IBox<string>;
+string Ask<T>(T box) where T : IBox<string> => box.Show(["x"]);
+
+let two: ITwo = Both(1);
+Console.Print($"{Both(1).Hi()} {two.Hi()} {Ask(Twice(1))}");

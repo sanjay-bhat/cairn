@@ -182,12 +182,12 @@ const DEFENCES = {
     cut("a bool is 0 or 1", "if (v !== 0n && v !== 1n) throw", "if (false) throw"),
     cut("null where there may be none", "if (!optional) throw", "if (false) throw"),
   ],
-  "too many rows, or too many bytes, is TooLarge, and reading stops there": [
+  "too many rows is TooManyRows, too many bytes TooManyBytes, and reading stops there": [
     cut("the most rows", "if (out.length === DB_ROWS) throw", "if (false) throw"),
     cut("the most bytes", "if (bytes > DB_BYTES) throw", "if (false) throw"),
     cut("bytes, not letters", "bytes += dbBytes(piece)", "bytes += piece.length"),
   ],
-  "a value too long is TooLarge": [
+  "a value too long is TooManyBytes": [
     cut("the longest value", "length: 16_000_000", "length: 900_000_000"),
   ],
   "a statement that writes and then answers too much, or wrongly, writes nothing": [

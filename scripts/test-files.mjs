@@ -328,12 +328,115 @@ test("a folder swapped for a link while it is written to has nothing written out
     await f.append(`data/deep/x${i % 5}.txt`, [], "written").then(done, allowed);
   });
   const out = fs.readdirSync(join(root, "out"));
-  const held = out.filter((name) => name !== "s.txt" && fs.statSync(join(root, "out", name)).size > 0);
-  console.log(`     ${n} tries, ${good} saves made inside, ${out.length - 1} empty files made outside`);
+  // A folder has a size of its own on Linux, so it's the files that are asked, wherever they are.
+  const held = fs.readdirSync(join(root, "out"), { recursive: true }).filter((name) => {
+    const s = fs.statSync(join(root, "out", name));
+    return name !== "s.txt" && s.isFile() && s.size > 0;
+  });
+  console.log(`     ${n} tries, ${good} saves made inside, ${out.length - 1} empty files or folders made outside`);
   same(held, [], "outside there is now");
   same(fs.readFileSync(join(root, "out/s.txt"), "utf8"), "SECRET");
-  yes(system.way === "after" || out.length === 1, `an empty file was made outside: ${out}`);
+  yes(system.way === "after" || out.length === 1, `something empty was made outside: ${out}`);
   yes(good > 0, "it never wrote anything");
+});
+
+test("a file that is saved again while it is looked at is looked at again", async () => {
+  const root = project();
+  const at = join(root, "data/a.txt");
+  const sys = await filesSystem("after");
+  let gone = 1;
+  const realpath = async (p, ...more) => {
+    if (p === at && gone-- > 0) throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+    return await sys.fs.realpath(p, ...more);
+  };
+  const f = makeFiles({ ...sys, fs: { ...sys.fs, realpath } }, { grants: await filesGrants(sys, ["Fs(./data)"], root, ["cairn.toml", "src"]), base: root });
+  same(await f.text("data/a.txt", []), "inside");
+  yes(gone < 0, "it was looked at once");
+  // One that isn't there at all is still said not to be.
+  await fails(f.text("data/none.txt", []), "NotFound", /^data\/none\.txt$/);
+});
+
+test("a folder swapped between two looks at what was opened gives nothing from outside", async () => {
+  for (const sys of windows ? [system] : [system, await filesSystem("after")]) {
+    const root = project();
+    const [at, away, out] = [join(root, "data/deep"), join(root, "data/deep.away"), join(root, "out")];
+    fs.writeFileSync(join(out, "empty.txt"), "");
+    fs.writeFileSync(join(at, "empty.txt"), "");
+    for (const [d, n] of [[at, "inside"], [out, "SECRET"]]) fs.mkdirSync(join(d, "sub")), fs.writeFileSync(join(d, "sub", n), "");
+    let swapped = false;
+    const swap = (to) => {
+      if (swapped === to) return;
+      if (to) fs.renameSync(at, away), link(out, at);
+      else fs.unlinkSync(at), fs.renameSync(away, at);
+      swapped = to;
+    };
+    // The link is there when the file is opened, gone when the way to it is asked for, and
+    // there again when the file is. Then the folder is back.
+    let asked;
+    const times = (name, before, after) => async (p, ...more) => {
+      const now = p === asked;
+      if (now) swap(before);
+      try {
+        return await sys.fs[name](p, ...more);
+      } finally {
+        if (now && after) (asked = undefined), swap(false);
+      }
+    };
+    const tricky = { ...sys, fs: { ...sys.fs, open: times("open", true), realpath: times("realpath", false), lstat: times("lstat", true, true) } };
+    const f = makeFiles(tricky, { grants: await filesGrants(sys, ["Fs(./data)"], root, ["cairn.toml", "src"]), base: root });
+    for (const [name, call, ends] of [
+      ["s.txt", (p) => f.text(p, []), "inside"],
+      ["sub", (p) => f.list(p, []), ["inside"]],
+      ["empty.txt", (p) => f.append(p, [], "written"), undefined],
+    ]) {
+      asked = join(at, name);
+      const got = await call(`data/deep/${name}`).catch((e) => (allowed(e), "refused"));
+      yes(sys.way !== "after" || asked === undefined, `${name}: nothing was swapped`);
+      asked = undefined;
+      swap(false);
+      if (got !== "refused") same(got, ends, `${name}, asked the \`${sys.way}\` way,`);
+    }
+    same(fs.readFileSync(join(out, "empty.txt"), "utf8"), "", `outside, asked the \`${sys.way}\` way, there is now`);
+    same(fs.readFileSync(join(out, "s.txt"), "utf8"), "SECRET");
+  }
+});
+
+test("a folder swapped between the two names a save is given has nothing put outside", async () => {
+  for (const sys of windows ? [system] : [system, await filesSystem("after")]) {
+    const root = project();
+    const [at, away, out] = [join(root, "data/deep"), join(root, "data/deep.away"), join(root, "out")];
+    let swaps = 0;
+    // As a system does it: where the first name leads is settled, and then where the second does.
+    const rename = async (from, to) => {
+      try {
+        fs.renameSync(at, away);
+      } catch (e) {
+        // Windows moves no folder while a file in it is open.
+        if (!windows) throw e;
+        return await sys.fs.rename(from, to);
+      }
+      swaps++;
+      link(out, at);
+      try {
+        await sys.fs.rename(from.replace(at, away), to);
+      } finally {
+        fs.unlinkSync(at);
+        fs.renameSync(away, at);
+      }
+    };
+    const f = makeFiles({ ...sys, fs: { ...sys.fs, rename } }, { grants: await filesGrants(sys, ["Fs(./data)"], root, ["cairn.toml", "src"]), base: root });
+    // A name that is outside too, and one that isn't.
+    for (const n of ["s.txt", "new.txt"]) await f.write(`data/deep/${n}`, [], "written").catch(allowed);
+    yes(windows || swaps === 2, `it was swapped ${swaps} times`);
+    same(fs.readdirSync(out), ["s.txt"], `outside, asked the \`${sys.way}\` way, there is now`);
+    same(fs.readFileSync(join(out, "s.txt"), "utf8"), "SECRET");
+    // And a save that nobody disturbs leaves nothing beside it.
+    const g = makeFiles(sys, { grants: await filesGrants(sys, ["Fs(./data)"], root, ["cairn.toml", "src"]), base: root });
+    await g.write("data/deep/s.txt", [], "saved");
+    same(fs.readFileSync(join(at, "s.txt"), "utf8"), "saved");
+    await g.write("data/a.txt", [], "saved");
+    same(fs.readdirSync(join(root, "data")).sort(), ["a.txt", "deep", "deep.home"]);
+  }
 });
 
 test("a folder swapped for a link has nothing made or taken away outside", async () => {
@@ -1149,8 +1252,13 @@ const DEFENCES = {
   ],
   "Windows's other ways to spell a file are refused": [cut("they are looked for", "if (windows && parts.some(filesOdd))", "if (false)")],
   "a save takes the old one's place whole, and keeps who may read it": [
-    cut("it is written beside its place", "const h = await open(folder, part, p, MAKE, mode);", "const h = await fs.open(folder.of(last(p)), \"w\"); await fs.writeFile(folder.of(part), bytes);"),
+    cut("it is written beside its place", "const h = await open(folder, made, p, MAKE, mode);", "const h = await fs.open(folder.of(last(p)), \"w\"); await fs.writeFile(folder.of(made), bytes);"),
     cut("who may read it is kept", "const mode = was === null ? 0o666 : Number(was.mode & 0o777n);", "const mode = 0o666;"),
+  ],
+  "a file that is saved again while it is looked at is looked at again": [cut("one that has gone is opened once more", 'if (e?.code === "ENOENT") return false;', "")],
+  "a folder swapped between two looks at what was opened gives nothing from outside": [cut("it is looked at more than once", "const FILES_LOOKS = 5;", "const FILES_LOOKS = 1;")],
+  "a folder swapped between the two names a save is given has nothing put outside": [
+    cut("its name is said from the folder it was made in", "folder.of(apart ? `${part}/../${last(p)}` : last(p))", "folder.of(last(p))"),
   ],
   "a file is read a line at a time, whatever its size, and closed": [
     cut("a line has an end", "if (r.rest.length > FILES_LINE || got.some((l) => l.length > FILES_LINE)) throw", "if (false) throw"),

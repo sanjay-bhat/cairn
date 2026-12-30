@@ -1,12 +1,37 @@
-// What the language's own types have takes no type arguments: the values say what the types
-// are. They do nothing, and v0.1.0 built such calls, so it is a warning. One that also gets
-// something else wrong is told of that (fuzz seed 1730).
+// What the language's own types and modules have takes no type arguments, nor does a value, a
+// field or an enum's case: the values say what the types are. They did nothing, and are
+// refused since `0.2` (decision 0141). One that also gets something else wrong is told of
+// that (fuzz seed 1730).
 let prices = [3, 1, 2];
-let doubled = prices.Select(p => p * 2);
-let first = prices.First().Unwrap();
 let names = ["ana": 1];
-let ana = names.Get("ana");
-let line = "-".Repeat(10);
-let count = prices.Count<int>(4);
 let missing = prices.Total<int>();
-Console.Print($"{doubled} {first} {ana} {line} {count} {missing}");
+let count = prices.Count<int>(4);
+Console.Print(names.Get("ana"));
+
+// Of the modules, `Task.All` got as far as the build, which stopped with a fault of its own.
+Assert.Equal(Math.Max(1, 2), 2);
+Log.Info("counted");
+async int One() => 1;
+let both = await Task.All([One(), One()]);
+let three = int.Parse("3");
+
+// `Some` and the others of the language's, called by name.
+let some: int? = Some(3);
+let none: int? = None;
+let fine: Result<int, string> = Ok(3);
+
+// A case of an enum, a value, a field and a property. The build used to say that it couldn't
+// compile these yet.
+enum Shape { Dot, Line(int Length) }
+record Point(int X) { public int Twice => X * 2; }
+let dot = Shape.Dot;
+let line = Shape.Line(3);
+let point = Point(1);
+let x = point.X;
+let twice = point.Twice;
+let same = point;
+
+// These do something.
+T Same<T>(T x) => x;
+let four = Same<int>(4);
+let empty = List<int>();

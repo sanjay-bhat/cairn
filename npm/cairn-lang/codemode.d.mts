@@ -115,8 +115,15 @@ export interface Trace {
   output: string;
 }
 
+/**
+ * Stands for a value that a later version may add, and is never one itself. So a `switch` over
+ * every value needs a `default`, and a misspelt `"finnished"` is still an error.
+ */
+export type Later = "(a later version's)";
+
 export interface Refusal {
-  reason: "not granted" | "extern" | "tool changed" | "tool gone" | "stale trace" | "nothing to run" | "host";
+  /** A later version may have more. */
+  reason: "not granted" | "extern" | "tool changed" | "tool gone" | "stale trace" | "nothing to run" | "host" | Later;
   message: string;
   capability?: string;
   tool?: string;
@@ -137,11 +144,15 @@ export interface FailedCall {
 }
 
 export interface RunResult {
-  /** `diverged` only in a replay: the program made a call the trace doesn't have there. */
-  outcome: "errors" | "refused" | "finished" | "panicked" | "ended" | "budget" | "diverged";
+  /**
+   * `diverged` only in a replay: the program made a call the trace doesn't have there. `unable`
+   * is the host's trouble and not the program's: its process didn't start, or stopped. A later
+   * version may have more: take one you don't know for a run that didn't finish.
+   */
+  outcome: "errors" | "refused" | "finished" | "panicked" | "ended" | "budget" | "unable" | "diverged" | Later;
   /** What it printed, up to the budget's `output`. */
   output: string;
-  /** Steps taken; `null` where the host ended the run. */
+  /** Steps taken; `null` where the host ended the run, or can't say. `0` where nothing of the program ran. */
   steps: number | null;
   /** Calls made, by tool capability; one that wasn't approved wasn't made. */
   calls: Record<string, number>;
@@ -154,7 +165,10 @@ export interface RunResult {
   panic?: { message: string; frames: string[]; line?: number | null };
   /** A `?` in its statements met an `Err` or a `None` (decision 0094). */
   ended?: { value: string; line: number | null };
-  budget?: { limit: "steps" | "time" | "memory" | "output"; max: number; line?: number | null };
+  /** A later version may have more limits. */
+  budget?: { limit: "steps" | "time" | "memory" | "output" | Later; max: number; line?: number | null };
+  /** Why the host couldn't run it, or go on with it. */
+  unable?: { message: string };
   /** Said of an inline run: what it couldn't limit. */
   inline?: string;
   /** With `record`. */

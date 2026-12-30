@@ -139,7 +139,7 @@ test("what a stopped statement wrote is undone, and the disk has its room back",
 });
 test("a statement that sorts more than there is room for is stopped, and writes no file to do it", async () => {
   const [db, h] = await run({ root: await full(), seconds: 6, room: 100_000_000 });
-  const took = await timed(() => fails(db.query(h, 3, "[]"), "TooLarge", "100000000"));
+  const took = await timed(() => fails(db.query(h, 3, "[]"), "TooMuchMemory", "100000000"));
   yes(took < 15_000, `it was stopped after ${took} ms`);
   same(await n(db, h, 1), 0);
 });

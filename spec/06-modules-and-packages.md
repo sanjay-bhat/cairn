@@ -123,7 +123,7 @@ acme-support/
 name = "acme-support"
 namespace = "Acme"        # the root namespace; without it, AcmeSupport
 version = "0.3.0"
-cairn = "0.1"             # the oldest Cairn it works with
+cairn = "0.2"             # the oldest Cairn it works with
 
 [run]
 grant = ["Net"]           # what `cairn run` grants the program (chapter 3)
@@ -137,6 +137,7 @@ grant = ["Net"]           # what `cairn test` grants a test that asks with `[All
 ```
 
 - **Nothing in the file is ignored** ([decision 0106](../docs/decisions/0106-no-errors-means-it-builds.md)). A table or a key Cairn doesn't read is an error that names it, and so are a line that isn't `name = value` and a key or table that is there twice: a misspelt `grant` would grant nothing and say nothing. *(Not built, and refused by name until they are: `uses` under `[package]`, the capabilities a package's public API may use; and `[dependencies]`, below.)*
+- **`version`** is the project's own, three numbers: `"1.2.3"` ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). A log record carries it, and packages will compare them.
 - **`[database]`** names the project's one database ([chapter 8](08-databases.md)): `dialect = "sqlite"`, and `file`, a path inside the project's folder, with no backtick, `<`, `>`, `|` or invisible character in it, and `seconds`, how long one statement may run, from 1 to 3600, which is 10 if it isn't said ([decision 0123](../docs/decisions/0123-a-statement-can-be-stopped.md)). The SQL of a program is checked against the migrations in `db/`.
 - **`[llm.<name>]`** says what a program means by a model's name ([chapter 5](05-ai.md#models-and-providers)): who is asked and which, the variable that holds its key, and what a run may spend on it.
 - **`cairn`** is the oldest Cairn the project works with, two or three numbers (`"0.1"`, `"0.1.2"`) and never a range ([decision 0104](../docs/decisions/0104-what-v0-1-promises.md)). An older one refuses the project, saying so before it reads anything else in the file; a newer one goes on. A project without the line is refused by none, and is one for 0.1 to any Cairn that has to know ([decision 0108](../docs/decisions/0108-additions-belong-in-0-1-x.md)). A compiler built from source, which has no release's number, refuses nothing.

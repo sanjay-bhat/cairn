@@ -1,0 +1,24 @@
+// What two interfaces both give, the type writes, and both use it (decision 0142): the same
+// on the type, through each interface and in generic code.
+interface IOne { string Hi() => "one"; int Size => 1; }
+interface ITwo { string Hi() => "two"; int Size => 2; string Bye() => $"bye from {Hi()}"; }
+
+record Both(int Size) : IOne, ITwo { public string Hi() => $"both {Size}"; }
+enum Kind : IOne, ITwo {
+    Small, Large,
+    public string Hi() => "kind";
+    public int Size => 5;
+}
+class Later : IOne { public string Hi() => "later"; }
+extend Later : ITwo { public int Size => 7; }
+
+string One<T>(T it) where T : IOne => $"{it.Hi()} {it.Size}";
+string Two<T>(T it) where T : ITwo => $"{it.Hi()} {it.Size} {it.Bye()}";
+
+let both = Both(3);
+let one: IOne = both;
+let two: ITwo = both;
+Console.Print($"{both.Hi()}, {one.Hi()}, {two.Hi()}, {one.Size}, {two.Bye()}");
+Console.Print($"{One(both)}, {Two(both)}");
+Console.Print($"{One(Kind.Small)}, {Two(Kind.Large)}");
+Console.Print($"{One(Later())}, {Two(Later())}");

@@ -12,7 +12,7 @@ use crate::db::{Database, Place};
 use crate::diag::{SourceFile, Span};
 use crate::ide::Symbol;
 use crate::json::{obj, Value};
-use crate::syntax::ast::{Expr, ExprKind, File, FnBody, Item, ItemKind, TopDecl};
+use crate::syntax::ast::{Expr, ExprKind, File, FnBody, Ident, Item, ItemKind, TopDecl};
 use crate::syntax::walk;
 use std::collections::HashMap;
 
@@ -43,6 +43,12 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// Whether the member called at `name` is the `Unwrap` that stops the program, and not one
+    /// of the program's own.
+    fn unwraps(&self, path: &str, name: &Ident) -> bool {
+        name.name == "Unwrap" && !self.db.analysis(path).types.is_own(name.span)
+    }
+
     pub fn new(db: &'a Database) -> Self {
         Reader {
             db,
@@ -324,7 +330,7 @@ pub fn chain_json(c: &Chain) -> Value {
         ("file", c.holder.path.as_str().into()),
         ("line", c.holder.line.into()),
         (
-            "reachedFrom",
+            "calledBy",
             c.from.iter().map(chain_json).collect::<Vec<_>>().into(),
         ),
     ])
@@ -399,7 +405,7 @@ pub fn sites_in(e: &Expr, path: &str, r: &mut Reader, out: &mut Vec<Value>) {
     let kind = match &e.kind {
         ExprKind::Index { .. } => Some("[]"),
         ExprKind::Call { callee, .. } => match &callee.kind {
-            ExprKind::Field { name, .. } if name.name == "Unwrap" => Some("Unwrap"),
+            ExprKind::Field { name, .. } if r.unwraps(path, name) => Some("Unwrap"),
             ExprKind::Name(n) if n.name == "panic" => Some("panic"),
             _ => None,
         },
@@ -917,7 +923,7 @@ pub fn rests(db: &Database, files: &[String], tests: &[String]) -> Vec<Rest> {
             let kind = match &callee.kind {
                 ExprKind::Name(n) if n.name == "todo" => "todo",
                 ExprKind::Name(n) if n.name == "panic" => "panic",
-                ExprKind::Field { name, .. } if name.name == "Unwrap" => "Unwrap",
+                ExprKind::Field { name, .. } if r.unwraps(path, name) => "Unwrap",
                 _ => continue,
             };
             out.push(Rest {

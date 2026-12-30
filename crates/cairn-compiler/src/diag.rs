@@ -510,12 +510,10 @@ impl Diagnostic {
                 .iter()
                 .map(|(n, t)| format!("{{\"name\":{},\"type\":{}}}", json_str(n), json_str(t)))
                 .collect();
-            let within = h.within.as_deref().map_or("null".to_string(), |w| {
-                format!("{{\"signature\":{}}}", json_str(w))
-            });
+            let within = h.within.as_deref().map_or("null".to_string(), json_str);
             let _ = write!(
                 out,
-                ",\"hole\":{{\"type\":{ty},\"inScope\":[{}],\"nearby\":[{}],\"functions\":[{}],\"locals\":[{}],\"definitions\":[{}],\"in\":{within}}}",
+                ",\"hole\":{{\"type\":{ty},\"inScope\":[{}],\"nearby\":[{}],\"functions\":[{}],\"locals\":[{}],\"definitions\":[{}],\"within\":{within}}}",
                 list(&h.in_scope),
                 list(&h.nearby),
                 list(&h.functions),

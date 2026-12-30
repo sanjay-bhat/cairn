@@ -1,0 +1,7 @@
+error[C0278]: a `JsValue` can't say that it implements an interface
+  --> errors/C0278-js-value-implements.crn:3:8
+   |
+ 3 | extend JsValue : INamed { }
+   |        ^^^^^^^ a `JsValue` is held, passed back and turned into a Cairn type, and that's all
+   = note: turn it into a type of your own with `value.As<T>()`, and give that one the member
+

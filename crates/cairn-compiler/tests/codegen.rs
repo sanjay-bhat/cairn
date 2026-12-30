@@ -134,6 +134,42 @@ fn panics(src: &str, before: &str, message: &str) {
     }
 }
 
+/// Wherever the number is: alone, in a list, a tuple, an enum's case, a `Some`, a map's value
+/// or its key, behind a name that has JSON's own signs in it (decision 0141).
+#[test]
+fn a_number_json_has_not_got_is_a_panic_that_says_where() {
+    for (value, says) in [
+        ("0.0 / zero", "`NaN`"),
+        ("-1.0 / zero", "`-Infinity`"),
+        ("[1.0, 2.0, 1.0 / zero]", "`Infinity`, at `$[2]`"),
+        ("(1, (true, 0.0 / zero))", "`NaN`, at `$[1][1]`"),
+        (
+            "[Shape.Dot, Shape.Round(1.0 / zero)]",
+            "`Infinity`, at `$[1].r`",
+        ),
+        (
+            "[\"a\": Odd(None), \"b,]:\\\"\": Odd(Some(0.0 / zero))]",
+            "`NaN`, at `$.b,]:\".x: [y`",
+        ),
+        ("[1.5: 1, 1.0 / zero: 2]", "`Infinity`, at `$[1][0]`"),
+        (
+            "[[[]], [[1.0], [2.0, 0.0 / zero]]]",
+            "`NaN`, at `$[1][1][1]`",
+        ),
+        ("(\"NaN\", 0.0f / 0.0f)", "`NaN`, at `$[1]`"),
+    ] {
+        panics(
+            &format!(
+                "using Std.Json;\nenum Shape {{ Round(double R), Dot }}\n\
+                 record Odd([Name(\"x: [y\")] double? X);\nlet zero = 0.0;\n\
+                 Console.Print(Json.Write({value}));\n"
+            ),
+            "",
+            &format!("JSON has no number for {says}"),
+        );
+    }
+}
+
 fn lines(items: &[&str]) -> String {
     items.iter().map(|s| format!("{s}\n")).collect()
 }
@@ -481,8 +517,8 @@ fn top_level_bindings_are_globals() {
     prints(
         r#"let x = 1;
            Console.Print(x);
-           let x = "shadow";
-           Console.Print(x);
+           let y = "second";
+           Console.Print(y);
            var total = 0;
            void Add(int n) { total += n; }
            Add(5);
@@ -491,7 +527,7 @@ fn top_level_bindings_are_globals() {
            let (q, r) = (17 / 5, 17 % 5);
            int Both() => q * 10 + r;
            Console.Print(Both());"#,
-        &lines(&["1", "shadow", "12", "32"]),
+        &lines(&["1", "second", "12", "32"]),
     );
 }
 
@@ -608,7 +644,7 @@ fn dead_code_after_return_still_validates() {
 }
 
 /// A gap the phase being built, or a later one, brings is skipped by `cairn test`; one an
-/// earlier phase left is a failure. What Phase 5 left is "planned for after v0.1" (decision
+/// earlier phase left is a failure. What Phase 5 left is "planned" (decision
 /// 0104), so no gap names Phase 5 any more, and this holds the rule to its words.
 #[test]
 fn a_gap_this_phase_or_a_later_one_brings_is_skipped() {
@@ -624,7 +660,9 @@ fn a_gap_this_phase_or_a_later_one_brings_is_skipped() {
     };
     assert!(later_phase_gap(&gap("Phase 7 of the roadmap adds this")));
     assert!(later_phase_gap(&gap("Phase 8 of the roadmap adds this")));
-    assert!(later_phase_gap(&gap("this is planned for after v0.1")));
+    assert!(later_phase_gap(&gap(
+        "this is planned, and no release is named for it yet"
+    )));
     assert!(!later_phase_gap(&gap("Phase 6 of the roadmap adds this")));
     assert!(later_phase_gap(&gap(
         "a later phase of the roadmap adds this"
@@ -643,8 +681,8 @@ fn later_phases_are_reported_not_crashed() {
             "function used as a value",
         ),
         (
-            "record Tags(Schema E);\nvoid Show(Tags t) { Console.Print(t); }",
-            "type (here `Schema`)",
+            "record Tags(Comparable<int> E);\nvoid Show(Tags t) { Console.Print(t); }",
+            "type (here `Comparable<int>`)",
         ),
         ("let xs = Schema.Of(4);\nConsole.Print(1);", "`Schema.Of`"),
         (
@@ -760,15 +798,62 @@ fn conversions_keep_their_argument_type() {
     );
 }
 
+/// A function handed on is called when its caller likes, so what it reads of the top-level names
+/// is asked about where it could be too early, whatever its type (decision 0141).
 #[test]
-fn string_globals_start_empty() {
-    prints(
-        r#"void P() { Console.Print(s + "!"); Console.Print(s.Length); }
-           P();
-           let s = "x";
-           P();"#,
-        &lines(&["!", "0", "x!", "1"]),
-    );
+fn an_early_read_panics_with_the_name() {
+    let values = [
+        "7",
+        "7L",
+        "1.5",
+        "true",
+        "\"x\"",
+        "[1, 2]",
+        "P(1)",
+        "K()",
+        "E.One",
+        "(1, \"a\")",
+        "Some(1)",
+        "[\"a\": 1]",
+        "() => 1",
+        "Bytes(2)",
+    ];
+    for value in values {
+        let decls = "record P(int X); class K {} enum E { One, Two(int N) }
+            void Try(Func<int> f) { Console.Print(f()); }
+            int Read() { let mine = late; return 1; }";
+        panics(
+            &format!("{decls} Console.Print(0); Try(Read); let late = {value}; Try(Read);"),
+            "0\n",
+            "read before it was given its value: `late`",
+        );
+        let kept = "class Later {
+                List<Func<int>> all = [];
+                public void Keep(Func<int> uses Nothing f) { all.Add(f); }
+                public void Run() { foreach (f in all) { Console.Print(f()); } }
+            }";
+        prints(
+            &format!("{decls} {kept} let l = Later(); l.Keep(Read); let late = {value}; l.Run(); Try(Read);"),
+            "1\n1\n",
+        );
+    }
+}
+
+/// Declared first and called after, a name is read as it is: nothing asks.
+#[test]
+fn a_read_in_order_is_not_asked_about() {
+    let asks = |src: &str| {
+        let wasm = build(src).unwrap();
+        String::from_utf8_lossy(&wasm).contains("read before it was given")
+    };
+    let read = "int Read() => late; void Try(Func<int> f) { Console.Print(f()); }";
+    assert!(!asks(&format!(
+        "{read} let late = 1; Try(Read); Console.Print(Read());"
+    )));
+    assert!(!asks(&format!(
+        "{read} let late = 1; let after = Read(); Try(() => after);"
+    )));
+    assert!(asks(&format!("{read} Try(Read); let late = 1;")));
 }
 
 #[test]
@@ -872,7 +957,7 @@ fn nested_loops_break_the_right_one() {
 fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
     // Found by the M4 corpus: later globals took the failed one's slot and its type.
     let errors = build_errors(
-        "record Box(Schema V);\nlet p = Box(Schema.Of(5));\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
+        "record Box(Comparable<int> V);\nlet p = Box(Schema.Of(5));\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
     );
     // Only `Box`'s field: uses of `p` stay quiet, and nothing after it is affected.
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -881,9 +966,9 @@ fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
 
 #[test]
 fn a_signature_names_the_type_it_cant_compile() {
-    let errors = build_errors("Schema Pair(Schema a) => a;\n");
+    let errors = build_errors("Comparable<int> Pair(Comparable<int> a) => a;\n");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].1.contains("`Schema`"), "{}", errors[0].1);
+    assert!(errors[0].1.contains("`Comparable<int>`"), "{}", errors[0].1);
 }
 
 /// Found by the M8 review: the loader kept one table of lines, so with two programs

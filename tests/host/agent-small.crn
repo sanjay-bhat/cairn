@@ -7,4 +7,4 @@ uses Llm, Agent;
 [Tool]
 string Closes() => "six";
 
-Console.Print($"{await Agent.Run<string>("When does the shop close?", tools: [Closes])}");
+Console.Print($"{await Agent.Run<string>("When does the shop close?", tools: [Closes], outside: false)}");

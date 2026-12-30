@@ -1,5 +1,5 @@
-// A stream is work, not a value: it is read, and has no `ToString`, `Equals` or
-// `GetHashCode`.
+// A stream is work, not a value: it is read, and has no `ToString`, nor what C# gives every
+// value besides.
 async Stream<int> Count(int n) {
     foreach (i in 0..n) {
         yield i;

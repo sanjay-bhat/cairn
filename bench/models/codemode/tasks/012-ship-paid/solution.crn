@@ -1,4 +1,4 @@
-async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db.Write {
+async Result<List<int>, ShopError> ShipPaid(Orders orders) uses Db {
     let paid = (await orders.ByStatus("paid"))?;
     var shipped: List<int> = [];
     foreach (o in paid) {

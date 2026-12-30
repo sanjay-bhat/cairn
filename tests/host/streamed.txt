@@ -10,7 +10,7 @@ refused: <Refused(Why: "the model declined, and didn't say why")>  LlmUsed(Calls
 too busy at once: <Busy(RetryAfter: Some(7s))>  LlmUsed(Calls: 1, Tokens: 0, Dollars: Some(0))
 too busy half way: This |<Busy(RetryAfter: None)>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 gone half way: This |<Unreachable(Why: "the connection ended before the answer did")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
-quiet half way: This |<Unreachable(Why: "no answer came in 2000 ms")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+quiet half way: This |<TimedOut(After: 2s)>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 never says it is done: This |<Unreachable(Why: "the answer doesn't say why it stopped")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 garbage: This |<Unreachable(Why: "the answer isn't in the form a model's is")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 -- openai
@@ -25,7 +25,7 @@ refused: <Refused(Why: "the provider's filter stopped the answer")>  LlmUsed(Cal
 too busy at once: <Busy(RetryAfter: Some(7s))>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 too busy half way: This |<Busy(RetryAfter: None)>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 gone half way: This |<Unreachable(Why: "the connection ended before the answer did")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
-quiet half way: This |<Unreachable(Why: "no answer came in 2000 ms")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
+quiet half way: This |<TimedOut(After: 2s)>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 never says it is done: This |<Unreachable(Why: "the answer doesn't say why it stopped")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 garbage: This |<Unreachable(Why: "the answer isn't in the form a model's is")>  LlmUsed(Calls: 1, Tokens: 0, Dollars: None)
 never read: nothing was asked 0
@@ -52,6 +52,6 @@ too busy half way, where is order one: ["This |<Model(Why: Busy(RetryAfter: None
 left after one part: ["Let me look. "], then Ok("Hi there, Ana.")
 kept: [{"role":"assistant","content":"Let me look. ","refusal":null,"tool_calls":[{"function":{"name":"GetOrder","arguments":"{\"id\":1}"},"id":"call_N_0","type":"function"}]},{"role":"tool","tool_call_id":"call_N_0","content":"\"order 1 is a lid\""},{"role":"assistant","content":"It is a lid.","refusal":null}]
 no grant: this program uses `Agent`, `Clock` and `Llm`, which its host doesn't grant
-the trace: {"Busy":6,"CutOff":2,"Refused":2,"Unreachable":10,"answer":36,"stopped":3,"tools":14}
+the trace: {"Busy":6,"CutOff":2,"Refused":2,"TimedOut":2,"Unreachable":8,"answer":36,"stopped":3,"tools":14}
 asked: 73
 a key in what was sent or traced: false

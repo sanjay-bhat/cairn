@@ -1,0 +1,6 @@
+false true
+true false
+true
+true false
+Page(Number: 1, Body: "a")
+Err(Failed(Why: "code 7"))

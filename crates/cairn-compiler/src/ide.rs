@@ -75,10 +75,10 @@ pub struct Symbol {
     pub children: Vec<Symbol>,
 }
 
-/// Methods the language itself looks for by name (to print, compare and hash a value, and
+/// Methods the language itself looks for by name (to print a value and put it in order, and
 /// `From`, which `?` calls to turn one error into another): renaming one would change what
 /// the program does, not just what it's called.
-const KNOWN_METHODS: &[&str] = &["ToString", "Equals", "GetHashCode", "CompareTo", "From"];
+const KNOWN_METHODS: &[&str] = &["ToString", "CompareTo", "From"];
 
 /// Names the language and its standard library provide, offered where a name can start.
 const STD_NAMES: &[(&str, &str)] = &[
@@ -826,17 +826,19 @@ impl<'a> Ide<'a> {
     /// The parameters that must share the name of the parameter declared at `def`: if it
     /// is a parameter of an interface's method, the same parameter of each method in this
     /// file that implements it; if of an implementation, the interface's and the other
-    /// implementations'. Empty when it is neither.
+    /// implementations'. A method that answers to two interfaces joins theirs. Empty when it
+    /// is neither.
     fn param_family(&self, def: Span) -> Vec<Span> {
         struct Method {
             owner: String,
-            interfaces: Vec<String>,
             is_interface: bool,
             name: String,
             params: Vec<Span>,
         }
         let (file, _) = parse_file(self.src);
         let mut methods: Vec<Method> = Vec::new();
+        // What each type says it implements, in its declaration and in any `extend` block.
+        let mut implements: HashMap<String, Vec<String>> = HashMap::new();
         let base = |t: &crate::syntax::ast::Type| match &t.kind {
             crate::syntax::ast::TypeKind::Named { path, .. } => path.to_string(),
             _ => String::new(),
@@ -874,11 +876,15 @@ impl<'a> Ide<'a> {
                 K::Interface(i) => (i.name.name.clone(), Vec::new(), true, &i.members),
                 _ => continue,
             };
+            let interfaces: Vec<String> = interfaces;
+            implements
+                .entry(owner.clone())
+                .or_default()
+                .extend(interfaces);
             for m in members {
                 if let K::Function(f) = &m.kind {
                     methods.push(Method {
                         owner: owner.clone(),
-                        interfaces: interfaces.clone(),
                         is_interface,
                         name: f.name.name.clone(),
                         params: f.params.iter().map(|p| p.name.span).collect(),
@@ -892,23 +898,32 @@ impl<'a> Ide<'a> {
         else {
             return Vec::new();
         };
-        let interfaces: Vec<&str> = if this.is_interface {
-            vec![this.owner.as_str()]
-        } else {
-            this.interfaces.iter().map(String::as_str).collect()
-        };
-        methods
+        let alike: Vec<&Method> = methods
             .iter()
             .filter(|m| m.name == this.name && m.params.len() == this.params.len())
-            .filter(|m| {
-                if m.is_interface {
-                    interfaces.contains(&m.owner.as_str())
-                } else {
-                    m.interfaces
-                        .iter()
-                        .any(|i| interfaces.contains(&i.as_str()))
+            .collect();
+        // From an interface to the types that implement it, and from those to their others.
+        let mut joined: HashSet<&str> = HashSet::from([this.owner.as_str()]);
+        loop {
+            let before = joined.len();
+            for m in alike.iter().filter(|m| !m.is_interface) {
+                let theirs = (alike.iter())
+                    .filter(|i| i.is_interface && implements[&m.owner].contains(&i.owner));
+                let group: Vec<&str> = theirs
+                    .map(|i| i.owner.as_str())
+                    .chain([m.owner.as_str()])
+                    .collect();
+                if group.len() > 1 && group.iter().any(|o| joined.contains(o)) {
+                    joined.extend(group);
                 }
-            })
+            }
+            if joined.len() == before {
+                break;
+            }
+        }
+        alike
+            .iter()
+            .filter(|m| joined.contains(m.owner.as_str()))
             .map(|m| m.params[at])
             .filter(|p| *p != def)
             .collect()
@@ -916,16 +931,22 @@ impl<'a> Ide<'a> {
 
     /// What `t` is, whatever it goes by here, and whether its type is this file's own. A type
     /// of the library's that gave way to the file's own of that name (`std_ns::ADDED`) has its
-    /// name back once the file's is called something else, and is the same type.
+    /// name back once the file's is called something else, and is the same type. So has a
+    /// member of the library's that gave way to the file's (`TypeDef::own`), and the file's own
+    /// by that name is another one.
     fn whose(&self, t: Target) -> (Target, bool) {
         let own = |n: &String| self.decl(&Target::Type(n.clone())).is_some();
+        let said_here = |t: &Target| self.decl(t).is_some();
         let plain = |n: String| match n.strip_prefix(crate::check::std_ns::UNSAID) {
             Some(name) => name.to_string(),
             None => n,
         };
         match t {
             Target::Type(n) => (Target::Type(plain(n.clone())), own(&n)),
-            Target::Member(o, n) => (Target::Member(plain(o.clone()), n), own(&o)),
+            Target::Member(o, n) => {
+                let here = own(&o) || said_here(&Target::Member(o.clone(), n.clone()));
+                (Target::Member(plain(o), plain(n)), here)
+            }
             Target::Case(o, n) => (Target::Case(plain(o.clone()), n), own(&o)),
             other => (other, false),
         }
@@ -1035,34 +1056,48 @@ impl<'a> Ide<'a> {
             kind,
             detail,
         };
+        // One of the library's that gave way to the program's, by a name nobody can write.
+        let theirs = |name: &str| name.starts_with(crate::check::std_ns::UNSAID);
+        // What the program's `extend` blocks gave a type of the language's.
+        if let Some(def) = self.analysis.syms.ext(ty) {
+            for (p, t) in &def.properties {
+                out.push(item(p, "field", t.to_string()));
+            }
+            for m in def.methods.iter().filter(|m| !m.is_static) {
+                out.push(item(&m.name, "method", m.func_ty().to_string()));
+            }
+        }
         match ty {
+            Ty::Option(_) if out.iter().any(|c| c.label == "Unwrap") => {}
             Ty::Option(inner) => {
                 // What `?.` reaches, and what an Option has itself.
                 out.push(item("Unwrap", "method", format!("{inner} Unwrap()")));
             }
             Ty::TypeName(name) => {
                 if let Some(def) = self.analysis.syms.types.get(name) {
-                    for c in &def.cases {
+                    for c in def.cases.iter().filter(|c| !def.own.contains(&c.name)) {
                         let code = self
                             .decl(&Target::Case(name.clone(), c.name.clone()))
                             .map(|d| d.code.clone())
                             .unwrap_or_default();
                         out.push(item(&c.name, "case", code));
                     }
-                    for m in def.methods.iter().filter(|m| m.is_static) {
+                    let statics = def.methods.iter().filter(|m| m.is_static);
+                    for m in statics.filter(|m| !theirs(&m.name)) {
                         out.push(item(&m.name, "method", m.func_ty().to_string()));
                     }
                 }
             }
             Ty::Named(name, _) => {
                 if let Some(def) = self.analysis.syms.types.get(name) {
-                    for f in &def.fields {
+                    for f in def.fields.iter().filter(|f| !def.own.contains(&f.name)) {
                         out.push(item(&f.name, "field", f.ty.to_string()));
                     }
-                    for (p, t) in &def.properties {
+                    for (p, t) in def.properties.iter().filter(|(p, _)| !theirs(p)) {
                         out.push(item(p, "field", t.to_string()));
                     }
-                    for m in def.methods.iter().filter(|m| !m.is_static) {
+                    let methods = def.methods.iter().filter(|m| !m.is_static);
+                    for m in methods.filter(|m| !theirs(&m.name)) {
                         let code = self
                             .decl(&Target::Member(name.clone(), m.name.clone()))
                             .map(|d| d.code.clone())
@@ -1073,6 +1108,9 @@ impl<'a> Ide<'a> {
             }
             other => {
                 for (name, t) in stdlib::members(other).unwrap_or_default() {
+                    if out.iter().any(|c| c.label == name) {
+                        continue;
+                    }
                     let kind = if matches!(t, Ty::Func(..)) {
                         "method"
                     } else {
@@ -1589,7 +1627,7 @@ impl Found<'_> {
         match &ty {
             Ty::TypeName(owner) => {
                 if let Some(def) = types.get(owner) {
-                    if def.case(&name.name).is_some() {
+                    if def.seen_case(&name.name).is_some() {
                         self.uses
                             .push((name.span, Target::Case(owner.clone(), name.name.clone())));
                     } else if def.method(&name.name).is_some() {
@@ -1657,11 +1695,20 @@ impl Found<'_> {
                     Ty::Named(owner, _) => Some(owner),
                     _ => None,
                 };
+                // Where the program took the name of a field of the library's for a member of its
+                // own, this is still the library's (`whose`).
+                let taken = |o: &String, name: &Ident| {
+                    (self.analysis.syms.types.get(o)).is_some_and(|d| d.own.contains(&name.name))
+                };
                 for (name, _) in fields {
                     self.naming(name);
                     if let Some(owner) = &owner {
+                        let field = match taken(owner, name) {
+                            true => crate::check::std_ns::unsaid(&name.name),
+                            false => name.name.clone(),
+                        };
                         self.uses
-                            .push((name.span, Target::Member(owner.clone(), name.name.clone())));
+                            .push((name.span, Target::Member(owner.clone(), field)));
                     }
                 }
             }

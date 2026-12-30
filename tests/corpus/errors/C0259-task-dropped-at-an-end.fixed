@@ -1,0 +1,25 @@
+// A task started and dropped behind an `if`, in a loop or at the end of what gives nothing back
+// is one that nothing waits for, as it is on a line of its own.
+async void Send(int n) {
+    Console.Print($"sent {n}");
+}
+
+async void Notify(List<int> all, bool urgent) {
+    if (urgent) await Send(0);
+    foreach (n in all) await Send(n);
+    foreach (n in all) {
+        await Send(n)
+    }
+    match all.Count {
+        0 => {},
+        _ => await Send(1),
+    }
+    await Send(2)
+}
+
+void Each(List<int> all, Func<int, void> f) {
+    foreach (n in all) f(n);
+}
+
+await Notify([1], true);
+Each([1], n => Send(n));

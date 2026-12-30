@@ -1,0 +1,7 @@
+TypeError: not a number | TYPEERROR: NOT A NUMBER | false
+TypeError: not a number TypeError: not a number
+Error: 
+["TypeError: not a number", "Error: late"]
+JsError(Name: "TypeError", Message: "not a number") true JsError(Name: "Error", Message: "not a number")
+TypeError: not a number
+JsError(Name: "x", Message: "y")

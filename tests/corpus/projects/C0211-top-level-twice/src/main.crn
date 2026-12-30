@@ -1,0 +1,7 @@
+// The entry file's names are declared once, as another file's are. It may have a name of its own that
+// its namespace has from another file (C0250).
+let limit = 1;
+let limit = 2;
+int Size() => limit;
+let Size = 3;
+Console.Print($"{limit} {Size} {Shared()}");

@@ -386,6 +386,7 @@ pub fn request(input: &str) -> Reply {
     // What a project's manifest grants a run and a test run, and the modules it lists, for
     // the JavaScript to hand over as the native `cairn run` does.
     let mut granted = String::new();
+    let mut run_grant = Vec::new();
     // What a run's command grants and names, each as it was written: held to what the
     // native command holds it to.
     for list in strings(req.get("grants")) {
@@ -469,9 +470,9 @@ pub fn request(input: &str) -> Reply {
                 format!("[{},{},{npm}]", json_str(n), json_str(f.specifier()))
             })
             .collect();
+        run_grant = manifest.run_grant.clone();
         granted = format!(
-            ",\"run\":[{}],\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{},\"seconds\":{}",
-            list(&manifest.run_grant),
+            ",\"secrets\":[{}],\"models\":[{}],\"test\":[{}],\"modules\":[{}],\"database\":{},\"seconds\":{}",
             list(
                 &manifest
                     .run_secrets
@@ -568,7 +569,7 @@ pub fn request(input: &str) -> Reply {
     if command == "check" {
         // `--format json`, as the native command writes it.
         let report = format!(
-            "{{\"files\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
+            "{{\"checked\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
             reported.len(),
             items.join(",")
         );
@@ -710,6 +711,17 @@ pub fn request(input: &str) -> Reply {
             // doesn't grant or hand them over, as the native command does, before it starts.
             let quoted =
                 |l: Vec<String>| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
+            // Each was a capability's name in shape, and is held to what the program declares,
+            // as the native command holds it (decision 0143).
+            let parents = codegen::declared_parents(&wasm);
+            for list in strings(req.get("grants")) {
+                let typed = cairn_compiler::manifest::capabilities(&list).unwrap_or_default();
+                if let Some(why) = cairn_compiler::manifest::unplaced(&typed, &parents) {
+                    return refuse(format!("{stderr}error: `--grant`: {why}\n"));
+                }
+            }
+            run_grant.retain(|g| parents.knows(g.split('(').next().unwrap_or(g)));
+            granted.push_str(&format!(",\"run\":[{}]", quoted(run_grant)));
             granted.push_str(&format!(
                 ",\"uses\":[{}],\"parents\":[{}],\"binds\":[{}],\"files\":{}",
                 quoted(codegen::declared_uses(&wasm)),
@@ -1029,6 +1041,9 @@ pub fn test_request(input: &str) -> Reply {
             unreadable.get(path).map_or("not found", String::as_str)
         )),
     };
+    if let Some(why) = testing::unplaced(&granted, &files, &projects, &read) {
+        return refuse(format!("error: `--grant`: {why}"));
+    }
     let units = testing::units(&files, &member_of);
     while let Some(unit) = units.get(step) {
         let asking = asking.after(&results);
@@ -1063,7 +1078,7 @@ pub fn test_request(input: &str) -> Reply {
                     set.iter().any(|s| s == key)
                 }) {
                     Err(why) => return fail(format!("{why}\n")),
-                    Ok(None) => stderr = evals::nothing(&results).to_string(),
+                    Ok(None) => stderr = evals::nothing(&results, record).to_string(),
                     // Said, and agreed to, before the request that asks.
                     Ok(Some(plan)) => {
                         return Reply {

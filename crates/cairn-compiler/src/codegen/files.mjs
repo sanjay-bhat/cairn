@@ -10,8 +10,8 @@
 //             too that the granted one is still where it was.
 //   macOS     at once, since `O_NOFOLLOW_ANY` refuses a link anywhere in a path. Then it is
 //             `/.vol/<disk>/<number>`, which stays that folder whatever is put in its place.
-//   Others    by its path, after all, and what was opened is compared with what the path names
-//             before a byte is read or written. Another program, at the right moment, could have
+//   Others    by its path, after all, and what was opened is compared with what the path names,
+//             five times over, before a byte is read or written. Another program, at the right moment, could have
 //             an empty file or folder made elsewhere, or a file taken away. Windows is one, and
 //             so is a disk on macOS whose files have no such numbers (exFAT, FAT).
 //
@@ -29,6 +29,8 @@ const FILES_LINE = 1024 * 1024;
 // The most folders a path may have in it: on Linux each is opened from the last.
 const FILES_DEEP = 100;
 const FILES_NAMES = 100_000;
+// How often what was opened is compared with its path, where a folder can't be held.
+const FILES_LOOKS = 5;
 
 const filesOurs = new WeakSet();
 const filesFail = (name, message = "") => {
@@ -371,9 +373,21 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
     const real = await fs.realpath(full);
     return path.relative(real, full) === "" || (mac && filesFold(real) === filesFold(full));
   };
-  const checked = async (h, full, name) => {
-    if (!(await direct(full))) throw linked(name);
-    return same(await h.stat({ bigint: true }), await fs.lstat(full, { bigint: true }));
+  // They are two questions, and a folder swapped between them, and back again, answers each as
+  // it should be. So both are asked several times over: each time more, another program has to
+  // swap it twice more, each at its moment.
+  const named = async (is, full, name) => {
+    try {
+      for (let i = 0; i < FILES_LOOKS; i++) {
+        if (!(await direct(full))) throw linked(name);
+        if (!same(is, await fs.lstat(full, { bigint: true }))) return false;
+      }
+      return true;
+    } catch (e) {
+      // Gone, or another has just taken its place, of which Bun says the same: opening it again tells.
+      if (e?.code === "ENOENT") return false;
+      throw e;
+    }
   };
 
   // Gives `f` a way to spell a name in the folder that `parts` leads to, for as long as it runs.
@@ -403,7 +417,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         if (found !== null && same(is, found)) return await f(spelled(numbered, true));
       }
       const still = async () => {
-        if (!(await direct(full)) || !same(is, await fs.lstat(full, { bigint: true }))) throw linked(name);
+        if (!(await named(is, full, name))) throw linked(name);
       };
       await still();
       return await f(spelled(full, false, still));
@@ -417,7 +431,7 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       const h = await fs.open(folder.of(n), flags | never, mode);
       let right = false;
       try {
-        right = folder.held || (await checked(h, folder.of(n), p.name));
+        right = folder.held || (await named(await h.stat({ bigint: true }), folder.of(n), p.name));
       } finally {
         if (!right) await h.close();
       }
@@ -596,7 +610,11 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
       }
     },
     // Written beside its place, then given its name: whoever reads it finds the old one or the
-    // new one, whole.
+    // new one, whole. The system reads those two names one after the other, and between them
+    // the folder may be swapped for a link. One that is held stays what it was. Windows moves
+    // no folder with an open file in it, so the new one is kept open until it has its name.
+    // Anywhere else it is made in a folder of its own, and its name is said from there: where
+    // the link leads there is no such folder.
     write: async (name, inside, content, signal, said) => {
       const p = place(name, inside, true, said);
       if (p.parts.length === 0 || p.itself) throw refused(`\`${name}\` is a folder`);
@@ -611,20 +629,25 @@ const makeFiles = (system, { grants, base, kept = [], most = FILES_MOST, room = 
         }
         const mode = was === null ? 0o666 : Number(was.mode & 0o777n);
         const part = `.cairn-${globalThis.crypto.randomUUID()}.partial`;
-        const h = await open(folder, part, p, MAKE, mode);
+        const apart = !folder.held && !windows;
+        const made = apart ? `${part}/new` : part;
+        if (apart) await fs.mkdir(folder.of(part), 0o700);
         try {
+          const h = await open(folder, made, p, MAKE, mode);
           try {
             await put(h, bytes);
             // The one it takes the place of may be kept from others by more than the usual.
             if (was !== null && !windows) await h.chmod(mode);
+            wanted(signal);
+            await fs.rename(folder.of(made), folder.of(apart ? `${part}/../${last(p)}` : last(p)));
+          } catch (e) {
+            await fs.unlink(folder.of(made)).catch(() => {});
+            throw e;
           } finally {
             await h.close();
           }
-          wanted(signal);
-          await fs.rename(folder.of(part), folder.of(last(p)));
-        } catch (e) {
-          await fs.unlink(folder.of(part)).catch(() => {});
-          throw e;
+        } finally {
+          if (apart) await fs.rmdir(folder.of(part)).catch(() => {});
         }
         if (said) said.bytes = bytes.length;
       });

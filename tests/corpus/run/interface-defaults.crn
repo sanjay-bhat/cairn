@@ -1,0 +1,24 @@
+// A call that leaves an argument out means the same on the type, through an interface and
+// through a bound (decision 0141). A type's method may give no default where its interface
+// does: then only the interface and the bound may leave it out. And one may give a default
+// where the interface has none.
+interface IRing { string Ring(int times = 2, string sound = "ding", double? pitch = None); }
+interface IBell { string Ring(int times = 2, string sound, double? pitch); }
+
+record Door(string Name) : IRing {
+    public string Ring(int times = 2, string sound = "ding", double? pitch = None) => $"{Name}: {sound.Repeat(times)} {pitch}";
+}
+record Church(string Name) : IRing, IBell {
+    public string Ring(int times, string sound = "ding", double? pitch) => $"{Name}: {sound.Repeat(times)} {pitch}";
+}
+
+string Try<T>(T bell) where T : IRing => $"{bell.Ring()}, {bell.Ring(1)}, {bell.Ring(sound: "dong")}";
+
+let bells: List<IRing> = [Door("door"), Church("church")];
+foreach (bell in bells) { Console.Print(bell.Ring()); }
+Console.Print(Door("door").Ring());
+Console.Print(Try(Door("door")));
+Console.Print(Try(Church("church")));
+let church: IBell = Church("church");
+Console.Print(church.Ring(sound: "dong", pitch: Some(1.5)));
+Console.Print(Church("church").Ring(3, pitch: None));

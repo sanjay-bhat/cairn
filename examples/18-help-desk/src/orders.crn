@@ -18,7 +18,7 @@ async Result<string, DbError> CancelOrder(
     Db db,
     Customer me,
     /// The order's number.
-    long id) uses Db.Write {
+    long id) uses Db {
     let changed = (await db.Execute($"""
         update orders set state = 'cancelled'
         where id = {id} and customer_id = {me} and state = 'waiting'

@@ -7,7 +7,7 @@ Result<int, string> Check(string text) {
         match text.Slice(i..i + 1) {
             "I" => {},
             _ => Err($"`{text.Slice(i..i + 1)}` isn't a Roman numeral"),
-        }
+        };
     }
     return Ok(text.Length);
 }

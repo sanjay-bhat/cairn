@@ -1,0 +1,37 @@
+// A record of the library's may gain a field, so its fields are read by name (decision 0141).
+using Std.Agents;
+using Std.Fs;
+using Std.Json;
+using Std.Time;
+
+int Read(Result<int, JsonError> r) => match r {
+    Ok(n) => n,
+    Err(JsonError(path, wanted, _)) => path.Length + wanted.Length,
+};
+string Bound(Result<int, JsError> r) => match r {
+    Ok(n) => $"{n}",
+    Err(JsError("TypeError", Message)) => Message,
+    Err(e) => e.Message,
+};
+void Say(FileInfo info) {
+    let FileInfo(size, changed, folder) = info;
+    Console.Print($"{size} {folder}");
+}
+
+// In a list, a tuple, a `foreach` and an `is`, by its full name, and with a field too few.
+let pair = (JsError("a", "b"), 1);
+let (JsError(name, _), n) = pair;
+foreach (Std.Json.JsonError(at, _, _) in [JsonError("$", "a string", "3")]) { Console.Print(at); }
+if ([JsError("a", "b")] is [JsError(first)]) { Console.Print(first); }
+
+// Where nothing is read, the whole of it does.
+bool Late(Result<int, TimedOut> r) => r is Err(_);
+string Which(ToolCall call) => match call { _ => "one" };
+
+// By name, and a record of the program's own as ever.
+record Point(int X, int Y);
+let Point(x, y) = Point(1, 2);
+string Told(Result<int, JsonError> r) => match r {
+    Ok(n) => $"{n + x + y}",
+    Err(it) => $"{it.Path} {it.Wanted}",
+};

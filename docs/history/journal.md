@@ -6656,6 +6656,15 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **The warning's gaps.** A failure at the end of a constructor, or of a lambda whose type nobody wrote, went by. And the `?` offered for a whole `if` was written after its closing brace, which doesn't compile. It is offered where each value stands, and not at all beside a plain `Ok`, where it would leave the `Ok` with no error type.
 - **Lesson.** The old compiler was never asked. A fix to what a program *means* is compared with the last release's compiler on programs written for the purpose, before the reviewer does it.
 
+## 2026-12-29: 0.2's first break, a value that goes nowhere
+
+- **Attempt.** `if (n < 0) { -1 }` in the middle of a function: in Rust it is refused, and here it checked, threw `-1` away and went on. The first version refused every value that a statement's branches end in.
+- **What happened.** It refused `foreach (n in all) seen.Add(n);` too, since `Add` says whether the value was new. That line is in half the programs there are. The `;` is the difference: it drops a value wherever it stands, and a body of one statement has one of its own. So only a value with no `;` after it, nor after the whole statement, is refused.
+- **What it says.** Only what would compile where it stands. `return` where the function gives such a value, before the whole `if` when each branch has a value and before the value itself when one doesn't; `let name =` only if there is an `else`; `?` for a failure that the function could pass on.
+- **With it,** a task that is started and dropped behind an `if` (C0259): `if (urgent) Send(note);` started the sending, and the task was cancelled when the function ended. On a line of its own that was always an error.
+- **What it caught.** `_ => Err("isn't a digit")` in a loop, with no `return`: the mistake is found, thrown away, and the function says `Ok`. A corpus program has had that line since 6 December, there for another error, and nobody had read it as the bug it is.
+- **Counted.** None of the repository's own programs, nor the film app, ends a statement in a value. Three programs of the corpus did, each written for another error.
+
 ## 2026-12-29: the release that number 89 stopped
 
 - **What happened.** v0.1.12 was merged and didn't come out. The release runs every check again, and the random queries take the run's number as their seed: 89 made `select * from( select Email , name from users ) t`, which no number before it had. SQLite calls the first column `Email`, as the inner query does, and Cairn called it `email`, as the table does.
@@ -6663,3 +6672,208 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Decided.** The checker keeps a column's name as it is written beside the table's, and a `select` that stands for a table gives the written one. Outside of one SQLite says the table's, and so does Cairn. Four such queries are now among the known ones, since a random number finds a thing once.
 - **Learnt.** Running the release again would have been no help: it keeps its number.
 - **And the next ones.** The numbers that the coming releases will have were tried before they come up, and 96 failed too. That one was the test's own mistake: with an index on `y`, SQLite lists the inner query of `(select ...) between y and y` once for each side, and the test counted what it reads twice.
+
+## 2026-12-29: 0.2's second break, a number that JSON hasn't got
+
+- **Attempt.** `Json.Write` wrote `null` for `NaN` and the infinities, as JavaScript does. An average over no rows went out as "there is no average", or as no answer at all, and whoever read it couldn't tell. Now it is a panic that says where: JSON has no number for `NaN`, at `$.lines[1].cents`.
+- **What happened.** The first wording began with the place, and the test that holds decision 0041's rule refused it: every panic there may be is in one table, found by the words it begins with. It begins with fixed words now and is in the table, under arithmetic, since a `NaN` is what a sum came to.
+- **What happened.** To say where, the writer would have had to carry a path through every field of every value, for a mistake that is hardly ever made. So it doesn't: it writes the text as before with the `NaN` in it, notes that it did, and only then reads its own text to find the place.
+- **What it costs.** Nothing for a type with no `double` in it. The compiler knows which those are, and their programs don't carry the check: the smallest conversation got 109 bytes smaller, since the old way had to be told apart from a tool's arguments.
+- **What stays.** A tool's arguments and a query's values were never written as `null`: a `NaN` there is a call that wasn't made, or `DbError.Refused`.
+
+## 2026-12-29: 0.2's third break, `Db.Write` leaves
+
+- **Why.** `Db.Write` included reading, which its name doesn't say, and it had to: `update users set seen = 1 where email = {guess}` answers how many rows it changed, so whoever may write may ask. A permission that can't be held to its name is worse than none. `Db` reads and writes, and `Db.Read` only reads, and that one is held to.
+- **What an old program is told.** One error for each place it is written, in code, in `[Allow(...)]`, in `cairn.toml` and on the command line, with `Db` in its place. The first try said more: a function whose `uses` had lost its only word was then told, line by line, of all it did without one. A name that is gone now stands for the new one in the rest of the check.
+- **Tried on old programs.** Three programs of the 0.1.x releases say `Db.Write`, the help desk among them. `cairn fix` makes all three do again what they did, with nothing changed by hand, and the check of older programs holds it to that.
+- **A pair fewer.** `Db.Write` covering `Db.Read` was the one exception to "a name covers what follows its dot", and was written out in four places: the compiler, the loader, npm's command and code mode's runner. All four have the plain rule now.
+
+## 2026-12-29: 0.2's fourth break, whose words a prompt holds is said
+
+- **Why.** `Agent.Run` and a conversation's questions took `outside: true` where somebody else wrote any of the prompt, and meant "nobody did" where it was left out. Our own help desk left it out, and hands a customer's question to an agent that can cancel orders. It has no default now.
+- **Decided: which answer the fix writes.** A prompt written out in the call is the program's own words, so there `cairn fix` adds `outside: false`. Anywhere else nobody can tell, so the one offered is `outside: true`, which asks before a tool changes something, and `cairn fix` leaves it alone.
+- **It kept its place** among the parameters, in the middle of those that may be left out, so a call that gave it by position means what it did.
+- **A function of one's own is told the same** when it takes `outside` beside who says yes to a `ToolCall`, since that is one that hands both on. Any other parameter of that name is an argument like the rest.
+- **The help desk says `false`,** and why: the words are the customer's, and its tools reach that customer's orders and nobody else's.
+
+## 2026-12-29: 0.2's fifth and sixth breaks, a limit below zero and a time in seconds
+
+- **Why the first.** SQLite reads `limit -1` as "every row". A page that takes how many from its visitor, `limit {asked}`, gave whoever asked for `-1` the whole table. It is `DbError.Refused` now, before a row is read.
+- **Decided: who asks.** The host can't: it gets numbers by their place, and `limit {page} * 10` is SQLite's sum to do. So the compiler writes such a limit as `case when (n) < 0 then 'x' else (n) end`. Text is no limit, which SQLite says at once. Eight queries that sort, group, join and delete kept the plans they had.
+- **What stays.** `limit -1` written out in the SQL. It is how SQLite says "skip twenty, and take the rest", and nobody writes it by mistake.
+- **Why the second.** `date({at}, 'unixepoch')` with an `Instant` gave nothing back, with no error: the function counts seconds, and an `Instant` is sent as milliseconds. The compiler refuses it, and `cairn fix` adds the ` / 1000`. Of a column it knows only that it holds whole numbers, so the guide still has to say it for those.
+
+## 2026-12-29: 0.2's seventh and eighth breaks, one name for each failure
+
+- **Why.** The same thing had a name in each library: a spent budget was `Spent` to a model's caller and `BudgetExceeded` to a tool's, and an answer of the wrong shape was `Mismatch`, `Malformed` or `Decode`. They are `BudgetExceeded` and `Mismatch` everywhere now. What came back over HTTP has a `StatusCode`, as what a handler answers with has; `HttpStream` had the same `Status`, so it went along.
+- **A model that took too long** is `TimedOut`, with the time it had. It was `Unreachable`, with the time in a sentence, so a program that wanted to ask again after one had to read English.
+- **`DbError.TooLarge` is three cases,** `TooManyRows`, `TooManyBytes` and `TooMuchMemory`. `TooLarge(100000)` left the reader to guess of what, and each has another cure: a `limit`, fewer columns, an index.
+- **Ed25519's key says so in its name,** `Ed25519PublicKey`, and is made by `ImportRaw`, which gives an error for any length but 32. `PublicKey(bytes)` took anything, and every signature was then `false`, which reads as a forgery and not as a key cut short.
+- **How an old program is told.** One table in the compiler has each old name and what it is now, and every place that would say "no such case" asks it first. `cairn fix` writes the new name; `TooLarge` it leaves alone, since only the author knows which of the three was meant. This repository's own examples and tests were moved over by `cairn fix`, which found the one thing it can't do: a key is made another way now.
+- **Recordings.** One of a `0.1.x` that says `Spent` is read as `BudgetExceeded`. The oldest recording kept here is never edited, so its program goes through `cairn fix` in the test, as anybody's would.
+
+## 2026-12-29: 0.2's ninth to eleventh breaks: every digit, no option passed over, a version of three numbers
+
+- **An `Instant` keeps every digit it has,** and prints them: three as before, six or nine for one that needs them, so the clock's own times read as they did. `Parse` read nine and kept three, so two different moments were equal. The first and the last moment an `Instant` holds are now to the nanosecond, and the first second of that range is worked out from the next one, since by itself it is past a `long`. The compiler can't see this change, so the release's notes say it.
+- **`UnixMilliseconds` drops a part of a millisecond towards the past,** as the database's side did and the comment there said both did. Before 1970 it dropped towards zero. With the digits kept, a time that was read from a text would have changed by one there.
+- **`instantiate` refuses an option it doesn't know.** `{ step: 5 }` was a run with no limit. The names inside `serve`, `database`, `files` and a secret are held to the same, as a model's were already, and a size of the server's that isn't a whole number from 1, which was the usual size without a word. An option that this program has no use for is passed over: a host says the same of every program it runs. The TypeScript types list them all now, where they let any name through.
+- **What it cost.** The names and the check put the smallest conversation 349 bytes over its limit. It had carried what a host looks at a buffer with, though it has no buffer. That goes only with a module that has one now, so every small program is about 1,500 bytes shorter, and this one has 1,150 to spare.
+- **`version` in `cairn.toml` is three numbers.** It was any text. A beta's `1.2.3-beta.1` is refused too: what comes after the numbers is for packages to say, and what is refused today can be allowed then.
+
+## 2026-12-29: a save's two names, and the moment between them
+
+- **What GitHub found.** The test in which another program swaps a folder for a link while files are saved in it failed on a push that had changed nothing there: one written file was outside the granted folder. It ran as on a system that can't hold a folder by what is open, forced on Linux. The spec and the threat model both said that nothing outside is overwritten there.
+- **Why.** A save writes its file beside its place and then gives it its name, and the system looks those two names up one after the other. Everything before that was compared with the path once it was open; this has nothing to compare. A folder swapped between the two put the finished file where the link led. On Linux and macOS a folder is held by what is open, and both names are in it, so it never went wrong there. It could on a Mac's exFAT or FAT disk, and on a Linux with no `/proc`.
+- **Tried first, and dropped: writing in the file itself,** once it is open and looked at. Nothing gets out that way, but a crash in the middle of a save would cost the old file, on a disk where nobody ever swaps anything. That is a worse trade for almost everybody.
+- **Decided: the new file is made in a folder of its own,** with a random name, and gets its name from there: `.cairn-<random>.partial/../notes.txt`. Where the link leads there is no such folder, so the system finds nothing and the save fails.
+- **Windows was asked, and has a rule of its own:** it moves no folder while a file in it is open, nor one above it. So the new file stays open until it has its name. In 12,000 tries the old way never put a written file outside there. It did make an empty one twice, which the threat model said hadn't been seen.
+- **A test that doesn't wait for luck.** The one that failed had passed every time since files came in, and then failed on two pushes running. The new one swaps the folder between the two names itself, and fails each time with the old save. The other counted an empty folder made outside as a written file, since a folder has a size of its own on Linux: it asks files alone now.
+
+## 2026-12-29: two questions about one file, and what a busy machine found
+
+- **What happened.** The save was mended and GitHub was green. The old and the new save were also to run side by side on a Linux kept busy on purpose. The script didn't wait for the new one's runs, so it said nothing of them and still ended well. What it did show was two files the old code had left outside, and neither was a save's: text had been added to them.
+- **Why.** Where a folder can't be held, what was opened is compared with its path before a byte is read or written. That was two questions, one after the other: is there a link on the way, and is it the same file. A link in place when the file is opened, gone for the first question and back for the second gets the right answer to both. A test that swaps at just those moments read the secret outside, on the first try. A Mac is told to refuse a link anywhere on the way when it opens a file, so there is nothing to compare too late there.
+- **Decided: both are asked five times over.** Asked once, a busy Linux was fooled twice, of at least 1,600 times that it opened a file outside. Each time more needs two more swaps, each at its moment. It isn't a proof, and the spec and the threat model say so now. There is none to be had: Node can't ask Windows where an open file is.
+- **Also learnt.** "Success" at the end of a script says only that nothing in it failed: what it was to find out has to be in what it prints.
+- **And Bun, on the way.** The trial that showed the file races mended ended with one test of forty failing on Bun, and didn't say which. Asked again, 28 times over, it was a read of a file that was being saved: where a folder can't be held, what was opened is compared with its path, and Bun says that a file isn't there when another has just taken its place. It is opened again now, as it was already when it had changed. Bun runs that way only when a test makes it.
+
+## 2026-12-30: 0.2's twelfth break: a run its host couldn't start
+
+- **`unable`, code mode's seventh outcome.** A process that didn't start, or stopped before the program began, was `panicked`: the program's own fault. A host that sends each failure back to the model asked it for another program, which fared no better. The new outcome says it is the host's trouble, `explain` tells the model to change nothing, and `steps` is 0 where none of it ran, so a host may simply run it again.
+- **Ended from outside before it began is not "out of memory" either.** A process that a signal ended was always taken for one whose program had used it all up. One that hasn't begun has used none.
+- **How a run ends may grow.** The types say that an outcome, a reason to refuse and a limit may each have a value more, so the next one breaks nobody. A `switch` in TypeScript that names them all and lets the compiler prove it no longer passes, which is the point: it needs a line for the one it doesn't know.
+- **Which cost the types a check, for an hour.** They first said "or any other text", and TypeScript let a misspelt `"finnished"` through. GitHub's test of the types saw it. A type of its own for the rest still let `=== "finnished"` pass, and that is where such a mistake is made. What does all of it is one more value that no run ever has, `"(a later version's)"`.
+
+## 2026-12-30: 0.2's thirteenth break: generic code says what it needs
+
+- **What was wrong.** `bool Same<T>(T a, T b) => a == b;` was taken for every `T`. Called with a function it stopped the build, with "can't be compiled yet" on the generic function's own line and not a word about the call. `where T : Equatable` was taken too, and asked nothing.
+- **Decided.** Comparing a `T` needs `Equatable`, and a key, a `Set` and `Distinct` need `Hashable`. The code that needs it is told where it needs it, and the call where it gives something that isn't. Both words are what a type is by what it is made of: a type that claims one is told to take it off, and `cairn fix` does both.
+- **What says it already doesn't have to say it again.** `Map<K, int> Tally<K>(List<K> xs)` has a key in its signature, and an `Index<K>` with a `Map<K, int>` for a field can't be made of anything else. Asking for a `where` there would have been noise, and most generic code with a map in it is written so.
+- **`x == None` needs nothing.** It asks whether there is a value, not what it is. It was refused for an optional function until now, which made the most ordinary test of all the one that generic code couldn't write. It reads which case the option is now, where it called a function to compare two of them.
+- **Two compiler crashes on the way** (C0399, "a bug in Cairn"). A generic function that passed its `T` on to one that sorts wasn't asked whether it can be sorted, and a method behind an interface could ask for more than the interface said. Both are refused with the reason: a function says what the ones it calls need, and a method asks no more than its interface.
+- **Values of an interface, and deques, have no `==`:** they never built with one, and were told that a later phase would bring it. Two `Shape`s may be of different types, so there is nothing to bring.
+- **Two ways round it, found by trying.** `Index<Box>()`, where the type keeps a map of its `K`, was refused late and on the field's own line; it is refused where it is made. And `Index<K>()` in a function whose own parameter is called `K` as well got through altogether: the check asked whether putting the one in the other's place had changed anything.
+- **A property can't say what it needs of its type's `T`,** nor can a constructor: there is no place for a `where` in either. A method can. A `where` on the type itself would serve all three, and can come in any `0.2.x`, since it refuses nothing.
+- **One of the five models in December's benchmark wrote `where T : Hashable` unasked,** in the task that counts the most common item. The task's signature says it now.
+
+## 2026-12-30: 0.2's fourteenth break: your own members win
+
+- **What was wrong.** A program that gave `string` a method the language has as well was refused. So was any that would come to have one: a new method on `List` in a `0.1.x` would have stopped every program that had added one by that name. That is why no such method could be added, and why the types of `Std.Ai` and `Std.Db`, which had to grow, couldn't be extended at all.
+- **Decided.** The program's member is the one the program means, and a warning says so where it is declared. The library's goes on being the library's in the library's own code. So does the language's in a generic function: `xs.Contains(x)` on a `List<T>` was checked against the language's, and stays with it when `T` turns out to be `int`.
+- **It is the library's that steps aside.** The first plan gave the program's member another name inside. Then everything that asks for a member by name would have had to know: interfaces, printing, hover, rename, the graph of who calls what. The library's own code is one place, and never seen, so its member is the one that goes by a name nobody can write.
+- **A field and a case keep their names.** JSON, patterns, `with` and printing go by those. The program's is only what `x.Data` says.
+- **Four names are still refused:** `ToString`, `CompareTo`, `Equals` and `GetHashCode`. The language calls them itself, in `$"{x}"` and in a sort, so one that only some code saw would be two answers to one question.
+- **A code retired, the first:** C0307, which refused `extend Llm`. Its reason has gone.
+- **Vim had never read a `{ }` inside a `{...}`.** GitHub's editors job ran the new test program through Vim, which indented one line of it wrongly, the one after `$"{sent with { Data = "new" }}"`. The rule that lets braces nest there was named after `TOP` in Vim's list of what may be inside, and Vim leaves out what comes after `TOP`. A test of it had passed all along, since what followed looked the same either way.
+
+## 2026-12-30: 0.2's fifteenth break: a type is what it says it is
+
+- **What was wrong.** `class Drawer : Comparable<Drawer>` needed no `CompareTo`, and `record Problem : From<string>` no `From`. `class Dog : Animal` was taken where `Animal` is a class, and nothing came of it. `extend string : INamed` was taken as well, and generic code that asks for an `INamed` then refused a `string`.
+- **Three names nothing had ever called:** `Display`, `Iterable` and `Schema`. A type could say that it was one, and `where T : Display` took any type at all. They have left. Three of our own programs use an interface called `Display`, which each declares itself, and that goes on working.
+- **`Equals` and `GetHashCode` were the worst of it.** C# asks a type for both, so somebody who comes from there writes them, and `==` and every map passed them by without a word. In generic code `a.Equals(b)` could be true where `a == b` was false. A type's own is refused now (C0325), unless it is `private` or compares with something else.
+- **Values never had them either.** `a.Equals(b)` passed the checker, and then the build said that a later phase would bring it. It says to write `a == b` now, and `cairn fix` writes it.
+- **Two that something does call stay:** `Comparable`, for sorting and `<`, and `From`, for `?`. A bound of `Comparable<T>` was met by a type compared with an `int`, and the build then stopped inside the generic function. It is refused at the call.
+- **Declined: making `Equals` work.** An equality of one's own would have to reach `==`, `Contains`, every key and `Distinct`, and hold together with a hash of one's own. It can come later without breaking anybody, because nobody has one now.
+
+## 2026-12-30: 0.2's sixteenth break: public, or private on purpose
+
+- **What was wrong.** Printing uses a type's `ToString` when it is `public`, and a sort used its `CompareTo` whatever it said, `private` included. So one word meant two things, and a `ToString` somebody wrote to keep a password out of a log was passed over with a warning.
+- **Decided.** What the language calls by itself is `public`. `private` says that it isn't meant for that, and one that says neither is refused (C0322, a warning until now). `cairn fix` adds the word to a `CompareTo`, which changes nothing. It leaves a `ToString` alone, because there the word changes what is printed.
+- **A `private` `CompareTo` leaves a type with no order.** It could have gone in order by its parts, as a type without one does. That would have sorted some programs another way without a word, so asking for an order is an error that says why.
+- **Two compiler crashes and a wrong answer on the way.** `x.ToString()` in generic code called whatever the type had by that name. A `static` one or one with a parameter stopped the compiler (C0399), and an `async` one gave a task where a text was promised: it printed `[object Object]`. In generic code it is the text that printing gives now, as it always was behind an interface. For a `private` one that is a change: generic code used to give its text, and shows the fields now.
+
+## 2026-12-30: 0.2's seventeenth break: a top-level name, once and in order
+
+- **What was wrong.** A program could say `let limit = 10;` and `let limit = 20;` at the top, and nobody complained: a function read the last, a statement the nearest. And a function called above the `let` it reads got 0, an empty text, or "a bug in the compiler", with only a warning.
+- **Decided.** Declared once, as a project's other files always had it, and not under the name of a function or a type of the file (C0211). A call that reads a name too early is an error (C0236). It follows real calls, by what the checker found each name to mean: functions, methods, properties, constructors, and what those call.
+- **What can't be known.** A function handed to another may be called at once or an hour later. That stays a warning, and the built program asks before such a read: too early, it panics with the name.
+- **The question costs nothing where it isn't needed.** The compiler works out the earliest moment each function could run. Only a read that could come too early is asked about, so a program that declares first and calls after is built as it was. The count of `let`s that have run was there already, for functions JavaScript calls (decision 0119).
+- **On the way.** A script of mine opened `check/mod.rs` for writing before it had read it, and emptied fourteen thousand lines. The last commit had them all.
+
+## 2026-12-30: 0.2's eighteenth break: one default, wherever it is called
+
+- **What was wrong.** An interface could say `Hi(string name = "you")` and a type of it `Hi(string name = "me")`. Then `greeter.Hi()` gave one answer where the type was known and another where only the interface was, and nothing said so. C# does the same: what is left out is filled in from the type that the caller sees.
+- **Decided.** Where both give a default, it is the same one (C0229). A type's method may still give none, or give one where the interface has none: a call that leaves too much out is refused there, so nobody is misled.
+- **"The same" is what it says, not how it is written.** `1_000` is `1000`, and `1` is `1.0` for a `double`. A constant is the constant its own file means by the name: two files can each have a `Usual`, and those are two. A constant that happens to be 2 isn't the literal `2`, because nothing promises that it stays so.
+- **Two interfaces that disagree** are refused as well. Generic code already stopped there, with a message that `cairn build` couldn't do it yet, which sounded like something to wait for. No default could have been both.
+- **A check that is kept has to know.** A file is checked again when what it can see of the others changes, and a default's value wasn't part of that. It is now, or an edit to an interface would have left a stale "no errors" in another file.
+- **A slow machine on the way.** The Windows job stopped a test that copies 40 MB of a database while another program saves to it: it allowed six seconds, and the machine needed more. What the test is after is a copy that never ends, so it allows thirty.
+- **The fuzzer found an old one.** An enum's case that holds values, by its name alone (`var make = Shape.Line;`), was a function to the checker, and the build then stopped. Every release had it. It has to be called (C0207), as `Some` and a record's name always had to be, and the message writes the lambda that does what was meant.
+- **A rename went one step.** A method can answer to two interfaces, and its parameter has one name in all of them. An editor's rename followed the first and stopped, and passed over an interface that was named in an `extend` block of its own. It said that the rename would break the program, so nothing was lost by it. It follows them all now.
+
+## 2026-12-30: 0.2's nineteenth break, and the first that wasn't on the list: two interfaces, one method
+
+- **How it turned up.** Two interfaces that give a parameter different defaults had just been refused. The next question was what happens when they give a method different bodies.
+- **What was wrong.** With `IOne` saying "one" and `ITwo` saying "two", a type that is both said "one" by itself, "two" as an `ITwo`, and "one" in generic code that had asked for an `ITwo`. The order of two names after a `:` decided it.
+- **Trying the shapes found more.** Properties did the same. Two methods with different parameters, or one generic interface taken twice, passed the checker, and generic code then stopped in the build: "using a `List<string>` as a `List<int>` here can't be compiled yet".
+- **Decided (0142).** The type writes its own, as in Java. Sanjay added it to the twenty-two.
+- **Two of our own programs did it on purpose.** Reviews of Phase 2 had left them there, to keep the compiler from crashing on it, and a third said "one that both agree on is fine", meaning that both were a `string`. Nobody had asked which of the two it would be. They have a member of their own now.
+- **Declined:** C#'s way, where what an interface gives can't be called on the type at all, and Rust's, where the call is refused and not the type. The first breaks every type that uses such a method. The second leaves one value with two answers.
+
+## 2026-12-30: 0.2's twentieth break: what is written and does nothing
+
+- **How it was looked for.** Two grids, not a list from memory: each of the fifteen attributes in each of twenty-four places one can stand, and type arguments on some sixty kinds of expression.
+- **What passed without a word.** `[Js]` and `[MustUse]` nearly anywhere, `[Allow]` on anything but a test, `[Tool]` on a parameter, a case or an interface's method, and a second `[Deprecated]`, `[Name]` or `[MustUse]`. `Console.Print<int>(3)`, `Assert.Equal<int>(...)` and `Log.Info<int>(...)`. A `where` for a name that isn't there, a bound or an interface said twice, and `Pair<K, V, K>`.
+- **What failed for the wrong reason.** `Task.All<int>([...])` passed the check, and the build then called it a bug in the compiler. `Math.Max<int>(1, 2)` was "a later phase of the roadmap adds this", and `Shape.Line<int>(3)` was told that `Shape` has no `Line`. They say now that nothing there takes type arguments.
+- **Decided.** Type arguments that do nothing, a warning since `0.1.3`, are an error, and `cairn fix` leaves them out (C0318). An attribute out of its place is C0326, or its own code where it has one. The fix for that is offered and never applied by itself, since whoever wrote `[MustUse]` on a method wanted something, and taking it out gives them nothing.
+- **Made to work instead.** `[MustUse]` on an `async` function did nothing either, for `await Send();` was not seen as throwing a value away. That is where it is wanted most, and it warns now.
+- **Left as it is.** A `T` that a function never uses, two `where` clauses for one `T`, and `uses Net, Net`. The first two say something. The third repeats itself, harms nobody, and wasn't on the list.
+- **Our own program again.** One written an hour before, for the nineteenth break, had an interface named twice, to show that it was harmless.
+
+## 2026-12-30: 0.2's twenty-first break: the library's records are read by name
+
+- **Why.** `JsonError(string Path, string Wanted, string Found)` could never gain a fourth field: every `Err(JsonError(p, w, f))` would have stopped building. So could no other record of the library's, eleven of them today.
+- **What was tried.** Leaving a field out of a pattern (`JsonError(p, ..)`) was the other way. It is new syntax for one use, and a pattern by place says nothing of what it reads. A name does: `e.Path`.
+- **Decided.** A pattern that takes one apart by place is refused (C0327), and the message says which field to read for each name it bound. Where it bound none, `cairn fix` writes `_`. The library keeps its side by a test: a field goes last and is optional, so what makes a record still does, and JSON written before still reads. A default alone isn't enough, as the plan had it: JSON has to have every field that isn't optional, whatever its default.
+- **Enums.** The rule for errors holds for every enum in the library's files now. It asks nothing new of anybody, for all of them are errors but `ChatPart`, which had it already. `Patch` is made by the language, like `Option`: kept, cleared or set is all there is, so it stays closed.
+- **Found on the way.** `extend JsError { ... }` passed the check and stopped the build as a bug in the compiler, in every release: the language makes that record itself, and neither half knew that a block could be for it. It works now. The same block for a `JsValue` did the same, and is refused (C0278), since such a value is held and turned into something, and nothing else.
+- **And `with`.** `order with { Pounds = 1 }`, where `Pounds` is worked out from the fields, did the same, in every release too: it isn't a field, and that is what is said now (C0203). Looking for it showed a fault of `0.2`'s own, never released: where a program had taken the name of a library's field, `with` wanted the program's type for it. An editor's rename mixed the two up as well, and would have let a member take the name of a field that other lines read.
+- **And one from the change before.** A generic function by its full name with its types written, `Acme.Orders.Same<int>(3)`, was "unknown name `Acme`", while `Acme.Orders.Same(3)` worked. Every way of calling by the full name goes through one place now. A pattern by such a name in a `foreach`, `foreach (Kind.One(n) in kinds)`, was taken for C#'s type before a name, and the fix it offered was wrong. It is read as the pattern it is.
+
+## 2026-12-30: 0.2's twenty-second break: one name in the commands' JSON, and what `--live` asks
+
+- **What was wrong.** `cairn check` said `files` for a count, and `cairn test` for a list. `broken` was a count in `test` and a list in `eval`. `was` was a score in one place and an object with a score in it in another. And `not_run` stood beside `everyTime`.
+- **Decided.** Names are in camelCase, and a name is one thing in every command. `cairn eval` has the shape of `cairn test`: the counts, then `files`, each with its evals or with why it has none. `docs/commands.md` lists the names now, which nothing did, and what each was in `0.1`.
+- **A test found the two that reading had missed.** It runs each command, collects every name with what it holds, and fails where one holds two things. The first run told of `in` (a function's name in `why`, an object in a hole) and `needs` (capabilities in `test`, declarations in `why`).
+- **A file nobody can build yet** was in no count of `cairn test`'s JSON, though the run failed for it. It is in `broken`, as `cairn eval` had it.
+- **`cairn eval --live` asks for what is missing,** as `cairn test --record` does, and `--live=all` asks everything again. The dear one is the one with more to type. `--live=missing` still says what `--live` does.
+- **What that would have left behind.** `--live` used to clear a recording as it filled it, and the way that asked for what is missing didn't. After a changed prompt, every old answer would have stayed, and every run would have listed their lines. A row's older answer goes once the row has a newer one, as `cairn test --record` has it. That of a row the dataset leaves out for now stays: it was paid for, and may be asked for tomorrow.
+- **Found on the way.** What it said it could cost was for every row, even where it would ask one. A fourth line in a dataset of three was quoted at the price of four rows. It says "1 of 4 rows" now, and the price of one.
+- **Left as they are.** The names in a trace and in a log record, which aren't a command's: `trace_id` is what tools that read logs look for. And `cairn check --format json` of a file that isn't there still says so in words alone, which can change in a `0.2.x`.
+
+## 2026-12-30: 0.2's twenty-third break, and the last: a promise nobody waits for
+
+- **What was wrong.** `extern Result<void, JsError> Save(string text)`, bound to an `async` function by somebody who forgot the word, gave `Ok(())` at once. When the save failed, a moment later, nobody was listening, and Node ended the process.
+- **There was more of it than the plan had.** The plan named `void`. A record whose fields may all be missing took a promise too, `Note(Text: None)`, since a promise has none of its fields: as a result, in a list, in a stream, out of a `JsValue`, and as an argument, where JavaScript forgot an `await`. A `JsValue` held one, and so did an `extern class` that names no constructor.
+- **Decided.** An `extern` that isn't `async` is given no promise, whatever its result's type, and is told to write `async extern`, which works for a method and for a property as well. Inside a value, where that wouldn't help, the message says where the promise was. What a program does to hold a promise on purpose worked already: it names the class, `[Js("Promise")] extern class Pending { }`.
+- **Heard, once refused.** Asking the engine whether something is a promise is done by listening to it, so its own failure, later, is nobody's surprise. The test goes on for 20 ms after four of them have failed, and the process lives.
+- **Left as it is.** An object with a `then` that isn't a promise. Builders of queries have one, and `query.Where(...)` gives such an object to be held, not waited for.
+- **What it weighs.** The first way cost 800 bytes of every program with a binding, and the smallest conversation had 1,150 left. Read as one more wrong shape, by the code that says those, it is 600.
+- **A test that failed for whoever wasn't watching.** `an_interrupt_after_the_program_is_over_changes_nothing` had failed once before, and was put down to a busy machine. It fails each time it is started in the background, where a shell has what it starts ignore Ctrl-C: the script that stands in for Node slept through its own interrupt. Node puts that right for itself, so only the test was wrong.
+
+## 2026-12-30: 0.2 made ready
+
+- **What `0.2.x` promises** takes the place of what `0.1` did, on the same page. It says one thing more: the library may gain a method, a field and a case, since a program is ready for each now. And it begins with how to come from `0.1`: `cairn check` says what has to change, and answers and conversations saved by a `0.1.x` are read as they are, which the tests have held all along on files no change may touch.
+- **The notes of a release said that something broke, and not what to write.** The page has promised both since `0.1`, and nothing had broken yet to show that only one was there. Each commit that breaks something says it, in the paragraph that begins `BREAKING CHANGE:`, and the notes have that under the line now.
+- **Older programs.** The check that builds each release's programs looks at the tags of `0.2` too, from the first one there is.
+- **A gap in Cairn was "planned for after v0.1".** After `0.2` that would have read as a mistake. It says that it is planned, and that no release is named for it.
+- **A size read with the wrong tool.** The entry before this one has the smallest conversation 1,150 bytes from its limit. That was measured on a computer without `wasm-opt`. What people download goes through it, and there it is 156,111 bytes of 163,840: 7,700 to spare. The site's build stopped on that computer for the same reason, over a program that is 13,700 bytes inside its limit. It says now which of the two it can't tell.
+
+## 2026-12-30: two people who hadn't built 0.2 read it
+
+- **Two fresh reviewers and the fuzzer went through 0.2 before it was marked ready.** They ran some 300 programs through this compiler and v0.1.12's, and tried what the promises say. They found nothing that opens a hole. What they did find is fixed here, but for what is listed at the end.
+- **A rule with a hole, found by the fuzzer.** A type is held to what it says it implements. `JsError` and `JsValue` are the language's own, with no file they are declared in, and the check asked for the file. So `extend JsError : ISaid { }` passed, and stopped the build. A function that knows both kinds was there already.
+- **A fix that was called certain, and wasn't.** `cairn fix` wrote `outside: false` where the prompt was words in the program, whatever `system` held. With a letter in there, it would have said in the source that nobody else wrote any of it. It looks at both now, and for a conversation, whose `system` was given earlier, it only offers. Four others went the same way: a bound that an interface has to say too, one that a type of the program's name hides (it was put in and taken out by turns), `Some<long>(1)`, and `PublicKey(bytes)`.
+- **Two more things that were taken and did nothing.** `extend Box<int>` was for every `Box`, and a method's own `<T>` in a type with a `T` was the type's. Decision 0141 says that type arguments which do nothing are refused, and nobody had looked there.
+- **An option that isn't listed.** The host's options were checked by every name they have, and then copied by those that can be listed. One in between, `steps` say, was seen, passed and dropped. They are copied by the names that were checked.
+- **A promise that may not be there.** `extern Pending? Start()`, with `Pending` the class of a promise, was refused for giving one.
+- **Said better:** the names in the commands' JSON are all in `docs/commands.md`, and a test holds it to that. Two changes no compiler can tell anybody of weren't in the notes: that an `Instant` out of the database may be before the one that went in, and that an error of the library's saved as JSON by a `0.1.x` isn't read under its old name.
+- **Left, and known:** a lazy object with a `then` of its own isn't told from a value. A row's old answer stays in a recording if the run that replaced it broke off. `cairn db plans` shows a `limit` the way it is asked. The Vite plugin passes over an option it doesn't know.
+
+## 2026-12-30: the last five things that were taken and did nothing
+
+- **Decided (0143).** Five finds had been put aside while 0.2 was built, since nobody had approved them and each can break a program. After 0.2 they would have waited for 0.3. Sanjay approved all five.
+- **`Task.All` in generic code did less when nobody looked.** `await Task.All(xs, job, max: 1);` stopped at the first `Err`, and the same line with its answer read ran them all. The first was kept in 0.1.x on purpose, so as to break nothing. The place in the compiler that had to know whether anybody reads an answer is gone.
+- **A grant is read before the program is.** That is why `--grant Nope` passed: it might have been a capability of the program's. It is looked at once more when the program is known. A built program has to know it too, and its module listed only the capabilities it uses, so `--grant Tracker.Label` would have been refused where the project declares `Tracker.Label` and nothing uses it. The module lists all of them now. Its loader has the language's own by name, for 779 bytes more in every program.
+- **What a manifest grants is no flag.** `cairn run` hands the loader both in one `--grant`, and a wrong name in `cairn.toml` would have stopped the run as one nobody had typed. It is left out before it gets there, and still grants nothing without a word.
+- **A field twice in a `with`, and a capability twice in a `uses`,** took a few lines each. The tests for calls and tools had had the first all along: only records were passed over.

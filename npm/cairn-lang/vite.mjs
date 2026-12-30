@@ -76,7 +76,14 @@ function names(list, what, test) {
   return [...new Set(list)];
 }
 
+// What `cairn(...)` may be told. Anything else is refused (decision 0143): `tpyes: "check"`
+// wrote the types, in a build that was to fail where they are behind.
+const OPTIONS = ["grant", "modules", "types"];
+
 export default function cairn(options = {}) {
+  for (const key of Reflect.ownKeys(Object(options))) {
+    if (!OPTIONS.includes(key)) throw new TypeError(`cairn-lang/vite: there is no option \`${String(key)}\`: the plugin takes \`grant\`, \`modules\` and \`types\``);
+  }
   const grant = names(options.grant, "grant", (n) => CAPABILITY.test(n) || /^(Net|Env)\([^()\s]+\)$/.test(n) || /^Fs(\.Read|\.Write)?\([^]+\)$/.test(n));
   const modules = names(options.modules, "modules", (n) => n.length > 0);
   const types = options.types ?? "write";

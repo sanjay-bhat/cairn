@@ -47,10 +47,12 @@ async Result<List<Order>, DbError> Recent(Db db, string customer) uses Db.Read {
 
 **Each `{value}` is sent beside the SQL and is never part of it**, so what it holds can't change what the SQL does. It may stand only where SQL takes a value: compared with a column, in `set`, in `values`, as `limit` or `offset`, or as an argument of a function. As a table's or a column's name, in `order by`, or inside quoted text it is an error, and so is a format (`{x:F2}`) (C0310).
 
-- **Its type** is what its place wants (C0311): `long`, `int`, `bool` or `Instant` for `integer`, `double` for `real`, `string` for `text`.
+- **Its type** is what its place wants (C0311): `long`, `int`, `bool` or `Instant` for `integer`, `double` for `real`, `string` for `text`. An `Instant` straight in one of SQLite's date functions is an error: they count seconds and it is sent as milliseconds, so it is divided first, `date({at} / 1000, 'unixepoch')` (decision 0141).
 - **An optional value** may stand where null can be stored. Compared with `=` it is an error, since nothing equals null: `where nick is {nick}` compares null as a value like any other.
 - **A list** goes after `in`, with no brackets of its own: `where id in {ids}`. An empty one finds nothing.
 - A `double` that isn't finite is refused when the statement runs, as `DbError.Refused`.
+
+**A `limit` that comes to less than zero is `DbError.Refused`**, and no row is read (decision 0141): SQLite takes it for "every row". `limit -1` written out in the SQL is allowed, since it says so: it is how SQLite skips some rows and takes all the others, `limit -1 offset 20`.
 
 **The SQL is held to the project's tables** (C0310), and an error points at the word inside the string: a table or a column that isn't there, with the closest name as its fix; a comparison of a number with text; an `update` or `delete` with no `where` (`where true` means every row); a column with no name in a `select` that stands for a table, since SQLite may take the outer table's for it; a second statement after a `;`. What is checked is `select` (joins, `where`, grouping, ordering, `limit`, subqueries, `with`), `insert` (with `on conflict`), `update` and `delete`, each with `returning`, and the functions on a list. Anything else is an error that says so. `with recursive` is refused: it is the easiest way to write a query that never ends.
 
@@ -72,25 +74,27 @@ A program that asks for a database and has none, a file by itself or a project w
 
 A string with a zero character in it is refused on its way in, since SQLite takes one for the end of the text in some places and not in others. Text that another program stored with one may come back cut short there, depending on the version of Node.
 
-The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits, or a `real` that became infinite, is the usual way to meet it.
+The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored, and is before it: compare their `UnixMilliseconds`. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits, or a `real` that became infinite, is the usual way to meet it.
 
 **SQL's words for text aren't Cairn's.** `lower`, `upper` and `like` know the letters A to Z only, so `lower('Éva')` is `Éva`. `length` counts whole characters, where a string's `Length` counts UTF-16 units: `length('😀')` is 1, and 2 in Cairn. Where it matters, do it in Cairn and store the answer.
 
 ### When it fails
 
-`DbError` says why. A later `0.1.x` may add a case, so a `match` on one needs a catch-all ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)), and neither it nor `Db` can be extended (C0307).
+`DbError` says why. A later version may add a case, so a `match` on one needs a catch-all ([decision 0110](../docs/decisions/0110-the-librarys-errors-may-grow.md)).
 
 | Case | When |
 |---|---|
 | `Unavailable(Why)` | There is no database here, or its file can't be used |
-| `Refused(Why)` | The run isn't granted that, a number wasn't finite, a string has a zero character in it, or the `Db` is of a transaction that has ended |
+| `Refused(Why)` | The run isn't granted that, a number wasn't finite, a string has a zero character in it, the `Db` is of a transaction that has ended, or a `limit` is below zero |
 | `WrongSchema(Why)` | The tables aren't what the program was checked against |
 | `Duplicate(Key)` | Another row has this already; `Key` is the columns, like `users.email` |
 | `BrokenReference` | A row refers to one that isn't there, or is referred to by one that is |
 | `CheckFailed(Why)` | A `check` of the table's, or a column that may not be null |
 | `Busy` | Something else had the database for as long as this waited, five seconds, or the task was cancelled |
 | `TimedOut(After)` | The statement ran for longer than it may, and was stopped |
-| `TooLarge(Limit)` | An answer over 100,000 rows or 64 MB, or a statement that needed more than 512 MB of memory, which was stopped |
+| `TooManyRows(Limit)` | An answer over 100,000 rows |
+| `TooManyBytes(Limit)` | An answer over 64 MB, or a value over 16 MB |
+| `TooMuchMemory(Limit)` | A statement that needed more than 512 MB of memory, which was stopped |
 | `BudgetExceeded(Capability, Limit)` | A limit of the host's on this run; no host sets one yet |
 | `Failed(Why)` | Anything else |
 
@@ -135,7 +139,7 @@ async Result<Result<long, OrderError>, DbError> Buy(Db db, long item) uses Db
 - **While a transaction is open, a statement on the `Db` it was started from waits**, and never joins it. So the outer `db` awaited inside its own transaction is `Busy` after the whole wait: use `tx`.
 - **A transaction inside a transaction** is undone by itself; if the outer one is undone, so is it.
 - Cairn has no `async` lambda, so the lambda calls an `async` function.
-- With `Db.Write` granted, a transaction takes the file's lock as it begins; another program that wants to write waits.
+- With `Db` granted, a transaction takes the file's lock as it begins; another program that wants to write waits.
 
 ## The schema is the migrations
 
@@ -168,7 +172,7 @@ db/
 - One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole. It is in SQLite's WAL mode, so nobody who reads holds up one who saves; one made before v0.1.2 keeps the mode it has.
 - A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand, and one that has tables and no migration of the project's: it is most likely another program's.
 - It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered, some get a `503`, and the log says why (`http.instance.failed`). Stop it first.
-- `--format json` gives the same as data. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).
+- `--format json` gives the same as data: the `database`, whether it is there (`made`), the migrations that are `applied`, those `pending`, and with `--apply` those applied `now`, each with its `number` and `name`, and the `backup`. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).
 
 **`cairn db backup`** copies the database, at any moment, a program saving to it included ([decision 0137](../docs/decisions/0137-the-rest-of-research-q-and-r.md)). `--to` names a file, or a folder to put one in; without it the copy goes beside the database, as `<file>.backup-` and the time.
 
@@ -182,7 +186,7 @@ db/
 - Each query is told once, with every place it is written, and with an index that ends it: one it has tried, and never a guess. A query with no `where` wants every row, and is let be.
 - It is a warning. The exit code is 0 with or without one, since SQLite's words for a plan may change with its version. It is 1 for a project with an error.
 - It gives up after a minute, and names the migration that was running, if one was: with no rows but those they add, migrations take a moment.
-- `--format json` gives `queries`, how many there are, and `warnings`, each with its `message`, `table`, `sql`, `at` (`file`, `line`, `column`) and `indexes`.
+- `--format json` gives `queries` and `warnings`, how many there are, and `slow`: each with its `message`, `table`, `sql`, `places` (`file`, `line`, `column`) and `indexes`.
 
 A destroying migration says so in a line of its own, `-- destroys: orders.note`, or it doesn't compile. `delete` and `update` need no such line; the command lists the tables whose rows they touch, `insert ... on conflict ... do update` included, by the names those had before the migration, whatever it calls them on its way.
 
@@ -228,10 +232,10 @@ What it doesn't do: it doesn't know that `me` is whoever is asking, which is for
 
 ## Permissions
 
-`Db` is a capability (chapter 3): `Db.Read` reads, and `Db.Write` also changes rows and includes `Db.Read`. `Db` is both.
+`Db` is a capability (chapter 3): `Db.Read` reads, and `Db` also changes rows.
 
 - **`EveryOwner`** is a capability of its own, which `Db` doesn't cover: a run whose program reaches [rows of every owner](#whose-rows) has to grant it.
-- **Each call uses what its SQL does**: `Query<T>("select ...")` uses `Db.Read`, and `Query<T>("delete ... returning id")` uses `Db.Write`. `uses` is checked against that. Opening the database, and a transaction, use `Db.Read`.
+- **Each call uses what its SQL does**: `Query<T>("select ...")` uses `Db.Read`, and `Query<T>("delete ... returning id")` uses `Db`. `uses` is checked against that. Opening the database, and a transaction, use `Db.Read`.
 - **Under a grant of `Db.Read` the host opens the file for reading only**, and an authorizer refuses everything but reading, whatever the module says of itself. No import takes SQL: a program calls a statement by its number, and all of them are prepared, under the authorizer, before the program is given a `Db`.
 - **A program a model wrote can't have one.** Code mode (chapter 5) grants tools and nothing else.
 

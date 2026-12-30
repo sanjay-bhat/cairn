@@ -1,0 +1,12 @@
+// `[Allow]` grants a test what it names, by name (decision 0141).
+[Allow]
+test "nothing" { Assert.Equal(1, 1); }
+
+[Allow()]
+test "still nothing" { Assert.Equal(1, 1); }
+
+[Allow(needs: Clock)]
+test "a label" { Assert.Equal(1, 1); }
+
+[Allow(Clock)]
+test "a clock" { Assert.Equal(1, 1); }

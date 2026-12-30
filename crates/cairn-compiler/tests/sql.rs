@@ -77,6 +77,44 @@ fn fixed(sql: &str) -> String {
     out
 }
 
+/// SQLite takes a limit below zero for every row, so one that isn't a number written out is
+/// written as text where it is below zero, which SQLite stops at (decision 0141).
+#[test]
+fn a_limit_is_written_so_that_one_below_zero_stops() {
+    for (sql, written) in [
+        ("select id from users limit 5", "limit 5"),
+        // Written out, it says what it means: this is how SQLite skips rows and takes the rest.
+        ("select id from users limit -1 offset 5", "limit -1 offset 5"),
+        (
+            "select id from users limit {} - 1 offset {}",
+            "limit case when (?1 - 1) < 0 then 'x' else (?1 - 1) end offset ?2",
+        ),
+        (
+            "select id from users limit({})offset 2",
+            "limit( case when (?1) < 0 then 'x' else (?1) end )offset 2",
+        ),
+        (
+            "select id from users limit ({} - 1) * 10 offset (({} - 1) * 10)",
+            "limit case when (( ?1 - 1) * 10) < 0 then 'x' else (( ?1 - 1) * 10) end offset (( ?2 - 1) * 10)",
+        ),
+        (
+            "select id from users limit 2 * ({})",
+            "limit case when (2 * ( ?1 )) < 0 then 'x' else (2 * ( ?1 )) end",
+        ),
+        (
+            "select id from users where id > {} limit ifnull((select id from orders where id < {} limit {}), 0)",
+            "where id > ?1 limit case when (ifnull((select id from orders where id < ?2 limit case when (?3) < 0 then 'x' else (?3) end ), 0)) < 0 then 'x' else (ifnull((select id from orders where id < ?2 limit case when (?3) < 0 then 'x' else (?3) end ), 0)) end",
+        ),
+        (
+            "delete from users where id in (select id from users where id < {} limit {}) and id > {}",
+            "id < ?1 limit case when (?2) < 0 then 'x' else (?2) end ) and id > ?3",
+        ),
+    ] {
+        let c = good(sql);
+        assert!(c.sql.ends_with(written), "{}", c.sql);
+    }
+}
+
 #[test]
 fn what_is_written_out() {
     let c = good(
@@ -85,7 +123,7 @@ fn what_is_written_out() {
     assert_eq!(
         c.sql,
         "select id, name from users where id = ?1 and email in \
-         (select value from json_each(?2)) limit ?3"
+         (select value from json_each(?2)) limit case when (?3) < 0 then 'x' else (?3) end"
     );
     assert_eq!(c.kind, Kind::Read);
     assert_eq!(c.tables, [("users".to_string(), Kind::Read)]);

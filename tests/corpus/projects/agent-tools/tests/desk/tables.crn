@@ -34,7 +34,7 @@ async List<string> Doubted(string prompt) uses Llm, Agent {
     let _ = (await Agent.Run<string>(prompt, tools: [Price, Rules, Loud, Before, Close], model: "fast", approve: call => {
         doubted.Add(call.Tool);
         return false;
-    })).Unwrap();
+    }, outside: false)).Unwrap();
     return doubted;
 }
 

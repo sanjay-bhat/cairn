@@ -1,7 +1,10 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
-use super::ty::{Caps, Declared, Ty, CAPABILITIES, NEWER, PRIMITIVE_NAMES, STD_TYPES};
+use super::defaults::WhenLeftOut;
+use super::ty::{
+    instead_of, Caps, Declared, Ty, CAPABILITIES, GONE, NEWER, PRIMITIVE_NAMES, STD_TYPES,
+};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
 use std::collections::{HashMap, HashSet};
@@ -10,7 +13,8 @@ use std::collections::{HashMap, HashSet};
 pub struct ParamSig {
     pub name: String,
     pub ty: Ty,
-    pub has_default: bool,
+    /// What it is when a call leaves it out, if a call may.
+    pub default: Option<WhenLeftOut>,
     /// Where the name is written (empty for a parameter with no name of its own).
     pub span: Span,
 }
@@ -101,6 +105,13 @@ pub struct TypeDef {
     pub opaque: bool,
     /// Where each member is, by its name: ask with `field`, `property`, `method`, `case`.
     pub places: Places,
+    /// Of a type of the library's or the language's: the names of members that the program's `extend` blocks
+    /// gave it and it had already (decision 0141). The program's are under those names, and
+    /// the library's own methods and properties under ones no program can write, where only
+    /// its own code looks (`std_ns::theirs`). A field or a case keeps its name, since that is
+    /// written in a pattern and on a line of JSON too: ask with `seen_field` and `seen_case`
+    /// what `x.Name` is.
+    pub own: HashSet<String>,
 }
 
 /// The places of a type's members in its lists, made the first time one is asked for. Reading
@@ -143,6 +154,7 @@ pub fn js_value_def() -> TypeDef {
         private_members: HashMap::new(),
         opaque: false,
         places: Places::default(),
+        own: HashSet::new(),
     }
 }
 
@@ -156,7 +168,7 @@ pub fn patch_def() -> TypeDef {
     let value = ParamSig {
         name: "Value".to_string(),
         ty: Ty::Param("T".into()),
-        has_default: false,
+        default: None,
         span: Span::new(0, 0),
     };
     let case = |name: &str, fields: Option<Vec<ParamSig>>| CaseSig {
@@ -182,6 +194,7 @@ pub fn patch_def() -> TypeDef {
         private_members: HashMap::new(),
         opaque: false,
         places: Places::default(),
+        own: HashSet::new(),
     }
 }
 
@@ -235,6 +248,10 @@ fn constant_type(e: &ast::Expr, symbols: &Symbols) -> Option<Ty> {
     }
 }
 
+/// What `JsError` would be as a program's own, for what the code generator reads of a
+/// declaration.
+pub const JS_ERROR_SOURCE: &str = "record JsError(string Name, string Message) { }";
+
 /// The definition of `JsError`, which the language declares.
 pub fn js_error_def() -> TypeDef {
     let field = |name: &str| FieldSig {
@@ -246,7 +263,7 @@ pub fn js_error_def() -> TypeDef {
     let param = |name: &str| ParamSig {
         name: name.to_string(),
         ty: Ty::Str,
-        has_default: false,
+        default: None,
         span: Span::new(0, 0),
     };
     TypeDef {
@@ -263,6 +280,7 @@ pub fn js_error_def() -> TypeDef {
         private_members: HashMap::new(),
         opaque: false,
         places: Places::default(),
+        own: HashSet::new(),
     }
 }
 
@@ -278,12 +296,32 @@ impl TypeDef {
         )
     }
 
+    /// Whether the library declares it, or the language itself (`JsError`, `Patch`).
+    pub fn is_the_librarys(&self) -> bool {
+        super::std_ns::is_std(self.span) || self.is_the_languages()
+    }
+
+    /// Whether the language makes it, with no declaration anywhere to point at.
+    pub fn is_the_languages(&self) -> bool {
+        self.span.start == self.span.end
+    }
+
     pub fn field(&self, name: &str) -> Option<&FieldSig> {
         self.field_at(name).map(|i| &self.fields[i])
     }
 
     pub fn field_at(&self, name: &str) -> Option<usize> {
         self.place(0, &self.fields, name, |f| &f.name)
+    }
+
+    /// The field `x.Name` reads, unless the program gave the type a member of that name.
+    pub fn seen_field(&self, name: &str) -> Option<&FieldSig> {
+        self.field(name).filter(|_| !self.own.contains(name))
+    }
+
+    /// The case `Type.Name` is, unless the program gave the type a member of that name.
+    pub fn seen_case(&self, name: &str) -> Option<&CaseSig> {
+        self.case(name).filter(|_| !self.own.contains(name))
     }
 
     pub fn property(&self, name: &str) -> Option<&(String, Ty)> {
@@ -422,6 +460,98 @@ pub struct Resolver<'a> {
 pub static NO_DECLARED: Declared = Declared(Vec::new());
 
 impl Resolver<'_> {
+    /// `Equatable` or `Hashable`, where that is what `t` names: what a type is by what it is
+    /// made of, so a `where` asks for it and nothing else can be said with it. With it comes the
+    /// place of any type arguments, which it doesn't take.
+    pub fn by_make(
+        &self,
+        t: &ast::Type,
+        generics: &[String],
+    ) -> Option<(&'static str, Option<Span>)> {
+        let ast::TypeKind::Named { path, args, .. } = &t.kind else {
+            return None;
+        };
+        let written = path.to_string();
+        let name = ["Equatable", "Hashable"]
+            .into_iter()
+            .find(|n| *n == written)?;
+        // A program's own of that name is its own.
+        let own = self
+            .names
+            .map_or(written.as_str(), |n| n.full(&written, path.span));
+        if self.type_names.contains_key(own) || generics.contains(&written) {
+            return None;
+        }
+        let args = (!args.is_empty()).then_some(Span {
+            start: path.span.end,
+            end: t.span.end,
+        });
+        Some((name, args))
+    }
+
+    /// The name of an interface that left with `0.2`, where that is what `t` is, and what to
+    /// write instead.
+    pub fn gone(&self, t: &ast::Type, generics: &[String]) -> Option<(String, &'static str)> {
+        let ast::TypeKind::Named { path, .. } = &t.kind else {
+            return None;
+        };
+        let written = path.to_string();
+        let instead = left(&written)?;
+        let own = self
+            .names
+            .map_or(written.as_str(), |n| n.full(&written, path.span));
+        let known = self.type_names.contains_key(own) || generics.contains(&written);
+        (!known).then_some((written, instead))
+    }
+
+    /// The interfaces a type says it implements. One that no type can say is reported where the
+    /// type is checked (`Checker::claims`).
+    pub fn implements(
+        &self,
+        said: &[ast::Type],
+        generics: &[String],
+        diags: &mut Vec<Diagnostic>,
+    ) -> Vec<Ty> {
+        said.iter()
+            .filter(|t| self.by_make(t, generics).is_none() && self.gone(t, generics).is_none())
+            .map(|t| self.resolve(t, generics, diags))
+            .collect()
+    }
+
+    /// An interface that a type says twice, in one list or with an `extend` block (C0229,
+    /// decision 0141). `had` is what it says already, and `after` ends what is before `said`.
+    fn said_twice(
+        &self,
+        of: &str,
+        said: &[ast::Type],
+        generics: &[String],
+        had: &[Ty],
+        after: u32,
+        diags: &mut Vec<Diagnostic>,
+    ) {
+        let mut had = had.to_vec();
+        for (i, t) in said.iter().enumerate() {
+            // What is wrong with one is told where they are gathered.
+            let ty = self.resolve(t, generics, &mut Vec::new());
+            if !matches!(&ty, Ty::Named(..)) || ty.has_unknown() || !had.contains(&ty) {
+                had.push(ty);
+                continue;
+            }
+            diags.push(
+                Diagnostic::error(
+                    "C0229",
+                    format!(
+                        "`{}` says twice that it is `{ty}`",
+                        crate::project::short(of)
+                    ),
+                    t.span,
+                )
+                .with_label("the second time")
+                .with_certain_fix("leave this one out", vec![without(said, i, after)]),
+            );
+        }
+    }
+
     pub fn resolve(&self, t: &ast::Type, generics: &[String], diags: &mut Vec<Diagnostic>) -> Ty {
         self.resolve_in(t, generics, diags, false)
     }
@@ -441,7 +571,7 @@ impl Resolver<'_> {
     /// exists. `Nothing` alone is a function that uses nothing, said aloud.
     fn clause(&self, uses: &[ast::Ident], diags: &mut Vec<Diagnostic>) -> Caps {
         let mut names = Vec::new();
-        for u in uses {
+        for (i, u) in uses.iter().enumerate() {
             if u.name == "Nothing" {
                 if uses.len() > 1 {
                     diags.push(
@@ -456,8 +586,14 @@ impl Resolver<'_> {
                 continue;
             }
             match capability(u, self.declared) {
-                Ok(()) => names.push(u.name.clone()),
-                Err(d) => diags.push(*d),
+                Ok(()) => {
+                    diags.extend(named_already(uses, i));
+                    names.push(u.name.clone());
+                }
+                Err(d) => {
+                    names.extend(instead_of(&u.name));
+                    diags.push(*d);
+                }
             }
         }
         Caps::of(names)
@@ -630,6 +766,38 @@ impl Resolver<'_> {
                     _ if written == JS_VALUE && args.is_empty() => {
                         Ty::Named(JS_VALUE.into(), Vec::new())
                     }
+                    // What a type is by what it is made of, which only a bound can ask for
+                    // (decision 0141, choice 4).
+                    "Equatable" | "Hashable" => {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0229",
+                                format!(
+                                    "`{name}` is asked for in a `where`, and is no type of its own"
+                                ),
+                                t.span,
+                            )
+                            .with_label("what every type is that can be, by what it is made of")
+                            .with_note(format!("as in `bool Same<T>(T a, T b) where T : {name}`")),
+                        );
+                        Ty::Unknown
+                    }
+                    "Comparable" | "From"
+                        if args.len() > 1 || (name == "From" && args.is_empty()) =>
+                    {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0205",
+                                format!("`{name}` takes 1 type argument, found {}", args.len()),
+                                t.span,
+                            )
+                            .with_label(match name.as_str() {
+                                "From" => "say what it is made from, as in `From<string>`",
+                                _ => "say what it is compared with, as in `Comparable<Version>`",
+                            }),
+                        );
+                        Ty::Unknown
+                    }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ if self
                         .names
@@ -646,6 +814,10 @@ impl Resolver<'_> {
                     {
                         let unseen = self.names.and_then(|n| n.unseen(&written, path.span));
                         diags.extend(unseen.map(|u| out_of_reach(&written, u, path.span)));
+                        Ty::Unknown
+                    }
+                    _ if super::std_ns::renamed(None, &written, path.span).is_some() => {
+                        diags.extend(super::std_ns::renamed(None, &written, path.span));
                         Ty::Unknown
                     }
                     _ if super::habits::foreign_type(&written, path.span).is_some() => {
@@ -673,7 +845,9 @@ impl Resolver<'_> {
                             path.span,
                         )
                         .with_label("not declared anywhere");
-                        if let Some(ns) = super::std_ns::declaring(&written) {
+                        if let Some(instead) = left(&written) {
+                            d = d.with_note(instead);
+                        } else if let Some(ns) = super::std_ns::declaring(&written) {
                             // The standard library's, in a file that hasn't opened it: as
                             // `needs_using` says of one used as a value.
                             let file = Span::at(crate::diag::file_base(path.span.file()));
@@ -810,6 +984,26 @@ pub fn capability(u: &ast::Ident, declared: &Declared) -> Result<(), Box<Diagnos
     if declared.knows(&u.name) {
         return Ok(());
     }
+    if let Some((_, now, why)) = GONE.iter().find(|(name, ..)| *name == u.name) {
+        let d = Diagnostic::error(
+            "C0262",
+            format!(
+                "there is no capability `{}` since `0.2`: write `{now}`",
+                u.name
+            ),
+            u.span,
+        )
+        .with_label("not a capability any more")
+        .with_note(*why)
+        .with_certain_fix(
+            format!("change it to `{now}`"),
+            vec![Edit {
+                span: u.span,
+                replacement: now.to_string(),
+            }],
+        );
+        return Err(Box::new(d));
+    }
     let mut d = Diagnostic::error(
         "C0262",
         format!("there is no capability `{}`", u.name),
@@ -894,7 +1088,17 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             ));
             continue;
         }
-        if !CAPABILITIES.contains(&c.parent.name.as_str()) {
+        // One that is gone is told what is written instead, and is declared as that.
+        let mut parent = c.parent.name.clone();
+        if let Some(now) = instead_of(&parent) {
+            diags.extend(
+                capability(&c.parent, &Declared::default())
+                    .err()
+                    .map(|d| *d),
+            );
+            parent = now;
+        }
+        if !CAPABILITIES.contains(&parent.as_str()) {
             let mut e = wrong(
                 format!("`{}` isn't a capability of the language", c.parent.name),
                 c.parent.span,
@@ -929,14 +1133,14 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             continue;
         }
         // A group (`Tracker`) has one parent, or nobody could say what covers it.
-        if let Some((other, parent)) = out
+        if let Some((other, theirs)) = out
             .iter()
-            .find(|(n, p)| n.split('.').next() == Some(first) && *p != c.parent.name)
+            .find(|(n, p)| n.split('.').next() == Some(first) && *p != parent)
         {
             diags.push(wrong(
                 format!(
-                    "`{name}` is a narrower capability of `{}`, and `{other}`, in the same group `{first}`, of `{parent}`",
-                    c.parent.name
+                    "`{name}` is a narrower capability of `{}`, and `{other}`, in the same group `{first}`, of `{theirs}`",
+                    parent
                 ),
                 c.parent.span,
                 "a second parent for the group",
@@ -945,9 +1149,30 @@ pub fn capabilities(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Declared {
             continue;
         }
         at.insert(name.clone(), c.name.span);
-        out.push((name.clone(), c.parent.name.clone()));
+        out.push((name.clone(), parent));
     }
     Declared(out)
+}
+
+/// The error for the capability at `i` of a `uses` clause where the clause has named it before
+/// (decision 0143). It says nothing the first didn't, so it goes, whatever was meant.
+fn named_already(uses: &[ast::Ident], i: usize) -> Option<Diagnostic> {
+    let u = &uses[i];
+    uses[..i].iter().find(|before| before.name == u.name)?;
+    let d = Diagnostic::error(
+        "C0262",
+        format!("`{}` is in this `uses` twice", u.name),
+        u.span,
+    )
+    .with_label("named already")
+    .with_certain_fix(
+        format!("remove the second `{}`", u.name),
+        vec![Edit {
+            span: Span::new(uses[i - 1].span.end as usize, u.span.end as usize),
+            replacement: String::new(),
+        }],
+    );
+    Some(d)
 }
 
 /// The capabilities a `uses` clause names, each one that exists.
@@ -957,11 +1182,18 @@ pub fn declared(
     diags: &mut Vec<Diagnostic>,
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for u in uses {
+    for (i, u) in uses.iter().enumerate() {
         match capability(u, declared) {
-            Ok(()) if out.contains(&u.name) => {}
-            Ok(()) => out.push(u.name.clone()),
-            Err(d) => diags.push(*d),
+            Ok(()) => {
+                diags.extend(named_already(uses, i));
+                if !out.contains(&u.name) {
+                    out.push(u.name.clone());
+                }
+            }
+            Err(d) => {
+                out.extend(instead_of(&u.name));
+                diags.push(*d);
+            }
         }
     }
     out
@@ -1046,6 +1278,159 @@ fn edit_distance(a: &str, b: &str) -> usize {
 
 fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
     gs.iter().map(|g| g.name.name.clone()).collect()
+}
+
+/// `Swap<T, T>`: only the last `T` could be meant, and nothing says so (C0211, decision 0141).
+/// The same goes for a method's own `T` in a type that has one, `outer`: it was the type's.
+fn generics_once(gs: &[ast::GenericParam], outer: &[String], diags: &mut Vec<Diagnostic>) {
+    let mut seen: HashSet<&String> = outer.iter().collect();
+    for g in gs.iter().filter(|g| !seen.insert(&g.name.name)) {
+        let label = match outer.contains(&g.name.name) {
+            true => "the type has one of that name, which its methods can use",
+            false => "second declaration",
+        };
+        diags.push(
+            Diagnostic::error(
+                "C0211",
+                format!("type parameter `{}` is declared twice", g.name.name),
+                g.name.span,
+            )
+            .with_label(label),
+        );
+    }
+}
+
+/// `extend Box<int>`, where `Box<T>` is declared somewhere: the block is for every `Box`, and
+/// what is between the angle brackets was looked at by nobody (C0318, decision 0141). A type's
+/// own parameters, `Box<T>`, say what it is for.
+fn for_every_one(target: &ast::Type, name: &str, generics: &[String], diags: &mut Vec<Diagnostic>) {
+    let AstTypeKind::Named { path, args, .. } = &target.kind else {
+        return;
+    };
+    let own = |(a, g): (&ast::Type, &String)| match &a.kind {
+        AstTypeKind::Named { path, args, .. } => args.is_empty() && path.to_string() == *g,
+        _ => false,
+    };
+    if args.is_empty() || (args.len() == generics.len() && args.iter().zip(generics).all(own)) {
+        return;
+    }
+    let short = crate::project::short(name);
+    let span = Span {
+        start: path.span.end,
+        end: target.span.end,
+    };
+    let list = match generics.is_empty() {
+        true => String::new(),
+        false => format!("<{}>", generics.join(", ")),
+    };
+    let edit = vec![Edit {
+        span,
+        replacement: list.clone(),
+    }];
+    let said = Diagnostic::error(
+        "C0318",
+        match generics.is_empty() {
+            true => format!("`{short}` takes no type arguments"),
+            false => format!("this block is for every `{short}`, whatever it says here"),
+        },
+        span,
+    )
+    .with_label("these do nothing");
+    diags.push(match generics.is_empty() {
+        true => said.with_certain_fix("leave them out", edit),
+        false => said
+            .with_fix(
+                format!("write `{short}{list}`, if every one is what you want"),
+                edit,
+            )
+            .with_note("for one kind of it alone, write a function that takes it"),
+    });
+}
+
+/// The edit that takes the `i`th of a list of types out, with the comma that parts it from the
+/// one before, or with the `:` where it is alone. `after` ends what is before the `:`.
+fn without(list: &[ast::Type], i: usize, after: u32) -> Edit {
+    let (start, end) = match (i, list.get(i + 1)) {
+        (0, Some(next)) => (list[0].span.start, next.span.start),
+        (0, None) => (after, list[0].span.end),
+        _ => (list[i - 1].span.end, list[i].span.end),
+    };
+    Edit {
+        span: Span { start, end },
+        replacement: String::new(),
+    }
+}
+
+/// `where` clauses that do nothing: one for a name that is no type parameter, and a bound that
+/// is there already (C0229, decision 0141).
+fn wheres(r: &Resolver, f: &ast::FnDecl, generics: &[String], diags: &mut Vec<Diagnostic>) {
+    let mut had: Vec<(&str, Ty)> = Vec::new();
+    for w in &f.where_clauses {
+        let name = w.param.name.as_str();
+        if !generics.iter().any(|g| g == name) {
+            let mut d = Diagnostic::error(
+                "C0229",
+                format!("`{name}` isn't a type parameter of `{}`", f.name.name),
+                w.param.span,
+            )
+            .with_label("this `where` asks for nothing")
+            .with_note(match generics {
+                [] => format!(
+                    "`{0}` has none: they are written after its name, as in `{0}<T>`",
+                    f.name.name
+                ),
+                _ => format!("what it can be asked of is `{}`", generics.join("`, `")),
+            });
+            // `where U : Equatable` for the only `T` there is, or a name near it.
+            let near = suggest(name, generics.iter().map(String::as_str)).or_else(|| {
+                (generics.len() == 1 && f.where_clauses.len() == 1).then(|| generics[0].clone())
+            });
+            d = match near {
+                Some(near) => d.with_fix(
+                    format!("write `{near}`"),
+                    vec![Edit {
+                        span: w.param.span,
+                        replacement: near,
+                    }],
+                ),
+                None => d.with_fix(
+                    "leave it out",
+                    vec![Edit {
+                        span: w.whole,
+                        replacement: String::new(),
+                    }],
+                ),
+            };
+            diags.push(d);
+            continue;
+        }
+        for (i, b) in w.bounds.iter().enumerate() {
+            let ty = match r.by_make(b, generics) {
+                Some((name, _)) => Ty::Opaque(name.into(), Vec::new()),
+                None => r.resolve(b, generics, &mut Vec::new()),
+            };
+            if ty.has_unknown() || !had.contains(&(name, ty.clone())) {
+                had.push((name, ty));
+                continue;
+            }
+            let edit = match w.bounds.len() {
+                1 => Edit {
+                    span: w.whole,
+                    replacement: String::new(),
+                },
+                _ => without(&w.bounds, i, w.param.span.end),
+            };
+            diags.push(
+                Diagnostic::error(
+                    "C0229",
+                    format!("`{name}` is asked twice to be `{ty}`"),
+                    b.span,
+                )
+                .with_label("the second time")
+                .with_certain_fix("leave this one out", vec![edit]),
+            );
+        }
+    }
 }
 
 /// The error for a name that a namespace has and keeps from the file it is written in
@@ -1200,6 +1585,8 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&r.generics);
+                generics_once(&r.generics, &[], diags);
+                resolver.said_twice(&r.name.name, &r.implements, &generics, &[], 0, diags);
                 let params = param_sigs(&resolver, &r.params, &generics, false, diags);
                 wire_names(&r.name.name, &r.params, &mut symbols.wire, diags);
                 let mut def = TypeDef {
@@ -1219,15 +1606,12 @@ fn collect_all(
                     methods: Vec::new(),
                     properties: Vec::new(),
                     ctor: Some(params),
-                    implements: r
-                        .implements
-                        .iter()
-                        .map(|t| resolver.resolve(t, &generics, diags))
-                        .collect(),
+                    implements: resolver.implements(&r.implements, &generics, diags),
                     span: r.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1242,6 +1626,8 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&c.generics);
+                generics_once(&c.generics, &[], diags);
+                resolver.said_twice(&c.name.name, &c.implements, &generics, &[], 0, diags);
                 let mut def = TypeDef {
                     name: c.name.name.clone(),
                     kind: DefKind::Class,
@@ -1251,15 +1637,12 @@ fn collect_all(
                     methods: Vec::new(),
                     properties: Vec::new(),
                     ctor: None,
-                    implements: c
-                        .implements
-                        .iter()
-                        .map(|t| resolver.resolve(t, &generics, diags))
-                        .collect(),
+                    implements: resolver.implements(&c.implements, &generics, diags),
                     span: c.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1294,6 +1677,8 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&e.generics);
+                generics_once(&e.generics, &[], diags);
+                resolver.said_twice(&e.name.name, &e.implements, &generics, &[], 0, diags);
                 let mut cases: Vec<CaseSig> = Vec::new();
                 // A set, as every "declared twice" here is: a file can declare a hundred
                 // thousand of a thing, and comparing each with those before it took minutes.
@@ -1332,15 +1717,12 @@ fn collect_all(
                     methods: Vec::new(),
                     properties: Vec::new(),
                     ctor: None,
-                    implements: e
-                        .implements
-                        .iter()
-                        .map(|t| resolver.resolve(t, &generics, diags))
-                        .collect(),
+                    implements: resolver.implements(&e.implements, &generics, diags),
                     span: e.name.span,
                     private_members: HashMap::new(),
                     opaque: item.opaque,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1355,6 +1737,7 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&i.generics);
+                generics_once(&i.generics, &[], diags);
                 let mut def = TypeDef {
                     name: i.name.name.clone(),
                     kind: DefKind::Interface,
@@ -1369,6 +1752,7 @@ fn collect_all(
                     private_members: HashMap::new(),
                     opaque: false,
                     places: Places::default(),
+                    own: HashSet::new(),
                 };
                 let mut taken = names_of(&def);
                 members(
@@ -1380,10 +1764,22 @@ fn collect_all(
         }
     }
 
+    // `JsError`, unless the program declares a type of that name itself:
+    // before the `extend` blocks, which may be of it.
+    if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
+        symbols
+            .types
+            .insert(JS_ERROR.to_string(), js_error_def().into());
+    }
     // Pass 3: `extend` blocks add methods and interfaces to existing types.
     // The names each type extended has taken so far, by the type's own.
     let mut taken_by: HashMap<String, HashSet<String>> = HashMap::new();
-    for item in &items {
+    // And of a type of the library's, the names it has without the program. The library's own
+    // blocks come first, so that they are among them.
+    let mut had: HashMap<String, HashSet<String>> = HashMap::new();
+    let ours = |item: &&&ast::Item| super::std_ns::is_std(item.span);
+    let library = items.iter().filter(ours);
+    for item in library.chain(items.iter().filter(|i| !ours(i))) {
         let ItemKind::Extend(x) = &item.kind else {
             continue;
         };
@@ -1411,6 +1807,20 @@ fn collect_all(
             if target.has_unknown() {
                 continue;
             }
+            let given = match (x.members.is_empty(), x.implements.is_empty()) {
+                (false, _) => Some("a `JsValue` can't be given members"),
+                (true, false) => Some("a `JsValue` can't say that it implements an interface"),
+                _ => None,
+            };
+            let held = matches!(&target, Ty::Named(n, _) if n == JS_VALUE);
+            if let Some(what) = given.filter(|_| held) {
+                diags.push(
+                    Diagnostic::error("C0278", what, x.target.span)
+                        .with_label("a `JsValue` is held, passed back and turned into a Cairn type, and that's all")
+                        .with_note("turn it into a type of your own with `value.As<T>()`, and give that one the member"),
+                );
+                continue;
+            }
             let at = match symbols.std_ext_of.get(&target) {
                 Some(&i) => i,
                 None => {
@@ -1428,6 +1838,7 @@ fn collect_all(
                         private_members: HashMap::new(),
                         opaque: false,
                         places: Places::default(),
+                        own: HashSet::new(),
                     };
                     let i = symbols.std_ext.len();
                     symbols.std_ext_of.insert(target.clone(), i);
@@ -1437,53 +1848,51 @@ fn collect_all(
                 }
             };
             symbols.std_ext_at.insert(x.target.span, at);
-            for m in &x.members {
-                // The library's own member of that name is the one a call would reach.
-                let name = match &m.kind {
-                    ItemKind::Function(f) => &f.name,
-                    ItemKind::Property(p) => &p.name,
-                    _ => continue,
-                };
-                if super::stdlib::has_member(&target, &name.name) {
-                    diags.push(
-                        Diagnostic::error(
-                            "C0211",
-                            format!("`{target}` already has a member `{}`", name.name),
-                            name.span,
-                        )
-                        .with_label("the language's own")
-                        .with_note("an `extend` block adds members, and can't replace one"),
-                    );
-                }
-            }
             let def = &mut symbols.std_ext[at].1;
             def.places = Places::default();
             let taken = taken_by.entry(def.name.clone()).or_default();
+            for name in x.members.iter().filter_map(member_name) {
+                if super::stdlib::EVERY.contains(&name.name.as_str()) {
+                    diags.push(kept_member(&target.to_string(), name));
+                } else if super::stdlib::has_member(&target, &name.name)
+                    && !taken.contains(&name.name)
+                {
+                    diags.push(hides(&target.to_string(), name));
+                    def.own.insert(name.name.clone());
+                }
+            }
             members(&resolver, &x.members, &[], def, taken, diags);
             continue;
         };
-        // One of the library's that may gain a member in a later `0.1.x`, which a program's
-        // own of that name would stand in the way of (decision 0114).
-        let short = def.name.strip_prefix(super::std_ns::UNSAID);
-        let short = short.unwrap_or(&def.name);
-        if super::std_ns::may_grow(def.span, short) && !super::std_ns::is_std(x.target.span) {
-            diags.push(
-                Diagnostic::error(
-                    "C0307",
-                    format!("`{}` can't be extended", def.name),
-                    x.target.span,
-                )
-                .with_label("the library's, and still growing")
-                .with_note("a later 0.1.x may add a member, and one of your own by that name would stop your program building: write a function that takes what you need, or a type of your own"),
-            );
-        }
         let generics = def.generics.clone();
+        for_every_one(&x.target, &name, &generics, diags);
         let def = std::sync::Arc::make_mut(def);
         def.places = Places::default();
-        for t in &x.implements {
-            def.implements.push(resolver.resolve(t, &generics, diags));
+        let already = def.implements.clone();
+        resolver.said_twice(
+            &name,
+            &x.implements,
+            &generics,
+            &already,
+            x.target.span.end,
+            diags,
+        );
+        def.implements
+            .extend(resolver.implements(&x.implements, &generics, diags));
+        let taken = taken_by
+            .entry(name.clone())
+            .or_insert_with(|| names_of(def));
+        if def.is_the_librarys() && !super::std_ns::is_std(x.target.span) {
+            let had = had.entry(name).or_insert_with(|| {
+                let cases = def.cases.iter().map(|c| c.name.clone());
+                names_of(def).into_iter().chain(cases).collect()
+            });
+            for name in x.members.iter().filter_map(member_name) {
+                if had.remove(&name.name) {
+                    give_way(def, name, taken, diags);
+                }
+            }
         }
-        let taken = taken_by.entry(name).or_insert_with(|| names_of(def));
         members(&resolver, &x.members, &generics, def, taken, diags);
     }
 
@@ -1573,12 +1982,6 @@ fn collect_all(
             );
         }
     }
-    // `JsError`, unless the program declares a type of that name itself.
-    if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
-        symbols
-            .types
-            .insert(JS_ERROR.to_string(), js_error_def().into());
-    }
     if !symbols.types.contains_key(PATCH) && !type_names.contains_key(PATCH) {
         symbols.types.insert(PATCH.to_string(), patch_def().into());
     }
@@ -1646,7 +2049,7 @@ fn param_sigs(
                 .as_ref()
                 .map(|t| r.resolve_in(t, generics, diags, borrows))
                 .unwrap_or(Ty::Unknown),
-            has_default: p.default.is_some(),
+            default: p.default.as_ref().map(WhenLeftOut::of),
             span: p.name.span,
         });
     }
@@ -1662,6 +2065,8 @@ pub fn fn_sig(
 ) -> FnSig {
     let mut generics = outer.to_vec();
     generics.extend(generic_names(&f.generics));
+    generics_once(&f.generics, &[], diags);
+    wheres(r, f, &generics, diags);
     FnSig {
         name: f.name.name.clone(),
         generics: generic_names(&f.generics),
@@ -1678,7 +2083,39 @@ pub fn fn_sig(
                     .bounds
                     .iter()
                     .map(|b| {
+                        if let Some((name, args)) = r.by_make(b, &generics) {
+                            if let Some(args) = args {
+                                diags.push(
+                                    Diagnostic::error(
+                                        "C0205",
+                                        format!("`{name}` takes no type arguments, found 1"),
+                                        b.span,
+                                    )
+                                    .with_label(format!("write `{name}`"))
+                                    .with_certain_fix(
+                                        "remove them",
+                                        vec![Edit {
+                                            span: args,
+                                            replacement: String::new(),
+                                        }],
+                                    ),
+                                );
+                            }
+                            return Ty::Opaque(name.into(), Vec::new());
+                        }
+                        let told = diags.len();
                         let t = r.resolve(b, &generics, diags);
+                        if diags.len() > told {
+                            return Ty::Unknown;
+                        }
+                        if matches!(&t, Ty::Opaque(n, _) if n == "From") {
+                            diags.push(
+                                Diagnostic::error("C0229", "`From` can't be a bound", b.span)
+                                    .with_label("nothing in generic code can call it")
+                                    .with_note("`?` calls it, where both errors are known: take the conversion as a parameter instead, as in `Func<int, T> make`"),
+                            );
+                            return Ty::Unknown;
+                        }
                         // `where T : (A, B)`, `where T : int`, `where T : Point`: a
                         // bound is an interface, and nothing else has members to promise.
                         let interface = match &t {
@@ -1741,18 +2178,18 @@ fn members(
         match &m.kind {
             // An `extern class`'s members are its methods (decision 0085).
             ItemKind::Function(f) | ItemKind::Extern(f) => {
+                generics_once(&f.generics, generics, diags);
                 let sig = fn_sig(r, f, m.is_static, generics, diags);
                 diags
                     .extend(kept(&f.name).filter(|_| PRIMITIVE_NAMES.contains(&sig.name.as_str())));
                 if !taken.insert(sig.name.clone()) {
-                    diags.push(
-                        Diagnostic::error(
-                            "C0211",
-                            format!("`{}.{}` is declared twice", def.name, sig.name),
-                            f.name.span,
-                        )
-                        .with_label("second declaration"),
-                    );
+                    let library_s = def
+                        .method(&sig.name)
+                        .is_some_and(|m| super::std_ns::is_std(m.span));
+                    diags.push(match library_s && !super::std_ns::is_std(sig.span) {
+                        true => kept_member(&def.name, &f.name),
+                        false => twice(&def.name, &f.name),
+                    });
                     continue;
                 }
                 def.methods.push(sig);
@@ -1783,6 +2220,89 @@ fn members(
             _ => {}
         }
     }
+}
+
+/// The name of a member an `extend` block may have.
+fn member_name(m: &ast::Item) -> Option<&ast::Ident> {
+    match &m.kind {
+        ItemKind::Function(f) => Some(&f.name),
+        ItemKind::Property(p) => Some(&p.name),
+        _ => None,
+    }
+}
+
+/// A member of the program's by the name of one that `def`, a type of the library's, has
+/// already: the program's is the one its code means, and the library's goes by a name only the
+/// library's own code looks for (`std_ns::theirs`). So the library can be given a member
+/// without a program that had one by that name noticing (decision 0141).
+fn give_way(
+    def: &mut TypeDef,
+    name: &ast::Ident,
+    taken: &mut HashSet<String>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let n = &name.name;
+    if super::stdlib::EVERY.contains(&n.as_str()) {
+        return; // `members` says that there is one
+    }
+    // One the library doesn't offer is nobody's business but its own.
+    let inside = def.opaque && (def.field(n).is_some() || def.case(n).is_some());
+    let offered = !inside && !def.private_members.contains_key(n);
+    if offered {
+        diags.push(hides(&def.name, name));
+    }
+    let apart = super::std_ns::unsaid(n);
+    for m in def.methods.iter_mut().filter(|m| m.name == *n) {
+        m.name = apart.clone();
+    }
+    for (p, _) in def.properties.iter_mut().filter(|(p, _)| p == n) {
+        *p = apart.clone();
+    }
+    if let Some(at) = def.private_members.remove(n) {
+        def.private_members.insert(apart, at);
+    }
+    taken.remove(n);
+    def.own.insert(n.clone());
+    def.places = Places::default();
+}
+
+/// `ToString` and the others every value has: the language calls them itself, wherever a value
+/// is printed or put in order, so one that only some code saw would be two answers to one
+/// question.
+/// The interfaces that left with `0.2` (decision 0141), which nothing ever called: what to
+/// write instead.
+fn left(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Display" => "nothing called it: printing uses a type's `public string ToString()`, and an interface of your own does the rest, `interface Display { string ToDisplay(); }`",
+        "Iterable" => "nothing called it: `foreach` reads a `List`, a `Map`, a `Set`, a `Deque`, a `string`, a range or a `Stream`, so take one of those, and give a type of your own a method that returns one",
+        "Schema" => "nothing called it: a record or an enum is described to a model by its fields, without saying so",
+        _ => return None,
+    })
+}
+
+fn kept_member(owner: &str, name: &ast::Ident) -> Diagnostic {
+    Diagnostic::error(
+        "C0211",
+        format!("`{owner}` already has a member `{}`", name.name),
+        name.span,
+    )
+    .with_label("the language calls it by itself")
+    .with_note(
+        "an `extend` block can't replace what every value has: give it another name, and call that",
+    )
+}
+
+fn hides(owner: &str, name: &ast::Ident) -> Diagnostic {
+    let n = &name.name;
+    Diagnostic::warning(
+        "C0324",
+        format!("`{owner}` already has a member `{n}`, and this one is used in its place"),
+        name.span,
+    )
+    .with_label("hides the library's")
+    .with_note(format!(
+        "all of this program's code means this one by `.{n}`, its own body too: take it out if the library's does the same, or give it a name of its own"
+    ))
 }
 
 /// The names of a type's fields, properties and methods, which share one space.

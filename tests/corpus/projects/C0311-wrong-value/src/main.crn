@@ -1,5 +1,6 @@
 // Each `{value}` has the type its place in the SQL wants.
 using Std.Db;
+using Std.Time;
 uses Db;
 
 record User(long Id, string Name);
@@ -17,5 +18,12 @@ let _ = await db.Query<User>($"select id, name from users limit {maybe}");
 let _ = await db.Query<User>($"select id, name from users where id in {id}");
 let _ = await db.Query<User>($"select id, name from users where id in ({[1L, 2L]})");
 let _ = await db.Execute($"insert into users (email, name) values ({nick}, {User(1L, "x")})");
+// SQLite's dates count seconds, and an `Instant` is sent as milliseconds.
+let at = Instant.Parse("2026-12-29T00:00:00Z").Unwrap();
+let _ = await db.Query<User>($"select id, coalesce(date({at}, 'unixepoch'), '') as name from users");
+let _ = await db.Query<User>($"select id, coalesce(strftime('%Y', {at.Plus(Duration.Hours(1L))}, '+1 day', 'unixepoch'), '') as name from users");
+let _ = await db.Query<User>($"select id, coalesce(datetime({at}), '') as name from users");
 // This is right.
 let _ = await db.Query<User>($"select id, name from users where nick is {nick} and id in {[1L, 2L]} limit {10}");
+let _ = await db.Query<User>($"select id, coalesce(date({at} / 1000, 'unixepoch'), {$"{at}"}) as name from users where score > {1.0}");
+let _ = await db.Query<User>($"select id, coalesce(date({at.UnixMilliseconds / 1000L}, 'unixepoch'), '') as name from users");

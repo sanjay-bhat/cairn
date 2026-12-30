@@ -1,0 +1,60 @@
+error[C0322]: `ToString` needs `public`, or `private` on purpose
+  --> errors/C0322-for-the-language-or-not.crn:5:12
+   |
+ 5 |     string ToString() => $"login of {User}";
+   |            ^^^^^^^^ printing uses a `public` one alone
+   = note: without it, printed or in `$"..."`, a value of it shows every field
+   = note: `private` says that it isn't meant for printing
+help: make it public
+
+error[C0322]: `ToString` needs `public`, or `private` on purpose
+  --> errors/C0322-for-the-language-or-not.crn:10:12
+   |
+10 |     string ToString() => "a door";
+   |            ^^^^^^^^ printing uses a `public` one alone
+   = note: without it, printed or in `$"..."`, a value of it shows every field
+   = note: `private` says that it isn't meant for printing
+help: make it public
+
+error[C0322]: `ToString` needs `public`, or `private` on purpose
+  --> errors/C0322-for-the-language-or-not.crn:15:12
+   |
+15 |     string ToString() => $"a box of {n}";
+   |            ^^^^^^^^ printing uses a `public` one alone
+   = note: without it, printed or in `$"..."`, a value of it shows its type's name and no more
+   = note: `private` says that it isn't meant for printing
+help: make it public
+
+error[C0322]: `ToString` needs `public`, or `private` on purpose
+  --> errors/C0322-for-the-language-or-not.crn:20:12
+   |
+20 |     string ToString() => Name();
+   |            ^^^^^^^^ printing uses a `public` one alone
+   = note: without it, printed or in `$"..."`, a value that has this from here is shown without it
+   = note: `private` says that it isn't meant for printing
+help: make it public
+
+error[C0322]: `CompareTo` needs `public`, or `private` on purpose
+  --> errors/C0322-for-the-language-or-not.crn:32:9
+   |
+32 |     int CompareTo(Rank other) => other.N - N;
+   |         ^^^^^^^^^ `<` and a sort call a `public` one
+   = note: `private` says that it isn't meant for them, and then nothing puts the type in order
+help: make it public
+
+error[C0322]: `CompareTo` needs `public`, or `private` on purpose
+  --> errors/C0322-for-the-language-or-not.crn:37:9
+   |
+37 |     int CompareTo(Task2 other) => due - other.due;
+   |         ^^^^^^^^^ `<` and a sort call a `public` one
+   = note: `private` says that it isn't meant for them, and then nothing puts the type in order
+help: make it public
+
+error[C0322]: `CompareTo` needs `public`, or `private` on purpose
+  --> errors/C0322-for-the-language-or-not.crn:41:9
+   |
+41 |     int CompareTo(int other) => N - other;
+   |         ^^^^^^^^^ `<` and a sort call a `public` one
+   = note: `private` says that it isn't meant for them, and then nothing puts the type in order
+help: make it public
+

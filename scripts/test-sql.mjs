@@ -285,7 +285,8 @@ class Database {
       } catch (e) {
         // By its number, as Cairn goes by, and not by its words: once they came out garbled.
         const constraint = (e.errcode & 0xff) === 19;
-        const mismatch = (e.errcode & 0xff) === 20 && vast;
+        // A `limit` below zero is written as text, which is no limit (decision 0141).
+        const mismatch = (e.errcode & 0xff) === 20 && (vast || / < 0 then 'x' else /.test(answer.sql));
         // An `update` that joins a column's texts into that column can double it with each row.
         const long = (e.errcode & 0xff) === 18;
         if (!constraint && !mismatch && !long && !/pattern too complex/.test(e.message)) return `run on ${show(values)}: ${e.message}`;
@@ -395,8 +396,8 @@ function plans(texts, queries, reserved) {
   if (run.status !== 0) return fail("cairn db plans", run.stderr.slice(-600));
   const said = JSON.parse(run.stdout);
   if (said.queries !== queries.length) fail("cairn db plans", `${said.queries} queries of ${queries.length}`);
-  told.warnings += new Set(said.warnings.map((w) => w.sql)).size;
-  const makes = [...new Set(said.warnings.flatMap((w) => w.indexes))];
+  told.warnings += new Set(said.slow.map((w) => w.sql)).size;
+  const makes = [...new Set(said.slow.flatMap((w) => w.indexes))];
   told.indexes += makes.length;
   for (const [i, answer] of ask(makes.map((text) => migrations([...texts, text]))).entries()) {
     if (answer.errors) fail(makes[i], `Cairn: ${first(answer)}`);
@@ -418,25 +419,28 @@ function plans(texts, queries, reserved) {
     });
   };
   const scans = (rows) => rows.filter((r) => /^SCAN \w+/.test(r.detail) && !/ VIRTUAL TABLE /.test(r.detail));
+  // An index SQLite makes for the one query is a read of the whole table too. Of a query in brackets
+  // that is in the plan twice, one may have that where the other has a `SCAN` (seed 626).
+  const made = (rows) => rows.filter((r) => /AUTOMATIC/.test(r.detail)).length;
   // How many parts of it sort what they read, beginning at a table read whole. One found by an
   // index for each side of an `or` isn't, and is listed under a line of its own; nor is what a
   // query in brackets gives, where the names of the tables are known.
   const sorts = (rows, names) => rows.filter((r) => r.detail === "USE TEMP B-TREE FOR ORDER BY" && scans(rows).filter((s) => names === undefined || names.has(/^SCAN (\w+)/.exec(s.detail)[1].toLowerCase())).includes(rows.find((s) => s.parent === r.parent && /^(SCAN|SEARCH|MULTI-INDEX OR)\b/.test(s.detail)))).length;
   const builds = (rows, names) => rows.filter((r) => /AUTOMATIC/.test(r.detail) && names.has(/^SEARCH (\w+)/.exec(r.detail)?.[1].toLowerCase())).length;
-  for (const { sql, message, indexes } of said.warnings.filter((w) => w.indexes.length > 0)) {
+  for (const { sql, message, indexes } of said.slow.filter((w) => w.indexes.length > 0)) {
     const { sql: full, looks } = queries.find((q) => q.sql.replace(/\s+/g, " ").trim() === sql);
     const called = new Set(looks.flatMap((l) => l.from.map(([name]) => name.toLowerCase())));
     const before = plan(full);
     db.exec(`begin; ${indexes.join(" ")}`);
     const after = plan(full);
     const tables = new Set(looks.flatMap((l) => l.from.filter(([, table]) => db.prepare("select 1 from sqlite_schema where type = 'table' and lower(name) = lower(?)").get(table) !== undefined).map(([name]) => name.toLowerCase())));
-    const count = /^reads and sorts/.test(message) ? (rows) => sorts(rows, tables) : /^makes an index/.test(message) ? (rows) => builds(rows, tables) : /greatest/.test(message) ? (rows) => rows.filter((r) => /^SEARCH \w+$/.test(r.detail) && called.has(r.detail.slice(7).toLowerCase())).length : (rows) => scans(rows).length;
+    const count = /^reads and sorts/.test(message) ? (rows) => sorts(rows, tables) : /^makes an index/.test(message) ? (rows) => builds(rows, tables) : /greatest/.test(message) ? (rows) => rows.filter((r) => /^SEARCH \w+$/.test(r.detail) && called.has(r.detail.slice(7).toLowerCase())).length : (rows) => scans(rows).length + made(rows);
     const still = count(after) >= count(before);
     if (still) fail(sql, `it ${message}, and ${indexes.join(" ")} doesn't end that: ${after.map((r) => r.detail).join("; ")}`);
     told.proved++;
     db.exec("rollback");
   }
-  const heard = new Set(said.warnings.map((w) => w.sql));
+  const heard = new Set(said.slow.map((w) => w.sql));
   for (const { sql, does, looks } of queries) {
     if (does !== "select" || heard.has(sql.replace(/\s+/g, " ").trim())) continue;
     if (looks.length !== 1 || / (group by|having|union|intersect|except) /i.test(sql.replace(/\s+/g, " "))) continue;

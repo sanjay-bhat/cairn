@@ -3,6 +3,6 @@
 using Std.Http;
 
 public async string Read(string url) uses Net => match (await Http.Get(url)) {
-    Ok(r) => $"{r.Status} {r.Text()}",
+    Ok(r) => $"{r.StatusCode} {r.Text()}",
     Err(e) => $"{e}",
 };

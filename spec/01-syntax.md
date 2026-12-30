@@ -8,7 +8,7 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 
 - Files use the `.crn` extension (decision 0009) and are UTF-8.
 - A file on its own is a whole program. A folder with a `cairn.toml` is a project of many files, where each folder is a namespace ([chapter 6](06-modules-and-packages.md); projects arrive in Phase 4).
-- The entry file of a program may contain top-level statements, as in C# 9. A project's other files contain only declarations and constants (a `let` the compiler works out: a literal, or operators on literals and other constants). In the entry file, a top-level `let` or `var` is a global. If the file also has a `Main` and its statements are all `let`s, they run first and then `Main` does; with other statements, those are the program and `Main` isn't called ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)). A `Main` that runs returns `void` or `int`, its exit code, and takes nothing, or a `List<string>`: what the program was handed.
+- The entry file of a program may contain top-level statements, as in C# 9. A project's other files contain only declarations and constants (a `let` the compiler works out: a literal, or operators on literals and other constants). In the entry file, a top-level `let` or `var` is a global. Its name is declared once, and no function or type of the file has it (C0211). It has its value from its statement on: a statement that calls a function which reads it before then is an error (C0236), and one handed on and called too early panics with the name ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). If the file also has a `Main` and its statements are all `let`s, they run first and then `Main` does; with other statements, those are the program and `Main` isn't called ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)). A `Main` that runs returns `void` or `int`, its exit code, and takes nothing, or a `List<string>`: what the program was handed.
 - **What a program is handed is `args`**, a `List<string>` of what follows `--` ([decision 0132](../docs/decisions/0132-files-arguments-and-input.md)): after `cairn run count.crn -- a.txt b.txt` it is `["a.txt", "b.txt"]`, and an empty list where nothing follows. It is as if the entry file began with `let args: List<string> = ...;`: its statements, functions and tests see it, another file doesn't (C0202), and it can't be assigned (C0210). A program that declares an `args` has its own, wherever that is in scope.
 
 ## Lexical structure
@@ -107,13 +107,13 @@ extend Shape : HasArea {
 public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
 ```
 
-**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field. In the same way a call with type arguments, `Same<int>(2)`, is a generic method of the type, or else a function or a type of that name: any other member called `Same` takes none, and is passed over.
+**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`, which gives a field once. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field. In the same way a call with type arguments, `Same<int>(2)`, is a generic method of the type, or else a function or a type of that name: any other member called `Same` takes none, and is passed over. **Type arguments go where something takes them.** On a member of the language's own types or modules, an enum's case, a value or a field they do nothing, since the values say what the types are, and are refused (C0318, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)): `Console.Print<int>(3)`, `ages.Get<int>("Al")`.
 
 **A call may name its arguments:** `Point(Y: 2.0, X: 1.0)`. Those without a name fill the parameters from the first, wherever they're written, so `Point(Y: 2.0, 1.0)` is the same point. Arguments are worked out in the order they're written.
 
 **Visibility:** declarations are visible within their package by default. `public` exports them from the package.
 
-**`extend` adds members to any type.** For a type the program declares, the block's methods, properties and interfaces are the type's own, as if written in its declaration. For one it doesn't declare (`extend int`, `extend string`, `extend List<int>`, `extend int?`, a tuple), the block adds its methods and properties to exactly the type written (decision 0062):
+**`extend` adds members to any type.** For a type the program declares, the block's methods, properties and interfaces are the type's own, as if written in its declaration. That is so for every kind of a generic one: `extend Box` and `extend Box<T>`, by its own parameters, are the same, and `extend Box<int>` is refused (C0318). For one it doesn't declare (`extend int`, `extend string`, `extend List<int>`, `extend int?`, a tuple), the block adds its methods and properties to exactly the type written (decision 0062):
 
 ```cairn
 extend int {
@@ -127,7 +127,7 @@ Console.Print(500.IsBig);      // true
 Console.Print(int.Zero());     // 0
 ```
 
-Such a block adds and never replaces: a member the language already gives the type (`ToString`, a list's `Count`) can't be declared in it (C0211). `extend List<int>` says nothing about `List<string>`, and a block has no type parameters of its own. Inside it, another of its members is reached through `this` (`this.Twice()`). Its interfaces (`extend int : Display`) aren't implemented yet for the language's own types; for one of the library's written in Cairn, such as `Duration`, they are, and the block is held to them as a declaration is (C0229). Its methods declare what they use like any others (chapter 3).
+A member that the type has already may be declared too, a list's `Count` or a `Duration`'s `Plus`, and then **the program's own wins**: all of the program means that one by `xs.Count`, the block's own code included, and a warning says so where it is declared (C0324). A `private` one takes the place too, in files that can't use it (C0246), so it is better off with another name. The library's own code goes on using the library's, and so does a generic function, whose `List<T>` isn't a `List<int>`. So the library can gain a member and break nobody who had one by that name. In place of a field or an enum's case of the library's, the program's is what `x.Name` and `Type.Name` say; a pattern, a `with`, printing and JSON still go by the field or the case. `ToString` and `CompareTo` stay the type's, since the language calls them by itself (C0211). `extend List<int>` says nothing about `List<string>`, and a block has no type parameters of its own. Inside it, another of its members is reached through `this` (`this.Twice()`). One of the language's own types can't be said to implement an interface (`extend int : INamed` is C0229); one of the library's written in Cairn, such as `Duration`, can, and the block is held to it as a declaration is. Its methods declare what they use like any others (chapter 3).
 
 ### Deprecated
 
@@ -145,6 +145,8 @@ public Money Total(Order order) => Subtotal(order);
 - **It is always a warning.** The next step is removing the declaration.
 - **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
 - A module's interface (chapter 6) shows the attribute whole, message and `use:` included.
+
+**One it knows, where nothing reads it, is an error too** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)): `[MustUse]` on a method asked for nothing, `[Allow]` on a function allowed nothing, and a second `[Deprecated]` was never read. That is C0326, or the attribute's own code where it has one: C0316 for `[Tool]`, C0298 for `[Name]`, C0254 for `[Deprecated]`, C0320 for `[Replay]`, C0321 for `[Pass]`, `[Runs]` and `[Hostile]`.
 
 **An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]` and `[Replay]` (tests and evals), `[Pass]` and `[Runs]` (evals), `[Hostile]` (tests), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Name]` (JSON, chapter 2), `[Deprecated]` and `[MustUse]`. **Five of them wait for what will act on them, and the build refuses them until then** (C0301, [decision 0109](../docs/decisions/0109-a-limit-that-isnt-held-is-refused.md)): `[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]` and `[Durable]`.
 
@@ -180,6 +182,8 @@ break; continue; return value;
 `break` and `continue` leave the innermost loop around them, and only from its body: not from a loop's condition, step or range, where it would be unclear which loop they mean (as in Rust).
 
 A statement that starts with `match`, `if`, `while`, `for`, `foreach` or `{` ends at its closing brace and needs no `;`, as in Rust. So a following line that starts with `[` or `(` begins a new statement; it doesn't index or call the one before.
+
+**Such a statement may not end in a value** (C0323, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Nothing takes it, and `if (n < 0) { -1 }` in the middle of a function reads as if the function gave `-1` back, where the code after it runs. Write `return -1;` to give it back, `let` before an `if` or a `match` to keep it, or a `;` to drop it: after the value, or after the whole statement. A body that is one statement ends with a `;` of its own, so `foreach (x in xs) seen.Add(x);` is as good as ever.
 
 ## Expressions
 
@@ -265,7 +269,8 @@ fileUses    = "uses" capList ";" ;
 item        = { attribute } [ "public" ] [ "static" ] ( function | record | class | enum | interface | extend | extern | test | eval ) ;
 extern      = [ "async" ] "extern" type ident "(" [ params ] ")" [ usesClause ] ";"   (* the clause is required outside the standard library *)
             | "extern" "class" ident "{" { { attribute } [ "static" ] extern } "}" ;   (* chapter 7; a host object and its members, decision 0085 *)
-attribute   = "[" path [ "(" args ")" ] "]" ;
+attribute   = "[" oneAttr { "," oneAttr } "]" ;
+oneAttr     = path [ "(" args ")" ] ;
 
 function    = [ "async" ] type ident [ typeParams ] "(" [ params ] ")" [ usesClause ] [ whereClause ]
               ( "=>" expr ";" | block ) ;

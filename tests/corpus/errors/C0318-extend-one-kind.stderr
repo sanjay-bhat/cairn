@@ -1,0 +1,32 @@
+error[C0318]: this block is for every `Box`, whatever it says here
+  --> errors/C0318-extend-one-kind.crn:9:11
+   |
+ 9 | extend Box<int> : INamed { public string Name() => "a box of int"; }
+   |           ^^^^^ these do nothing
+   = note: for one kind of it alone, write a function that takes it
+help: write `Box<T>`, if every one is what you want
+
+error[C0318]: this block is for every `Box`, whatever it says here
+  --> errors/C0318-extend-one-kind.crn:10:11
+   |
+10 | extend Box<int, string> { public int One() => 1; }
+   |           ^^^^^^^^^^^^^ these do nothing
+   = note: for one kind of it alone, write a function that takes it
+help: write `Box<T>`, if every one is what you want
+
+error[C0318]: `Plain` takes no type arguments
+  --> errors/C0318-extend-one-kind.crn:11:13
+   |
+11 | extend Plain<int> { public int Three() => 3; }
+   |             ^^^^^ these do nothing
+help: leave them out
+11 | extend Plain { public int Three() => 3; }
+
+error[C0318]: this block is for every `Two`, whatever it says here
+  --> errors/C0318-extend-one-kind.crn:12:11
+   |
+12 | extend Two<B, A> { public int Four() => 4; }
+   |           ^^^^^^ these do nothing
+   = note: for one kind of it alone, write a function that takes it
+help: write `Two<A, B>`, if every one is what you want
+

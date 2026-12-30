@@ -1,0 +1,17 @@
+// JSON has no `NaN` and no infinity. Written as `null`, one would be read as "no number was
+// given" by whoever has the text, so it is a panic that says where it is (decision 0141).
+// `double?` is for a number that may not be there: `None` is left out.
+//@ exit: 101
+//@ panic: JSON has no number for `NaN`, at `$.lines[1].cents`
+using Std.Json;
+
+record Line(string Name, double Cents);
+record Bill(int Id, List<Line> Lines, double? Average);
+
+double? Average(List<Line> lines)
+    => if (lines.Count == 0) None else Some(lines.Select(line => line.Cents).Sum() / double(lines.Count));
+
+Console.Print(Json.Write(Bill(1, [Line("pen", 1.5)], Average([]))));
+let zero = 0.0;
+Console.Print(Json.Write(Bill(2, [Line("pen", 1.5), Line("NaN, \"at\": [{", zero / zero)], Average([]))));
+Console.Print("never said");

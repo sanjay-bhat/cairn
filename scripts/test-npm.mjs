@@ -436,12 +436,24 @@ try {
   const piped = spawnSync(process.execPath, [npm, "tools", "tracker", "-", "-o", "-"], { cwd: tooled, encoding: "utf8", env: dated, input: readFileSync(join(tooled, "tracker.json"), "utf8") });
   if (piped.status !== 0 || piped.stdout !== readFileSync(join(root, "tests/tools/tracker.tools.crn"), "utf8")) bad.push(`tools, the list on standard input: ${piped.stderr.trim()}`);
 
-  // A grant covers as a `uses` clause does: `Db.Write` includes reading (chapter 3).
+  // A grant covers as a `uses` clause does: `Db` includes reading (chapter 3).
   const granted = join(work, "granted");
   mkdirSync(granted, { recursive: true });
   writeFileSync(join(granted, "reads.crn"), "uses Db.Read;\n\ninterface S {\n    int N() uses Db.Read;\n}\n\nrecord F() : S {\n    int N() => 1;\n}\n\nint Get(S s) uses Db.Read => s.N();\n\nConsole.Print(Get(F()));\n");
-  for (const grant of ["Db.Write", "Db.Read", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
-  if (ours(["run", "--grant", "Db.Write", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db.Write doesn't cover Db.Read");
+  for (const grant of ["Db", "Db.Read", "Db.Write", "Net"]) same(`run --grant ${grant}, a program that reads`, native(["run", "--grant", grant, "reads.crn"], granted), ours(["run", "--grant", grant, "reads.crn"], granted));
+  if (ours(["run", "--grant", "Db", "reads.crn"], granted).status !== 0) bad.push("run: a grant of Db doesn't cover Db.Read");
+  // A grant names a capability, the language's or one the program declares (decision 0143).
+  // What a project's own file grants is held to neither, and stops nothing.
+  mkdirSync(join(granted, "shop", "src"), { recursive: true });
+  writeFileSync(join(granted, "shop", "cairn.toml"), '[package]\nname = "shop"\nversion = "1.0.0"\n\n[run]\ngrant = ["Trakcer.Search"]\n');
+  writeFileSync(join(granted, "shop", "src", "caps.crn"), "capability Tracker.Search : Tool;\ncapability Tracker.Label : Tool;\n");
+  writeFileSync(join(granted, "shop", "src", "main.crn"), 'Console.Print("open");\ntest "one" { Assert.Equal(1, 1); }\n');
+  const typedGrants = ["Tracker.Search", "Tracker", "Tool,Tracker.Label", "Trakcer.Search", "Tracker,Nope", "Track"].flatMap((grant) => ["shop", "reads.crn"].map((at) => ["--grant", grant, at]));
+  for (const args of typedGrants) same(`run ${args.join(" ")}`, native(["run", ...args], granted), ours(["run", ...args], granted));
+  for (const [args, status] of [[["run", "--grant", "Tracker.Label", "shop"], 0], [["run", "shop"], 0], [["run", "--grant", "Tracker.Lable", "shop"], 2], [["test", "--grant", "Tracker.Lable", "shop"], 2]]) {
+    const r = ours(args, granted);
+    if (r.status !== status) bad.push(`${args.join(" ")}: exit ${r.status}, not ${status}: ${r.stderr}`);
+  }
 
   // A question to a model (decision 0114): what each says where the run names none, or a key
   // isn't there, and the answer from a stand-in on this machine, whose key is made up.
@@ -532,7 +544,7 @@ try {
       await tests("--record=all", ["--record=all"], key, "Recorded 2 answers");
       if (!readFileSync(at, "utf8").endsWith(mine)) bad.push("test --record=all: a line written by hand went");
       await tests("with a line left over", [], undefined, "note: no test asks for line 4 of recordings/a.jsonl");
-      await tests("--format json, with a line left over", ["--format", "json"], undefined, '"unused_recordings":[{"file":"recordings/a.jsonl","lines":[4]}]');
+      await tests("--format json, with a line left over", ["--format", "json"], undefined, '"unusedRecordings":[{"file":"recordings/a.jsonl","lines":[4]}]');
       await tests("by its folder", ["project"], undefined, "no test asks for line 4 of project/recordings/a.jsonl", dir);
       await tests("--record=some", ["--record=some"], key, "not `some`");
       await tests("--model that isn't one", ["--model", "fast=demo"], key, "`--model`");
@@ -562,7 +574,7 @@ try {
       await evals("--live", ["--live", "--yes"], key, "1.00");
       await evals("with a recording", [], undefined, "1 eval: all passed.");
       await evals("--format json", ["--format=json"], undefined, '"score":1');
-      await evals("--live=missing, with nothing to ask", ["--live=missing"], key, "Nothing to ask");
+      await evals("--live, with nothing to ask", ["--live"], key, "Nothing to ask");
       await tests("with an eval", [], undefined, "1 eval not run");
       const settings = join(project, "cairn.toml");
       const toml = readFileSync(settings, "utf8");
@@ -577,11 +589,11 @@ try {
       writeFileSync(settings, toml);
       writeFileSync(join(project, "tests/a.crn"), scored("one"));
       await evals("that fails", [], undefined, "0.50");
-      await evals("--live, worth less", ["--live", "--yes"], key, "1 row got worse");
+      await evals("--live=all, worth less", ["--live=all", "--yes"], key, "1 row got worse");
       writeFileSync(join(project, "evals/asks.csv"), "Ask,More\none\n");
       await evals("with a row that is short", [], undefined, "evals/asks.csv:2");
       await evals("--most with no --live", ["--most", "1"], undefined, "goes with `--live`");
-      await evals("--live=some", ["--live=some"], key, "--live=missing");
+      await evals("--live=some", ["--live=some"], key, "--live=all");
       await evals("an option it hasn't", ["--lvie"], key, "unknown option");
       writeFileSync(join(project, "tests/a.crn"), scored("{row.Aks}"));
       await evals("that doesn't build", ["--live", "--yes"], key, "Nothing was asked");
@@ -793,6 +805,7 @@ try {
       if (readFileSync(join(root, dir, f), "utf8").includes('test "')) sameTest(`${dir}/${f}`, [`${dir}/${f}`], root);
     }
   }
+  for (const args of typedGrants) sameTest(args.join(" "), args, granted);
   sameTest("examples", ["examples"], root);
   sameTest("--format json examples", ["--format", "json", "examples"], root);
   sameTest("--no-doc-tests --grant Net examples", ["--no-doc-tests", "--grant", "Net", "examples"], root);

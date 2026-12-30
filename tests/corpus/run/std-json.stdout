@@ -1,7 +1,6 @@
 {"id":"A-1","customer_ref":"c-9","lines":[{"sku":"pen","qty":2,"priceCents":150},{"sku":"ink \"blue\"\n","qty":1,"priceCents":9000000000000000001}],"status":"Shipped","payment":{"kind":"Card","last4":"4242","expiryYear":2030},"weights":{"a":1.5,"b":-2},"notes":[[3,"three"]],"tags":[],"slot":[7,"x"],"stock":{"ok":false,"error":"none left"},"gift":true}
 true
 {"id":1,"httpStatus":"ok","xmlHttpRequest":"x","x":0.5,"full_name":"n"}
-[null,2.5]
 {"id":"A-1","qty":3}
 Ok(Change(Id: "A-1", Coupon: Clear, Qty: Set(Value: 4)))
 null

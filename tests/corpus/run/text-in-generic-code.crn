@@ -1,0 +1,29 @@
+// `x.ToString()` in generic code is the text that printing gives, whatever else a type calls by
+// that name: one that takes something, gives something else, is `static`, `async` or `private`.
+// These stopped the compiler, or gave a task where a text was promised.
+interface IText { string ToString(); }
+
+record Plain(int X);
+record Said(int X) { public string ToString() => $"<{X}>"; }
+record Asked(int X) : IText { public string ToString() => "asked for"; }
+record Mine(int X) {
+    private string ToString() => "mine";
+    public string ByName() => ToString();
+}
+record Padded(int X) { public string ToString(int width) => $"{X}".PadLeft(width); }
+record Number(int X) { public int ToString() => X; }
+record Later(int X) { public async string ToString() => "later"; }
+record Shared(int X) { public static string ToString() => "of the type"; }
+record Many(int X) { public string ToString<T>(T unit) => $"{X} {unit}"; }
+
+string Text<T>(T x) => x.ToString();
+string Both<T>(T x) where T : IText => $"{x} {x.ToString()}";
+
+Console.Print($"{Text(Plain(1))} {Text(Said(2))} {Text(Asked(3))} {Both(Asked(3))}");
+Console.Print($"{Text(Mine(4))} {Mine(4).ToString()} {Mine(4).ByName()}");
+Console.Print($"{Text(Padded(5))} {Padded(5).ToString(3)}");
+Console.Print($"{Text(Number(6))} {Number(6).ToString() + 1}");
+Console.Print($"{Text(Later(7))} {await Later(7).ToString()}");
+Console.Print($"{Text(Shared(8))} {Shared.ToString()}");
+Console.Print($"{Text(Many(9))} {Many(9).ToString("times")}");
+Console.Print($"{Text(1.5)} {Text("a")} {Text([Said(1)])} {Text(Some(Mine(1)))}");

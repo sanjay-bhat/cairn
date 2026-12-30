@@ -31,7 +31,7 @@ string Two(HttpError e) => match e {
     TooLarge(_) => panic("not handled yet"),
     TooManyRedirects(_) => panic("not handled yet"),
     Refused(_) => panic("not handled yet"),
-    Decode(_, _, _) => panic("not handled yet"),
+    Mismatch(_, _, _) => panic("not handled yet"),
     _ => panic("not handled yet"),
 };
 

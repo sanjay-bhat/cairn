@@ -1,0 +1,48 @@
+error[C0211]: type parameter `T` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:2:11
+   |
+ 2 | T Pick<T, T>(T first, T second) => first;
+   |           ^ second declaration
+
+error[C0211]: type parameter `K` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:3:19
+   |
+ 3 | record Pair<K, V, K>(K Key, V Value);
+   |                   ^ second declaration
+
+error[C0211]: type parameter `T` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:4:16
+   |
+ 4 | class Shelf<T, T> { }
+   |                ^ second declaration
+
+error[C0211]: type parameter `T` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:5:19
+   |
+ 5 | interface IHas<T, T> { T Get(); }
+   |                   ^ second declaration
+
+error[C0211]: type parameter `T` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:6:15
+   |
+ 6 | enum Maybe<T, T> { Just(T Value), Nothing }
+   |               ^ second declaration
+
+error[C0211]: type parameter `T` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:12:21
+   |
+12 |     public int Hide<T>(T x) => 1;
+   |                     ^ the type has one of that name, which its methods can use
+
+error[C0211]: type parameter `T` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:15:31
+   |
+15 | interface IHide<T> { int Hide<T>(T x); }
+   |                               ^ the type has one of that name, which its methods can use
+
+error[C0211]: type parameter `V` is declared twice
+  --> errors/C0211-type-parameter-twice.crn:16:31
+   |
+16 | extend Pair { public int Swap<V>(V x) => 1; }
+   |                               ^ the type has one of that name, which its methods can use
+

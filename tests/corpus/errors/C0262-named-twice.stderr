@@ -1,0 +1,40 @@
+error[C0262]: `Clock` is in this `uses` twice
+  --> errors/C0262-named-twice.crn:2:17
+   |
+ 2 | uses Clock, Fs, Clock;
+   |                 ^^^^^ named already
+help: remove the second `Clock`
+ 2 | uses Clock, Fs;
+
+error[C0262]: `Net` is in this `uses` twice
+  --> errors/C0262-named-twice.crn:5:38
+   |
+ 5 | int Often(Func<int> uses Net, Clock, Net f) uses Net, Clock, Net, Net => f();
+   |                                      ^^^ named already
+help: remove the second `Net`
+ 5 | int Often(Func<int> uses Net, Clock f) uses Net, Clock, Net, Net => f();
+
+error[C0262]: `Net` is in this `uses` twice
+  --> errors/C0262-named-twice.crn:5:62
+   |
+ 5 | int Often(Func<int> uses Net, Clock, Net f) uses Net, Clock, Net, Net => f();
+   |                                                              ^^^ named already
+help: remove the second `Net`
+ 5 | int Often(Func<int> uses Net, Clock, Net f) uses Net, Clock, Net => f();
+
+error[C0262]: `Net` is in this `uses` twice
+  --> errors/C0262-named-twice.crn:5:67
+   |
+ 5 | int Often(Func<int> uses Net, Clock, Net f) uses Net, Clock, Net, Net => f();
+   |                                                                   ^^^ named already
+help: remove the second `Net`
+ 5 | int Often(Func<int> uses Net, Clock, Net f) uses Net, Clock, Net => f();
+
+error[C0262]: `Db.Read` is in this `uses` twice
+  --> errors/C0262-named-twice.crn:8:31
+   |
+ 8 |     int Count() uses Db.Read, Db.Read;
+   |                               ^^^^^^^ named already
+help: remove the second `Db.Read`
+ 8 |     int Count() uses Db.Read;
+

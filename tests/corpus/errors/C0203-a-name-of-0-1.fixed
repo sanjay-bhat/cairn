@@ -1,0 +1,28 @@
+// Names of the library's that `0.2` changed, so that one failure has one name wherever it
+// happens (decision 0141). `cairn fix` writes the new one.
+using Std.Ai;
+using Std.Crypto;
+using Std.Db;
+using Std.Http;
+
+string Say(ModelError e) => match e {
+    ModelError.BudgetExceeded(why) => why,
+    _ => "other",
+};
+string Bare(ModelError e) => match e {
+    BudgetExceeded(why) => why,
+    _ => "other",
+};
+bool Shape(HttpError e) => e is HttpError.Mismatch(_, _, _);
+bool Answered(ToolError e) => e is ToolError.Mismatch(_, _, _);
+int Code(HttpResponse r) => r.StatusCode;
+int Codes(HttpStream r) => r.StatusCode;
+bool Large(DbError e) => e is DbError.TooLarge(_);
+async bool Signed(Ed25519PublicKey key, Bytes message, Bytes signature) => await key.Verify(message, signature);
+let key = Ed25519PublicKey.ImportRaw(Bytes(32));
+Console.Print($"{ModelError.BudgetExceeded("today")}");
+
+// A type of one's own keeps its names.
+enum Mine { Spent(int Cents), Decode }
+record Reply(int Status);
+Console.Print($"{Mine.Spent(3)} {Mine.Decode} {Reply(200).Status} {Response.Status(404).StatusCode}");

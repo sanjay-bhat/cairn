@@ -1,0 +1,12 @@
+error[C0229]: `JsError` implements `ISaid` but has no `Said` method
+  --> errors/C0229-of-js-error.crn:6:8
+   |
+ 6 | extend JsError : ISaid { }
+   |        ^^^^^^^ needs `Said`
+
+error[C0229]: `JsError.Long` doesn't match `ILong`: it returns `string`, but the interface says `int`
+  --> errors/C0229-of-js-error.crn:8:19
+   |
+ 8 |     public string Long() => Message;
+   |                   ^^^^ doesn't match the interface
+

@@ -12,11 +12,11 @@ extend Db {
 string Say(ModelError e) => match e {
     ModelError.Busy(Some(wait)) => $"again in {wait}",
     ModelError.Busy(None) => "again later",
-    ModelError.Spent(budget) => budget,
+    ModelError.BudgetExceeded(budget) => budget,
     _ => $"{e}",
 };
 
 Console.Print(Db("orders").Shout());
 Console.Print(Say(ModelError.Busy(None)));
-Console.Print(Say(ModelError.Spent("no calls left")));
+Console.Print(Say(ModelError.BudgetExceeded("no calls left")));
 Console.Print(Say(ModelError.CutOff(100)));

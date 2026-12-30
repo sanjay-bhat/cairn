@@ -391,6 +391,9 @@ pub(crate) fn with_tests(
             Err(why) => Err(why.clone()),
         })
         .collect();
+    if let Some(why) = testing::unplaced(granted, &files, &named, &read) {
+        return Outcome::usage(format!("error: `--grant`: {why}"));
+    }
     let mut once = |asking: &Asking| {
         testing::test_all(
             &files, &member_of, &named, &read, limit, doc_tests, granted, asking, &mut run,

@@ -1,0 +1,16 @@
+// Of two type parameters with one name, only the last could be meant (decision 0141).
+T Pick<T, T>(T first, T second) => first;
+record Pair<K, V, K>(K Key, V Value);
+class Shelf<T, T> { }
+interface IHas<T, T> { T Get(); }
+enum Maybe<T, T> { Just(T Value), Nothing }
+
+Console.Print("unreached");
+
+// A method's own `T` in a type that has one: it was the type's, whatever a call said.
+class Cell<T> {
+    public int Hide<T>(T x) => 1;
+    public int Keep<U>(U x) => 2;
+}
+interface IHide<T> { int Hide<T>(T x); }
+extend Pair { public int Swap<V>(V x) => 1; }

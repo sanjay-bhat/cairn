@@ -1,0 +1,47 @@
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped-at-an-end.crn:8:17
+   |
+ 8 |     if (urgent) Send(0);
+   |                 ^^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+help: add `await`
+
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped-at-an-end.crn:9:24
+   |
+ 9 |     foreach (n in all) Send(n);
+   |                        ^^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+help: add `await`
+
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped-at-an-end.crn:11:9
+   |
+11 |         Send(n)
+   |         ^^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+help: add `await`
+
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped-at-an-end.crn:15:14
+   |
+15 |         _ => Send(1),
+   |              ^^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+help: add `await`
+
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped-at-an-end.crn:17:5
+   |
+17 |     Send(2)
+   |     ^^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+help: add `await`
+
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped-at-an-end.crn:25:16
+   |
+25 | Each([1], n => Send(n));
+   |                ^^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+

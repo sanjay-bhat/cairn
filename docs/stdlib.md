@@ -11,11 +11,11 @@ A **question** returns an `Option` or a `Result` and never panics. A **promise**
 | Kind | Written as |
 |---|---|
 | position | `x[i]`, `x[a..b]`, a name ending in `At`, `Slice` |
-| arithmetic | `+` `-` `*` `/` `%` on whole numbers, a conversion such as `int(x)`, `Sum`, `Math.Abs` |
+| arithmetic | `+` `-` `*` `/` `%` on whole numbers, a conversion such as `int(x)`, `Sum`, `Math.Abs`, and `Json.Write` of a `double` that came to `NaN` or an infinity |
 | Unwrap | `Unwrap()` |
 | saying so | `Assert`, `panic`, `todo` |
 
-A fifth belongs to no line: **running out** of stack or memory, or a string or buffer too large to make. Nothing else panics. A bad argument with a harmless answer gets it (`"ab".Repeat(-1)` is `""`); one with none makes the member a question.
+A fifth belongs to no line: **running out** of stack or memory, or a string or buffer too large to make. A top-level name read by a function that was called before its `let` ran panics too, and says which ([decision 0141](decisions/0141-what-0-2-breaks.md)). Nothing else panics. A bad argument with a harmless answer gets it (`"ab".Repeat(-1)` is `""`); one with none makes the member a question.
 
 Three tests hold the compiler to this page (`crates/cairn-compiler/tests/stdlib.rs`): every panic the generated code and the loader can raise is in the compiler's table of panics (`check/stdlib.rs`, `PANICS`); every member is called at its edges and panics only as that table allows; and the tables below name exactly the members the checker knows, each with the kind the table of panics gives it.
 
@@ -201,7 +201,7 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 
 | Member | Signature | Kind | Status |
 |---|---|---|---|
-| `Task.All` | `async List<T> All(List<Task<T>> tasks)`, in the list's order; over tasks of `Result<T, E>`, `Result<List<T>, E>`, the first `Err` cancelling the rest ([decision 0059](decisions/0059-task-all-race-and-cancelling.md)) | — | built |
+| `Task.All` | `async List<T> All(List<Task<T>> tasks)`, in the list's order; over tasks of `Result<T, E>`, `Result<List<T>, E>`, the first `Err` cancelling the rest ([decision 0059](decisions/0059-task-all-race-and-cancelling.md)). In generic code, over tasks of a `T`, every one is run, whatever `T` is | — | built |
 | `Task.All` | `async List<T> All(List<A> inputs, Func<A, Task<T>> f, int max:)`: at most `max` at a time (below 1 is 1), the same answer as above | — | built |
 | `Task.Race` | `async T Race(List<Task<T>> tasks)`: the first to finish, `Ok` or `Err`; the others are cancelled | position (an empty list) | built |
 
@@ -249,21 +249,21 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 | Name | What | Needs | Status |
 |---|---|---|---|
 | `Http.Get(url)`, `Post(url, body)`, `Put`, `Patch`, `Delete`, `Send(request)`, with `headers:` and `timeout:` | `Result<HttpResponse, HttpError>`: any status is `Ok`; 30 seconds, 10 MB and 5 redirects unless said otherwise | `Net` | built |
-| `response.Status`, `Ok`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>(strict:)` | What came back; `Header` is a question, `Json<T>()` a `Result<T, HttpError>`, read as a client reads unless `strict: true`; `Text()` of bytes reads what isn't UTF-8 as U+FFFD | question | built |
+| `response.StatusCode`, `Ok`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>(strict:)` | What came back; `Header` is a question, `Json<T>()` a `Result<T, HttpError>`, read as a client reads unless `strict: true`; `Text()` of bytes reads what isn't UTF-8 as U+FFFD | question | built |
 | `Body.Json(value)`, `Body.Text(text, contentType:)`, `Body.Bytes(bytes, contentType:)`, `Body.Empty()` | What a request carries; bytes are copied | — | built |
-| `HttpError` | `Unreachable`, `TimedOut`, `TooLarge`, `TooManyRedirects`, `Refused`, `Decode(Path, Wanted, Found)` | — | built |
+| `HttpError` | `Unreachable`, `TimedOut`, `TooLarge`, `TooManyRedirects`, `Refused`, `Mismatch(Path, Wanted, Found)` | — | built |
 | `Http.Serve(handler)` | Serves until the host stops; the handler takes a `Request` and gives a `Response`, waiting or not, and keeps no state (C0295). Each request in flight has an instance of the program to itself, from a pool of 256 with a queue as long behind it unless the host says otherwise | `Serve` | built, on Node, Deno, Bun and `workerd` |
 | `request.Method`, `Url`, `Path`, `Query(name)`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>()` | The request; its body is text or bytes by its `Content-Type` (decision 0082); `Json<T>()` is strict, and wants `application/json` | — | built |
 | `Response.Text`, `Json`, `Bytes(bytes, contentType:)`, `Status`, `Invalid`; `WithStatus`, `WithHeader`, `Public(maxAge)`; `response.StatusCode`, `Header(name)`, `Content` | A response, and what a test reads of one; `no-store` unless `Public`; reading a bytes response's bytes back in a test isn't built | — | built |
 | `Request.Get(url)`, `Request.Post(url, body)`, and the rest, with `headers:` | A request made by hand: `Http.Send` sends one, and a test calls a handler with one | — | built |
 | `Response.Stream(bytes, contentType:)`, `Response.Lines(lines, contentType:)`, `Response.Events(events)` | A streamed answer, from a `Stream<Bytes>`, a `Stream<string>` or a `Stream<ServerEvent>`: the host pulls it, waits for a slow reader, and cancels the producer when the reader leaves (decision 0083) | — | built, on Node, Deno, Bun and `workerd` |
 | `ServerEvent(data, event, id)`, `ServerEvent.Of(value, event:)`, `event.Json<T>()` | A server-sent event | — | built |
-| `Http.Stream(request, timeout:, idle:)`; `stream.Status`, `Ok`, `Header(name)`, `Bytes()`, `Lines()`, `Events()`, `Collect()` | A streamed answer read as it arrives: each reading is a stream of `Result`s whose failure is its last item; reading needs nothing | `Net` for `Http.Stream` | built |
+| `Http.Stream(request, timeout:, idle:)`; `stream.StatusCode`, `Ok`, `Header(name)`, `Bytes()`, `Lines()`, `Events()`, `Collect()` | A streamed answer read as it arrives: each reading is a stream of `Result`s whose failure is its last item; reading needs nothing | `Net` for `Http.Stream` | built |
 | `response.Received()` | What a client would receive of a handler's `Response`, as an `HttpStream`, with no network: for tests | — | built |
 
 ### Std.Ai's names
 
-From [decision 0114](decisions/0114-asking-a-model.md). A program may not `extend` these types, which may gain members in a `0.1.x` (C0307).
+From [decision 0114](decisions/0114-asking-a-model.md).
 
 | Name | What | Needs | Status |
 |---|---|---|---|
@@ -272,21 +272,21 @@ From [decision 0114](decisions/0114-asking-a-model.md). A program may not `exten
 | `Llm.Stream(prompt)`, with the same | `Stream<Result<string, ModelError>>`: the text as it is written; an `Err` is the last item, and without one the answer is whole ([decision 0135](decisions/0135-answers-as-they-are-written.md)) | `Llm` | built |
 | `Llm.Used()` | `LlmUsed(Calls, Tokens, Dollars)`: what this request has used, or this run; `Dollars` is `None` where it isn't known | `Llm` | built |
 | `[Replay("recordings/x.jsonl")]` on a `test`, and `cairn test --record` | The test's questions are answered from that file, and the command asks what it lacks ([decision 0115](decisions/0115-recorded-answers.md)) | — | built |
-| `ModelError` | `Refused`, `CutOff`, `Mismatch(Path, Wanted, Found)`, `TooLong`, `Busy(RetryAfter)`, `Spent`, `Rejected(Status, Message)`, `Unreachable` | — | built |
+| `ModelError` | `Refused`, `CutOff`, `Mismatch(Path, Wanted, Found)`, `TooLong`, `Busy(RetryAfter)`, `BudgetExceeded(Budget)`, `TimedOut(After)`, `Rejected(Status, Message)`, `Unreachable` | — | built |
 
 ### Std.Db's names
 
-From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](../spec/08-databases.md) says what each does. A program may not `extend` these types (C0307).
+From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](../spec/08-databases.md) says what each does.
 
 | Name | What | Needs | Status |
 |---|---|---|---|
 | `Db.Open()` | `Result<Db, DbError>`: the database `cairn.toml` names, the same one each time in a run | `Db.Read` | built |
-| `db.Query<T>(sql)` | `Result<List<T>, DbError>`: every row, each a record `T` | `Db.Read`, or `Db.Write` if the SQL writes | built |
+| `db.Query<T>(sql)` | `Result<List<T>, DbError>`: every row, each a record `T` | `Db.Read`, or `Db` if the SQL writes | built |
 | `db.First<T>(sql)` | `Result<T?, DbError>`: the first row, or `None` | the same | built |
-| `db.Execute(sql)` | `Result<long, DbError>`: how many rows it changed | `Db.Write` | built |
+| `db.Execute(sql)` | `Result<long, DbError>`: how many rows it changed | `Db` | built |
 | `db.Transaction(tx => ...)` | `Result<Result<T, E>, DbError>`: saved if the function gives `Ok`, and undone however else it ends | `Db.Read`, and what the function uses | built |
 | `Sql` | What a string written at one of these calls becomes; nothing else makes one (C0309) | — | built |
-| `DbError` | `Unavailable`, `Refused`, `WrongSchema`, `Duplicate(Key)`, `BrokenReference`, `CheckFailed`, `Busy`, `TimedOut(After)`, `TooLarge(Limit)`, `BudgetExceeded(Capability, Limit)`, `Failed` | — | built |
+| `DbError` | `Unavailable`, `Refused`, `WrongSchema`, `Duplicate(Key)`, `BrokenReference`, `CheckFailed`, `Busy`, `TimedOut(After)`, `TooManyRows(Limit)`, `TooManyBytes(Limit)`, `TooMuchMemory(Limit)`, `BudgetExceeded(Capability, Limit)`, `Failed` | — | built |
 
 ### Std.Time's names
 
@@ -298,7 +298,7 @@ From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](..
 | `d.ToString()` | As Go writes one: `1h30m0s`, `1.5s`, `250ms`, `500ns` | — | built |
 | `Time.Now()` | `Instant`: a moment in UTC, from the wall clock | `Clock` | built |
 | `t.Since(Instant)`, `t.Plus(Duration)`, `t.Minus(Duration)`, `t.UnixMilliseconds`, `Instant.FromUnixMilliseconds(long)`, `CompareTo` | The `Duration` between two moments, and moments moved | — | built |
-| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset, and gives `None` for a moment before 21 September 1677 or after 11 April 2262, which an `Instant` can't hold | question | built |
+| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond, and to six or nine digits for a moment that has them; `Parse` reads `Z` or an offset and up to nine digits, and gives `None` for a moment before 21 September 1677 or after 11 April 2262, which an `Instant` can't hold | question | built |
 | `Stopwatch.Start()`, `watch.Elapsed()` | A `Duration` from a clock that never goes backwards: not an `Instant` | `Clock` | built |
 | `await Time.Sleep(Duration)` | A pause; a cancelled task stops waiting at once | `Clock` | built |
 | `await task.WithTimeout(Duration)` | `Result<T, TimedOut>`: the value, or `TimedOut(After)` with the task cancelled | `Clock` | built |
@@ -335,7 +335,7 @@ From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every ca
 |---|---|---|---|
 | `Crypto.Sha256(Bytes)`, `Crypto.Sha512(Bytes)` | A hash | nothing | built |
 | `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ: each side's HMAC under a key made for the call | nothing | built |
-| `PublicKey(Bytes raw)`, `key.Verify(Bytes message, Bytes signature)` | An Ed25519 key, its 32 bytes, and a signature checked: a `bool`, `false` for a key or signature of the wrong length | nothing | built |
+| `Ed25519PublicKey.ImportRaw(Bytes)`, `key.Verify(Bytes message, Bytes signature)`, `key.Raw` | An Ed25519 key from its 32 bytes, a `Result<Ed25519PublicKey, CryptoError>`, and a signature checked: a `bool`, `false` for a signature of the wrong length | nothing | built |
 | `P256PublicKey.ImportJwk(Bytes)`, `ImportCose(Bytes)`, `key.Verify(Bytes message, Bytes signature)` | An ECDSA P-256 signature checked, raw or DER: the algorithm is the key's type, never the message's ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)). An import is a `Result<P256PublicKey, CryptoError>`, `BadKey(Why)` for anything but a public key on P-256, and `key.Raw` is its uncompressed point | nothing | built |
 | `AeadKey.Generate()`, `key.Seal(Bytes, context:)`, `key.Open(Bytes, context:)` | AES-256-GCM; `Open` is a question | `Random` to make or seal | after v0.1 |
 | `AeadKey.Import(Secret<string>)`, `key.Export()` | A key in and out, as a `Secret` | | after v0.1 |

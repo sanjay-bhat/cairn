@@ -1,0 +1,26 @@
+// A top-level name is declared once (decision 0141). With two, a function read the last of them
+// whatever had run, and a statement the nearest. A function's own `let`s may share a name.
+record Point(int X);
+int Total() => 1;
+
+var limit = 10;
+limit = 20;
+var count = 1;
+count = count + 1;
+let name: string = "Al";
+let name: string = "Bo";
+let (left, _) = (1, 2);
+let (right, _) = (3, 4);
+let Some(left) = Some(5) else { return; };
+let mixed = 1;
+let mixed = "one";
+let Total = 3;
+let Point = Point(1);
+
+int Inside() {
+    let limit = 1;
+    let limit = limit + 1;
+    return limit;
+}
+
+Console.Print($"{limit} {count} {name} {left} {right} {mixed} {Total} {Inside()}");

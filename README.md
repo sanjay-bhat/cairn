@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
   <a href="https://github.com/sanjay-bhat/cairn/actions/workflows/release.yml"><img alt="main builds" src="https://img.shields.io/github/actions/workflow/status/sanjay-bhat/cairn/release.yml?branch=main&style=for-the-badge&label=main"></a>
-  <a href="docs/promises.md"><img alt="status: v0.1, with written promises" src="https://img.shields.io/badge/status-v0.1-8fb573?style=for-the-badge"></a>
+  <a href="docs/promises.md"><img alt="status: v0.2, with written promises" src="https://img.shields.io/badge/status-v0.2-8fb573?style=for-the-badge"></a>
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
 </p>
 
@@ -91,7 +91,7 @@ That is the same package on macOS, Linux and Windows, on Intel and ARM: it is We
 **As one native command:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it. The downloads are for macOS 11 or later (Apple silicon and Intel), Linux on x64 with glibc, and Windows on x64; anywhere else, use npm or build it. Apple hasn't been asked to notarise the Mac one, so a Mac may refuse a copy that came through a browser: `xattr -d com.apple.quarantine cairn` lets it run, once you have checked it. `cairn run` and `cairn test` need Node too.
 
 ```bash
-cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.1.12 cairn
+cargo install --locked --git https://github.com/sanjay-bhat/cairn --tag v0.2.0 cairn
 ```
 
 The tag is the release to build (without one you get whatever `main` holds that minute), and `--locked` builds it with the dependencies it was tested with.
@@ -205,11 +205,11 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
 | 6 | The database, then the AI standard library ✅ | A tool-using agent with typed output in 50 lines |
-| **7** | **Files, traces, evals and a real application** ✅ ← now, with `0.2` next | CI runs evals offline from recordings |
+| **7** | **Files, traces, evals and a real application** ✅ ← now, with `0.2` after it | CI runs evals offline from recordings |
 | 8 | Packages | A Cairn library installs from npm into a TypeScript project |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 
-**And 1.0?** When two weeks have gone by without a release that breaks anybody's program. Before that come `0.2`, which breaks everything that has to break in one go, right after Phase 7, and `0.3`, after Dolmen has shown what else is wrong. No date, on purpose: [the road to 1.0](docs/road-to-1.0.md) says where it stands. Apps for phones and TVs come after it ([decision 0138](docs/decisions/0138-the-road-to-1-0.md)).
+**And 1.0?** When two weeks have gone by without a release that breaks anybody's program. `0.2` broke everything that had to break, in one go, right after Phase 7. Before 1.0 comes `0.3`, after Dolmen has shown what else is wrong. No date, on purpose: [the road to 1.0](docs/road-to-1.0.md) says where it stands. Apps for phones and TVs come after it ([decision 0138](docs/decisions/0138-the-road-to-1-0.md)).
 
 A notebook, a UI framework, WebGPU and a table type used to follow Phase 9. They left the plan ([decision 0130](docs/decisions/0130-phase-9-is-dolmen.md)), and the roadmap says what would bring each one back.
 
@@ -231,7 +231,7 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **How do you say it?** Like the pile of stones hikers stack to mark a trail: *kairn*. The logo is one, wearing a haircut.
 
-**Is it ready for production?** For something small that you can replace, yes. v0.1 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer, and its newest parts, the database and the model calls, have had the fewest eyes on them. Don't hang the company on it.
+**Is it ready for production?** For something small that you can replace, yes. v0.2 comes with [written promises](docs/promises.md) about what won't break, and a [threat model](docs/threat-model.md) that says what it doesn't protect you from. It is also young and has one maintainer, and its newest parts, the database and the model calls, have had the fewest eyes on them. Don't hang the company on it.
 
 **Why not just TypeScript or Python?** Use them, and Cairn will fit inside: a TypeScript project already imports a `.crn` file through the Vite plugin, and [the package](https://www.npmjs.com/package/cairn-lang) is on npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 

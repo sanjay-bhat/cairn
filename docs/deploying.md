@@ -155,7 +155,7 @@ every = "day"
 ```
 
 A day ends at midnight, UTC, and then all of it is there again. Your program is told when it
-is spent, as `ModelError.Spent`, so it can say something kinder than `500`. The count is the
+is spent, as `ModelError.BudgetExceeded`, so it can say something kinder than `500`. The count is the
 server's own: one that is started again begins a new budget, two copies have one each, and
 one visitor can use up everybody's. So set a limit in your provider's dashboard too: it is
 the one that nothing here can get round.

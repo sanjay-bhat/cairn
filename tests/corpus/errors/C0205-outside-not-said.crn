@@ -1,0 +1,38 @@
+// Whether anybody else wrote some of a prompt is said each time (decision 0141). Left out, it
+// once meant that nobody had, and a letter could tell the agent what to do.
+using Std.Agents;
+
+/// Pay a claim.
+[Tool(readOnly: false)]
+string Pay(int claim) => $"claim {claim} is paid";
+
+// Somebody else's words, as far as anyone can tell: the fix offered is the one that asks.
+async string Settle(string letter) uses Llm, Agent => $"{await Agent.Run<string>(letter, tools: [Pay])}";
+
+// The program's own, written out in the call. What the conversation was made with isn't seen here.
+async void Hello() uses Llm, Agent {
+    let chat = Chat(tools: [Pay]);
+    Console.Print($"{await chat.Text("Which claims are open?")}");
+    Console.Print($"{await chat.Ask<int>(maxSteps: 2, prompt: "How many claims are open?")}");
+    await foreach (part in chat.Stream($"Is claim {4} paid?")) {
+        Console.Print($"{part}");
+    }
+}
+
+// A function of one's own that hands it on is told the same.
+async string Asked(string prompt, bool outside, Func<ToolCall, Task<bool>> approve) uses Llm, Agent
+    => $"{await Agent.Run<string>(prompt, tools: [Pay], outside: outside, approve: approve)}";
+async string Desk(string letter) uses Llm, Agent => await Asked(letter, approve: _ => false);
+
+// One that only has the same name for something else is any other argument.
+int Walls(int width, bool outside) => if (outside) width else 0;
+Console.Print(Walls(3));
+
+// With more left out than that, all of it is said.
+async string Empty() uses Llm, Agent => $"{await Agent.Run<string>("hello")}";
+
+// What the model is told beside the prompt counts as much, and a letter there is a stranger's.
+async string Answer(string letter) uses Llm, Agent
+    => $"{await Agent.Run<string>("Answer it.", tools: [Pay], system: $"The letter: {letter}")}";
+async string Greet() uses Llm, Agent
+    => $"{await Agent.Run<string>("Say hello.", tools: [Pay], system: "You are at the door.")}";

@@ -5,8 +5,7 @@
 using Std.Http;
 using Std.Json;
 
-interface Peeks { int PeekBack(); }
-extend List<string> : Peeks {
+extend List<string> {
     int PeekFront() {
         this.Add("x");
         return this.Count;

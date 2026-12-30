@@ -86,6 +86,15 @@ impl Checker<'_> {
                 self.fail(e.span, "a limit can't be null, and this can");
             }
         }
+        if let Some(e) = &select.limit {
+            let out = match &e.kind {
+                ExprKind::Unary(_, e) => &e.kind,
+                kind => kind,
+            };
+            if !matches!(out, ExprKind::Integer(_)) && !self.limits.contains(&e.span) {
+                self.limits.push(e.span);
+            }
+        }
         self.levels = levels;
         self.withs.truncate(before);
         outs

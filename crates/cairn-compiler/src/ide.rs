@@ -826,17 +826,19 @@ impl<'a> Ide<'a> {
     /// The parameters that must share the name of the parameter declared at `def`: if it
     /// is a parameter of an interface's method, the same parameter of each method in this
     /// file that implements it; if of an implementation, the interface's and the other
-    /// implementations'. Empty when it is neither.
+    /// implementations'. A method that answers to two interfaces joins theirs. Empty when it
+    /// is neither.
     fn param_family(&self, def: Span) -> Vec<Span> {
         struct Method {
             owner: String,
-            interfaces: Vec<String>,
             is_interface: bool,
             name: String,
             params: Vec<Span>,
         }
         let (file, _) = parse_file(self.src);
         let mut methods: Vec<Method> = Vec::new();
+        // What each type says it implements, in its declaration and in any `extend` block.
+        let mut implements: HashMap<String, Vec<String>> = HashMap::new();
         let base = |t: &crate::syntax::ast::Type| match &t.kind {
             crate::syntax::ast::TypeKind::Named { path, .. } => path.to_string(),
             _ => String::new(),
@@ -874,11 +876,15 @@ impl<'a> Ide<'a> {
                 K::Interface(i) => (i.name.name.clone(), Vec::new(), true, &i.members),
                 _ => continue,
             };
+            let interfaces: Vec<String> = interfaces;
+            implements
+                .entry(owner.clone())
+                .or_default()
+                .extend(interfaces);
             for m in members {
                 if let K::Function(f) = &m.kind {
                     methods.push(Method {
                         owner: owner.clone(),
-                        interfaces: interfaces.clone(),
                         is_interface,
                         name: f.name.name.clone(),
                         params: f.params.iter().map(|p| p.name.span).collect(),
@@ -892,23 +898,32 @@ impl<'a> Ide<'a> {
         else {
             return Vec::new();
         };
-        let interfaces: Vec<&str> = if this.is_interface {
-            vec![this.owner.as_str()]
-        } else {
-            this.interfaces.iter().map(String::as_str).collect()
-        };
-        methods
+        let alike: Vec<&Method> = methods
             .iter()
             .filter(|m| m.name == this.name && m.params.len() == this.params.len())
-            .filter(|m| {
-                if m.is_interface {
-                    interfaces.contains(&m.owner.as_str())
-                } else {
-                    m.interfaces
-                        .iter()
-                        .any(|i| interfaces.contains(&i.as_str()))
+            .collect();
+        // From an interface to the types that implement it, and from those to their others.
+        let mut joined: HashSet<&str> = HashSet::from([this.owner.as_str()]);
+        loop {
+            let before = joined.len();
+            for m in alike.iter().filter(|m| !m.is_interface) {
+                let theirs = (alike.iter())
+                    .filter(|i| i.is_interface && implements[&m.owner].contains(&i.owner));
+                let group: Vec<&str> = theirs
+                    .map(|i| i.owner.as_str())
+                    .chain([m.owner.as_str()])
+                    .collect();
+                if group.len() > 1 && group.iter().any(|o| joined.contains(o)) {
+                    joined.extend(group);
                 }
-            })
+            }
+            if joined.len() == before {
+                break;
+            }
+        }
+        alike
+            .iter()
+            .filter(|m| joined.contains(m.owner.as_str()))
             .map(|m| m.params[at])
             .filter(|p| *p != def)
             .collect()

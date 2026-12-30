@@ -510,6 +510,45 @@ fn renamed(src: &str, needle: &str, nth: usize, new: &str) -> Result<String, Str
     Ok(out)
 }
 
+/// A method can answer to two interfaces, and say so in a block of its own: its parameter has
+/// one name in all of them, and one of a method that only shares the name is left alone.
+#[test]
+fn a_parameter_is_renamed_in_every_interface_it_answers_to() {
+    let src = "interface IRing { string Ring(int times); }
+interface IBell { string Ring(int times); }
+interface INamed { string Name(); }
+record Door(string N) : IRing, INamed { public string Ring(int times) => $\"{N} {times}\"; public string Name() => N; }
+record Church(string N) : IBell { public string Ring(int times) => $\"{N} {times}\"; }
+record Tower(string N) { public string Ring(int times) => $\"{N} {times}\"; }
+extend Tower : IRing {}
+extend Tower : IBell {}
+record Phone(string N) : INamed { public string Ring(int times) => $\"{N} {times}\"; public string Name() => N; }
+let ring: IRing = Door(\"door\");
+Console.Print(ring.Ring(times: 1));
+Console.Print(Church(\"church\").Ring(times: 2));
+let bell: IBell = Tower(\"tower\");
+Console.Print(bell.Ring(times: 4));
+Console.Print(Phone(\"phone\").Ring(times: 3));
+";
+    let all = src.replace("times", "count").replace(
+        "record Phone(string N) : INamed { public string Ring(int count) => $\"{N} {count}\"",
+        "record Phone(string N) : INamed { public string Ring(int times) => $\"{N} {times}\"",
+    );
+    let all = all.replace("Ring(count: 3)", "Ring(times: 3)");
+    // From either interface and from any of the types, the same.
+    for nth in 0..5 {
+        let place = ["times);", "times);", "times) =>", "times) =>", "times) =>"][nth];
+        let at = [0, 1, 0, 1, 2][nth];
+        assert_eq!(
+            renamed(src, place, at, "count").as_deref(),
+            Ok(all.as_str()),
+            "{nth}"
+        );
+    }
+    let phone = renamed(src, "times) =>", 3, "count").unwrap();
+    assert_eq!(phone.matches("count").count(), 3, "{phone}");
+}
+
 // What the first independent review of the language server found. Each program worked,
 // and a rename broke it or quietly changed what it did.
 

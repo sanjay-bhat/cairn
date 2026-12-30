@@ -8,7 +8,7 @@ Where Cairn is on the way to a version that doesn't break your programs. [Decisi
 |---|---|---|
 | 1 | Finish [Phase 7](phase-7.md): files, traces, evals and a real application | Done, 29 December 2026. Both closing reviews are in: [68 of 100](audits/phase-7-readiness.md), and [what the audit found](audits/phase-7-security.md) is fixed |
 | 2 | `0.2`: everything that has to break, in one release | Done: the list below is built |
-| 3 | Packages, their rules first, and people outside the project using Cairn | Not begun |
+| 3 | [Packages](phase-8.md), their rules first, and people outside the project using Cairn | Begun, 30 December 2026 |
 | 4 | [Dolmen](decisions/0130-phase-9-is-dolmen.md), the framework, then `0.3` with what it shows to be wrong | Not begun |
 | 5 | Two weeks in which nothing breaks, then `1.0` | |
 | 6 | Apps for phones and TVs | After 1.0 |

@@ -246,7 +246,7 @@ A tool a host hands a program is the other direction: a function the program cal
 
 ## Packages
 
-A package's manifest lists the capabilities its public API uses, and the JavaScript modules its bindings name (chapter 7). The lockfile records them for every dependency, and `cairn add` and upgrades show them. An upgrade that adds a capability fails until it's approved (decision 0008).
+A package may use what the project's line for it in `cairn.toml` allows, and nothing without one. A JavaScript module that it binds ([chapter 7](07-runtime.md#javascript-interop)) is allowed by its name. An update that needs more is refused until the line says so ([decision 0144](../docs/decisions/0144-phase-8-plan.md)). *(Not built: Phase 8.)*
 
 ## Not in v0
 

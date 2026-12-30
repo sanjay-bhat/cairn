@@ -224,7 +224,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>v0.2 is out · Phase 7 is done · next: Phase 8, packages</b></span>
+    <span class="chip"><span class="k">Now</span><b>v0.2 is out · building Phase 8, packages</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -235,6 +235,7 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: <b>Phase 8 has a plan</b> (decision 0144): packages, with their rules before their commands. They are source, kept on npm and not fetched from git, because a tag can move and a renamed account's old name is anybody's. A package may do nothing that your own line for it doesn't allow. Of the 35 ideas that had collected in the phase, twelve stay.</li>
       <li>Draft 6, updated: <b>v0.2 is out</b>, with everything that had to break in one release: 28 things that Cairn took and then didn't do, or did another way than it said (decisions 0141 to 0143). A program that has to change is told what to write. From here on nothing in a <code>0.2.x</code> breaks one, and the library can grow without doing so. Packages are next.</li>
       <li>Draft 6, updated: <b>what 0.2 breaks</b> (decision 0141). Cairn took some things and then didn't do them: an interface nothing calls, the value of an <code>if</code> nobody reads. <code>0.2</code> refuses them and writes out the fix. An agent has to be told whether its prompt came from a stranger, and a method of your own wins over a new one of the library's.</li>
       <li>Draft 6, updated: <b>a budget by the day</b> (decision 0140). A server that had spent what it may on its model answered nothing more until somebody started it again. With <code>every = "day"</code> in <code>cairn.toml</code> it has the whole budget again at midnight, UTC, and the most a day can cost stays a number you chose.</li>
@@ -835,41 +836,17 @@ details.more > ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font
       <div class="phase-top"><span class="num">Phase 8</span><span class="track later">After v0.1</span></div>
       <h3>Packages</h3>
       <ul>
-        <li><span class="new">NEW</span> From PHP and Laravel (decision 0067): warning baselines, so a pull request that adds a warning fails; packages that ship guidelines and skills for agents, matched to the locked version; and upgrade guides as data, each change with its fix</li>
-        <li><span class="new">NEW</span> From C++ (decision 0066): a suppressed warning gives its reason, <code>[Suppress("C0238", why: "...")]</code>; constants that are records, tuples and lists; and a chain like <code>Where(...).Select(...).First()</code> built as one loop, if the server benchmark shows it is worth it</li>
-        <li><span class="new">NEW</span> From the research (decision 0057): a <code>[lints]</code> table in <code>cairn.toml</code>, as Cargo has, with a profile that denies <code>Unwrap</code>, <code>todo</code>, <code>dbg</code>, <code>panic</code> and <code>JsValue</code> outside tests; and docs in <code>cairn mcp</code> that match the locked versions in use</li>
-        <li><span class="new">NEW</span> <code>cairn add github.com/you/lib@v1.2</code>: packages come straight from git as source, Go-style. No registry to run.</li>
-        <li><span class="new">NEW</span> From Gleam's <code>echo</code> (decision 0052): <code>dbg(expr)</code> prints an expression, its line and its value and hands the value back; <code>cairn publish</code> says when one is left in</li>
-        <li><span class="new">NEW</span> The lockfile records each dependency's permissions; an upgrade that asks for new ones, such as <code>Net</code>, fails until you approve it</li>
+        <li><span class="new">NEW</span> The rules: two packages in one program. A method that a package adds to somebody else's type is seen where a file says <code>using</code>, your own wins, there is one version of a package, and an enum of a package's is complete unless it says that it may grow (decision 0144)</li>
+        <li><span class="new">NEW</span> What a package may do: nothing, unless its line in your <code>cairn.toml</code> says so. The compiler holds it to that, and so does the run</li>
+        <li><span class="new">NEW</span> Getting one: <code>cairn add</code>, <code>cairn update</code> and <code>cairn.lock</code>. Packages are source, kept on npm, held to a hash of what is in them. An update that asks for more is refused until you say yes, and a new version waits a week</li>
+        <li>Giving one: <code>cairn publish</code> builds it, tests it and refuses a change that breaks somebody without a new major version. The same package works from TypeScript</li>
+        <li>The server's memory: 1.25 times the same service in TypeScript, against a bar of no more (decision 0080)</li>
       </ul>
-      <details class="more">
-        <summary aria-label="More of Packages, docs and release"></summary>
-        <ul>
-          <li><span class="new">NEW</span> From Rust, editions: a package names the edition of Cairn it is written in, and a breaking change to the language arrives in a new edition, with <code>cairn fix --edition</code> to move code across. Models learn Cairn as it was when they were trained; what they write keeps compiling under the edition it names. v0.1 has the first step, a Cairn version in <code>cairn.toml</code></li>
-          <li><span class="new">NEW</span> From Rust's <code>cargo-semver-checks</code>: <code>cairn publish</code> compares a package's generated module summaries (Phase 4) with its last release and refuses a breaking change without a new major version</li>
-          <li><span class="new">NEW</span> From Zig: the lockfile pins each dependency by a hash of its exact contents, not only by its tag, so a moved tag or a rewritten repository is refused rather than built. With the permissions beside it, a dependency can't change under you</li>
-          <li><span class="new">NEW</span> From Go's checksum database: a public, append-only log of every published package's hash, so a repository can't show one user different code from another. The content hash says "this exact file"; the log says "the same file everyone got"</li>
-          <li><span class="new">NEW</span> From Go modules: minimal version selection, which takes each dependency's lowest version that satisfies every requirement, with no solver and the same answer every time; and <code>cairn.toml</code> names the compiler's version, which <code>cairn</code> fetches, so every agent and every CI machine builds with the same compiler</li>
-          <li><span class="new">NEW</span> From Go's <code>govulncheck</code>: <code>cairn audit</code> reports a known flaw in a dependency only when your code can reach the flawed function, and names the permissions on the way there. A flaw reachable only from code without <code>uses Net</code> is not the same alarm</li>
-          <li><span class="new">NEW</span> From Ruby 4.0's Ruby Box: each dependency runs inside a grant of its own, so a library holds its own permissions, not the whole program's. Decision 0033 considered grants for each dependency; this places them</li>
-          <li><span class="new">NEW</span> Tool servers that can't misbehave: MCP servers written in Cairn and published as packages, each one's lockfile showing all it can reach (one host, no files). The first are the project's own, from the clients of Phase 4</li>
-          <li><span class="new">NEW</span> <code>cairn publish --npm</code>: compiled Wasm, JS glue and <code>.d.ts</code> types, so TypeScript projects can use Cairn libraries</li>
-          <li><span class="new">NEW</span> The server's memory, moved here from Phase 4 by the maintainer on 14 December 2026 (decision 0080): Cairn's service peaks at 1.25 times the same service in TypeScript compiled first (84 MB against 67), against a bar of no more. To do: find the 13 MB more it grows by under load, <code>Split</code> and <code>Trim</code> inside the module, and a cheaper log record, then measure again</li>
-          <li><span class="new">NEW</span> OpenAI's Responses API, which its newer models need to use tools and reason in one answer (decision 0137)</li>
-          <li>Builds cached by content hash; a static index or caching proxy only if usage justifies it</li>
-          <li>Docs site and examples; dogfood on your own projects</li>
-          <li><span class="new">NEW</span> A course for people new to programming, in the playground: lessons that run in the page, with the compiler's own errors and fixes as the teacher. Later, worked LeetCode problems that run live beside their walkthroughs</li>
-          <li>Publish <code>cairn-lang</code> on crates.io (npm is Phase 5's)</li>
-          <li><span class="new">NEW</span> Later, from Rust's Crater: before each compiler release, every published Cairn package is built and tested with it, so a release can't break someone's code unnoticed</li>
-          <li><span class="new">NEW</span> Later, from Zig's <code>comptime</code>, the light version: a function without <code>uses</code> is pure, so a call to one with constant arguments (a lookup table, a parsed configuration) can be worked out while compiling and shipped as data. No new syntax; generics stay as they are</li>
-          <li><span class="new">NEW</span> Later, once the language has stopped moving: an open-weight coding model tuned on Cairn's spec, corpus and examples, measured on the Phase 3 benchmark. A new language has no training data, and open weights are the only kind that can be given some. Each model's licence is read first</li>
-          <li><span class="new">NEW</span> From GraphQL (decision 0072): clients for GraphQL APIs generated from operations checked against a committed schema, as SQL is checked. From Lean (decision 0074): a release build refuses a hole it can reach, and compile-time evaluation runs on a step budget, gives the built program's answer, and runs nothing with <code>uses</code></li>
-          <li><span class="new">NEW</span> From decision 0075: verified credentials (SD-JWT and mdoc) as proof-of-identity types in a package, with zero-knowledge age proofs behind the same call when a service must accept them; and in the framework, breadcrumbs derived from typed places, with their ARIA markup and search-engine data</li>
-        </ul>
-      </details>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 5</dd></div>
-        <div><dt>Done when</dt><dd>A Cairn package installs from git with its permissions in the lockfile, and a Cairn library installs from npm into a TypeScript project</dd></div>
+        <div><dt>Done when</dt><dd>Two fresh agents who never meet: one publishes a package from the docs alone, and the other uses it. One that tries to send something out unseen can't</dd></div>
+        <div><dt>Left the phase</dt><dd>35 ideas had collected here, and twelve of them stay. The plan, <code>docs/phase-8.md</code>, says where each of the others went: any <code>0.2.x</code>, Dolmen, later, when somebody asks, or dropped</dd></div>
+        <div><dt>Status</dt><dd>Begun on 30 December 2026</dd></div>
       </dl>
     </article>
 

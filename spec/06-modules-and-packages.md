@@ -1,6 +1,6 @@
 # 6. Modules and packages
 
-Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-across-files.md) and [0040](../docs/decisions/0040-what-a-module-shows.md), built in Phase 4; until then a program is one file. Packaging decisions are in [decision 0008](../docs/decisions/0008-packages.md).
+Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-across-files.md) and [0040](../docs/decisions/0040-what-a-module-shows.md), built in Phase 4; until then a program is one file. Packaging decisions are in [decision 0008](../docs/decisions/0008-packages.md) and [0144](../docs/decisions/0144-phase-8-plan.md).
 
 ## Projects and namespaces
 
@@ -147,12 +147,14 @@ grant = ["Net"]           # what `cairn test` grants a test that asks with `[All
 
 ## Dependencies
 
-- `cairn add github.com/acme/cairn-retry@v1.2` fetches the tagged commit and adds it to the manifest.
-- `cairn.lock` pins every dependency, direct or not, to a commit hash and records its capabilities.
-- `cairn update` moves to newer compatible tags. If a dependency now declares a capability it didn't before, the update stops and shows the change; `cairn update --approve retry` accepts it.
-- Packages are compiled from source by the consuming project. Two versions of the same package in one program are not allowed in v0; the resolver picks one compatible version or reports the conflict.
+*Being built in Phase 8 ([decision 0144](../docs/decisions/0144-phase-8-plan.md), [the plan](../docs/phase-8.md)). What this section says and the compiler doesn't do yet is marked.*
+
+- A package is source, compiled by the project that uses it. *(Not built.)*
+- `cairn add` fetches one from npm's registry and writes its line in the manifest, `cairn.lock` holds every package, direct or not, to a hash of its contents, and `cairn update` moves to newer versions. Nothing in a package runs when it is fetched. *(Not built.)*
+- A dependency's line in `cairn.toml` says what it may use, and without that it may use nothing. A package that needs more doesn't compile, and an update that needs more is refused. *(Not built.)*
+- There is one version of a package in a program. *(Not built.)*
 
 ## Publishing
 
-- `cairn publish` checks that the package builds, its tests pass and its declared capabilities match its code, then creates a git tag.
-- `cairn publish --npm` also builds an npm package: the compiled Wasm module, JS glue code and `.d.ts` types for the public API. The loader and the types are the ones `cairn build` writes for a `.crn` file imported into a TypeScript project, which Phase 4 brings first ([chapter 7](07-runtime.md#from-typescript)).
+- `cairn publish` checks that the package builds, that its tests pass and that a change to what it offers has the version such a change needs. *(Not built.)*
+- The same npm package can carry its built form for TypeScript: the Wasm module, the loader and the `.d.ts` types that `cairn build` writes for a `.crn` file imported into a TypeScript project ([chapter 7](07-runtime.md#from-typescript)). *(Not built.)*

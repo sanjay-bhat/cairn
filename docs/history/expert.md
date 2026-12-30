@@ -1515,6 +1515,16 @@ Record: [0142](../decisions/0142-a-method-two-interfaces-write.md).
 
 Record: [0143](../decisions/0143-what-else-0-2-refuses.md).
 
+### 0144: packages, kept on npm and allowed nothing
+
+**Problem.** Phase 8 had collected 35 ideas and no order. And a method that one folder adds to `string` was seen in every file, so two packages that both add `Slug()` would stop a build that nobody could mend.
+
+**Options.** For where packages live: a git tag, as 0008 had it; npm's registry, holding source; a registry of our own. For what one may do: what its code says it uses, or nothing until the project's line for it says so.
+
+**Chosen.** npm, and nothing. An agent that wasn't told of 0008 argued against git: a tag moves, and a renamed account's old name is anybody's. Elm's packages broke on GitHub twice. Cairn fetches a package itself, chooses its version, and runs nothing in it. The rules come before the commands: `using` for a stranger's methods, one version of a package, a week's wait for a new one.
+
+**Cost.** An author needs an npm account. Twelve of the 35 ideas stay, and the plan says where each of the others went. A package that may do nothing can still loop, stop the program, or lie.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

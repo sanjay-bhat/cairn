@@ -11,7 +11,7 @@ Each record states one design decision, the options that were considered and why
 | [0005](0005-permissions.md) | Functions declare the capabilities they use | Accepted (v0) |
 | [0006](0006-strings.md) | Strings have UTF-16 semantics and a host-dependent representation | Accepted (v0) |
 | [0007](0007-size-budget.md) | Size budget, enforced in CI | Accepted |
-| [0008](0008-packages.md) | Packages come from git as source; no registry for v0.1 | Accepted |
+| [0008](0008-packages.md) | Packages come from git as source; no registry for v0.1 | Accepted; [0144](0144-phase-8-plan.md) keeps them on npm, and not in git |
 | [0009](0009-file-extension.md) | Source files use the `.crn` extension | Accepted |
 | [0010](0010-platform-targets.md) | Platform targets; native apps through an embedded runtime | Accepted |
 | [0011](0011-target-and-optimisation.md) | WebAssembly as the target, optimised with wasm-opt and tracked by benchmarks | Accepted |
@@ -147,5 +147,6 @@ Each record states one design decision, the options that were considered and why
 | [0141](0141-what-0-2-breaks.md) | What `0.2` breaks: whatever was accepted and then not done is refused, with the fix written out; `outside` is always said, `Db.Write` leaves, generic code says what it needs of `T`, a program's own member wins over the library's, one failure has one name; four changes that no compiler can point at open the notes | Accepted (v0) |
 | [0142](0142-a-method-two-interfaces-write.md) | Where two interfaces of a type give the same method or property a body, the type writes its own, which both then use; it was the first interface's on the type and in generic code, and each one's own through the interface | Accepted (v0) |
 | [0143](0143-what-else-0-2-refuses.md) | Five more things that were taken and did nothing go in `0.2`: a field twice in one `with`, a capability twice in one `uses`, a `--grant` of what is no capability and an option the Vite plugin doesn't know are refused, and `Task.All` in a generic function runs every task whoever reads the answer | Accepted (v0) |
+| [0144](0144-phase-8-plan.md) | Phase 8 is packages: their rules first, then what one may do, getting one, giving one, and the server's memory. They are source, kept on npm and not fetched from git; one may do nothing that the project's line for it doesn't allow; a new version waits a week; most of the roadmap's other ideas leave the phase | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

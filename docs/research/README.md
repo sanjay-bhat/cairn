@@ -30,6 +30,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research T: what Phase 9 could be](2026-12-27-phase-9.md), and [its review](2026-12-27-phase-9-review.md) | What could go into Phase 9 instead? (asked 27 December 2026; its proposal, 0129's check for products on Postgres, was neither chosen nor refused, and [decision 0130](../decisions/0130-phase-9-is-dolmen.md) chose the framework) |
 | [Research U: when is Cairn 1.0?](2026-12-29-road-to-1-0.md) | What has to be true before 1.0, and is the plan the right one? (asked 29 December 2026; [decision 0138](../decisions/0138-the-road-to-1-0.md) took its order and its checks, and two weeks in which nothing breaks where it had six months) |
 | [Research V: native apps](2026-12-29-native-apps.md), and [a framework for them](2026-12-29-native-apps-framework.md) | What would native apps on phones and Google TV take, and should Cairn have a framework for them, as C# has .NET MAUI? (asked 29 December 2026; both are against a framework, and [decision 0138](../decisions/0138-the-road-to-1-0.md) puts the apps after 1.0) |
+| [Research W: packages](2026-12-30-packages.md) | Where should a small new language's packages live, what went wrong with other people's, and which rules belong in a first version? (asked 30 December 2026; [decision 0144](../decisions/0144-phase-8-plan.md) took its answer, npm, in place of git, and four of its five rules whole) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -454,3 +455,19 @@ Two agents, and neither saw the other's work. What was opened and read again the
 | V-3 | Cairn describes a screen as data, and a small native part draws it | Phase 7 | Deferred until two real apps repeat the same screen code ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | V-4 | A framework like MAUI, which both reports advise against | Phase 7 | Declined ([0138](../decisions/0138-the-road-to-1-0.md)) |
 | V-5 | A web app and a thin app round a web view, now | Phase 7 | Declined by the maintainer, who doesn't want a wrapper and put the apps after 1.0 ([0138](../decisions/0138-the-road-to-1-0.md)) |
+
+## Report W: packages
+
+The agent wasn't told what [0008](../decisions/0008-packages.md) had decided. What was opened and read again the same day is named at the head of the report.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| W-1 | Packages are source on npm, with a resolver of Cairn's own | Phase 8 | Adopted, in place of git ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-2 | The lockfile hashes the unpacked source and not the archive, and only a command changes it | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-3 | Nothing under seven days old is chosen, unless its version is named | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-4 | The lockfile records each package's proven permissions, and an increase stops the update | Phase 8 | Adopted, and the project's own line says what is allowed ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-5 | JavaScript bound by a dependency doesn't compile unless the project names that package | Phase 8 | Adopted: the project names the module ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-6 | One version for each major; only the type's or the interface's package implements the interface; added methods need an import, and clashes are errors | Phase 8 | Adopted, with one version in all to begin with, which can be loosened later ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-7 | Left out of a first version: a registry or a log of our own, git and URL dependencies, a solver, and any way round W-6 | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-8 | Left out as well: a permission for each package while the program runs | Phase 8 | Declined. The report has the compiler hold a package at update time, and the compiler knows that a package uses `Net`, not which hosts. Which package a call is written in is known when compiling, so the run can hold each to its own hosts ([0144](../decisions/0144-phase-8-plan.md)) |
+| W-9 | An enum is complete by default and says when it may grow, as in Rust | Phase 8 | Adopted ([0144](../decisions/0144-phase-8-plan.md)) |

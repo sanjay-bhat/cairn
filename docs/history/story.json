@@ -5574,6 +5574,33 @@
      "sources": [
       "decision:0143"
      ]
+    },
+    {
+     "id": "d0144-the-card",
+     "title": "The card with your name",
+     "scene": "fork",
+     "caption": "A stranger's package moves into your program. What may it do?",
+     "options": [
+      {
+       "label": "Whatever it says it needs"
+      },
+      {
+       "label": "Whatever the program may"
+      },
+      {
+       "label": "Nothing, until your own line says so",
+       "chosen": true
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "Every function says what it uses and is held to it, so what a package needs is known without running it."
+      }
+     ],
+     "sources": [
+      "decision:0144"
+     ]
     }
    ]
   },

@@ -205,15 +205,15 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 4 | Runs everywhere ✅ | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions, code mode and v0.1 ✅ | A newcomer with only the public docs (a fresh agent, decision 0098) installs Cairn from npm, sees a model's program beyond its grant refused before any of it runs, and replays a run |
 | 6 | The database, then the AI standard library ✅ | A tool-using agent with typed output in 50 lines |
-| **7** | **Files, traces, evals and a real application** ✅ ← now, with `0.2` after it | CI runs evals offline from recordings |
-| 8 | Packages | A Cairn library installs from npm into a TypeScript project |
+| 7 | Files, traces, evals and a real application, then `0.2` ✅ | CI runs evals offline from recordings |
+| **8** | **Packages** ← now | You use a stranger's package, and it can do nothing that you didn't allow |
 | 9 | Dolmen, the framework for AI services and agents | A real application written in Cairn runs on it, and a route that doesn't say who may call it doesn't compile |
 
 **And 1.0?** When two weeks have gone by without a release that breaks anybody's program. `0.2` broke everything that had to break, in one go, right after Phase 7. Before 1.0 comes `0.3`, after Dolmen has shown what else is wrong. No date, on purpose: [the road to 1.0](docs/road-to-1.0.md) says where it stands. Apps for phones and TVs come after it ([decision 0138](docs/decisions/0138-the-road-to-1-0.md)).
 
 A notebook, a UI framework, WebGPU and a table type used to follow Phase 9. They left the plan ([decision 0130](docs/decisions/0130-phase-9-is-dolmen.md)), and the roadmap says what would bring each one back.
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, [docs/phase-6.md](docs/phase-6.md) how the database and the AI library were, and [docs/phase-7.md](docs/phase-7.md) where the work stands.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-5.md](docs/phase-5.md) tells how v0.1 was made, [docs/phase-6.md](docs/phase-6.md) how the database and the AI library were, and [docs/phase-8.md](docs/phase-8.md) where the work stands.
 
 ## Built by an AI, on a short leash
 

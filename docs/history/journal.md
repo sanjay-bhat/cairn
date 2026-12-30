@@ -6877,3 +6877,12 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **A grant is read before the program is.** That is why `--grant Nope` passed: it might have been a capability of the program's. It is looked at once more when the program is known. A built program has to know it too, and its module listed only the capabilities it uses, so `--grant Tracker.Label` would have been refused where the project declares `Tracker.Label` and nothing uses it. The module lists all of them now. Its loader has the language's own by name, for 779 bytes more in every program.
 - **What a manifest grants is no flag.** `cairn run` hands the loader both in one `--grant`, and a wrong name in `cairn.toml` would have stopped the run as one nobody had typed. It is left out before it gets there, and still grants nothing without a word.
 - **A field twice in a `with`, and a capability twice in a `uses`,** took a few lines each. The tests for calls and tools had had the first all along: only records were passed over.
+
+## 2026-12-30: 0.2 is out, and packages have a plan
+
+- **v0.2.0 is on GitHub, the site and npm.** Merged at 14:50, released at 15:08, approved on npm at 15:14. The film shop moved to it the same hour: two lines of its code changed, for a spent budget and a slow model by their new names, and its 43 tests and its scores are what they were.
+- **The first try of a newcomer's command was wrong, and it was ours.** Checking the release, `cairn new shop` was taken for a fault in it. `cairn new` wants a starter as well as a folder, and says so.
+- **Two packages can't be in one program yet, and that was tried first.** A method that one folder adds to `string` is seen in every file, `using` or not. A second of the same name is C0211, and the build stops. It was right for one project. It would be the end of two strangers' packages.
+- **Where packages live was decided a month ago, and is decided again.** Decision 0008 had them fetched from git. An agent was asked the question without being told that, and came back with npm. What it said of GitHub's archives, of usernames, of Elm and of npm's rules was read again at the source, and held.
+- **35 ideas had collected in Phase 8.** Twelve stay. Asked for the list by the maintainer, we went through it line by line, and found five that the plan had forgotten to give a place.
+- **All of it goes into one pull request,** at the maintainer's wish, with two independent reviews at the end.

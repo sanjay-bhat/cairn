@@ -1,53 +1,133 @@
-warning[C0318]: `Select` takes no type arguments
-  --> errors/C0318-type-arguments-that-do-nothing.crn:5:28
+error[C0203]: `List<int>` has no member `Total`
+  --> errors/C0318-type-arguments-that-do-nothing.crn:7:22
    |
- 5 | let doubled = prices.Select<int>(p => p * 2);
-   |                            ^^^^^ these do nothing: the values say what the types are
-help: leave them out
- 5 | let doubled = prices.Select(p => p * 2);
-
-warning[C0318]: `First` takes no type arguments
-  --> errors/C0318-type-arguments-that-do-nothing.crn:6:25
-   |
- 6 | let first = prices.First<int>().Unwrap<int>();
-   |                         ^^^^^ these do nothing: the values say what the types are
-help: leave them out
- 6 | let first = prices.First().Unwrap<int>();
-
-warning[C0318]: `Unwrap` takes no type arguments
-  --> errors/C0318-type-arguments-that-do-nothing.crn:6:39
-   |
- 6 | let first = prices.First<int>().Unwrap<int>();
-   |                                       ^^^^^ these do nothing: the values say what the types are
-help: leave them out
- 6 | let first = prices.First<int>().Unwrap();
-
-warning[C0318]: `Get` takes no type arguments
-  --> errors/C0318-type-arguments-that-do-nothing.crn:8:20
-   |
- 8 | let ana = names.Get<int>("ana");
-   |                    ^^^^^ these do nothing: the values say what the types are
-help: leave them out
- 8 | let ana = names.Get("ana");
-
-warning[C0318]: `Repeat` takes no type arguments
-  --> errors/C0318-type-arguments-that-do-nothing.crn:9:22
-   |
- 9 | let line = "-".Repeat<string>(10);
-   |                      ^^^^^^^^ these do nothing: the values say what the types are
-help: leave them out
- 9 | let line = "-".Repeat(10);
+ 7 | let missing = prices.Total<int>();
+   |                      ^^^^^ not in the standard library
 
 error[C0207]: `Count` is `int`, which can't be called
-  --> errors/C0318-type-arguments-that-do-nothing.crn:10:13
+  --> errors/C0318-type-arguments-that-do-nothing.crn:8:13
    |
-10 | let count = prices.Count<int>(4);
+ 8 | let count = prices.Count<int>(4);
    |             ^^^^^^^^^^^^^^^^^^^^ not a function
    = note: `Count` is how many there are; `xs.CountWhere(x => x > 1)` counts the ones that fit
 
-error[C0203]: `List<int>` has no member `Total`
-  --> errors/C0318-type-arguments-that-do-nothing.crn:11:22
+error[C0318]: `Print` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:9:14
    |
-11 | let missing = prices.Total<int>();
-   |                      ^^^^^ not in the standard library
+ 9 | Console.Print<int?>(names.Get<int>("ana"));
+   |              ^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 9 | Console.Print(names.Get<int>("ana"));
+
+error[C0318]: `Get` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:9:30
+   |
+ 9 | Console.Print<int?>(names.Get<int>("ana"));
+   |                              ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 9 | Console.Print<int?>(names.Get("ana"));
+
+error[C0318]: `Equal` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:12:13
+   |
+12 | Assert.Equal<int>(Math.Max<int>(1, 2), 2);
+   |             ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+12 | Assert.Equal(Math.Max<int>(1, 2), 2);
+
+error[C0318]: `Max` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:12:27
+   |
+12 | Assert.Equal<int>(Math.Max<int>(1, 2), 2);
+   |                           ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+12 | Assert.Equal<int>(Math.Max(1, 2), 2);
+
+error[C0318]: `Info` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:13:9
+   |
+13 | Log.Info<int>("counted");
+   |         ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+13 | Log.Info("counted");
+
+error[C0318]: `All` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:15:26
+   |
+15 | let both = await Task.All<int>([One(), One()]);
+   |                          ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+15 | let both = await Task.All([One(), One()]);
+
+error[C0318]: `Parse` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:16:22
+   |
+16 | let three = int.Parse<int>("3");
+   |                      ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+16 | let three = int.Parse("3");
+
+error[C0318]: `Some` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:19:22
+   |
+19 | let some: int? = Some<int>(3);
+   |                      ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+19 | let some: int? = Some(3);
+
+error[C0318]: `None` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:20:22
+   |
+20 | let none: int? = None<int>;
+   |                      ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+20 | let none: int? = None;
+
+error[C0318]: `Ok` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:21:35
+   |
+21 | let fine: Result<int, string> = Ok<int>(3);
+   |                                   ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+21 | let fine: Result<int, string> = Ok(3);
+
+error[C0318]: `Dot` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:27:20
+   |
+27 | let dot = Shape.Dot<int>;
+   |                    ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+27 | let dot = Shape.Dot;
+
+error[C0318]: `Line` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:28:22
+   |
+28 | let line = Shape.Line<int>(3);
+   |                      ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+28 | let line = Shape.Line(3);
+
+error[C0318]: `X` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:30:16
+   |
+30 | let x = point.X<int>;
+   |                ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+30 | let x = point.X;
+
+error[C0318]: `Twice` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:31:24
+   |
+31 | let twice = point.Twice<int>;
+   |                        ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+31 | let twice = point.Twice;
+
+error[C0318]: `point` takes no type arguments
+  --> errors/C0318-type-arguments-that-do-nothing.crn:32:17
+   |
+32 | let same = point<int>;
+   |                 ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+32 | let same = point;
 

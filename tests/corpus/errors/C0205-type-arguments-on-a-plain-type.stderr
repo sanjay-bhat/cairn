@@ -10,3 +10,15 @@ error[C0205]: `void` takes no type arguments, found 1
  4 | void<int> Nothing() { }
    | ^^^^^^^^^ write `void`
 
+error[C0205]: `Plain` takes 0 type arguments, found 1
+  --> errors/C0205-type-arguments-on-a-plain-type.crn:9:12
+   |
+ 9 | let made = Plain<int>.Make();
+   |            ^^^^^ wrong number of type arguments
+
+error[C0205]: `Twice` takes 0 type arguments, found 1
+  --> errors/C0205-type-arguments-on-a-plain-type.crn:10:28
+   |
+10 | let kept: Func<int, int> = Twice<int>;
+   |                            ^^^^^ wrong number of type arguments
+

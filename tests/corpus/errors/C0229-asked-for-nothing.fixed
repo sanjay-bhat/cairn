@@ -1,0 +1,31 @@
+// A `where` for a name that is no type parameter asks for nothing, and an interface or a bound
+// named twice says nothing the second time (decision 0141).
+interface INamed { string Name(); }
+interface IBox<T> { T Open(); }
+
+int Misspelt<Item>(Item x) where Item : INamed => 1;
+int Plain(int x) => x;
+int Two<A, B>(A a, B b) where A : INamed => 1;
+record Shape(int Id) {
+    public int Of<T>(T x) where T : Equatable => Id;
+}
+
+int Again<T>(T x) where T : INamed, Equatable => 1;
+int Clause<T>(T x) where T : Hashable => 1;
+
+record Twice(int Id) : INamed { public string Name() => "twice"; }
+class Boxes : IBox<int>, INamed {
+    public int Open() => 1;
+    public string Name() => "boxes";
+}
+extend Twice { }
+
+// Two clauses for one `T`, a type's own `T` in its method, and one interface with two
+// arguments each say something.
+int Split<T>(T x) where T : INamed where T : Equatable => 1;
+record Held<T>(T Value) {
+    public bool Same(T other) where T : Equatable => Value == other;
+}
+interface IRead<T> { void Take(List<T> all); }
+record Both(int Id) : IRead<int>, INamed { public void Take(List<int> all) { } public string Name() => "both"; }
+Console.Print(Held(1).Same(1));

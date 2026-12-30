@@ -6809,3 +6809,13 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **Decided (0142).** The type writes its own, as in Java. Sanjay added it to the twenty-two.
 - **Two of our own programs did it on purpose.** Reviews of Phase 2 had left them there, to keep the compiler from crashing on it, and a third said "one that both agree on is fine", meaning that both were a `string`. Nobody had asked which of the two it would be. They have a member of their own now.
 - **Declined:** C#'s way, where what an interface gives can't be called on the type at all, and Rust's, where the call is refused and not the type. The first breaks every type that uses such a method. The second leaves one value with two answers.
+
+## 2026-12-30: 0.2's twentieth break: what is written and does nothing
+
+- **How it was looked for.** Two grids, not a list from memory: each of the fifteen attributes in each of twenty-four places one can stand, and type arguments on some sixty kinds of expression.
+- **What passed without a word.** `[Js]` and `[MustUse]` nearly anywhere, `[Allow]` on anything but a test, `[Tool]` on a parameter, a case or an interface's method, and a second `[Deprecated]`, `[Name]` or `[MustUse]`. `Console.Print<int>(3)`, `Assert.Equal<int>(...)` and `Log.Info<int>(...)`. A `where` for a name that isn't there, a bound or an interface said twice, and `Pair<K, V, K>`.
+- **What failed for the wrong reason.** `Task.All<int>([...])` passed the check, and the build then called it a bug in the compiler. `Math.Max<int>(1, 2)` was "a later phase of the roadmap adds this", and `Shape.Line<int>(3)` was told that `Shape` has no `Line`. They say now that nothing there takes type arguments.
+- **Decided.** Type arguments that do nothing, a warning since `0.1.3`, are an error, and `cairn fix` leaves them out (C0318). An attribute out of its place is C0326, or its own code where it has one. The fix for that is offered and never applied by itself, since whoever wrote `[MustUse]` on a method wanted something, and taking it out gives them nothing.
+- **Made to work instead.** `[MustUse]` on an `async` function did nothing either, for `await Send();` was not seen as throwing a value away. That is where it is wanted most, and it warns now.
+- **Left as it is.** A `T` that a function never uses, two `where` clauses for one `T`, and `uses Net, Net`. The first two say something. The third repeats itself, harms nobody, and wasn't on the list.
+- **Our own program again.** One written an hour before, for the nineteenth break, had an interface named twice, to show that it was harmless.

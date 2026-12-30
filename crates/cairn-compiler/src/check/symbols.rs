@@ -504,6 +504,40 @@ impl Resolver<'_> {
             .collect()
     }
 
+    /// An interface that a type says twice, in one list or with an `extend` block (C0229,
+    /// decision 0141). `had` is what it says already, and `after` ends what is before `said`.
+    fn said_twice(
+        &self,
+        of: &str,
+        said: &[ast::Type],
+        generics: &[String],
+        had: &[Ty],
+        after: u32,
+        diags: &mut Vec<Diagnostic>,
+    ) {
+        let mut had = had.to_vec();
+        for (i, t) in said.iter().enumerate() {
+            // What is wrong with one is told where they are gathered.
+            let ty = self.resolve(t, generics, &mut Vec::new());
+            if !matches!(&ty, Ty::Named(..)) || ty.has_unknown() || !had.contains(&ty) {
+                had.push(ty);
+                continue;
+            }
+            diags.push(
+                Diagnostic::error(
+                    "C0229",
+                    format!(
+                        "`{}` says twice that it is `{ty}`",
+                        crate::project::short(of)
+                    ),
+                    t.span,
+                )
+                .with_label("the second time")
+                .with_certain_fix("leave this one out", vec![without(said, i, after)]),
+            );
+        }
+    }
+
     pub fn resolve(&self, t: &ast::Type, generics: &[String], diags: &mut Vec<Diagnostic>) -> Ty {
         self.resolve_in(t, generics, diags, false)
     }
@@ -1204,6 +1238,107 @@ fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
     gs.iter().map(|g| g.name.name.clone()).collect()
 }
 
+/// `Swap<T, T>`: only the last `T` could be meant, and nothing says so (C0211, decision 0141).
+fn generics_once(gs: &[ast::GenericParam], diags: &mut Vec<Diagnostic>) {
+    let mut seen = HashSet::new();
+    for g in gs.iter().filter(|g| !seen.insert(&g.name.name)) {
+        diags.push(
+            Diagnostic::error(
+                "C0211",
+                format!("type parameter `{}` is declared twice", g.name.name),
+                g.name.span,
+            )
+            .with_label("second declaration"),
+        );
+    }
+}
+
+/// The edit that takes the `i`th of a list of types out, with the comma that parts it from the
+/// one before, or with the `:` where it is alone. `after` ends what is before the `:`.
+fn without(list: &[ast::Type], i: usize, after: u32) -> Edit {
+    let (start, end) = match (i, list.get(i + 1)) {
+        (0, Some(next)) => (list[0].span.start, next.span.start),
+        (0, None) => (after, list[0].span.end),
+        _ => (list[i - 1].span.end, list[i].span.end),
+    };
+    Edit {
+        span: Span { start, end },
+        replacement: String::new(),
+    }
+}
+
+/// `where` clauses that do nothing: one for a name that is no type parameter, and a bound that
+/// is there already (C0229, decision 0141).
+fn wheres(r: &Resolver, f: &ast::FnDecl, generics: &[String], diags: &mut Vec<Diagnostic>) {
+    let mut had: Vec<(&str, Ty)> = Vec::new();
+    for w in &f.where_clauses {
+        let name = w.param.name.as_str();
+        if !generics.iter().any(|g| g == name) {
+            let mut d = Diagnostic::error(
+                "C0229",
+                format!("`{name}` isn't a type parameter of `{}`", f.name.name),
+                w.param.span,
+            )
+            .with_label("this `where` asks for nothing")
+            .with_note(match generics {
+                [] => format!(
+                    "`{0}` has none: they are written after its name, as in `{0}<T>`",
+                    f.name.name
+                ),
+                _ => format!("what it can be asked of is `{}`", generics.join("`, `")),
+            });
+            // `where U : Equatable` for the only `T` there is, or a name near it.
+            let near = suggest(name, generics.iter().map(String::as_str)).or_else(|| {
+                (generics.len() == 1 && f.where_clauses.len() == 1).then(|| generics[0].clone())
+            });
+            d = match near {
+                Some(near) => d.with_fix(
+                    format!("write `{near}`"),
+                    vec![Edit {
+                        span: w.param.span,
+                        replacement: near,
+                    }],
+                ),
+                None => d.with_fix(
+                    "leave it out",
+                    vec![Edit {
+                        span: w.whole,
+                        replacement: String::new(),
+                    }],
+                ),
+            };
+            diags.push(d);
+            continue;
+        }
+        for (i, b) in w.bounds.iter().enumerate() {
+            let ty = match r.by_make(b, generics) {
+                Some((name, _)) => Ty::Opaque(name.into(), Vec::new()),
+                None => r.resolve(b, generics, &mut Vec::new()),
+            };
+            if ty.has_unknown() || !had.contains(&(name, ty.clone())) {
+                had.push((name, ty));
+                continue;
+            }
+            let edit = match w.bounds.len() {
+                1 => Edit {
+                    span: w.whole,
+                    replacement: String::new(),
+                },
+                _ => without(&w.bounds, i, w.param.span.end),
+            };
+            diags.push(
+                Diagnostic::error(
+                    "C0229",
+                    format!("`{name}` is asked twice to be `{ty}`"),
+                    b.span,
+                )
+                .with_label("the second time")
+                .with_certain_fix("leave this one out", vec![edit]),
+            );
+        }
+    }
+}
+
 /// The error for a name that a namespace has and keeps from the file it is written in
 /// (decision 0039): it is `private` to another file, or the entry file's.
 pub fn out_of_reach(name: &str, unseen: &crate::project::Unseen, span: Span) -> Diagnostic {
@@ -1356,6 +1491,8 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&r.generics);
+                generics_once(&r.generics, diags);
+                resolver.said_twice(&r.name.name, &r.implements, &generics, &[], 0, diags);
                 let params = param_sigs(&resolver, &r.params, &generics, false, diags);
                 wire_names(&r.name.name, &r.params, &mut symbols.wire, diags);
                 let mut def = TypeDef {
@@ -1395,6 +1532,8 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&c.generics);
+                generics_once(&c.generics, diags);
+                resolver.said_twice(&c.name.name, &c.implements, &generics, &[], 0, diags);
                 let mut def = TypeDef {
                     name: c.name.name.clone(),
                     kind: DefKind::Class,
@@ -1444,6 +1583,8 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&e.generics);
+                generics_once(&e.generics, diags);
+                resolver.said_twice(&e.name.name, &e.implements, &generics, &[], 0, diags);
                 let mut cases: Vec<CaseSig> = Vec::new();
                 // A set, as every "declared twice" here is: a file can declare a hundred
                 // thousand of a thing, and comparing each with those before it took minutes.
@@ -1502,6 +1643,7 @@ fn collect_all(
                     continue;
                 }
                 let generics = generic_names(&i.generics);
+                generics_once(&i.generics, diags);
                 let mut def = TypeDef {
                     name: i.name.name.clone(),
                     kind: DefKind::Interface,
@@ -1610,6 +1752,15 @@ fn collect_all(
         let generics = def.generics.clone();
         let def = std::sync::Arc::make_mut(def);
         def.places = Places::default();
+        let already = def.implements.clone();
+        resolver.said_twice(
+            &name,
+            &x.implements,
+            &generics,
+            &already,
+            x.target.span.end,
+            diags,
+        );
         def.implements
             .extend(resolver.implements(&x.implements, &generics, diags));
         let taken = taken_by
@@ -1804,6 +1955,8 @@ pub fn fn_sig(
 ) -> FnSig {
     let mut generics = outer.to_vec();
     generics.extend(generic_names(&f.generics));
+    generics_once(&f.generics, diags);
+    wheres(r, f, &generics, diags);
     FnSig {
         name: f.name.name.clone(),
         generics: generic_names(&f.generics),

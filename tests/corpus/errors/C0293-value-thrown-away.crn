@@ -20,5 +20,14 @@ a with { Granted = false };
 Ask("refund");
 Score(3);
 let _ = Ask("again");
+
+// Waiting for one doesn't use it.
+[MustUse("nobody knows whether it was sent")]
+async bool Send(string to) => to != "";
+async Approval Later() => Approval(true, "kim");
+await Send("sam");
+await Later();
+let _ = await Later();
+if (await Send("kim")) { Console.Print("sent"); }
 xs.Sort();
 Console.Print($"{name} {xs} {a.Granted}");

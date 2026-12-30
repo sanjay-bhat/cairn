@@ -107,7 +107,7 @@ extend Shape : HasArea {
 public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
 ```
 
-**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field. In the same way a call with type arguments, `Same<int>(2)`, is a generic method of the type, or else a function or a type of that name: any other member called `Same` takes none, and is passed over.
+**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field. In the same way a call with type arguments, `Same<int>(2)`, is a generic method of the type, or else a function or a type of that name: any other member called `Same` takes none, and is passed over. **Type arguments go where something takes them.** On a member of the language's own types or modules, an enum's case, a value or a field they do nothing, since the values say what the types are, and are refused (C0318, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)): `Console.Print<int>(3)`, `ages.Get<int>("Al")`.
 
 **A call may name its arguments:** `Point(Y: 2.0, X: 1.0)`. Those without a name fill the parameters from the first, wherever they're written, so `Point(Y: 2.0, 1.0)` is the same point. Arguments are worked out in the order they're written.
 
@@ -145,6 +145,8 @@ public Money Total(Order order) => Subtotal(order);
 - **It is always a warning.** The next step is removing the declaration.
 - **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
 - A module's interface (chapter 6) shows the attribute whole, message and `use:` included.
+
+**One it knows, where nothing reads it, is an error too** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)): `[MustUse]` on a method asked for nothing, `[Allow]` on a function allowed nothing, and a second `[Deprecated]` was never read. That is C0326, or the attribute's own code where it has one: C0316 for `[Tool]`, C0298 for `[Name]`, C0254 for `[Deprecated]`, C0320 for `[Replay]`, C0321 for `[Pass]`, `[Runs]` and `[Hostile]`.
 
 **An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]` and `[Replay]` (tests and evals), `[Pass]` and `[Runs]` (evals), `[Hostile]` (tests), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Name]` (JSON, chapter 2), `[Deprecated]` and `[MustUse]`. **Five of them wait for what will act on them, and the build refuses them until then** (C0301, [decision 0109](../docs/decisions/0109-a-limit-that-isnt-held-is-refused.md)): `[Range]`, `[MaxLength]`, `[Pattern]`, `[Example]` and `[Durable]`.
 
@@ -267,7 +269,8 @@ fileUses    = "uses" capList ";" ;
 item        = { attribute } [ "public" ] [ "static" ] ( function | record | class | enum | interface | extend | extern | test | eval ) ;
 extern      = [ "async" ] "extern" type ident "(" [ params ] ")" [ usesClause ] ";"   (* the clause is required outside the standard library *)
             | "extern" "class" ident "{" { { attribute } [ "static" ] extern } "}" ;   (* chapter 7; a host object and its members, decision 0085 *)
-attribute   = "[" path [ "(" args ")" ] "]" ;
+attribute   = "[" oneAttr { "," oneAttr } "]" ;
+oneAttr     = path [ "(" args ")" ] ;
 
 function    = [ "async" ] type ident [ typeParams ] "(" [ params ] ")" [ usesClause ] [ whereClause ]
               ( "=>" expr ";" | block ) ;

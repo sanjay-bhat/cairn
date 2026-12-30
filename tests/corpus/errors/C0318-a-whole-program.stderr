@@ -1,0 +1,184 @@
+error[C0318]: `Get` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:8:26
+   |
+ 8 | Console.Print($"{ages.Get<int>("Al")} {ages.ContainsKey<string>("Bo")} {ages.Remove<string>("Bo")}");
+   |                          ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 8 | Console.Print($"{ages.Get("Al")} {ages.ContainsKey<string>("Bo")} {ages.Remove<string>("Bo")}");
+
+error[C0318]: `ContainsKey` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:8:56
+   |
+ 8 | Console.Print($"{ages.Get<int>("Al")} {ages.ContainsKey<string>("Bo")} {ages.Remove<string>("Bo")}");
+   |                                                        ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 8 | Console.Print($"{ages.Get<int>("Al")} {ages.ContainsKey("Bo")} {ages.Remove<string>("Bo")}");
+
+error[C0318]: `Remove` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:8:84
+   |
+ 8 | Console.Print($"{ages.Get<int>("Al")} {ages.ContainsKey<string>("Bo")} {ages.Remove<string>("Bo")}");
+   |                                                                                    ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+ 8 | Console.Print($"{ages.Get<int>("Al")} {ages.ContainsKey<string>("Bo")} {ages.Remove("Bo")}");
+
+error[C0318]: `Add` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:11:11
+   |
+11 | prices.Add<int>(4);
+   |           ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+11 | prices.Add(4);
+
+error[C0318]: `Sort` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:12:12
+   |
+12 | prices.Sort<int>();
+   |            ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+12 | prices.Sort();
+
+error[C0318]: `Contains` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:13:42
+   |
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+   |                                          ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+13 | Console.Print($"{prices} {prices.Contains(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+
+error[C0318]: `First` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:13:65
+   |
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+   |                                                                 ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+
+error[C0318]: `Last` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:13:86
+   |
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+   |                                                                                      ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+
+error[C0318]: `Sum` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:13:106
+   |
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+   |                                                                                                          ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum()} {prices.RemoveLast<int>()}");
+
+error[C0318]: `RemoveLast` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:13:133
+   |
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast<int>()}");
+   |                                                                                                                                     ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+13 | Console.Print($"{prices} {prices.Contains<int>(4)} {prices.First<int>()} {prices.Last<int>()} {prices.Sum<int>()} {prices.RemoveLast()}");
+
+error[C0318]: `Add` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:16:26
+   |
+16 | Console.Print($"{seen.Add<int>(1)} {seen.Contains<int>(1)} {seen.Remove<int>(1)}");
+   |                          ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+16 | Console.Print($"{seen.Add(1)} {seen.Contains<int>(1)} {seen.Remove<int>(1)}");
+
+error[C0318]: `Contains` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:16:50
+   |
+16 | Console.Print($"{seen.Add<int>(1)} {seen.Contains<int>(1)} {seen.Remove<int>(1)}");
+   |                                                  ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+16 | Console.Print($"{seen.Add<int>(1)} {seen.Contains(1)} {seen.Remove<int>(1)}");
+
+error[C0318]: `Remove` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:16:72
+   |
+16 | Console.Print($"{seen.Add<int>(1)} {seen.Contains<int>(1)} {seen.Remove<int>(1)}");
+   |                                                                        ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+16 | Console.Print($"{seen.Add<int>(1)} {seen.Contains<int>(1)} {seen.Remove(1)}");
+
+error[C0318]: `PushBack` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:19:14
+   |
+19 | jobs.PushBack<string>("wash");
+   |              ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+19 | jobs.PushBack("wash");
+
+error[C0318]: `PopFront` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:20:31
+   |
+20 | Console.Print($"{jobs.PopFront<string>()} {Some(4).Unwrap<int>()}");
+   |                               ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+20 | Console.Print($"{jobs.PopFront()} {Some(4).Unwrap<int>()}");
+
+error[C0318]: `Unwrap` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:20:58
+   |
+20 | Console.Print($"{jobs.PopFront<string>()} {Some(4).Unwrap<int>()}");
+   |                                                          ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+20 | Console.Print($"{jobs.PopFront<string>()} {Some(4).Unwrap()}");
+
+error[C0318]: `Replace` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:21:31
+   |
+21 | Console.Print($"{"a,b".Replace<string>(",", "-")} {"ab".ToUpper<string>()} {"abc".IndexOf<string>("c")} {["a", "b"].Join<string>("+")}");
+   |                               ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+21 | Console.Print($"{"a,b".Replace(",", "-")} {"ab".ToUpper<string>()} {"abc".IndexOf<string>("c")} {["a", "b"].Join<string>("+")}");
+
+error[C0318]: `ToUpper` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:21:64
+   |
+21 | Console.Print($"{"a,b".Replace<string>(",", "-")} {"ab".ToUpper<string>()} {"abc".IndexOf<string>("c")} {["a", "b"].Join<string>("+")}");
+   |                                                                ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+21 | Console.Print($"{"a,b".Replace<string>(",", "-")} {"ab".ToUpper()} {"abc".IndexOf<string>("c")} {["a", "b"].Join<string>("+")}");
+
+error[C0318]: `IndexOf` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:21:90
+   |
+21 | Console.Print($"{"a,b".Replace<string>(",", "-")} {"ab".ToUpper<string>()} {"abc".IndexOf<string>("c")} {["a", "b"].Join<string>("+")}");
+   |                                                                                          ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+21 | Console.Print($"{"a,b".Replace<string>(",", "-")} {"ab".ToUpper<string>()} {"abc".IndexOf("c")} {["a", "b"].Join<string>("+")}");
+
+error[C0318]: `Join` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:21:121
+   |
+21 | Console.Print($"{"a,b".Replace<string>(",", "-")} {"ab".ToUpper<string>()} {"abc".IndexOf<string>("c")} {["a", "b"].Join<string>("+")}");
+   |                                                                                                                         ^^^^^^^^ these do nothing: the values say what the types are
+help: leave them out
+21 | Console.Print($"{"a,b".Replace<string>(",", "-")} {"ab".ToUpper<string>()} {"abc".IndexOf<string>("c")} {["a", "b"].Join("+")}");
+
+error[C0318]: `Select` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:24:31
+   |
+24 | Console.Print($"{prices.Select<int>(p => p * 2).Where<int>(p => p > 2)}");
+   |                               ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+24 | Console.Print($"{prices.Select(p => p * 2).Where<int>(p => p > 2)}");
+
+error[C0318]: `Where` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:24:54
+   |
+24 | Console.Print($"{prices.Select<int>(p => p * 2).Where<int>(p => p > 2)}");
+   |                                                      ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+24 | Console.Print($"{prices.Select<int>(p => p * 2).Where(p => p > 2)}");
+
+error[C0318]: `WithTimeout` takes no type arguments
+  --> errors/C0318-a-whole-program.crn:27:42
+   |
+27 | Console.Print($"{await Slow().WithTimeout<int>(Duration.Seconds(9L))}");
+   |                                          ^^^^^ these do nothing: the values say what the types are
+help: leave them out
+27 | Console.Print($"{await Slow().WithTimeout(Duration.Seconds(9L))}");
+

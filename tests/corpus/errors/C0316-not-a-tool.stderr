@@ -137,3 +137,38 @@ error[C0204]: expected `Tool`, found `int`
 67 | Console.Print($"{await Agent.Run<string>("hi", tools: tools, outside: false)}, {await Agent.Run<string>("hi", tools: [Now, 3], outside: false)}");
    |                                                                                                                            ^ this is `int`
 
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:70:15
+   |
+70 | string Parts([Tool] string id) => id;
+   |               ^^^^ a model can't call this
+   = note: write a function that does what the model may ask for, and mark that
+
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:71:16
+   |
+71 | record Fields([Tool] string Id);
+   |                ^^^^ a model can't call this
+   = note: write a function that does what the model may ask for, and mark that
+
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:72:15
+   |
+72 | enum Cases { [Tool] One, Two([Tool] int Of) }
+   |               ^^^^ a model can't call this
+   = note: write a function that does what the model may ask for, and mark that
+
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:72:31
+   |
+72 | enum Cases { [Tool] One, Two([Tool] int Of) }
+   |                               ^^^^ a model can't call this
+   = note: write a function that does what the model may ask for, and mark that
+
+error[C0316]: `[Tool]` goes on a function of its own, outside any type
+  --> errors/C0316-not-a-tool.crn:73:20
+   |
+73 | interface IAsks { [Tool] string Ask(); }
+   |                    ^^^^ a model can't call this
+   = note: write a function that does what the model may ask for, and mark that
+

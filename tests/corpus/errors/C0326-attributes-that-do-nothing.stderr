@@ -1,0 +1,109 @@
+error[C0326]: `[MustUse]` goes on a type, or a function outside any type
+  --> errors/C0326-attributes-that-do-nothing.crn:6:6
+   |
+ 6 |     [MustUse("read it")]
+   |      ^^^^^^^^^^^^^^^^^^ asks for nothing here
+   = note: mark the type whose values have to be used: that holds for whatever gives one, a method and an `extern` too
+help: leave it out
+ 6 |     public int Next() => Id + 1;
+
+error[C0326]: `[MustUse]` goes on a type, or a function outside any type
+  --> errors/C0326-attributes-that-do-nothing.crn:9:23
+   |
+ 9 | interface IPrinter { [MustUse] int Pages(); }
+   |                       ^^^^^^^ asks for nothing here
+   = note: mark the type whose values have to be used: that holds for whatever gives one, a method and an `extern` too
+help: leave it out
+ 9 | interface IPrinter { int Pages(); }
+
+error[C0326]: `[MustUse]` goes on a type, or a function outside any type
+  --> errors/C0326-attributes-that-do-nothing.crn:11:2
+   |
+11 | [MustUse]
+   |  ^^^^^^^ asks for nothing here
+   = note: mark the type whose values have to be used: that holds for whatever gives one, a method and an `extern` too
+help: leave it out
+11 | extern bool Send(int id) uses Ffi;
+
+error[C0326]: `[MustUse]` is on a function that gives nothing
+  --> errors/C0326-attributes-that-do-nothing.crn:13:2
+   |
+13 | [MustUse]
+   |  ^^^^^^^ there is no value to use
+   = note: it warns where a call's value is thrown away
+help: leave it out
+13 | void Quiet() { }
+
+error[C0326]: `[MustUse]` takes one reason, in quotes, or nothing
+  --> errors/C0326-attributes-that-do-nothing.crn:17:2
+   |
+17 | [MustUse("first", "second")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^ part of this isn't read
+   = note: as in `[MustUse("an approval nobody checks approves nothing")]`
+
+error[C0326]: `[MustUse]` takes one reason, in quotes, or nothing
+  --> errors/C0326-attributes-that-do-nothing.crn:19:2
+   |
+19 | [MustUse(why: "named")]
+   |  ^^^^^^^^^^^^^^^^^^^^^ part of this isn't read
+   = note: as in `[MustUse("an approval nobody checks approves nothing")]`
+
+error[C0326]: `[Allow]` goes on a `test` or an `eval`
+  --> errors/C0326-attributes-that-do-nothing.crn:23:2
+   |
+23 | [Allow(Clock)]
+   |  ^^^^^^^^^^^^ allows nothing here
+   = note: it grants a test what it uses; a function says what it uses in its `uses` clause
+help: leave it out
+23 | int Now() => 1;
+
+error[C0326]: `[Js]` goes on an `extern`
+  --> errors/C0326-attributes-that-do-nothing.crn:27:2
+   |
+27 | [Js("twice", module: "./math.js")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ binds nothing here
+   = note: it says what JavaScript an `extern` is: `[Js("now", module: "./clock.js")] extern double Now() uses Ffi;`
+help: leave it out
+27 | int Twice(int n) => n * 2;
+
+error[C0326]: `[Js]` goes on an `extern`
+  --> errors/C0326-attributes-that-do-nothing.crn:29:14
+   |
+29 | enum Side { [Js("left")] Left, Right }
+   |              ^^^^^^^^^^ binds nothing here
+   = note: it says what JavaScript an `extern` is: `[Js("now", module: "./clock.js")] extern double Now() uses Ffi;`
+help: leave it out
+29 | enum Side { Left, Right }
+
+error[C0326]: `[Deprecated]` is here twice
+  --> errors/C0326-attributes-that-do-nothing.crn:32:29
+   |
+32 | [Deprecated("use `Named`"), Deprecated("use `Reasons`")]
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ only the first is read
+help: leave this one out
+32 | [Deprecated("use `Named`")]
+
+error[C0326]: `[MustUse]` is here twice
+  --> errors/C0326-attributes-that-do-nothing.crn:35:2
+   |
+35 | [MustUse("why")]
+   |  ^^^^^^^^^^^^^^ only the first is read
+help: leave this one out
+35 | int Again() => 1;
+
+error[C0326]: `[Name]` is here twice
+  --> errors/C0326-attributes-that-do-nothing.crn:37:34
+   |
+37 | record Repo([Name("full_name")] [Name("fullName")] string FullName);
+   |                                  ^^^^^^^^^^^^^^^^ only the first is read
+help: leave this one out
+37 | record Repo([Name("full_name")] string FullName);
+
+error[C0326]: `[Js]` is here twice
+  --> errors/C0326-attributes-that-do-nothing.crn:39:2
+   |
+39 | [Js("Picture", module: "./pictures.js")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only the first is read
+help: leave this one out
+39 | extern class Picture { extern int Width() uses Ffi; }
+

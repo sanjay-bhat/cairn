@@ -518,6 +518,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             open_keys_checked: Default::default(),
             keyed_types: Default::default(),
             errors: 0,
+            idle_types: 0,
             bind_mutable: false,
             types: Types::default(),
             resolved: HashMap::new(),
@@ -1008,6 +1009,8 @@ struct Checker<'a> {
     keyed_types: HashMap<String, Vec<String>>,
     /// The errors found so far: past `MAX_ERRORS`, nothing more is looked into.
     errors: usize,
+    /// How many of them are about type arguments that do nothing (C0318).
+    idle_types: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
     bind_mutable: bool,
     /// The type of each expression checked so far.
@@ -5412,7 +5415,12 @@ impl Checker<'_> {
         if matches!(t, Ty::Void | Ty::Never) || t.is_vague() {
             return;
         }
-        let what = match &expr.kind {
+        // `await Ask();` throws away what `Ask` gives, as `Ask();` does.
+        let called = match &expr.kind {
+            ExprKind::Await(inner) => inner,
+            _ => expr,
+        };
+        let what = match &called.kind {
             ExprKind::With { .. } => {
                 Some("a `with` makes a changed copy and leaves the record as it was".to_string())
             }
@@ -5465,6 +5473,88 @@ impl Checker<'_> {
                     "{why}: keep it with `let`, or write `let _ = ...;` to drop it on purpose"
                 )),
         );
+    }
+
+    /// `Shape.Dot`: an enum of the program's or the library's, by its name, and a case of it.
+    fn is_a_case(&self, e: &Expr, name: &Ident) -> bool {
+        let ExprKind::Name(id) = &e.kind else {
+            return false;
+        };
+        self.lookup_local(&id.name).is_none()
+            && self.self_member(&id.name).is_none()
+            && (self.def(&id.name)).is_some_and(|d| d.cases.iter().any(|c| c.name == name.name))
+    }
+
+    /// The errors that say something else is wrong: with `Print<int>(xs.Get<int>(0))`, both of
+    /// the two are told at once.
+    fn other_errors(&self) -> usize {
+        self.errors - self.idle_types
+    }
+
+    /// Type arguments where nothing takes any (C0318, decision 0141): from the end of `name`
+    /// to the end of `whole`.
+    fn types_for_nothing(&mut self, name: &str, at: Span, whole: Span) {
+        self.idle_types += 1;
+        let given = Span::new(at.end as usize, whole.end as usize);
+        let mut d = Diagnostic::error("C0318", format!("`{name}` takes no type arguments"), given)
+            .with_label("these do nothing: the values say what the types are");
+        // Not what somebody wrote about them, in a comment.
+        let from = given.start as usize - self.base as usize;
+        let text = &self.src[from..given.end as usize - self.base as usize];
+        if !text.contains("/*") && !text.contains("//") {
+            d = d.with_certain_fix(
+                "leave them out",
+                vec![Edit {
+                    span: given,
+                    replacement: String::new(),
+                }],
+            );
+        }
+        self.err(d);
+    }
+
+    /// `F<int>`, `P<int>.Make()`: a function or a type of the program's, by the wrong number
+    /// of types.
+    fn takes_types(&mut self, name: &str, takes: usize, given: usize, at: Span) {
+        self.err(
+            Diagnostic::error(
+                "C0205",
+                format!(
+                    "`{}` takes {}, found {given}",
+                    crate::project::short(name),
+                    count(takes, "type argument")
+                ),
+                at,
+            )
+            .with_label("wrong number of type arguments"),
+        );
+    }
+
+    /// `p.X<int>`, `None<int>`, `Twice<int>` with no call after it.
+    fn types_on_a_value(&mut self, base: &Expr, t: &Ty, given: usize, whole: Span) {
+        let (name, at) = match &base.kind {
+            ExprKind::Name(id) => (&id.name, id.span),
+            ExprKind::Field { name, .. } => (&name.name, name.span),
+            _ => return,
+        };
+        if !matches!(t, Ty::Func(..)) {
+            if !t.is_vague() {
+                self.types_for_nothing(&name.clone(), at, whole);
+            }
+            return;
+        }
+        // A generic function that isn't called: the build says that it can't yet.
+        let ExprKind::Name(id) = &base.kind else {
+            return;
+        };
+        if self.lookup_local(&id.name).is_some() {
+            return self.types_for_nothing(&id.name, at, whole);
+        }
+        let own = self.own_method(&id.name).map(|(_, sig)| sig.generics.len());
+        let takes = own.or_else(|| self.func(&id.name).map(|s| s.generics.len()));
+        if let Some(takes) = takes.filter(|n| *n != given) {
+            self.takes_types(&id.name, takes, given, at);
+        }
     }
 
     /// Why a value of `t` must be used: its type is marked `[MustUse]`.
@@ -6771,9 +6861,24 @@ impl Checker<'_> {
                     self.resolve(a);
                 }
                 // `Box<int>` before a dot is still the type `Box`: `Box<int>.Zero()`.
+                let before = self.other_errors();
                 match self.value(base, expected) {
-                    t @ Ty::TypeName(_) => t,
-                    _ => Ty::Unknown,
+                    Ty::TypeName(n) => {
+                        let takes = self.def(&n).map(|d| d.generics.len());
+                        match takes.filter(|takes| *takes != args.len()) {
+                            Some(takes) => {
+                                self.takes_types(&n, takes, args.len(), base.span);
+                                Ty::Unknown
+                            }
+                            None => Ty::TypeName(n),
+                        }
+                    }
+                    t => {
+                        if self.other_errors() == before {
+                            self.types_on_a_value(base, &t, args.len(), e.span);
+                        }
+                        Ty::Unknown
+                    }
                 }
             }
             ExprKind::Call { callee, args } => self.call(callee, args, expected, e.span),
@@ -10226,6 +10331,22 @@ impl Checker<'_> {
                     {
                         return self.host_call_of(name, Some(&tys), args, span);
                     }
+                    // `Console.Print<int>(3)`, `int.Parse<int>("3")`, `Shape.Dot<int>(3)`: of
+                    // the language's modules and an enum's cases, none takes any.
+                    let of_a_module = ["Console", "Log", "Assert", "Task"]
+                        .iter()
+                        .any(|m| self.is_std(inner, m))
+                        || self.is_math(inner)
+                        || matches!((&inner.kind, name.name.as_str()), (ExprKind::Name(id), "Parse")
+                            if matches!(id.name.as_str(), "int" | "long" | "double"));
+                    if of_a_module || self.is_a_case(inner, name) {
+                        let before = self.other_errors();
+                        let t = self.call(base, args, expected, span);
+                        if self.other_errors() == before {
+                            self.types_for_nothing(&name.name, name.span, callee.span);
+                        }
+                        return t;
+                    }
                     // `int.Zero<T>()`, `3.As<T>()`: what an `extend` block added.
                     if let Some(sig) = self.ext_static(inner, &name.name) {
                         self.reach_added_static(inner, name);
@@ -10288,42 +10409,22 @@ impl Checker<'_> {
                     // `xs.Count<int>(4)`, `xs.Get<int>("a")`: nothing the language's own types
                     // have takes type arguments. Read as the call without them, which is what
                     // is built, and which says what else is wrong with it (fuzz seed 1730:
-                    // the first checked clean, and couldn't be built). A warning, since the
-                    // second always ran.
+                    // the first checked clean, and couldn't be built).
                     let language_s = !bt.is_vague()
                         && !matches!(
                             bt,
                             Ty::Named(..) | Ty::TypeName(_) | Ty::Param(_) | Ty::Never
                         );
                     if language_s {
-                        let before = self.errors;
+                        let before = self.other_errors();
                         let t = if timed {
                             self.with_timeout(inner, name, args, span)
                         } else {
                             self.receiver = members::receiver(inner);
                             self.call_member(bt, name, args, expected, span)
                         };
-                        if self.errors == before {
-                            let given = Span::new(name.span.end as usize, callee.span.end as usize);
-                            let mut d = Diagnostic::warning(
-                                "C0318",
-                                format!("`{}` takes no type arguments", name.name),
-                                given,
-                            )
-                            .with_label("these do nothing: the values say what the types are");
-                            // Not what somebody wrote about them, in a comment.
-                            let from = given.start as usize - self.base as usize;
-                            let text = &self.src[from..given.end as usize - self.base as usize];
-                            if !text.contains("/*") && !text.contains("//") {
-                                d = d.with_certain_fix(
-                                    "leave them out",
-                                    vec![Edit {
-                                        span: given,
-                                        replacement: String::new(),
-                                    }],
-                                );
-                            }
-                            self.err(d);
+                        if self.other_errors() == before {
+                            self.types_for_nothing(&name.name, name.span, callee.span);
                         }
                         return t;
                     }
@@ -10338,6 +10439,19 @@ impl Checker<'_> {
                     {
                         self.value(base, None);
                         return self.own_call(&owner, &sig, tys, args, id, span);
+                    }
+                }
+                // `Some<int>(3)`, `panic<int>("...")`: the language's own, called by name.
+                if let ExprKind::Name(id) = &base.kind {
+                    if matches!(id.name.as_str(), "Some" | "Ok" | "Err" | "panic" | "todo")
+                        && self.lookup_local(&id.name).is_none()
+                    {
+                        let before = self.other_errors();
+                        let t = self.call(base, args, expected, span);
+                        if self.other_errors() == before {
+                            self.types_for_nothing(&id.name, id.span, callee.span);
+                        }
+                        return t;
                     }
                 }
                 // Type arguments on something that takes none: `None<T>(n)`, `x<int>()`.

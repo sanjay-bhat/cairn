@@ -15,6 +15,7 @@
 //! tools this code may only have been given. Every function that can end in a tool's running
 //! has it, by the rule each capability goes by, wherever the tool was kept in between.
 
+use super::attrs::{each, Place};
 use super::state::{changes, Change};
 use super::symbols::{suggest, FnSig, ParamSig, Symbols};
 use super::ty::Ty;
@@ -217,10 +218,15 @@ fn wrong(what: String, at: Span, label: &str, note: &str) -> Diagnostic {
 
 /// `[Tool]` where there is no function a model could call: C0316.
 pub fn misplaced(file: &File) -> Vec<Diagnostic> {
-    fn each(item: &Item, top: bool, out: &mut Vec<Diagnostic>) {
-        if !(top && matches!(item.kind, ItemKind::Function(_))) {
-            for a in item.attrs.iter().filter(|a| a.path.to_string() == TOOL) {
-                let extern_ = matches!(item.kind, ItemKind::Extern(_));
+    let mut out = Vec::new();
+    for d in &file.decls {
+        let TopDecl::Item(item) = d else { continue };
+        each(item, &mut |attrs, place| {
+            if matches!(place, Place::Top(it) if matches!(it.kind, ItemKind::Function(_))) {
+                return;
+            }
+            let extern_ = matches!(place, Place::Top(it) if matches!(it.kind, ItemKind::Extern(_)));
+            for a in attrs.iter().filter(|a| a.path.to_string() == TOOL) {
                 out.push(wrong(
                     "`[Tool]` goes on a function of its own, outside any type".into(),
                     a.span,
@@ -231,22 +237,7 @@ pub fn misplaced(file: &File) -> Vec<Diagnostic> {
                     },
                 ));
             }
-        }
-        let members = match &item.kind {
-            ItemKind::Record(r) => &r.members,
-            ItemKind::Class(c) => &c.members,
-            ItemKind::Enum(e) => &e.members,
-            _ => return,
-        };
-        for m in members {
-            each(m, false, out);
-        }
-    }
-    let mut out = Vec::new();
-    for d in &file.decls {
-        if let TopDecl::Item(item) = d {
-            each(item, true, &mut out);
-        }
+        });
     }
     out
 }

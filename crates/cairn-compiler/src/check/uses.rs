@@ -143,8 +143,15 @@ pub fn allows(attrs: &[Attribute], declared: &Declared) -> Vec<String> {
 fn allowed(attrs: &[Attribute], declared: &Declared, diags: &mut Vec<Diagnostic>) -> Vec<String> {
     let mut out = Vec::new();
     for a in attrs.iter().filter(|a| a.path.to_string() == "Allow") {
+        if a.args.is_empty() {
+            diags.push(
+                Diagnostic::error("C0262", "`Allow` takes capabilities by name", a.span)
+                    .with_label("allows nothing")
+                    .with_note("as in `[Allow(Net)]`"),
+            );
+        }
         for arg in &a.args {
-            let Some(name) = dotted(&arg.value) else {
+            let Some(name) = dotted(&arg.value).filter(|_| arg.name.is_none()) else {
                 diags.push(
                     Diagnostic::error(
                         "C0262",

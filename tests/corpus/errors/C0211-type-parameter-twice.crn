@@ -1,0 +1,8 @@
+// Of two type parameters with one name, only the last could be meant (decision 0141).
+T Pick<T, T>(T first, T second) => first;
+record Pair<K, V, K>(K Key, V Value);
+class Shelf<T, T> { }
+interface IHas<T, T> { T Get(); }
+enum Maybe<T, T> { Just(T Value), Nothing }
+
+Console.Print("unreached");

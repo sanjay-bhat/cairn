@@ -42,6 +42,7 @@ const BREAKS = {
   keyMade: { why: "0141, choice 6", says: "`Ed25519PublicKey` is opaque" },
   equal: { why: "0141, choice 4", says: "`==` needs `T` to be `Equatable`" },
   word: { why: "0141, refused", says: "`ToString` needs `public`, or `private` on purpose" },
+  types: { why: "0141, refused", says: "takes no type arguments" },
   twice: { why: "0142", says: "` from both `" },
   // Printed, where it was `Decode`.
   mismatch: { why: "0141, choice 6", says: "Err(Mismatch(Path: " },
@@ -63,6 +64,7 @@ const REFUSED = new Map([
   ["v0.1.0 tests/corpus/run/interfaces", { told: ["equal"], left: [] }],
   ["v0.1.0 tests/corpus/run/printing", { told: ["word"], left: ["word"] }],
   ["v0.1.1 tests/corpus/run/std-ai-errors", { told: ["spent"], left: [] }],
+  ["v0.1.3 tests/corpus/run/type-arguments-that-do-nothing", { told: ["types"], left: [] }],
   ["v0.1.3 examples/09-ai-agent-tools.crn", { told: ["response"], left: [] }],
   ["v0.1.8 apps/films", { told: ["spent"], left: [] }],
   ["v0.1.0 tests/corpus/run/std-json", { told: ["number"], left: ["number"] }],

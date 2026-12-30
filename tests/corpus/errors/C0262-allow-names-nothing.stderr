@@ -1,0 +1,21 @@
+error[C0262]: `Allow` takes capabilities by name
+  --> errors/C0262-allow-names-nothing.crn:2:2
+   |
+ 2 | [Allow]
+   |  ^^^^^ allows nothing
+   = note: as in `[Allow(Net)]`
+
+error[C0262]: `Allow` takes capabilities by name
+  --> errors/C0262-allow-names-nothing.crn:5:2
+   |
+ 5 | [Allow()]
+   |  ^^^^^^^ allows nothing
+   = note: as in `[Allow(Net)]`
+
+error[C0262]: `Allow` takes capabilities by name
+  --> errors/C0262-allow-names-nothing.crn:8:15
+   |
+ 8 | [Allow(needs: Clock)]
+   |               ^^^^^ not a capability
+   = note: as in `[Allow(Net)]`
+

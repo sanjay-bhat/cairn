@@ -1,6 +1,5 @@
-//@ grant: Clock
-// Calls with type arguments that nothing asked for. v0.1.0 built these, so every 0.1.x does,
-// and says each time that they do nothing (C0318).
+// Calls with type arguments that nothing asked for. v0.1.3 built this program, and said each
+// time that they do nothing. They are refused since `0.2`, and `cairn fix` leaves them out.
 using Std.Time;
 
 uses Clock;
@@ -21,7 +20,7 @@ jobs.PushBack("wash");
 Console.Print($"{jobs.PopFront()} {Some(4).Unwrap()}");
 Console.Print($"{"a,b".Replace(",", "-")} {"ab".ToUpper()} {"abc".IndexOf("c")} {["a", "b"].Join("+")}");
 
-// These had no build before: one that takes a function, one after another, and a task's.
+// One that takes a function, one after another, and a task's.
 Console.Print($"{prices.Select(p => p * 2).Where(p => p > 2)}");
 
 async int Slow() => 5;

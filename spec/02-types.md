@@ -237,7 +237,7 @@ The `?` calls `From` on the way out, so what `From` uses is asked of the functio
 
 **A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. So does a `Result` in a branch or a loop's body that nothing reads, as in `if (changed) Save(note);`, or at the end of a `void` function or lambda. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
 
-**A value thrown away from something that changes nothing is a warning**, C0293 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a statement that is only a call to a member of `string`, one of `List`'s members that give a new value (`Where`, `Select`, `Slice` and the like), `Map`, `AndThen`, `OrElse` or `MapErr`, or a `with`. Strings never change, so `name.Trim();` does nothing. `[MustUse("why")]` on a type or a function asks the same of a program's own, with its reason in the warning. `let _ = ...;` drops a value on purpose and says nothing.
+**A value thrown away from something that changes nothing is a warning**, C0293 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a statement that is only a call to a member of `string`, one of `List`'s members that give a new value (`Where`, `Select`, `Slice` and the like), `Map`, `AndThen`, `OrElse` or `MapErr`, or a `with`. Strings never change, so `name.Trim();` does nothing. `[MustUse("why")]` on a type, or a function outside any type, asks the same of a program's own, with its reason in the warning, and `await Send();` throws away what `Send` gives as `Send();` does. `let _ = ...;` drops a value on purpose and says nothing.
 
 `MapErr` changes a `Result`'s error and leaves a value as it is: `Lookup(key).MapErr(k => AppError.NotFound(k))?`.
 
@@ -308,7 +308,7 @@ public T Max<T>(List<T> items) where T : Comparable<T> { ... }
 ```
 
 - Generics are compiled once per concrete type (decision 0004).
-- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, INamed`. A method of a generic type can say what it needs of the type's own `T`; a property and a constructor can't.
+- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, INamed`. A method of a generic type can say what it needs of the type's own `T`; a property and a constructor can't. A `where` for a name that is no type parameter there, or the same bound twice, asks for nothing and is refused (C0229, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)), and a type parameter is declared once (C0211).
 - **Generic code says what it needs of `T`, and each call is held to it** (error C0229, [decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). Two bounds are not interfaces but what a type is by what it is made of, so no type claims them:
   - `Equatable`: values of it can be compared with `==`, which `Assert.Equal` and a list's `Contains` and `IndexOf` do too.
   - `Hashable`: it can be a key, an item of a `Set`, or what `Distinct` compares ([maps, sets and deques](#maps-sets-and-deques)). A key can be compared, so `Hashable` is `Equatable` as well.
@@ -347,7 +347,7 @@ public interface INamed {
 
 A method may not ask more of `T` in its `where` than the interface's does: whoever calls through the interface was asked only for that (C0229).
 
-**A type is held to what it says it implements** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). What it names is an interface, and it has every method that the interface gives no body (C0229): there is no inheritance, so `class Dog : Animal` says nothing where `Animal` is a class, and one of the language's own types (`extend string : INamed`) can't say anything. Two interfaces are the language's, because something calls them:
+**A type is held to what it says it implements** ([decision 0141](../docs/decisions/0141-what-0-2-breaks.md)). What it names is an interface, once, and it has every method that the interface gives no body (C0229): there is no inheritance, so `class Dog : Animal` says nothing where `Animal` is a class, and one of the language's own types (`extend string : INamed`) can't say anything. Two interfaces are the language's, because something calls them:
 
 | Interface | Needs | Called by |
 |---|---|---|

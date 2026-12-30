@@ -12,10 +12,6 @@ enum Kind : IOne, ITwo {
 class Later : IOne { public string Hi() => "later"; }
 extend Later : ITwo { public int Size => 7; }
 
-// One interface, named twice and with one argument: one body.
-interface IBox<T> { string Show(List<T> all) => $"{all.Count}"; }
-record Once(int Id) : IBox<int>, IBox<int>;
-
 string One<T>(T it) where T : IOne => $"{it.Hi()} {it.Size}";
 string Two<T>(T it) where T : ITwo => $"{it.Hi()} {it.Size} {it.Bye()}";
 
@@ -26,4 +22,3 @@ Console.Print($"{both.Hi()}, {one.Hi()}, {two.Hi()}, {one.Size}, {two.Bye()}");
 Console.Print($"{One(both)}, {Two(both)}");
 Console.Print($"{One(Kind.Small)}, {Two(Kind.Large)}");
 Console.Print($"{One(Later())}, {Two(Later())}");
-Console.Print($"{Once(1).Show([1, 2])}");

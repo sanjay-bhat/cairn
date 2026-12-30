@@ -41,7 +41,7 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 9 | The value of an `if` or a `match` that stands as a statement can't be dropped, nor a task started in one | Yes |
 | 10 | A top-level name is declared once, and read after its `let` | Yes |
 | 11 | A default is the one in the interface | Yes |
-| 12 | Type arguments, attributes and `where` clauses that do nothing are refused | |
+| 12 | Type arguments, attributes and `where` clauses that do nothing are refused, and an interface named twice | Yes |
 | 13 | A library record is read by name, and an enum of the library's may gain a case, but for `Option` and `Result` | |
 | 14 | An `Instant` keeps and prints every digit it has | Yes |
 | 15 | One thing has one name in the commands' JSON, and `--live` asks for what is missing, as `--record` does | |

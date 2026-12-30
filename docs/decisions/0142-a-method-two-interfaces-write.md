@@ -29,7 +29,7 @@ It came up while [0141](0141-what-0-2-breaks.md)'s line on defaults was built, w
 The fourth. Where two interfaces of a type give a method or a property of the same name a body, the type has its own (C0229). Both interfaces then use that one.
 
 - **It goes by the name.** Two methods with different parameters are refused as well, since a type has one member of a name. So are a method and a property.
-- **A generic interface with two different arguments is two interfaces.** The same one named twice is one.
+- **A generic interface with two different arguments is two interfaces.** The same one named twice is refused as that (0141).
 - **A `static` method isn't given to the type,** so two of those are no trouble.
 - **An interface that gives no body asks for the method,** whatever another interface gives. That was so already.
 

@@ -1,6 +1,6 @@
 # What a command's exit code means
 
-For scripts, CI and agents. The native `cairn` and the one from npm end the same way, and [v0.1 promises](promises.md) that it stays so.
+For scripts, CI and agents. The native `cairn` and the one from npm end the same way, and [v0.2 promises](promises.md) that it stays so.
 
 | Code | Means | Such as |
 |---|---|---|
@@ -66,14 +66,14 @@ With `--live` it asks real models what the recordings lack, as `cairn test --rec
 
 ## What `--format json` says
 
-One line of JSON, whatever the exit code, but where the command was asked wrongly or a file it was given can't be read: that is said in words, and there is none. Names are in camelCase, and one name is one thing in every command: a count is never a list somewhere else.
+One line of JSON, whatever the exit code, but where the command was asked wrongly or a file it was given can't be read: that is said in words, and there is none. Names are in camelCase, and one name is one kind of thing in every command: a count is never a list somewhere else.
 
 | Command | Says |
 |---|---|
-| `check` | `checked` (how many files), `errors` and `warnings` (counts), and `diagnostics`, each with its `code`, `severity`, `message`, `file`, `span`, `notes` and `fixes`. With `--watch`, `unreadable`: each `file` that couldn't be read, and its `error` |
-| `test` | `passed`, `failed`, `broken` (files that don't build) and `notRun` (tests that want more than they are granted), all counts, and `files`: each `file` with its `tests`, or with the `error` that keeps it from building (`skipped`, where it can't be compiled yet). A test has its `name`, `line` and `status` (`passed`, `failed` or `notRun`), and one that failed its `message`, `at`, `left`, `right` and `stack`. `unusedRecordings` and `evalsNotRun`, where there are any |
-| `eval` | The same counts and the same `files`, each with its `evals`, and `measures`: `program` on recorded answers, `model` on new ones. An eval has its `status` (also `notMeasured` and `broken`), its `score` with `low` and `high`, its `cases` with the file and line of each row, and a `change` where it was recorded before. `was` is always a score before |
-| `why` | `declarations` that need the `capability`, or the `places` that rest on what was asked, each `calledBy` others |
+| `check` | `checked` (how many files), `errors` and `warnings` (counts), and `diagnostics`, each with its `code`, `severity`, `message`, `label` (the words at the place itself), `file`, `span`, `notes` and `fixes`. A `span` has its `line` and `column`, `endLine` and `endColumn`, all from 1, and `start` and `end`, in bytes. A fix has its `message`, whether it is `certain`, and its `edits`, each a `span` and the `replacement`. A `todo()` has its `hole` as well: the `type` it needs, what is `inScope` and `nearby`, the `functions` that give one, the `locals`, the `definitions` of the types and what it is `within`. With `--watch`, `unreadable`: each `file` that couldn't be read, and its `error` |
+| `test` | `passed`, `failed`, `broken` (files that don't build) and `notRun` (tests that want more than they are granted), all counts, and `files`: each `file` with its `tests`, or with the `error` that keeps it from building (`skipped`, where it can't be compiled yet). A test has its `name`, `line` and `status` (`passed`, `failed` or `notRun`), and one that ran its `ms` and what it printed, its `output`. One that failed has its `message`, `at`, `left`, `right` and `stack`, and one that wasn't run what it `needs`. `unusedRecordings`, each `file` with its `lines`, and `evalsNotRun`, where there are any |
+| `eval` | The same counts and the same `files`, each with its `evals`, and `measures`: `program` on recorded answers, `model` on new ones. An eval has its `status` (also `notMeasured` and `broken`), its `score` with `low` and `high`, the `min` it has to reach, how many `rows` there are and how many were `measured`, how many `runs` each had and how many rows were right `everyTime`, the average of each of its `scores` by `name`, and the `recording`. `answered` and `graded` say which model did it, `by`, and `on` which days. Its `cases` are the rows, each with its `file` and `line`, its `score` and its `notes`. A `change` is there where it was recorded before: how many `rows` both have, how many got `better` and `worse`, the `chance` of that by luck alone, and the `verdict`. `was` is always a score before. One that wasn't run says what it `needs`, and one that is broken its `error` |
+| `why` | `declarations` that need the `capability`, or the `places` that rest on what was asked (`rests`), each `calledBy` others |
 | `db plans` | `queries` and `warnings` (counts), and `slow`: each query's `message`, `table`, `sql`, `places` and `indexes` |
 
 What `db migrate` and `db backup` say is in [chapter 8](../spec/08-databases.md#the-schema-is-the-migrations).

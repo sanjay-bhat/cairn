@@ -36,7 +36,7 @@ Programs under "Not built yet" don't run today, and neither does what the text p
 
 ## Optional
 
-- [What v0.1 promises](https://cairnlang.ing/promises.md)
+- [What v0.2 promises](https://cairnlang.ing/promises.md)
 - [The threat model](https://cairnlang.ing/threat-model.md)
 - [Editors](https://cairnlang.ing/docs/editors.md)
 - [Every page](https://cairnlang.ing/docs.md)

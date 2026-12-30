@@ -23,7 +23,7 @@ The short version: **stay on `0.2.x` and your programs keep building and keep me
 - **A model's recorded answers.** You paid for them, so every `0.2.x` reads the files that `cairn test --record` and `cairn eval --live` wrote in an older one or in any `0.1.x`, and the lines you wrote yourself. A question your program still asks the same way still finds its answer, and so does a judge's, whose own words stay as they are. ([Chapter 5](../spec/05-ai.md#tests-with-recorded-model-calls) says what is in one.)
 - **A saved conversation.** Every `0.2.x` opens the text that `chat.Save()` gave in an older one or in any `0.1.x`. ([Chapter 5](../spec/05-ai.md#a-conversation) says where to keep it.)
 - **"No errors" means it builds.** What `cairn check` passes, `cairn build` builds.
-- **The npm package's typed parts:** `cairn-lang/codemode`, `cairn-lang/vite` and the typed part of `cairn-lang/compiler`. What isn't in their type files isn't promised. How a run of code mode ended (`outcome`), why a program was refused (`reason`) and which limit it reached (`limit`) may each have a value more: take one you don't know for a run that didn't finish. An option it doesn't know is refused, never passed over.
+- **The npm package's typed parts:** `cairn-lang/codemode`, `cairn-lang/vite` and the typed part of `cairn-lang/compiler`. What isn't in their type files isn't promised. How a run of code mode ended (`outcome`), why a program was refused (`reason`) and which limit it reached (`limit`) may each have a value more: take one you don't know for a run that didn't finish. An option that code mode or a built program doesn't know is refused, never passed over.
 
 **There are three exceptions,** and the release's notes name each one:
 

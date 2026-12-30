@@ -175,4 +175,29 @@ fn one_name_is_one_thing_in_every_commands_json() {
         assert!(seen.contains_key(name), "no `{name}` in {:?}", seen.keys());
     }
     let _ = std::fs::remove_dir_all(&work);
+
+    // docs/promises.md says that they are listed, all but what `check --emit` says, whose shape
+    // isn't settled. What `cairn db` says is in chapter 8.
+    let read = |page: &str| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        std::fs::read_to_string(root.join(page)).unwrap()
+    };
+    let (page, databases) = (read("docs/commands.md"), read("spec/08-databases.md"));
+    let part = page.split("## What `--format json` says").nth(1).unwrap();
+    let part = part.split("\nA script written for `0.1`").next().unwrap();
+    let unlisted: Vec<String> = (seen.iter())
+        .filter(|(name, kinds)| {
+            let named = format!("`{name}`");
+            kinds.values().any(|by| {
+                let there = by.contains("--emit")
+                    || (by.contains("cairn db") && databases.contains(&named));
+                !there && !part.contains(&named)
+            })
+        })
+        .map(|(name, kinds)| format!("{name} ({})", kinds.values().next().unwrap()))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "docs/commands.md doesn't list {unlisted:#?}"
+    );
 }

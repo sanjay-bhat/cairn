@@ -74,7 +74,7 @@ A program that asks for a database and has none, a file by itself or a project w
 
 A string with a zero character in it is refused on its way in, since SQLite takes one for the end of the text in some places and not in others. Text that another program stored with one may come back cut short there, depending on the version of Node.
 
-The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits, or a `real` that became infinite, is the usual way to meet it.
+The compiler can't tell a time from a count, since both are `integer`: that is the field's word. An `Instant` loses what is below a millisecond, so the one read back may not equal the one stored, and is before it: compare their `UnixMilliseconds`. Every value read is checked against the field's type, and one that doesn't fit is `DbError.Failed`: whole-number arithmetic past 64 bits, or a `real` that became infinite, is the usual way to meet it.
 
 **SQL's words for text aren't Cairn's.** `lower`, `upper` and `like` know the letters A to Z only, so `lower('Éva')` is `Éva`. `length` counts whole characters, where a string's `Length` counts UTF-16 units: `length('😀')` is 1, and 2 in Cairn. Where it matters, do it in Cairn and store the answer.
 
@@ -172,7 +172,7 @@ db/
 - One transaction holds all the migrations. If any fails, or the machine stops, the database is as it was. A new database is made under another name and given its own when it is whole. It is in SQLite's WAL mode, so nobody who reads holds up one who saves; one made before v0.1.2 keeps the mode it has.
 - A migration applied before has to be there still, with the same text, and one put in before it is refused. So is a database whose tables were changed by hand, and one that has tables and no migration of the project's: it is most likely another program's.
 - It holds the file's lock while it works, but can't tell that a program is running. One that is goes on with the `Db` it has, and a statement the change broke is `WrongSchema`. A server that needs one more instance of the program opens the database again for it, and that is `WrongSchema` until the server is started again: some requests are answered, some get a `503`, and the log says why (`http.instance.failed`). Stop it first.
-- `--format json` gives the same as data. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).
+- `--format json` gives the same as data: the `database`, whether it is there (`made`), the migrations that are `applied`, those `pending`, and with `--apply` those applied `now`, each with its `number` and `name`, and the `backup`. The exit code is 0 when it did what was asked, 1 when something stops it, and 2 when it was asked wrongly ([every command's](../docs/commands.md)).
 
 **`cairn db backup`** copies the database, at any moment, a program saving to it included ([decision 0137](../docs/decisions/0137-the-rest-of-research-q-and-r.md)). `--to` names a file, or a folder to put one in; without it the copy goes beside the database, as `<file>.backup-` and the time.
 

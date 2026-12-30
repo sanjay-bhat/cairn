@@ -1389,7 +1389,9 @@ export function ungranted(module, granted = []) {
 // its place.
 const ENDED = new Error("the program has panicked");
 
+// @region asked-assert-names: left out of a module that asks for none of it (`ASKED_FOR`).
 const ASSERTS = ["Equal", "NotEqual", "True", "False", "Near", "Fail"];
+// @end asked-assert-names
 
 const TRAPS = ["integer overflow", "number out of range for the conversion"];
 
@@ -2304,6 +2306,7 @@ async function httpRequest(at, { method, headers, body, signal }, kind, agents) 
 // `auth` is how it is sent (`bearer`, `basic` or `header`), with what (`basic`'s user, the
 // header's name), whether the host holds the key (`held`) or the program made it, and its
 // name or its text.
+const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 // A key the host holds goes to the hosts named for it, in the header named for it, and
 // nowhere else; and no key goes over plain `http`, but to this machine.
 const authFor = (policy, auth, at) => {
@@ -2579,7 +2582,6 @@ const keysFor = (policy, at) =>
     const rule = netRule(h);
     return rule !== null && netFits(rule, at);
   })).map(([name]) => name);
-const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 
 // An answer from a host that is named for a key, with the key's exact text taken out: a
 // server that shows what it was sent would otherwise tell the program.
@@ -3578,8 +3580,13 @@ function traceFrom(headers) {
 }
 
 function makeServer(options, spawn, emit, panicLog) {
-  const config = options.serve !== null && typeof options.serve === "object" ? options.serve : { __proto__: null };
-  const sized = (name) => (Number.isInteger(config[name]) && config[name] > 0 ? config[name] : SERVE_DEFAULTS[name]);
+  const config = { __proto__: null, ...options.serve };
+  onlyThese("`serve`", config, ["listen", "hosts", "fresh", ...Object.keys(SERVE_DEFAULTS)], ["lines"]);
+  const sized = (name) => {
+    const n = config[name] ?? SERVE_DEFAULTS[name];
+    if (!isInteger(n) || n < 1) throw new CairnHostError(`\`serve.${name}\` is a whole number, 1 or more`);
+    return n;
+  };
   const maxInstances = sized("instances");
   const maxQueue = sized("queue");
   const maxBody = sized("maxBody");
@@ -4476,6 +4483,7 @@ const secretRules = (given) => {
   for (const name of Object.keys(given)) {
     const from = given[name];
     const own = (key) => (from !== null && typeof from === "object" && hasOwn(from, key) ? from[key] : undefined);
+    if (typeof from !== "string") onlyThese(`the secret \`${name}\``, from, ["to", "header", "value"]);
     const text = typeof from === "string" ? /^(.*?)(?:\s+in\s+(\S+))?$/.exec(from.trim()) : null;
     const to = text !== null ? text[1].split(",") : Array.isArray(own("to")) ? own("to") : [own("to")];
     const hosts = to.filter((h) => typeof h === "string" && h.trim() !== "").map((h) => h.trim());
@@ -6166,6 +6174,17 @@ async function readModule() {
   return response.arrayBuffer();
 }
 
+// What a host may say of a run, all of it, whether or not this program has a use for it: a
+// host says the same of every program it runs.
+const OPTIONS = ["grant", "modules", "secrets", "env", "llm", "database", "files", "trace", "args", "input", "output", "log", "logLevel", "serve", "steps", "clock", "seed", "module", "bytes"];
+// Refuses the parts of `given` that nothing reads (decision 0141): `{ step: 5 }` was a run
+// with no limit. `ours` are the loader's own, which it says to itself.
+const onlyThese = (what, given, names, ours = []) => {
+  for (const key of Reflect.ownKeys(Object(given ?? {}))) {
+    if (!names.includes(key) && !ours.includes(key)) throw new CairnHostError(`${what} has no \`${String(key)}\`: it takes \`${names.join("`, `")}\``);
+  }
+};
+
 /**
  * Compiles and instantiates the module. Returns its exports, the output sink, and `call`,
  * which runs one of the exports by name and resolves to what it gives: use it for anything
@@ -6175,22 +6194,21 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  const take = (key) => {
-    if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
-  };
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late", "steps", "env", "secrets", "llm", "hides"]) take(key);
+  // What every instance a server makes shares: `spent`, what this run has spent on the models
+  // the host names, which no request starts again (decision 0114), `filesReady`, and whoever
+  // reads the input.
+  const ours = ["serving", "seated", "late", "hides", "buffers", "spent", "filesReady", "reader"];
   // @region evals-options: left out with the evals region.
-  take("evals");
+  ours.push("evals");
   // @end evals-options
+  // @region llm-asks: left out with the llm-test region.
+  // What answers a test that names a recording (decision 0115).
+  ours.push("asks");
+  // @end llm-asks
+  onlyThese("`instantiate`", given, OPTIONS, ours);
+  Object.assign(options, given);
   // @region llm-options: left out with the llm region (`loader_js_for`).
-  // What this run has spent on the models the host names, which every instance a server makes
-  // shares and no request starts again (decision 0114).
-  take("spent");
   try {
-    // @region llm-asks: left out with the llm-test region.
-    // What answers a test that names a recording (decision 0115).
-    if (Object.hasOwn(given, "asks")) options.asks = given.asks;
-    // @end llm-asks
     // `cairn test` names none: `llm: "test"`, which `cairn:llm` answers itself.
     options.spent ??= llmLimits(options.llm === "test" ? undefined : options.llm);
   } catch (e) {
@@ -6199,31 +6217,22 @@ export async function instantiate(given = {}) {
   // @end llm-options
   // @region calls-options: left out with the calls region (`loader_js_for`).
   // What is given a line for each call out of the program as it ends (decision 0133).
-  take("trace");
   if (options.trace !== undefined && typeof options.trace !== "function") throw new CairnHostError("`trace` is a function, given a line for each call");
   // @end calls-options
   // @region kept-options: left out with the db and the files regions (`loader_js_for`).
   // The program's one database (decision 0113): `{ file: "data/shop.db", root: "/srv/shop",
   // seconds: 10 }`, a file, the folder it must be in, and how long one statement may run.
-  take("database");
+  onlyThese("`database`", options.database, ["file", "root", "seconds"], ["memory"]);
   // @end kept-options
   // @region files-options: left out with the files region (`loader_js_for`).
   // Where a path of the program's starts from, and what decides how it is run, which it is
   // never let write to (decision 0132): `{ folder: "/srv/shop", program: ["cairn.toml"] }`.
-  take("files");
-  take("filesReady");
+  onlyThese("`files`", options.files, ["folder", "program"], ["test", "under"]);
   // @end files-options
   // @region args-options: left out with the args region (`loader_js_for`).
   // What the program is handed as it starts: `["data", "--all"]`, its `args`.
-  take("args");
   if (options.args !== undefined && !(isArray(options.args) && options.args.every((a) => typeof a === "string"))) throw new CairnHostError("`args` is a list of texts, what the program is handed as it starts");
   // @end args-options
-  // @region stdin-options: left out with the stdin region (`loader_js_for`).
-  // A text in place of the process's own input, and whoever reads it, which every instance a
-  // server makes shares.
-  take("input");
-  take("reader");
-  // @end stdin-options
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
   // already holds (the playground compiles one in the browser); otherwise it's the .wasm
@@ -6414,12 +6423,14 @@ export async function instantiate(given = {}) {
   const output = options.output ?? makeOutput();
   // The instance's exports, once there is one: the functions below need its memory.
   let wasm = {};
+  // @region asked-utf8-kept: left out of a module that asks for none of it (`ASKED_FOR`).
   const utf8 = new TextEncoder();
   // The bytes of the text last counted, and that text (`utf8_length`).
   let encoded = null;
   let encodedOf = "";
   // Strict, and a byte-order mark is a character like any other, so text survives the trip.
   const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  // @end asked-utf8-kept
   // @region asked-registry: left out of a module that asks for none of it (`ASKED_FOR`).
   const registry =
     typeof FinalizationRegistry === "function"
@@ -7135,6 +7146,7 @@ export async function instantiate(given = {}) {
   return { exports: instance.exports, functions, output, module, call, waits: waiting, serve: server?.front, stepsTaken };
 }
 
+// @region views: left out of a module with no buffer that JavaScript could be handed.
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
 
 // Each view keeps its buffer alive: the collector releases a buffer's memory when the
@@ -7205,6 +7217,7 @@ export function live(exports, buffer) {
 export function newBytes(exports, length) {
   return exports["cairn.bytes_new"](length);
 }
+// @end views
 
 /** Turns an engine error into a Cairn panic, or returns undefined if it isn't one. */
 export function asPanic(error) {

@@ -298,7 +298,7 @@ From [decision 0113](decisions/0113-sqlite-first-and-smaller.md); [chapter 8](..
 | `d.ToString()` | As Go writes one: `1h30m0s`, `1.5s`, `250ms`, `500ns` | — | built |
 | `Time.Now()` | `Instant`: a moment in UTC, from the wall clock | `Clock` | built |
 | `t.Since(Instant)`, `t.Plus(Duration)`, `t.Minus(Duration)`, `t.UnixMilliseconds`, `Instant.FromUnixMilliseconds(long)`, `CompareTo` | The `Duration` between two moments, and moments moved | — | built |
-| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset, and gives `None` for a moment before 21 September 1677 or after 11 April 2262, which an `Instant` can't hold | question | built |
+| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond, and to six or nine digits for a moment that has them; `Parse` reads `Z` or an offset and up to nine digits, and gives `None` for a moment before 21 September 1677 or after 11 April 2262, which an `Instant` can't hold | question | built |
 | `Stopwatch.Start()`, `watch.Elapsed()` | A `Duration` from a clock that never goes backwards: not an `Instant` | `Clock` | built |
 | `await Time.Sleep(Duration)` | A pause; a cancelled task stops waiting at once | `Clock` | built |
 | `await task.WithTimeout(Duration)` | `Result<T, TimedOut>`: the value, or `TimedOut(After)` with the task cancelled | `Clock` | built |

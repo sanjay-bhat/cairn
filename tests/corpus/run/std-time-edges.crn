@@ -5,13 +5,20 @@ using Std.Time;
 
 foreach (text in [
     "2262-04-11T23:47:16.854Z",
+    "2262-04-11T23:47:16.854775807Z",
+    "2262-04-11T23:47:16.854775808Z",
+    "2262-04-11T23:47:16.8547758079Z",
     "2262-04-11T23:47:16.855Z",
     "2262-04-11T23:47:17Z",
     "2263-01-01T00:00:00Z",
     "9999-12-31T23:59:59Z",
     "9999-12-31T23:59:59.999-23:59",
+    "1677-09-21T00:12:44Z",
     "1677-09-21T00:12:43.146Z",
+    "1677-09-21T00:12:43.145224192Z",
+    "1677-09-21T00:12:43.145224191Z",
     "1677-09-21T00:12:43.145Z",
+    "1677-09-21T00:12:42.999999999Z",
     "1678-01-01T00:00:00Z",
     "1677-01-01T00:00:00Z",
     "0001-01-01T00:00:00Z",
@@ -21,6 +28,26 @@ foreach (text in [
 ]) {
     Console.Print($"{text}: {Instant.Parse(text)}");
 }
+
+// Every digit that was written is kept, in threes, and what is printed reads back the same,
+// before 1970 and after it (0.2, decision 0141: nine were read, and three kept).
+foreach (text in [
+    "2026-12-12T09:30:00.1Z",
+    "2026-12-12T09:30:00.0001Z",
+    "2026-12-12T09:30:00.123456Z",
+    "2026-12-12T09:30:00.123456789Z",
+    "2026-12-12T09:30:00.123456789999+02:00",
+    "2026-12-12T09:30:00.000000001Z",
+    "1969-12-31T23:59:59.999999999Z",
+    "1969-12-31T23:59:59.9995Z",
+    "1969-12-31T23:59:59Z",
+    "1969-12-31T00:00:00.000001Z",
+]) {
+    let at = Instant.Parse(text).Unwrap();
+    Console.Print($"{text}: {at}, {at.UnixMilliseconds} ms, {Instant.Parse($"{at}") == Some(at)}");
+}
+let first = Instant.FromUnixMilliseconds(-9223372036854L).Minus(Duration.Nanoseconds(775808L));
+Console.Print($"{first} {Instant.Parse($"{first}") == Some(first)} {first.UnixMilliseconds}");
 
 // A moment made at each end is printed, read back and compared like any other.
 foreach (ms in [-9223372036854L, -9223372036853L, -1L, 0L, 9223372036854L]) {

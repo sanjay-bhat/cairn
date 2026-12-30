@@ -1,0 +1,2 @@
+error[C0315]: cairn.toml:3:1: `version` in `[package]` is three numbers, like "1.2.3", not `1.2`
+help: write `version = "1.2.0"`

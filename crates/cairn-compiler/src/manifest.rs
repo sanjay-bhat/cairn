@@ -97,6 +97,30 @@ fn exact_version(v: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-+.".contains(c))
 }
 
+/// A project's own version: three numbers, `1.2.3` (decision 0141). It was any text at all, and
+/// packages will have to compare them. The one that `v` looks to be meant as, if it isn't one.
+fn own_version(v: &str) -> Result<(), Option<String>> {
+    let number = |p: &str| {
+        let plain = !p.is_empty() && p.chars().all(|c| c.is_ascii_digit());
+        p.parse::<u32>().ok().filter(|_| plain)
+    };
+    let core = v.trim().trim_start_matches(['v', 'V']);
+    let core = core.split(['-', '+']).next().unwrap_or(core);
+    let Some(mut parts) = core.split('.').map(number).collect::<Option<Vec<u32>>>() else {
+        return Err(None);
+    };
+    if parts.len() > 3 {
+        return Err(None);
+    }
+    parts.resize(3, 0);
+    let meant = format!("{}.{}.{}", parts[0], parts[1], parts[2]);
+    if meant == v {
+        Ok(())
+    } else {
+        Err(Some(meant))
+    }
+}
+
 /// `{ npm = "x", version = "1.2.3", integrity = "sha512-..." }`, the part after the `=`.
 fn pin(key: &str, value: &str) -> Result<Pin, String> {
     let example = format!(
@@ -946,7 +970,17 @@ fn manifest_for(text: &str, this: &str, reading: &mut Range<usize>) -> Result<Ma
         match (key.trim(), text) {
             ("name", Some(v)) => name = Some(v),
             ("namespace", Some(v)) => m.namespace = Some(v),
-            ("version", Some(v)) => m.version = Some(v),
+            ("version", Some(v)) => {
+                if let Err(meant) = own_version(&v) {
+                    return Err(format!(
+                        "`version` in `[package]` is three numbers, like \"1.2.3\", not `{v}`{}",
+                        meant.map_or(String::new(), |m| format!(
+                            "\nhelp: write `version = \"{m}\"`"
+                        ))
+                    ));
+                }
+                m.version = Some(v);
+            }
             ("name" | "namespace" | "version", None) => {
                 return Err(format!(
                     "`{}` in `[package]` must be text in double quotes, not `{value}`",
@@ -1363,11 +1397,20 @@ mod tests {
     /// What isn't read is refused by name (decision 0106).
     #[test]
     fn nothing_in_a_manifest_is_let_pass() {
-        let whole = "# all there is\n[package] # its name\nname = \"p\"\nnamespace = \"P\"\nversion = \"1.0\"\ncairn = \"0.0\"\n\n[run]\ngrant = [\"Net\"]\n[run.secrets]\nA = \"b.test\"\n[ test ]\ngrant = []\n[log]\nrelease = \"info\"\ncrumbs = 3\n[modules]\n\"m\" = \"./m.mjs\"\n";
+        let whole = "# all there is\n[package] # its name\nname = \"p\"\nnamespace = \"P\"\nversion = \"1.0.0\"\ncairn = \"0.0\"\n\n[run]\ngrant = [\"Net\"]\n[run.secrets]\nA = \"b.test\"\n[ test ]\ngrant = []\n[log]\nrelease = \"info\"\ncrumbs = 3\n[modules]\n\"m\" = \"./m.mjs\"\n";
         let m = manifest(whole).unwrap();
         assert_eq!((m.run_grant.len(), m.log_crumbs), (1, Some(3)));
         for (lines, says) in [
             ("uses = []", "limit nothing"),
+            // A version is three numbers, and the one meant is written out where it is clear
+            // (decision 0141).
+            ("version = \"1.2\"", "write `version = \"1.2.0\"`"),
+            ("version = \"v1.2.3\"", "write `version = \"1.2.3\"`"),
+            ("version = \"1.2.3-beta.1\"", "write `version = \"1.2.3\"`"),
+            ("version = \"01.2.3\"", "write `version = \"1.2.3\"`"),
+            ("version = \"1.2.3.4\"", "not `1.2.3.4`"),
+            ("version = \"99999999999.0.0\"", "not `99999999999.0.0`"),
+            ("version = \"\"", "not ``"),
             ("uses = [\"Net\"]", "limit nothing"),
             ("[dependencies]\nx = \"y\"", "isn't read yet"),
             ("[llm]", "a name of its own"),

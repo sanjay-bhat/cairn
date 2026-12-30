@@ -499,20 +499,20 @@ opaque record Duration(long Ns) : Comparable<Duration>
 
 ### Instant
 
-A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`. It holds 21 September 1677 to 11 April 2262. Moving one past those, or making one from milliseconds that are, panics, as whole numbers that overflow do; `Parse` gives `None`.
+A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it can be wrong when the computer's clock is set, so measure with a `Stopwatch`. It holds 21 September 1677 to 11 April 2262, to the nanosecond. Moving one past those, or making one from milliseconds that are, panics, as whole numbers that overflow do; `Parse` gives `None`.
 
 ```text
 opaque record Instant(long UnixNs) : Comparable<Instant>
 ```
 
-- `long UnixMilliseconds`: The milliseconds since 1970-01-01T00:00:00Z.
+- `long UnixMilliseconds`: The whole milliseconds since 1970-01-01T00:00:00Z. A part of one is dropped, towards the past, as a database drops it.
 - `static Instant FromUnixMilliseconds(long ms)`
 - `Duration Since(Instant earlier)`: How long after `earlier` this is: negative if it is before.
 - `Instant Plus(Duration d)`
 - `Instant Minus(Duration d)`
 - `int CompareTo(Instant other)`
-- `string ToString()`: RFC 3339 in UTC, to the millisecond: `2026-12-12T09:30:00.000Z`.
-- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`, and so is a moment before 1677-09-21T00:12:43.146Z or after 2262-04-11T23:47:16.854Z, which an `Instant` can't hold: `9999-12-31T23:59:59Z` is `None`.
+- `string ToString()`: RFC 3339 in UTC, to the millisecond: `2026-12-12T09:30:00.000Z`. One with more digits has six or nine, `2026-12-12T09:30:00.000250Z`, so sort moments and not their texts.
+- `static Instant? Parse(string text)`: `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset, `2026-12-12T03:30:00-06:00`: RFC 3339. Digits past the ninth are dropped, since an `Instant` counts nanoseconds. Anything else is `None`, and so is a moment before 1677-09-21T00:12:43.145224192Z or after 2262-04-11T23:47:16.854775807Z, which an `Instant` can't hold: `9999-12-31T23:59:59Z` is `None`.
 
 ### Stopwatch
 

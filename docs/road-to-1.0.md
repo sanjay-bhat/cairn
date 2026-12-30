@@ -43,12 +43,12 @@ Settled by [decision 0141](decisions/0141-what-0-2-breaks.md) on 29 December 202
 | 11 | A default is the one in the interface | |
 | 12 | Type arguments, attributes and `where` clauses that do nothing are refused | |
 | 13 | A library record is read by name, and an enum of the library's may gain a case, but for `Option` and `Result` | |
-| 14 | An `Instant` keeps and prints every digit it has | |
+| 14 | An `Instant` keeps and prints every digit it has | Yes |
 | 15 | One thing has one name in the commands' JSON, and `--live` asks for what is missing, as `--record` does | |
 | 16 | A promise given to an `extern` without `async` is a failure, where it was `Ok` | |
 | 17 | A negative `limit` in a query is refused, where it was every row | Yes |
 | 18 | An `Instant` put straight into one of SQLite's date functions is refused | Yes |
 | 19 | Code mode that can't start has an outcome of its own, and its outcomes may grow | |
 | 20 | `DbError.TooLarge` says what was too large | Yes |
-| 21 | A built module refuses an option that it doesn't know | |
-| 22 | `version` in `cairn.toml` is `1.2.3` | |
+| 21 | A built module refuses an option that it doesn't know | Yes |
+| 22 | `version` in `cairn.toml` is `1.2.3` | Yes |

@@ -6695,3 +6695,10 @@ Another fresh agent, with nothing to go on but the code and the first one's repo
 - **It kept its place** among the parameters, in the middle of those that may be left out, so a call that gave it by position means what it did.
 - **A function of one's own is told the same** when it takes `outside` beside who says yes to a `ToolCall`, since that is one that hands both on. Any other parameter of that name is an argument like the rest.
 - **The help desk says `false`,** and why: the words are the customer's, and its tools reach that customer's orders and nobody else's.
+
+## 2026-12-29: 0.2's fifth and sixth breaks, a limit below zero and a time in seconds
+
+- **Why the first.** SQLite reads `limit -1` as "every row". A page that takes how many from its visitor, `limit {asked}`, gave whoever asked for `-1` the whole table. It is `DbError.Refused` now, before a row is read.
+- **Decided: who asks.** The host can't: it gets numbers by their place, and `limit {page} * 10` is SQLite's sum to do. So the compiler writes such a limit as `case when (n) < 0 then 'x' else (n) end`. Text is no limit, which SQLite says at once. Eight queries that sort, group, join and delete kept the plans they had.
+- **What stays.** `limit -1` written out in the SQL. It is how SQLite says "skip twenty, and take the rest", and nobody writes it by mistake.
+- **Why the second.** `date({at}, 'unixepoch')` with an `Instant` gave nothing back, with no error: the function counts seconds, and an `Instant` is sent as milliseconds. The compiler refuses it, and `cairn fix` adds the ` / 1000`. Of a column it knows only that it holds whole numbers, so the guide still has to say it for those.

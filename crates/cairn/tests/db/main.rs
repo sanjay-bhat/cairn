@@ -235,6 +235,7 @@ Console.Print($"{await Add(db, "a")}");
 Console.Print($"{await db.Execute($"insert into orders (user_id, cents) values ({99}, {1})")}");
 Console.Print($"{await db.Execute($"insert into orders (user_id, cents) values ({1}, {-1})")}");
 Console.Print($"{await db.Query<Count>("select 9223372036854775807 + id as n from users")}");
+Console.Print($"{await db.Query<Count>($"select id as n from users limit {0 - 1}")}");
 Console.Print($"{await db.Execute($"update users set score = {0.0 / 0.0} where true")}");
 Console.Print($"{await db.Execute($"update users set score = {-1.0 / 0.0} where true")}");
 var kept: Db? = None;
@@ -253,6 +254,7 @@ Console.Print($"{await db.Query<Count>("select a.id as n from users a cross join
         "Err(BrokenReference)",
         "Err(CheckFailed(Why: \"the check `paid` on `orders`\"))",
         "Err(Failed(Why: ",
+        "Err(Refused(Why: \"a `limit` is below zero, which SQLite takes for every row, or past 64 bits\"))",
         "Err(Refused(Why: \"a statement was given a value that isn't a finite number\"))",
         "Err(Refused(Why: \"a statement was given a value that isn't a finite number\"))",
         "Err(Refused(Why: ",

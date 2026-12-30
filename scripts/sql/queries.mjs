@@ -61,6 +61,9 @@ select id from users limit {}
 select id from users limit {} offset {}
 select id from users limit 10 offset ({} - 1) * 10
 select id from users order by id limit {} + 1
+select id from users order by id limit {} - 2 offset {}
+select id from users limit -1 offset 1
+select id from users where id in (select user_id from orders where cents > {} limit {}) and age < {}
 select distinct name from users
 select distinct status, user_id from orders order by status
 select count(*) as n from users

@@ -90,6 +90,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
     if (tooFar(made, count + 1) !== 25 || (count > 0 && tooFar(made, count) !== 18)) throw refused("has other parameters than the program says");
     s.made = made;
     s.table = table;
+    s.held = / limit[ (]+case when \(/.test(s.sql);
   };
   const tooFar = (made, place) => {
     const values = Array(place).fill(null);
@@ -239,8 +240,8 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       if (c.made.isTransaction) c.exec(depth === 1 ? "rollback" : `rollback to cairn_${depth - 1}; release cairn_${depth - 1}`);
     },
   };
-  const explain = (e, table) => {
-    const why = dbFailure(e, table);
+  const explain = (e, s) => {
+    const why = dbFailure(e, s?.table, s?.held);
     // Prepared once already, so if it can't be read now the tables aren't the same.
     if (e?.errcode === 1) {
       try {
@@ -256,7 +257,7 @@ const dbEngine = async ({ file, root, section: said, reads, wait = DB_WAIT, memo
       try {
         return await does[what](i, text);
       } catch (e) {
-        throw explain(e, text === undefined ? undefined : section.statements[i]?.table);
+        throw explain(e, text === undefined ? undefined : section.statements[i]);
       }
     },
     // Whether a transaction is open: some failures end the whole of one.

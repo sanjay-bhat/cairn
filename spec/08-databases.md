@@ -47,10 +47,12 @@ async Result<List<Order>, DbError> Recent(Db db, string customer) uses Db.Read {
 
 **Each `{value}` is sent beside the SQL and is never part of it**, so what it holds can't change what the SQL does. It may stand only where SQL takes a value: compared with a column, in `set`, in `values`, as `limit` or `offset`, or as an argument of a function. As a table's or a column's name, in `order by`, or inside quoted text it is an error, and so is a format (`{x:F2}`) (C0310).
 
-- **Its type** is what its place wants (C0311): `long`, `int`, `bool` or `Instant` for `integer`, `double` for `real`, `string` for `text`.
+- **Its type** is what its place wants (C0311): `long`, `int`, `bool` or `Instant` for `integer`, `double` for `real`, `string` for `text`. An `Instant` straight in one of SQLite's date functions is an error: they count seconds and it is sent as milliseconds, so it is divided first, `date({at} / 1000, 'unixepoch')` (decision 0141).
 - **An optional value** may stand where null can be stored. Compared with `=` it is an error, since nothing equals null: `where nick is {nick}` compares null as a value like any other.
 - **A list** goes after `in`, with no brackets of its own: `where id in {ids}`. An empty one finds nothing.
 - A `double` that isn't finite is refused when the statement runs, as `DbError.Refused`.
+
+**A `limit` that comes to less than zero is `DbError.Refused`**, and no row is read (decision 0141): SQLite takes it for "every row". `limit -1` written out in the SQL is allowed, since it says so: it is how SQLite skips some rows and takes all the others, `limit -1 offset 20`.
 
 **The SQL is held to the project's tables** (C0310), and an error points at the word inside the string: a table or a column that isn't there, with the closest name as its fix; a comparison of a number with text; an `update` or `delete` with no `where` (`where true` means every row); a column with no name in a `select` that stands for a table, since SQLite may take the outer table's for it; a second statement after a `;`. What is checked is `select` (joins, `where`, grouping, ordering, `limit`, subqueries, `with`), `insert` (with `on conflict`), `update` and `delete`, each with `returning`, and the functions on a list. Anything else is an error that says so. `with recursive` is refused: it is the easiest way to write a query that never ends.
 
@@ -83,7 +85,7 @@ The compiler can't tell a time from a count, since both are `integer`: that is t
 | Case | When |
 |---|---|
 | `Unavailable(Why)` | There is no database here, or its file can't be used |
-| `Refused(Why)` | The run isn't granted that, a number wasn't finite, a string has a zero character in it, or the `Db` is of a transaction that has ended |
+| `Refused(Why)` | The run isn't granted that, a number wasn't finite, a string has a zero character in it, the `Db` is of a transaction that has ended, or a `limit` is below zero |
 | `WrongSchema(Why)` | The tables aren't what the program was checked against |
 | `Duplicate(Key)` | Another row has this already; `Key` is the columns, like `users.email` |
 | `BrokenReference` | A row refers to one that isn't there, or is referred to by one that is |

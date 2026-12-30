@@ -285,7 +285,8 @@ class Database {
       } catch (e) {
         // By its number, as Cairn goes by, and not by its words: once they came out garbled.
         const constraint = (e.errcode & 0xff) === 19;
-        const mismatch = (e.errcode & 0xff) === 20 && vast;
+        // A `limit` below zero is written as text, which is no limit (decision 0141).
+        const mismatch = (e.errcode & 0xff) === 20 && (vast || / < 0 then 'x' else /.test(answer.sql));
         // An `update` that joins a column's texts into that column can double it with each row.
         const long = (e.errcode & 0xff) === 18;
         if (!constraint && !mismatch && !long && !/pattern too complex/.test(e.message)) return `run on ${show(values)}: ${e.message}`;

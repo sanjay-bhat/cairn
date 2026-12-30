@@ -421,6 +421,22 @@ test("too many rows, or too many bytes, is TooLarge, and reading stops there", a
   same(steps, 8, "rows of 8 MB, in half as many letters");
   same(JSON.parse(await db.first(h, 5, "[]")).id, 1);
 });
+test("a limit below zero is Refused before a row is read, and never every row", async () => {
+  const root = await ready();
+  // As the compiler writes them (`sql/lexer.rs`).
+  const held = (n) => `case when (${n}) < 0 then 'x' else (${n}) end`;
+  const [db, h] = await opened([ADD, read(`select id from people order by id limit ${held("?1")}`, "long", "id:long"), read(`select id from people order by id limit ${held("?1 - 1")} offset ?2`, "long long", "id:long"), write(`delete from people where id in (select id from people limit ${held("?1")})`, "long"), COUNT, write("insert into people (id, name) values (9223372036854775807 + ?1, 'd')", "long")], { root });
+  for (const name of ["a", "b", "c"]) await db.execute(h, 0, `["${name}",null,null]`);
+  for (const [n, rows] of [[0, 0], [2, 2], [9, 3]]) same(JSON.parse(await db.query(h, 1, `[${n}]`)).length, rows, `${n}`);
+  same(JSON.parse(await db.query(h, 2, "[3,1]")).length, 2);
+  for (const n of ["-1", "-9223372036854775808"]) await fails(db.query(h, 1, `[${n}]`), "Refused", "a `limit` is below zero, which SQLite takes for every row, or past 64 bits");
+  await fails(db.query(h, 2, "[0,1]"), "Refused");
+  // Past 64 bits, a whole number is a `double` to SQLite, which is no limit and no key either.
+  await fails(db.query(h, 2, "[-9223372036854775808,1]"), "Refused");
+  await fails(db.execute(h, 5, "[1]"), "Failed", "a value isn't of its column's type");
+  await fails(db.execute(h, 3, "[-1]"), "Refused");
+  same(await n(db, h, 4), 3);
+});
 test("a value too long is TooLarge", async () => {
   const root = await ready();
   const [db, h] = await opened([ADD, read("select replace(name, 'x', name) from people", "", "v:string"), read("select name from people where id = ?1", "long", "name:string"), read("select count(*) from people where id in (select value from json_each(?1))", "long[]", "n:long"), COUNT], { root });

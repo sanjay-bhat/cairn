@@ -81,12 +81,26 @@ impl Lexed<'_> {
 
     /// The SQL of some tokens with one space where there was any: no comments, no line
     /// ends, and a `{...}` as what `hole` writes for its number in the whole text.
-    pub fn write(&self, span: Span, hole: impl Fn(usize) -> String) -> String {
+    ///
+    /// Each of `limits` is written so that SQLite stops at one below zero, which it would take
+    /// for every row (decision 0141): text is no limit, and it says so before it reads a row.
+    pub fn write(&self, span: Span, limits: &[Span], hole: &dyn Fn(usize) -> String) -> String {
         let mut out = String::new();
         let mut holes = 0;
+        let mut past = 0;
         for (i, t) in self.tokens.iter().enumerate().take(span.to as usize) {
-            let wanted = i >= span.from as usize;
-            if wanted && t.gap && !out.is_empty() {
+            let wanted = i >= span.from as usize && i >= past;
+            let limit = limits
+                .iter()
+                .find(|l| wanted && l.from as usize == i && **l != span);
+            if let Some(l) = limit {
+                let n = self.write(*l, limits, hole);
+                out.push_str(&format!(" case when ({n}) < 0 then 'x' else ({n}) end"));
+                past = l.to as usize;
+                holes += (t.kind == T::Hole) as usize;
+                continue;
+            }
+            if wanted && (t.gap || (i == past && i > 0)) && !out.is_empty() {
                 out.push(' ');
             }
             if t.kind == T::Hole {

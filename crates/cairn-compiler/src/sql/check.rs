@@ -172,6 +172,8 @@ pub struct Checker<'a> {
     pub single: HashMap<(u32, u32), Vec<Mark>>,
     /// The tables with an owner named so far.
     pub owed: Vec<Tie>,
+    /// Each `limit` that isn't a number written out, which may be below zero when it runs.
+    pub limits: Vec<Span>,
     tables: BTreeMap<String, (String, Kind)>,
     errors: Vec<SqlError>,
 }
@@ -190,6 +192,7 @@ impl<'a> Checker<'a> {
             unready: Vec::new(),
             single: HashMap::new(),
             owed: Vec::new(),
+            limits: Vec::new(),
             tables: BTreeMap::new(),
             errors: Vec::new(),
         }
